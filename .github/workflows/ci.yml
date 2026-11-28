@@ -297,8 +297,11 @@ jobs:
           restore-keys: test-inputs-
 
       # With no map, or a change to how the suite runs, this is `bun run test`.
+      # --sample 5 also runs 1 in 5 of the files it would skip, a slice that
+      # turns with the merge commit, so a read no trace saw still runs every
+      # few pushes (the same shape as browser:check's --sample).
       - name: Run the contract suite
-        run: bun tools/test-inputs.ts run --map test-inputs.json
+        run: bun tools/test-inputs.ts run --map test-inputs.json --sample 5
 
       # Every background step above joins here, and one that failed fails this
       # step by name. Actions would also join them implicitly before post-job
