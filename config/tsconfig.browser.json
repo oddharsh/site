@@ -16,6 +16,7 @@
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
+    "noUncheckedSideEffectImports": true,
     // Type-only changes must preserve the minified asset bytes and hashes.
     // config/ts-baseline.json holds the remaining per-file diagnostic counts.
     "strictNullChecks": true,
