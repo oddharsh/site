@@ -26,16 +26,14 @@
 // content, CLS must move. A control that misses exits 2 ("blind").
 import { chromium } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
-import { spawn } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createInterface } from "node:readline";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { FLOOR, P_MAX, verdict } from "./lib/paint-diff.ts";
+import { serveCheckout } from "./lib/serve-checkout.ts";
 import type { Metric, Verdict } from "./lib/paint-diff.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -78,24 +76,9 @@ const OFFSITE = new Set(["/rn"]);
 /** Headers that differ between two boots of one commit (served-pages.ts has the measurement). Keep the two lists the same. */
 const VOLATILE = new Set(["date", "etag"]);
 
-/** HEAD's paint-serve.ts, copied beside each checkout's own tools/lib so both boot through the same code. A dotfile no checkout tracks. */
-const SERVE_COPY = "tools/.paint-serve.ts";
-
 type Load = { status: number; fcp: number; cls: number };
 type Plant = (ctx: BrowserContext) => Promise<unknown>;
 type Side = { url: string; plant?: Plant };
-
-/** Boots one checkout's Worker and resolves with its URL; the child serves until its stdin ends. */
-function serve(dir: string): Promise<{ url: string; child: ChildProcess }> {
-  copyFileSync(join(root, "tools/paint-serve.ts"), join(dir, SERVE_COPY));
-  const child = spawn("node", [SERVE_COPY], { cwd: dir, stdio: ["pipe", "pipe", "inherit"] });
-  return new Promise((done, fail) => {
-    child.once("exit", (code) => fail(new Error(`${dir}: paint-serve exited ${code} before it served`)));
-    createInterface({ input: child.stdout }).on("line", (line) => {
-      if (line.startsWith('{"url"')) done({ url: JSON.parse(line).url, child });
-    });
-  });
-}
 
 /** One cold load. FCP is the browser's own entry; CLS sums every shift until the settle ends, as browser:check does. */
 async function load(browser: Browser, side: Side, path: string): Promise<Load> {
@@ -265,7 +248,7 @@ function report(readings: Reading[], changed: number, left: string[], control: s
 }
 
 const started = performance.now();
-const [base, head] = await Promise.all([serve(baseDir), serve(root)]);
+const [base, head] = await Promise.all([serveCheckout(baseDir), serveCheckout(root)]);
 let code = 0;
 try {
   const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
@@ -298,7 +281,6 @@ try {
     await browser.close();
   }
 } finally {
-  for (const { child } of [base, head]) child.stdin?.end();
-  for (const dir of [baseDir, root]) rmSync(join(dir, SERVE_COPY), { force: true });
+  for (const side of [base, head]) side.stop();
 }
 process.exit(code);

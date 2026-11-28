@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // paint-serve.ts: boot this checkout's Worker in-process, print its URL as one
-// JSON line, and serve until stdin closes. tools/paint-diff.ts copies it into
-// the base checkout and runs it in both, so each side is built and served by
-// its own code and the same boot.
+// JSON line, and serve until stdin closes. lib/serve-checkout.ts copies it into
+// the other checkout and runs it in both, for paint:diff and parity:diff, so
+// each side is built and served by its own code and the same boot.
 import { createTestHarness } from "wrangler";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
 
