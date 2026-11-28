@@ -49,6 +49,21 @@ export type Policy = { id: string; name: string; enabled: boolean; mechanisms: {
 export type Webhook = { id: string; name: string; url: string; last_success?: string | null; last_failure?: string | null };
 export type Route = { kind: "read"; automations: Automation[]; policies: Policy[]; webhooks: Webhook[] } | { kind: "unreadable"; reason: string };
 
+// The busiest UTC day's observability ingestion, account-wide, in the bytes
+// Cloudflare bills: logs.workersLogs plus logs.traces `SUM(eventSizeBytes)`.
+export type Ingest = { kind: "read"; peakBytes: number; peakDay: string } | { kind: "unreadable"; reason: string };
+
+// Workers Free's shared observability allowance from 2026-12-01: 0.5 GB a day
+// of uncompressed ingestion across Workers Logs, Traces and Issues, and at the
+// cap ingestion STOPS until 00:00 UTC (developers.cloudflare.com/observability/pricing,
+// read 2026-11-28). It replaced 200K events a day, above which Cloudflare sampled.
+// Decimal GB, the smaller reading of "0.5 GB".
+export const FREE_INGEST_BYTES_PER_DAY = 500_000_000;
+// BROKEN at half the cap: one doubling of the peak day from data loss. Measured
+// 2026-11-28 over 7 days: peak 121.6 MB on 2026-11-25 (57.6 MB logs, 64.1 MB
+// spans), 24% of the cap.
+const INGEST_BROKEN_SHARE = 0.5;
+
 // A routine's API trigger, https://code.claude.com/docs/en/routines#add-an-api-trigger.
 const ROUTINE_FIRE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/(trig_[A-Za-z0-9]+)\/fire$/;
 
@@ -63,6 +78,7 @@ export type Readings = {
   spans: Reading;
   perfProbe: Reading;
   botLedger: Reading;
+  ingest: Ingest;
 };
 
 export type Verdict = "FIRED" | "SILENT" | "BROKEN" | "UNREADABLE";
@@ -142,6 +158,15 @@ function route(r: Route, issues: number): Row {
   return broken(sends.join("; "));
 }
 
+function ingestRow(r: Ingest): Row {
+  const signal = "ingest budget";
+  if (r.kind === "unreadable") return { signal, verdict: "UNREADABLE", detail: r.reason };
+  const share = r.peakBytes / FREE_INGEST_BYTES_PER_DAY;
+  const detail = `peak ${(r.peakBytes / 1e6).toFixed(1)} MB on ${r.peakDay}, ${Math.round(share * 100)}% of ${FREE_INGEST_BYTES_PER_DAY / 1e6} MB a day`;
+  if (share < INGEST_BROKEN_SHARE) return { signal, verdict: "FIRED", detail };
+  return { signal, verdict: "BROKEN", detail: `${detail}; at the cap Workers Free stops ingesting until 00:00 UTC` };
+}
+
 export function verdicts(r: Readings): Row[] {
   const rows: Row[] = [];
   const { days } = r;
@@ -183,6 +208,8 @@ export function verdicts(r: Readings): Row[] {
       rows.push({ signal: "ae BOT_LEDGER", verdict: "BROKEN", detail: `${ledger.count} rows, ${fresh}; organic traffic writes hundreds a day` });
     else rows.push({ signal: "ae BOT_LEDGER", verdict: "FIRED", detail: `${ledger.count}, ${fresh}` });
   }
+
+  rows.push(ingestRow(r.ingest));
 
   return rows;
 }
