@@ -208,7 +208,7 @@ export const PRIVACY_REVIEWED = "2026-10-15";
 export function renderPrivacyPage() {
   return page({
     route: "/privacy",
-    title: "Privacy at aadhar.sh",
+    title: "Privacy",
     description: "What a visit to aadhar.sh leaves behind, read from the site's code: logs, counters, the one cookie, and what happens to anything you send.",
     body: html`
     <h1>Privacy</h1>
