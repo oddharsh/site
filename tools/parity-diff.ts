@@ -195,12 +195,15 @@ async function open(browser: Browser, url: string, path: string, plant?: Plant) 
   if (plant) await plant(ctx);
   const page = await ctx.newPage();
   // A request to the page's own Worker that fails leaves the page unstyled or unscripted, and the reading meaningless.
+  // WebKit's upgrade rewrites http://127.0.0.1 to https before the request leaves, so the https twin is the Worker too.
+  const origins = [url, url.replace(/^http:/, "https:")];
   const failed: string[] = [];
   // A request the browser cancelled itself (net::ERR_ABORTED, NS_BINDING_ABORTED, WebKit's "cancelled") isn't one the
   // page lost; Firefox cancels a superseded icons.svg fetch on hidden-flags (2026-11-28).
   page.on("requestfailed", (request) => {
     const why = request.failure()?.errorText ?? "failed";
-    if (request.url().startsWith(url) && !/abort|cancel/i.test(why)) failed.push(`${request.url().slice(url.length)} (${why})`);
+    const origin = origins.find((o) => request.url().startsWith(o));
+    if (origin && !/abort|cancel/i.test(why)) failed.push(`${request.url().slice(origin.length)} (${why})`);
   });
   await page.addInitScript(WORK_PROBE);
   const response = await page.goto(url + path, { waitUntil: "load", timeout: 30_000 });
