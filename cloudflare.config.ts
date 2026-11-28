@@ -35,67 +35,17 @@ const worker = defineWorker({
   // path serves the readable originals by accident (which is exactly how prod
   // ended up on an unminified 78KB nav.js).
   entrypoint: ".build/src/worker/index.ts",
-  compatibilityDate: "2026-06-01",
-  // The incoming Request's `signal` fires when the CLIENT hangs up, so a handler
-  // can attach an abort listener and learn that nobody is waiting any more. It is
-  // NOT date-gated, so no compatibilityDate bump ever delivers it and this key is
-  // the only door.
+  // 2026-11-27 enables `enable_request_signal`, `new_module_registry`,
+  // `pipe_to_backward_propagation`, `cache_option_preserves_cache_control`
+  // (2026-11-17), `nodejs_process_version_24` (2026-11-24), and `nodejs_compat`
+  // (2026-08-04) by default. Kept current by `bun run compat:pin`
+  // (.github/workflows/compat-pin.yml).
   //
-  // A flag nothing reads is dead config, so this ships with its one reader:
-  // dispatchTraced() in src/worker/index.ts records `route.aborted` on every
-  // route span. The number it buys is the abandon rate, which nothing here can
-  // currently count. /lens is the case that wants it: one scan fans out about 28
-  // probes against the 50-subrequest cap Workers Free enforces (gotcha 36), and
-  // whether visitors walk away mid-fan-out has only ever been argued.
-  //
-  // The sibling flag `request_signal_passthrough` is deliberately absent, and it
-  // is the dangerous half. It forwards the signal to every subrequest, which
-  // cancels the work that deliberately OUTLIVES the response. Two of those are
-  // user-visible: cal/src/index.ts waitUntils six Resend sends, so a host who
-  // approves a booking and closes the tab means the requester never gets the
-  // invite, and webmention.ts:130 runs its whole job after a 202, by which point
-  // the sender has always disconnected. A listener changes no subrequest
-  // behaviour at all, which is why this half is safe to take alone.
-  //
-  // THE RUNTIME VALIDATES THIS ARRAY AND THE DRY RUN DOES NOT, which is the
-  // reverse of where you would look. Measured 2026-08-28 on wrangler 4.127.0 with
-  // "definitely_not_a_real_flag_xyz" in here: `wrangler deploy --dry-run` exits
-  // 0 and says nothing, while booting the real Worker through
-  // createTestHarness() dies with `No such compatibility flag:
-  // definitely_not_a_real_flag_xyz`. So `bun run routes:check` is the gate that
-  // makes acceptance mean something, and CI already runs it inside `validate`.
-  // Same control idiom as --x-bogus-flag, aimed one layer lower.
-  //
-  // WHAT LOCAL DEV CANNOT TELL YOU, so nobody re-runs it: the in-process harness
-  // never delivers a hang-up. A throwaway Worker booted four times (no flags,
-  // enable_request_signal, disable_request_signal, request_signal_passthrough)
-  // reported `signal` present, an AbortSignal, and listenable in ALL FOUR, and
-  // `aborted` stayed false in all four after a raw socket was destroyed 120ms
-  // into a 600ms handler. So the property is not what this flag adds here, the
-  // FIRING is, and the firing is a production measurement. Expect route.aborted
-  // to read false under `bun run dev` and routes:check by construction.
-  //
-  // `new_module_registry` is the rewritten module loader workerd shipped in
-  // 2026-09 (blog.cloudflare.com/workers-module-registry-nodejs): specifiers
-  // parse as real URLs, `node:` resolves to one instance whatever the import
-  // path, `import.meta.url` / `.main` / `.resolve()` work, import attributes are
-  // VALIDATED (`with { type: "json" }` on a non-JSON module throws, an unknown
-  // attribute throws) instead of ignored, `require()` of a module with top-level
-  // await throws ERR_REQUIRE_ASYNC_MODULE, and modules compile on first import.
-  // It is NOT date-gated: no compatibilityDate bump ever delivers it, so like
-  // the flag above this key is the only door. Same for the three auxiliary
-  // Workers and cal's test config, which carry it too so nothing here boots on
-  // a different loader from the rest.
-  //
-  // What it changes for THIS tree, checked before the flag went in (2026-09-11):
-  // nothing at runtime. The five `with { type: "json" }` imports in src/worker
-  // are the spec-correct form and esbuild inlines them before workerd ever sees
-  // a specifier; there is no `import.meta`, no `require()`, no wasm, and no
-  // query-string specifier in src/worker, cal/src, serendipity or the three
-  // auxiliaries. The pinned workerd (1.20260908.1 behind wrangler 4.130.0)
-  // knows the flag, and `bun run routes:check` boots the real Worker on it,
-  // which is the gate the paragraph above says makes acceptance mean anything.
-  //
+  // The sibling flag `request_signal_passthrough` stays deliberately off: it
+  // forwards client aborts to outbound subrequests, which would cancel
+  // `waitUntil` work that intentionally outlives the response (cal's six Resend
+  // sends, webmention.ts post-202 processing).
+  compatibilityDate: "2026-11-27",
   // webcrypto_modern_algorithms (2026-10-01) puts ML-DSA and ML-KEM in
   // crypto.subtle, on BoringSSL. AadharshBot's sig2 is the one consumer: it
   // signs ML-DSA-44 natively at ~0.12ms, where the pure-JS version that was
@@ -103,7 +53,7 @@ const worker = defineWorker({
   // algorithm by name and botauth.ts drops sig2, logging once per isolate, so
   // losing this flag degrades to sig1 alone rather than failing a request.
   // Cloudflare gates it "while the specification is still moving".
-  compatibilityFlags: ["enable_request_signal", "new_module_registry", "webcrypto_modern_algorithms"],
+  compatibilityFlags: ["webcrypto_modern_algorithms"],
 
   // Workers Cache sits in front of the public-response entrypoint below. The
   // default dispatcher stays uncached because it owns mutations, per-visitor

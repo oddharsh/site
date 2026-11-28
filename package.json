@@ -84,6 +84,7 @@
     "canary:wrangler": "bun tools/canary-wrangler.ts",
     "canary:browsers": "bun tools/canary-browsers.ts",
     "wrangler:pin": "bun tools/bump-wrangler-pin.ts",
+    "compat:pin": "bun tools/bump-compat-date.ts",
     "timbrado": "bun node_modules/timbrado/src/cli.ts",
     "node:pin": "bun tools/check-node-pin.ts",
     "speculation:report": "bun tools/speculation-report.ts",
