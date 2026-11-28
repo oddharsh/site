@@ -5,7 +5,7 @@
 // comment, and one 400 ms outlier is a big median-free number from a GC.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FLOOR, P_MAX, median, signTest, verdict } from "../lib/paint-diff.ts";
+import { FLOOR, P_MAX, controlMisses, median, placeboSlice, signTest, verdict } from "../lib/paint-diff.ts";
 
 test("the sign test gives the exact two-sided binomial tail", () => {
   assert.equal(signTest(9, 0), 2 / 512);
@@ -82,4 +82,36 @@ test("a faster HEAD is moved too, with a negative change", () => {
 
 test("unpaired loads are refused", () => {
   assert.throws(() => verdict("fcp", [1, 2], [1]), /2 base loads against 1 HEAD loads/);
+});
+
+// PR 1899's first run, as read: the pushed-block control's FCP leaned -16 ms in
+// 8 of 9 pairs, exactly the floor, while its CLS moved +0.026 in all 9.
+const block = { fcp: [300, 300, 300, 300, 300, 300, 300, 300, 300], fcpHead: [284, 284, 284, 284, 284, 284, 284, 284, 310] };
+
+test("a planted control judges only its own metric", () => {
+  const fcp = verdict("fcp", block.fcp, block.fcpHead);
+  assert.equal(fcp.delta, -16);
+  assert.equal(fcp.moved, true);
+  const shifted = verdict("cls", Array(9).fill(0), Array(9).fill(0.026));
+  const still = verdict("cls", Array(9).fill(0), Array(9).fill(0));
+  assert.deepEqual(controlMisses("cls", { fcp, cls: shifted }), []);
+  assert.deepEqual(controlMisses("cls", { fcp, cls: still }), ["cls"], "a planted shift that never moved CLS must read blind");
+});
+
+test("the unplanted control judges both metrics", () => {
+  const fcp = verdict("fcp", block.fcp, block.fcpHead);
+  const flat = verdict("fcp", block.fcp, block.fcp);
+  const still = verdict("cls", Array(9).fill(0), Array(9).fill(0));
+  const shifted = verdict("cls", Array(9).fill(0), Array(9).fill(0.026));
+  assert.deepEqual(controlMisses(null, { fcp: flat, cls: still }), []);
+  assert.deepEqual(controlMisses(null, { fcp, cls: still }), ["fcp"], "an unplanted FCP move must read blind");
+  assert.deepEqual(controlMisses(null, { fcp: flat, cls: shifted }), ["cls"]);
+});
+
+test("the placebo slice spreads its pages and turns with the commit", () => {
+  const pages = ["/a", "/b", "/c", "/d", "/e", "/f", "/g"];
+  assert.deepEqual(placeboSlice(pages, 3, "00000000ff"), ["/a", "/c", "/e"]);
+  assert.deepEqual(placeboSlice(pages, 3, "00000005ff"), ["/f", "/a", "/c"]);
+  assert.deepEqual(placeboSlice(pages, 0, "00000005ff"), []);
+  assert.deepEqual(placeboSlice(pages.slice(0, 2), 3, "00000005ff"), ["/a", "/b"]);
 });
