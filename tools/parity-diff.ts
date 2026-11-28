@@ -57,7 +57,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
-import { changedPages } from "./lib/changed-pages.ts";
+import { comparePages } from "./lib/changed-pages.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { changedPixels, median } from "./lib/parity-diff.ts";
 import type { PixelDiff } from "./lib/parity-diff.ts";
@@ -390,7 +390,7 @@ try {
   if (values.only) {
     paths = values.only.split(",");
   } else {
-    const changed = await changedPages(base.url, head.url, join(headDir, "config/site-manifest.json"));
+    const { changed } = await comparePages(base.url, head.url, join(headDir, "config/site-manifest.json"));
     paths = changed.slice(0, maxPages);
     const left = changed.slice(maxPages);
     console.log(`parity:diff: ${changed.length} page(s) serve a different document; reading ${paths.join(", ") || "none"}`);

@@ -20,21 +20,28 @@
 // back, in a fresh context with a cold cache, at 390px under 4x CPU throttle
 // and a 50 Mbps / 40 ms link. lib/paint-diff.ts turns the pairs into a verdict.
 //
+// --placebo pages (3 by default) serve the same document on both sides and get
+// read the same way, in their own section. Identical bytes make any move there
+// the runner's noise or a reach the byte hash can't see: Worker time to first
+// byte, Early Hints, or what the page fetches after load.
+//
 // THE CONTROLS RUN EVERY TIME, before the sweep, on a blocking-CSS fixture from HEAD on
 // both sides: unplanted, nothing may move (the noise floor); with every
 // stylesheet held 150 ms, FCP must move; with a 300px block pushed in above the
-// content, CLS must move. A control that misses exits 2 ("blind").
+// content, CLS must move. A planted control judges only its own metric. A
+// control that misses exits 2 ("blind").
 import { chromium } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
+import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
-import { changedPages } from "./lib/changed-pages.ts";
-import { FLOOR, P_MAX, verdict } from "./lib/paint-diff.ts";
+import { comparePages } from "./lib/changed-pages.ts";
+import { FLOOR, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
 import { serveCheckout } from "./lib/serve-checkout.ts";
-import type { Metric, Verdict } from "./lib/paint-diff.ts";
+import type { Metric, Pairs, Verdict } from "./lib/paint-diff.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values, positionals } = parseArgs({
@@ -43,11 +50,12 @@ const { values, positionals } = parseArgs({
     only: { type: "string" },
     runs: { type: "string", default: "9" },
     "max-pages": { type: "string", default: "12" },
+    placebo: { type: "string", default: "3" },
     out: { type: "string" },
   },
 });
 if (positionals.length !== 1) {
-  console.error("usage: bun run paint:diff <base-checkout> [--only /a,/b] [--runs 9] [--max-pages 12] [--out file.md]");
+  console.error("usage: bun run paint:diff <base-checkout> [--only /a,/b] [--runs 9] [--max-pages 12] [--placebo 3] [--out file.md]");
   process.exit(64);
 }
 const baseDir = resolve(positionals[0]);
@@ -57,6 +65,8 @@ const runs = Number(values.runs);
 if (!Number.isInteger(runs) || runs < 6) throw new Error(`--runs: a whole number of at least 6, got ${values.runs}`);
 const maxPages = Number(values["max-pages"]);
 if (!Number.isInteger(maxPages) || maxPages < 1) throw new Error(`--max-pages: a whole number, got ${values["max-pages"]}`);
+const placebo = Number(values.placebo);
+if (!Number.isInteger(placebo) || placebo < 0) throw new Error(`--placebo: a whole number, got ${values.placebo}`);
 
 /** The visitor modelled: a phone on the 50 Mbps link the byte decisions assume. */
 const VIEWPORT = { width: 390, height: 844 };
@@ -107,7 +117,7 @@ async function load(browser: Browser, side: Side, path: string): Promise<Load> {
   }
 }
 
-type Reading = { path: string; fcp: Verdict; cls: Verdict } | { path: string; skipped: string };
+type Reading = { path: string; fcp: Verdict; cls: Verdict; pairs: Record<Metric, Pairs> } | { path: string; skipped: string };
 
 /** `runs` pairs, alternating which side loads first so neither always gets the warmer moment. */
 async function compare(browser: Browser, base: Side, head: Side, path: string): Promise<Reading> {
@@ -130,8 +140,9 @@ async function compare(browser: Browser, base: Side, head: Side, path: string): 
     if (bad) return { path, skipped: `${name} answered ${bad.status}` };
     if (side.some((l) => Number.isNaN(l.fcp))) return { path, skipped: `${name} never painted content` };
   }
-  const pick = (side: Load[], metric: Metric) => side.map((l) => l[metric]);
-  return { path, fcp: verdict("fcp", pick(a, "fcp"), pick(b, "fcp")), cls: verdict("cls", pick(a, "cls"), pick(b, "cls")) };
+  const pick = (metric: Metric): Pairs => ({ base: a.map((l) => l[metric]), head: b.map((l) => l[metric]) });
+  const pairs = { fcp: pick("fcp"), cls: pick("cls") };
+  return { path, fcp: verdict("fcp", pairs.fcp.base, pairs.fcp.head), cls: verdict("cls", pairs.cls.base, pairs.cls.head), pairs };
 }
 
 /** Each control as [what it plants, the metric it must move, or none for the noise floor]. */
@@ -175,46 +186,87 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
       continue;
     }
     lines.push(`${what}: FCP ${signed(r.fcp.delta, "ms")}${r.fcp.moved ? " (moved)" : ""}, CLS ${signed(r.cls.delta)}${r.cls.moved ? " (moved)" : ""}`);
-    for (const metric of ["fcp", "cls"] as const) {
-      const moved = r[metric].moved;
-      if (must === metric && !moved) blind.push(`${metric}: ${what} on ${CONTROL_PAGE} read ${signed(r[metric].delta)}, not flagged`);
-      if (must !== metric && moved) blind.push(`${metric}: ${what} on ${CONTROL_PAGE} flagged ${signed(r[metric].delta)} that nothing planted`);
-    }
+    for (const metric of controlMisses(must, r))
+      blind.push(
+        `${metric}: ${what} on ${CONTROL_PAGE} ${must ? "read" : "flagged"} ${signed(r[metric].delta)}${must ? ", not flagged" : " that nothing planted"}`,
+      );
   }
   return { blind, lines };
 }
 
 const signed = (n: number, unit = "") => `${n >= 0 ? "+" : ""}${unit === "ms" ? Math.round(n) : n.toFixed(3)}${unit ? ` ${unit}` : ""}`;
 
-/** The pages to read: --only as given, otherwise every manifest page whose served document differs between the two. */
-async function pagesToRead(base: string, head: string): Promise<{ read: string[]; changed: number; left: string[] }> {
-  if (values.only) return { read: values.only.split(","), changed: 0, left: [] };
-  const changed = await changedPages(base, head, `${root}config/site-manifest.json`);
-  return { read: changed.slice(0, maxPages), changed: changed.length, left: changed.slice(maxPages) };
+/**
+ * The pages to read: --only as given, otherwise every manifest page whose
+ * served document differs between the two, and `same`: --placebo pages whose
+ * document is identical on both sides.
+ */
+async function pagesToRead(base: string, head: string): Promise<{ read: string[]; changed: number; left: string[]; same: string[] }> {
+  if (values.only) return { read: values.only.split(","), changed: 0, left: [], same: [] };
+  const { changed, unchanged } = await comparePages(base, head, `${root}config/site-manifest.json`);
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
+  return { read: changed.slice(0, maxPages), changed: changed.length, left: changed.slice(maxPages), same: placeboSlice(unchanged, placebo, commit) };
 }
 
-function report(readings: Reading[], changed: number, left: string[], control: string[], seconds: number): string {
+type Read = Extract<Reading, { fcp: Verdict }>;
+/** A table row: one page, or the pooled placebo pages. */
+type Row = { path: string; fcp: Verdict; cls: Verdict } | { path: string; skipped: string };
+const isRead = (r: Reading): r is Read => !("skipped" in r);
+/** Whether a verdict counts as moved, given what the placebo pages read on its metric. */
+type Judge = (metric: Metric, v: Verdict) => "moved" | "noise" | "flat";
+
+function table(readings: Row[], judge: Judge): string[] {
   const ms = (n: number) => `${Math.round(n)} ms`;
   const cls = (n: number) => n.toFixed(3);
-  const cell = (v: Verdict, unit: "ms" | "") => `${signed(v.delta, unit)}${v.moved ? " **moved**" : ""}`;
-  const moved = readings.filter((r) => !("skipped" in r) && (r.fcp.moved || r.cls.moved)).length;
+  const mark = { moved: " **moved**", noise: " (within placebo noise)", flat: "" };
+  const cell = (metric: Metric, v: Verdict) => `${signed(v.delta, metric === "fcp" ? "ms" : "")}${mark[judge(metric, v)]}`;
+  const out = ["", "| page | FCP base | FCP HEAD | change | CLS base | CLS HEAD | change |", "|---|--:|--:|--:|--:|--:|--:|"];
+  for (const r of readings) {
+    if ("skipped" in r) out.push(`| \`${r.path}\` | | | ${r.skipped} | | | |`);
+    else
+      out.push(
+        `| \`${r.path}\` | ${ms(r.fcp.base)} | ${ms(r.fcp.head)} | ${cell("fcp", r.fcp)} | ${cls(r.cls.base)} | ${cls(r.cls.head)} | ${cell("cls", r.cls)} |`,
+      );
+  }
+  return out;
+}
+
+function report(readings: Reading[], placebos: Reading[], changed: number, left: string[], control: string[], seconds: number): string {
+  const read = placebos.filter(isRead);
+  const pooled = (metric: Metric) =>
+    placeboRead(
+      metric,
+      read.map((r) => r.pairs[metric]),
+    );
+  const placebo = read.length ? { fcp: pooled("fcp"), cls: pooled("cls") } : undefined;
+  // A changed page that moved no more than a lone placebo page did is within this run's noise.
+  const judgeChanged: Judge = (metric, v) => (!v.moved ? "flat" : Math.abs(v.delta) <= (placebo?.[metric].band ?? 0) ? "noise" : "moved");
+  const judgePlacebo: Judge = (metric, v) => (!v.moved ? "flat" : placebo?.[metric].pooled.moved ? "moved" : "noise");
+  const moved = readings.filter(isRead).filter((r) => judgeChanged("fcp", r.fcp) === "moved" || judgeChanged("cls", r.cls) === "moved").length;
   const out = ["<!-- paint-diff -->", "### First paint and layout shift vs merge base", ""];
   out.push(
     readings.length === 0
-      ? "No page serves a different document, so nothing was read."
+      ? "No page serves a different document, so no changed page was read."
       : `${moved} of ${readings.length} page(s) moved. Chrome at ${VIEWPORT.width}px, ${CPU_THROTTLE}x CPU, ${LINK.downloadThroughput / 125000} Mbps and ${LINK.latency} ms RTT, ${runs} cold loads per side, base and HEAD back to back.`,
   );
   if (!values.only)
     out.push(`${changed} page(s) serve a different document${left.length ? `; the first ${readings.length} were read, and ${left.join(", ")} were not` : ""}.`);
-  if (readings.length) {
-    out.push("", "| page | FCP base | FCP HEAD | change | CLS base | CLS HEAD | change |", "|---|--:|--:|--:|--:|--:|--:|");
-    for (const r of readings) {
-      if ("skipped" in r) out.push(`| \`${r.path}\` | | | ${r.skipped} | | | |`);
-      else
-        out.push(
-          `| \`${r.path}\` | ${ms(r.fcp.base)} | ${ms(r.fcp.head)} | ${cell(r.fcp, "ms")} | ${cls(r.cls.base)} | ${cls(r.cls.head)} | ${cell(r.cls, "")} |`,
-        );
-    }
+  if (readings.length) out.push(...table(readings, judgeChanged));
+  if (placebos.length) {
+    const together = placebo ? (["fcp", "cls"] as const).filter((m) => placebo[m].pooled.moved) : [];
+    const alone = read.filter((r) => judgePlacebo("fcp", r.fcp) === "noise" || judgePlacebo("cls", r.cls) === "noise").length;
+    const all = placebo ? [{ path: `all ${read.length}, pooled`, fcp: placebo.fcp.pooled, cls: placebo.cls.pooled }] : [];
+    out.push(
+      "",
+      "#### Pages that serve the same document",
+      "",
+      together.length
+        ? `Pooled, these pages moved on ${together.map((m) => m.toUpperCase()).join(" and ")} without a byte change. The documents are identical, so the cause is in how they were served (the Worker, Early Hints, a header the hash skips) or in what they fetch after load.`
+        : alone
+          ? `${alone} of ${placebos.length} passed the test alone, on identical bytes, and the pool did not. That is the runner's noise, so a changed page that moved no more than it is marked as within it.`
+          : `${placebos.length} sampled page(s) with identical bytes on both sides read flat, alone and pooled.`,
+      ...table([...placebos, ...all], judgePlacebo),
+    );
   }
   out.push(
     "",
@@ -222,7 +274,9 @@ function report(readings: Reading[], changed: number, left: string[], control: s
     "",
     `Each change is the median of HEAD minus base over the ${runs} pairs. It is **moved** when a sign test puts the split under p ${P_MAX} and the median is at least ${FLOOR.fcp} ms of FCP or ${FLOOR.cls} of CLS (tools/lib/paint-diff.ts). Advisory: nothing here fails the PR.`,
     "",
-    `Controls on \`${CONTROL_PAGE}\`, HEAD against itself:`,
+    "The same-document pages are a slice of the unchanged ones, turned by the HEAD commit so each push reads different ones. Identical bytes make them a placebo: a move there is the runner or the serving path, never the document.",
+    "",
+    `Controls on \`${CONTROL_PAGE}\`, HEAD against itself. A planted control must move its own metric; only the unplanted one judges both:`,
     "",
     ...control.map((l) => `- ${l}`),
     "",
@@ -244,10 +298,10 @@ try {
       for (const line of blind) console.error(`paint:diff is BLIND. ${line}`);
       code = 2;
     } else {
-      const { read, changed, left } = await pagesToRead(base.url, head.url);
+      const { read, changed, left, same } = await pagesToRead(base.url, head.url);
       console.log(`paint:diff: ${values.only ? "reading" : `${changed} page(s) serve a different document; reading`} ${read.join(", ") || "none"}`);
-      const readings: Reading[] = [];
-      for (const path of read) {
+      if (same.length) console.log(`paint:diff: and ${same.join(", ")}, which serve the same document on both sides`);
+      const readOne = async (path: string): Promise<Reading> => {
         const at = performance.now();
         const r = await compare(browser, { url: base.url }, { url: head.url }, path);
         const took = `${((performance.now() - at) / 1000).toFixed(0)} s`;
@@ -256,9 +310,13 @@ try {
             ? `${path}  skipped: ${r.skipped}`
             : `${path}  FCP ${signed(r.fcp.delta, "ms")} p=${r.fcp.p.toFixed(3)}  CLS ${signed(r.cls.delta)} p=${r.cls.p.toFixed(3)}  (${took})`,
         );
-        readings.push(r);
-      }
-      const markdown = report(readings, changed, left, lines, (performance.now() - started) / 1000);
+        return r;
+      };
+      const readings: Reading[] = [];
+      for (const path of read) readings.push(await readOne(path));
+      const placebos: Reading[] = [];
+      for (const path of same) placebos.push(await readOne(path));
+      const markdown = report(readings, placebos, changed, left, lines, (performance.now() - started) / 1000);
       if (values.out) writeFileSync(values.out, markdown);
       else console.log(`\n${markdown}`);
     }

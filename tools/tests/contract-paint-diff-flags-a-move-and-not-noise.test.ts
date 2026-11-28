@@ -5,7 +5,7 @@
 // comment, and one 400 ms outlier is a big median-free number from a GC.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FLOOR, P_MAX, median, signTest, verdict } from "../lib/paint-diff.ts";
+import { FLOOR, P_MAX, controlMisses, median, placeboRead, placeboSlice, signTest, verdict } from "../lib/paint-diff.ts";
 
 test("the sign test gives the exact two-sided binomial tail", () => {
   assert.equal(signTest(9, 0), 2 / 512);
@@ -82,4 +82,62 @@ test("a faster HEAD is moved too, with a negative change", () => {
 
 test("unpaired loads are refused", () => {
   assert.throws(() => verdict("fcp", [1, 2], [1]), /2 base loads against 1 HEAD loads/);
+});
+
+// PR 1899's first run, as read: the pushed-block control's FCP leaned -16 ms in
+// 8 of 9 pairs, exactly the floor, while its CLS moved +0.026 in all 9.
+const block = { fcp: [300, 300, 300, 300, 300, 300, 300, 300, 300], fcpHead: [284, 284, 284, 284, 284, 284, 284, 284, 310] };
+
+test("a planted control judges only its own metric", () => {
+  const fcp = verdict("fcp", block.fcp, block.fcpHead);
+  assert.equal(fcp.delta, -16);
+  assert.equal(fcp.moved, true);
+  const shifted = verdict("cls", Array(9).fill(0), Array(9).fill(0.026));
+  const still = verdict("cls", Array(9).fill(0), Array(9).fill(0));
+  assert.deepEqual(controlMisses("cls", { fcp, cls: shifted }), []);
+  assert.deepEqual(controlMisses("cls", { fcp, cls: still }), ["cls"], "a planted shift that never moved CLS must read blind");
+});
+
+test("the unplanted control judges both metrics", () => {
+  const fcp = verdict("fcp", block.fcp, block.fcpHead);
+  const flat = verdict("fcp", block.fcp, block.fcp);
+  const still = verdict("cls", Array(9).fill(0), Array(9).fill(0));
+  const shifted = verdict("cls", Array(9).fill(0), Array(9).fill(0.026));
+  assert.deepEqual(controlMisses(null, { fcp: flat, cls: still }), []);
+  assert.deepEqual(controlMisses(null, { fcp, cls: still }), ["fcp"], "an unplanted FCP move must read blind");
+  assert.deepEqual(controlMisses(null, { fcp: flat, cls: shifted }), ["cls"]);
+});
+
+test("the placebo slice spreads its pages and turns with the commit", () => {
+  const pages = ["/a", "/b", "/c", "/d", "/e", "/f", "/g"];
+  assert.deepEqual(placeboSlice(pages, 3, "00000000ff"), ["/a", "/c", "/e"]);
+  assert.deepEqual(placeboSlice(pages, 3, "00000005ff"), ["/f", "/a", "/c"]);
+  assert.deepEqual(placeboSlice(pages, 0, "00000005ff"), []);
+  assert.deepEqual(placeboSlice(pages.slice(0, 2), 3, "00000005ff"), ["/a", "/b"]);
+});
+
+// Two CI runs on PR 1906, on identical bytes. The first, with no plant:
+// /reading leaned +20 ms in 8 of 9 pairs (p 0.039), the other two read even.
+// The second, with every document held 60 ms in the Worker: all three leaned
+// later, and only one page cleared the test alone.
+const even = { base: [260, 270, 250, 280, 265, 255, 275, 262, 268], head: [262, 266, 254, 276, 270, 250, 280, 258, 268] };
+const leaning = { base: Array(9).fill(220), head: [240, 240, 240, 240, 240, 240, 240, 240, 210] };
+const delayed = { base: Array(9).fill(300), head: [328, 328, 328, 328, 328, 328, 328, 290, 290] };
+
+test("one placebo page moving alone is noise, and sets the band", () => {
+  assert.equal(verdict("fcp", leaning.base, leaning.head).moved, true);
+  const r = placeboRead("fcp", [even, leaning, even]);
+  assert.equal(r.pooled.moved, false, "a lone lean must not move the pool");
+  assert.equal(r.band, 20);
+  assert.equal(placeboRead("fcp", [even, even, even]).band, 0);
+});
+
+test("a delay that leans every page moves the pool, though 2 of 3 pages miss alone", () => {
+  assert.equal(verdict("fcp", delayed.base, delayed.head).moved, false, "7 of 9 is not moved alone");
+  const r = placeboRead("fcp", [delayed, leaning, delayed]);
+  assert.equal(r.pooled.moved, true, "a shared lean must move the pool");
+  assert.equal(r.pooled.higher, 22);
+  assert.equal(r.pooled.lower, 5);
+  assert.equal(r.pooled.delta, 28);
+  assert.equal(r.band, 0);
 });

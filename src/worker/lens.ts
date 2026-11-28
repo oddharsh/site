@@ -1717,7 +1717,7 @@ footer a { color:var(--link); }
 `,
     body: unsafeHtml(`
     <h1>The Other Web</h1>
-    <p class="lx-lede">Every page has two audiences: the person looking at it and the machine reading over their shoulder. The semantic web asked publishers to mark meaning; today&rsquo;s models scrape the human page; the next web must decide how machines act. Paste one URL to compare the human page, the HTTP response, and the browser-rendered result. Fetched server-side, honestly, as <a href="/bot">AadharshBot</a>.</p>
+    <p class="lx-lede">Every page has two audiences: the person looking at it and the machine reading over their shoulder. The semantic web asked publishers to mark meaning; today's models scrape the human page; the next web must decide how machines act. Paste one URL to compare the human page, the HTTP response, and the browser-rendered result. Fetched server-side, honestly, as <a href="/bot">AadharshBot</a>.</p>
     ${lensStateOfWebRail()}
     <!-- both "?" triggers open a <dialog> through script, so with JS off they are
          buttons that do nothing. The rail's numbers are plain SSR'd text and stay.
