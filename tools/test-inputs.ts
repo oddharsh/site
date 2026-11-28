@@ -18,6 +18,7 @@
 //   bun tools/test-inputs.ts select --map map.json --why   files to run, one a line
 //   bun tools/test-inputs.ts run --map map.json            the suite, narrowed
 //   bun tools/test-inputs.ts run --map map.json --since-last-run
+//   bun tools/test-inputs.ts run --map map.json --sample 5  and 1 in 5 of the files it would skip
 //
 // `run` is validate's suite step. With no map (a push to main restores none),
 // or a map whose commit can't be fetched, or a global change, it runs the
@@ -287,6 +288,22 @@ export function select(map: InputMap | null, tests: string[], { paths: changed, 
   return { run: tests.filter((t) => why[t]), skip: tests.filter((t) => !why[t]), why };
 }
 
+/**
+ * `selection` with 1 in `n` of its skipped files moved to run, so a read the
+ * trace never saw (a branch it didn't take) still runs every few pushes. The
+ * slice turns with `turn`, in practice HEAD's hash: a PR's CI runs on its
+ * merge commit, which moves on every push. browser:check's --sample has the
+ * same shape. Main runs every file, so a sampled file that fails on a PR is a
+ * reach the map missed, or a flake, and never a failure main already had.
+ */
+export function sample(selection: Selection, n: number, turn: number): Selection {
+  const k = turn % n;
+  const picked = selection.skip.filter((_, i) => i % n === k);
+  const why = { ...selection.why };
+  for (const test of picked) why[test] = `sampled (slice ${k + 1} of ${n})`;
+  return { run: [...selection.run, ...picked], skip: selection.skip.filter((_, i) => i % n !== k), why };
+}
+
 const gitAt = (root: string, ...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
 const git = (...args: string[]) => gitAt(ROOT, ...args);
 
@@ -439,6 +456,13 @@ if (import.meta.main) {
       const change = changeSince(ROOT, last?.tree ?? loaded.map.commit, now.tree);
       selection = select(loaded.map, tests, change);
       reason = `${change.paths.length} changed path(s) since ${last ? "the last green run" : loaded.map.commit.slice(0, 8)}`;
+      const n = Number(arg("--sample") ?? 0);
+      if (!Number.isInteger(n) || n < 0) throw new Error(`--sample takes a whole number, got ${arg("--sample")}`);
+      if (n > 0) {
+        const reached = selection.run.length;
+        selection = sample(selection, n, parseInt(now.head.slice(0, 8), 16));
+        reason += `; ${reached} reached, ${selection.run.length - reached} sampled from the rest`;
+      }
     }
     const { run, skip, why } = selection;
     console.error(`test-inputs: ${reason}; running ${run.length} of ${tests.length} test files`);
@@ -461,7 +485,9 @@ if (import.meta.main) {
       process.exit(status);
     }
   } else {
-    console.error("usage: bun tools/test-inputs.ts trace --out FILE | select --map FILE [--why] [--since-last-run] | run --map FILE [--since-last-run]");
+    console.error(
+      "usage: bun tools/test-inputs.ts trace --out FILE | select --map FILE [--why] [--since-last-run] [--sample N] | run --map FILE [--since-last-run] [--sample N]",
+    );
     process.exit(2);
   }
 }

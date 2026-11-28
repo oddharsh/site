@@ -90,7 +90,9 @@ const contract = (name: string) => {
 };
 
 // The suite as validate runs it on a pull request: narrowed by the traced input
-// map at test-inputs.json (gotcha 111), or whole when there is none.
+// map at test-inputs.json (gotcha 111), or whole when there is none. It leaves
+// out CI's --sample 5 on purpose: a sampled file could run the planted test by
+// luck, 1 push in 5, and hide a selector that missed it.
 const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
 export const CONTROLS: Control[] = [

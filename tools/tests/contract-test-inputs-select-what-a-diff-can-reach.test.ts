@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accesses, changeSince, entry, lockPackages, packageOf, select, snapshot, suiteCommand } from "../test-inputs.ts";
+import { accesses, changeSince, entry, lockPackages, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
 import type { InputMap } from "../test-inputs.ts";
 
 // tools/test-inputs.ts reads `strace -f -y` logs. These lines are that format,
@@ -221,4 +221,18 @@ test("test-inputs: a snapshot diff names edits, deletions and untracked files, s
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("test-inputs: --sample runs 1 in n of the skipped files, and n turns cover each exactly once", () => {
+  const skip = ["s0", "s1", "s2", "s3", "s4", "s5", "s6"];
+  const selection = { run: ["r0"], skip, why: { r0: "reads docs/GOTCHAS.md" } };
+  assert.deepEqual(sample(selection, 3, 7), {
+    run: ["r0", "s1", "s4"],
+    skip: ["s0", "s2", "s3", "s5", "s6"],
+    why: { r0: "reads docs/GOTCHAS.md", s1: "sampled (slice 2 of 3)", s4: "sampled (slice 2 of 3)" },
+  });
+  const turns = [0, 1, 2].map((turn) => sample(selection, 3, turn).run.slice(1));
+  assert.deepEqual(turns.flat().sort(), skip, "3 turns of n=3 run every skipped file once");
+  assert.deepEqual(sample(selection, 1, 12345).skip, [], "n=1 runs everything");
+  assert.deepEqual(sample({ run: ["r0"], skip: [], why: {} }, 5, 2).run, ["r0"], "nothing skipped, nothing to sample");
 });
