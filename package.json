@@ -56,6 +56,7 @@
     "ua:survey": "bun tools/ua-survey.ts",
     "user-bytes": "bun tools/user-bytes.ts",
     "paint:diff": "node tools/paint-diff.ts",
+    "parity:diff": "node tools/parity-diff.ts",
     "test": "bun test --parallel=4 --no-isolate --timeout=30000 --timings=config/test-timings.json --preload ./tools/lib/no-network.ts ./tools/tests/ ./src/",
     "conflicts": "bun tools/conflict-triage.ts",
     "inflight": "bun tools/inflight.ts",
@@ -84,6 +85,7 @@
     "canary:wrangler": "bun tools/canary-wrangler.ts",
     "canary:browsers": "bun tools/canary-browsers.ts",
     "wrangler:pin": "bun tools/bump-wrangler-pin.ts",
+    "compat:pin": "bun tools/bump-compat-date.ts",
     "timbrado": "bun node_modules/timbrado/src/cli.ts",
     "node:pin": "bun tools/check-node-pin.ts",
     "speculation:report": "bun tools/speculation-report.ts",
@@ -99,7 +101,7 @@
     "webmention:eval": "bun tools/webmention-sort-eval.ts"
   },
   "devDependencies": {
-    "@cloudflare/config": "1.0.0-rc.4",
+    "@cloudflare/config": "1.0.0-rc.5",
     "@types/bun": "1.4.5",
     "av2-tone": "github:oddharsh/av2-tone#462f9ca175a5e4f9c1640ed6d8a47266e2590418",
     "lightningcss": "1.33.0",

@@ -34,8 +34,8 @@
 //     test, because an automation can exist and still send nowhere: it names
 //     a Notifications policy, and the policy names the webhook it delivers
 //     to. The route reads FIRED only when an enabled automation's enabled
-//     policy delivers to a Claude Code routine's fire URL, and that webhook's
-//     last delivery didn't fail (gotcha 93).
+//     policy delivers to a Claude Code destination naming a routine, and that
+//     destination's last delivery didn't fail (gotcha 93).
 
 // `recent` is the count in the canary's freshness window, for the readings
 // the cadence and ledger rules judge.
@@ -44,9 +44,21 @@ export type Reading = { kind: "read"; count: number; last: string | null; recent
 // The Issues route as three Cloudflare lists, in the shapes the API returns:
 // `cf observability issues automations list`, `cf alerting policies list` and
 // `cf alerting destinations webhooks list`.
-export type Automation = { id: string; name?: string; enabled: boolean; policyId: string };
+// Read 2026-11-28 from the first dashboard-made route: the automation names its
+// policy as `ansPolicyId`, and the Issues dashboard's Claude Code destination
+// is a webhook of `type: "claude_code"` whose `url` comes back masked
+// ("https://api.anthropic.com/...") with the routine in `configuration`.
+export type Automation = { id: string; name?: string; enabled: boolean; ansPolicyId: string };
 export type Policy = { id: string; name: string; enabled: boolean; mechanisms: { webhooks?: { id: string }[]; email?: { id: string }[] } };
-export type Webhook = { id: string; name: string; url: string; last_success?: string | null; last_failure?: string | null };
+export type Webhook = {
+  id: string;
+  name: string;
+  url: string;
+  type?: string;
+  configuration?: { routine_id?: string };
+  last_success?: string | null;
+  last_failure?: string | null;
+};
 export type Route = { kind: "read"; automations: Automation[]; policies: Policy[]; webhooks: Webhook[] } | { kind: "unreadable"; reason: string };
 
 // The busiest UTC day's observability ingestion, account-wide, in the bytes
@@ -64,8 +76,8 @@ export const FREE_INGEST_BYTES_PER_DAY = 500_000_000;
 // spans), 24% of the cap.
 const INGEST_BROKEN_SHARE = 0.5;
 
-// A routine's API trigger, https://code.claude.com/docs/en/routines#add-an-api-trigger.
-const ROUTINE_FIRE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/(trig_[A-Za-z0-9]+)\/fire$/;
+// The routine a Claude Code destination fires, or undefined for any other webhook.
+const routineOf = (w: Webhook) => (w.type === "claude_code" ? w.configuration?.routine_id : undefined);
 
 export type Readings = {
   days: number;
@@ -129,9 +141,9 @@ function route(r: Route, issues: number): Row {
 
   const sends: string[] = [];
   for (const a of enabled) {
-    const policy = r.policies.find((p) => p.id === a.policyId);
+    const policy = r.policies.find((p) => p.id === a.ansPolicyId);
     if (!policy) {
-      sends.push(`${a.name ?? a.id} names policy ${a.policyId}, which doesn't exist`);
+      sends.push(`${a.name ?? a.id} names policy ${a.ansPolicyId}, which doesn't exist`);
       continue;
     }
     if (!policy.enabled) {
@@ -139,7 +151,7 @@ function route(r: Route, issues: number): Row {
       continue;
     }
     const hooks = (policy.mechanisms.webhooks ?? []).map((m) => r.webhooks.find((w) => w.id === m.id)).filter((w) => w !== undefined);
-    const routine = hooks.find((w) => ROUTINE_FIRE.test(w.url));
+    const routine = hooks.find((w) => routineOf(w) !== undefined);
     if (!routine) {
       const to = [...hooks.map((w) => `webhook "${w.name}"`), ...(policy.mechanisms.email ?? []).map(() => "email")];
       sends.push(`${a.name ?? a.id} sends to ${to.length ? to.join(", ") : "nothing"}, not a Claude Code routine`);
@@ -151,7 +163,7 @@ function route(r: Route, issues: number): Row {
       sends.push(`${a.name ?? a.id} reaches webhook "${routine.name}", whose last delivery failed at ${failure}`);
       continue;
     }
-    const trigger = ROUTINE_FIRE.exec(routine.url)?.[1];
+    const trigger = routineOf(routine);
     const delivered = routine.last_success ? `, last delivered ${routine.last_success}` : ", nothing delivered yet";
     return { signal, verdict: "FIRED", detail: `${a.name ?? a.id} reaches routine ${trigger}${delivered}` };
   }

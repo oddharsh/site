@@ -47,16 +47,13 @@
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
-import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createTestHarness } from "wrangler";
-import { reach, rereadsEverything } from "./lib/browser-pages.ts";
-import type { Reach } from "./lib/browser-pages.ts";
+import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { overflows } from "./lib/browser-readings.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
 
@@ -133,72 +130,7 @@ const budget: Budget = JSON.parse(readFileSync(`${root}config/browser-budget.jso
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
 const only = values.only?.split(",");
 const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
-const paths = values.changed === undefined ? every : changedPages(values.changed);
-
-/**
- * The pages a diff against `ref` reaches (lib/browser-pages.ts), and with
- * `--sample n` one in n of the rest, so a reach the map can't see is still
- * read every few PRs. The slice turns with HEAD, which in a PR's CI is the
- * merge commit and moves on every push. A push to main reads every page.
- */
-function changedPages(ref: string): string[] {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
-  const n = values.sample === undefined ? 0 : Number(values.sample);
-  if (!Number.isInteger(n) || n < 0) throw new Error(`--sample takes a whole number, got ${values.sample}`);
-  const changed = [...git("diff", "--name-only", ref), ...git("ls-files", "--others", "--exclude-standard")];
-  const sources = new Map(git("ls-files", "--cached", "--others", "--exclude-standard", "src").map((f) => [f, readFileSync(root + f, "utf8")]));
-  let reached = reach(changed, sources);
-  if ("all" in reached) {
-    // The map gave up, so ask what the Worker serves differently. That can't see
-    // a change to the check itself, which moves the reading without moving a byte.
-    const instrument = rereadsEverything(changed);
-    const start = performance.now();
-    const served = instrument === undefined ? servedChange(ref) : { all: instrument };
-    const took = `${((performance.now() - start) / 1000).toFixed(0)} s`;
-    if ("all" in served) {
-      console.log(`browser:check: every page, since ${reached.all} and ${served.all}`);
-      return every;
-    }
-    console.log(`browser:check: ${reached.all}; ${served.pages.length} page(s) serve different bytes than ${ref} (diffed in ${took})`);
-    reached = served;
-  }
-  const turn = n && parseInt(git("rev-parse", "HEAD")[0].slice(0, 8), 16) % n;
-  const others = n ? every.filter((p) => !reached.pages.includes(p)).filter((_, i) => i % n === turn) : [];
-  console.log(
-    `browser:check: ${changed.length} changed file(s) reach ${reached.pages.join(", ") || "no page"}; sampling ${others.length} more${n ? ` (slice ${turn + 1} of ${n})` : ""}`,
-  );
-  return [...every.filter((p) => reached.pages.includes(p)), ...others];
-}
-
-/**
- * The pages whose served bytes differ between `ref` and this checkout
- * (tools/served-pages.ts in each), or why that can't be told. `ref` is built in
- * a throwaway worktree with its own lockfile, so a dependency bump is compared
- * as it would ship; the Bun binary is the one thing both sides share.
- */
-function servedChange(ref: string): Reach {
-  const dir = mkdtempSync(join(tmpdir(), "served-"));
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
-  try {
-    git("worktree", "add", "--detach", dir, ref);
-    cpSync(`${root}tools/served-pages.ts`, `${dir}/tools/served-pages.ts`);
-    execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: dir, stdio: "ignore" });
-    const playwright = (at: string) => JSON.parse(readFileSync(`${at}/node_modules/playwright-core/package.json`, "utf8")).version;
-    if (playwright(dir) !== playwright(root)) return { all: `playwright-core moved from ${playwright(dir)} to ${playwright(root)}` };
-    const hash = (cwd: string): Record<string, string> => {
-      execFileSync("node", ["tools/served-pages.ts", `${dir}.json`, ...every], { cwd, stdio: "ignore" });
-      return JSON.parse(readFileSync(`${dir}.json`, "utf8"));
-    };
-    const [before, after] = [hash(dir), hash(root)];
-    return { pages: every.filter((p) => before[p] !== after[p]) };
-  } catch (e) {
-    return { all: `the served diff failed (${e instanceof Error ? e.message.split("\n")[0] : e})` };
-  } finally {
-    if (existsSync(`${dir}/.git`)) git("worktree", "remove", "--force", dir);
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(`${dir}.json`, { force: true });
-  }
-}
+const paths = values.changed === undefined ? every : changedPages({ root, ref: values.changed, sample: values.sample, every, check: "browser" });
 
 declare global {
   var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[] };
@@ -261,13 +193,8 @@ type Reading = {
 };
 
 /**
- * WebKit over plain http needs one directive taken out of each document's CSP.
- * Every page sends `upgrade-insecure-requests`, and WebKit applies it to
- * http://127.0.0.1 where Chrome exempts loopback: each stylesheet and script
- * was re-requested over https, failed its TLS handshake, and the first WebKit
- * sweep read 77 unstyled pages as 255 sideways scrolls (2026-11-20). Only that
- * directive is removed, only from documents, and only here; a deployment is
- * https and is read untouched. The control that checks /search's taskbar is
+ * WebKit over plain http needs one directive taken out of each document's CSP
+ * (lib/loopback-csp.ts has why). The control that checks /search's taskbar is
  * `position: fixed` is what proves a page was read styled.
  */
 async function prepared(ctx: BrowserContext, base: string): Promise<BrowserContext> {
@@ -282,18 +209,7 @@ async function prepared(ctx: BrowserContext, base: string): Promise<BrowserConte
       document.head.append(style);
     });
   });
-  if (!base.startsWith("http://")) return ctx;
-  await ctx.route(
-    () => true,
-    async (route) => {
-      if (route.request().resourceType() !== "document") return route.fallback();
-      const response = await route.fetch();
-      const headers = { ...response.headers() };
-      const csp = headers["content-security-policy"];
-      if (csp) headers["content-security-policy"] = csp.replace(/;?\s*upgrade-insecure-requests/, "");
-      await route.fulfill({ response, headers });
-    },
-  );
+  await allowLoopbackAssets(ctx, base);
   return ctx;
 }
 

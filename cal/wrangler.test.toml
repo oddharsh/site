@@ -8,10 +8,10 @@ name = "cal-aadhar-sh-tests"
 # 2026-08-23 while the old Vitest pool, which mapped `.js` onto `.ts`, stayed
 # green; tools/tests/contract-every-wrangler-entry-point-exists.test.ts now checks it.
 main = "src/index.ts"
-compatibility_date = "2026-06-01"
-# Mirrors the root cloudflare.config.ts so the harness boots the module on the
-# same loader production runs; the argument for the flag lives there.
-compatibility_flags = ["new_module_registry"]
+compatibility_date = "2026-11-27"
+# 2026-11-27 enables `new_module_registry` and `enable_request_signal` by default,
+# matching the root cloudflare.config.ts.
+compatibility_flags = []
 
 [[kv_namespaces]]
 binding = "BOOKINGS"

@@ -10,6 +10,7 @@
     "moduleResolution": "bundler",
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
+    "noUncheckedSideEffectImports": true,
     // Current diagnostic counts live in ts-baseline.json. The checker
     // rejects regressions and improvements whose baseline was not updated.
     // Full strictness is a separate migration; see tsconfig.json.
