@@ -269,7 +269,7 @@
     // number is the click target that opens it (renderMachine binds it).
     var score =
       field && field.overall != null
-        ? '<button class="lx-verdict-score" type="button" title="Lens field evidence — open Agent-ready?">' + esc(field.overall) + "<span>/100</span></button>"
+        ? '<button class="lx-verdict-score" type="button" title="Lens field evidence: open Agent-ready?">' + esc(field.overall) + "<span>/100</span></button>"
         : "";
     if (!c || !c.tiers || c.tiers.length < 2) {
       return score
@@ -1107,7 +1107,7 @@
               "extractor": rd.extractor ? rd.extractor.name + " " + rd.extractor.version : "readability",
             }
           : {
-              "status": rd == null ? "not run — this lens costs a second fetch" : "extraction failed",
+              "status": rd == null ? "not run: this lens costs a second fetch" : "extraction failed",
               "what it is": "a third-party extractor's opinion, not the served bytes",
               "engine": "readability (Apache-2.0), in its own Worker",
             };
@@ -1132,7 +1132,7 @@
               "load": wd.loadFired ? wd.navMs + " ms" : "load event never fired",
             }
           : {
-              "status": wd == null ? "not run — this lens costs a whole browser instance" : "the trace failed",
+              "status": wd == null ? "not run: this lens costs a whole browser instance" : "the trace failed",
               "what it is": "one cold load recorded over CDP, as a declared bot",
               "why it is opt-in": "ten browser-minutes a day, shared with every other browser lens",
             };
@@ -3065,7 +3065,7 @@
         rate.usdPerMtok +
         "/Mtok (" +
         others +
-        " — checked " +
+        ", checked " +
         (c.checked || "") +
         "); tokens are " +
         c.tokenizer +
@@ -3089,7 +3089,7 @@
       "Today's frontier: llms.txt (2024) plus the AI-crawler controls sites are bolting onto robots rules.",
       kvTable(dir),
     );
-    var md = data.ai && data.ai.markdown ? data.ai.markdown : "(no markdown — non-HTML or empty body)";
+    var md = data.ai && data.ai.markdown ? data.ai.markdown : "(no markdown: non-HTML or empty body)";
     out += section(
       "Markdown rendering",
       { text: bytes(md.length) },
@@ -3188,7 +3188,7 @@
     out += section(
       "The bot scoreboard",
       sbBadge,
-      "robots.txt evaluated per crawler (RFC 9309 longest-match) for " + t.path + ". This is policy, not enforcement — obeying it is voluntary.",
+      "robots.txt evaluated per crawler (RFC 9309 longest-match) for " + t.path + ". This is policy, not enforcement: obeying it is voluntary.",
       '<table class="lx-bots">' + rows + "</table>",
     );
 
@@ -3227,12 +3227,12 @@
     if (paid.http402)
       paidInner +=
         '<div class="lx-fallback-note">This URL answered <b>402 Payment Required</b>' +
-        (paid.x402 ? " with an x402 envelope — a machine-readable invoice." : ".") +
+        (paid.x402 ? " with an x402 envelope, a machine-readable invoice." : ".") +
         "</div>";
     if (paid.x402) paidInner += pre(paid.x402, true);
     if (has(paid.crawlerHeaders)) paidInner += kvTable(paid.crawlerHeaders);
     if (!paidInner)
-      paidInner = '<div class="lx-none">no price signals: no 402, no pay-per-crawl headers. (Almost nobody sets these yet — that is the frontier.)</div>';
+      paidInner = '<div class="lx-none">no price signals: no 402, no pay-per-crawl headers. (Almost nobody sets these yet; that is the frontier.)</div>';
     out += section(
       "Price",
       { text: paid.http402 ? "402" : "free", kind: paid.http402 ? "warn" : "off" },
@@ -3250,7 +3250,7 @@
         '<div class="lx-fallback-note">Our identified fetch was refused with HTTP ' +
         enf.status +
         ". Policy here is enforced, at least against bots that announce themselves.</div>";
-    else enfInner = '<div class="lx-none">our identified fetch went through (HTTP ' + enf.status + ") — no wall between the policy and the content</div>";
+    else enfInner = '<div class="lx-none">our identified fetch went through (HTTP ' + enf.status + "): no wall between the policy and the content</div>";
     enfInner +=
       '<div class="lx-cap" style="margin-top:6px">Honesty note: this enforcement verdict reports only what happened to AadharshBot\'s own signed fetch. The Readiness lens does send six representative crawler user-agents for read-only GET sampling (to observe response differences), but Lens never impersonates a bot to defeat a wall, and the scoreboard above reports published policy, not spoofed probes.</div>';
     out += section(
@@ -3317,7 +3317,7 @@
     var mcp = ag.mcp || {};
     row(
       "/mcp",
-      "MCP endpoint (2024) — tools for models, at run time",
+      "MCP endpoint (2024): tools for models, at run time",
       mcp.verdict === "yes"
         ? "found"
         : mcp.verdict === "likely"
@@ -3340,7 +3340,7 @@
     // knock cannot tell NLWeb-shaped from NLWeb.
     row(
       "/ask",
-      "NLWeb (Microsoft, 2025) — the site as a natural-language endpoint",
+      "NLWeb (Microsoft, 2025): the site as a natural-language endpoint",
       nl.verdict === "likely" ? "likely" : nl.verdict === "maybe" ? "NLWeb-shaped" : nl.verdict === "unknown" ? "no answer" : "absent",
       nl.verdict === "likely" ? "ok" : nl.verdict === "maybe" || nl.verdict === "unknown" ? "warn" : "off",
       nl.detail,
@@ -3351,12 +3351,12 @@
       "in-page tools for browser agents (Chrome/W3C draft)",
       wm.found ? (wm.kind === "bridge" ? "CDN bridge" : "markers found") : "absent",
       wm.found ? "ok" : "off",
-      wm.kind === "bridge" ? "an injected loader proxies this origin's MCP server into the page — " + wm.marker : wm.marker,
+      wm.kind === "bridge" ? "an injected loader proxies this origin's MCP server into the page: " + wm.marker : wm.marker,
     );
     var card = ag.agentCard || {};
     row(
       ".well-known/agent-card.json",
-      "A2A agent card — who this agent is, what it offers",
+      "A2A agent card: who this agent is, what it offers",
       card.present ? "found" : card.unknown ? "no answer" : "absent",
       card.present ? "ok" : card.unknown ? "warn" : "off",
       card.detail || card.note,
@@ -3364,7 +3364,7 @@
     var mn = ag.mdNegotiation || {};
     row(
       "Accept: text/markdown",
-      "content negotiation — the same URL, re-served for machines",
+      "content negotiation: the same URL, re-served for machines",
       mn.supported ? "supported" : mn.error ? "no answer" : "no",
       mn.supported ? "ok" : mn.error ? "warn" : "off",
       mn.supported ? "content-type flips to " + mn.contentType : mn.note || (mn.contentType ? "stays " + mn.contentType : ""),
@@ -3372,7 +3372,7 @@
     var oa = ag.openapi || {};
     row(
       "/openapi.json",
-      "OpenAPI — the build-time API contract",
+      "OpenAPI: the build-time API contract",
       oa.present ? "found" : oa.unknown ? "no answer" : "absent",
       oa.present ? "ok" : oa.unknown ? "warn" : "off",
       oa.detail || oa.note,
@@ -3380,13 +3380,13 @@
     var cat = ag.apiCatalog || {};
     row(
       ".well-known/api-catalog",
-      "RFC 9264 linkset — a catalog of the site's APIs",
+      "RFC 9264 linkset: a catalog of the site's APIs",
       cat.present ? "found" : cat.unknown ? "no answer" : "absent",
       cat.present ? "ok" : cat.unknown ? "warn" : "off",
       cat.detail || cat.note,
     );
     if (ag.aiPlugin && ag.aiPlugin.present) {
-      row(".well-known/ai-plugin.json", "OpenAI plugin manifest (2023, retired) — the fossil record", "found", "ok", ag.aiPlugin.detail);
+      row(".well-known/ai-plugin.json", "OpenAI plugin manifest (2023, retired): the fossil record", "found", "ok", ag.aiPlugin.detail);
     }
     var st = ag.strategy || {};
     var stBadge =
@@ -3439,7 +3439,7 @@
     // AGENTS.md — the CLI wave's instruction file. Present only when a real
     // Markdown body answered (an SPA catch-all doesn't count).
     var am = dsc.agentsMd || {};
-    var amCaption = "2025. Plain-Markdown instructions for an agent working with this service — the CLI era's answer to “where's the contract.”";
+    var amCaption = "2025. Plain-Markdown instructions for an agent working with this service, the CLI era's answer to “where's the contract.”";
     if (am.present) {
       out += section(
         "AGENTS.md",

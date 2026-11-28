@@ -4208,7 +4208,7 @@ export function lensTerms({ finalUrl, status, headers, body, robots, tdmrep, met
     reasons.push(
       restrictiveSignals
         ? { tier: "signaled", why: "declares restrictive Content-Signal preferences in robots.txt" }
-        : { tier: "open", why: "declares Content-Signal preferences, all yes — explicitly open, in writing" },
+        : { tier: "open", why: "declares Content-Signal preferences, all yes: explicitly open, in writing" },
     );
   if (t.directives.noai) reasons.push({ tier: "signaled", why: "sets a noai directive (meta robots / X-Robots-Tag)" });
   if (t.tdmrep.reserved === true)
@@ -4222,11 +4222,11 @@ export function lensTerms({ finalUrl, status, headers, body, robots, tdmrep, met
       why: "declares text and data mining rights not reserved for this path (TDMRep tdm-reservation 0), explicitly open, in writing",
     });
   else if (t.tdmrep.present) reasons.push({ tier: "open", why: "publishes a TDMRep manifest with no rule for this path, so TDM reservation is unset" });
-  if (t.robotsUnknown) reasons.push({ tier: "open", why: "robots.txt could not be read (" + t.robotsError + ") — robots terms unknown, not absent" });
+  if (t.robotsUnknown) reasons.push({ tier: "open", why: "robots.txt could not be read (" + t.robotsError + "): robots terms unknown, not absent" });
   const order = ["open", "signaled", "enforced", "paid"];
   t.spectrum = {
     tier: reasons.reduce((top, r) => (order.indexOf(r.tier) > order.indexOf(top) ? r.tier : top), "open"),
-    reasons: reasons.length ? reasons.map((r) => r.why) : ["no machine terms found — any bot may read anything here, free"],
+    reasons: reasons.length ? reasons.map((r) => r.why) : ["no machine terms found: any bot may read anything here, free"],
   };
   return t;
 }
@@ -4280,9 +4280,9 @@ function lensCost({
   add("markdown", "markdown", "the AI-view rendering below", markdown, LENS_CPT.markdown);
   if (headings && headings.length) {
     const outline = headings.map((h) => "#".repeat(h.level) + " " + h.text).join("\n");
-    add("outline", "outline", "headings only — what an efficient agent asks for first", outline.length, LENS_CPT.markdown);
+    add("outline", "outline", "headings only, what an efficient agent asks for first", outline.length, LENS_CPT.markdown);
   }
-  add("raw", "raw body", "served as-is — already machine-shaped", raw, LENS_CPT.text);
+  add("raw", "raw body", "served as-is, already machine-shaped", raw, LENS_CPT.text);
   return tiers.length ? { tokenizer: "o200k_base, calibrated estimate", checked: "2026-08", rates: LENS_RATES, tiers } : null;
 }
 
@@ -4347,7 +4347,7 @@ export async function lensProbeNlweb(origin, env) {
     // this reopens none of the false positives the tightening below closed.
     const streamed = /^text\/event-stream$/i.test(ct) || /^[^\S\n\r\u2028\u2029]*(event|data):/m.test(head);
     if (streamed && res.ok) return { verdict: "likely", detail: "event stream at /ask (NLWeb streams by default)" };
-    if (json && res.ok) return { verdict: "maybe", detail: "JSON at /ask (HTTP " + res.status + ") — NLWeb-shaped" };
+    if (json && res.ok) return { verdict: "maybe", detail: "JSON at /ask (HTTP " + res.status + "), NLWeb-shaped" };
     // A refusal that NAMES the required parameter is the strongest evidence this
     // probe can get without sending a query, and it was being read as absence.
     // `query` is required by the spec, so a conforming server has to refuse a
@@ -4365,7 +4365,7 @@ export async function lensProbeNlweb(origin, env) {
     if (json && res.status === 401 && www) return { verdict: "likely", detail: "401 + WWW-Authenticate at /ask (auth-gated endpoint)" };
     // A 5xx is our probe failing to get an answer, not the site lacking a door;
     // `unknown` is what the doors tier already renders as "never answered".
-    if (res.status >= 500) return { verdict: "unknown", detail: "HTTP " + res.status + " at /ask — origin did not answer" };
+    if (res.status >= 500) return { verdict: "unknown", detail: "HTTP " + res.status + " at /ask: origin did not answer" };
     return { verdict: "no", detail: "HTTP " + res.status + (ct ? " " + ct : "") };
   } catch (e) {
     return { verdict: "unknown", detail: "probe failed", error: probeErrorText(e) };
@@ -4505,7 +4505,7 @@ export function lensAgentDoors({ llmsTxt, mdNego, mcp, nlweb, webmcp, agentCard,
   let verdict, note;
   if (action.length) {
     verdict = "agent-native";
-    note = "This site publishes action surfaces: " + action.join(", ") + (readable.length ? " — plus " + readable.join(", ") + "." : ".") + hedge;
+    note = "This site publishes action surfaces: " + action.join(", ") + (readable.length ? ", plus " + readable.join(", ") + "." : ".") + hedge;
   } else if (readable.length) {
     verdict = "agent-readable";
     note = "This site publishes for machine readers (" + readable.join(", ") + ") but exposes no action surface." + hedge;
@@ -4518,10 +4518,10 @@ export function lensAgentDoors({ llmsTxt, mdNego, mcp, nlweb, webmcp, agentCard,
       (unknowns.length > 1 ? "s" : "") +
       " (" +
       unknowns.join(", ") +
-      ") never got a response — this verdict may undercount.";
+      ") never got a response, so this verdict may undercount.";
   } else {
     verdict = "human-only";
-    note = "No agent door found. An agent here must brute-force the human page — the AI view prices exactly that.";
+    note = "No agent door found. An agent here must brute-force the human page, and the AI view prices exactly that.";
   }
   doors.strategy = { verdict, note, action, readable, unknowns };
   return doors;
@@ -4544,7 +4544,7 @@ export function lensSitemapVerdict(probe) {
   // in hand is compressed bytes decoded as text. Saying "not sitemap-shaped"
   // about that would be a fabrication about a file we did not read.
   if (/application\/(x-)?gzip|application\/octet-stream/.test(ct) || /\.gz(\?|#|$)/i.test(String(probe.url || ""))) {
-    return { valid: false, compressed: true, reason: "compressed sitemap — this probe reads text, so its contents were not verified" };
+    return { valid: false, compressed: true, reason: "compressed sitemap: this probe reads text, so its contents were not verified" };
   }
   if (/<(urlset|sitemapindex)\b/i.test(body)) {
     // `entries` may be precomputed by the caller: the declared-sitemap probe
@@ -4561,7 +4561,7 @@ export function lensSitemapVerdict(probe) {
   if (lines.length && /text\/plain/.test(ct) && lines.every((l) => /^https?:\/\/\S+$/i.test(l))) {
     return { valid: true, kind: "text", entries: lines.length };
   }
-  if (/<html|<!doctype html/i.test(body)) return { valid: false, reason: "HTML at the sitemap URL — a page, not a sitemap" };
+  if (/<html|<!doctype html/i.test(body)) return { valid: false, reason: "HTML at the sitemap URL: a page, not a sitemap" };
   return { valid: false, reason: "answered, but is not sitemap-shaped" };
 }
 
@@ -4636,7 +4636,7 @@ function lensJsonVerdict(probe, validate): { status: ReadinessStatus; detail: st
   // unknown, not a definitive fail (this used to call a reachable-but-broken 503 a fail,
   // undercounting webBotAuth / the oauth checks that route through here).
   if (lensProbeUnanswered(probe))
-    return { status: "unknown", detail: probe && probe.status ? "HTTP " + probe.status + " — probe did not answer" : "probe did not answer" };
+    return { status: "unknown", detail: probe && probe.status ? "HTTP " + probe.status + ": probe did not answer" : "probe did not answer" };
   if (!probe.ok) return { status: "fail", detail: "HTTP " + (probe.status || "error") };
   try {
     const json = JSON.parse(probe.body || "");
