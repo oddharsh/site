@@ -173,13 +173,13 @@ test("TTFB 4 ms later in all 27 pairs clears the sign test and stays under the f
   assert.equal(FLOOR.ttfb, 5);
 });
 
-// PR 1916's planted CI run: every document waited 60 ms in the Worker. Each
-// placebo page read TTFB 40 ms on base and 70 to 71 ms on HEAD, 9 of 9 pairs
-// later, while pooled FCP read +12 ms and did not move.
+// PR 1916's planted CI run (4af16561): every document waited 60 ms in the
+// Worker. The placebo pages /finger, /dict and /encode read TTFB 11, 7 and 8 ms
+// on base and 70, 67 and 68 ms on HEAD, 9 of 9 pairs later each.
 test("a 60 ms Worker wait moves pooled TTFB on identical documents", () => {
-  const page = (head: number) => ({ base: Array(9).fill(40), head: Array(9).fill(head) });
-  const r = placeboRead("ttfb", [page(70), page(70), page(71)]);
+  const page = (base: number, head: number) => ({ base: Array(9).fill(base), head: Array(9).fill(head) });
+  const r = placeboRead("ttfb", [page(11, 70), page(7, 67), page(8, 68)]);
   assert.equal(r.pooled.higher, 27);
-  assert.equal(r.pooled.delta, 30);
+  assert.equal(r.pooled.delta, 60);
   assert.equal(r.pooled.moved, true, "a Worker delay must move the pooled TTFB");
 });
