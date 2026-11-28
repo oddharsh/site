@@ -16,9 +16,12 @@ export type Metric = (typeof METRICS)[number];
 
 /**
  * The smallest median paired delta that gets flagged: one frame at 60 Hz, half
- * of browser:check's shift limit, and TTFB_FLOOR_PLACEHOLDER
+ * of browser:check's shift limit, and 5 ms of TTFB. On PR 1916's flat CI run
+ * (2026-11-28) 22 of 27 placebo pairs read within 2.6 ms and the pooled median
+ * +0.1 ms; the other 5 were lone spikes of 10 to 252 ms, either way, which the
+ * median ignores. The control that holds its document 60 ms read +59 ms.
  */
-export const FLOOR: Record<Metric, number> = { fcp: 16, cls: 0.005, ttfb: 10 };
+export const FLOOR: Record<Metric, number> = { fcp: 16, cls: 0.005, ttfb: 5 };
 
 /** The two-sided sign-test p-value a delta must beat to be flagged. */
 export const P_MAX = 0.05;

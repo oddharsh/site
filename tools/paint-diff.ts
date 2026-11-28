@@ -371,7 +371,7 @@ try {
         console.log(
           "skipped" in r
             ? `${path}  skipped: ${r.skipped}`
-            : `${path}  ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))} p=${r[m].p.toFixed(3)}`).join("  ")}  ttfb pairs ${r.pairs.ttfb.base.map((b, i) => `${b.toFixed(1)}/${r.pairs.ttfb.head[i].toFixed(1)}`).join(" ")}  (${took})`,
+            : `${path}  ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))} p=${r[m].p.toFixed(3)}`).join("  ")}  (${took})`,
         );
         return r;
       };

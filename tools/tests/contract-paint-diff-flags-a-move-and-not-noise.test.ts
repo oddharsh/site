@@ -142,3 +142,31 @@ test("a delay that leans every page moves the pool, though 2 of 3 pages miss alo
   assert.equal(r.pooled.delta, 28);
   assert.equal(r.band, 0);
 });
+
+// TTFB on PR 1916's flat CI run, base/HEAD in pair order, 3 placebo pages of 9
+// pairs. Most pairs sit at the 40 ms emulated RTT; a few spike, either way.
+const flatTtfb = [
+  "40.1/40.0 40.5/41.4 40.0/40.2 41.2/42.6 42.0/42.9 40.1/72.0 40.9/40.3 40.0/86.9 121.2/40.0",
+  "40.1/41.7 40.1/40.2 41.9/40.3 40.1/50.9 40.1/41.3 67.7/40.1 41.1/41.4 40.1/40.0 40.0/40.7",
+  "40.1/42.2 40.2/40.2 40.2/40.1 40.1/40.0 40.1/41.3 292.6/40.1 70.3/41.5 40.1/40.1 42.6/40.0",
+].map((page) => {
+  const pairs = page.split(" ").map((pair) => pair.split("/").map(Number));
+  return { base: pairs.map(([b]) => b), head: pairs.map(([, h]) => h) };
+});
+
+test("TTFB on identical documents reads flat pooled, spikes and all", () => {
+  const r = placeboRead("ttfb", flatTtfb);
+  assert.equal(r.pooled.higher, 14);
+  assert.equal(r.pooled.lower, 11);
+  assert.equal(r.pooled.moved, false);
+  assert.equal(r.band, 0);
+});
+
+test("TTFB 1.5 ms later in all 27 pairs clears the sign test and stays under the floor", () => {
+  assert.equal(FLOOR.ttfb, 5);
+  const base = Array(9).fill(40);
+  const lean = { base, head: base.map((b) => b + 1.5) };
+  const r = placeboRead("ttfb", [lean, lean, lean]);
+  assert.ok(r.pooled.p < P_MAX);
+  assert.equal(r.pooled.moved, false, "a lean inside the runner's noise must not flag");
+});
