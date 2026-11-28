@@ -1361,4 +1361,4 @@ skips it.
     `/lwe/knots` read alive in 3 of 3 runs, credited with `attr:style` on
     `div.window`. The observer now skips a window's style change when only
     its `z-index` moved, and the inert plant is pressed first.
-    Checked by: `bun run act:check` (the planted `#p-dead`, read first on /search).
+    Checked by: `tools/check-interactions.ts`.
