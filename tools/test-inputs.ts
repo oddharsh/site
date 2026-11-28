@@ -17,14 +17,23 @@
 //   bun tools/test-inputs.ts trace --out map.json          Linux, strace on PATH
 //   bun tools/test-inputs.ts select --map map.json --why   files to run, one a line
 //   bun tools/test-inputs.ts run --map map.json            the suite, narrowed
+//   bun tools/test-inputs.ts run --map map.json --since-last-run
 //
 // `run` is validate's suite step. With no map (a push to main restores none),
 // or a map whose commit can't be fetched, or a global change, it runs the
 // whole suite exactly as `bun run test` does. Locally it reads the working
 // tree, untracked files included, so it shows what CI would run for an edit.
+//
+// `--since-last-run` is the local loop, after Vitest 5.1's flag of that name.
+// It diffs the working tree against the tree of this worktree's last green
+// `run --since-last-run`, so an edit reruns only what it reaches since you
+// last saw green, and a red run reruns until it passes because the baseline
+// only moves on exit 0. The baseline is a git tree, so the diff compares
+// content where Vitest compares mtimes. With no baseline it falls back to the
+// map's commit. The map comes from `gh run download -n test-inputs`.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { splitTestScript, suiteFiles } from "./lib/test-roots.ts";
@@ -278,7 +287,53 @@ export function select(map: InputMap | null, tests: string[], { paths: changed, 
   return { run: tests.filter((t) => why[t]), skip: tests.filter((t) => !why[t]), why };
 }
 
-const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" });
+const gitAt = (root: string, ...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+const git = (...args: string[]) => gitAt(ROOT, ...args);
+
+/**
+ * The working tree at `root` as a git tree id, untracked files included and
+ * ignored ones left out. It stages into a copy of the index, so the real index
+ * stays as it was and the copy's stat cache spares rehashing unchanged files.
+ */
+export function snapshot(root: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "test-inputs-index-"));
+  try {
+    const index = join(dir, "index");
+    copyFileSync(resolve(root, gitAt(root, "rev-parse", "--git-path", "index").trim()), index);
+    const env = { ...process.env, GIT_INDEX_FILE: index };
+    execFileSync("git", ["add", "--all"], { cwd: root, env });
+    return execFileSync("git", ["write-tree"], { cwd: root, env, encoding: "utf8" }).trim();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** What changed from `base` (a commit or tree) to `tree`, a snapshot. */
+export function changeSince(root: string, base: string, tree: string): Change {
+  const status = gitAt(root, "diff", "--name-status", base, tree).split("\n").filter(Boolean);
+  return {
+    paths: status.flatMap((line) => line.split("\t").slice(1)),
+    moved: status.filter((line) => /^[ADRC]/.test(line)).flatMap((line) => line.split("\t").slice(1)),
+    packages: lockPackages(gitAt(root, "diff", base, tree, "--", "bun.lock")),
+  };
+}
+
+/** The working tree and HEAD of this worktree's last green `run --since-last-run`. */
+type LastGreen = { tree: string; head: string };
+const lastGreenPath = () => resolve(ROOT, git("rev-parse", "--git-path", "test-inputs-last-green").trim());
+
+/** The last green run, or null when there's none or git has pruned its tree. */
+function lastGreen(): LastGreen | null {
+  const path = lastGreenPath();
+  if (!existsSync(path)) return null;
+  const last: LastGreen = JSON.parse(readFileSync(path, "utf8"));
+  try {
+    git("cat-file", "-e", `${last.tree}^{tree}`);
+    return last;
+  } catch {
+    return null;
+  }
+}
 const testFiles = () => suiteFiles(ROOT);
 
 function trackedSet(): Set<string> {
@@ -310,8 +365,8 @@ export function suiteCommand(script: string, files: string[] | null): string[] {
   return files ? [...argv, ...files.map((f) => `./${f}`)] : script.trim().split(/\s+/);
 }
 
-/** The map at `path` and what changed since its commit, in the working tree; null with a reason when it can't be read. */
-function sinceMap(path: string | undefined): { map: InputMap; change: Change } | { map: null; reason: string } {
+/** The map at `path` with its commit fetched; null with a reason when it can't be read. */
+function loadMap(path: string | undefined): { map: InputMap } | { map: null; reason: string } {
   if (!path || !existsSync(path)) return { map: null, reason: "no input map" };
   const map: InputMap = JSON.parse(readFileSync(path, "utf8"));
   try {
@@ -324,17 +379,7 @@ function sinceMap(path: string | undefined): { map: InputMap; change: Change } |
       return { map: null, reason: `the map's commit ${map.commit.slice(0, 8)} can't be fetched` };
     }
   }
-  // Against the map's commit, so main's later commits count as changes too.
-  const status = git("diff", "--name-status", map.commit).split("\n").filter(Boolean);
-  const untracked = git("ls-files", "--others", "--exclude-standard").split("\n").filter(Boolean);
-  return {
-    map,
-    change: {
-      paths: [...status.flatMap((line) => line.split("\t").slice(1)), ...untracked],
-      moved: [...status.filter((line) => /^[ADRC]/.test(line)).flatMap((line) => line.split("\t").slice(1)), ...untracked],
-      packages: lockPackages(git("diff", map.commit, "--", "bun.lock")),
-    },
-  };
+  return { map };
 }
 
 async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>) {
@@ -376,23 +421,47 @@ if (import.meta.main) {
     console.log(`traced ${Object.keys(files).length} entries in ${Math.round((Date.now() - started) / 1000)} s; ${always.length} always run:`);
     for (const [name, e] of always) console.log(`  ${name}: ${e.always}`);
   } else if (mode === "select" || mode === "run") {
-    const since = sinceMap(arg("--map"));
+    const loaded = loadMap(arg("--map"));
     const tests = testFiles();
-    const { run, skip, why } = since.map ? select(since.map, tests, since.change) : select(null, tests, { paths: [] });
-    const reason = since.map ? `${since.change.paths.length} changed path(s) since ${since.map.commit.slice(0, 8)}` : since.reason;
+    // Taken before the suite runs, so an edit made while it runs counts next time.
+    const now: LastGreen = { tree: snapshot(ROOT), head: git("rev-parse", "HEAD").trim() };
+    const last = process.argv.includes("--since-last-run") ? lastGreen() : null;
+    let selection: Selection, reason: string;
+    if (last && last.tree === now.tree && last.head === now.head) {
+      // Even the always-run files: nothing they can see in this repo moved.
+      selection = { run: [], skip: tests, why: {} };
+      reason = "nothing changed since the last green run";
+    } else if (!loaded.map) {
+      selection = select(null, tests, { paths: [] });
+      reason = loaded.reason;
+    } else {
+      // Against the map's commit, so main's later commits count as changes too.
+      const change = changeSince(ROOT, last?.tree ?? loaded.map.commit, now.tree);
+      selection = select(loaded.map, tests, change);
+      reason = `${change.paths.length} changed path(s) since ${last ? "the last green run" : loaded.map.commit.slice(0, 8)}`;
+    }
+    const { run, skip, why } = selection;
     console.error(`test-inputs: ${reason}; running ${run.length} of ${tests.length} test files`);
+    const green = () => {
+      if (process.argv.includes("--since-last-run")) writeFileSync(lastGreenPath(), JSON.stringify(now));
+    };
     if (mode === "select") {
       if (process.argv.includes("--why")) for (const t of run) console.error(`  ${t}: ${why[t]}`);
       console.log(run.join("\n"));
     } else {
       for (const t of run) console.log(`  ${t}: ${why[t]}`);
-      if (!run.length) process.exit(0);
+      if (!run.length) {
+        green();
+        process.exit(0);
+      }
       const { test: script } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts;
       const [command, ...args] = suiteCommand(script, skip.length ? run : null);
-      process.exit(spawnSync(command, args, { cwd: ROOT, stdio: "inherit" }).status ?? 1);
+      const status = spawnSync(command, args, { cwd: ROOT, stdio: "inherit" }).status ?? 1;
+      if (status === 0) green();
+      process.exit(status);
     }
   } else {
-    console.error("usage: bun tools/test-inputs.ts trace --out FILE | select --map FILE [--why] | run --map FILE");
+    console.error("usage: bun tools/test-inputs.ts trace --out FILE | select --map FILE [--why] [--since-last-run] | run --map FILE [--since-last-run]");
     process.exit(2);
   }
 }
