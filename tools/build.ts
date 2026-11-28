@@ -1295,7 +1295,10 @@ const transformInlineHtmlBlocks = (source, label = "src/pages/index.html") => {
     if (tag === "style") {
       out += cache.memo(INLINE_CSS, [body], () => minifyCss(`${label} inline <style>`, body));
     } else if (tag === "script" && isJavaScriptScript(token)) {
-      out += cache.memo(INLINE_JS, [body], () => minifyJavaScript(`${label} inline <script>`, body));
+      // The tag decides the parse: a module without import, export or top-level
+      // await would otherwise parse as a classic script (gotcha 121).
+      const options = { ...OXC_MINIFY_OPTIONS, module: scriptType(token) === "module" };
+      out += cache.memo(INLINE_JS, [JSON.stringify(options), body], () => minifyJavaScript(`${label} inline <script>`, body, options));
     } else if (tag === "script" && isJsonScriptType(scriptType(token)) && !body.trim() && /\sdata-src=/i.test(token)) {
       // An empty data block that names its payload elsewhere: the luq-data
       // element after step 5d moved the quiz to /a/. Nothing to minify, and an

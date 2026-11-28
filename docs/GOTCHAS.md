@@ -1363,6 +1363,8 @@ skips it.
     on 2026-11-27. Unread top-level vars were also deleted, since a module's
     are private. `minifyJavaScript` now ends any other name in `.js`, which
     Oxc parses as a script unless the source has `import` or `export`.
+    That guess runs the other way for `<script type="module">`, so step 7b
+    passes `module: true` from the tag instead of leaving it to Oxc.
     act:check missed it: it moved the slider to 0 before pressing flash, and
     flash returns early below the floor without calling `draw()`.
     Checked by: `tools/tests/contract-inline-scripts-minify-as-classic-scripts.test.ts`.

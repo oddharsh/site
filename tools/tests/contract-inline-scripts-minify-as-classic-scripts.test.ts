@@ -53,8 +53,17 @@ test("a top-level var under the inline label stays a global, and module: true st
   assert.equal(minifyJavaScript("src/client/x.js", "var shared = 1;", { ...OXC_MINIFY_OPTIONS, module: true }), "");
 });
 
-test("build.ts minifies inline scripts through this wrapper under that label", () => {
+test("an inline type=module script still parses as a module under the inline label", () => {
+  // The label gains .js, which must not override module: true. A module's
+  // top-level var is private, so an unread one goes; the classic case above keeps it.
+  const options = { ...OXC_MINIFY_OPTIONS, module: true };
+  assert.equal(minifyJavaScript("public/dotfiles/index.html inline <script>", "var shared = 1;", options), "");
+});
+
+test("build.ts minifies inline scripts through this wrapper, parsed as the tag's type says", () => {
   const build = readFileSync(new URL("../build.ts", import.meta.url), "utf8");
   assert.match(build, /import \{ minifyJavaScript, OXC_MINIFY_OPTIONS \} from "\.\/lib\/oxc-minify-options\.ts"/);
-  assert.match(build, /minifyJavaScript\(`\$\{label\} inline <script>`, body\)/);
+  assert.match(build, /const options = \{ \.\.\.OXC_MINIFY_OPTIONS, module: scriptType\(token\) === "module" \};/);
+  assert.match(build, /cache\.memo\(INLINE_JS, \[JSON\.stringify\(options\), body\]/);
+  assert.match(build, /minifyJavaScript\(`\$\{label\} inline <script>`, body, options\)/);
 });
