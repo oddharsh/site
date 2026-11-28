@@ -58,6 +58,7 @@ import { reach, rereadsEverything } from "./lib/browser-pages.ts";
 import type { Reach } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { overflows } from "./lib/browser-readings.ts";
+import { allowLoopbackSubresources } from "./lib/loopback-csp.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -260,16 +261,7 @@ type Reading = {
   styled: boolean;
 };
 
-/**
- * WebKit over plain http needs one directive taken out of each document's CSP.
- * Every page sends `upgrade-insecure-requests`, and WebKit applies it to
- * http://127.0.0.1 where Chrome exempts loopback: each stylesheet and script
- * was re-requested over https, failed its TLS handshake, and the first WebKit
- * sweep read 77 unstyled pages as 255 sideways scrolls (2026-11-20). Only that
- * directive is removed, only from documents, and only here; a deployment is
- * https and is read untouched. The control that checks /search's taskbar is
- * `position: fixed` is what proves a page was read styled.
- */
+/** WebKit gets an overlaid scrollbar, and over plain http its stylesheets (lib/loopback-csp.ts). The control that checks /search's taskbar is `position: fixed` is what proves a page was read styled. */
 async function prepared(ctx: BrowserContext, base: string): Promise<BrowserContext> {
   if (engine !== ENGINES.webkit) return ctx;
   // An iPhone overlays its scrollbar and ignores ::-webkit-scrollbar. WebKit on
@@ -282,18 +274,7 @@ async function prepared(ctx: BrowserContext, base: string): Promise<BrowserConte
       document.head.append(style);
     });
   });
-  if (!base.startsWith("http://")) return ctx;
-  await ctx.route(
-    () => true,
-    async (route) => {
-      if (route.request().resourceType() !== "document") return route.fallback();
-      const response = await route.fetch();
-      const headers = { ...response.headers() };
-      const csp = headers["content-security-policy"];
-      if (csp) headers["content-security-policy"] = csp.replace(/;?\s*upgrade-insecure-requests/, "");
-      await route.fulfill({ response, headers });
-    },
-  );
+  if (base.startsWith("http://")) await allowLoopbackSubresources(ctx);
   return ctx;
 }
 

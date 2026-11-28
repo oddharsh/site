@@ -45,6 +45,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import { allowLoopbackSubresources } from "./lib/loopback-csp.ts";
 import { changedPixels, median } from "./lib/parity-diff.ts";
 import type { PixelDiff } from "./lib/parity-diff.ts";
 import { serveCheckout } from "./lib/serve-checkout.ts";
@@ -173,11 +174,21 @@ async function open(browser: Browser, url: string, path: string, plant?: Plant) 
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" });
   // A page reads only its own Worker, so a third-party embed can't differ between runs.
   await ctx.route(/^(?!http:\/\/(localhost|127\.0\.0\.1))/, (route) => route.abort());
+  await allowLoopbackSubresources(ctx);
   if (plant) await plant(ctx);
   const page = await ctx.newPage();
+  // A stylesheet that never arrives turns every reading after it into a reading of an unstyled page.
+  const failed: string[] = [];
+  page.on("requestfailed", (request) => {
+    if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(request.url())) failed.push(new URL(request.url()).pathname);
+  });
   await page.addInitScript(WORK_PROBE);
   const response = await page.goto(url + path, { waitUntil: "load", timeout: 30_000 });
   await page.waitForTimeout(SETTLE_MS);
+  if (failed.length) {
+    await ctx.close();
+    throw new Error(`${failed.length} request(s) to its own Worker failed: ${failed.slice(0, 3).join(", ")}`);
+  }
   return { ctx, page, status: response?.status() ?? 0 };
 }
 
