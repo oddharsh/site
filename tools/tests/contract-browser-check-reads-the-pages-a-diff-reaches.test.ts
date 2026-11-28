@@ -40,8 +40,20 @@ test("browser:check: docs, tests and other workflows reach no page", () => {
 });
 
 test("browser:check: a change to the check itself rereads every page, whatever the served diff says", () => {
-  assert.equal(rereadsEverything(["src/worker/home.ts", "config/browser-budget.json"]), "config/browser-budget.json changes how pages are read");
-  assert.equal(rereadsEverything(["config/bun-pin.json"]), "config/bun-pin.json changes how pages are read");
-  assert.equal(rereadsEverything(["tools/lib/browser-channel.ts"]), "tools/lib/browser-channel.ts changes how pages are read");
-  assert.equal(rereadsEverything(["src/worker/home.ts", "src/dict/p-dict/about.dict", "bun.lock", "tools/served-pages.ts"]), undefined);
+  assert.equal(rereadsEverything(["src/worker/home.ts", "config/browser-budget.json"], "browser"), "config/browser-budget.json changes how pages are read");
+  assert.equal(rereadsEverything(["config/bun-pin.json"], "browser"), "config/bun-pin.json changes how pages are read");
+  assert.equal(rereadsEverything(["tools/lib/browser-channel.ts"], "browser"), "tools/lib/browser-channel.ts changes how pages are read");
+  assert.equal(rereadsEverything(["src/worker/home.ts", "src/dict/p-dict/about.dict", "bun.lock", "tools/served-pages.ts"], "browser"), undefined);
+});
+
+test("act:check: its own script and budget reread every page, and the other check's do not", () => {
+  assert.equal(rereadsEverything(["tools/check-interactions.ts"], "act"), "tools/check-interactions.ts changes how pages are read");
+  assert.equal(rereadsEverything(["config/interaction-budget.json"], "act"), "config/interaction-budget.json changes how pages are read");
+  assert.equal(rereadsEverything(["tools/lib/browser-readings.ts"], "act"), "tools/lib/browser-readings.ts changes how pages are read");
+  assert.equal(rereadsEverything(["tools/check-browser.ts", "config/browser-budget.json"], "act"), undefined);
+  assert.equal(rereadsEverything(["tools/check-interactions.ts", "config/interaction-budget.json"], "browser"), undefined);
+  // Neither check script nor budget is served, so the map places them on no page.
+  assert.deepEqual(reach(["tools/check-interactions.ts", "tools/check-browser.ts", "config/interaction-budget.json", "config/browser-budget.json"], sources), {
+    pages: [],
+  });
 });

@@ -11,15 +11,26 @@ const read = (count: number, last: string | null = null): Reading => ({ kind: "r
 const canary = (count: number, recent: number): Reading => ({ kind: "read", count, last: null, recent });
 const denied: Reading = { kind: "unreadable", reason: "HTTP 403 Authorization error" };
 
-// The route the runbook builds: one automation, its policy, and a webhook on a
-// routine's fire URL. Each override breaks one link of it.
-const FIRE = "https://api.anthropic.com/v1/claude_code/routines/trig_01ABCDEFGHJKLMNOPQRSTUVW/fire";
+// The route the dashboard builds (read 2026-11-28): one automation, its policy, and
+// a Claude Code destination naming the routine. Each override breaks one link of it.
+const ROUTINE = "trig_01ABCDEFGHJKLMNOPQRSTUVW";
 function wired(over: { automation?: Partial<Automation>; policy?: Partial<Policy>; webhook?: Partial<Webhook> } = {}): Route {
   return {
     kind: "read",
-    automations: [{ id: "a1", name: "triage", enabled: true, policyId: "p1", ...over.automation }],
+    automations: [{ id: "a1", name: "triage", enabled: true, ansPolicyId: "p1", ...over.automation }],
     policies: [{ id: "p1", name: "Issues to triage", enabled: true, mechanisms: { webhooks: [{ id: "w1" }] }, ...over.policy }],
-    webhooks: [{ id: "w1", name: "workers-issue-triage", url: FIRE, last_success: "2026-11-03T10:00:00Z", last_failure: null, ...over.webhook }],
+    webhooks: [
+      {
+        id: "w1",
+        name: "workers-issue-triage",
+        url: "https://api.anthropic.com/...",
+        type: "claude_code",
+        configuration: { routine_id: ROUTINE },
+        last_success: "2026-11-03T10:00:00Z",
+        last_failure: null,
+        ...over.webhook,
+      },
+    ],
   };
 }
 const none: Route = { kind: "read", automations: [], policies: [], webhooks: [] };
@@ -97,7 +108,7 @@ test("observe:check: an automation that exists but can't reach a routine is BROK
   const detail = (r: Route) => row(week({ route: r }), "issues automation");
   const broken = (d: string) => ({ signal: "issues automation", verdict: "BROKEN", detail: d });
   assert.deepEqual(detail(wired({ automation: { enabled: false } })), broken("1 configured, none enabled"));
-  assert.deepEqual(detail(wired({ automation: { policyId: "gone" } })), broken("triage names policy gone, which doesn't exist"));
+  assert.deepEqual(detail(wired({ automation: { ansPolicyId: "gone" } })), broken("triage names policy gone, which doesn't exist"));
   assert.deepEqual(detail(wired({ policy: { enabled: false } })), broken('triage sends through policy "Issues to triage", which is disabled'));
   // Email alone, or a generic webhook somewhere else, delivers but never fires the routine.
   assert.deepEqual(
@@ -105,7 +116,7 @@ test("observe:check: an automation that exists but can't reach a routine is BROK
     broken("triage sends to email, not a Claude Code routine"),
   );
   assert.deepEqual(
-    detail(wired({ webhook: { url: "https://hooks.example.com/issues" } })),
+    detail(wired({ webhook: { url: "https://hooks.example.com/issues", type: "generic", configuration: {} } })),
     broken('triage sends to webhook "workers-issue-triage", not a Claude Code routine'),
   );
   assert.deepEqual(detail(wired({ policy: { mechanisms: {} } })), broken("triage sends to nothing, not a Claude Code routine"));
@@ -122,7 +133,7 @@ test("observe:check: an automation that exists but can't reach a routine is BROK
   });
   // One good automation is enough beside a broken one.
   const two = wired();
-  if (two.kind === "read") two.automations.unshift({ id: "a0", name: "old", enabled: true, policyId: "gone" });
+  if (two.kind === "read") two.automations.unshift({ id: "a0", name: "old", enabled: true, ansPolicyId: "gone" });
   assert.equal(detail(two)?.verdict, "FIRED");
 });
 

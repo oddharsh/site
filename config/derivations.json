@@ -190,7 +190,7 @@
       },
       "regenerate": "bun tools/photos/gen-desktop-partial.ts",
       "recorded": {
-        "inputs": "cdaf56ba92d4c754023cc451ead4b03642651cacd62a3b0983ab674fc0a0391a",
+        "inputs": "c1df633085a967019abee1d07f8b76ae25a2eaae51443402668a1bf8a419043f",
         "count": 2
       }
     },
@@ -421,6 +421,7 @@
       "tools/lib/build-cache.ts": "writes only node_modules/.cache/aadhar-build/, the build's local compression cache: entries keyed by input digest, encoder parameters and Bun.revision, each decoded and checked against its input before use. Nothing is committed or served from it, CI and Workers Builds never enable it, and deleting the directory only costs the next build its warm start. contract-the-build-cache-returns-what-the-encoder-would.test.ts holds the guarantees.",
       "tools/lib/bun-gates.ts": "the gates bump-bun-pin.ts and canary-bun.ts share: it unzips a candidate bun into a work directory, mirrors the manifests to resolve a lockfile with each runtime, and builds twice, parking the pinned `.build/` in `.build.pinned-baseline` while the candidate builds and putting it back in a finally. Nothing it writes is committed",
       "tools/bump-wrangler-pin.ts": "writes an optional canary JSON report to the caller's path and rewrites the wrangler line of the root package.json to a newer pkg.pr.new commit URL and relocks, the same maintenance edit to a hand-authored file that lib/bun-pin.ts makes for packageManager; check-wrangler.ts holds the URL, bun.lock and the installed version together after every move",
+      "tools/bump-compat-date.ts": "with --write, advances compatibilityDate/compatibility_date in the six Worker configs declared in tools/lib/compat-date.ts to match the pinned workerd, plus optional --json and --body files for compat-pin.yml; a maintenance edit to hand-authored configs rather than a derived artifact",
       "tools/canary-bun.ts": "writes the JSON report the canary workflow files an issue from, into a path the caller names; every other write is bun-gates.ts's and is listed there",
       "tools/bump-bun-pin.ts": "writes the JSON report bun-pin.yml files its one issue from, into a path the caller names with --json; the pin itself goes through lib/bun-pin.ts's writePin and every gate's scratch writes are bun-gates.ts's, both listed here",
       "tools/canary-wrangler.ts": "writes into a detached worktree it creates in the temp directory and removes in a finally (the candidate wrangler's install, its dry-run bundle), plus the pinned dry-run's bundle beside it and the JSON report the caller names. Nothing under the repository moves except `.build/`, which the pinned dry-run re-stages with the pinned toolchain exactly as `validate` does",

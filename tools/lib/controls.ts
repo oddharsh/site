@@ -90,10 +90,36 @@ const contract = (name: string) => {
 };
 
 // The suite as validate runs it on a pull request: narrowed by the traced input
-// map at test-inputs.json (gotcha 111), or whole when there is none.
+// map at test-inputs.json (gotcha 111), or whole when there is none. It leaves
+// out CI's --sample 5 on purpose: a sampled file could run the planted test by
+// luck, 1 push in 5, and hide a selector that missed it.
 const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
 export const CONTROLS: Control[] = [
+  {
+    id: "paint-diff-planted-control-blind",
+    plants: "paint:diff passes a planted control whether or not its metric moved, so a blind instrument reads sighted",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return r[must].moved ? [] : [must];", replace: "return [];" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a planted shift that never moved CLS must read blind/,
+  },
+  {
+    id: "paint-diff-unplanted-control-blind",
+    plants: "paint:diff stops judging the unplanted control, so the noise floor can move unseen",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return (", replace: "if (must === null) return [] || (" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /an unplanted FCP move must read blind/,
+  },
+  {
+    id: "paint-diff-placebo-pool-one-page",
+    plants: "paint:diff pools only the first placebo page, so a Worker delay that leans every page by 7 of 9 pairs reads as noise",
+    mutations: [
+      { file: "tools/lib/paint-diff.ts", find: "pages.flatMap((p) => p.base),", replace: "pages[0].base," },
+      { file: "tools/lib/paint-diff.ts", find: "pages.flatMap((p) => p.head),", replace: "pages[0].head," },
+    ],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a shared lean must move the pool/,
+  },
   {
     id: "dict-measured-stale-prose",
     plants: "a dcb vs dcz figure moves and the page prose keeps the old one",
@@ -956,6 +982,14 @@ export const CONTROLS: Control[] = [
     mutations: [{ file: "tools/check-minify-diff.ts", find: "    await seedSerendipity(await server.getWorker<SeedEnv>().getEnv());\n", replace: "" }],
     run: ["node", "tools/check-minify-diff.ts", "catch", "serendipity:3", "--only", "/serendipity", "--build"],
     expect: /catch: missed serendipity:3 on \/serendipity/,
+  },
+  {
+    id: "minify-diff-compares-plain-records-across-class-maps",
+    plants: "the page differential compares records of two picks made without --classes again, so every page reads as different at a renamed class",
+    gotcha: 123,
+    mutations: [{ file: "tools/check-minify-diff.ts", find: "  if (trap !== null) throw new Error(`diff: ${trap}`);\n", replace: "" }],
+    run: contract("contract-a-minify-diff-refuses-plain-records-across-class-maps"),
+    expect: /diff compared plain records across class maps/,
   },
   {
     id: "contract-shared-imports-a-worker-module",

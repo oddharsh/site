@@ -40,8 +40,10 @@
 // one control, and on 0 with two.
 //
 // It is how a minifier pick (config/minify-picks.json) gets checked before it
-// ships; tools/minify-pick.ts prints the sequence, with the baseline built by
-// `MINIFY_PICKS=off bun run build`. Measured 2026-11-21: spokeshave's picks
+// ships; tools/minify-pick.ts spells out the sequence, with the baseline
+// built by `MINIFY_PICKS=off bun run build` and every record taking
+// --classes, which `diff` enforces when the records carry different class
+// maps (gotcha 123). Measured 2026-11-21: spokeshave's picks
 // differed from oxc on 0 of 77 pages, and the walk caught 32 of 55 seeded bugs
 // in the oxc build (58%), none on lens, photos-view, md-to-html or
 // serendipity. The fixed world, the re-counted controls and the per-token mask
@@ -67,6 +69,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createTestHarness, unstable_splitSqlQuery } from "wrangler";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import { RECORD_META, classTrap, recordMeta } from "./lib/minify-diff-records.ts";
+import type { RecordMeta } from "./lib/minify-diff-records.ts";
 import { siteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 
@@ -500,6 +504,7 @@ async function sweep(base: string, paths: string[], mutant: string | undefined, 
 async function record(out: string, mutant = values.mutate) {
   const paths = sweepPaths();
   await withSite("replay", (base) => sweep(base, paths, mutant, out));
+  writeFileSync(join(out, RECORD_META), JSON.stringify(recordMeta(values.classes ?? false, classMapText())));
   console.log(`recorded ${paths.length} pages into ${out}`);
 }
 
@@ -532,6 +537,24 @@ const steady = (text: string) => text.replace(/(https?:\/\/)?127\.0\.0\.1:\d+/g,
 
 const tokens = (dom: string) => dom.split(/(<[^>]*>)/).filter((t) => t !== "");
 
+const classMapText = (): string | null => {
+  try {
+    return readFileSync(".build/class-names.json", "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
+
+const readMeta = (dir: string): RecordMeta | null => {
+  try {
+    return JSON.parse(readFileSync(join(dir, RECORD_META), "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+};
+
 const read = (dir: string, f: string): Record | null => {
   try {
     return JSON.parse(readFileSync(`${dir}/${f}`, "utf8"));
@@ -545,6 +568,8 @@ const read = (dir: string, f: string): Record | null => {
 // (a measured timing, a server timestamp, fresh crypto keys, an animation
 // frame) and is left out; everything the control reproduced has to match.
 function diff(a: string, b: string, controls: string[]): number {
+  const trap = classTrap([a, b, ...controls].map((dir) => ({ dir, meta: readMeta(dir) })));
+  if (trap !== null) throw new Error(`diff: ${trap}`);
   let dirty = 0;
   let compared = 0;
   let skipped = 0;
