@@ -451,7 +451,7 @@ jobs:
           PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
         run: bun run browser:check -- --viewport ${{ matrix.viewport }} --engine ${{ matrix.engine }} $PICK
 
-  # Operates every control on every page once, at 390px, and reads what each
+  # Operates every control on the pages it reads once, at 390px, and reads what each
   # press caused: a thrown error, nothing at all, a task that blocks past
   # 300 ms under throttle, a page left wider than the phone
   # (tools/check-interactions.ts, gotcha 108). browser:check stops when a page
@@ -465,9 +465,11 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     steps:
+      # Depth 2 for HEAD^1, as in browser-check.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up Node.js
@@ -481,8 +483,14 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Operate every control
-        run: bun run act:check
+      # A pull request operates the pages its diff reaches and 1 in 5 of the
+      # rest, picked as browser-check picks them; a push to main operates
+      # every page. Replayed over 20 merges on 2026-11-28: 1,559 page reads
+      # before, 619 after.
+      - name: Operate the controls
+        env:
+          PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
+        run: bun run act:check -- $PICK
 
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts
