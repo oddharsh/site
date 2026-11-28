@@ -103,10 +103,6 @@ export class CachedPages extends WorkerEntrypoint<Env> {
 
 export default {
   async fetch(request, env, ctx) {
-    if (request.headers.get("sec-fetch-dest") === "document")
-      await new Promise((r) => {
-        setTimeout(r, 60);
-      });
     const url = new URL(request.url);
     if (isEdgeCacheable(request, url) && ctx.exports?.CachedPages) {
       return ctx.exports.CachedPages.fetch(request);
