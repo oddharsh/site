@@ -504,7 +504,7 @@ function shellCss() {
 // The pool's own description, for the dashboard and every page that has none
 // of its own. Event pages and the two fixed subpages pass theirs, so a search
 // result for one event does not read the same as a result for any other.
-const POOL_DESCRIPTION = "A public, shared database of events worth going to and who's going — fed by the collective, queryable by humans and agents.";
+const POOL_DESCRIPTION = "A public, shared database of events worth going to and who's going, fed by the collective and queryable by humans and agents.";
 
 function shell(title, currentPath, bodyHtml, head = "", description = POOL_DESCRIPTION) {
   const nav = (href, label) => {
@@ -570,7 +570,7 @@ function eventCard(e, isPast) {
     <div class="nm">${esc(e.name)}</div>
     <div class="meta">${eventTime(d)}${isPast && d ? ` · ${esc(relativeTime(d))}` : ""}${e.location ? " · " + esc(e.location) : ""}</div>
     <div class="row">
-      ${going ? "" : `<span class="badge browsed" title="synced from a browsed feed — not RSVP'd">browsed</span>`}
+      ${going ? "" : `<span class="badge browsed" title="synced from a browsed feed (no RSVP)">browsed</span>`}
       ${counts.length ? `<span class="count">${counts.join(" · ")}</span>` : `<span class="count" style="color:var(--ink-faint)">${going ? "no guest list yet" : "not RSVP&rsquo;d"}</span>`}
       ${contributors
         .slice(0, 3)
@@ -605,7 +605,7 @@ const DASHBOARD_TOOLBAR = `<div class="toolbar">
         </div>
       </div>`;
 
-const DASHBOARD_TAIL = `<p class="empty-filter" id="ev-none">No events match — clear the search or pick a wider range.</p>
+const DASHBOARD_TAIL = `<p class="empty-filter" id="ev-none">No events match. Clear the search or pick a wider range.</p>
       <div id="ev-tip" popover="manual" aria-hidden="true"></div>
       ${EVENT_SCRIPT}`;
 
@@ -842,7 +842,7 @@ export function parseCookies(raw) {
   // the same filter on load.
   cookies = cookies.filter((c) => c.name.startsWith("luma."));
   const auth = cookies.find((c) => c.name === "luma.auth-session-key");
-  if (!auth) throw new Error("Missing luma.auth-session-key — sign in to lu.ma, then export your cookies again");
+  if (!auth) throw new Error("Missing luma.auth-session-key: sign in to lu.ma, then export your cookies again");
   const dot = auth.value.indexOf(".");
   const u = dot === -1 ? auth.value : auth.value.slice(0, dot);
   return { cookiesJson: JSON.stringify({ cookies, capturedAt: new Date().toISOString() }), lumaUserId: u.startsWith("usr-") ? u : null };
@@ -876,7 +876,7 @@ async function handleCookies(request, env, d, uid) {
     .run(uid, parsed.cookiesJson, parsed.lumaUserId, label, label);
   const r = await syncEvents(d, uid, parsed.cookiesJson);
   if (r.error) return back("Saved, but the Luma sync failed: " + r.error);
-  return back(`Synced ${r.synced} events — thanks for contributing!`, true);
+  return back(`Synced ${r.synced} events. Thanks for contributing!`, true);
 }
 
 // /serendipity/mcp-info is BAKED at deploy since 2026-09-25 (build.ts step 5b):
@@ -1651,7 +1651,7 @@ async function handleAddEvent(request, env, d, uid) {
   } catch (e) {
     return back("Add failed: " + (e instanceof Error ? e.message : String(e)));
   }
-  if (!r.added) return back("Couldn't resolve those — make sure they're public Luma event, calendar, or discovery-page links");
+  if (!r.added) return back("Couldn't resolve those. Make sure they're public Luma event, calendar, or discovery-page links");
   let msg = `Added ${r.added} event${r.added === 1 ? "" : "s"} to the pool`;
   const bits = [...r.names.slice(0, 2), ...r.sources.slice(0, 2)];
   if (bits.length) msg += `: ${bits.join(", ")}${r.names.length + r.sources.length > bits.length ? " …" : ""}`;

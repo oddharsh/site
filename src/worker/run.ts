@@ -77,7 +77,7 @@ async function resolve(cmd, env, request) {
 }
 
 export function renderRun({ cmd = "", notFound = false } = {}) {
-  const options = DESTS.map(([name, path, hint]) => `<option value="${esc(name)}">${esc(hint)} — ${esc(path)}</option>`).join("\n");
+  const options = DESTS.map(([name, path, hint]) => `<option value="${esc(name)}">${esc(hint)} (${esc(path)})</option>`).join("\n");
   // XP's own Run error ends "To search for a file, click the Start button, and
   // then click Search." Here the search is one link away, already filled in.
   const search = `/search?q=${encodeURIComponent(cmd.trim())}`;

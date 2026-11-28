@@ -164,8 +164,11 @@ skips it.
     Checked by: nothing (judgment).
 
 32. **`bun run pages:check` lints page text and is required.** It bans em
-    dashes, AI filler and "X, not Y" negations, but only in the quiz and
-    editorial fields; lint your own diff for the rest. #1001 folded CI into
+    dashes in the prose of every static page and every document the Worker
+    renders (`tools/lib/prose-dashes.ts` says what counts, since 2026-11-28),
+    and bans AI filler and "X, not Y" negations in the quiz and editorial
+    fields only; lint your own diff for the rest. A tool frame shown only for
+    an inspected target is out of its reach. #1001 folded CI into
     one job on 2026-09-28 and left it out until 2026-10-14; `contract-ci-required-gate` now fails
     if `validate` stops running it.
     Checked by: `tools/check-page-contracts.ts`, `tools/tests/contract-ci-required-gate.test.ts`.

@@ -219,7 +219,7 @@ export function renderReadingList(read, hn: HnMap = {}): Html {
   let listHtml,
     discussed = 0;
   if (!count) {
-    listHtml = `<div class="rd-empty">Couldn't reach Curius just now — the list refills on the next sync. It always lives at <a href="${esc(profile)}" rel="external" target="_blank">curius.app/${esc(CURIUS_HANDLE)}</a>.</div>`;
+    listHtml = `<div class="rd-empty">Couldn't reach Curius just now. The list refills on the next sync. It always lives at <a href="${esc(profile)}" rel="external" target="_blank">curius.app/${esc(CURIUS_HANDLE)}</a>.</div>`;
   } else {
     let curMonth = "",
       parts = [];
