@@ -423,6 +423,10 @@ async function open(ctx: BrowserContext, url: string) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 160)));
   page.on("dialog", (dialog) => void dialog.dismiss());
+  // A <label for> a file input opens the picker with no script, so no wrapper
+  // sees it: /garage/chunks' drop zone read dead as a label (PR 1892). With a
+  // listener, Playwright takes the chooser instead of opening it.
+  page.on("filechooser", () => void page.evaluate(() => globalThis.__act.effects.push("view")).catch(() => {}));
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   await page.addInitScript(instrument);
