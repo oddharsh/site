@@ -40,8 +40,10 @@
 // one control, and on 0 with two.
 //
 // It is how a minifier pick (config/minify-picks.json) gets checked before it
-// ships; tools/minify-pick.ts prints the sequence, with the baseline built by
-// `MINIFY_PICKS=off bun run build`. Measured 2026-11-21: spokeshave's picks
+// ships; tools/minify-pick.ts spells out the sequence, with the baseline
+// built by `MINIFY_PICKS=off bun run build` and every record taking
+// --classes, which `diff` enforces when the records carry different class
+// maps (gotcha 123). Measured 2026-11-21: spokeshave's picks
 // differed from oxc on 0 of 77 pages, and the walk caught 32 of 55 seeded bugs
 // in the oxc build (58%), none on lens, photos-view, md-to-html or
 // serendipity. The fixed world, the re-counted controls and the per-token mask
