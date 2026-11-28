@@ -281,9 +281,10 @@ elsewhere. Three facts make the bun design wrong here:
   newest release of it on every run. Patches and minors are already current
   everywhere, with no PR and nothing to remember. There is no drift to close.
 - **The only decision left is the major**, which is a policy call rather than a
-  version comparison. Node ships one every April and October and half of them
-  never become LTS, so a job proposing node 27 the day it lands would be
-  proposing to leave the LTS line.
+  version comparison. Through Node 26, odd majors never became LTS; starting
+  with Node 27 (October 2026), Node moved to an annual schedule where every
+  major becomes LTS after six months in Current, so jumping on release day
+  would still leave the Active LTS line prematurely.
 - **Node builds nothing here.** `node tools/build.ts` cannot run at all since
   `lib/link-integrity.ts` began parsing with HTMLRewriter. What node does is run
   wrangler, on the path that publishes production, plus the route oracle and the
@@ -306,8 +307,8 @@ states, and only three:
 | entered maintenance | security fixes only, so the clock is running |
 
 A pin sitting on a pre-LTS **Current** release is reported and never escalated,
-because it resolves itself on a date already in the schedule. That is the state
-today: node 26 became Current on 2026-05-05 and enters Active LTS on 2026-10-28.
+because it resolves itself on a date already in the schedule: node 26 became
+Current on 2026-05-05 and entered Active LTS on 2026-10-28 (through 2029-04-30).
 
 [`.github/workflows/node-support-window.yml`](../.github/workflows/node-support-window.yml)
 runs it weekly, since the events are years apart, and files an ISSUE rather than
