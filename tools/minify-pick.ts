@@ -10,10 +10,15 @@
 // the deploy build replays the result instead (tools/lib/minify-picks.ts says
 // why). Before committing a changed pick, run the Chrome differential:
 //
-//   MINIFY_PICKS=off bun run build && node tools/check-minify-diff.ts record /tmp/A1
-//   node tools/check-minify-diff.ts record /tmp/A2 && node tools/check-minify-diff.ts record /tmp/A3
-//   bun run build && node tools/check-minify-diff.ts record /tmp/B
+//   MINIFY_PICKS=off bun run build && node tools/check-minify-diff.ts record /tmp/A1 --classes
+//   node tools/check-minify-diff.ts record /tmp/A2 --classes && node tools/check-minify-diff.ts record /tmp/A3 --classes
+//   bun run build && node tools/check-minify-diff.ts record /tmp/B --classes
 //   node tools/check-minify-diff.ts diff /tmp/A1 /tmp/B /tmp/A2 /tmp/A3
+//
+// Every record takes --classes because build step 5e mints class names from
+// the shipped scripts, so a changed pick renames classes on every page.
+// Without it, the 2026-11-28 nav-run.js re-pick read as 80 of 80 pages
+// differing, each one at a renamed class.
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { engineVersions, minify } from "spokeshave";

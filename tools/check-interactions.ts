@@ -5,6 +5,8 @@
 //   bun run act:check                       # build, boot the Worker in-process, operate everything
 //   bun run act:check -- --only /lwe/dac    # some pages
 //   bun run act:check -- --list             # count the controls and operate nothing
+//   bun run act:check -- --changed origin/main --sample 5   # pages the diff reaches, and 1 in 5 of the rest
+//                                           # (lib/browser-pages.ts picks them, as for browser:check)
 //
 // browser:check reads a page while it loads and stops (gotcha 108). The site's substance is
 // what happens after: the demos, sliders, filters, pickers. This opens each
@@ -47,12 +49,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createTestHarness } from "wrangler";
+import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { overflows } from "./lib/browser-readings.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const { values } = parseArgs({ options: { only: { type: "string" }, list: { type: "boolean" } } });
+const { values } = parseArgs({
+  options: { only: { type: "string" }, list: { type: "boolean" }, changed: { type: "string" }, sample: { type: "string" } },
+});
 
 /** One blocking task longer than this, under 4x throttle, is a stutter. */
 const SLOW_MS = 300;
@@ -91,7 +96,8 @@ const authoredKey = (key: string) => {
 };
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
 const only = values.only?.split(",");
-const paths = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
+const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
+const paths = values.changed === undefined ? every : changedPages({ root, ref: values.changed, sample: values.sample, every, check: "act" });
 
 declare global {
   var __act: { effects: string[]; longest: number; mark(): void };

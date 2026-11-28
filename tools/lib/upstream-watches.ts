@@ -270,7 +270,7 @@ export const BUN_WATCHES: Watch[] = [
     landed:
       "oxc-minify at the pin, run with the build's exact options over the two frozen fixtures, produces no more brotli q11 bytes than SWC 1.16.2 did on the same bytes (5,786 B)",
     measured:
-      "2026-10-05, oxc-minify 0.151.0: 5,843 B against SWC's 5,786 B, +57 B, the same total 0.150.0 gave on 2026-09-15 (then quiz.js 2,974 vs 2,932; lens-wire.js 2,869 vs 2,854)",
+      "2026-11-28, oxc-minify 0.160.0: 5,851 B against SWC's 5,786 B, +65 B, 8 B wider than 0.151.0 gave on 2026-10-05 (quiz.js 2,982 vs 2,932; lens-wire.js 2,869 vs 2,854)",
     runtime: "bun",
     script: `
       const { minifySync } = require(${JSON.stringify(REPO + "node_modules/oxc-minify/index.js")});
@@ -473,7 +473,7 @@ export const WRANGLER_WATCHES: Pick<Watch, "name" | "issue" | "landed" | "measur
     landed:
       "the workerd this wrangler ships exposes a Temporal under production's compatibility date and flags, and `Temporal.Now.instant()` agrees with Date.now() within a minute (tools/workerd-temporal-probe.ts); until then Worker code here uses Date and the client islands keep their typeof guard",
     measured:
-      "2026-09-23, workerd 1.20260921.1 via wrangler a1f05a3 at compatibility_date 2026-06-01: Temporal absent; V8's harmony_temporal is compiled in and no compat flag enables it",
+      "2026-11-28, workerd 1.20261127.1 via wrangler dedc40d at compatibility_date 2026-11-27: Temporal still absent by default (now works behind the `temporal` compat flag with -1 ms clock skew; default compatEnableDate is 2026-12-01)",
   },
   // RETIRED 2026-10-05: `new-config-dev-boots-auxiliary-workers`. Like the
   // types watch above, it watched one DOOR (`wrangler dev --x-new-config -c
