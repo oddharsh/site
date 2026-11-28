@@ -116,23 +116,28 @@ test("the placebo slice spreads its pages and turns with the commit", () => {
   assert.deepEqual(placeboSlice(pages.slice(0, 2), 3, "00000005ff"), ["/a", "/b"]);
 });
 
-// PR 1906's first CI run, on identical bytes: /reading leaned +20 ms in 8 of 9
-// pairs (p 0.039) while /garage/cloudflare and /garage/ranges read flat.
-const flatCls = verdict("cls", Array(9).fill(0), Array(9).fill(0));
-const page = (base: number[], head: number[]) => ({ fcp: verdict("fcp", base, head), cls: flatCls });
-const even = page([260, 270, 250, 280, 265, 255, 275, 262, 268], [262, 268, 254, 276, 270, 250, 280, 260, 266]);
-const leaning = page(Array(9).fill(220), [240, 240, 240, 240, 240, 240, 240, 240, 210]);
+// Two CI runs on PR 1906, on identical bytes. The first, with no plant:
+// /reading leaned +20 ms in 8 of 9 pairs (p 0.039), the other two read even.
+// The second, with every document held 60 ms in the Worker: all three leaned
+// later, and only one page cleared the test alone.
+const even = { base: [260, 270, 250, 280, 265, 255, 275, 262, 268], head: [262, 266, 254, 276, 270, 250, 280, 258, 268] };
+const leaning = { base: Array(9).fill(220), head: [240, 240, 240, 240, 240, 240, 240, 240, 210] };
+const delayed = { base: Array(9).fill(300), head: [328, 328, 328, 328, 328, 328, 328, 290, 290] };
 
 test("one placebo page moving alone is noise, and sets the band", () => {
-  assert.equal(leaning.fcp.moved, true);
-  assert.equal(leaning.fcp.delta, 20);
-  assert.deepEqual(placeboRead("fcp", [even, leaning, even]), { together: false, band: 20 });
-  assert.deepEqual(placeboRead("fcp", [even, even, even]), { together: false, band: 0 });
+  assert.equal(verdict("fcp", leaning.base, leaning.head).moved, true);
+  const r = placeboRead("fcp", [even, leaning, even]);
+  assert.equal(r.pooled.moved, false, "a lone lean must not move the pool");
+  assert.equal(r.band, 20);
+  assert.equal(placeboRead("fcp", [even, even, even]).band, 0);
 });
 
-test("every placebo page moving the same way flags the serving path", () => {
-  assert.deepEqual(placeboRead("fcp", [leaning, leaning, leaning]), { together: true, band: 0 });
-  const faster = page(Array(9).fill(220), [200, 200, 200, 200, 200, 200, 200, 200, 230]);
-  assert.deepEqual(placeboRead("fcp", [leaning, faster, leaning]), { together: false, band: 20 }, "moves in opposite directions are noise");
-  assert.deepEqual(placeboRead("fcp", [leaning]), { together: false, band: 20 }, "one sampled page can never read as together");
+test("a delay that leans every page moves the pool, though 2 of 3 pages miss alone", () => {
+  assert.equal(verdict("fcp", delayed.base, delayed.head).moved, false, "7 of 9 is not moved alone");
+  const r = placeboRead("fcp", [delayed, leaning, delayed]);
+  assert.equal(r.pooled.moved, true, "a shared lean must move the pool");
+  assert.equal(r.pooled.higher, 22);
+  assert.equal(r.pooled.lower, 5);
+  assert.equal(r.pooled.delta, 28);
+  assert.equal(r.band, 0);
 });

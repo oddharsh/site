@@ -90,24 +90,31 @@ export function controlMisses(must: Metric | null, r: Record<Metric, Verdict>): 
   return r[must].moved ? [] : [must];
 }
 
+/** One page's paired loads of one metric, base and HEAD in pair order. */
+export type Pairs = { base: readonly number[]; head: readonly number[] };
+
 export type PlaceboRead = {
-  /** Every placebo page moved, the same way: the documents are identical, so the serving path moved. */
-  together: boolean;
-  /** Otherwise, the largest change a placebo page flagged alone: a changed page that moved no more than this is within this run's noise. */
+  /** The sign test over every placebo pair at once. Moved means the serving path moved: the documents are identical. */
+  pooled: Verdict;
+  /** When the pool held, the largest change one placebo page flagged alone: a changed page that moved no more is within this run's noise. */
   band: number;
 };
 
 /**
- * What the placebo pages say about one metric. A Worker or header regression
- * slows every document, so only a move shared by all of them is flagged. One
- * page moving alone is noise: the sign test passes 8 of 9 pairs about 1 time
- * in 26, and PR 1906's first CI run flagged /reading at +20 ms FCP, p 0.039,
- * on identical bytes and a diff that touched only tools/.
+ * What the placebo pages say about one metric, pooled. A Worker or header
+ * regression slows every document, so it leans every page's pairs the same
+ * way, and pooling 3 pages gives the sign test 27 pairs to see it with. Per
+ * page, 9 pairs can't: on PR 1906's CI a planted 60 ms document delay read
+ * +16, +32 and +28 ms FCP, and only one page cleared p 0.05, while the first
+ * run flagged /reading at +20 ms (p 0.039) on identical bytes and no delay.
  */
-export function placeboRead(metric: Metric, pages: readonly Record<Metric, Verdict>[]): PlaceboRead {
-  const moved = pages.filter((p) => p[metric].moved);
-  const sign = Math.sign(pages[0]?.[metric].delta ?? 0);
-  const together = pages.length >= 2 && moved.length === pages.length && moved.every((p) => Math.sign(p[metric].delta) === sign);
-  const band = together ? 0 : Math.max(0, ...moved.map((p) => Math.abs(p[metric].delta)));
-  return { together, band };
+export function placeboRead(metric: Metric, pages: readonly Pairs[]): PlaceboRead {
+  const pooled = verdict(
+    metric,
+    pages.flatMap((p) => p.base),
+    pages.flatMap((p) => p.head),
+  );
+  if (pooled.moved) return { pooled, band: 0 };
+  const alone = pages.map((p) => verdict(metric, p.base, p.head)).filter((v) => v.moved);
+  return { pooled, band: Math.max(0, ...alone.map((v) => Math.abs(v.delta))) };
 }
