@@ -117,6 +117,10 @@ function serve(dir: string): Promise<{ url: string; child: ChildProcess }> {
  * settle ends, as browser:check does. TTFB is the navigation entry's
  * responseStart minus requestStart: the wait for the first byte once the
  * request is sent, without the connection setup the link emulation adds.
+ * Chrome applies the emulated latency as a minimum to headers, so server time
+ * hides inside it: measured 2026-11-28, a 20 ms Worker wait (curl: 5 to 28 ms)
+ * read +0 ms and a 60 ms wait read +30 ms. A regression under about 35 ms of
+ * Worker time does not show here.
  */
 async function load(browser: Browser, side: Side, path: string): Promise<Load> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, isMobile: true, hasTouch: true, serviceWorkers: "block" });

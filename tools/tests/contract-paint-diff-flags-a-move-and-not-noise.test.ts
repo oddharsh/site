@@ -163,10 +163,21 @@ test("TTFB on identical documents reads flat pooled, spikes and all", () => {
 });
 
 test("TTFB 1.5 ms later in all 27 pairs clears the sign test and stays under the floor", () => {
-  assert.equal(FLOOR.ttfb, 5);
   const base = Array(9).fill(40);
   const lean = { base, head: base.map((b) => b + 1.5) };
   const r = placeboRead("ttfb", [lean, lean, lean]);
   assert.ok(r.pooled.p < P_MAX);
   assert.equal(r.pooled.moved, false, "a lean inside the runner's noise must not flag");
+  assert.equal(FLOOR.ttfb, 5);
+});
+
+// PR 1916's planted CI run: every document waited 60 ms in the Worker. Each
+// placebo page read TTFB 40 ms on base and 70 to 71 ms on HEAD, 9 of 9 pairs
+// later, while pooled FCP read +12 ms and did not move.
+test("a 60 ms Worker wait moves pooled TTFB on identical documents", () => {
+  const page = (head: number) => ({ base: Array(9).fill(40), head: Array(9).fill(head) });
+  const r = placeboRead("ttfb", [page(70), page(70), page(71)]);
+  assert.equal(r.pooled.higher, 27);
+  assert.equal(r.pooled.delta, 30);
+  assert.equal(r.pooled.moved, true, "a Worker delay must move the pooled TTFB");
 });
