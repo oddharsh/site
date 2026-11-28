@@ -85,7 +85,7 @@ export const TASKBAR = [
   { label: "serendipity", path: "/serendipity", hint: "events worth going to" },
   { label: "around", path: "/around", hint: "the VC neighborhood" },
   { label: "lens", path: "/lens", hint: "the other web: how machines read a URL" },
-  { label: "pixel peeper", path: "/pixel-peeper", hint: "a compression vision test — whose eye do you have?" },
+  { label: "pixel peeper", path: "/pixel-peeper", hint: "a compression vision test: whose eye do you have?" },
   { label: "dotfiles", path: "/dotfiles", hint: "folder options for a mac: tick the defaults you want, get the script" },
   { label: "music", path: "/rn", hint: "what I'm listening to right now" },
   { label: "coffee", path: "/coffee", hint: "book a coffee / bagel" },
