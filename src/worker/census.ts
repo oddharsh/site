@@ -714,7 +714,7 @@ function censusPage(exhibit, extra = {}) {
     route: "/lens/census",
     width: 900,
     description:
-      "A weekly, longitudinal record of how agent-ready 16 representative websites are — spectrum tier, readiness score, and agent doors, tracked over time.",
+      "A weekly, longitudinal record of how agent-ready 16 representative websites are: spectrum tier, readiness score, and agent doors, tracked over time.",
     robots: "index, follow",
     css:
       CENSUS_CSS +

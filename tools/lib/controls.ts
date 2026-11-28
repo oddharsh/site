@@ -389,6 +389,28 @@ export const CONTROLS: Control[] = [
     expect: /contains em dashes/,
   },
   {
+    id: "em-dash-in-static-page-prose",
+    plants: "an em dash in a static page's heading, outside any quiz",
+    gotcha: 32,
+    mutations: [{ file: "src/pages/garage/vt-b.html", find: "<h1>Page B: the verdict</h1>", replace: "<h1>Page B — the verdict</h1>" }],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /src\/pages\/garage\/vt-b\.html \(text\): .*Page B — the verdict/,
+  },
+  {
+    id: "em-dash-in-worker-document-prose",
+    plants: "an em dash in prose the Worker renders, which no file in src/pages holds",
+    gotcha: 32,
+    mutations: [
+      {
+        file: "src/worker/ledger.ts",
+        find: "Here's the arithmetic anyway: every identified crawler hit",
+        replace: "Here's the arithmetic anyway — every identified crawler hit",
+      },
+    ],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /\/ledger \(text\): .*arithmetic anyway — every identified/,
+  },
+  {
     id: "garage-title-goes-back-to-a-fragment",
     plants: "a Garage title in site-manifest.json goes back to a comma fragment",
     mutations: [

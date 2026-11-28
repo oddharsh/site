@@ -472,7 +472,7 @@ type PlannedField = {
     }
     if (field.kind === "select") {
       var sel = mk("select", "lx-tf-input");
-      var blank = mk("option", null, field.required ? "— choose —" : "— omit —");
+      var blank = mk("option", null, field.required ? "(choose)" : "(omit)");
       blank.value = "";
       sel.appendChild(blank);
       // Option values are the JSON ENCODING of the real value, so a numeric enum

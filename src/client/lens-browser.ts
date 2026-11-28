@@ -361,7 +361,7 @@
         { text: "too large", kind: "warn" },
         "Browser Run captured the page, and the full-page PNG came back at " +
           bytes(snapshot.screenshotDropped) +
-          " — past what this endpoint will return inline, so it was dropped. The rest of the snapshot is unaffected.",
+          ", past what this endpoint will return inline, so it was dropped. The rest of the snapshot is unaffected.",
         "",
       );
     out += webmcp(snapshot.webmcp, data);

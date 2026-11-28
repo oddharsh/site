@@ -110,7 +110,7 @@ export function writingShell(o) {
     (twin ? '<link rel="alternate" type="text/markdown" title="markdown source" href="' + esc(twin) + '">' : "") +
     // Feed discovery for the whole section, on the index and on every post, which
     // is where a reader's "subscribe" button actually looks.
-    '<link rel="alternate" type="application/rss+xml" title="aadhar.sh — writing" href="/writing/feed.xml">' +
+    '<link rel="alternate" type="application/rss+xml" title="aadhar.sh: writing" href="/writing/feed.xml">' +
     "<style>" +
     NOTEPAD_CSS +
     '</style><link rel="stylesheet" href="/luna.css"></head><body class="np-page">' +
@@ -170,7 +170,7 @@ export function notepadWindow(filename, text, closeHref, date?, popId?, entry?: 
     '<span class="np-ico" aria-hidden="true"></span>' +
     // The standalone note's caption is its page heading. A popover note sits
     // inside the folder index, whose own caption is that page's one h1.
-    (popId ? '<span class="np-title">' + title + " — Notepad</span>" : '<h1 class="np-title">' + title + " — Notepad</h1>") +
+    (popId ? '<span class="np-title">' + title + " - Notepad</span>" : '<h1 class="np-title">' + title + " - Notepad</h1>") +
     // A popover note is never the body-level window nav.js wires, so its max
     // stays an inert decoration; the standalone window's is a real button.
     '<span class="np-controls"><span class="min" aria-hidden="true"></span>' +

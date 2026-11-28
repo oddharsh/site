@@ -156,7 +156,7 @@ export function renderInboxPage() {
   });
   return lunaPage({
     title: "Inbox · aadhar.sh",
-    path: "Inbox — Outlook Express",
+    path: "Inbox - Outlook Express",
     route: "/inbox",
     width: 860,
     description: "Webmentions from the open web: who linked to aadhar.sh, moderated and rendered as mail.",
@@ -168,8 +168,8 @@ export function renderInboxPage() {
     body: html`
     <h1>Inbox</h1>
     <p class="oe-sub">When someone links to a page here from their own site, their post arrives as
-      <a href="https://www.w3.org/TR/webmention/" rel="noopener external" target="_blank">a webmention</a>
-      — the standards-track descendant of the trackback. Verified automatically (the source really
+      <a href="https://www.w3.org/TR/webmention/" rel="noopener external" target="_blank">a webmention</a>,
+      the standards-track descendant of the trackback. Verified automatically (the source really
       does link here), then approved by hand before it appears. The
       <a href="https://indieweb.org/Webmention" rel="noopener external" target="_blank">IndieWeb wiki</a>
       keeps the working notes: who sends, who receives, and what breaks between them.</p>

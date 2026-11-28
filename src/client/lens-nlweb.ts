@@ -28,7 +28,7 @@
     site: "which corpus answered",
     score: "how relevant the server thinks it is",
     description: "the passage itself",
-    schema_object: "the machine-readable object — the field that makes this more than a link",
+    schema_object: "the machine-readable object: the field that makes this more than a link",
   };
 
   function esc(s) {
@@ -232,10 +232,10 @@
       schema.textContent =
         "schema_object was " +
         item.schemaOversize +
-        " bytes and was dropped whole rather than truncated — half a schema describes something that does not exist.";
+        " bytes and was dropped whole rather than truncated: half a schema describes something that does not exist.";
       schema.className += " lx-nlweb-missing";
     } else {
-      schema.textContent = "no schema_object — this result is a link with prose on it.";
+      schema.textContent = "no schema_object: this result is a link with prose on it.";
       schema.className += " lx-nlweb-missing";
     }
     row.appendChild(schema);

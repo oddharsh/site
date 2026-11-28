@@ -57,7 +57,7 @@ export const RULES = [
     check: (cc, headers) =>
       headers["use-as-dictionary"]
         ? { verdict: OK, detail: headers["use-as-dictionary"].slice(0, 60) }
-        : { verdict: VETO, detail: "absent — nothing here is offered as a dictionary" },
+        : { verdict: VETO, detail: "absent: nothing here is offered as a dictionary" },
   },
   {
     id: "no-store",
@@ -198,7 +198,7 @@ export async function auditUrl(target, env) {
 export const MEASURED = [
   ["shell assets (js/css)", "93-97% off, per-asset dictionaries"],
   ["pages, family corpus", "~26% off q11 (298,933 B vs 405,909 B across 38 pages)"],
-  ["a dictionary 11 days stale", "still 87-93% — freshness matters far less than people fear"],
+  ["a dictionary 11 days stale", "still 87-93%: freshness matters far less than people fear"],
   ["dcz vs dcb, size", `dcb wins by ${DICT_FACTS.dcbSmaller} across ${DICT_FACTS.pairs} (${DICT_MEASURED.measured})`],
   ["dcz vs dcb, decode", `dcz ${DICT_FACTS.dczUs} vs dcb ${DICT_FACTS.dcbUs} per rebuild in C, ${DICT_FACTS.decodeRatio}`],
   [
