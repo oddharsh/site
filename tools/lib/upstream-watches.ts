@@ -125,7 +125,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-rejects-out-of-range-quality",
     issue: "https://github.com/oven-sh/bun/issues/40490",
-    landed: "Bun.Image throws on `quality: 999` instead of encoding with it (robobun's fix is oven-sh/bun#40520)",
+    landed:
+      "Bun.Image throws on `quality: 999` instead of encoding with it; robobun's fix, oven-sh/bun#40520, closed unmerged on 2026-11-25, so the open issue is the path",
     measured: "2026-09-15, bun 1.4.2: accepted, wrote 652 B",
     runtime: "bun",
     script: `
@@ -140,7 +141,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-rejects-wrong-option-types",
     issue: "https://github.com/oven-sh/bun/issues/40490",
-    landed: 'Bun.Image throws on `quality: "84"` (a string) instead of falling back to the default (robobun\'s fix is oven-sh/bun#40491)',
+    landed:
+      'Bun.Image throws on `quality: "84"` (a string) instead of falling back to the default; robobun\'s fix, oven-sh/bun#40491, closed unmerged on 2026-11-17, so the open issue is the path',
     measured: "2026-09-15, bun 1.4.2: accepted, wrote 647 B at the q80 default",
     runtime: "bun",
     script: `
@@ -155,7 +157,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-linear-light-resize",
     issue: "https://github.com/oven-sh/bun/issues/40510",
-    landed: '`resize(w, h, { colorspace: "linear" })` produces different bytes from the default, so the opt-in exists (robobun\'s fix is oven-sh/bun#40512)',
+    landed:
+      '`resize(w, h, { colorspace: "linear" })` produces different bytes from the default, so the opt-in exists; robobun\'s fix, oven-sh/bun#40512, closed unmerged on 2026-11-24, so the open issue is the path',
     measured: "2026-09-15, bun 1.4.2: byte-identical to the default, the option is ignored",
     runtime: "bun",
     script: `
@@ -210,7 +213,7 @@ export const BUN_WATCHES: Watch[] = [
     name: "bun-archive-reads-zip",
     issue: "https://github.com/oven-sh/bun/issues/27077",
     landed:
-      "`new Bun.Archive(zipBytes).files()` reads a deflated ZIP entry with the right bytes. oven-sh/bun#48792 adds the `bun_archive::zip` reader for `bun upgrade`; wiring it into Bun.Archive is a follow-up this repository means to send",
+      "`new Bun.Archive(zipBytes).files()` reads a deflated ZIP entry with the right bytes. oven-sh/bun#40765 (ZIP in Bun.Archive) is open, last touched 2026-08-28",
     measured:
       '2026-11-26, bun 1.4.4 and 1.4.5-canary.20261123.1+dac8e3b (the pin): throws "Unrecognized archive format". Control: the same script fed a tgz holding the same a.txt reads landed: true',
     runtime: "bun",
