@@ -2387,9 +2387,12 @@ usefully named was to deploy it and open the dashboard.
 
 ### Read the observability event budget
 
-Each span and log line is one observability event against **200,000/day on
-Workers Free**. Read events/day on the Observability dashboard (Workers &
-Pages, Observability). Don't answer a tight number by lowering
+From 2026-12-01, Workers Free allows **0.5 GB a day of observability
+ingestion** per account, counted in uncompressed bytes across Logs, Traces and
+Issues; at the cap ingestion stops until 00:00 UTC. `bun run observe:check`
+prints the busiest day of the last 7 as its `ingest budget` row and reads
+BROKEN at half the cap (121.6 MB, 24%, on 2026-11-28). Billable Usage on the
+dashboard shows the same total. Don't answer a tight number by lowering
 `head_sampling_rate`: it thins the rare expensive events at the same rate as
 the cheap ones. Cut spans on the surface that emits them.
 

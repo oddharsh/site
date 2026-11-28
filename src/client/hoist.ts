@@ -26,7 +26,9 @@ export const hoverCapable = () => !(window.matchMedia && (window.matchMedia("(ho
 
 // CSS anchor positioning, for the anchored mode. Unsupported engines simply
 // never get the class, so their users are no worse off than before it existed.
-export const ANCHOR_OK = !!(window.CSS && CSS.supports && (CSS.supports("position-area: bottom") || CSS.supports("inset-area: bottom")));
+// Only `position-area` is probed: its pre-rename spelling, `inset-area`,
+// shipped in Chrome 125 to 128 alone, and every later engine takes this one.
+export const ANCHOR_OK = !!(window.CSS && CSS.supports && CSS.supports("position-area: bottom"));
 
 export function createHoist(o: {
   node: HTMLElement;

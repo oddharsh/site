@@ -230,15 +230,16 @@ const worker = defineWorker({
   // /lens discovery fan-out that stalls, a cron target that has silently been
   // skipped for weeks, a coffee booking that fails closed on a stale calendar.
   //
-  // The allowance is 200K events/DAY (the dashboard's own banner: observability
-  // is on the free tier here, whatever the Workers plan is; an earlier version
-  // of this comment claimed the Paid plan's 10M/month, which was wrong). Above
-  // that, Cloudflare samples for you. 200K/day is ~2.3/sec sustained, and this
-  // site's real traffic is a rounding error against it, but note that a /lens
-  // scan is ~33-46 spans in ONE request: an event here is a SPAN, not a visit,
-  // so a burst of scans consumes the budget far faster than the page views do.
-  // If the banner ever says events are being sampled, lower this rather than
-  // deleting spans. Same if a span ever shows up ON the critical path.
+  // From 2026-12-01 the allowance is 0.5 GB/DAY of uncompressed ingestion,
+  // shared across the account's Logs, Traces and Issues, and at the cap
+  // Cloudflare STOPS ingesting until 00:00 UTC rather than sampling
+  // (developers.cloudflare.com/observability/pricing). It was 200K events/day.
+  // Measured 2026-11-28: the busiest of 7 days was 121.6 MB, 24% of the cap,
+  // at about 2.4 KB a log line and 1.6 KB a span. A /lens scan is ~33-46 spans
+  // in ONE request, so a burst of scans spends the budget far faster than page
+  // views do. `bun run observe:check` reads the peak day and goes BROKEN at
+  // half the cap. Lower this rate only if that row trips, and the same if a
+  // span ever shows up ON the critical path.
   // `issues` is Workers Issues: real-time grouping of uncaught exceptions,
   // failed invocations, 5xx responses and console.error lines into one record
   // per bug, with the logs and trace around each occurrence. Open beta and free
@@ -257,9 +258,9 @@ const worker = defineWorker({
   // a direct script-settings PATCH toggled it false and true, both success; and
   // `versions upload` + `versions deploy` (the manual ramp) exited 0.
   //
-  // What it costs on Workers Free is not documented. Issues is assembled from
-  // the logs and traces this block already emits, but watch events/day on the
-  // Observability dashboard for a few days after it ships and turn it off if it moves.
+  // Issues counts against the same 0.5 GB/day allowance, and is assembled from
+  // the logs and traces this block already emits: on 2026-11-28 logs.issues
+  // reported eventSizeBytes 0 on all 279 of its rows.
   // Automations (Claude Code routine, webhook) are dashboard state with no
   // config form, so none are declared here.
   observability: {

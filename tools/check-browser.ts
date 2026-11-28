@@ -57,8 +57,8 @@ import { createTestHarness } from "wrangler";
 import { reach, rereadsEverything } from "./lib/browser-pages.ts";
 import type { Reach } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { overflows } from "./lib/browser-readings.ts";
-import { allowLoopbackSubresources } from "./lib/loopback-csp.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -261,7 +261,11 @@ type Reading = {
   styled: boolean;
 };
 
-/** WebKit gets an overlaid scrollbar, and over plain http its stylesheets (lib/loopback-csp.ts). The control that checks /search's taskbar is `position: fixed` is what proves a page was read styled. */
+/**
+ * WebKit over plain http needs one directive taken out of each document's CSP
+ * (lib/loopback-csp.ts has why). The control that checks /search's taskbar is
+ * `position: fixed` is what proves a page was read styled.
+ */
 async function prepared(ctx: BrowserContext, base: string): Promise<BrowserContext> {
   if (engine !== ENGINES.webkit) return ctx;
   // An iPhone overlays its scrollbar and ignores ::-webkit-scrollbar. WebKit on
@@ -274,7 +278,7 @@ async function prepared(ctx: BrowserContext, base: string): Promise<BrowserConte
       document.head.append(style);
     });
   });
-  if (base.startsWith("http://")) await allowLoopbackSubresources(ctx);
+  await allowLoopbackAssets(ctx, base);
   return ctx;
 }
 
