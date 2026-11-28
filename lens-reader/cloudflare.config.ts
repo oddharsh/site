@@ -29,10 +29,10 @@ export default defineConfig({
   accountId: "1c99acdb6141579023fb97d24261ea58",
   worker: {
     name: "lens-reader",
-    compatibilityDate: "2026-07-02",
-    // `new_module_registry` is not date-gated; the argument is at the same key
-    // in the root cloudflare.config.ts, and every Worker here carries it.
-    compatibilityFlags: ["nodejs_compat", "new_module_registry"],
+    // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
+    // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
+    compatibilityDate: "2026-11-27",
+    compatibilityFlags: [],
     entrypoint: "src/index.ts",
 
     // Workers Logs, the same free tier the site Worker runs on.
