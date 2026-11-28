@@ -984,6 +984,14 @@ export const CONTROLS: Control[] = [
     expect: /catch: missed serendipity:3 on \/serendipity/,
   },
   {
+    id: "minify-diff-compares-plain-records-across-class-maps",
+    plants: "the page differential compares records of two picks made without --classes again, so every page reads as different at a renamed class",
+    gotcha: 123,
+    mutations: [{ file: "tools/check-minify-diff.ts", find: "  if (trap !== null) throw new Error(`diff: ${trap}`);\n", replace: "" }],
+    run: contract("contract-a-minify-diff-refuses-plain-records-across-class-maps"),
+    expect: /diff compared plain records across class maps/,
+  },
+  {
     id: "contract-shared-imports-a-worker-module",
     plants: "contract-shared.ts re-exports a Worker module again, so every test's trace reads it and a change there reruns the suite",
     gotcha: 111,
