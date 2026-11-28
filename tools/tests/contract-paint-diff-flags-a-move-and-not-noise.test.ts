@@ -143,28 +143,30 @@ test("a delay that leans every page moves the pool, though 2 of 3 pages miss alo
   assert.equal(r.band, 0);
 });
 
-// TTFB on PR 1916's flat CI run, base/HEAD in pair order, 3 placebo pages of 9
-// pairs. Most pairs sit at the 40 ms emulated RTT; a few spike, either way.
+// Document TTFB on PR 1916's flat CI run (6d909e61), base/HEAD in pair order:
+// the 3 placebo pages, /cache, /agent-ready and /radar, 9 pairs each.
 const flatTtfb = [
-  "40.1/40.0 40.5/41.4 40.0/40.2 41.2/42.6 42.0/42.9 40.1/72.0 40.9/40.3 40.0/86.9 121.2/40.0",
-  "40.1/41.7 40.1/40.2 41.9/40.3 40.1/50.9 40.1/41.3 67.7/40.1 41.1/41.4 40.1/40.0 40.0/40.7",
-  "40.1/42.2 40.2/40.2 40.2/40.1 40.1/40.0 40.1/41.3 292.6/40.1 70.3/41.5 40.1/40.1 42.6/40.0",
+  "9.8/9.7 11.0/10.6 11.3/11.8 11.3/17.2 12.7/9.8 13.5/9.6 8.0/10.1 12.1/11.7 12.4/11.5",
+  "21.9/22.4 20.1/16.7 14.9/16.1 18.5/21.0 16.6/19.7 15.2/19.3 16.2/15.1 17.1/16.7 17.8/16.9",
+  "10.2/9.6 11.2/9.9 9.4/9.3 10.5/8.7 12.9/8.8 18.0/15.7 13.4/14.7 10.9/8.5 10.7/14.6",
 ].map((page) => {
   const pairs = page.split(" ").map((pair) => pair.split("/").map(Number));
   return { base: pairs.map(([b]) => b), head: pairs.map(([, h]) => h) };
 });
 
-test("TTFB on identical documents reads flat pooled, spikes and all", () => {
+test("TTFB on identical documents reads flat pooled", () => {
   const r = placeboRead("ttfb", flatTtfb);
-  assert.equal(r.pooled.higher, 14);
-  assert.equal(r.pooled.lower, 11);
+  assert.equal(r.pooled.higher, 10);
+  assert.equal(r.pooled.lower, 17);
   assert.equal(r.pooled.moved, false);
   assert.equal(r.band, 0);
 });
 
-test("TTFB 1.5 ms later in all 27 pairs clears the sign test and stays under the floor", () => {
-  const base = Array(9).fill(40);
-  const lean = { base, head: base.map((b) => b + 1.5) };
+// The same run's 135 flat pairs, resampled: no page of 9 that cleared the sign
+// test had a median past 4.1 ms. A lean that size is the runner, not the Worker.
+test("TTFB 4 ms later in all 27 pairs clears the sign test and stays under the floor", () => {
+  const base = Array(9).fill(13);
+  const lean = { base, head: base.map((b) => b + 4) };
   const r = placeboRead("ttfb", [lean, lean, lean]);
   assert.ok(r.pooled.p < P_MAX);
   assert.equal(r.pooled.moved, false, "a lean inside the runner's noise must not flag");

@@ -16,10 +16,11 @@ export type Metric = (typeof METRICS)[number];
 
 /**
  * The smallest median paired delta that gets flagged: one frame at 60 Hz, half
- * of browser:check's shift limit, and 5 ms of TTFB. On PR 1916's flat CI run
- * (2026-11-28) 22 of 27 placebo pairs read within 2.6 ms and the pooled median
- * +0.1 ms; the other 5 were lone spikes of 10 to 252 ms, either way, which the
- * median ignores. The control that holds its document 60 ms read +59 ms.
+ * of browser:check's shift limit, and 5 ms of TTFB. PR 1916's flat CI run
+ * (6d909e61, 2026-11-28) read 135 pairs of Worker document time, 8 to 22 ms,
+ * with paired deltas between -5.1 and +4.5 ms 90% of the time. Resampled
+ * 200,000 times, no page of 9 pairs that cleared the sign test had a median
+ * past 4.1 ms, and no pool of 27 past 2.6 ms.
  */
 export const FLOOR: Record<Metric, number> = { fcp: 16, cls: 0.005, ttfb: 5 };
 
