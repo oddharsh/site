@@ -100,8 +100,8 @@ and can't collide with real error text.
   `scriptName = 'aadhar-sh' AND message LIKE '%observability-drill <id>%'`.
 - **Expected words.** `observability-drill <id>` in `message` or `error`.
   Deadline 10 minutes.
-- **Cost.** 2 to 3 events (the invocation log and the exception) against
-  200,000 a day, about 0.0015%.
+- **Cost.** 2 to 3 events (the invocation log and the exception), about 7 KB
+  at 2.4 KB a log line, against 500 MB a day.
 - **Blast radius.** None past the dashboard.
 
 ### 3. Workers Traces
@@ -124,9 +124,9 @@ and can't collide with real error text.
   occurrences by Cloudflare's definition.
 - **Read back.** `logs.issues`: `errorMessage LIKE '%observability-drill <id>%'`.
 - **Expected words.** `observability-drill <id>`. Deadline 15 minutes.
-- **Cost.** 1 occurrence. Issues' price on Workers Free is undocumented
-  (`cloudflare.config.ts` says the same), so the first drills double as a
-  measurement: watch events/day on the Observability dashboard.
+- **Cost.** 1 occurrence. Issues shares the 0.5 GB daily ingest allowance,
+  but on 2026-11-28 `logs.issues` reported `eventSizeBytes` 0 on all 279 of
+  its rows, so `observe:check`'s ingest row leaves it out.
 - **Blast radius.** One "observability-drill" issue in the Issues dashboard,
   grouped with every later drill.
 
@@ -195,7 +195,7 @@ later, once CI holds a token that can read observability data.
 | | per drill | per year (every 8 days) |
 |---|---|---|
 | Worker invocations | 1 | 46 |
-| Observability events (logs + spans) | under 10 | under 460, against 200,000 a day |
+| Observability events (logs + spans) | under 10, under 25 KB | under 460, about 1.1 MB, against 500 MB a day |
 | Issues occurrences | 1 | 46 |
 | Routine runs | 1 | 46 |
 | GitHub comments | 1 | 46 |
