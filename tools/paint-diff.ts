@@ -41,7 +41,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
-import { FLOOR, P_MAX, controlMisses, placeboSlice, verdict } from "./lib/paint-diff.ts";
+import { FLOOR, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
 import type { Metric, Verdict } from "./lib/paint-diff.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -239,25 +239,34 @@ async function pagesToRead(base: string, head: string): Promise<{ read: string[]
   return { read: changed.slice(0, maxPages), changed: changed.length, left: changed.slice(maxPages), same: placeboSlice(unchanged, placebo, commit) };
 }
 
-const isMoved = (r: Reading) => !("skipped" in r) && (r.fcp.moved || r.cls.moved);
+type Read = Extract<Reading, { fcp: Verdict }>;
+const isRead = (r: Reading): r is Read => !("skipped" in r);
+/** Whether a verdict counts as moved, given what the placebo pages read on its metric. */
+type Judge = (metric: Metric, v: Verdict) => "moved" | "noise" | "flat";
 
-function table(readings: Reading[]): string[] {
+function table(readings: Reading[], judge: Judge): string[] {
   const ms = (n: number) => `${Math.round(n)} ms`;
   const cls = (n: number) => n.toFixed(3);
-  const cell = (v: Verdict, unit: "ms" | "") => `${signed(v.delta, unit)}${v.moved ? " **moved**" : ""}`;
+  const mark = { moved: " **moved**", noise: " (within placebo noise)", flat: "" };
+  const cell = (metric: Metric, v: Verdict) => `${signed(v.delta, metric === "fcp" ? "ms" : "")}${mark[judge(metric, v)]}`;
   const out = ["", "| page | FCP base | FCP HEAD | change | CLS base | CLS HEAD | change |", "|---|--:|--:|--:|--:|--:|--:|"];
   for (const r of readings) {
     if ("skipped" in r) out.push(`| \`${r.path}\` | | | ${r.skipped} | | | |`);
     else
       out.push(
-        `| \`${r.path}\` | ${ms(r.fcp.base)} | ${ms(r.fcp.head)} | ${cell(r.fcp, "ms")} | ${cls(r.cls.base)} | ${cls(r.cls.head)} | ${cell(r.cls, "")} |`,
+        `| \`${r.path}\` | ${ms(r.fcp.base)} | ${ms(r.fcp.head)} | ${cell("fcp", r.fcp)} | ${cls(r.cls.base)} | ${cls(r.cls.head)} | ${cell("cls", r.cls)} |`,
       );
   }
   return out;
 }
 
 function report(readings: Reading[], placebos: Reading[], changed: number, left: string[], control: string[], seconds: number): string {
-  const moved = readings.filter(isMoved).length;
+  const read = placebos.filter(isRead);
+  const placebo = { fcp: placeboRead("fcp", read), cls: placeboRead("cls", read) };
+  // A changed page that moved no more than a lone placebo page did is within this run's noise.
+  const judgeChanged: Judge = (metric, v) => (!v.moved ? "flat" : Math.abs(v.delta) <= placebo[metric].band ? "noise" : "moved");
+  const judgePlacebo: Judge = (metric, v) => (!v.moved ? "flat" : placebo[metric].together ? "moved" : "noise");
+  const moved = readings.filter(isRead).filter((r) => judgeChanged("fcp", r.fcp) === "moved" || judgeChanged("cls", r.cls) === "moved").length;
   const out = ["<!-- paint-diff -->", "### First paint and layout shift vs merge base", ""];
   out.push(
     readings.length === 0
@@ -266,17 +275,20 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
   );
   if (!values.only)
     out.push(`${changed} page(s) serve a different document${left.length ? `; the first ${readings.length} were read, and ${left.join(", ")} were not` : ""}.`);
-  if (readings.length) out.push(...table(readings));
+  if (readings.length) out.push(...table(readings, judgeChanged));
   if (placebos.length) {
-    const still = placebos.filter(isMoved).length;
+    const together = (["fcp", "cls"] as const).filter((m) => placebo[m].together);
+    const alone = read.filter((r) => judgePlacebo("fcp", r.fcp) === "noise" || judgePlacebo("cls", r.cls) === "noise").length;
     out.push(
       "",
       "#### Pages that serve the same document",
       "",
-      still
-        ? `${still} of ${placebos.length} moved without a byte change. The document is identical, so the cause is in how it was served (the Worker, Early Hints, a header the hash skips) or in what it fetches after load.`
-        : `${placebos.length} sampled page(s) with identical bytes on both sides read flat.`,
-      ...table(placebos),
+      together.length
+        ? `All ${read.length} moved the same way on ${together.map((m) => m.toUpperCase()).join(" and ")} without a byte change. The documents are identical, so the cause is in how they were served (the Worker, Early Hints, a header the hash skips) or in what they fetch after load.`
+        : alone
+          ? `${alone} of ${placebos.length} passed the test alone, on identical bytes. Only a move every one of them shares points at the serving path, so this is the runner's noise, and a changed page that moved no more than it is marked as within it.`
+          : `${placebos.length} sampled page(s) with identical bytes on both sides read flat.`,
+      ...table(placebos, judgePlacebo),
     );
   }
   out.push(

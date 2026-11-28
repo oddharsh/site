@@ -89,3 +89,25 @@ export function controlMisses(must: Metric | null, r: Record<Metric, Verdict>): 
   if (must === null) return (["fcp", "cls"] as const).filter((metric) => r[metric].moved);
   return r[must].moved ? [] : [must];
 }
+
+export type PlaceboRead = {
+  /** Every placebo page moved, the same way: the documents are identical, so the serving path moved. */
+  together: boolean;
+  /** Otherwise, the largest change a placebo page flagged alone: a changed page that moved no more than this is within this run's noise. */
+  band: number;
+};
+
+/**
+ * What the placebo pages say about one metric. A Worker or header regression
+ * slows every document, so only a move shared by all of them is flagged. One
+ * page moving alone is noise: the sign test passes 8 of 9 pairs about 1 time
+ * in 26, and PR 1906's first CI run flagged /reading at +20 ms FCP, p 0.039,
+ * on identical bytes and a diff that touched only tools/.
+ */
+export function placeboRead(metric: Metric, pages: readonly Record<Metric, Verdict>[]): PlaceboRead {
+  const moved = pages.filter((p) => p[metric].moved);
+  const sign = Math.sign(pages[0]?.[metric].delta ?? 0);
+  const together = pages.length >= 2 && moved.length === pages.length && moved.every((p) => Math.sign(p[metric].delta) === sign);
+  const band = together ? 0 : Math.max(0, ...moved.map((p) => Math.abs(p[metric].delta)));
+  return { together, band };
+}

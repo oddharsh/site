@@ -5,7 +5,7 @@
 // comment, and one 400 ms outlier is a big median-free number from a GC.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FLOOR, P_MAX, controlMisses, median, placeboSlice, signTest, verdict } from "../lib/paint-diff.ts";
+import { FLOOR, P_MAX, controlMisses, median, placeboRead, placeboSlice, signTest, verdict } from "../lib/paint-diff.ts";
 
 test("the sign test gives the exact two-sided binomial tail", () => {
   assert.equal(signTest(9, 0), 2 / 512);
@@ -114,4 +114,25 @@ test("the placebo slice spreads its pages and turns with the commit", () => {
   assert.deepEqual(placeboSlice(pages, 3, "00000005ff"), ["/f", "/a", "/c"]);
   assert.deepEqual(placeboSlice(pages, 0, "00000005ff"), []);
   assert.deepEqual(placeboSlice(pages.slice(0, 2), 3, "00000005ff"), ["/a", "/b"]);
+});
+
+// PR 1906's first CI run, on identical bytes: /reading leaned +20 ms in 8 of 9
+// pairs (p 0.039) while /garage/cloudflare and /garage/ranges read flat.
+const flatCls = verdict("cls", Array(9).fill(0), Array(9).fill(0));
+const page = (base: number[], head: number[]) => ({ fcp: verdict("fcp", base, head), cls: flatCls });
+const even = page([260, 270, 250, 280, 265, 255, 275, 262, 268], [262, 268, 254, 276, 270, 250, 280, 260, 266]);
+const leaning = page(Array(9).fill(220), [240, 240, 240, 240, 240, 240, 240, 240, 210]);
+
+test("one placebo page moving alone is noise, and sets the band", () => {
+  assert.equal(leaning.fcp.moved, true);
+  assert.equal(leaning.fcp.delta, 20);
+  assert.deepEqual(placeboRead("fcp", [even, leaning, even]), { together: false, band: 20 });
+  assert.deepEqual(placeboRead("fcp", [even, even, even]), { together: false, band: 0 });
+});
+
+test("every placebo page moving the same way flags the serving path", () => {
+  assert.deepEqual(placeboRead("fcp", [leaning, leaning, leaning]), { together: true, band: 0 });
+  const faster = page(Array(9).fill(220), [200, 200, 200, 200, 200, 200, 200, 200, 230]);
+  assert.deepEqual(placeboRead("fcp", [leaning, faster, leaning]), { together: false, band: 20 }, "moves in opposite directions are noise");
+  assert.deepEqual(placeboRead("fcp", [leaning]), { together: false, band: 20 }, "one sampled page can never read as together");
 });
