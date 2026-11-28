@@ -1339,7 +1339,8 @@ That takes about 30 s, mostly pretext.lib.js. A changed pick re-mints that
 script's `/a/` URL, so the PR takes the `hashed-asset` label. Before merging a
 changed pick, run the Chrome page differential that `tools/minify-pick.ts`'s
 header spells out: 3 records of the `MINIFY_PICKS=off` build, 1 of the pick
-build, then `diff`. Expect about 1 timing false alarm in 77 pages per sweep;
+build, then `diff`. Every record takes `--classes`, since build step 5e renames
+classes from the shipped scripts and a changed pick moves them on every page. Expect about 1 timing false alarm in 77 pages per sweep;
 re-record that page alone with `--only` before believing it.
 
 Engine upgrades arrive through spokeshave's pins (github.com/oddharsh/spokeshave).
