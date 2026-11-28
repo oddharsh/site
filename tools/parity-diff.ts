@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// parity-diff.ts: `bun run parity:diff <base-checkout> --only /a,/b`. Whether
-// a page still looks and behaves the same as it did in another checkout, read
-// in Chromium, Firefox and WebKit.
+// parity-diff.ts: `bun run parity:diff <base-checkout>`. Whether a page still
+// looks and behaves the same as it did in another checkout, read in Chromium,
+// Firefox and WebKit.
 //
-//   bun run parity:diff ../base --only /garage/gpt56,/lwe/tee
+//   bun run parity:diff ../base                          # every page that serves a different document
+//   bun run parity:diff ../base --max-pages 4            # the first 4 of them, in manifest order
+//   bun run parity:diff ../base --only /garage/gpt56,/lwe/tee   # these pages, changed or not
 //   bun run parity:diff ../base --only /access --engines webkit --shots .parity
 //   bun run parity:diff ../base --only /writing --out parity.json
 //   bun run parity:diff ../base --head ../pr --only /lens   # HEAD is another checkout
@@ -23,6 +25,15 @@
 //           per press. Timers are not cross-origin isolated, so Firefox and
 //           WebKit read to 1 ms.
 //
+// Without --only, the pages read are the manifest pages whose served document
+// differs between the two (lib/changed-pages.ts, which paint:diff shares), up
+// to --max-pages; the rest are named and left unread.
+//
+// A reading where any request to the page's own Worker failed is an error, so
+// an unstyled page is never compared. WebKit needs the CSP's
+// upgrade-insecure-requests taken out over http (lib/loopback-csp.ts); before
+// that, every WebKit reading here compared pages with no stylesheet.
+//
 // Every pixel reading is paired with base against base, a second load of the
 // same checkout. A reading whose self-diff is not 0 is "noisy" and says
 // nothing either way: a clock, a random pick or an animation on the page.
@@ -33,7 +44,8 @@
 // HEAD on both sides: unplanted, nothing may differ; 0.3px of letter-spacing
 // must change the load reading; a colour set by a click must change that
 // click's reading and not the load one; a 20 ms busy-wait on click must add
-// at least 18 ms of work. A control that misses exits 2 ("blind").
+// at least 18 ms of work; a refused stylesheet must read as an error. A
+// control that misses exits 2 ("blind").
 //
 // Both checkouts must be installed and built (`bun install --frozen-lockfile
 // && bun run build`); lib/serve-checkout.ts boots each one's own Worker.
@@ -45,6 +57,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import { changedPages } from "./lib/changed-pages.ts";
+import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { changedPixels, median } from "./lib/parity-diff.ts";
 import type { PixelDiff } from "./lib/parity-diff.ts";
 import { serveCheckout } from "./lib/serve-checkout.ts";
@@ -54,23 +68,25 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     only: { type: "string" },
+    "max-pages": { type: "string", default: "12" },
     head: { type: "string" },
     engines: { type: "string", default: "chromium,firefox,webkit" },
     out: { type: "string" },
     shots: { type: "string" },
   },
 });
-if (positionals.length !== 1 || !values.only) {
+if (positionals.length !== 1) {
   console.error(
-    "usage: bun run parity:diff <base-checkout> --only /a,/b [--head <checkout>] [--engines chromium,firefox,webkit] [--out rows.json] [--shots dir]",
+    "usage: bun run parity:diff <base-checkout> [--only /a,/b | --max-pages 12] [--head <checkout>] [--engines chromium,firefox,webkit] [--out rows.json] [--shots dir]",
   );
   process.exit(64);
 }
+const maxPages = Number(values["max-pages"]);
+if (!Number.isInteger(maxPages) || maxPages < 1) throw new Error(`--max-pages: a whole number, got ${values["max-pages"]}`);
 const baseDir = resolve(positionals[0]);
 const headDir = values.head ? resolve(values.head) : root;
 for (const dir of [baseDir, headDir])
   if (!existsSync(join(dir, "node_modules"))) throw new Error(`${dir}: no node_modules (run \`bun install --frozen-lockfile\` there)`);
-const paths = values.only.split(",");
 
 const ENGINES: Record<string, [BrowserType, { channel?: string }]> = {
   chromium: [chromium, { channel: chromeChannel() }],
@@ -109,7 +125,7 @@ const SHIPPED = `(() => {
   const res = performance.getEntriesByType("resource"), nav = performance.getEntriesByType("navigation")[0];
   const sum = (f) => res.filter(f).reduce((a, r) => a + (r.encodedBodySize || 0), 0);
   const inline = [...document.scripts].filter((s) => !s.src && (!s.type || s.type === "module" || s.type === "text/javascript"));
-  return { doc: nav ? nav.encodedBodySize : 0, js: sum((r) => /\\.m?js(\\?|$)/.test(r.name)), css: sum((r) => /\\.css(\\?|$)/.test(r.name)), inlineJs: inline.reduce((a, s) => a + s.textContent.length, 0) };
+  return { doc: nav && nav.encodedBodySize > 0 ? nav.encodedBodySize : null, js: sum((r) => /\\.m?js(\\?|$)/.test(r.name)), css: sum((r) => /\\.css(\\?|$)/.test(r.name)), inlineJs: inline.reduce((a, s) => a + s.textContent.length, 0) };
 })()`;
 
 /** Where a page's controls are looked for, and what counts as one. A press looks up its text among these alone. */
@@ -135,7 +151,8 @@ const CONTROLS = `(() => {
 })()`;
 
 type Plant = (ctx: BrowserContext) => Promise<unknown>;
-type Shipped = { doc: number; js: number; css: number; inlineJs: number };
+/** doc is null where the browser reports no size: WebKit's documents, which lib/loopback-csp.ts re-serves. */
+type Shipped = { doc: number | null; js: number; css: number; inlineJs: number };
 /** A control the base page offers: read on both sides, unpressable on base (says nothing), or unpressable on HEAD (a finding). */
 type Press =
   | { control: string; outcome: "read"; self: PixelDiff; diff: PixelDiff }
@@ -173,12 +190,18 @@ async function open(browser: Browser, url: string, path: string, plant?: Plant) 
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" });
   // A page reads only its own Worker, so a third-party embed can't differ between runs.
   await ctx.route(/^(?!http:\/\/(localhost|127\.0\.0\.1))/, (route) => route.abort());
+  await allowLoopbackAssets(ctx, url);
   if (plant) await plant(ctx);
   const page = await ctx.newPage();
+  // A request to the page's own Worker that fails leaves the page unstyled or unscripted, and the reading meaningless.
+  const failed: string[] = [];
+  page.on("requestfailed", (request) => {
+    if (request.url().startsWith(url)) failed.push(`${request.url().slice(url.length)} (${request.failure()?.errorText ?? "failed"})`);
+  });
   await page.addInitScript(WORK_PROBE);
   const response = await page.goto(url + path, { waitUntil: "load", timeout: 30_000 });
   await page.waitForTimeout(SETTLE_MS);
-  return { ctx, page, status: response?.status() ?? 0 };
+  return { ctx, page, status: response?.status() ?? 0, failed };
 }
 
 /**
@@ -226,6 +249,8 @@ async function read(browser: Browser, engine: string, base: string, head: string
     const b = await open(browser, head, path, plants.head);
     opened.push(b);
     r.status = `${a.status}/${b.status}`;
+    const failed = [a, a2, b].flatMap((o) => o.failed);
+    if (failed.length) throw new Error(`${failed.length} request(s) to the Worker failed, first ${failed[0]}`);
     r.base = await a.page.evaluate<Shipped>(SHIPPED);
     r.head = await b.page.evaluate<Shipped>(SHIPPED);
     const [sa, sa2, sb] = await Promise.all([a, a2, b].map((o) => o.page.screenshot({ fullPage: true })));
@@ -311,6 +336,12 @@ async function controls(browser: Browser, engine: string, head: string): Promise
     ctx.addInitScript(() => document.addEventListener("click", () => document.getElementById("o")?.style.setProperty("color", "rgb(200, 0, 0)")));
   const busy: Plant = (ctx) =>
     ctx.addInitScript(`document.addEventListener("click", function () { var end = performance.now() + ${PLANT_WORK_MS}; while (performance.now() < end); });`);
+  // What the WebKit CSP upgrade did to every stylesheet before lib/loopback-csp.ts.
+  const refused: Plant = (ctx) =>
+    ctx.route(
+      (url) => url.pathname.endsWith(".css"),
+      (route) => route.abort(),
+    );
   const blind: string[] = [];
   // Each case reads HEAD against itself; only the HEAD side carries the plant.
   const run = async (what: string, plant?: Plant) => {
@@ -328,6 +359,8 @@ async function controls(browser: Browser, engine: string, head: string): Promise
   const w = await run(`a ${PLANT_WORK_MS} ms busy-wait on click`, busy);
   const added = median(w.workHead) - median(w.workBase);
   if (!(added >= PLANT_WORK_MIN_MS)) blind.push(`a ${PLANT_WORK_MS} ms busy-wait added ${added.toFixed(1)} ms of work`);
+  const u = await run("the stylesheet refused", refused);
+  if (!u.error) blind.push(`a refused stylesheet read as ${verdict(u)}, not as an error`);
   return blind;
 }
 
@@ -335,6 +368,16 @@ const [base, head] = await Promise.all([serveCheckout(baseDir), serveCheckout(he
 const readings: Reading[] = [];
 let code = 0;
 try {
+  let paths: string[];
+  if (values.only) {
+    paths = values.only.split(",");
+  } else {
+    const changed = await changedPages(base.url, head.url, join(headDir, "config/site-manifest.json"));
+    paths = changed.slice(0, maxPages);
+    const left = changed.slice(maxPages);
+    console.log(`parity:diff: ${changed.length} page(s) serve a different document; reading ${paths.join(", ") || "none"}`);
+    if (left.length) console.log(`parity:diff: not read (--max-pages ${maxPages}): ${left.join(", ")}`);
+  }
   for (const name of engineNames) {
     const [type, options] = ENGINES[name];
     const browser = await type.launch({ ...options, headless: true });
@@ -349,7 +392,7 @@ try {
       for (const path of paths) {
         const r = await read(browser, engine, base.url, head.url, path);
         readings.push(r);
-        const ship = r.base && r.head ? `  doc ${r.base.doc} -> ${r.head.doc} B, inline js ${r.base.inlineJs} -> ${r.head.inlineJs}` : "";
+        const ship = r.base && r.head ? `  doc ${r.base.doc ?? "?"} -> ${r.head.doc ?? "?"} B, inline js ${r.base.inlineJs} -> ${r.head.inlineJs}` : "";
         console.log(`${engine}  ${path}  ${r.status}  ${verdict(r)}${ship}`);
       }
     } finally {

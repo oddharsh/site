@@ -26,12 +26,12 @@
 // content, CLS must move. A control that misses exits 2 ("blind").
 import { chromium } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import { changedPages } from "./lib/changed-pages.ts";
 import { FLOOR, P_MAX, verdict } from "./lib/paint-diff.ts";
 import { serveCheckout } from "./lib/serve-checkout.ts";
 import type { Metric, Verdict } from "./lib/paint-diff.ts";
@@ -71,10 +71,6 @@ const CONTROL_HTML =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/luna.css"><title>Paint control</title></head><body><main><p>First paint control</p><p>Layout shift control</p><p>Stable content</p></main></body></html>';
 /** What the FCP control holds every stylesheet for. Nine times FLOOR.fcp, so a reading that sees it can't mistake it for noise. */
 const PLANT_CSS_MS = 150;
-// /rn answers 302 to Spotify, so there is no page of ours to measure.
-const OFFSITE = new Set(["/rn"]);
-/** Headers that differ between two boots of one commit (served-pages.ts has the measurement). Keep the two lists the same. */
-const VOLATILE = new Set(["date", "etag"]);
 
 type Load = { status: number; fcp: number; cls: number };
 type Plant = (ctx: BrowserContext) => Promise<unknown>;
@@ -192,19 +188,8 @@ const signed = (n: number, unit = "") => `${n >= 0 ? "+" : ""}${unit === "ms" ? 
 
 /** The pages to read: --only as given, otherwise every manifest page whose served document differs between the two. */
 async function pagesToRead(base: string, head: string): Promise<{ read: string[]; changed: number; left: string[] }> {
-  const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
-  const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p));
   if (values.only) return { read: values.only.split(","), changed: 0, left: [] };
-  const hash = async (url: string) => {
-    const res = await fetch(url, { headers: { "sec-fetch-dest": "document" }, redirect: "manual" });
-    const headers = [...res.headers].filter(([name]) => !VOLATILE.has(name)).sort(([x], [y]) => x.localeCompare(y));
-    return createHash("sha256")
-      .update(JSON.stringify([res.status, headers]))
-      .update(new Uint8Array(await res.arrayBuffer()))
-      .digest("hex");
-  };
-  const changed: string[] = [];
-  for (const path of every) if ((await hash(base + path)) !== (await hash(head + path))) changed.push(path);
+  const changed = await changedPages(base, head, `${root}config/site-manifest.json`);
   return { read: changed.slice(0, maxPages), changed: changed.length, left: changed.slice(maxPages) };
 }
 
