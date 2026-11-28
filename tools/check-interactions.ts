@@ -125,11 +125,19 @@ function instrument() {
         };
         const moved = [...r.addedNodes, ...r.removedNodes];
         if (shell(r.target) || (r.target === document.body && moved.length > 0 && moved.every((n) => shell(n) || n.nodeType !== Node.ELEMENT_NODE))) continue;
+        // nav.ts initRaise brings a window to the front on any press inside it
+        // that isn't already on top, by its inline z-index. The window has no
+        // axp- name, so the first press on every page read alive through it,
+        // a dead one included (gotcha 122).
+        if (r.attributeName === "style" && r.target instanceof Element && r.target.matches(".window, .np-window, .axp-acc")) {
+          const unraised = (style: string | null) => (style ?? "").replace(/(^|;)\s*z-index\s*:[^;]*;?/g, "$1").trim();
+          if (unraised(r.oldValue) === unraised(r.target.getAttribute("style"))) continue;
+        }
         // The pressed element's own state (aria-pressed, class) counts: a
         // toggle that only restyles itself did respond.
         saw(r.type === "childList" ? "dom" : r.type === "attributes" ? `attr:${r.attributeName}` : "text");
       }
-    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
   });
   const wrap = (proto: object | undefined, methods: string[], what: string) => {
     if (!proto) return;
@@ -463,8 +471,10 @@ async function controls(ctx: BrowserContext, base: string) {
     // The plain plants also prove the keyboard readings pass a control that is fine.
     if (only && got.length !== 1) blind.push(`the planted #${id} should fail ${verdict} alone and read ${JSON.stringify(got)}`);
   };
-  await expect("p-throw", "error", true);
+  // First, on a page no press has touched: the first press raises the window
+  // (nav.ts initRaise), and that must not read as the dead button answering.
   await expect("p-dead", "dead", true);
+  await expect("p-throw", "error", true);
   await expect("p-slow", "slow", true);
   await expect("p-noname", "name");
   await expect("p-nofocus", "focus");

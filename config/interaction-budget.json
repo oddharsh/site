@@ -23,6 +23,12 @@
         "allow": ["slow"],
         "why": "The demo is the race: 2,000 DOM reflows on the main thread, timed against pretext doing the same layout without them."
       }
+    },
+    "/garage/safari27": {
+      "button.xp-button \"hover me\"": {
+        "allow": ["dead"],
+        "why": "The anchor-positioning demo: CSS pins the note to the button with position-anchor, so the button is a target to hover and pressing it does nothing."
+      }
     }
   }
 }
