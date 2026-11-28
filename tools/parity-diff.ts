@@ -190,13 +190,17 @@ async function open(browser: Browser, url: string, path: string, plant?: Plant) 
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" });
   // A page reads only its own Worker, so a third-party embed can't differ between runs.
   await ctx.route(/^(?!http:\/\/(localhost|127\.0\.0\.1))/, (route) => route.abort());
-  await allowLoopbackAssets(ctx, url);
+  // Only WebKit needs it, and a re-served document reports no size, so the other engines keep their byte readings.
+  if (browser.browserType().name() === "webkit") await allowLoopbackAssets(ctx, url);
   if (plant) await plant(ctx);
   const page = await ctx.newPage();
   // A request to the page's own Worker that fails leaves the page unstyled or unscripted, and the reading meaningless.
   const failed: string[] = [];
+  // A request the browser cancelled itself (net::ERR_ABORTED, NS_BINDING_ABORTED, WebKit's "cancelled") isn't one the
+  // page lost; Firefox cancels a superseded icons.svg fetch on hidden-flags (2026-11-28).
   page.on("requestfailed", (request) => {
-    if (request.url().startsWith(url)) failed.push(`${request.url().slice(url.length)} (${request.failure()?.errorText ?? "failed"})`);
+    const why = request.failure()?.errorText ?? "failed";
+    if (request.url().startsWith(url) && !/abort|cancel/i.test(why)) failed.push(`${request.url().slice(url.length)} (${why})`);
   });
   await page.addInitScript(WORK_PROBE);
   const response = await page.goto(url + path, { waitUntil: "load", timeout: 30_000 });
@@ -257,7 +261,18 @@ async function read(browser: Browser, engine: string, base: string, head: string
     r.selfLoad = diff(sa, sa2);
     r.load = diff(sa, sb);
     if (!zero(r.load)) await save(engine, path, "load", sa, sb);
-    const text = (p: Page) => p.evaluate(() => document.body.innerText);
+    // Firefox and WebKit leave a skipped content-visibility:auto subtree out of
+    // innerText, and the build folds long essays that way (prose-fold.ts), so a
+    // change in which sections fold read as lost text. Unfold for the read only.
+    const text = (p: Page) =>
+      p.evaluate(() => {
+        const unfold = document.createElement("style");
+        unfold.textContent = "*{content-visibility:visible!important}";
+        document.head.append(unfold);
+        const read = document.body.innerText;
+        unfold.remove();
+        return read;
+      });
     r.textSame = (await text(a.page)) === (await text(b.page));
     for (const control of await a.page.evaluate<string[]>(CONTROLS)) {
       let x: Buffer;
