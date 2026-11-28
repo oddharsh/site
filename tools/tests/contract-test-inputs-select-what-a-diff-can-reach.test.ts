@@ -1,7 +1,10 @@
 // ── test-inputs: a diff selects the test files that opened what it changed ──
 import { assert, test } from "./contract-shared.ts";
-import { readFileSync } from "node:fs";
-import { accesses, entry, lockPackages, packageOf, select, suiteCommand } from "../test-inputs.ts";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { accesses, changeSince, entry, lockPackages, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
 import type { InputMap } from "../test-inputs.ts";
 
 // tools/test-inputs.ts reads `strace -f -y` logs. These lines are that format,
@@ -184,4 +187,52 @@ test("test-inputs: run is package.json's test script, narrowed to ./-anchored fi
   assert.deepEqual(narrowed.slice(0, -1), script.split(" ").slice(0, -2), "the same flags, without the two roots");
   assert.equal(narrowed.at(-1), "./tools/tests/a.test.ts", "a bare path would be a substring filter");
   assert.throws(() => suiteCommand("bun test --parallel=4 tools/", ["tools/tests/a.test.ts"]), /doesn't end in \.\/-anchored roots/);
+});
+
+test("test-inputs: a snapshot diff names edits, deletions and untracked files, skips ignored ones, and leaves the index alone", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-inputs-snapshot-"));
+  // A repo of the test's own, so the user's signing and hooks stay out of it.
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  try {
+    git("init", "--quiet");
+    writeFileSync(join(root, ".gitignore"), "out/\n");
+    writeFileSync(join(root, "a.txt"), "a\n");
+    writeFileSync(join(root, "b.txt"), "b\n");
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    const base = snapshot(root);
+    assert.equal(base, git("rev-parse", "HEAD^{tree}").trim(), "a clean tree snapshots to HEAD's tree");
+
+    writeFileSync(join(root, "a.txt"), "a, edited\n");
+    unlinkSync(join(root, "b.txt"));
+    writeFileSync(join(root, "c.txt"), "c\n");
+    mkdirSync(join(root, "out"));
+    writeFileSync(join(root, "out", "built.txt"), "ignored\n");
+    const edited = snapshot(root);
+    assert.deepEqual(changeSince(root, base, edited), { paths: ["a.txt", "b.txt", "c.txt"], moved: ["b.txt", "c.txt"], packages: [] });
+    assert.deepEqual(changeSince(root, "HEAD", edited).paths, ["a.txt", "b.txt", "c.txt"], "a commit works as the base too");
+    assert.equal(snapshot(root), edited, "the same tree snapshots to the same id");
+    assert.deepEqual(changeSince(root, edited, snapshot(root)).paths, [], "and diffs to nothing");
+    assert.equal(git("status", "--porcelain"), " M a.txt\n D b.txt\n?? c.txt\n", "the real index stages nothing");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: --sample runs 1 in n of the skipped files, and n turns cover each exactly once", () => {
+  const skip = ["s0", "s1", "s2", "s3", "s4", "s5", "s6"];
+  const selection = { run: ["r0"], skip, why: { r0: "reads docs/GOTCHAS.md" } };
+  assert.deepEqual(sample(selection, 3, 7), {
+    run: ["r0", "s1", "s4"],
+    skip: ["s0", "s2", "s3", "s5", "s6"],
+    why: { r0: "reads docs/GOTCHAS.md", s1: "sampled (slice 2 of 3)", s4: "sampled (slice 2 of 3)" },
+  });
+  const turns = [0, 1, 2].map((turn) => sample(selection, 3, turn).run.slice(1));
+  assert.deepEqual(turns.flat().sort(), skip, "3 turns of n=3 run every skipped file once");
+  assert.deepEqual(sample(selection, 1, 12345).skip, [], "n=1 runs everything");
+  assert.deepEqual(sample({ run: ["r0"], skip: [], why: {} }, 5, 2).run, ["r0"], "nothing skipped, nothing to sample");
 });

@@ -40,18 +40,18 @@ export function createRun(options) {
     { label: "serendipity", path: "/serendipity", hint: "events worth going to" },
     { label: "music", path: "/rn", hint: "what I'm listening to right now" },
     { label: "coffee", path: "/coffee", hint: "book a coffee / bagel" },
-    { label: "writing", path: "/writing", hint: "notes, in flux — an editable notepad" },
-    { label: "inbox", path: "/inbox", hint: "who linked here — webmentions from the open web, rendered as Outlook Express mail" },
+    { label: "writing", path: "/writing", hint: "notes, in flux: an editable notepad" },
+    { label: "inbox", path: "/inbox", hint: "who linked here: webmentions from the open web, rendered as Outlook Express mail" },
     { label: "guestbook", path: "/guestbook", hint: "agents sign in and say why they came" },
-    { label: "reading", path: "/reading", hint: "what I've been reading — saved to Curius, mirrored here" },
-    { label: "lens", path: "/lens", hint: "the other web: see any URL the way a machine does — raw HTML, JSON-LD, llms.txt" },
-    { label: "finger", path: "/finger", hint: "who runs this host — drivable by keypress" },
+    { label: "reading", path: "/reading", hint: "what I've been reading, saved to Curius and mirrored here" },
+    { label: "lens", path: "/lens", hint: "the other web: see any URL the way a machine does (raw HTML, JSON-LD, llms.txt)" },
+    { label: "finger", path: "/finger", hint: "who runs this host, drivable by keypress" },
     { label: "radar", path: "/radar", hint: "signal readings in, a terminal instrument out" },
-    { label: "dict", path: "/dict", hint: "compression dictionary lint — will a browser ever use it?" },
-    { label: "cache", path: "/cache", hint: "behavioral revalidation lint — does your ETag ever 304?" },
+    { label: "dict", path: "/dict", hint: "compression dictionary lint: will a browser ever use it?" },
+    { label: "cache", path: "/cache", hint: "behavioral revalidation lint: does your ETag ever 304?" },
     { label: "encode", path: "/encode", hint: "what did your encoder actually do?" },
     { label: "agent ready", path: "/agent-ready", hint: "the scorecard, pointed at anyone including us" },
-    { label: "pixel peeper", path: "/pixel-peeper", hint: "whose eye do you have? a compression vision test — pick the best encode, blind" },
+    { label: "pixel peeper", path: "/pixel-peeper", hint: "a compression vision test: pick the best encode, blind" },
     { label: "dotfiles", path: "/dotfiles", hint: "folder options for a mac: tick the defaults you want, get the script that sets them" },
     { label: "learning with errors", path: "/lwe", hint: "chat-style explainers + live demos" },
     // generated:lwe-pages:start
@@ -101,14 +101,15 @@ export function createRun(options) {
     { label: "garage · ranges", path: "/garage/ranges", hint: "origin range requests, chunk sizes, and the photo route's R2 ranges" },
     { label: "garage · speculation", path: "/garage/speculation", hint: "cursor prediction, hover delays, and prefetch versus prerender" },
     { label: "garage · controls", path: "/garage/controls", hint: "controls: plant each check's defect, and the ledger of what went blind" },
+    { label: "garage · html-over-js", path: "/garage/html-over-js", hint: "html-over-js: five PRs that traded page scripts for CSS, measured" },
     // generated:garage-pages:end
     // Raycast deep-link easter eggs — fire built-in Raycast commands (every Raycast
     // user has these). kind "raycast" → location.href to the protocol URL: the OS
     // hands it to Raycast and the page stays put. Without Raycast it's a harmless
     // no-op / "open Raycast?" prompt, so they're explicitly labeled. Naturally
     // excluded from the prerender ruleset (the href isn't a "/*" path).
-    { label: "confetti 🎉", path: "raycast://extensions/raycast/raycast/confetti", hint: "fire Raycast confetti — needs Raycast installed", kind: "raycast" },
-    { label: "toggle bounce", path: "raycast://extensions/raycast/raycast/toggle-bounce-animation", hint: "toggle Raycast's window bounce — needs Raycast", kind: "raycast" }
+    { label: "confetti 🎉", path: "raycast://extensions/raycast/raycast/confetti", hint: "fire Raycast confetti (needs Raycast installed)", kind: "raycast" },
+    { label: "toggle bounce", path: "raycast://extensions/raycast/raycast/toggle-bounce-animation", hint: "toggle Raycast's window bounce (needs Raycast)", kind: "raycast" }
   ];
   // `icon` (when present) keys the tile colour + glyph; `hint` doubles as a Run
   // search alias + tooltip, so "Photos"/"Music" still resolve to insta/spotify.
@@ -286,7 +287,7 @@ export function createRun(options) {
           "</" + (navigable ? "a" : "div") + ">";
       });
     });
-    list.innerHTML = html || '<div class="empty">No match. Try a page name, a photo stem, or a profile — or <a href="/photos">browse all photos</a>.</div>';
+    list.innerHTML = html || '<div class="empty">No match. Try a page name, a photo stem, or a profile, or <a href="/photos">browse all photos</a>.</div>';
     // route the freshly-rendered selection through the one funnel, so a new
     // query re-points the preview card instead of stranding it on a dead row.
     setSel(sel);

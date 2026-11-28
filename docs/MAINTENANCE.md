@@ -1339,7 +1339,8 @@ That takes about 30 s, mostly pretext.lib.js. A changed pick re-mints that
 script's `/a/` URL, so the PR takes the `hashed-asset` label. Before merging a
 changed pick, run the Chrome page differential that `tools/minify-pick.ts`'s
 header spells out: 3 records of the `MINIFY_PICKS=off` build, 1 of the pick
-build, then `diff`. Expect about 1 timing false alarm in 77 pages per sweep;
+build, then `diff`. Every record takes `--classes`, since build step 5e renames
+classes from the shipped scripts and a changed pick moves them on every page. Expect about 1 timing false alarm in 77 pages per sweep;
 re-record that page alone with `--only` before believing it.
 
 Engine upgrades arrive through spokeshave's pins (github.com/oddharsh/spokeshave).
@@ -2387,9 +2388,12 @@ usefully named was to deploy it and open the dashboard.
 
 ### Read the observability event budget
 
-Each span and log line is one observability event against **200,000/day on
-Workers Free**. Read events/day on the Observability dashboard (Workers &
-Pages, Observability). Don't answer a tight number by lowering
+From 2026-12-01, Workers Free allows **0.5 GB a day of observability
+ingestion** per account, counted in uncompressed bytes across Logs, Traces and
+Issues; at the cap ingestion stops until 00:00 UTC. `bun run observe:check`
+prints the busiest day of the last 7 as its `ingest budget` row and reads
+BROKEN at half the cap (121.6 MB, 24%, on 2026-11-28). Billable Usage on the
+dashboard shows the same total. Don't answer a tight number by lowering
 `head_sampling_rate`: it thins the rare expensive events at the same rate as
 the cheap ones. Cut spans on the surface that emits them.
 
@@ -2478,23 +2482,28 @@ Two parts can't be declared in a file, checked 2026-11-03:
 
 Webhooks themselves work on every plan
 (`cf alerting destinations eligible get` answers `eligible: true`). The
-earlier note here that they need a Pro zone was wrong. Once the dashboard has
-made the destination, read its shape with `bun run cf alerting destinations
-webhooks list` and `bun run cf alerting policies list`; if it is a webhook on
-the fire URL, the automations and policy can move into code.
+earlier note here that they need a Pro zone was wrong. The dashboard's
+destination, read back on 2026-11-28, is a webhook of `type: "claude_code"`
+with `configuration.routine_id` and a masked URL, and each automation names its
+policy as `ansPolicyId`. `cf alerting destinations webhooks create` takes no
+type, so the route stays dashboard state.
 
 Scanner Issues fire the routine too. 12 of the 15 active Issues on 2026-10-30
 were `security` type, and the automation takes no type filter, so the prompt
 stops on `Potential vulnerability scan` titles without investigating.
 
-1. At claude.ai/code/routines, open the Workers issue triage routine, then
-   **Edit**. Paste in everything below the line of the prompt file, since this
-   PR changed it. In the **Trigger** row's API panel, select **Generate
-   token** (or **Regenerate** if nobody saved the first one) and copy it.
-   Note the routine id (`trig_…`) from the fire URL.
-2. Under the routine's **Connectors**, confirm GitHub can write issues on
-   `oddharsh/site`. Without it the prompt ends the run with the issue text
-   as its final message, so a run can succeed and leave nothing on GitHub.
+1. At claude.ai/code/routines, open the Workers issue triage routine
+   (`trig_0187MNJuGEw1ryGfGWPgeKii` since 2026-11-28), then **Edit**, and
+   paste in everything below the line of the prompt file. If it's missing,
+   **New task**, **Set up manually**, trigger **API**, repository
+   `oddharsh/site`, and remove every connector under **Advanced settings**:
+   the payload is attacker-influenced text, so the run gets the repository
+   and nothing else. Saving shows the token once; copy it. Note the routine
+   id (`trig_…`).
+2. Confirm the run can write issues on `oddharsh/site` through the
+   repository's GitHub access. Without it the prompt ends the run with the
+   issue text as its final message, so a run can succeed and leave nothing
+   on GitHub.
 3. Run `bun run labels:sync -- --confirm`, or the first issue mints the
    `workers-issue` label with a random colour.
 4. In the Cloudflare dashboard: **Workers & Pages**, `aadhar-sh`,
@@ -2502,16 +2511,17 @@ stops on `Potential vulnerability scan` titles without investigating.
    threshold**, enter `1`. Under destination, create one: **Coding agent**,
    **Claude Code**, display name `workers-issue-triage`, the routine id, and
    the token. Turn on **Enabled**, then **Create**.
-5. **Add automation** again: **Recurrence after inactivity**, 7 days, the same
-   destination, **Enabled**, **Create**. The recurring `/rn` Issues need it.
+5. **Add automation** again: **Recurrence after inactivity**, 168 hours (the
+   field counts hours), the same destination, **Enabled**, **Create**. The
+   recurring `/rn` Issues need it.
 6. Open one exception Issue and send it to `workers-issue-triage` from its
    actions, which runs the automation by hand. Read the run on
    claude.ai/code/routines and the issue it filed.
 7. Run `bun run observe:check`. `issues automation` should read FIRED with
-   `reaches routine trig_…`. If it reads BROKEN with `not a Claude Code
-   routine` after step 4, the destination isn't stored as a fire-URL
-   webhook: print the two lists above and teach `route()` in
-   `tools/lib/observe-signals.ts` the shape you find.
+   `reaches routine trig_…`. If it reads BROKEN after step 4, print
+   `bun run cf observability issues automations list` and the two alerting
+   lists above, and compare them with the shapes `route()` in
+   `tools/lib/observe-signals.ts` reads.
 
 ---
 

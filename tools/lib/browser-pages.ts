@@ -1,18 +1,24 @@
 // Which manifest pages a change can reach, from the paths it touched. A path
 // this can't place reaches every page, so a miss costs a full sweep and never
-// a skipped page. browser:check reads it under `--changed`.
+// a skipped page. browser:check and act:check read it under `--changed`.
 //
 // A page reaches its readings through three kinds of file: its own document in
 // src/pages/, and the client scripts and stylesheets it names, directly or
 // through another one that imports them. Anything the Worker renders or names
 // (src/worker/, the build, the pipelines) can reach any page.
 
+import { execFileSync } from "node:child_process";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 /** Paths whose change can't move a page the local harness serves. */
 const INERT = [
   /^docs\//,
-  // Repo tooling, except the build and this check, which shape every page.
-  /^tools\/(?!build\.ts$|check-browser\.ts$|lib\/)/,
-  /^config\/(ts-baseline|derivations|infra|tools)\.json$/,
+  // Repo tooling, except the build, which shapes every page. A check's own
+  // script and budget move only its reading, so INSTRUMENT names them per check.
+  /^tools\/(?!build\.ts$|lib\/)/,
+  /^config\/(ts-baseline|derivations|infra|tools|browser-budget|interaction-budget)\.json$/,
   /^(rust-toolchain\.toml|\.cargo\/)/,
   /^[^/]+\.md$/,
   /^\.claude\//,
@@ -24,23 +30,29 @@ const INERT = [
 ];
 
 export type Reach = { all: string } | { pages: string[] };
+/** The two checks that read pages in Chrome: browser:check (load) and act:check (operate). */
+export type Check = "browser" | "act";
 
 /**
- * Why a change needs every page read even when no served byte moved, or
- * undefined. The served diff (tools/served-pages.ts) compares what the Worker
- * sends; a change to how browser:check reads a page moves the reading and
+ * Why a change needs every page read by `check` even when no served byte
+ * moved, or undefined. The served diff (tools/served-pages.ts) compares what
+ * the Worker sends; a change to how a check reads a page moves the reading and
  * leaves every byte alone. playwright-core's version is compared separately,
  * from each side's node_modules.
  */
-export function rereadsEverything(changed: string[]): string | undefined {
-  const file = changed.find((f) => INSTRUMENT.some((re) => re.test(f)));
+export function rereadsEverything(changed: string[], check: Check): string | undefined {
+  const file = changed.find((f) => [...INSTRUMENT[check], ...SHARED].some((re) => re.test(f)));
   return file && `${file} changes how pages are read`;
 }
 
-const INSTRUMENT = [
-  // The readings, their budgets, and which Chrome takes them.
-  /^tools\/check-browser\.ts$/,
-  /^config\/browser-budget\.json$/,
+/** Each check's script and the budget of exceptions it reads against. */
+const INSTRUMENT: Record<Check, RegExp[]> = {
+  browser: [/^tools\/check-browser\.ts$/, /^config\/browser-budget\.json$/],
+  act: [/^tools\/check-interactions\.ts$/, /^config\/interaction-budget\.json$/],
+};
+
+const SHARED = [
+  // The readings both checks share, and which Chrome takes them.
   /^tools\/lib\/browser-[^/]+\.ts$/,
   // Both checkouts build with the job's one Bun, so a pin bump serves no
   // different byte under the diff even when it would in production.
@@ -91,4 +103,77 @@ export function reach(changed: string[], sources: Map<string, string>): Reach {
     }
   }
   return { pages: [...pages].sort() };
+}
+
+/**
+ * The pages of `every` a diff against `ref` reaches, and with `sample` = n one
+ * in n of the rest, so a reach the map can't see is still read every few PRs.
+ * The slice turns with HEAD, which in a PR's CI is the merge commit and moves
+ * on every push. A push to main passes no `--changed` and reads every page.
+ */
+export function changedPages(options: { root: string; ref: string; sample: string | undefined; every: string[]; check: Check }): string[] {
+  const { root, ref, every, check } = options;
+  const name = `${check}:check`;
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+  const n = options.sample === undefined ? 0 : Number(options.sample);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`--sample takes a whole number, got ${options.sample}`);
+  const changed = [...git("diff", "--name-only", ref), ...git("ls-files", "--others", "--exclude-standard")];
+  // A change to the check moves the reading without moving a byte, so neither
+  // the map nor the served diff can see it.
+  const instrument = rereadsEverything(changed, check);
+  if (instrument !== undefined) {
+    console.log(`${name}: every page, since ${instrument}`);
+    return every;
+  }
+  const sources = new Map(git("ls-files", "--cached", "--others", "--exclude-standard", "src").map((f) => [f, readFileSync(root + f, "utf8")]));
+  let reached = reach(changed, sources);
+  if ("all" in reached) {
+    // The map gave up, so ask what the Worker serves differently.
+    const start = performance.now();
+    const served = servedChange(root, ref, every);
+    const took = `${((performance.now() - start) / 1000).toFixed(0)} s`;
+    if ("all" in served) {
+      console.log(`${name}: every page, since ${reached.all} and ${served.all}`);
+      return every;
+    }
+    console.log(`${name}: ${reached.all}; ${served.pages.length} page(s) serve different bytes than ${ref} (diffed in ${took})`);
+    reached = served;
+  }
+  const pages = reached.pages;
+  const turn = n && parseInt(git("rev-parse", "HEAD")[0].slice(0, 8), 16) % n;
+  const others = n ? every.filter((p) => !pages.includes(p)).filter((_, i) => i % n === turn) : [];
+  console.log(
+    `${name}: ${changed.length} changed file(s) reach ${pages.join(", ") || "no page"}; sampling ${others.length} more${n ? ` (slice ${turn + 1} of ${n})` : ""}`,
+  );
+  return [...every.filter((p) => pages.includes(p)), ...others];
+}
+
+/**
+ * The pages whose served bytes differ between `ref` and this checkout
+ * (tools/served-pages.ts in each), or why that can't be told. `ref` is built in
+ * a throwaway worktree with its own lockfile, so a dependency bump is compared
+ * as it would ship; the Bun binary is the one thing both sides share.
+ */
+function servedChange(root: string, ref: string, every: string[]): Reach {
+  const dir = mkdtempSync(join(tmpdir(), "served-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  try {
+    git("worktree", "add", "--detach", dir, ref);
+    cpSync(`${root}tools/served-pages.ts`, `${dir}/tools/served-pages.ts`);
+    execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: dir, stdio: "ignore" });
+    const playwright = (at: string) => JSON.parse(readFileSync(`${at}/node_modules/playwright-core/package.json`, "utf8")).version;
+    if (playwright(dir) !== playwright(root)) return { all: `playwright-core moved from ${playwright(dir)} to ${playwright(root)}` };
+    const hash = (cwd: string): Record<string, string> => {
+      execFileSync("node", ["tools/served-pages.ts", `${dir}.json`, ...every], { cwd, stdio: "ignore" });
+      return JSON.parse(readFileSync(`${dir}.json`, "utf8"));
+    };
+    const [before, after] = [hash(dir), hash(root)];
+    return { pages: every.filter((p) => before[p] !== after[p]) };
+  } catch (e) {
+    return { all: `the served diff failed (${e instanceof Error ? e.message.split("\n")[0] : e})` };
+  } finally {
+    if (existsSync(`${dir}/.git`)) git("worktree", "remove", "--force", dir);
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(`${dir}.json`, { force: true });
+  }
 }

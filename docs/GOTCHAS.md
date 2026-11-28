@@ -1366,3 +1366,13 @@ skips it.
     act:check missed it: it moved the slider to 0 before pressing flash, and
     flash returns early below the floor without calling `draw()`.
     Checked by: `tools/tests/contract-inline-scripts-minify-as-classic-scripts.test.ts`.
+123. **A minify differential across two picks needs `--classes` on every record.**
+    Build step 5e mints class names from the shipped scripts, so a changed
+    pick renames classes on every page. A plain `record` keeps the served
+    names, and on 2026-11-28 the nav-run.js re-pick read as 80 of 80 pages
+    differing, each at a renamed class, while `--classes` records read 4 of
+    80, none from the pick. The noise controls can't mask it, since every
+    picks-off record agrees on the old names. `record` now writes
+    `record.meta` (the flag and a digest of `.build/class-names.json`), and
+    `diff` refuses records whose class maps differ unless all used `--classes`.
+    Checked by: `tools/tests/contract-a-minify-diff-refuses-plain-records-across-class-maps.test.ts`.

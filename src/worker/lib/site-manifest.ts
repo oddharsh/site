@@ -112,19 +112,19 @@ export const AGENT_SURFACES = [
     "path": "/cache",
     "title": "Cache",
     "mimeType": "text/plain",
-    "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID — the failure header graders cannot see."
+    "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID: the failure header graders cannot see."
   },
   {
     "path": "/encode",
     "title": "Encode",
     "mimeType": "text/plain",
-    "description": "What did your encoder actually do? Reads a JPEG or AVIF container — quantization tables, scan script, chroma subsampling, bit depth — and says where bytes are being left on the table. No pixels are decoded."
+    "description": "What did your encoder actually do? Reads a JPEG or AVIF container (quantization tables, scan script, chroma subsampling, bit depth) and says where bytes are being left on the table. No pixels are decoded."
   },
   {
     "path": "/agent-ready",
     "title": "Agent Ready",
     "mimeType": "text/plain",
-    "description": "How much of an origin a machine can actually use — the agent doors, counted rather than scored — and, for this origin, what building all of it cost in files and lines."
+    "description": "How much of an origin a machine can actually use (the agent doors, counted rather than scored) and, for this origin, what building all of it cost in files and lines."
   },
   {
     "path": "/dotfiles",
@@ -409,6 +409,12 @@ export const AGENT_SURFACES = [
     "description": "A passing check can mean a clean tree or a check that stopped reading it. Three checks here read zero files for up to 60 days while every build went green. Plant each one's defect in the browser and see which go blind."
   },
   {
+    "path": "/garage/html-over-js",
+    "title": "Trading page scripts for CSS changes keyboards more than bytes",
+    "mimeType": "text/html",
+    "description": "Five PRs swapped page scripts for HTML and CSS. Measured in three engines for pixels, bytes, work per press, keyboard and the XP look."
+  },
+  {
     "path": "/bot",
     "title": "AadharshBot",
     "mimeType": "text/html",
@@ -517,6 +523,7 @@ export const WEBMENTION_PATHS = [
   "/garage/ranges",
   "/garage/speculation",
   "/garage/controls",
+  "/garage/html-over-js",
   "/inbox"
 ];
 export const WEBMENTION_SECTIONS = [
