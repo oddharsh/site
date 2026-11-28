@@ -37,6 +37,7 @@ function week(over: Partial<Readings> = {}): Readings {
     spans: canary(330, 4),
     perfProbe: canary(335, 4),
     botLedger: canary(6885, 980),
+    ingest: { kind: "read", peakBytes: 121_632_000, peakDay: "2026-11-25" },
     ...over,
   };
 }
@@ -56,6 +57,7 @@ test("observe:check: a quiet healthy week reads FIRED for the canaries and SILEN
       "FIRED span cron.home_probe",
       "FIRED ae PERF_PROBE",
       "FIRED ae BOT_LEDGER",
+      "FIRED ingest budget",
     ],
   );
 });
@@ -159,6 +161,19 @@ test("observe:check: a bot ledger with no row in a day is BROKEN", () => {
     detail: "6885 rows, 0 in the last 24h; organic traffic writes hundreds a day",
   });
   assert.equal(row(week({ botLedger: canary(6885, 1) }), "ae BOT_LEDGER")?.detail, "6885, 1 in the last 24h");
+});
+
+test("observe:check: a peak day at half the Free ingest cap is BROKEN, one byte under is FIRED", () => {
+  const at = (peakBytes: number) => row(week({ ingest: { kind: "read", peakBytes, peakDay: "2026-11-25" } }), "ingest budget");
+  // The 2026-11-28 reading: 57.6 MB of logs and 64.1 MB of spans on the busiest day.
+  assert.deepEqual(at(121_632_000), { signal: "ingest budget", verdict: "FIRED", detail: "peak 121.6 MB on 2026-11-25, 24% of 500 MB a day" });
+  assert.deepEqual(at(249_999_999), { signal: "ingest budget", verdict: "FIRED", detail: "peak 250.0 MB on 2026-11-25, 50% of 500 MB a day" });
+  assert.deepEqual(at(250_000_000), {
+    signal: "ingest budget",
+    verdict: "BROKEN",
+    detail: "peak 250.0 MB on 2026-11-25, 50% of 500 MB a day; at the cap Workers Free stops ingesting until 00:00 UTC",
+  });
+  assert.equal(row(week({ ingest: { kind: "unreadable", reason: "HTTP 403 Authorization error" } }), "ingest budget")?.verdict, "UNREADABLE");
 });
 
 test("observe:check: a refused read is UNREADABLE, never a quiet SILENT", () => {
