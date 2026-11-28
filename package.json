@@ -127,7 +127,7 @@
     "workerd"
   ],
   "catalog": {
-    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@dedc40d"
+    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@12e6b5a"
   },
   "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
 }
