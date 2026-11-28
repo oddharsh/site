@@ -306,6 +306,12 @@
     Promise.all([payload, styled]).then(
       (got) => {
         data = got[0];
+        // A CSS quiz arrives rendered (tools/lib/quiz-html.ts) and quiz.css runs it.
+        var mount = D.getElementById("luq");
+        if (data && data.html) {
+          if (mount) mount.innerHTML = data.html;
+          return;
+        }
         if (!data || !data.questions || !data.questions.length) return;
         skin = data.skin === "lwe" ? "lwe" : "garage";
         qs = data.questions;
