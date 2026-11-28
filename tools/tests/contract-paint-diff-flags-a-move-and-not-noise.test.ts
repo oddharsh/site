@@ -87,6 +87,7 @@ test("unpaired loads are refused", () => {
 // PR 1899's first run, as read: the pushed-block control's FCP leaned -16 ms in
 // 8 of 9 pairs, exactly the floor, while its CLS moved +0.026 in all 9.
 const block = { fcp: [300, 300, 300, 300, 300, 300, 300, 300, 300], fcpHead: [284, 284, 284, 284, 284, 284, 284, 284, 310] };
+const quick = verdict("ttfb", Array(9).fill(5), Array(9).fill(5));
 
 test("a planted control judges only its own metric", () => {
   const fcp = verdict("fcp", block.fcp, block.fcpHead);
@@ -94,8 +95,8 @@ test("a planted control judges only its own metric", () => {
   assert.equal(fcp.moved, true);
   const shifted = verdict("cls", Array(9).fill(0), Array(9).fill(0.026));
   const still = verdict("cls", Array(9).fill(0), Array(9).fill(0));
-  assert.deepEqual(controlMisses("cls", { fcp, cls: shifted }), []);
-  assert.deepEqual(controlMisses("cls", { fcp, cls: still }), ["cls"], "a planted shift that never moved CLS must read blind");
+  assert.deepEqual(controlMisses(["cls"], { fcp, cls: shifted, ttfb: quick }), []);
+  assert.deepEqual(controlMisses(["cls"], { fcp, cls: still, ttfb: quick }), ["cls"], "a planted shift that never moved CLS must read blind");
 });
 
 test("the unplanted control judges both metrics", () => {
@@ -103,9 +104,9 @@ test("the unplanted control judges both metrics", () => {
   const flat = verdict("fcp", block.fcp, block.fcp);
   const still = verdict("cls", Array(9).fill(0), Array(9).fill(0));
   const shifted = verdict("cls", Array(9).fill(0), Array(9).fill(0.026));
-  assert.deepEqual(controlMisses(null, { fcp: flat, cls: still }), []);
-  assert.deepEqual(controlMisses(null, { fcp, cls: still }), ["fcp"], "an unplanted FCP move must read blind");
-  assert.deepEqual(controlMisses(null, { fcp: flat, cls: shifted }), ["cls"]);
+  assert.deepEqual(controlMisses(null, { fcp: flat, cls: still, ttfb: quick }), []);
+  assert.deepEqual(controlMisses(null, { fcp, cls: still, ttfb: quick }), ["fcp"], "an unplanted FCP move must read blind");
+  assert.deepEqual(controlMisses(null, { fcp: flat, cls: shifted, ttfb: quick }), ["cls"]);
 });
 
 test("the placebo slice spreads its pages and turns with the commit", () => {

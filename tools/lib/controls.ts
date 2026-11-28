@@ -97,14 +97,14 @@ export const CONTROLS: Control[] = [
   {
     id: "paint-diff-planted-control-blind",
     plants: "paint:diff passes a planted control whether or not its metric moved, so a blind instrument reads sighted",
-    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return r[must].moved ? [] : [must];", replace: "return [];" }],
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return must.filter((metric) => !r[metric].moved);", replace: "return [];" }],
     run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
     expect: /a planted shift that never moved CLS must read blind/,
   },
   {
     id: "paint-diff-unplanted-control-blind",
     plants: "paint:diff stops judging the unplanted control, so the noise floor can move unseen",
-    mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return (", replace: "if (must === null) return [] || (" }],
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return METRICS", replace: "if (must === null) return [] || METRICS" }],
     run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
     expect: /an unplanted FCP move must read blind/,
   },

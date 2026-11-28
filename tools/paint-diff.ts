@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // paint-diff.ts: `bun run paint:diff <base-checkout>`. What a PR does to first
-// contentful paint and layout shift, page by page, against the merge base.
+// contentful paint, layout shift and time to first byte, page by page, against
+// the merge base.
 //
 //   bun run paint:diff ../main                     # every page that serves different bytes
 //   bun run paint:diff ../main --only /,/garage    # these pages, changed or not
@@ -23,13 +24,16 @@
 // --placebo pages (3 by default) serve the same document on both sides and get
 // read the same way, in their own section. Identical bytes make any move there
 // the runner's noise or a reach the byte hash can't see: Worker time to first
-// byte, Early Hints, or what the page fetches after load.
+// byte, Early Hints, or what the page fetches after load. TTFB is read for that
+// pool: on PR 1906's CI a 60 ms Worker delay moved TTFB by 60 ms or more but FCP
+// by 0 to 32 ms, too little for the pooled FCP test to flag.
 //
 // THE CONTROLS RUN EVERY TIME, before the sweep, on a blocking-CSS fixture from HEAD on
 // both sides: unplanted, nothing may move (the noise floor); with every
 // stylesheet held 150 ms, FCP must move; with a 300px block pushed in above the
-// content, CLS must move. A planted control judges only its own metric. A
-// control that misses exits 2 ("blind").
+// content and the document held 60 ms, CLS and TTFB must move. A
+// planted control judges only its own metrics. A control that misses exits 2
+// ("blind").
 import { chromium } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
 import { execFileSync, spawn } from "node:child_process";
@@ -41,7 +45,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
-import { FLOOR, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
+import { FLOOR, METRICS, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
 import type { Metric, Pairs, Verdict } from "./lib/paint-diff.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -82,6 +86,8 @@ const CONTROL_HTML =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/luna.css"><title>Paint control</title></head><body><main><p>First paint control</p><p>Layout shift control</p><p>Stable content</p></main></body></html>';
 /** What the FCP control holds every stylesheet for. Nine times FLOOR.fcp, so a reading that sees it can't mistake it for noise. */
 const PLANT_CSS_MS = 150;
+/** What the CLS control also holds its document for: the Worker delay PR 1906 planted, which moved TTFB 60 ms or more. */
+const PLANT_DOC_MS = 60;
 // /rn answers 302 to Spotify, so there is no page of ours to measure.
 const OFFSITE = new Set(["/rn"]);
 /** Headers that differ between two boots of one commit (served-pages.ts has the measurement). Keep the two lists the same. */
@@ -90,7 +96,7 @@ const VOLATILE = new Set(["date", "etag"]);
 /** HEAD's paint-serve.ts, copied beside each checkout's own tools/lib so both boot through the same code. A dotfile no checkout tracks. */
 const SERVE_COPY = "tools/.paint-serve.ts";
 
-type Load = { status: number; fcp: number; cls: number };
+type Load = { status: number } & Record<Metric, number>;
 type Plant = (ctx: BrowserContext) => Promise<unknown>;
 type Side = { url: string; plant?: Plant };
 
@@ -106,7 +112,12 @@ function serve(dir: string): Promise<{ url: string; child: ChildProcess }> {
   });
 }
 
-/** One cold load. FCP is the browser's own entry; CLS sums every shift until the settle ends, as browser:check does. */
+/**
+ * One cold load. FCP is the browser's own entry; CLS sums every shift until the
+ * settle ends, as browser:check does. TTFB is the navigation entry's
+ * responseStart minus requestStart: the wait for the first byte once the
+ * request is sent, without the connection setup the link emulation adds.
+ */
 async function load(browser: Browser, side: Side, path: string): Promise<Load> {
   const ctx = await browser.newContext({ viewport: VIEWPORT, isMobile: true, hasTouch: true, serviceWorkers: "block" });
   try {
@@ -127,17 +138,21 @@ async function load(browser: Browser, side: Side, path: string): Promise<Load> {
     });
     const response = await page.goto(side.url + path, { waitUntil: "load", timeout: 45_000 });
     await page.waitForTimeout(SETTLE_MS);
-    const { fcp, cls } = await page.evaluate(() => ({
-      fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN,
-      cls: (globalThis as unknown as { __paint: { cls: number } }).__paint.cls,
-    }));
-    return { status: response?.status() ?? 0, fcp, cls };
+    const read = await page.evaluate(() => {
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      return {
+        fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN,
+        cls: (globalThis as unknown as { __paint: { cls: number } }).__paint.cls,
+        ttfb: nav ? nav.responseStart - nav.requestStart : Number.NaN,
+      };
+    });
+    return { status: response?.status() ?? 0, ...read };
   } finally {
     await ctx.close();
   }
 }
 
-type Reading = { path: string; fcp: Verdict; cls: Verdict; pairs: Record<Metric, Pairs> } | { path: string; skipped: string };
+type Reading = ({ path: string; pairs: Record<Metric, Pairs> } & Record<Metric, Verdict>) | { path: string; skipped: string };
 
 /** `runs` pairs, alternating which side loads first so neither always gets the warmer moment. */
 async function compare(browser: Browser, base: Side, head: Side, path: string): Promise<Reading> {
@@ -159,13 +174,15 @@ async function compare(browser: Browser, base: Side, head: Side, path: string): 
     const bad = side.find((l) => l.status < 200 || l.status > 299);
     if (bad) return { path, skipped: `${name} answered ${bad.status}` };
     if (side.some((l) => Number.isNaN(l.fcp))) return { path, skipped: `${name} never painted content` };
+    if (side.some((l) => Number.isNaN(l.ttfb))) return { path, skipped: `${name} has no navigation entry` };
   }
   const pick = (metric: Metric): Pairs => ({ base: a.map((l) => l[metric]), head: b.map((l) => l[metric]) });
-  const pairs = { fcp: pick("fcp"), cls: pick("cls") };
-  return { path, fcp: verdict("fcp", pairs.fcp.base, pairs.fcp.head), cls: verdict("cls", pairs.cls.base, pairs.cls.head), pairs };
+  const pairs = { fcp: pick("fcp"), cls: pick("cls"), ttfb: pick("ttfb") };
+  const judged = (metric: Metric) => verdict(metric, pairs[metric].base, pairs[metric].head);
+  return { path, fcp: judged("fcp"), cls: judged("cls"), ttfb: judged("ttfb"), pairs };
 }
 
-/** Each control as [what it plants, the metric it must move, or none for the noise floor]. */
+/** Each control as [what it plants, the metrics it must move, or none for the noise floor]. */
 async function controls(browser: Browser, head: string): Promise<{ blind: string[]; lines: string[] }> {
   const fixture =
     (plant?: Plant): Plant =>
@@ -186,16 +203,30 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
         await route.continue();
       },
     );
-  const pushDown: Plant = (ctx) =>
-    ctx.addInitScript(() =>
+  // The shift lands 300 ms after load, so holding the document first moves
+  // TTFB without touching CLS. Folding both into one control keeps the
+  // controls at 3 cases (54 loads); a fourth would add about 35 s.
+  const pushDownLate: Plant = async (ctx) => {
+    await ctx.addInitScript(() =>
       addEventListener("load", () =>
         setTimeout(() => document.querySelector("main")?.insertAdjacentHTML("afterbegin", '<div style="height:300px"></div>'), 300),
       ),
     );
-  const cases: [string, Plant | undefined, Metric | null][] = [
+    // Registered after the fixture's route, so Playwright runs it first and it falls back to the fixture.
+    await ctx.route(
+      (url) => url.pathname === CONTROL_PAGE,
+      async (route) => {
+        await new Promise((r) => {
+          setTimeout(r, PLANT_DOC_MS);
+        });
+        await route.fallback();
+      },
+    );
+  };
+  const cases: [string, Plant | undefined, Metric[] | null][] = [
     ["nothing planted", undefined, null],
-    [`every stylesheet held ${PLANT_CSS_MS} ms`, holdCss, "fcp"],
-    ["a 300px block pushed in above the content", pushDown, "cls"],
+    [`every stylesheet held ${PLANT_CSS_MS} ms`, holdCss, ["fcp"]],
+    [`the document held ${PLANT_DOC_MS} ms and a 300px block pushed in above the content`, pushDownLate, ["cls", "ttfb"]],
   ];
   const blind: string[] = [];
   const lines: string[] = [];
@@ -205,16 +236,17 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
       blind.push(`the control page ${CONTROL_PAGE} was not read with ${what}: ${r.skipped}`);
       continue;
     }
-    lines.push(`${what}: FCP ${signed(r.fcp.delta, "ms")}${r.fcp.moved ? " (moved)" : ""}, CLS ${signed(r.cls.delta)}${r.cls.moved ? " (moved)" : ""}`);
+    lines.push(`${what}: ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))}${r[m].moved ? " (moved)" : ""}`).join(", ")}`);
     for (const metric of controlMisses(must, r))
       blind.push(
-        `${metric}: ${what} on ${CONTROL_PAGE} ${must ? "read" : "flagged"} ${signed(r[metric].delta)}${must ? ", not flagged" : " that nothing planted"}`,
+        `${metric}: ${what} on ${CONTROL_PAGE} ${must ? "read" : "flagged"} ${signed(r[metric].delta, unit(metric))}${must ? ", not flagged" : " that nothing planted"}`,
       );
   }
   return { blind, lines };
 }
 
 const signed = (n: number, unit = "") => `${n >= 0 ? "+" : ""}${unit === "ms" ? Math.round(n) : n.toFixed(3)}${unit ? ` ${unit}` : ""}`;
+const unit = (metric: Metric) => (metric === "cls" ? "" : "ms");
 
 /**
  * The pages to read: --only as given, otherwise every manifest page whose
@@ -240,9 +272,9 @@ async function pagesToRead(base: string, head: string): Promise<{ read: string[]
   return { read: changed.slice(0, maxPages), changed: changed.length, left: changed.slice(maxPages), same: placeboSlice(unchanged, placebo, commit) };
 }
 
-type Read = Extract<Reading, { fcp: Verdict }>;
+type Read = Extract<Reading, { pairs: unknown }>;
 /** A table row: one page, or the pooled placebo pages. */
-type Row = { path: string; fcp: Verdict; cls: Verdict } | { path: string; skipped: string };
+type Row = ({ path: string } & Record<Metric, Verdict>) | { path: string; skipped: string };
 const isRead = (r: Reading): r is Read => !("skipped" in r);
 /** Whether a verdict counts as moved, given what the placebo pages read on its metric. */
 type Judge = (metric: Metric, v: Verdict) => "moved" | "noise" | "flat";
@@ -251,14 +283,13 @@ function table(readings: Row[], judge: Judge): string[] {
   const ms = (n: number) => `${Math.round(n)} ms`;
   const cls = (n: number) => n.toFixed(3);
   const mark = { moved: " **moved**", noise: " (within placebo noise)", flat: "" };
-  const cell = (metric: Metric, v: Verdict) => `${signed(v.delta, metric === "fcp" ? "ms" : "")}${mark[judge(metric, v)]}`;
-  const out = ["", "| page | FCP base | FCP HEAD | change | CLS base | CLS HEAD | change |", "|---|--:|--:|--:|--:|--:|--:|"];
+  const cell = (metric: Metric, v: Verdict) => `${signed(v.delta, unit(metric))}${mark[judge(metric, v)]}`;
+  const value = (metric: Metric, n: number) => (metric === "cls" ? cls(n) : ms(n));
+  const head = METRICS.map((m) => `${m.toUpperCase()} base | ${m.toUpperCase()} HEAD | change`).join(" | ");
+  const out = ["", `| page | ${head} |`, `|---|${"--:|".repeat(3 * METRICS.length)}`];
   for (const r of readings) {
-    if ("skipped" in r) out.push(`| \`${r.path}\` | | | ${r.skipped} | | | |`);
-    else
-      out.push(
-        `| \`${r.path}\` | ${ms(r.fcp.base)} | ${ms(r.fcp.head)} | ${cell("fcp", r.fcp)} | ${cls(r.cls.base)} | ${cls(r.cls.head)} | ${cell("cls", r.cls)} |`,
-      );
+    if ("skipped" in r) out.push(`| \`${r.path}\` | | | ${r.skipped} |${" |".repeat(3 * METRICS.length - 3)}`);
+    else out.push(`| \`${r.path}\` | ${METRICS.map((m) => `${value(m, r[m].base)} | ${value(m, r[m].head)} | ${cell(m, r[m])}`).join(" | ")} |`);
   }
   return out;
 }
@@ -270,12 +301,12 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
       metric,
       read.map((r) => r.pairs[metric]),
     );
-  const placebo = read.length ? { fcp: pooled("fcp"), cls: pooled("cls") } : undefined;
+  const placebo = read.length ? { fcp: pooled("fcp"), cls: pooled("cls"), ttfb: pooled("ttfb") } : undefined;
   // A changed page that moved no more than a lone placebo page did is within this run's noise.
   const judgeChanged: Judge = (metric, v) => (!v.moved ? "flat" : Math.abs(v.delta) <= (placebo?.[metric].band ?? 0) ? "noise" : "moved");
   const judgePlacebo: Judge = (metric, v) => (!v.moved ? "flat" : placebo?.[metric].pooled.moved ? "moved" : "noise");
-  const moved = readings.filter(isRead).filter((r) => judgeChanged("fcp", r.fcp) === "moved" || judgeChanged("cls", r.cls) === "moved").length;
-  const out = ["<!-- paint-diff -->", "### First paint and layout shift vs merge base", ""];
+  const moved = readings.filter(isRead).filter((r) => METRICS.some((m) => judgeChanged(m, r[m]) === "moved")).length;
+  const out = ["<!-- paint-diff -->", "### First paint, layout shift and first byte vs merge base", ""];
   out.push(
     readings.length === 0
       ? "No page serves a different document, so no changed page was read."
@@ -285,9 +316,9 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
     out.push(`${changed} page(s) serve a different document${left.length ? `; the first ${readings.length} were read, and ${left.join(", ")} were not` : ""}.`);
   if (readings.length) out.push(...table(readings, judgeChanged));
   if (placebos.length) {
-    const together = placebo ? (["fcp", "cls"] as const).filter((m) => placebo[m].pooled.moved) : [];
-    const alone = read.filter((r) => judgePlacebo("fcp", r.fcp) === "noise" || judgePlacebo("cls", r.cls) === "noise").length;
-    const all = placebo ? [{ path: `all ${read.length}, pooled`, fcp: placebo.fcp.pooled, cls: placebo.cls.pooled }] : [];
+    const together = placebo ? METRICS.filter((m) => placebo[m].pooled.moved) : [];
+    const alone = read.filter((r) => METRICS.some((m) => judgePlacebo(m, r[m]) === "noise")).length;
+    const all = placebo ? [{ path: `all ${read.length}, pooled`, fcp: placebo.fcp.pooled, cls: placebo.cls.pooled, ttfb: placebo.ttfb.pooled }] : [];
     out.push(
       "",
       "#### Pages that serve the same document",
@@ -304,7 +335,7 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
     "",
     `<details><summary>How a change is called moved, and the controls (${Math.round(seconds)} s)</summary>`,
     "",
-    `Each change is the median of HEAD minus base over the ${runs} pairs. It is **moved** when a sign test puts the split under p ${P_MAX} and the median is at least ${FLOOR.fcp} ms of FCP or ${FLOOR.cls} of CLS (tools/lib/paint-diff.ts). Advisory: nothing here fails the PR.`,
+    `Each change is the median of HEAD minus base over the ${runs} pairs. It is **moved** when a sign test puts the split under p ${P_MAX} and the median is at least ${FLOOR.fcp} ms of FCP, ${FLOOR.cls} of CLS or ${FLOOR.ttfb} ms of TTFB (tools/lib/paint-diff.ts). TTFB is the navigation entry's responseStart minus requestStart. Advisory: nothing here fails the PR.`,
     "",
     "The same-document pages are a slice of the unchanged ones, turned by the HEAD commit so each push reads different ones. Identical bytes make them a placebo: a move there is the runner or the serving path, never the document.",
     "",
@@ -340,7 +371,7 @@ try {
         console.log(
           "skipped" in r
             ? `${path}  skipped: ${r.skipped}`
-            : `${path}  FCP ${signed(r.fcp.delta, "ms")} p=${r.fcp.p.toFixed(3)}  CLS ${signed(r.cls.delta)} p=${r.cls.p.toFixed(3)}  (${took})`,
+            : `${path}  ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))} p=${r[m].p.toFixed(3)}`).join("  ")}  ttfb pairs ${r.pairs.ttfb.base.map((b, i) => `${b.toFixed(1)}/${r.pairs.ttfb.head[i].toFixed(1)}`).join(" ")}  (${took})`,
         );
         return r;
       };

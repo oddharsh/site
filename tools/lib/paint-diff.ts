@@ -1,6 +1,6 @@
 // paint-diff.ts: the verdict half of tools/paint-diff.ts. Given paired loads of
-// one page from the base and from HEAD, did first contentful paint or layout
-// shift move, or is the difference the runner's noise?
+// one page from the base and from HEAD, did first contentful paint, layout
+// shift or time to first byte move, or is the difference the runner's noise?
 //
 // Loads come in pairs, base and HEAD back to back, so a pair shares whatever
 // the machine was doing at that moment. The verdict is a sign test on the
@@ -11,10 +11,14 @@
 // A difference that clears the test but is smaller than FLOOR is reported and
 // not flagged, since a PR comment that flags 3 ms teaches people to skip it.
 
-export type Metric = "fcp" | "cls";
+export const METRICS = ["fcp", "cls", "ttfb"] as const;
+export type Metric = (typeof METRICS)[number];
 
-/** The smallest median paired delta that gets flagged: one frame at 60 Hz, and half of browser:check's shift limit. */
-export const FLOOR: Record<Metric, number> = { fcp: 16, cls: 0.005 };
+/**
+ * The smallest median paired delta that gets flagged: one frame at 60 Hz, half
+ * of browser:check's shift limit, and TTFB_FLOOR_PLACEHOLDER
+ */
+export const FLOOR: Record<Metric, number> = { fcp: 16, cls: 0.005, ttfb: 10 };
 
 /** The two-sided sign-test p-value a delta must beat to be flagged. */
 export const P_MAX = 0.05;
@@ -80,14 +84,14 @@ export function placeboSlice(pages: readonly string[], count: number, commit: st
 /**
  * The metrics one control misses on, or none. With nothing planted, a metric
  * that moved is a miss: that reading owns the noise floor. With a plant, its
- * metric must move, and the other is reported but not judged. PR 1899's first
+ * metrics must move, and the rest are reported but not judged. PR 1899's first
  * run read the pushed-block control at FCP -16 ms in 8 of 9 pairs, exactly
  * FLOOR.fcp, for a block inserted 300 ms after load. That is noise the
  * unplanted control already samples, and calling it blind cost a rerun.
  */
-export function controlMisses(must: Metric | null, r: Record<Metric, Verdict>): Metric[] {
-  if (must === null) return (["fcp", "cls"] as const).filter((metric) => r[metric].moved);
-  return r[must].moved ? [] : [must];
+export function controlMisses(must: readonly Metric[] | null, r: Record<Metric, Verdict>): Metric[] {
+  if (must === null) return METRICS.filter((metric) => r[metric].moved);
+  return must.filter((metric) => !r[metric].moved);
 }
 
 /** One page's paired loads of one metric, base and HEAD in pair order. */
