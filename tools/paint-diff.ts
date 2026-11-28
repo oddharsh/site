@@ -25,20 +25,22 @@
 // read the same way, in their own section. Identical bytes make any move there
 // the runner's noise or a reach the byte hash can't see: Worker time to first
 // byte, Early Hints, or what the page fetches after load. TTFB is read for that
-// pool: on PR 1906's CI a 60 ms Worker delay moved TTFB by 60 ms or more but FCP
-// by 0 to 32 ms, too little for the pooled FCP test to flag.
+// pool: on PR 1906's CI a 60 ms Worker delay moved FCP by 0 to 32 ms, too little
+// for the pooled FCP test to flag.
 //
 // THE CONTROLS RUN EVERY TIME, before the sweep, on a blocking-CSS fixture from HEAD on
 // both sides: unplanted, nothing may move (the noise floor); with every
 // stylesheet held 150 ms, FCP must move; with a 300px block pushed in above the
-// content and the document held 60 ms, CLS and TTFB must move. A
-// planted control judges only its own metrics. A control that misses exits 2
-// ("blind").
+// content, and every document timed through a proxy that holds it 60 ms, CLS
+// and TTFB must move. A planted control judges only its own metrics. A control
+// that misses exits 2 ("blind").
 import { chromium } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { join, resolve } from "node:path";
@@ -86,7 +88,7 @@ const CONTROL_HTML =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/luna.css"><title>Paint control</title></head><body><main><p>First paint control</p><p>Layout shift control</p><p>Stable content</p></main></body></html>';
 /** What the FCP control holds every stylesheet for. Nine times FLOOR.fcp, so a reading that sees it can't mistake it for noise. */
 const PLANT_CSS_MS = 150;
-/** What the CLS control also holds its document for: the Worker delay PR 1906 planted, which moved TTFB 60 ms or more. */
+/** What the CLS control's proxy holds each timed document for: the Worker delay PR 1906 planted. */
 const PLANT_DOC_MS = 60;
 // /rn answers 302 to Spotify, so there is no page of ours to measure.
 const OFFSITE = new Set(["/rn"]);
@@ -98,7 +100,8 @@ const SERVE_COPY = "tools/.paint-serve.ts";
 
 type Load = { status: number } & Record<Metric, number>;
 type Plant = (ctx: BrowserContext) => Promise<unknown>;
-type Side = { url: string; plant?: Plant };
+/** `doc` is the origin TTFB is timed against, when it differs from the one Chrome loads. */
+type Side = { url: string; plant?: Plant; doc?: string };
 
 /** Boots one checkout's Worker and resolves with its URL; the child serves until its stdin ends. */
 function serve(dir: string): Promise<{ url: string; child: ChildProcess }> {
@@ -113,16 +116,23 @@ function serve(dir: string): Promise<{ url: string; child: ChildProcess }> {
 }
 
 /**
- * One cold load. FCP is the browser's own entry; CLS sums every shift until the
- * settle ends, as browser:check does. TTFB is the navigation entry's
- * responseStart minus requestStart: the wait for the first byte once the
- * request is sent, without the connection setup the link emulation adds.
- * Chrome applies the emulated latency as a minimum to headers, so server time
- * hides inside it: measured 2026-11-28, a 20 ms Worker wait (curl: 5 to 28 ms)
- * read +0 ms and a 60 ms wait read +30 ms. A regression under about 35 ms of
- * Worker time does not show here.
+ * How long the Worker takes to answer a document request with headers, timed
+ * from Node over loopback, off the emulated link. Chrome's navigation entry
+ * can't read this: it applies the emulated latency as a minimum to headers, so
+ * Worker time hides inside the 40 ms RTT. Measured on PR 1916, 2026-11-28: a
+ * 20 ms Worker wait (curl: 5 to 28 ms) read +0 ms there, a 60 ms wait +30 ms.
  */
+async function timeDocument(url: string): Promise<number> {
+  const at = performance.now();
+  const res = await fetch(url, { headers: { "sec-fetch-dest": "document" }, redirect: "manual" });
+  const ttfb = performance.now() - at;
+  await res.arrayBuffer();
+  return ttfb;
+}
+
+/** One cold load. FCP is the browser's own entry; CLS sums every shift until the settle ends, as browser:check does. TTFB is timed just before it. */
 async function load(browser: Browser, side: Side, path: string): Promise<Load> {
+  const ttfb = await timeDocument((side.doc ?? side.url) + path);
   const ctx = await browser.newContext({ viewport: VIEWPORT, isMobile: true, hasTouch: true, serviceWorkers: "block" });
   try {
     if (side.plant) await side.plant(ctx);
@@ -142,15 +152,11 @@ async function load(browser: Browser, side: Side, path: string): Promise<Load> {
     });
     const response = await page.goto(side.url + path, { waitUntil: "load", timeout: 45_000 });
     await page.waitForTimeout(SETTLE_MS);
-    const read = await page.evaluate(() => {
-      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-      return {
-        fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN,
-        cls: (globalThis as unknown as { __paint: { cls: number } }).__paint.cls,
-        ttfb: nav ? nav.responseStart - nav.requestStart : Number.NaN,
-      };
-    });
-    return { status: response?.status() ?? 0, ...read };
+    const { fcp, cls } = await page.evaluate(() => ({
+      fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN,
+      cls: (globalThis as unknown as { __paint: { cls: number } }).__paint.cls,
+    }));
+    return { status: response?.status() ?? 0, fcp, cls, ttfb };
   } finally {
     await ctx.close();
   }
@@ -178,7 +184,6 @@ async function compare(browser: Browser, base: Side, head: Side, path: string): 
     const bad = side.find((l) => l.status < 200 || l.status > 299);
     if (bad) return { path, skipped: `${name} answered ${bad.status}` };
     if (side.some((l) => Number.isNaN(l.fcp))) return { path, skipped: `${name} never painted content` };
-    if (side.some((l) => Number.isNaN(l.ttfb))) return { path, skipped: `${name} has no navigation entry` };
   }
   const pick = (metric: Metric): Pairs => ({ base: a.map((l) => l[metric]), head: b.map((l) => l[metric]) });
   const pairs = { fcp: pick("fcp"), cls: pick("cls"), ttfb: pick("ttfb") };
@@ -207,35 +212,43 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
         await route.continue();
       },
     );
-  // The shift lands 300 ms after load, so holding the document first moves
-  // TTFB without touching CLS. Folding both into one control keeps the
-  // controls at 3 cases (54 loads); a fourth would add about 35 s.
-  const pushDownLate: Plant = async (ctx) => {
-    await ctx.addInitScript(() =>
+  const pushDown: Plant = (ctx) =>
+    ctx.addInitScript(() =>
       addEventListener("load", () =>
         setTimeout(() => document.querySelector("main")?.insertAdjacentHTML("afterbegin", '<div style="height:300px"></div>'), 300),
       ),
     );
-    // Registered after the fixture's route, so Playwright runs it first and it falls back to the fixture.
-    await ctx.route(
-      (url) => url.pathname === CONTROL_PAGE,
-      async (route) => {
-        await new Promise((r) => {
-          setTimeout(r, PLANT_DOC_MS);
-        });
-        await route.fallback();
-      },
-    );
-  };
-  const cases: [string, Plant | undefined, Metric[] | null][] = [
-    ["nothing planted", undefined, null],
-    [`every stylesheet held ${PLANT_CSS_MS} ms`, holdCss, ["fcp"]],
-    [`the document held ${PLANT_DOC_MS} ms and a 300px block pushed in above the content`, pushDownLate, ["cls", "ttfb"]],
+  // A server between Node and HEAD's Worker that waits before forwarding: a
+  // Worker delay over a real socket. It rides on the CLS control, whose
+  // planted metric TTFB can't touch, so the controls stay at 3 cases (54
+  // loads); a fourth would add about 35 s.
+  const proxy = createServer((req, res) => {
+    const forward = async () => {
+      await new Promise((r) => {
+        setTimeout(r, PLANT_DOC_MS);
+      });
+      const upstream = await fetch(head + req.url, { headers: { "sec-fetch-dest": "document" }, redirect: "manual" });
+      res.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "text/plain" });
+      res.end(Buffer.from(await upstream.arrayBuffer()));
+    };
+    forward().catch((error: unknown) => {
+      res.writeHead(502);
+      res.end(String(error));
+    });
+  });
+  await new Promise<void>((done) => {
+    proxy.listen(0, "127.0.0.1", done);
+  });
+  const held = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  const cases: [string, Plant | undefined, string | undefined, Metric[] | null][] = [
+    ["nothing planted", undefined, undefined, null],
+    [`every stylesheet held ${PLANT_CSS_MS} ms`, holdCss, undefined, ["fcp"]],
+    [`a 300px block pushed in above the content and each document held ${PLANT_DOC_MS} ms`, pushDown, held, ["cls", "ttfb"]],
   ];
   const blind: string[] = [];
   const lines: string[] = [];
-  for (const [what, plant, must] of cases) {
-    const r = await compare(browser, { url: head, plant: fixture() }, { url: head, plant: fixture(plant) }, CONTROL_PAGE);
+  for (const [what, plant, doc, must] of cases) {
+    const r = await compare(browser, { url: head, plant: fixture() }, { url: head, plant: fixture(plant), doc }, CONTROL_PAGE);
     if ("skipped" in r) {
       blind.push(`the control page ${CONTROL_PAGE} was not read with ${what}: ${r.skipped}`);
       continue;
@@ -246,6 +259,7 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
         `${metric}: ${what} on ${CONTROL_PAGE} ${must ? "read" : "flagged"} ${signed(r[metric].delta, unit(metric))}${must ? ", not flagged" : " that nothing planted"}`,
       );
   }
+  proxy.close();
   return { blind, lines };
 }
 
@@ -339,7 +353,7 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
     "",
     `<details><summary>How a change is called moved, and the controls (${Math.round(seconds)} s)</summary>`,
     "",
-    `Each change is the median of HEAD minus base over the ${runs} pairs. It is **moved** when a sign test puts the split under p ${P_MAX} and the median is at least ${FLOOR.fcp} ms of FCP, ${FLOOR.cls} of CLS or ${FLOOR.ttfb} ms of TTFB (tools/lib/paint-diff.ts). TTFB is the navigation entry's responseStart minus requestStart. Advisory: nothing here fails the PR.`,
+    `Each change is the median of HEAD minus base over the ${runs} pairs. It is **moved** when a sign test puts the split under p ${P_MAX} and the median is at least ${FLOOR.fcp} ms of FCP, ${FLOOR.cls} of CLS or ${FLOOR.ttfb} ms of TTFB (tools/lib/paint-diff.ts). TTFB is how long the Worker takes to send a document's headers, timed from Node before each load, since Chrome's emulated latency hides anything under it. Advisory: nothing here fails the PR.`,
     "",
     "The same-document pages are a slice of the unchanged ones, turned by the HEAD commit so each push reads different ones. Identical bytes make them a placebo: a move there is the runner or the serving path, never the document.",
     "",
@@ -375,7 +389,7 @@ try {
         console.log(
           "skipped" in r
             ? `${path}  skipped: ${r.skipped}`
-            : `${path}  ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))} p=${r[m].p.toFixed(3)}`).join("  ")}  (${took})`,
+            : `${path}  ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))} p=${r[m].p.toFixed(3)}`).join("  ")}  ttfb pairs ${r.pairs.ttfb.base.map((b, i) => `${b.toFixed(1)}/${r.pairs.ttfb.head[i].toFixed(1)}`).join(" ")}  (${took})`,
         );
         return r;
       };
