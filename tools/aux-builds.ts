@@ -4,14 +4,15 @@
 // themselves"). Workstation only, like infra:apply: it needs a credential that
 // can write Workers Builds configuration, and CI's token must stay read-only.
 //
-//   bun tools/aux-builds.ts            plan: print what would be created
-//   bun tools/aux-builds.ts --apply    create the missing triggers
+//   bun tools/aux-builds.ts            plan: print what would change
+//   bun tools/aux-builds.ts --apply    create missing triggers, fix drifted watch paths
 //
 // Log in first (`bun run cf auth login`) or export a token with "Workers Builds
 // Configuration: Edit" as CLOUDFLARE_API_TOKEN. cf runs through tools/lib/cf.ts. Each Worker
 // borrows the repository connection and build token from aadhar-sh's existing
 // production trigger, so the repo connection the site already uses is reused.
-// A Worker that already has a trigger is skipped, so a re-run is safe.
+// A Worker that already has a trigger only has its watch paths brought in line
+// with WORKERS below, so a re-run is safe.
 
 import { cf } from "./lib/cf.ts";
 
@@ -44,8 +45,28 @@ if (!repoConnection || !buildToken) {
 
 for (const w of WORKERS) {
   const tag = await tagOf(w.name);
-  if ((await triggersOf(tag)).length) {
-    console.log(`${w.name}: already has a trigger, skipping`);
+  const triggers: any[] = await triggersOf(tag);
+  if (triggers.length) {
+    // An existing trigger keeps every setting but its watch paths. Those are
+    // the part that drifts: a Worker that gains an import from outside its
+    // directory has to watch that path too, or a change there never redeploys
+    // it. aadhar-counter went on watching a deleted file this way (2026-11-29).
+    const production = triggers.filter((t) => t.branch_includes?.includes("production"));
+    if (production.length !== 1) throw new Error(`${w.name}: expected one production trigger, found ${production.length}`);
+    const [trigger] = production;
+    const live: string[] = trigger.path_includes ?? [];
+    const declared = new Set(w.paths);
+    if (live.length === declared.size && live.every((p) => declared.has(p))) {
+      console.log(`${w.name}: watches ${w.paths.join(", ")}, as declared`);
+      continue;
+    }
+    if (!APPLY) {
+      console.log(`${w.name}: would change the watch paths from ${live.join(", ")} to ${w.paths.join(", ")}`);
+      continue;
+    }
+    // A PATCH: every other field of the trigger is left as it is.
+    await cf(["builds", "triggers", "update", trigger.trigger_uuid, "--path-includes", ...w.paths]);
+    console.log(`${w.name}: now watches ${w.paths.join(", ")}`);
     continue;
   }
   const create = [
@@ -87,4 +108,4 @@ for (const w of WORKERS) {
   await cf(["builds", "triggers", "environment-variables", "upsert", uuid, "--body", vars]);
   console.log(`${w.name}: created trigger ${uuid}`);
 }
-if (!APPLY) console.log("\nPlan only. Re-run with --apply to create these.");
+if (!APPLY) console.log("\nPlan only. Re-run with --apply to make these changes.");
