@@ -1,10 +1,9 @@
 // toml.ts: the TOML reader for the repository's own TOML files.
 //
-// It replaced smol-toml on 2026-10-08. Three readers use it, and each runs
-// under node as well as bun (a contract test, or imported by one), so
-// Bun.TOML can't stand in: tools/lib/dependency-docs.ts and tools/lib/retired.ts
-// read tools/photos/zenc/Cargo.toml, and contract-osv-ignore-names-a-url-pin
-// reads osv-scanner.toml.
+// It replaced smol-toml on 2026-10-08. Two readers use it, and each runs
+// under node as well as bun (imported by a contract test), so Bun.TOML can't
+// stand in: tools/lib/dependency-docs.ts and tools/lib/retired.ts read
+// tools/photos/zenc/Cargo.toml.
 //
 // It reads what the repository's TOML uses: comments, [tables] and
 // [[arrays of tables]] with dotted names, bare, quoted and dotted keys, basic

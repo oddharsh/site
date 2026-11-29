@@ -228,7 +228,6 @@
     "tools/tests/contract-mangle-refuses-template-built-names.test.ts": 1,
     "src/worker/lib/tests/contract-mcp-era-is-recorded-per-request.test.ts": 1,
     "tools/tests/contract-one-sheet-styles-the-tip.test.ts": 1,
-    "tools/tests/contract-osv-ignore-names-a-url-pin.test.ts": 1,
     "tools/tests/contract-pixel-peeper-resample-answer.test.ts": 1,
     "src/worker/tests/contract-reading-hn.test.ts": 1,
     "src/worker/lib/tests/contract-relmeauth-identity-chain.test.ts": 1,
