@@ -176,6 +176,18 @@ The response should be `302` with the expected Google Calendar `Location` for
 the new path, and the old path should be `404`. Do not put either value in
 GitHub or in a public page.
 
+A second unlisted link lives beside it in `CALENDAR_LINK_SLUG` and
+`CALENDAR_LINK_URL`. Its destination is the full
+`https://calendar.google.com/calendar/.../appointments/schedules/...` URL,
+since there is no short link to resolve. Both are optional: while either is
+unset the path 404s and the work-calendar slug keeps working. Set them the
+same way, URL first:
+
+```bash
+bun run wrangler:site versions secret put CALENDAR_LINK_URL
+bun run wrangler:site versions secret put CALENDAR_LINK_SLUG
+```
+
 ### Rotate the Cal approval/decline signing secret (`SIGNING_SECRET`)
 
 Generate a new value and replace the Worker secret:
