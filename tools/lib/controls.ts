@@ -564,8 +564,8 @@ export const CONTROLS: Control[] = [
     mutations: [
       {
         file: "src/worker/lens.ts",
-        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side })",
-        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side })",
+        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side, signal: opts.signal })",
+        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side, signal: opts.signal })",
       },
     ],
     run: contract("contract-lens-compare-stays-under-the-subrequest-cap"),
