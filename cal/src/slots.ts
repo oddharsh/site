@@ -11,7 +11,7 @@
 // tools/tests/contract-shared.ts, all import from here for that reason.
 
 import { generateSlots, fetchBusySWR, BOOK_MAX_STALE_MS } from "./availability.ts";
-import { listHeld } from "./booking.ts";
+import { LedgerUnavailable, listHeld } from "./booking.ts";
 
 // returns { slots, cal } where cal is the SWR calendar metadata (busy, ageMs,
 // ok, source). Callers that only need the listing destructure { slots };
@@ -32,10 +32,10 @@ export async function listOpenSlots(env, ctx, timings: Record<string, number> | 
       },
     );
   };
-  // every held slot (pending reservation OR confirmed coffee) blocks its exact
-  // slot AND counts toward the caps. A pending hold is reclaimed by the booking's
-  // expiry Workflow if the host never acts; a confirmed hold self-expires just
-  // after the event. listHeld reads them all in one shot (one key per slot).
+  // every held slot (pending request OR confirmed coffee) blocks its exact
+  // slot AND counts toward the caps. listHeld asks the ledger once, which
+  // derives the list from status (ledger.ts holds): a pending request stops
+  // holding when its window lapses, a confirmed coffee a day after it ends.
   const [cal, held] = await Promise.all([mark("ics", fetchBusySWR(env, ctx, options)), mark("held", listHeld(env))]);
   // busy and held stay separate inputs: see generateSlots for why.
   const t = Date.now();
@@ -46,9 +46,17 @@ export async function listOpenSlots(env, ctx, timings: Record<string, number> | 
 
 // Public read-only availability. Unlike the human booking page's stale render,
 // this contract is a scheduling signal: it returns no slots when the calendar
-// cannot be vouched for within the same 15-minute bound used by /book.
+// cannot be vouched for within the same 15-minute bound used by /book, or when
+// the ledger cannot say which slots are held.
 export async function getPublicAvailability(env, ctx) {
-  const { slots, cal } = await listOpenSlots(env, ctx);
+  let listed: Awaited<ReturnType<typeof listOpenSlots>>;
+  try {
+    listed = await listOpenSlots(env, ctx);
+  } catch (e) {
+    if (!(e instanceof LedgerUnavailable)) throw e;
+    listed = { slots: [], cal: { busy: [], ok: false, ageMs: Infinity, source: "none" } };
+  }
+  const { slots, cal } = listed;
   const ageMs = Number.isFinite(cal.ageMs) ? Math.max(0, cal.ageMs) : null;
   const available = !!cal.ok && ageMs != null && ageMs <= BOOK_MAX_STALE_MS;
   return {

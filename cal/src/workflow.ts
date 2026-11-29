@@ -1,15 +1,18 @@
 // workflow.ts: the durable per-booking expiry timer.
 //
 // Every booking gets its own Workflow instance whose whole job is: wait up to
-// PENDING_TTL_DAYS for the host to decide, and if they never do, expire the
-// booking and free its slot. One instance per booking needs no shared index to
-// scan, which a batch cron sweep would.
+// PENDING_TTL_DAYS for the host to decide, and if they never do, mark the
+// booking expired. The slot itself is already free by then: the ledger stops
+// counting a pending booking as held at its expiresAt (ledger.ts holds), so
+// this step only records what happened, for the approve and decline pages.
+// One instance per booking needs no shared index to scan, which a batch cron
+// sweep would.
 //
 // The confirm/decline transitions themselves stay in the request routes
 // (index.ts): they're synchronous, instantly reflected in /slots, and their
 // emails are covered by the integration tests' fetch stub, which can't reach a
 // Workflow's outbound calls. So the workflow deliberately does NOT send mail;
-// its only side effect is a guarded KV reclaim. When the host DOES act, the
+// its only side effect is one ledger transition. When the host DOES act, the
 // route fires a "host-decision" event that resolves the wait early, so the
 // instance completes in milliseconds instead of sitting in `waiting` for a week.
 //
@@ -21,8 +24,7 @@
 // the deployed Worker.
 
 import { WorkflowEntrypoint } from "cloudflare:workers";
-import { releaseSlot, setStatus } from "./booking.ts";
-import { releaseSlotClaim } from "./reservation.ts";
+import { decide } from "./booking.ts";
 
 // WorkflowEntrypoint is GENERIC over its Env, and without the parameter
 // `this.env` is unknown. The bindings this class reads are the site Worker's,
@@ -47,21 +49,17 @@ export class BookingWorkflow extends WorkflowEntrypoint<Record<string, any>> {
     }
     if (acted) return;
 
-    // Timed out. Reclaim the slot, but only if it's still pending: a
-    // host-decision event we failed to receive (redeploy, missed sendEvent)
-    // must never clobber a booking the route already confirmed.
+    // Timed out. Expire it, but only if it's still pending: a host-decision
+    // event we failed to receive (redeploy, missed sendEvent) must never
+    // clobber a booking the route already confirmed.
     await step.do("expire-if-still-pending", () => expireIfStillPending(this.env, id));
   }
 }
 
 // The timeout step's body, outside the class so cal/test can run it on the host
-// with an approve forced into the middle of it (the class itself only runs in
-// workerd). The slot is released only if this step won pending -> expired: an
-// approve that lands first keeps its slot, and the slot released is the one the
-// record holds NOW, which a reschedule may have moved.
+// (the class itself only runs in workerd). One ledger call, so a step.do retry
+// after a failure anywhere in it is safe: the rerun finds the booking expired
+// and changes nothing, and there is no slot to release on either run.
 export async function expireIfStillPending(env, id: string) {
-  const expired = await setStatus(env, id, { from: "pending", to: "expired" });
-  if (!expired) return;
-  await releaseSlot(env, expired);
-  await releaseSlotClaim(env, expired);
+  await decide(env, id, { from: "pending", to: "expired" });
 }

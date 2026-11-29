@@ -23,7 +23,7 @@ const WORKERS = [
   { name: "cf-garage", dir: "cf-garage", paths: ["cf-garage/*", ...SHARED] },
   { name: "lwe-ask", dir: "lwe-ask", paths: ["lwe-ask/*", ...SHARED] },
   { name: "lens-reader", dir: "lens-reader", paths: ["lens-reader/*", ...SHARED] },
-  { name: "aadhar-counter", dir: "counter", paths: ["counter/*", "cal/src/reservation.ts", ...SHARED] },
+  { name: "aadhar-counter", dir: "counter", paths: ["counter/*", "cal/src/ledger.ts", ...SHARED] },
 ];
 
 async function tagOf(name: string): Promise<string> {

@@ -9,7 +9,7 @@ import { configText } from "../../../tools/tests/contract-config.ts";
 import { cronHomeProbe } from "../perf-probe.ts";
 import { cronJob } from "../lib/cron.ts";
 import { fetchFollowingPublicRedirects, privateHostBlocked } from "../lib/public-fetch.ts";
-import { reservationName } from "../../../cal/src/reservation.ts";
+import { LEDGER_NAME } from "../../../cal/src/ledger.ts";
 import { validateLensTarget } from "../lens.ts";
 
 test("the probe writes one positionally-stable datapoint and never throws", async () => {
@@ -328,19 +328,17 @@ test("redirect following validates every hop, not just the landing", async () =>
   }
 });
 
-// Booking degrades to the old behaviour without a COUNTER binding, so that cal
-// stays runnable and testable with no Durable Object, the same way a missing
-// BOOKING_WORKFLOW only costs the expiry timer. That fallback is only acceptable
-// while production genuinely binds it: unbound, two simultaneous bookings take
-// the same slot again and nothing says so. This is the assertion that keeps the
-// degraded path from quietly becoming the real one.
-test("production binds the Durable Object the slot claim needs", async () => {
+// Every coffee booking lives in the ledger, a Counter instance, so without the
+// COUNTER binding cal answers 503 to every booking action. That fails loudly in
+// production, but only on the first booking after a deploy that dropped it;
+// this assertion fails the push instead.
+test("production binds the Durable Object the booking ledger lives in", async () => {
   const { parseJsonc } = await import("../../../tools/lib/jsonc.ts");
   const config = "cloudflare.config.ts";
   const parsed = parseJsonc(await configText(config));
   const bindings = parsed.durable_objects?.bindings ?? [];
   const counter = bindings.find((b) => b.name === "COUNTER");
-  assert.ok(counter, `${config} must bind COUNTER for the coffee slot claim`);
+  assert.ok(counter, `${config} must bind COUNTER for the coffee booking ledger`);
   assert.equal(counter.class_name, "Counter");
   // The class lives in aadhar-counter since 2026-09-29, and a binding without
   // script_name would name a class this Worker no longer implements.
@@ -362,7 +360,7 @@ test("production binds the Durable Object the slot claim needs", async () => {
   );
 
   // The other end of the binding: aadhar-counter must actually implement the
-  // class, as a live sqlite class. It is also the ONE class the slot claim and
+  // class, as a live sqlite class. It is also the ONE class the booking ledger and
   // the odometer share, on purpose: a second class is a lifecycle change.
   const target = parseJsonc(readFileSync("counter/wrangler.jsonc", "utf8"));
   assert.equal(target.name, "aadhar-counter");
@@ -377,21 +375,19 @@ test("production binds the Durable Object the slot claim needs", async () => {
   assert.deepEqual(
     targetClasses,
     ["Counter"],
-    `counter/wrangler.jsonc declares Durable Object classes ${JSON.stringify(targetClasses)}; the slot claim assumes Counter is the only one`,
+    `counter/wrangler.jsonc declares Durable Object classes ${JSON.stringify(targetClasses)}; the booking ledger assumes Counter is the only one`,
   );
 });
 
-// One instance per slot is the entire exclusivity argument: two different times
-// must never share an instance, and one time must always resolve to the same
-// one. It also must not collide with the visit counter's instance name.
-test("slot reservations name one Durable Object instance per slot", () => {
-  const start = Date.UTC(2026, 7, 10, 14);
-  const end = start + 30 * 60_000;
-  assert.equal(reservationName(start, end), reservationName(start, end));
-  assert.notEqual(reservationName(start, end), reservationName(start + 1, end));
-  assert.notEqual(reservationName(start, end), reservationName(start, end + 1));
-  assert.notEqual(reservationName(start, end), "homepage-visits");
-  assert.match(reservationName(start, end), /^coffee-slot:\d+:\d+$/);
+// The instance name IS where every booking is stored: renaming it opens an
+// empty, unseeded ledger, which then imports nothing, since the KV held keys it
+// seeds from stopped being written when the ledger shipped. Every live booking
+// would be stranded in the old instance. It must also stay clear of the visit
+// counter and of the retired per-slot claim instances (`coffee-slot:<s>:<e>`).
+test("the booking ledger keeps its one instance name", () => {
+  assert.equal(LEDGER_NAME, "coffee-ledger");
+  assert.notEqual(LEDGER_NAME, "homepage-visits");
+  assert.doesNotMatch(LEDGER_NAME, /^coffee-slot:/);
 });
 
 test("the census cron's weekday token and the prose about it agree", async () => {

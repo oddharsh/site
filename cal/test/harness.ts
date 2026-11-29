@@ -36,6 +36,7 @@
 // `bun lint` runs that pass now.
 import { fileURLToPath } from "node:url";
 import { createTestHarness } from "wrangler";
+import { LEDGER_NAME } from "../src/ledger.ts";
 
 // MIRRORS cal/wrangler.test.toml AND NOTHING ELSE. Every var is a string,
 // which is what a Workers var is. The three secrets the suite needs
@@ -47,6 +48,8 @@ export type CalEnv = {
   BOOKINGS: KVNamespace;
   // [[workflows]]
   BOOKING_WORKFLOW: Workflow;
+  // [[durable_objects.bindings]]: the booking ledger
+  COUNTER: DurableObjectNamespace;
   // [vars]
   HOST_TIMEZONE: string;
   WORKING_HOURS_START: string;
@@ -88,9 +91,12 @@ export async function bootCal(opts: { secrets?: Record<string, string> } = {}) {
     // trip generateSlots' daily and weekly limits, so an assertion like "the
     // slot frees up again" would see it suppressed for an unrelated reason.
     // The suite never writes more than a page of keys, so one list() is whole.
+    // The ledger is wiped through the test-only route in harness-entry.ts, so it starts
+    // unseeded and imports whatever the test put in KV.
     clearBookings: async () => {
       const { keys } = await env.BOOKINGS.list();
       await Promise.all(keys.map((k) => env.BOOKINGS.delete(k.name)));
+      await env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME)).fetch("https://do/__test/clear");
     },
   };
 }

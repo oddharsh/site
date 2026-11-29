@@ -293,7 +293,7 @@ watch paths:
 | cf-garage | `cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
 | lwe-ask | `lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
 | lens-reader | `lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
-| aadhar-counter | `counter` | `counter/*`, `cal/src/reservation.ts`, `src/worker/lib/*` |
+| aadhar-counter | `counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
 
 The watch paths are each Worker's own directory plus everything outside it
 that it imports. If a Worker gains an import from somewhere else, add that

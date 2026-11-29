@@ -497,11 +497,11 @@ function wallAsUtc(ms: number, tz: string): number {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
 const pad2 = (n: number) => String(n).padStart(2, "0");
-function ymd(ms, tz) {
+export function ymd(ms, tz) {
   const p = wallParts(ms, tz);
   return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`; // YYYY-MM-DD, as en-CA formatted it
 }
-function yw(ms, tz) {
+export function yw(ms, tz) {
   // approximate ISO week — fine for our daily/weekly limit purposes
   const local = new Date(wallAsUtc(ms, tz));
   const year = local.getUTCFullYear();
