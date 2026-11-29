@@ -464,20 +464,30 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
   const path = url.pathname.replace(/(?<!\/)\/+$/, "") || "/";
   if (path === "/") return noStoreRedirect("https://aadhar.sh/coffee");
 
-  if (env.WORK_CALENDAR_SLUG && path === `/${env.WORK_CALENDAR_SLUG}`) {
+  const workLink = Boolean(env.WORK_CALENDAR_SLUG) && path === `/${env.WORK_CALENDAR_SLUG}`;
+  const calendarLink = Boolean(env.CALENDAR_LINK_SLUG) && path === `/${env.CALENDAR_LINK_SLUG}`;
+  if (workLink || calendarLink) {
     try {
-      // The stored secret is always the calendar.app.google SHORT link — the
-      // stable, trusted seed. But that short link costs the visitor an extra
-      // browser round trip: it 30x-bounces to the full calendar.google.com
-      // appointment URL. We resolve that bounce server-side once, cache the
-      // final URL in KV, and redirect straight to it — collapsing two
-      // client-visible navigations into one. If resolution fails for any
-      // reason, we fall back to the short link, so behavior never regresses.
-      const seed = new URL(env.WORK_CALENDAR_URL || "");
-      if (seed.protocol !== "https:" || seed.hostname !== "calendar.app.google") {
-        throw new Error("unexpected work-calendar target");
+      let href: string;
+      if (workLink) {
+        // The stored secret is always the calendar.app.google SHORT link — the
+        // stable, trusted seed. But that short link costs the visitor an extra
+        // browser round trip: it 30x-bounces to the full calendar.google.com
+        // appointment URL. We resolve that bounce server-side once, cache the
+        // final URL in KV, and redirect straight to it — collapsing two
+        // client-visible navigations into one. If resolution fails for any
+        // reason, we fall back to the short link, so behavior never regresses.
+        const seed = new URL(env.WORK_CALENDAR_URL || "");
+        if (seed.protocol !== "https:" || seed.hostname !== "calendar.app.google") {
+          throw new Error("unexpected work-calendar target");
+        }
+        href = (await resolveWorkCalendar(seed.href, env, ctx)) || seed.href;
+      } else {
+        // CALENDAR_LINK_URL is stored as the full calendar.google.com
+        // appointment URL, so there is no short-link bounce to resolve or cache.
+        href = env.CALENDAR_LINK_URL || "";
+        if (!isResolvedCalendarUrl(href)) throw new Error("unexpected calendar-link target");
       }
-      const resolved = await resolveWorkCalendar(seed.href, env, ctx);
       // A link-preview bot gets our card instead of following Google's to a
       // generic one; people keep the redirect (lib/link-preview.ts).
       if (isLinkPreviewBot(request.headers.get("user-agent"))) {
@@ -485,7 +495,7 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
           previewCardHtml({
             ...WORK_CALENDAR_CARD,
             url: `https://${CAL_HOST.host}${path}`,
-            href: resolved || seed.href,
+            href,
           }).html,
           {
             headers: {
@@ -496,7 +506,7 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
           },
         );
       }
-      return noStoreRedirect(resolved || seed.href);
+      return noStoreRedirect(href);
     } catch {
       // Fail closed: an absent or malformed target must not become an open
       // redirect, and should not reveal whether the slug was correct.

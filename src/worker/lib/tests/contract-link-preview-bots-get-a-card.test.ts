@@ -69,6 +69,8 @@ test("routeCalHost asks before it redirects, and only for the slug", () => {
   const ask = slug.indexOf("isLinkPreviewBot(");
   assert.ok(ask > 0, "the slug branch no longer checks for a preview bot");
   assert.ok(ask < slug.indexOf("return noStoreRedirect("), "the check has to come before the redirect");
+  const second = slug.indexOf("CALENDAR_LINK_SLUG");
+  assert.ok(second > 0 && second < ask, "the second slug has to reach the same check");
   assert.equal(fn.split("isLinkPreviewBot(").length, 2, "the bare host and /coffee paths keep their own behavior");
 });
 

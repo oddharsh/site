@@ -99,8 +99,11 @@ moves no traffic.
 - Roll back with `bun run deploy:promote --rollback`; `--status` shows what's
   serving. Never roll back past `fc50de44`, since older versions bind a
   Durable Object this Worker no longer owns.
-- Secrets: `bun run wrangler:site versions secret put <NAME>`, then promote.
-  Plain `wrangler secret put` is refused because it would deploy.
+- Secrets: `bun run wrangler:site versions secret put <NAME>`. The version it
+  returns copies the newest upload's code, often a branch preview, so promote
+  it only when the serving version was newest; otherwise the next release
+  carries the secret (docs/MAINTENANCE.md, "Rotate Cal's calendar or approval
+  secret"). Plain `wrangler secret put` is refused because it would deploy.
 - No deploy path may create Cloudflare resources: every deploy command passes
   `--x-provision=false --x-auto-create=false`. Resources come from
   `bun run infra:apply`, which is workstation-only.

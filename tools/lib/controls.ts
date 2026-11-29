@@ -99,14 +99,14 @@ export const CONTROLS: Control[] = [
   {
     id: "paint-diff-planted-control-blind",
     plants: "paint:diff passes a planted control whether or not its metric moved, so a blind instrument reads sighted",
-    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return r[must].moved ? [] : [must];", replace: "return [];" }],
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return must.filter((metric) => !r[metric].moved);", replace: "return [];" }],
     run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
     expect: /a planted shift that never moved CLS must read blind/,
   },
   {
     id: "paint-diff-unplanted-control-blind",
     plants: "paint:diff stops judging the unplanted control, so the noise floor can move unseen",
-    mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return (", replace: "if (must === null) return [] || (" }],
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return METRICS", replace: "if (must === null) return [] || METRICS" }],
     run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
     expect: /an unplanted FCP move must read blind/,
   },
@@ -119,6 +119,20 @@ export const CONTROLS: Control[] = [
     ],
     run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
     expect: /a shared lean must move the pool/,
+  },
+  {
+    id: "paint-diff-ttfb-floor-zero",
+    plants: "paint:diff drops the TTFB floor to 0, so a sub-millisecond lean on identical documents flags as a Worker regression",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "ttfb: 5 }", replace: "ttfb: 0 }" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a lean inside the runner's noise must not flag/,
+  },
+  {
+    id: "paint-diff-ttfb-floor-over-plant",
+    plants: "paint:diff raises the TTFB floor past the 60 ms a 60 ms Worker wait reads, so a serving-path regression on every document reads flat",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "ttfb: 5 }", replace: "ttfb: 61 }" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a Worker delay must move the pooled TTFB/,
   },
   {
     id: "dict-measured-stale-prose",
@@ -550,8 +564,8 @@ export const CONTROLS: Control[] = [
     mutations: [
       {
         file: "src/worker/lens.ts",
-        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side })",
-        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side })",
+        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side, signal: opts.signal })",
+        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side, signal: opts.signal })",
       },
     ],
     run: contract("contract-lens-compare-stays-under-the-subrequest-cap"),

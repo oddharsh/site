@@ -42,6 +42,14 @@ test("a marker with no list, or in another shape, is a problem", () => {
   assert.deepEqual(footnoteProblems('<sup class="note-ref">1</sup>'), [`1 footnote marker(s) aren't in the <a class="note-ref" href="#note">n</a> shape`]);
 });
 
+test("a tag left open in a footnote is markup, the way the tokenizer reads it", () => {
+  // The tokenizer reads `<i</li>` as one tag, so the browser shows "A." alone.
+  const html = page('<a class="note-ref" href="#A.">1</a>', '<li id="A.">A.<i</li>');
+  assert.deepEqual(footnoteProblems(html), []);
+  const drifted = page('<a class="note-ref" href="#A.">1</a>', '<li id="A.">B.<i</li>');
+  assert.deepEqual(footnoteProblems(drifted), [`footnote 1's id doesn't match its text: id "A.", text "B."`]);
+});
+
 test("a % or # in the text is refused, since the fragment would change it", () => {
   const html = page('<a class="note-ref" href="#Up 40%.">1</a>', '<li id="Up 40%.">Up 40%.</li>');
   assert.deepEqual(footnoteProblems(html), [`footnote 1's text has a % or #, which the href fragment would mangle`]);
