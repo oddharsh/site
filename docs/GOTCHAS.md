@@ -1354,6 +1354,17 @@ skips it.
     do not each store a duplicate response at the edge. Browser cache policy
     stays unchanged. Empty or already-encoded asset-layer deltas fall back too.
     Checked by: `src/worker/lib/tests/contract-dictionary-names-agree-between-build-and-worker.test.ts`, `src/worker/lib/tests/contract-dictionary-fallbacks-keep-caches-safe.test.ts`.
+122. **A plant read after another plant can't see what only the first press
+    does.** nav.ts brings a window to the front on any press inside it that
+    isn't already on top, by writing its inline `z-index`. The window carries
+    no `axp-` name, so act:check counted that write as the first pressed
+    control's effect, and a dead first button read alive on every page. The
+    planted inert button never met it, because the planted thrower was
+    pressed before it and took the raise. A button planted first in
+    `/lwe/knots` read alive in 3 of 3 runs, credited with `attr:style` on
+    `div.window`. The observer now skips a window's style change when only
+    its `z-index` moved, and the inert plant is pressed first.
+    Checked by: `tools/check-interactions.ts`.
 123. **A minify differential across two picks needs `--classes` on every record.**
     Build step 5e mints class names from the shipped scripts, so a changed
     pick renames classes on every page. A plain `record` keeps the served
