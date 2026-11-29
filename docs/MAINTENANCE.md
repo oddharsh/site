@@ -163,7 +163,22 @@ bun run wrangler:site versions secret put WORK_CALENDAR_URL
 bun run wrangler:site versions secret put WORK_CALENDAR_SLUG
 ```
 
-Deploy the version returned by the second command; it carries both changes.
+The second command returns a version that carries both changes, but check
+its code before deploying it. `versions secret put` copies the code of the
+newest uploaded version, and every branch push uploads one, so the newest is
+often an unmerged PR (on 2026-11-28 it was PR 1933's branch preview). Look
+before you set the secrets:
+
+```bash
+bun run wrangler:site deployments status
+bun run wrangler:site versions list
+```
+
+If the newest version is the one serving 100%, the returned version is
+production's code plus the secrets, and `bun run deploy:promote --version <id>`
+ships it. Otherwise leave it unserved. Each new version copies the newest
+one's secrets, so they go live with the next production deploy.
+
 Verify the new path without following the redirect and confirm that the old
 path no longer matches:
 
