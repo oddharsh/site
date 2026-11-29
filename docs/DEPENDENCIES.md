@@ -195,9 +195,8 @@ under node too, so a `Bun.` reference there fails `test:node` and passes every
 local run.** That is why 22 tools walk directories with `readdirSync` rather than
 `Bun.Glob`, why `check-tools.ts` walks `PATH` by hand rather than calling
 `Bun.which`, and why TOML is read by `tools/lib/toml.ts` rather than `Bun.TOML`:
-its three consumers (`tools/lib/dependency-docs.ts`, `tools/lib/retired.ts` and
-`contract-osv-ignore-names-a-url-pin.test.ts`) are each a test or imported by
-one. That module replaced `smol-toml` on 2026-10-08. Two files are audited exceptions today, each
+its two consumers (`tools/lib/dependency-docs.ts` and `tools/lib/retired.ts`)
+are each imported by a test. That module replaced `smol-toml` on 2026-10-08. Two files are audited exceptions today, each
 run only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`)
 and `gen-repo-card.ts` (`Bun.WebView`, `Bun.write`). No scanner enforces this. `bun run test:node` in CI is the
 enforcement, and it fails by name.
