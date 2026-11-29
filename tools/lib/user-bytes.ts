@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { matchCrawler, text } from "../../src/worker/ledger.ts";
+import { closeTagSource } from "./html-raw-text.ts";
 import type { AnalyticsCell, AnalyticsRow } from "../../src/worker/ledger.ts";
 import {
   pageDeltaPaths,
@@ -255,8 +256,8 @@ const attr = (attrs: string, name: string): string | null => {
   return m[1] ?? m[2] ?? m[3] ?? "";
 };
 const SAME_ORIGIN_A = /^\/a\/[^#?]+/;
-const NOSCRIPT = /<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi;
-const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+const NOSCRIPT = new RegExp(`<noscript\\b[^>]*>[\\s\\S]*?${closeTagSource("noscript")}`, "gi");
+const INLINE_SCRIPT = new RegExp(`<script\\b([^>]*)>([\\s\\S]*?)${closeTagSource("script")}`, "gi");
 const LITERAL_A = /\/a\/[\w.-]+\.[0-9a-f]{8}\.(?:json|js|css|svg)\b/g;
 
 /**
