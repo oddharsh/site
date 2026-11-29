@@ -7,6 +7,12 @@
     "than a phone. The check reports an entry its control no longer needs."
   ],
   "pages": {
+    "/garage/html-over-js": {
+      "button \"Tab to me\"": { "allow": ["dead"], "why": "A specimen: it exists so Tab can show the focus ring the browser draws beside the one Luna draws. It does nothing on purpose." },
+      "button.xp-button \"Tab to me\"": { "allow": ["dead"], "why": "A specimen: it exists so Tab can show the focus ring the browser draws beside the one Luna draws. It does nothing on purpose." },
+      "button \"Hover me\"": { "allow": ["dead"], "why": "A specimen: it exists so a pointer can show the system title tooltip beside the CSS one. It does nothing on purpose." },
+      "button.xp-button \"Hover me\"": { "allow": ["dead"], "why": "A specimen: it exists so a pointer can show the system title tooltip beside the CSS one. It does nothing on purpose." }
+    },
     "/garage/horizon": {
       "button#sy-block \"run one 600ms task\"": {
         "allow": ["slow"],
