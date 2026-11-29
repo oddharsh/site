@@ -70,7 +70,7 @@
           ? "Over half the page did not survive. On an article that means heavy chrome; on a landing or index page it usually means the extractor found no article and picked a fragment."
           : pct >= 20
             ? "A normal article-shaped result: navigation, footers and related-links stripped, body kept."
-            : "Almost everything survived, so this page is nearly all body text — or the extractor kept the chrome too.";
+            : "Almost everything survived, so this page is nearly all body text, or the extractor kept the chrome too.";
     return section(
       "What the extractor threw away",
       { text: pct == null ? "n/a" : pct + "% dropped", kind: kind },
@@ -186,7 +186,7 @@
         "to markdown (first-party)": phase(ms.markdown),
       }) +
         (blind
-          ? '<div class="lx-cap">A Worker\'s clock advances across I/O and never during synchronous execution, so the three CPU phases cannot time themselves from inside. They are real work — the same run under a local runtime reported 30 ms, 347 ms and 10 ms — and the zeros here mean "unmeasurable", not "free". Actual CPU is readable in Workers Logs as <code>cpuTime</code>.</div>'
+          ? '<div class="lx-cap">A Worker\'s clock advances across I/O and never during synchronous execution, so the three CPU phases cannot time themselves from inside. They are real work (the same run under a local runtime reported 30 ms, 347 ms and 10 ms), and the zeros here mean "unmeasurable", not "free". Actual CPU is readable in Workers Logs as <code>cpuTime</code>.</div>'
           : ""),
     );
   }

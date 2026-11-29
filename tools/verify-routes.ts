@@ -426,14 +426,14 @@ const ROUTES = [
   // used to show, so an old link is told where to go rather than shrugged at.
   { path: "/terminal", status: 410, ct: "text/plain", marker: "POST https://aadhar.sh/mcp" },
   { path: "/terminal/", status: 410, ct: "text/plain", marker: "POST https://aadhar.sh/mcp" },
-  { path: "/finger?plain=1", status: 200, ct: "text/plain", marker: "finger — aadharsh@aadhar.sh" },
+  { path: "/finger?plain=1", status: 200, ct: "text/plain", marker: "finger - aadharsh@aadhar.sh" },
   // Driving. Two keys switch to the writing pane and open its first note, and
   // the frame prints the state that produced it. If the key loop silently stops
   // applying, every other row here still passes — the frame renders fine, it
   // just renders the wrong one.
   { path: "/finger?plain=1&keys=2%3Ccr%3E", status: 200, ct: "text/plain", marker: "pane=writing" },
   { path: "/finger?plain=1&help=1", status: 200, ct: "text/plain", marker: "driving this thing" },
-  { path: "/photos.txt?plain=1", status: 200, ct: "text/plain", marker: "photos — the archive" },
+  { path: "/photos.txt?plain=1", status: 200, ct: "text/plain", marker: "photos - the archive" },
   { path: "/lens.txt?plain=1", status: 200, ct: "text/plain", marker: "the other web" },
   // A refused target must be refused BEFORE anything is fetched, and must come
   // back as a frame rather than a stack trace.

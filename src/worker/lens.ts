@@ -813,7 +813,7 @@ export const LENS_INSPECT = defineLens({
     if (input.skipBotViews) opts.skipBotViews = true;
     return opts;
   },
-  run: async ({ target, args, env }) => ({ ok: true, value: await lensInspect(target, env, args) }),
+  run: async ({ target, args, env, request }) => ({ ok: true, value: await lensInspect(target, env, { ...args, signal: request?.signal }) }),
   onThrow: (e) => ({
     status: 502,
     payload: {
@@ -2457,10 +2457,10 @@ function lensDiscoverySource(phases) {
 // read as absent. The board (see discoveryBoard) lets at most one side run live;
 // a cold pair now costs 41, and a repeat compare hands the live run to the side
 // that is still cold, so the second compare of a pair is complete.
-export async function compareLensTargets(leftUrl, rightUrl, env, opts: { skipBotViews?: boolean } = {}) {
+export async function compareLensTargets(leftUrl, rightUrl, env, opts: { skipBotViews?: boolean; signal?: AbortSignal } = {}) {
   const board = discoveryBoard(["left", "right"]);
   const inspect = (url, side) =>
-    lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side })
+    lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side, signal: opts.signal })
       // A side that ends before discovery (a fetch error, a non-HTML body, a
       // blocked host) never reports on its own, and the other side would wait on
       // it forever. Passing on settle releases the board on every exit path.
@@ -2483,7 +2483,7 @@ export async function compareLensTargets(leftUrl, rightUrl, env, opts: { skipBot
 export const LENS_COMPARE = defineLens({
   budget: "compare",
   targets: (input: { left?: string | null; right?: string | null }) => ({ left: input.left || "", right: input.right || "" }),
-  run: async ({ target, env }) => ({ ok: true, value: await compareLensTargets(target.left, target.right, env) }),
+  run: async ({ target, env, request }) => ({ ok: true, value: await compareLensTargets(target.left, target.right, env, { signal: request?.signal }) }),
   onThrow: (e) => ({ status: 502, payload: { ok: false, error: "Lens comparison failed.", detail: lensErrorText(e).slice(0, 240) } }),
 });
 
@@ -2535,9 +2535,17 @@ function safeHost(raw) {
   }
 }
 
+// Combine a per-probe timeout with an optional incoming Request.signal so an
+// abandoned /lens scan stops its read-only fan-out immediately while global
+// request_signal_passthrough stays off for waitUntil side effects (cal, webmentions).
+function probeSignal(timeoutMs: number, parent?: AbortSignal): AbortSignal {
+  return parent ? AbortSignal.any([parent, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+}
+
 async function lensInspectInner(targetUrl, env, opts, sInspect) {
   const started = Date.now();
-  const deadline = AbortSignal.timeout(LENS_FETCH_TIMEOUT_MS);
+  const parentSignal: AbortSignal | undefined = opts.signal;
+  const deadline = probeSignal(LENS_FETCH_TIMEOUT_MS, parentSignal);
   let res,
     body = "",
     truncated = false,
@@ -2737,6 +2745,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   // "nobody looked". Same rule as lib/doors.ts's shut-versus-unread.
   out.phases = { page: true, discovery: false, botViews: false };
   if (opts.phases && !opts.phases.includes("discovery")) return out;
+  if (parentSignal?.aborted) return out;
 
   // site-level discovery — probe the origin's well-known files + agent doors
   // in parallel.
@@ -2782,7 +2791,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // the genuinely per-URL pair stays live: Markdown negotiation, which is a
     // property of the document rather than the site, and the bot-view sampling,
     // which refetches THIS url as ten identities (eight crawlers, two controls).
-    const disco = await originDiscovery(origin, new URL(finalUrl).hostname, env, { selfLens, board: opts.board, side: opts.side });
+    const disco = await originDiscovery(origin, new URL(finalUrl).hostname, env, { selfLens, board: opts.board, side: opts.side, signal: parentSignal });
     // Only a board can defer, and only compareLensTargets passes one. The page
     // phase is complete, so this returns exactly what a page-only scan returns,
     // with the reason on it: discovery was not measured in this invocation.
@@ -2790,6 +2799,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
       out.phases.discoveryDeferred = true;
       return out;
     }
+    if (parentSignal?.aborted) return out;
     const {
       robots,
       sitemap,
@@ -2824,14 +2834,14 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
       s.setAttribute("lens.origin_host", safeHost(origin));
       s.setAttribute("lens.discovery_cached", !!disco.cached);
       return Promise.all([
-        isHtml && !selfLens ? lensProbeMdNego(finalUrl, env) : Promise.resolve(null),
+        isHtml && !selfLens ? lensProbeMdNego(finalUrl, env, parentSignal) : Promise.resolve(null),
         // bot-view sampling is 10 extra fetches per scan (8 crawlers + 2 controls). The census
         // (opts.skipBotViews) only needs tier/score/doors, so it skips them to
         // stay well under the per-invocation subrequest budget when sweeping the
         // whole roster. Its own span because it is the single heaviest entry
         // here and the only one that gets skipped — a scan missing it should
         // look different.
-        selfLens || opts.skipBotViews ? Promise.resolve([]) : span("lens.discovery.bot_views", () => lensProbeBotViews(finalUrl, env)),
+        selfLens || opts.skipBotViews ? Promise.resolve([]) : span("lens.discovery.bot_views", () => lensProbeBotViews(finalUrl, env, parentSignal)),
       ]);
     });
 
@@ -3067,8 +3077,9 @@ export function svcbHasEch(dataStr) {
   }
   return { ech: false, parsed: true };
 }
-async function lensProbeEch(hostname) {
-  const deadline = AbortSignal.timeout(4500);
+async function lensProbeEch(hostname, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) return { observed: false, recordPresent: false, parsed: false, error: "aborted" };
+  const deadline = probeSignal(4500, parentSignal);
   try {
     const url = "https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(hostname) + "&type=HTTPS&do=1";
     const res = await fetch(url, { headers: { accept: "application/dns-json" }, signal: deadline, cf: { cacheTtl: 0 } });
@@ -3298,7 +3309,7 @@ function discoveryBoard(sides: readonly string[]) {
 }
 
 type OriginDiscovery = DiscoveryPayload & { cached: boolean; shared?: boolean; refused?: boolean };
-type DiscoveryOpts = { fresh?: boolean; selfLens?: boolean };
+type DiscoveryOpts = { fresh?: boolean; selfLens?: boolean; signal?: AbortSignal };
 
 // Two signatures, because only a board can defer: every caller that passes no
 // board (doors.ts, the single scan) always gets a payload back, and the type
@@ -3360,7 +3371,7 @@ export async function originDiscovery(
 
   let result: DiscoveryPayload | null = null;
   try {
-    result = await discoveryFanOut(origin, hostname, env);
+    result = await discoveryFanOut(origin, hostname, env, opts.signal);
   } finally {
     // Published even on a throw (as null), so a side sharing this run is
     // released rather than left waiting on a promise nothing will resolve.
@@ -3369,10 +3380,10 @@ export async function originDiscovery(
 
   // A blob with a refusal in it describes this invocation's budget, and caching
   // it would serve that refusal as the origin's answer for six hours. Only a
-  // fan-out the platform let finish is written; a refused one is returned for
-  // this scan alone, flagged, and re-asked next time.
+  // fan-out the platform let finish (without a client abort) is written; a
+  // refused one is returned for this scan alone, flagged, and re-asked next time.
   const refused = subrequestLimitIn(result);
-  if (cache && cacheable && !refused) {
+  if (cache && cacheable && !refused && !opts.signal?.aborted) {
     try {
       const body = JSON.stringify(result);
       if (body.length <= DISCOVERY_MAX_BYTES) {
@@ -3390,7 +3401,7 @@ export async function originDiscovery(
   return refused ? { ...result, cached: false, refused: true } : { ...result, cached: false };
 }
 
-async function discoveryFanOut(origin, hostname, env): Promise<DiscoveryPayload> {
+async function discoveryFanOut(origin, hostname, env, signal?: AbortSignal): Promise<DiscoveryPayload> {
   return span("lens.discovery", async (s) => {
     s.setAttribute("lens.origin_host", safeHost(origin));
     s.setAttribute("lens.discovery_cached", false);
@@ -3422,32 +3433,32 @@ async function discoveryFanOut(origin, hostname, env): Promise<DiscoveryPayload>
       dnsAid,
       ech,
     ] = await Promise.all([
-      lensProbe(origin + "/robots.txt", env),
-      lensProbe(origin + "/sitemap.xml", env),
-      lensProbe(origin + "/llms.txt", env),
-      lensProbe(origin + "/llms-full.txt", env),
-      lensProbe(origin + "/ai.txt", env),
-      lensProbe(origin + "/.well-known/security.txt", env),
-      lensProbe(origin + "/.well-known/tdmrep.json", env),
-      lensProbe(origin + "/.well-known/agent-card.json", env),
-      lensProbe(origin + "/openapi.json", env),
-      lensProbe(origin + "/.well-known/ai-plugin.json", env),
-      lensProbe(origin + "/.well-known/api-catalog", env),
-      lensProbeMcp(origin, env),
-      lensProbeNlweb(origin, env),
-      lensProbe(origin + "/.well-known/http-message-signatures-directory", env),
-      lensProbe(origin + "/.well-known/openid-configuration", env),
-      lensProbe(origin + "/.well-known/oauth-authorization-server", env),
-      lensProbe(origin + "/.well-known/oauth-protected-resource", env),
-      lensProbe(origin + "/auth.md", env),
-      lensProbe(origin + "/.well-known/mcp/server-card.json", env),
-      lensProbe(origin + "/.well-known/agent-skills/index.json", env),
-      lensProbe(origin + "/.well-known/ucp", env),
-      lensProbe(origin + "/.well-known/acp.json", env),
-      lensProbe(origin + "/.well-known/ap2", env),
-      lensProbeAgentsMd(origin, env),
-      lensProbeDnsAid(hostname),
-      lensProbeEch(hostname),
+      lensProbe(origin + "/robots.txt", env, undefined, signal),
+      lensProbe(origin + "/sitemap.xml", env, undefined, signal),
+      lensProbe(origin + "/llms.txt", env, undefined, signal),
+      lensProbe(origin + "/llms-full.txt", env, undefined, signal),
+      lensProbe(origin + "/ai.txt", env, undefined, signal),
+      lensProbe(origin + "/.well-known/security.txt", env, undefined, signal),
+      lensProbe(origin + "/.well-known/tdmrep.json", env, undefined, signal),
+      lensProbe(origin + "/.well-known/agent-card.json", env, undefined, signal),
+      lensProbe(origin + "/openapi.json", env, undefined, signal),
+      lensProbe(origin + "/.well-known/ai-plugin.json", env, undefined, signal),
+      lensProbe(origin + "/.well-known/api-catalog", env, undefined, signal),
+      lensProbeMcp(origin, env, signal),
+      lensProbeNlweb(origin, env, signal),
+      lensProbe(origin + "/.well-known/http-message-signatures-directory", env, undefined, signal),
+      lensProbe(origin + "/.well-known/openid-configuration", env, undefined, signal),
+      lensProbe(origin + "/.well-known/oauth-authorization-server", env, undefined, signal),
+      lensProbe(origin + "/.well-known/oauth-protected-resource", env, undefined, signal),
+      lensProbe(origin + "/auth.md", env, undefined, signal),
+      lensProbe(origin + "/.well-known/mcp/server-card.json", env, undefined, signal),
+      lensProbe(origin + "/.well-known/agent-skills/index.json", env, undefined, signal),
+      lensProbe(origin + "/.well-known/ucp", env, undefined, signal),
+      lensProbe(origin + "/.well-known/acp.json", env, undefined, signal),
+      lensProbe(origin + "/.well-known/ap2", env, undefined, signal),
+      lensProbeAgentsMd(origin, env, signal),
+      lensProbeDnsAid(hostname, signal),
+      lensProbeEch(hostname, signal),
     ]);
     // ONE conditional follow-up, and only when the convention did not deliver:
     // robots.txt names where the sitemap actually is. Sequential because it
@@ -3456,10 +3467,10 @@ async function discoveryFanOut(origin, hostname, env): Promise<DiscoveryPayload>
     // whose sitemap sits where the convention says.
     let sitemapDeclared: any = null;
     if (!lensSitemapVerdict(sitemap).valid) {
-      const declared = lensSitemapDeclared(robots, origin);
+      const declared = signal?.aborted ? null : lensSitemapDeclared(robots, origin);
       if (declared) {
         s.setAttribute("lens.sitemap_declared", true);
-        const probe: Record<string, any> = await lensProbe(declared, env);
+        const probe: Record<string, any> = await lensProbe(declared, env, undefined, signal);
         // Count first, then TRIM. This whole result is cached as one JSON blob
         // under DISCOVERY_MAX_BYTES, and a large sitemap kept whole would push
         // the blob over that ceiling — which does not error, it just stops
@@ -3504,12 +3515,13 @@ async function discoveryFanOut(origin, hostname, env): Promise<DiscoveryPayload>
   });
 }
 
-export async function lensProbeDnsAid(hostname) {
+export async function lensProbeDnsAid(hostname, parentSignal?: AbortSignal) {
   const names = ["_index._agents.", "_a2a._agents.", "_mcp._agents."].map((prefix) => prefix + hostname);
+  if (parentSignal?.aborted) return { ok: false, found: false, names, error: "aborted" };
   try {
     const rows = await Promise.all(
       names.map(async (name) => {
-        const deadline = AbortSignal.timeout(4500);
+        const deadline = probeSignal(4500, parentSignal);
         const url = "https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(name) + "&type=SVCB&do=1";
         const res = await fetch(url, { headers: { accept: "application/dns-json" }, signal: deadline, cf: { cacheTtl: 0 } });
         const body = await res.json<{ Answer?: any[]; AD?: boolean }>();
@@ -3588,8 +3600,23 @@ export async function lensFetchAsBot(targetUrl, env, signal, userAgent) {
   return new Response(null, { status: 502, statusText: "Blocked redirect" });
 }
 
-async function lensProbeBotView(targetUrl, env, profile) {
-  const deadline = AbortSignal.timeout(4500);
+async function lensProbeBotView(targetUrl, env, profile, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) {
+    return {
+      key: profile.key,
+      label: profile.label,
+      owner: profile.owner,
+      role: profile.role || "train",
+      userAgent: profile.ua,
+      status: null,
+      contentType: "",
+      sampleBytes: 0,
+      blocked: false,
+      challenge: false,
+      error: "aborted",
+    };
+  }
+  const deadline = probeSignal(4500, parentSignal);
   try {
     const res = await lensFetchAsBot(targetUrl, env, deadline, profile.ua);
     const contentType = (res.headers.get("content-type") || "").split(";")[0].trim();
@@ -3632,8 +3659,8 @@ async function lensProbeBotView(targetUrl, env, profile) {
   }
 }
 
-function lensProbeBotViews(targetUrl, env) {
-  return Promise.all(LENS_BOT_VIEWS.map((profile) => lensProbeBotView(targetUrl, env, profile)));
+function lensProbeBotViews(targetUrl, env, parentSignal?: AbortSignal) {
+  return Promise.all(LENS_BOT_VIEWS.map((profile) => lensProbeBotView(targetUrl, env, profile, parentSignal)));
 }
 
 // The discovery probes are the fan-out: one scan signs ~28 of them, so they
@@ -3644,9 +3671,10 @@ export const FAN_OUT = { postQuantum: false } as const;
 // `accept` is optional and forwards to lensFetch, which has always taken one.
 // lib/doors.ts needs it to ask a page for its Markdown twin at the page's own
 // URL; every existing caller omits it and gets the previous default.
-export async function lensProbe(url, env, accept?) {
+export async function lensProbe(url, env, accept?, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) return { ok: false, error: "aborted", url };
   try {
-    const deadline = AbortSignal.timeout(5000);
+    const deadline = probeSignal(5000, parentSignal);
     const res = await lensFetch(url, env, deadline, accept, FAN_OUT);
     if (!res.ok) {
       try {
@@ -3673,14 +3701,14 @@ export async function lensProbe(url, env, accept?) {
 // Case varies by host, so try the lowercase web form first, then the uppercase
 // repo form. `present` requires a non-trivial body, not just a 200, so an SPA
 // catch-all serving HTML for everything doesn't read as a real AGENTS.md.
-async function lensProbeAgentsMd(origin, env) {
+async function lensProbeAgentsMd(origin, env, parentSignal?: AbortSignal) {
   // A variant that never answered (a thrown fetch, a 5xx, the platform's
   // subrequest ceiling) is not evidence the file is missing. Both variants have
   // to be ASKED before "not found" is a claim, so an unanswered one makes the
   // whole result unknown and carries its error forward.
   let unanswered: { error?: string; status?: number } | null = null;
   for (const name of ["/agents.md", "/AGENTS.md"]) {
-    const p = await lensProbe(origin + name, env);
+    const p = await lensProbe(origin + name, env, undefined, parentSignal);
     const body = ((p && p.body) || "").trim();
     const looksMd = body.length > 40 && !/^\s*<(?:!doctype|html)/i.test(body);
     if (p && p.ok && looksMd) return { ok: true, present: true, variant: name, status: p.status, body, truncated: p.truncated };
@@ -4208,7 +4236,7 @@ export function lensTerms({ finalUrl, status, headers, body, robots, tdmrep, met
     reasons.push(
       restrictiveSignals
         ? { tier: "signaled", why: "declares restrictive Content-Signal preferences in robots.txt" }
-        : { tier: "open", why: "declares Content-Signal preferences, all yes — explicitly open, in writing" },
+        : { tier: "open", why: "declares Content-Signal preferences, all yes: explicitly open, in writing" },
     );
   if (t.directives.noai) reasons.push({ tier: "signaled", why: "sets a noai directive (meta robots / X-Robots-Tag)" });
   if (t.tdmrep.reserved === true)
@@ -4222,11 +4250,11 @@ export function lensTerms({ finalUrl, status, headers, body, robots, tdmrep, met
       why: "declares text and data mining rights not reserved for this path (TDMRep tdm-reservation 0), explicitly open, in writing",
     });
   else if (t.tdmrep.present) reasons.push({ tier: "open", why: "publishes a TDMRep manifest with no rule for this path, so TDM reservation is unset" });
-  if (t.robotsUnknown) reasons.push({ tier: "open", why: "robots.txt could not be read (" + t.robotsError + ") — robots terms unknown, not absent" });
+  if (t.robotsUnknown) reasons.push({ tier: "open", why: "robots.txt could not be read (" + t.robotsError + "): robots terms unknown, not absent" });
   const order = ["open", "signaled", "enforced", "paid"];
   t.spectrum = {
     tier: reasons.reduce((top, r) => (order.indexOf(r.tier) > order.indexOf(top) ? r.tier : top), "open"),
-    reasons: reasons.length ? reasons.map((r) => r.why) : ["no machine terms found — any bot may read anything here, free"],
+    reasons: reasons.length ? reasons.map((r) => r.why) : ["no machine terms found: any bot may read anything here, free"],
   };
   return t;
 }
@@ -4280,9 +4308,9 @@ function lensCost({
   add("markdown", "markdown", "the AI-view rendering below", markdown, LENS_CPT.markdown);
   if (headings && headings.length) {
     const outline = headings.map((h) => "#".repeat(h.level) + " " + h.text).join("\n");
-    add("outline", "outline", "headings only — what an efficient agent asks for first", outline.length, LENS_CPT.markdown);
+    add("outline", "outline", "headings only, what an efficient agent asks for first", outline.length, LENS_CPT.markdown);
   }
-  add("raw", "raw body", "served as-is — already machine-shaped", raw, LENS_CPT.text);
+  add("raw", "raw body", "served as-is, already machine-shaped", raw, LENS_CPT.text);
   return tiers.length ? { tokenizer: "o200k_base, calibrated estimate", checked: "2026-08", rates: LENS_RATES, tiers } : null;
 }
 
@@ -4304,9 +4332,10 @@ function probeErrorText(e) {
 // /mcp — Streamable HTTP MCP servers answer a GET with SSE, a JSON-RPC error,
 // 401 + WWW-Authenticate (OAuth-protected), or a POST-only 4xx in JSON. A SPA
 // answering 200 text/html is a router fallback, not a server.
-export async function lensProbeMcp(origin, env) {
+export async function lensProbeMcp(origin, env, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) return { verdict: "unknown", detail: "probe failed", error: "aborted" };
   try {
-    const deadline = AbortSignal.timeout(5000);
+    const deadline = probeSignal(5000, parentSignal);
     const res = await lensFetch(origin + "/mcp", env, deadline, "application/json, text/event-stream", FAN_OUT);
     const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
     const www = res.headers.get("www-authenticate") || "";
@@ -4324,9 +4353,10 @@ export async function lensProbeMcp(origin, env) {
 
 // /ask — NLWeb's REST convention. A real instance answers JSON (usually an
 // error asking for a query); we never send one, so nothing runs on their side.
-export async function lensProbeNlweb(origin, env) {
+export async function lensProbeNlweb(origin, env, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) return { verdict: "unknown", detail: "probe failed", error: "aborted" };
   try {
-    const deadline = AbortSignal.timeout(5000);
+    const deadline = probeSignal(5000, parentSignal);
     const res = await lensFetch(origin + "/ask", env, deadline, "application/json", FAN_OUT);
     const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
     const head = (await lensReadCapped(res, 1024)).text.trim();
@@ -4347,7 +4377,7 @@ export async function lensProbeNlweb(origin, env) {
     // this reopens none of the false positives the tightening below closed.
     const streamed = /^text\/event-stream$/i.test(ct) || /^[^\S\n\r\u2028\u2029]*(event|data):/m.test(head);
     if (streamed && res.ok) return { verdict: "likely", detail: "event stream at /ask (NLWeb streams by default)" };
-    if (json && res.ok) return { verdict: "maybe", detail: "JSON at /ask (HTTP " + res.status + ") — NLWeb-shaped" };
+    if (json && res.ok) return { verdict: "maybe", detail: "JSON at /ask (HTTP " + res.status + "), NLWeb-shaped" };
     // A refusal that NAMES the required parameter is the strongest evidence this
     // probe can get without sending a query, and it was being read as absence.
     // `query` is required by the spec, so a conforming server has to refuse a
@@ -4365,7 +4395,7 @@ export async function lensProbeNlweb(origin, env) {
     if (json && res.status === 401 && www) return { verdict: "likely", detail: "401 + WWW-Authenticate at /ask (auth-gated endpoint)" };
     // A 5xx is our probe failing to get an answer, not the site lacking a door;
     // `unknown` is what the doors tier already renders as "never answered".
-    if (res.status >= 500) return { verdict: "unknown", detail: "HTTP " + res.status + " at /ask — origin did not answer" };
+    if (res.status >= 500) return { verdict: "unknown", detail: "HTTP " + res.status + " at /ask: origin did not answer" };
     return { verdict: "no", detail: "HTTP " + res.status + (ct ? " " + ct : "") };
   } catch (e) {
     return { verdict: "unknown", detail: "probe failed", error: probeErrorText(e) };
@@ -4374,9 +4404,10 @@ export async function lensProbeNlweb(origin, env) {
 
 // Accept: text/markdown — Cloudflare-style content negotiation: the same URL,
 // re-served for machines. Supported iff the content-type actually flips.
-async function lensProbeMdNego(pageUrl, env) {
+async function lensProbeMdNego(pageUrl, env, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) return { supported: false, note: "probe failed", error: "aborted" };
   try {
-    const deadline = AbortSignal.timeout(5000);
+    const deadline = probeSignal(5000, parentSignal);
     const res = await lensFetch(pageUrl, env, deadline, "text/markdown", FAN_OUT);
     const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
     try {
@@ -4505,7 +4536,7 @@ export function lensAgentDoors({ llmsTxt, mdNego, mcp, nlweb, webmcp, agentCard,
   let verdict, note;
   if (action.length) {
     verdict = "agent-native";
-    note = "This site publishes action surfaces: " + action.join(", ") + (readable.length ? " — plus " + readable.join(", ") + "." : ".") + hedge;
+    note = "This site publishes action surfaces: " + action.join(", ") + (readable.length ? ", plus " + readable.join(", ") + "." : ".") + hedge;
   } else if (readable.length) {
     verdict = "agent-readable";
     note = "This site publishes for machine readers (" + readable.join(", ") + ") but exposes no action surface." + hedge;
@@ -4518,10 +4549,10 @@ export function lensAgentDoors({ llmsTxt, mdNego, mcp, nlweb, webmcp, agentCard,
       (unknowns.length > 1 ? "s" : "") +
       " (" +
       unknowns.join(", ") +
-      ") never got a response — this verdict may undercount.";
+      ") never got a response, so this verdict may undercount.";
   } else {
     verdict = "human-only";
-    note = "No agent door found. An agent here must brute-force the human page — the AI view prices exactly that.";
+    note = "No agent door found. An agent here must brute-force the human page, and the AI view prices exactly that.";
   }
   doors.strategy = { verdict, note, action, readable, unknowns };
   return doors;
@@ -4544,7 +4575,7 @@ export function lensSitemapVerdict(probe) {
   // in hand is compressed bytes decoded as text. Saying "not sitemap-shaped"
   // about that would be a fabrication about a file we did not read.
   if (/application\/(x-)?gzip|application\/octet-stream/.test(ct) || /\.gz(\?|#|$)/i.test(String(probe.url || ""))) {
-    return { valid: false, compressed: true, reason: "compressed sitemap — this probe reads text, so its contents were not verified" };
+    return { valid: false, compressed: true, reason: "compressed sitemap: this probe reads text, so its contents were not verified" };
   }
   if (/<(urlset|sitemapindex)\b/i.test(body)) {
     // `entries` may be precomputed by the caller: the declared-sitemap probe
@@ -4561,7 +4592,7 @@ export function lensSitemapVerdict(probe) {
   if (lines.length && /text\/plain/.test(ct) && lines.every((l) => /^https?:\/\/\S+$/i.test(l))) {
     return { valid: true, kind: "text", entries: lines.length };
   }
-  if (/<html|<!doctype html/i.test(body)) return { valid: false, reason: "HTML at the sitemap URL — a page, not a sitemap" };
+  if (/<html|<!doctype html/i.test(body)) return { valid: false, reason: "HTML at the sitemap URL: a page, not a sitemap" };
   return { valid: false, reason: "answered, but is not sitemap-shaped" };
 }
 
@@ -4636,7 +4667,7 @@ function lensJsonVerdict(probe, validate): { status: ReadinessStatus; detail: st
   // unknown, not a definitive fail (this used to call a reachable-but-broken 503 a fail,
   // undercounting webBotAuth / the oauth checks that route through here).
   if (lensProbeUnanswered(probe))
-    return { status: "unknown", detail: probe && probe.status ? "HTTP " + probe.status + " — probe did not answer" : "probe did not answer" };
+    return { status: "unknown", detail: probe && probe.status ? "HTTP " + probe.status + ": probe did not answer" : "probe did not answer" };
   if (!probe.ok) return { status: "fail", detail: "HTTP " + (probe.status || "error") };
   try {
     const json = JSON.parse(probe.body || "");

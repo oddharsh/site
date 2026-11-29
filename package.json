@@ -56,6 +56,7 @@
     "ua:survey": "bun tools/ua-survey.ts",
     "user-bytes": "bun tools/user-bytes.ts",
     "paint:diff": "node tools/paint-diff.ts",
+    "parity:diff": "node tools/parity-diff.ts",
     "test": "bun test --parallel=4 --no-isolate --timeout=30000 --timings=config/test-timings.json --preload ./tools/lib/no-network.ts ./tools/tests/ ./src/",
     "conflicts": "bun tools/conflict-triage.ts",
     "inflight": "bun tools/inflight.ts",
@@ -126,7 +127,7 @@
     "workerd"
   ],
   "catalog": {
-    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@dedc40d"
+    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@12e6b5a"
   },
   "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
 }

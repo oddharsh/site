@@ -14,6 +14,7 @@ import { CACHEABLE_PATHS, EXACT_METHODS, EXACT_PATHS, EXACT_ROUTES, PREFIX_ROUTE
 import { apiMethods } from "../lib/api-contract.ts";
 import { _resetSitemap } from "../lib/not-found.ts";
 import { handleSiteMcp } from "../mcp.ts";
+import { installTracing } from "../lib/trace.ts";
 
 // The Worker entry parses a request's URL once and hands it down; these stand in for it.
 const edgeCacheableAt = (request: Request) => isEdgeCacheable(request, new URL(request.url));
@@ -431,4 +432,53 @@ test("a handler that throws answers 500 in the caller's format, and the error is
   // the control: a handler that doesn't throw is untouched
   const ok = await rig().serve("https://aadhar.sh/reading");
   assert.equal(ok.status, 200);
+});
+
+// ── route.aborted, recorded when the visitor hangs up ───────────────────────
+// In production a hang-up cancels the handler, so `await handle()` never
+// returns (20 of 20 hung-up /lens/fetch spans, 2026-11-28). The hang-up case
+// here models that with a handler that never settles: the attribute has to be
+// written by the abort listener or not at all.
+function abortRig(handler: RouteHandler) {
+  const spans: { name: string; attrs: Record<string, unknown> }[] = [];
+  installTracing({
+    enterSpan(name, fn) {
+      const attrs: Record<string, unknown> = {};
+      spans.push({ name, attrs });
+      return fn({ setAttribute: (k, v) => (attrs[k] = v), end() {}, isTraced: true });
+    },
+  });
+  const r = rig({ exact: { ...fakeHandlers().exact, "/lens/fetch": handler } });
+  const attrs = () => spans.find((s) => s.name === "route /lens/fetch")?.attrs;
+  return { r, attrs };
+}
+
+test("a hang-up mid-handler records route.aborted true, and a finished request records false", async () => {
+  try {
+    const hung = abortRig(() => new Promise<Response>(() => {}));
+    const visitor = new AbortController();
+    void hung.r.route("https://aadhar.sh/lens/fetch?url=https://example.com/", { signal: visitor.signal });
+    await Promise.resolve();
+    assert.equal(hung.attrs()?.["route.aborted"], undefined, "nothing is recorded while the visitor is still waiting");
+    visitor.abort();
+    assert.equal(hung.attrs()?.["route.aborted"], true, "the listener records the hang-up though the handler never returns");
+
+    // the control: the same route, run to the end, reads false
+    const done = abortRig(() => html("done"));
+    const response = await done.r.route("https://aadhar.sh/lens/fetch?url=https://example.com/", { signal: new AbortController().signal });
+    assert.equal(response.status, 200);
+    assert.equal(done.attrs()?.["route.aborted"], false);
+  } finally {
+    installTracing(null);
+  }
+});
+
+test("a signal aborted before dispatch records route.aborted true, though no abort event fires", async () => {
+  try {
+    const gone = abortRig(() => html("late"));
+    await gone.r.route("https://aadhar.sh/lens/fetch?url=https://example.com/", { signal: AbortSignal.abort() });
+    assert.equal(gone.attrs()?.["route.aborted"], true);
+  } finally {
+    installTracing(null);
+  }
 });

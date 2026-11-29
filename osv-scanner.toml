@@ -13,43 +13,15 @@
 # Exit 0 is clean, 1 is findings (advisory), and anything else means the scan
 # never ran, usually a wrong lockfile path.
 #
-# ONE ignore, by advisory id, and it is a MISREAD rather than a risk accepted.
-# wrangler is pinned to a pkg.pr.new tarball URL (package.json, the
-# prerelease-pin note in CLAUDE.md), so bun.lock keys it as
-# `wrangler@https://pkg.pr.new/cloudflare/workers-sdk/wrangler@982b806` and
-# carries no semver anywhere: the tarball's own package.json is the only
-# place the number lives. osv-scalibr's bun.lock extractor blanks the version
-# for `file:` specifiers and routes `#commit` specifiers to git matching, and
-# a tarball URL falls through both branches, so the URL string is what reaches
-# the matcher. A string that is not semver cannot sit above any fix, so it
-# lands inside every `introduced: 0` range the package has ever had.
+# No advisory is ignored. The one this file used to ignore, GHSA-8c93-4hch-xgxp
+# on wrangler, was a misread: wrangler is pinned to a pkg.pr.new tarball URL,
+# and osv-scalibr's bun.lock extractor passed the URL through as the version,
+# so it landed inside every `introduced: 0` range. osv-scalibr#2444 fixed the
+# extractor (v0.5.3). On 2026-11-29 osv-scanner v2.7.1, which bundles
+# osv-scalibr 0.5.3, reported the ignore unused, and the scan above with it
+# deleted exits 0. v2.6.0 on the same tree still reports it (exit 1), so a
+# wrangler finding against a pkg.pr.new URL means the scanner is too old.
 #
-# Measured 2026-09-16 against osv-scanner v2.5.0, CI's pin while CI ran it.
-# The installed wrangler was 4.131.2 and the advisory below is fixed in
-# 2.20.1; sending the
-# URL to api.osv.dev/v1/query returns the advisory and sending 4.131.2 returns
-# nothing. So the number being compared is the pin's SHAPE and never its
-# contents, and the same line follows every sha `wrangler:pin` advances to.
-#
-# `contract-osv-ignore-names-a-url-pin` holds this file to that argument: the
-# ignore is allowed only while package.json's wrangler is a URL, so the day the
-# pin returns to a registry version this entry fails the suite until it is
-# deleted, rather than quietly hiding a real advisory against a semver wrangler.
-# Do NOT widen it to a PackageOverrides entry on wrangler: that hides every
-# future advisory too, and the day this matters is the day one is real.
-#
-# Upstream: google/osv-scalibr#2441 (filed 2026-09-16) asks the extractor to
-# treat a tarball URL the way it already treats `file:`, version unknown and
-# the package reported as unscannable. When a release carries that, this
-# entry is dead weight and can go, whatever the pin looks like.
-#
-# The fix EXISTS and is not in a scanner release yet. osv-scalibr#2444 closed
-# #2441 on 2026-09-17 and shipped in osv-scalibr v0.5.3 (2026-09-22).
-# osv-scanner v2.6.0, the newest release as of 2026-09-30, bundles a
-# pseudo-version cut 2026-09-11, before the fix; its main branch already
-# carries a later one. So remove this ignore once an osv-scanner release after
-# v2.6.0 bundles osv-scalibr v0.5.3 or later. Check it first: delete the
-# ignore, scan, and confirm GHSA-8c93-4hch-xgxp no longer fires on wrangler.
-[[IgnoredVulns]]
-id = "GHSA-8c93-4hch-xgxp"
-reason = "false positive: wrangler is pinned to a pkg.pr.new tarball URL, which the bun.lock extractor passes through as the version; the installed wrangler is 4.x and the fix is 2.20.1"
+# Before adding an ignore, prefer fixing the version. If one is a misread,
+# ignore it by advisory id with a reason; never a PackageOverrides entry, which
+# hides every future advisory against the package too.

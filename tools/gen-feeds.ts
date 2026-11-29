@@ -86,9 +86,9 @@ ${newest ? `    <lastBuildDate>${rfc822(newest)}</lastBuildDate>\n` : ""}${entri
 }
 
 export const FEEDS = [
-  { path: "/writing", section: "writing", title: "aadhar.sh — writing", description: "Notes, in flux." },
-  { path: "/garage", section: "garage", title: "aadhar.sh — garage", description: "Prototypes and experiments: the site's workshop." },
-  { path: "/lwe", section: "lwe", title: "aadhar.sh — learning with errors", description: "Chat-style explainers with live demos." },
+  { path: "/writing", section: "writing", title: "aadhar.sh: writing", description: "Notes, in flux." },
+  { path: "/garage", section: "garage", title: "aadhar.sh: garage", description: "Prototypes and experiments: the site's workshop." },
+  { path: "/lwe", section: "lwe", title: "aadhar.sh: learning with errors", description: "Chat-style explainers with live demos." },
 ];
 
 export function buildFeeds(root = ".") {

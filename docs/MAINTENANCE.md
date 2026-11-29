@@ -115,18 +115,34 @@ Run these from the repository root. `wrangler versions secret put` creates a
 new Worker version with the updated secret; production keeps its current version
 until you deploy the new one. See [Cloudflare's secrets documentation](https://developers.cloudflare.com/workers/configuration/secrets/).
 
-The command copies the latest uploaded version, which may be a branch preview.
-Before rotating, inspect that version's source and bindings. After the final
-secret update, inspect the returned version ID and promote that exact version:
+The command copies the code of the newest uploaded version, and every branch
+push uploads one, so the newest is often an unmerged PR. Before setting a
+secret, compare what serves with what is newest:
 
 ```bash
-bun run wrangler:site versions view <version-id>
+bun run wrangler:site deployments status
+bun run wrangler:site versions list
+```
+
+If the newest version is the one serving 100%, the version the last
+`secret put` returns is production's code plus the new secrets. Promote that
+exact version:
+
+```bash
 bun run deploy:promote --version <version-id> --steps 100 --dry-run
 bun run deploy:promote --version <version-id> --steps 100
 ```
 
 The 100% step avoids serving two signing secrets during the transition.
-Review the dry-run target before moving traffic. Secret values stay out of Git.
+Review the dry-run target before moving traffic.
+
+If a branch preview is newest, don't promote: that ships its unmerged code.
+Leave the returned version unserved. Each new version copies the newest one's
+secrets, so they go live with the next production deploy. On 2026-11-28 the
+newest version was PR 1933's branch preview while production served
+`ab7189f9`; the version a `secret put` built from that preview still listed
+`WORK_CALENDAR_SLUG`, set long before the preview existed. Secret values stay
+out of Git.
 
 ### Change the availability calendar (`ICAL_URL`)
 
@@ -163,8 +179,10 @@ bun run wrangler:site versions secret put WORK_CALENDAR_URL
 bun run wrangler:site versions secret put WORK_CALENDAR_SLUG
 ```
 
-Deploy the version returned by the second command; it carries both changes.
-Verify the new path without following the redirect and confirm that the old
+The second command returns a version that carries both changes. Promote it
+only if the check [above](#rotate-cals-calendar-or-approval-secret) found the
+serving version newest; otherwise both go live with the next release. Verify
+the new path without following the redirect and confirm that the old
 path no longer matches:
 
 ```bash
@@ -176,6 +194,18 @@ The response should be `302` with the expected Google Calendar `Location` for
 the new path, and the old path should be `404`. Do not put either value in
 GitHub or in a public page.
 
+A second unlisted link lives beside it in `CALENDAR_LINK_SLUG` and
+`CALENDAR_LINK_URL`. Its destination is the full
+`https://calendar.google.com/calendar/.../appointments/schedules/...` URL,
+since there is no short link to resolve. Both are optional: while either is
+unset the path 404s and the work-calendar slug keeps working. Set them the
+same way, URL first:
+
+```bash
+bun run wrangler:site versions secret put CALENDAR_LINK_URL
+bun run wrangler:site versions secret put CALENDAR_LINK_SLUG
+```
+
 ### Rotate the Cal approval/decline signing secret (`SIGNING_SECRET`)
 
 Generate a new value and replace the Worker secret:
@@ -184,7 +214,8 @@ Generate a new value and replace the Worker secret:
 openssl rand -hex 32 | bun run wrangler:site versions secret put SIGNING_SECRET
 ```
 
-Deploy the returned version to 100% as above. Once it serves all traffic,
+Deploy the returned version to 100% as above, or let the next release carry it
+when a branch preview was newest. Once it serves all traffic,
 outstanding approve, decline, and location links signed with the previous secret
 are invalid. Bookings remain; handle pending requests manually or let them expire
 after `PENDING_TTL_DAYS`.
@@ -206,7 +237,11 @@ before the soonest `exp`. Either answer clears it:
   `RN_SIGNING_KEY_MLDSA_JWK` for sig2), and in the same change replace the
   public key in the directory, with `kid` set to its RFC 7638 thumbprint, `nbf`
   set to the deploy time and a new `exp`. The handler 503s whenever a secret
-  and its published key disagree, so both land in one version. Then promote.
+  and its published key disagree, so both land in one version: set the secret
+  while that PR waits, then merge it next, so its release is the next
+  production deploy. Promoting the `secret put` version instead would pair the
+  new secret with whatever code was newest, and any other release in between
+  pairs it with the old public key.
   The handler also allows exactly one Ed25519 key, so this is a hard cut rather
   than the draft's overlap of old and new keys.
 

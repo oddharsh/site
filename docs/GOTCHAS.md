@@ -164,8 +164,11 @@ skips it.
     Checked by: nothing (judgment).
 
 32. **`bun run pages:check` lints page text and is required.** It bans em
-    dashes, AI filler and "X, not Y" negations, but only in the quiz and
-    editorial fields; lint your own diff for the rest. #1001 folded CI into
+    dashes in the prose of every static page and every document the Worker
+    renders (`tools/lib/prose-dashes.ts` says what counts, since 2026-11-28),
+    and bans AI filler and "X, not Y" negations in the quiz and editorial
+    fields only; lint your own diff for the rest. A tool frame shown only for
+    an inspected target is out of its reach. #1001 folded CI into
     one job on 2026-09-28 and left it out until 2026-10-14; `contract-ci-required-gate` now fails
     if `validate` stops running it.
     Checked by: `tools/check-page-contracts.ts`, `tools/tests/contract-ci-required-gate.test.ts`.
@@ -1368,6 +1371,17 @@ skips it.
     act:check missed it: it moved the slider to 0 before pressing flash, and
     flash returns early below the floor without calling `draw()`.
     Checked by: `tools/tests/contract-inline-scripts-minify-as-classic-scripts.test.ts`.
+122. **A plant read after another plant can't see what only the first press
+    does.** nav.ts brings a window to the front on any press inside it that
+    isn't already on top, by writing its inline `z-index`. The window carries
+    no `axp-` name, so act:check counted that write as the first pressed
+    control's effect, and a dead first button read alive on every page. The
+    planted inert button never met it, because the planted thrower was
+    pressed before it and took the raise. A button planted first in
+    `/lwe/knots` read alive in 3 of 3 runs, credited with `attr:style` on
+    `div.window`. The observer now skips a window's style change when only
+    its `z-index` moved, and the inert plant is pressed first.
+    Checked by: `tools/check-interactions.ts`.
 123. **A minify differential across two picks needs `--classes` on every record.**
     Build step 5e mints class names from the shipped scripts, so a changed
     pick renames classes on every page. A plain `record` keeps the served
