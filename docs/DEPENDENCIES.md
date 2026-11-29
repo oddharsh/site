@@ -150,9 +150,10 @@ question too. Three are, and each earns its place with a number.
 `bun audit` reads the **committed lockfile** against npm's advisory database in
 under half a second, 184 packages, clean on 2026-09-10. `bun run deps:audit`
 runs it, and it is a LOCAL command. So is the wider scan: `osv-scanner` covers
-three lockfiles across two ecosystems (`bun.lock`, `lens-reader/bun.lock`,
-zenc's `Cargo.lock`; the photo pipeline's `requirements.txt` left with the last
-Python on 2026-09-15). It ran as an advisory step in `validate` until #1001
+every tracked lockfile, five across two ecosystems (`bun.lock`,
+`lens-reader/bun.lock`, and the `Cargo.lock` of zenc, photo-metrics and
+jixel-enc; the photo pipeline's `requirements.txt` left with the last Python
+on 2026-09-15). It ran as an advisory step in `validate` until #1001
 moved it to the workstation on 2026-09-28, and there is no package script for
 it; the header of [`osv-scanner.toml`](../osv-scanner.toml) carries the
 command. Reach for `deps:audit` when you want the npm half answered in the time
