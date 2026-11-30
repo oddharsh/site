@@ -18,7 +18,16 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs";
 import { brotliCompressSync, brotliDecompressSync, constants as zc } from "node:zlib";
 import { execFileSync } from "node:child_process";
-import { chooseFamilyDictionary, FAMILY_DICT_DIR, FAMILY_FRESH, FAMILY_REPORT, hash8, readCommittedFamily, writeCommittedFamily } from "./lib/page-family.ts";
+import {
+  chooseFamilyDictionary,
+  FAMILY_DICT_DIR,
+  FAMILY_FRESH,
+  FAMILY_REPORT,
+  hash8,
+  parseFamilyReport,
+  readCommittedFamily,
+  writeCommittedFamily,
+} from "./lib/page-family.ts";
 import { SHELL_DISCOVERY_ROOTS, shellAssetRefs } from "./lib/shell-roots.ts";
 import { dictionaryTag } from "./lib/dcz.ts";
 import { pageSlug, pageSnapshotName, parseFamilyDictionary, parsePageSnapshot, parseShellAsset } from "../src/worker/lib/dictionary-names.ts";
@@ -444,7 +453,7 @@ else {
     console.error("  is derived from the FINAL staged pages, and the drift check compares against those bytes.");
     process.exit(1);
   }
-  const report = JSON.parse(await readFile(FAMILY_REPORT, "utf8"));
+  const report = parseFamilyReport(await readFile(FAMILY_REPORT, "utf8"));
   const fresh = await readFile(FAMILY_FRESH);
   if (hash8(fresh) !== report.fresh) {
     console.error(`family:roll — ${FAMILY_FRESH} (${hash8(fresh)}) disagrees with ${FAMILY_REPORT} (${report.fresh}); rebuild.`);
