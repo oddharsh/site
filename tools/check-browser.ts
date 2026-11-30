@@ -46,7 +46,7 @@
 // formatted for intl, a thrown error for error, an inline onclick for csp. A reading that misses its
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
-import type { Browser, BrowserContext } from "playwright-core";
+import type { Browser, BrowserContext, Response } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -54,7 +54,7 @@ import { createTestHarness } from "wrangler";
 import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
-import { overflows } from "./lib/browser-readings.ts";
+import { inlineScriptsAgainstPolicy, overflows } from "./lib/browser-readings.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -190,6 +190,8 @@ type Reading = {
   errors: string[];
   scroll: Record<number, string[]>;
   styled: boolean;
+  /** Read only when the load raised a csp violation: what the response carried, for the CSP line. */
+  served: string | null;
 };
 
 /**
@@ -231,13 +233,22 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
     const taskbar = document.getElementById("axp-taskbar");
     return !!taskbar && getComputedStyle(taskbar).position === "fixed";
   });
+  const served = seen.csp.length && response ? await servedEvidence(response) : null;
   const scroll: Record<number, string[]> = {};
   for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
     scroll[width] = await overflows(page);
   }
   await page.close();
-  return { status: response?.status() ?? 0, ...seen, errors, scroll, styled };
+  return { status: response?.status() ?? 0, ...seen, errors, scroll, styled, served };
+}
+
+/** The cache and encoding headers, and each inline script checked against the policy that came with it. */
+async function servedEvidence(response: Response): Promise<string> {
+  const headers = await response.allHeaders();
+  const scripts = inlineScriptsAgainstPolicy(headers["content-security-policy"] ?? "", await response.text());
+  const pick = ["cf-cache-status", "age", "content-encoding", "cf-ray"].map((h) => `${h}=${headers[h] ?? "-"}`).join(" ");
+  return `${pick}; inline: ${scripts.join(", ") || "none"}`;
 }
 
 /**
@@ -251,7 +262,13 @@ async function confirmed(ctx: BrowserContext, url: string, widths: number[], max
   if (first.shift <= max) return first;
   const second = await load(ctx, url, widths);
   return second.shift < first.shift
-    ? { ...second, errors: [...first.errors, ...second.errors], intl: [...first.intl, ...second.intl], csp: [...first.csp, ...second.csp] }
+    ? {
+        ...second,
+        errors: [...first.errors, ...second.errors],
+        intl: [...first.intl, ...second.intl],
+        csp: [...first.csp, ...second.csp],
+        served: second.served ?? first.served,
+      }
     : first;
 }
 
@@ -308,6 +325,7 @@ async function sweep(browser: Browser, base: string) {
   const failures: string[] = [];
   const stale: string[] = [];
   const notes: string[] = [];
+  const served: string[] = [];
   const suspects: { path: string; leg: (typeof legs)[number]; max: number; under: number }[] = [];
   const queue = [...paths];
   const worker = async () => {
@@ -325,6 +343,7 @@ async function sweep(browser: Browser, base: string) {
       if (calls.length && !budget.intl[path]) fail("intl", `${calls.join(", ")} before the reader acts`);
       for (const error of every((r) => r.errors)) fail("error", error);
       for (const violation of every((r) => r.csp)) fail("csp", violation);
+      for (const { at, r } of readings) if (r.served) served.push(`CSP   ${path}  at ${at}: ${r.served}`);
       for (const { r } of readings) for (const [width, lines] of Object.entries(r.scroll)) for (const line of lines) fail("scroll", `${width}px: ${line}`);
       // A budget the page no longer needs. Only a local sweep says so: a
       // deployment's data can make a page quieter than the fallback state.
@@ -361,7 +380,7 @@ async function sweep(browser: Browser, base: string) {
     } else notes.push(`${path} read ${under.toFixed(3)} at ${leg.at} beside other loads and ${alone.shift.toFixed(3)} alone`);
   }
   await Promise.all(legs.map((leg) => leg.ctx.close()));
-  return { failures: failures.sort(), stale: stale.sort(), notes: notes.sort() };
+  return { failures: failures.sort(), stale: stale.sort(), notes: notes.sort(), served: served.sort() };
 }
 
 async function run(base: string) {
@@ -377,8 +396,9 @@ async function run(base: string) {
       for (const line of blind) console.error(`browser:check is BLIND. ${line}`);
       return 2;
     }
-    const { failures, stale, notes } = await sweep(browser, base);
+    const { failures, stale, notes, served } = await sweep(browser, base);
     for (const line of failures) console.log(line);
+    for (const line of served) console.log(line);
     for (const line of notes) console.log(`NOTE  shift  ${line}`);
     for (const line of stale) console.log(`STALE ${line}: drop it from config/browser-budget.json`);
     const unread = ENGINES.chromium.reads.filter((r) => !reads(r));

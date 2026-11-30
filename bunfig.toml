@@ -172,12 +172,12 @@ ignorePatterns = [
   "**/*.md",
   "**/*.json",
   "pipelines/*/specs/**",
-  "**/pretext.lib.*",
   "src/worker/lib/desktop.*",
   "src/worker/lib/site-manifest.*",
   "src/client/nav-run.ts",
   "src/client/lwe/ask.ts",
   "lwe-ask/src/passages.ts",
+  "tools/fixtures/twins/**",
   "**/bun.lock",
 ]
 
@@ -186,13 +186,10 @@ ignorePatterns = [
 # `bun lint` reads this section, and `bun lint --doctor` says "Using bunfig.toml".
 # The rules lived in .oxlintrc.json, oxlint's format, until 2026-11-17.
 
-# Two directories hold committed JavaScript that nobody here authored.
-# `a-dict` is the shell dictionary snapshots, which are minified BUILD INPUT
-# captured off the wire, and `pretext.lib.js` is @chenglou/pretext, bundled by
-# tools/vendor-pretext.ts and vendored same-origin so /garage/pretext can load it
-# under `script-src 'self'`. Linting either one reports on somebody else's
-# minifier.
-ignorePatterns = ["src/dict/a-dict/**", "src/client/garage/pretext.lib.js", ".build/**"]
+# `a-dict` holds committed JavaScript that nobody here authored: the shell
+# dictionary snapshots, which are minified BUILD INPUT captured off the wire.
+# Linting it reports on somebody else's minifier.
+ignorePatterns = ["src/dict/a-dict/**", ".build/**"]
 
 # A suppression that no longer suppresses anything is a claim about the code that
 # has quietly stopped being true, and every one in this tree carries a reason

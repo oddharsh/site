@@ -29,7 +29,7 @@ export type Loader =
   // (the HTML minifier unquotes). `fragment` keeps a #fragment (the icon sprite).
   | { via: "attr"; attr: "src" | "href"; fragment?: true }
   // import("/x.js"). `query` is a literal suffix the source carries ("?v=1");
-  // `also` lists other spellings of the same specifier ("./pretext.lib.js").
+  // `also` lists other spellings of the same specifier ("./md-to-html.js").
   | { via: "import"; query?: string; also?: readonly string[] }
   // "/x.js?v=1" as a bare string literal (script.src = "...").
   | { via: "string"; query: string }
@@ -306,21 +306,6 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The shell's own tooltips, imported by nav.js on the first hover with a tip.
   { file: "infotip.js", kind: "script", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
   // Page-scoped since 2026-09-30: each was a plain URL every visit revalidated.
-  //
-  // The vendored @chenglou/pretext (tools/vendor-pretext.ts). /garage/pretext
-  // imports it RELATIVELY, so the pattern takes both spellings; the page's prose names the path in
-  // <code> twice, and call syntax is what keeps those mentions out of reach.
-  // The marker is an export NAME, which survives minification by construction.
-  {
-    file: "garage/pretext.lib.js",
-    kind: "module",
-    marker: "prepareWithSegments",
-    base: "pretext-lib",
-    scope: "page",
-    budget: "unbudgeted",
-    load: [{ via: "import", also: ["./pretext.lib.js"] }],
-    loadedBy: ["public/garage/pretext.html"],
-  },
   // /garage/round-trip's parser: the inverse of tools/lib/html-to-md.ts. The
   // page imports it RELATIVELY, and the contract suite imports the source to
   // hold every twin to the round trip. The marker is its export name.
@@ -494,7 +479,7 @@ const isScript = (a: ClientAsset): boolean => a.kind === "script" || a.kind === 
 
 // ── projections ──────────────────────────────────────────────────────────────
 
-export const clientSourceFile = (file: string): string => `src/client/${file === "garage/pretext.lib.js" ? file : file.replace(/\.js$/, ".ts")}`;
+export const clientSourceFile = (file: string): string => `src/client/${file.replace(/\.js$/, ".ts")}`;
 
 export type ScriptRow = { file: string; twin: string; marker: string; module: boolean };
 
