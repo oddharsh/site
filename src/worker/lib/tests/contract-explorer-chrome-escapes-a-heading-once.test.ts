@@ -90,8 +90,9 @@ test("no staged page's address bar carries its heading's pill", { skip: needsBui
       if (here[1].trim().endsWith(pill[1].trim())) offenders.push(`${rel}: ${here[1]}`);
     }
   }
-  // Four garage pages carried a pill on 2026-10-17; none means the pill regex
-  // stopped matching the staged markup.
-  assert.ok(pilled >= 4, `found ${pilled} heading pills on dressed pages; expected 4+`);
+  // Three garage pages carry a pill as of 2026-11-30 (chunks, compression,
+  // encoding; pretext was the fourth until it was retired); fewer means the
+  // pill regex stopped matching the staged markup.
+  assert.ok(pilled >= 3, `found ${pilled} heading pills on dressed pages; expected 3+`);
   assert.deepEqual(offenders, []);
 });
