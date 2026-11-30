@@ -31,7 +31,7 @@ export default defineConfig({
     name: "lens-reader",
     // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
     // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
-    compatibilityDate: "2026-11-27",
+    compatibilityDate: "2026-11-29",
     compatibilityFlags: [],
     entrypoint: "src/index.ts",
 
