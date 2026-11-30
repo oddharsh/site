@@ -684,7 +684,7 @@
       <li><b>Full-res originals in R2 as JPEG XL</b>, one progressive file per photo. A JPG-source
         original is the camera&apos;s file, rearranged by <code>jpegtran</code> and repacked by cjxl,
         both lossless, so <code>djxl -J</code> rebuilds it. A HIF photo&apos;s is encoded from the HIF
-        (by jixel since 2026-11-05) at the fewest bytes that beat its old <code>q100 4:2:2</code> JPEG as a browser decodes it.
+        (by cjxl in the October migration, by jixel for photos added since 2026-11-05) at the fewest bytes that beat its old <code>q100 4:2:2</code> JPEG as a browser decodes it.
         When nothing smaller wins, it stays that JPEG&apos;s repack. The true HEIF originals stay on
         local disk.</li>
     </ul>
