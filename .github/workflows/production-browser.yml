@@ -113,7 +113,7 @@ jobs:
           set -euo pipefail
 
           title="Production in a browser: a page fails"
-          found=$(grep -E '^(FAIL|STALE) |BLIND' sweep.txt | head -30 || true)
+          found=$(grep -E '^(FAIL|STALE|CSP) |BLIND' sweep.txt | head -30 || true)
           [ -n "$found" ] || found="(no FAIL or BLIND lines; the run failed outside the sweep, see the log)"
           if [ "$VERDICT" = "2" ]; then
             what="The check is **blind** against \`$BASE\`: a defect it planted went unseen, so it read nothing it can vouch for"
