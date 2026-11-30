@@ -64,6 +64,7 @@ import {
   shellDeltaName,
 } from "../src/worker/lib/dictionary-names.ts";
 import { chooseFamilyDictionary, FAMILY_DICT_DIR, FAMILY_DICT_SIZE, FAMILY_FRESH, FAMILY_REPORT, hash8, readCommittedFamily } from "./lib/page-family.ts";
+import type { FamilyReport } from "./lib/page-family.ts";
 import { trainFamilyDictionary } from "./lib/family-trainer.ts";
 import { unpackHistogram } from "./photos/build-histogram-index.ts";
 import { clientScriptProblems, minifiedScripts, minifiedStyles, shellRankedFiles } from "./lib/client-assets.ts";
@@ -837,7 +838,7 @@ const clientEdgeMirror = (source, decl) => {
 // EVERY client script is a registry row, or is sw.js: a ~15-line unregister
 // stub since v136, shipped readable and verbatim. clientScriptProblems has the
 // reason a missing row matters. It reads the directory recursively, because
-// rows such as lwe/ask.js and garage/pretext.lib.js live in subdirectories.
+// rows such as lwe/ask.js and garage/md-to-html.js live in subdirectories.
 {
   const problems = clientScriptProblems(await readdir("src/client", { recursive: true }));
   if (problems.length) throw new Error(`client assets: ${problems.join("; ")}`);
@@ -3222,7 +3223,7 @@ phase("8 page q11 + deltas");
         drift: family.drift,
         threshold: family.threshold,
         pages: compressedPages.length,
-      },
+      } satisfies FamilyReport,
       null,
       2,
     ) + "\n",
@@ -3397,7 +3398,7 @@ phase("text twins");
 {
   const TWINNED = [
     // section prefixes, worker-first for the pages. Text, data, the section's own
-    // scripts (/lwe/ask.js, the vendored /garage/pretext.lib.js) and the readable
+    // scripts (/lwe/ask.js, /garage/md-to-html.js) and the readable
     // .src.html twins, all through serveStaticPage's extension branch (hasStaticTwin).
     /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.(?:md|txt|xml|json|js|css|wasm)$/,
     /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.src\.html$/, // dotfiles joined 2026-10-01: served:check found its twin 307ing

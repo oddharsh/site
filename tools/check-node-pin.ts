@@ -11,11 +11,12 @@
 //     resolves the newest release of it on every run. Patches and minors are
 //     already current everywhere, with no PR and nothing to remember. There is
 //     no drift to close.
-//   * The only thing left to decide is the MAJOR, which moves about once every
-//     eighteen months and is a POLICY call rather than a version comparison:
-//     node ships a new major every April and October, and half of them never
-//     become LTS at all. A nightly job proposing node 27 the day it lands would
-//     be proposing to leave the LTS line.
+//   * The only thing left to decide is the MAJOR, which is a POLICY call rather
+//     than a version comparison: through Node 26, odd majors never became LTS;
+//     starting with Node 27 (announced October 2026), Node moved to an annual
+//     schedule where every major spends 6 months in Alpha, 6 months as Current,
+//     and then enters 30 months of LTS. Even so, bumping early moves off Active
+//     LTS onto a pre-LTS line.
 //   * Node no longer builds this repository. `lib/link-integrity.ts` parses with
 //     HTMLRewriter, so `node tools/build.ts` cannot run, which is what retired
 //     check-bun.ts. Node runs wrangler, the route oracle, and the gzip
@@ -88,9 +89,10 @@ function phaseOf(entry: { start: string; lts?: string; maintenance?: string; end
   if (today < start) return "unreleased";
   if (today >= end) return "end-of-life";
   if (maintenance && today >= maintenance) return "maintenance";
-  // An ODD major never gets an `lts` date at all, so "before lts" and "never
-  // lts" have to be told apart. Reading a missing date as "not yet" would call
-  // node 25 a future LTS release, which it can never be.
+  // Pre-27 odd majors never receive an `lts` date at all, so "before lts" and
+  // "never lts" have to be told apart. Reading a missing date as "not yet"
+  // would call node 25 a future LTS release, which it can never be. Starting
+  // with node 27's annual schedule every major carries an `lts` date.
   if (lts && today >= lts) return "active-lts";
   return lts ? "current" : "current-only";
 }
@@ -133,7 +135,7 @@ const due: string[] = [];
 if (phase === "end-of-life") due.push(`node ${pinnedMajor} reached end of life on ${entry.end}, and it runs wrangler on the path that publishes production`);
 else if (daysToEnd <= warnDays) due.push(`node ${pinnedMajor} reaches end of life on ${entry.end}, in ${daysToEnd} days`);
 else if (phase === "maintenance") due.push(`node ${pinnedMajor} has been in maintenance since ${entry.maintenance}, so it takes security fixes only`);
-else if (phase === "current-only") due.push(`node ${pinnedMajor} is an odd-numbered major and will never become LTS; it ends ${entry.end}`);
+else if (phase === "current-only") due.push(`node ${pinnedMajor} has no scheduled LTS phase and will never become LTS; it ends ${entry.end}`);
 
 const report = {
   pinned: pinnedMajor,

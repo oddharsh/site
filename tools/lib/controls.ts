@@ -90,10 +90,63 @@ const contract = (name: string) => {
 };
 
 // The suite as validate runs it on a pull request: narrowed by the traced input
-// map at test-inputs.json (gotcha 111), or whole when there is none.
+// map at test-inputs.json (gotcha 111), or whole when there is none. It leaves
+// out CI's --sample 5 on purpose: a sampled file could run the planted test by
+// luck, 1 push in 5, and hide a selector that missed it.
 const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
 export const CONTROLS: Control[] = [
+  {
+    id: "paint-diff-planted-control-blind",
+    plants: "paint:diff passes a planted control whether or not its metric moved, so a blind instrument reads sighted",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return must.filter((metric) => !r[metric].moved);", replace: "return [];" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a planted shift that never moved CLS must read blind/,
+  },
+  {
+    id: "paint-diff-unplanted-control-blind",
+    plants: "paint:diff stops judging the unplanted control, so the noise floor can move unseen",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return METRICS", replace: "if (must === null) return [] || METRICS" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /an unplanted FCP move must read blind/,
+  },
+  {
+    id: "paint-diff-placebo-pool-one-page",
+    plants: "paint:diff pools only the first placebo page, so a Worker delay that leans every page by 7 of 9 pairs reads as noise",
+    mutations: [
+      { file: "tools/lib/paint-diff.ts", find: "pages.flatMap((p) => p.base),", replace: "pages[0].base," },
+      { file: "tools/lib/paint-diff.ts", find: "pages.flatMap((p) => p.head),", replace: "pages[0].head," },
+    ],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a shared lean must move the pool/,
+  },
+  {
+    id: "paint-diff-ttfb-floor-zero",
+    plants: "paint:diff drops the TTFB floor to 0, so a sub-millisecond lean on identical documents flags as a Worker regression",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "ttfb: 5 }", replace: "ttfb: 0 }" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a lean inside the runner's noise must not flag/,
+  },
+  {
+    id: "paint-diff-ttfb-floor-over-plant",
+    plants: "paint:diff raises the TTFB floor past the 60 ms a 60 ms Worker wait reads, so a serving-path regression on every document reads flat",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "ttfb: 5 }", replace: "ttfb: 61 }" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a Worker delay must move the pooled TTFB/,
+  },
+  {
+    id: "dict-measured-stale-prose",
+    plants: "a dcb vs dcz figure moves and the page prose keeps the old one",
+    mutations: [
+      {
+        file: "src/worker/dict-measured.ts",
+        find: "breakEvenMbps / m.assumed.phoneDecodeSlowdown",
+        replace: "breakEvenMbps * m.assumed.phoneDecodeSlowdown",
+      },
+    ],
+    run: contract("contract-dict-measured-matches-the-page"),
+    expect: /the prose no longer quotes \d+ Mbps \(phoneBreakEvenMbps\)/,
+  },
   {
     id: "lens-examples-without-script",
     plants: "Lens example controls stop being links without JavaScript",
@@ -359,6 +412,54 @@ export const CONTROLS: Control[] = [
     expect: /contains em dashes/,
   },
   {
+    id: "em-dash-in-static-page-prose",
+    plants: "an em dash in a static page's heading, outside any quiz",
+    gotcha: 32,
+    mutations: [{ file: "src/pages/garage/vt-b.html", find: "<h1>Page B: the verdict</h1>", replace: "<h1>Page B — the verdict</h1>" }],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /src\/pages\/garage\/vt-b\.html \(text\): .*Page B — the verdict/,
+  },
+  {
+    id: "em-dash-in-worker-document-prose",
+    plants: "an em dash in prose the Worker renders, which no file in src/pages holds",
+    gotcha: 32,
+    mutations: [
+      {
+        file: "src/worker/ledger.ts",
+        find: "Here's the arithmetic anyway: every identified crawler hit",
+        replace: "Here's the arithmetic anyway — every identified crawler hit",
+      },
+    ],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /\/ledger \(text\): .*arithmetic anyway — every identified/,
+  },
+  {
+    id: "garage-title-goes-back-to-a-fragment",
+    plants: "a Garage title in site-manifest.json goes back to a comma fragment",
+    mutations: [
+      {
+        file: "config/site-manifest.json",
+        find: `"title": "Cloudflare's cache fetches only the chunks a range read touches",`,
+        replace: `"title": "Ranges, chunk by chunk",`,
+      },
+    ],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /\/garage\/ranges: the title has a comma: Ranges, chunk by chunk/,
+  },
+  {
+    id: "garage-h1-drifts-from-its-title",
+    plants: "a hand-written Garage page's h1 says something other than its manifest title",
+    mutations: [
+      {
+        file: "src/pages/garage/wire.html",
+        find: "<h1>Brotli at q11 earned the site its first build step</h1>",
+        replace: "<h1>Bytes on the wire</h1>",
+      },
+    ],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /\/garage\/wire: the h1 says "Bytes on the wire" where site-manifest\.json says/,
+  },
+  {
     id: "footnote-href-drift",
     plants: "a footnote whose marker href no longer matches its note, so the hover bubble shows stale text",
     mutations: [
@@ -472,8 +573,8 @@ export const CONTROLS: Control[] = [
     mutations: [
       {
         file: "src/worker/lens.ts",
-        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side })",
-        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side })",
+        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side, signal: opts.signal })",
+        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side, signal: opts.signal })",
       },
     ],
     run: contract("contract-lens-compare-stays-under-the-subrequest-cap"),
@@ -624,6 +725,24 @@ export const CONTROLS: Control[] = [
     ],
     run: contract("contract-infra-check-compares-declared-against-observed"),
     expect: /package\.json scripts\.deploy:direct publishes without --x-provision=false/,
+  },
+  {
+    id: "origin-trial-stamped-on-the-wrong-type",
+    plants: "withSecurityHeaders stamps the origin trial tokens on JSON instead of HTML, so no page turns WebMCP on and a JSON route carries a token",
+    // One plant, both directions: the nav.js rows lose the header and the
+    // /rn/tracks row gains it. routes:check, because only the real router shows
+    // what a page is served; the contract test hands withSecurityHeaders a
+    // Response it built itself.
+    mutations: [
+      {
+        file: "src/worker/lib/security.ts",
+        find: '  if (ct.startsWith("text/html")) {\n    const served = (headers.get("origin-trial")',
+        replace: '  if (ct.startsWith("application/json")) {\n    const served = (headers.get("origin-trial")',
+      },
+    ],
+    run: ["bun", "run", "routes:check"],
+    expect:
+      /\/rn\/tracks +<- origin-trial is present on a response that should carry none[\s\S]*\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS|\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS[\s\S]*\/rn\/tracks +<- origin-trial is present/,
   },
   {
     id: "served-shell-unminified",
@@ -910,6 +1029,14 @@ export const CONTROLS: Control[] = [
     expect: /catch: missed serendipity:3 on \/serendipity/,
   },
   {
+    id: "minify-diff-compares-plain-records-across-class-maps",
+    plants: "the page differential compares records of two picks made without --classes again, so every page reads as different at a renamed class",
+    gotcha: 123,
+    mutations: [{ file: "tools/check-minify-diff.ts", find: "  if (trap !== null) throw new Error(`diff: ${trap}`);\n", replace: "" }],
+    run: contract("contract-a-minify-diff-refuses-plain-records-across-class-maps"),
+    expect: /diff compared plain records across class maps/,
+  },
+  {
     id: "contract-shared-imports-a-worker-module",
     plants: "contract-shared.ts re-exports a Worker module again, so every test's trace reads it and a change there reruns the suite",
     gotcha: 111,
@@ -936,7 +1063,7 @@ export const CONTROLS: Control[] = [
     mutations: [{ file: "src/worker/coffee.ts", find: "const status = payload.available ? 200 : 503;", replace: "const status = 503;" }],
     run: NARROWED,
     expect:
-      /contract-site-search-photo-query-and-the-utility-shells\.test\.ts: [\s\S]*\(fail\) coffee availability reuses the booking slot calculation and returns a safe shape/,
+      /contract-site-search-photo-query-and-the-utility-shells\.test\.ts:\n[\s\S]*\(fail\) coffee availability reuses the booking slot calculation and returns a safe shape/,
   },
   {
     id: "run-error-echoes-the-command-unescaped",
@@ -944,7 +1071,27 @@ export const CONTROLS: Control[] = [
     gotcha: 111,
     mutations: [{ file: "src/worker/run.ts", find: "<b>Windows cannot find '${esc(cmd)}'.</b>", replace: "<b>Windows cannot find '${cmd}'.</b>" }],
     run: NARROWED,
-    expect: /contract-run-opens-any-page\.test\.ts: [\s\S]*\(fail\) a miss keeps the Run error and offers a filled-in search/,
+    expect: /contract-run-opens-any-page\.test\.ts:\n[\s\S]*\(fail\) a miss keeps the Run error and offers a filled-in search/,
+  },
+  {
+    id: "mcp-parameter-loses-its-description",
+    plants: "an /mcp tool parameter ships with no description, so an agent has to guess what to send",
+    mutations: [
+      {
+        file: "src/worker/lib/tools.ts",
+        find: 'limit: { type: "integer", minimum: 1, maximum: 200, description: "maximum events to return; defaults to 50" },',
+        replace: 'limit: { type: "integer", minimum: 1, maximum: 200 },',
+      },
+    ],
+    run: contract("contract-mcp-schemas-are-complete"),
+    expect: /find_events input\.limit: no description/,
+  },
+  {
+    id: "mcp-tool-output-goes-untyped",
+    plants: "a hosted /mcp tool drops its outputSchema and falls back to an object with no fields",
+    mutations: [{ file: "src/worker/mcp.ts", find: '    outputSchema: imageReceiptSchema("inspect", {}),\n', replace: "" }],
+    run: contract("contract-mcp-schemas-are-complete"),
+    expect: /image_inspect output: an object with no fields/,
   },
   {
     id: "inbox-mail-prints-the-author-unescaped",
@@ -958,6 +1105,6 @@ export const CONTROLS: Control[] = [
       },
     ],
     run: NARROWED,
-    expect: /contract-inbox-and-census-are-built-documents\.test\.ts: [\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
+    expect: /contract-inbox-and-census-are-built-documents\.test\.ts:\n[\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
   },
 ];

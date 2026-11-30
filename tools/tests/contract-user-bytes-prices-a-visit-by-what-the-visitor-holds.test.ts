@@ -103,6 +103,19 @@ test("user-bytes: only the head's sheets and classic scripts block, and <noscrip
   ]);
 });
 
+test("user-bytes: a script or noscript ends at any end-tag shape the tokenizer accepts", () => {
+  // `</script >` closes the script, so the /a/ path in the <p> after it is
+  // prose, and `</noscript\t>` closes a fallback no scripting browser reads.
+  // Ending only at bare end tags read the first as an import and the second
+  // as a blocking sheet.
+  const html = [
+    "<script>1</script ><p>/a/prose.aaaaaaaa.js</p>",
+    "<noscript><link href=/a/fallback.bbbbbbbb.css rel=stylesheet></noscript\t>",
+    "<script>import(`/a/md.cccccccc.js`)</script>",
+  ].join("");
+  assert.deepEqual(pageLoads(html), [{ url: "/a/md.cccccccc.js", blocking: false }]);
+});
+
 test("user-bytes: one byte past the initial window costs one more round trip", () => {
   const link = { mbps: 50, rttMs: 20 }; // 6,250 B per ms; the link fills at 125,000 B in flight
   assert.equal(criticalMs(14_600, 0, link), 22.336); // 20 + 14,600 / 6,250

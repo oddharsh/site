@@ -168,8 +168,8 @@ export interface EnvVars {
 // cloudflare.config.ts's `bindings.secret()` entries, which makes them a
 // DEPLOY GATE: wrangler refuses to publish unless each is configured on the
 // Worker. That gate is what earns them a non-optional type here. Set one with
-// the versions form, then promote, since `wrangler secret put` deploys
-// immediately (CLAUDE.md, Release path):
+// the versions form, since `wrangler secret put` deploys immediately, and
+// promote it only as CLAUDE.md's Release path allows:
 //   bun run wrangler:site versions secret put <NAME>
 // ---------------------------------------------------------------------------
 export interface EnvSecrets {
@@ -201,6 +201,10 @@ export interface EnvOptionalSecrets {
   BILLING_READ_TOKEN?: string;
   /** Browser Rendering EDIT scope, for the REST fallback in lens-render.ts; unused while the BROWSER binding exists. */
   BROWSER_RUN_TOKEN?: string;
+  /** Second unlisted booking link on cal.aadhar.sh. Absent means its path 404s like any unknown one. */
+  CALENDAR_LINK_SLUG?: string;
+  /** Full https://calendar.google.com appointment URL that CALENDAR_LINK_SLUG redirects to. */
+  CALENDAR_LINK_URL?: string;
   /** Serendipity cover images; falls back to SYNC_SECRET. */
   COVER_SECRET?: string;
   /** Serendipity enrichment. Absent means the enrich pass reports itself skipped. */

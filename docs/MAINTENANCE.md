@@ -6,7 +6,7 @@ and the full conventions list live in [CLAUDE.md](../CLAUDE.md); this is the ops
 
 One site Worker, with three source islands:
 - **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` + `wrangler.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28; docs/GOTCHAS.md gotcha 48): it points `main` + `assets.directory` at `.build/public` and runs `build.ts` via its `build.command`, so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, projected to a gitignored `.wrangler.dev.jsonc` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
-- **cal/** (coffee booking module): **LIVE** at `aadhar.sh/coffee`, dispatched by the same `aadhar-sh` Worker. Availability still serves from an SWR calendar snapshot (KV `cal:busy`, 2s upstream deadline, stale fallback); the GET page edge-caches 30s; booking fails closed if the calendar can't be vouched for. See [cal/README.md](../cal/README.md). `cal/wrangler.test.toml` is test-only; it is not a deployment target.
+- **cal/** (coffee booking module): **LIVE** at `aadhar.sh/coffee`, dispatched by the same `aadhar-sh` Worker. Availability still serves from an SWR calendar snapshot (KV `cal:busy`, 4s upstream deadline, stale fallback); the GET page edge-caches 30s; booking fails closed if the calendar can't be vouched for. See [cal/README.md](../cal/README.md). `cal/wrangler.test.toml` is test-only; it is not a deployment target.
 - **serendipity/** (event dashboard module): **LIVE** at `aadhar.sh/serendipity`, dispatched by the same `aadhar-sh` Worker. Its D1, secrets, route-specific CSP, and dashboard cache policy remain isolated in the module and shared root bindings.
 
 [`wrangler.config.ts`](../wrangler.config.ts) runs `bun tools/build.ts` before uploading
@@ -115,18 +115,34 @@ Run these from the repository root. `wrangler versions secret put` creates a
 new Worker version with the updated secret; production keeps its current version
 until you deploy the new one. See [Cloudflare's secrets documentation](https://developers.cloudflare.com/workers/configuration/secrets/).
 
-The command copies the latest uploaded version, which may be a branch preview.
-Before rotating, inspect that version's source and bindings. After the final
-secret update, inspect the returned version ID and promote that exact version:
+The command copies the code of the newest uploaded version, and every branch
+push uploads one, so the newest is often an unmerged PR. Before setting a
+secret, compare what serves with what is newest:
 
 ```bash
-bun run wrangler:site versions view <version-id>
+bun run wrangler:site deployments status
+bun run wrangler:site versions list
+```
+
+If the newest version is the one serving 100%, the version the last
+`secret put` returns is production's code plus the new secrets. Promote that
+exact version:
+
+```bash
 bun run deploy:promote --version <version-id> --steps 100 --dry-run
 bun run deploy:promote --version <version-id> --steps 100
 ```
 
 The 100% step avoids serving two signing secrets during the transition.
-Review the dry-run target before moving traffic. Secret values stay out of Git.
+Review the dry-run target before moving traffic.
+
+If a branch preview is newest, don't promote: that ships its unmerged code.
+Leave the returned version unserved. Each new version copies the newest one's
+secrets, so they go live with the next production deploy. On 2026-11-28 the
+newest version was PR 1933's branch preview while production served
+`ab7189f9`; the version a `secret put` built from that preview still listed
+`WORK_CALENDAR_SLUG`, set long before the preview existed. Secret values stay
+out of Git.
 
 ### Change the availability calendar (`ICAL_URL`)
 
@@ -163,8 +179,10 @@ bun run wrangler:site versions secret put WORK_CALENDAR_URL
 bun run wrangler:site versions secret put WORK_CALENDAR_SLUG
 ```
 
-Deploy the version returned by the second command; it carries both changes.
-Verify the new path without following the redirect and confirm that the old
+The second command returns a version that carries both changes. Promote it
+only if the check [above](#rotate-cals-calendar-or-approval-secret) found the
+serving version newest; otherwise both go live with the next release. Verify
+the new path without following the redirect and confirm that the old
 path no longer matches:
 
 ```bash
@@ -176,6 +194,18 @@ The response should be `302` with the expected Google Calendar `Location` for
 the new path, and the old path should be `404`. Do not put either value in
 GitHub or in a public page.
 
+A second unlisted link lives beside it in `CALENDAR_LINK_SLUG` and
+`CALENDAR_LINK_URL`. Its destination is the full
+`https://calendar.google.com/calendar/.../appointments/schedules/...` URL,
+since there is no short link to resolve. Both are optional: while either is
+unset the path 404s and the work-calendar slug keeps working. Set them the
+same way, URL first:
+
+```bash
+bun run wrangler:site versions secret put CALENDAR_LINK_URL
+bun run wrangler:site versions secret put CALENDAR_LINK_SLUG
+```
+
 ### Rotate the Cal approval/decline signing secret (`SIGNING_SECRET`)
 
 Generate a new value and replace the Worker secret:
@@ -184,7 +214,8 @@ Generate a new value and replace the Worker secret:
 openssl rand -hex 32 | bun run wrangler:site versions secret put SIGNING_SECRET
 ```
 
-Deploy the returned version to 100% as above. Once it serves all traffic,
+Deploy the returned version to 100% as above, or let the next release carry it
+when a branch preview was newest. Once it serves all traffic,
 outstanding approve, decline, and location links signed with the previous secret
 are invalid. Bookings remain; handle pending requests manually or let them expire
 after `PENDING_TTL_DAYS`.
@@ -192,6 +223,27 @@ after `PENDING_TTL_DAYS`.
 For a routine rotation, send one throwaway booking after the change and verify
 that the new approval link works. For an emergency rotation, prioritize the
 rotation and treat all previously emailed links as compromised.
+
+### Rotate or extend AadharshBot's signing keys
+
+Each key in `public/.well-known/http-message-signatures-directory` carries `nbf`
+and `exp` in seconds, with `exp` at most a year out.
+`contract-web-bot-auth-keys-expire-60-days-out` fails every PR from 60 days
+before the soonest `exp`. Either answer clears it:
+
+- **Extend.** Move that key's `exp` forward, under a year out, and deploy.
+- **Rotate.** Put the new secret in with
+  `bun run wrangler:site versions secret put RN_SIGNING_KEY_JWK` (or
+  `RN_SIGNING_KEY_MLDSA_JWK` for sig2), and in the same change replace the
+  public key in the directory, with `kid` set to its RFC 7638 thumbprint, `nbf`
+  set to the deploy time and a new `exp`. The handler 503s whenever a secret
+  and its published key disagree, so both land in one version: set the secret
+  while that PR waits, then merge it next, so its release is the next
+  production deploy. Promoting the `secret put` version instead would pair the
+  new secret with whatever code was newest, and any other release in between
+  pairs it with the old public key.
+  The handler also allows exactly one Ed25519 key, so this is a hard cut rather
+  than the draft's overlap of old and new keys.
 
 ## CI/CD release path
 
@@ -1318,11 +1370,13 @@ To re-pick, after a build:
 bun run minify:pick          # stale picks only; --all re-picks every script
 ```
 
-That takes about 30 s, mostly pretext.lib.js. A changed pick re-mints that
+Until 2026-11-30 that took about 30 s, mostly the vendored pretext bundle,
+which retired with its page. A changed pick re-mints that
 script's `/a/` URL, so the PR takes the `hashed-asset` label. Before merging a
 changed pick, run the Chrome page differential that `tools/minify-pick.ts`'s
 header spells out: 3 records of the `MINIFY_PICKS=off` build, 1 of the pick
-build, then `diff`. Expect about 1 timing false alarm in 77 pages per sweep;
+build, then `diff`. Every record takes `--classes`, since build step 5e renames
+classes from the shipped scripts and a changed pick moves them on every page. Expect about 1 timing false alarm in 77 pages per sweep;
 re-record that page alone with `--only` before believing it.
 
 Engine upgrades arrive through spokeshave's pins (github.com/oddharsh/spokeshave).
@@ -1393,6 +1447,29 @@ Garage's retired `wire` command refuses to write.
 
 Run `bun run pages:check` and review the generated diff before release. Bake the
 OG/Twitter card once the page is live with `bun run og-cards` (see below).
+
+---
+
+## Republish to the MCP Registry
+
+Both MCP servers are listed in the official MCP Registry as `sh.aadhar/site`
+and `sh.aadhar/serendipity` (first published 2026-11-24). The registry keeps
+the last version it was sent, so after a server's version, title, description,
+icon or URL changes, run `bun run gen:mcp-cards`, merge, and republish from a
+workstation. The contract suite holds each `config/mcp-registry/*.json` equal
+to its server card, but nothing compares it with the live registry.
+
+The registry checks ownership of `sh.aadhar` against the public key served at
+`/.well-known/mcp-registry-auth` (#1855). The Ed25519 private key stays
+outside the repository; set `MCP_PRIVATE_KEY` to its hex form, then:
+
+```bash
+mcp-publisher login http --domain aadhar.sh
+mcp-publisher publish config/mcp-registry/site.json
+mcp-publisher publish config/mcp-registry/serendipity.json
+```
+
+Each publish needs a version the registry hasn't seen for that name.
 
 ---
 
@@ -2347,9 +2424,12 @@ usefully named was to deploy it and open the dashboard.
 
 ### Read the observability event budget
 
-Each span and log line is one observability event against **200,000/day on
-Workers Free**. Read events/day on the Observability dashboard (Workers &
-Pages, Observability). Don't answer a tight number by lowering
+From 2026-12-01, Workers Free allows **0.5 GB a day of observability
+ingestion** per account, counted in uncompressed bytes across Logs, Traces and
+Issues; at the cap ingestion stops until 00:00 UTC. `bun run observe:check`
+prints the busiest day of the last 7 as its `ingest budget` row and reads
+BROKEN at half the cap (121.6 MB, 24%, on 2026-11-28). Billable Usage on the
+dashboard shows the same total. Don't answer a tight number by lowering
 `head_sampling_rate`: it thins the rare expensive events at the same rate as
 the cheap ones. Cut spans on the surface that emits them.
 
@@ -2438,23 +2518,28 @@ Two parts can't be declared in a file, checked 2026-11-03:
 
 Webhooks themselves work on every plan
 (`cf alerting destinations eligible get` answers `eligible: true`). The
-earlier note here that they need a Pro zone was wrong. Once the dashboard has
-made the destination, read its shape with `bun run cf alerting destinations
-webhooks list` and `bun run cf alerting policies list`; if it is a webhook on
-the fire URL, the automations and policy can move into code.
+earlier note here that they need a Pro zone was wrong. The dashboard's
+destination, read back on 2026-11-28, is a webhook of `type: "claude_code"`
+with `configuration.routine_id` and a masked URL, and each automation names its
+policy as `ansPolicyId`. `cf alerting destinations webhooks create` takes no
+type, so the route stays dashboard state.
 
 Scanner Issues fire the routine too. 12 of the 15 active Issues on 2026-10-30
 were `security` type, and the automation takes no type filter, so the prompt
 stops on `Potential vulnerability scan` titles without investigating.
 
-1. At claude.ai/code/routines, open the Workers issue triage routine, then
-   **Edit**. Paste in everything below the line of the prompt file, since this
-   PR changed it. In the **Trigger** row's API panel, select **Generate
-   token** (or **Regenerate** if nobody saved the first one) and copy it.
-   Note the routine id (`trig_…`) from the fire URL.
-2. Under the routine's **Connectors**, confirm GitHub can write issues on
-   `oddharsh/site`. Without it the prompt ends the run with the issue text
-   as its final message, so a run can succeed and leave nothing on GitHub.
+1. At claude.ai/code/routines, open the Workers issue triage routine
+   (`trig_0187MNJuGEw1ryGfGWPgeKii` since 2026-11-28), then **Edit**, and
+   paste in everything below the line of the prompt file. If it's missing,
+   **New task**, **Set up manually**, trigger **API**, repository
+   `oddharsh/site`, and remove every connector under **Advanced settings**:
+   the payload is attacker-influenced text, so the run gets the repository
+   and nothing else. Saving shows the token once; copy it. Note the routine
+   id (`trig_…`).
+2. Confirm the run can write issues on `oddharsh/site` through the
+   repository's GitHub access. Without it the prompt ends the run with the
+   issue text as its final message, so a run can succeed and leave nothing
+   on GitHub.
 3. Run `bun run labels:sync -- --confirm`, or the first issue mints the
    `workers-issue` label with a random colour.
 4. In the Cloudflare dashboard: **Workers & Pages**, `aadhar-sh`,
@@ -2462,16 +2547,17 @@ stops on `Potential vulnerability scan` titles without investigating.
    threshold**, enter `1`. Under destination, create one: **Coding agent**,
    **Claude Code**, display name `workers-issue-triage`, the routine id, and
    the token. Turn on **Enabled**, then **Create**.
-5. **Add automation** again: **Recurrence after inactivity**, 7 days, the same
-   destination, **Enabled**, **Create**. The recurring `/rn` Issues need it.
+5. **Add automation** again: **Recurrence after inactivity**, 168 hours (the
+   field counts hours), the same destination, **Enabled**, **Create**. The
+   recurring `/rn` Issues need it.
 6. Open one exception Issue and send it to `workers-issue-triage` from its
    actions, which runs the automation by hand. Read the run on
    claude.ai/code/routines and the issue it filed.
 7. Run `bun run observe:check`. `issues automation` should read FIRED with
-   `reaches routine trig_…`. If it reads BROKEN with `not a Claude Code
-   routine` after step 4, the destination isn't stored as a fire-URL
-   webhook: print the two lists above and teach `route()` in
-   `tools/lib/observe-signals.ts` the shape you find.
+   `reaches routine trig_…`. If it reads BROKEN after step 4, print
+   `bun run cf observability issues automations list` and the two alerting
+   lists above, and compare them with the shapes `route()` in
+   `tools/lib/observe-signals.ts` reads.
 
 ---
 

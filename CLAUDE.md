@@ -99,8 +99,11 @@ moves no traffic.
 - Roll back with `bun run deploy:promote --rollback`; `--status` shows what's
   serving. Never roll back past `fc50de44`, since older versions bind a
   Durable Object this Worker no longer owns.
-- Secrets: `bun run wrangler:site versions secret put <NAME>`, then promote.
-  Plain `wrangler secret put` is refused because it would deploy.
+- Secrets: `bun run wrangler:site versions secret put <NAME>`. The version it
+  returns copies the newest upload's code, often a branch preview, so promote
+  it only when the serving version was newest; otherwise the next release
+  carries the secret (docs/MAINTENANCE.md, "Rotate Cal's calendar or approval
+  secret"). Plain `wrangler secret put` is refused because it would deploy.
 - No deploy path may create Cloudflare resources: every deploy command passes
   `--x-provision=false --x-auto-create=false`. Resources come from
   `bun run infra:apply`, which is workstation-only.
@@ -154,8 +157,9 @@ waiting on. [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) has the detail.
   default-denies writes there, and `lib/early-data.ts` answers 425 to
   replayable writes. Keep both.
 - **Workers Free.** 50 subrequests per invocation (KV counts), CPU clamps
-  under load, and 200K observability events a day. Cut spans at the surface
-  that emits them; never lower sampling (gotcha 36).
+  under load, and 0.5 GB of observability ingestion a day from 2026-12-01,
+  past which logs and traces stop until 00:00 UTC (`observe:check`'s ingest
+  row). Cut spans at the surface that emits them; never lower sampling (gotcha 36).
 - **Page copy follows the house voice:** no em dashes, no AI filler, no "X,
   not Y". `pages:check` enforces part of it (gotcha 32).
 - **Agent surfaces serve readers who show up.** Check the bot ledger

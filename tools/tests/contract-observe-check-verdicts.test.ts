@@ -11,15 +11,26 @@ const read = (count: number, last: string | null = null): Reading => ({ kind: "r
 const canary = (count: number, recent: number): Reading => ({ kind: "read", count, last: null, recent });
 const denied: Reading = { kind: "unreadable", reason: "HTTP 403 Authorization error" };
 
-// The route the runbook builds: one automation, its policy, and a webhook on a
-// routine's fire URL. Each override breaks one link of it.
-const FIRE = "https://api.anthropic.com/v1/claude_code/routines/trig_01ABCDEFGHJKLMNOPQRSTUVW/fire";
+// The route the dashboard builds (read 2026-11-28): one automation, its policy, and
+// a Claude Code destination naming the routine. Each override breaks one link of it.
+const ROUTINE = "trig_01ABCDEFGHJKLMNOPQRSTUVW";
 function wired(over: { automation?: Partial<Automation>; policy?: Partial<Policy>; webhook?: Partial<Webhook> } = {}): Route {
   return {
     kind: "read",
-    automations: [{ id: "a1", name: "triage", enabled: true, policyId: "p1", ...over.automation }],
+    automations: [{ id: "a1", name: "triage", enabled: true, ansPolicyId: "p1", ...over.automation }],
     policies: [{ id: "p1", name: "Issues to triage", enabled: true, mechanisms: { webhooks: [{ id: "w1" }] }, ...over.policy }],
-    webhooks: [{ id: "w1", name: "workers-issue-triage", url: FIRE, last_success: "2026-11-03T10:00:00Z", last_failure: null, ...over.webhook }],
+    webhooks: [
+      {
+        id: "w1",
+        name: "workers-issue-triage",
+        url: "https://api.anthropic.com/...",
+        type: "claude_code",
+        configuration: { routine_id: ROUTINE },
+        last_success: "2026-11-03T10:00:00Z",
+        last_failure: null,
+        ...over.webhook,
+      },
+    ],
   };
 }
 const none: Route = { kind: "read", automations: [], policies: [], webhooks: [] };
@@ -37,6 +48,7 @@ function week(over: Partial<Readings> = {}): Readings {
     spans: canary(330, 4),
     perfProbe: canary(335, 4),
     botLedger: canary(6885, 980),
+    ingest: { kind: "read", peakBytes: 121_632_000, peakDay: "2026-11-25" },
     ...over,
   };
 }
@@ -56,6 +68,7 @@ test("observe:check: a quiet healthy week reads FIRED for the canaries and SILEN
       "FIRED span cron.home_probe",
       "FIRED ae PERF_PROBE",
       "FIRED ae BOT_LEDGER",
+      "FIRED ingest budget",
     ],
   );
 });
@@ -95,7 +108,7 @@ test("observe:check: an automation that exists but can't reach a routine is BROK
   const detail = (r: Route) => row(week({ route: r }), "issues automation");
   const broken = (d: string) => ({ signal: "issues automation", verdict: "BROKEN", detail: d });
   assert.deepEqual(detail(wired({ automation: { enabled: false } })), broken("1 configured, none enabled"));
-  assert.deepEqual(detail(wired({ automation: { policyId: "gone" } })), broken("triage names policy gone, which doesn't exist"));
+  assert.deepEqual(detail(wired({ automation: { ansPolicyId: "gone" } })), broken("triage names policy gone, which doesn't exist"));
   assert.deepEqual(detail(wired({ policy: { enabled: false } })), broken('triage sends through policy "Issues to triage", which is disabled'));
   // Email alone, or a generic webhook somewhere else, delivers but never fires the routine.
   assert.deepEqual(
@@ -103,7 +116,7 @@ test("observe:check: an automation that exists but can't reach a routine is BROK
     broken("triage sends to email, not a Claude Code routine"),
   );
   assert.deepEqual(
-    detail(wired({ webhook: { url: "https://hooks.example.com/issues" } })),
+    detail(wired({ webhook: { url: "https://hooks.example.com/issues", type: "generic", configuration: {} } })),
     broken('triage sends to webhook "workers-issue-triage", not a Claude Code routine'),
   );
   assert.deepEqual(detail(wired({ policy: { mechanisms: {} } })), broken("triage sends to nothing, not a Claude Code routine"));
@@ -120,7 +133,7 @@ test("observe:check: an automation that exists but can't reach a routine is BROK
   });
   // One good automation is enough beside a broken one.
   const two = wired();
-  if (two.kind === "read") two.automations.unshift({ id: "a0", name: "old", enabled: true, policyId: "gone" });
+  if (two.kind === "read") two.automations.unshift({ id: "a0", name: "old", enabled: true, ansPolicyId: "gone" });
   assert.equal(detail(two)?.verdict, "FIRED");
 });
 
@@ -159,6 +172,19 @@ test("observe:check: a bot ledger with no row in a day is BROKEN", () => {
     detail: "6885 rows, 0 in the last 24h; organic traffic writes hundreds a day",
   });
   assert.equal(row(week({ botLedger: canary(6885, 1) }), "ae BOT_LEDGER")?.detail, "6885, 1 in the last 24h");
+});
+
+test("observe:check: a peak day at half the Free ingest cap is BROKEN, one byte under is FIRED", () => {
+  const at = (peakBytes: number) => row(week({ ingest: { kind: "read", peakBytes, peakDay: "2026-11-25" } }), "ingest budget");
+  // The 2026-11-28 reading: 57.6 MB of logs and 64.1 MB of spans on the busiest day.
+  assert.deepEqual(at(121_632_000), { signal: "ingest budget", verdict: "FIRED", detail: "peak 121.6 MB on 2026-11-25, 24% of 500 MB a day" });
+  assert.deepEqual(at(249_999_999), { signal: "ingest budget", verdict: "FIRED", detail: "peak 250.0 MB on 2026-11-25, 50% of 500 MB a day" });
+  assert.deepEqual(at(250_000_000), {
+    signal: "ingest budget",
+    verdict: "BROKEN",
+    detail: "peak 250.0 MB on 2026-11-25, 50% of 500 MB a day; at the cap Workers Free stops ingesting until 00:00 UTC",
+  });
+  assert.equal(row(week({ ingest: { kind: "unreadable", reason: "HTTP 403 Authorization error" } }), "ingest budget")?.verdict, "UNREADABLE");
 });
 
 test("observe:check: a refused read is UNREADABLE, never a quiet SILENT", () => {

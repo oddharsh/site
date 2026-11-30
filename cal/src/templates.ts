@@ -690,7 +690,7 @@ export function bookingPage(env, opts: { slots?: { start: number; end: number }[
           <label for="topic">What would you like to talk about?</label>
           <textarea id="topic" name="topic" required maxlength="1000"
                     title="This is what I read before saying yes, so specific beats generic."
-                    placeholder="A sentence or two — specific beats generic."${invalid("topic")}>${esc(values.topic ?? "")}</textarea>
+                    placeholder="A sentence or two. Specific beats generic."${invalid("topic")}>${esc(values.topic ?? "")}</textarea>
           ${message("topic")}
         </div>
 
@@ -735,7 +735,7 @@ export function successPage(env) {
     <div class="banner success">
       <div>
         <strong>thanks for writing.</strong> you should hear back from
-        <strong>${esc(env.HOST_NAME)}</strong> within a day or two — usually faster.
+        <strong>${esc(env.HOST_NAME)}</strong> within a day or two, usually faster.
       </div>
     </div>
     <p>if approved, you'll get a calendar invite at the email you provided.
@@ -773,7 +773,7 @@ export function confirmedPage(booking, env, already, locationUrl?: string, manag
       locationUrl
         ? `<p>${
             booking.location
-              ? `it's at <strong>${esc(booking.location)}</strong> — <a href="${esc(locationUrl)}">change the spot</a>.`
+              ? `it's at <strong>${esc(booking.location)}</strong> (<a href="${esc(locationUrl)}">change the spot</a>).`
               : `<a href="${esc(locationUrl)}">set the spot</a> whenever you know it. this same link keeps working afterwards.`
           }</p>`
         : ""

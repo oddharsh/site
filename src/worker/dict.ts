@@ -28,6 +28,12 @@
 //
 // This encodes them, measured on this site rather than inferred from the spec.
 import { lensProbe } from "./lens.ts";
+import { dictFacts, parseDictMeasured } from "./dict-measured.ts";
+import dictMeasuredRecord from "./dict-measured.json" with { type: "json" };
+
+// The dcb vs dcz figures, from their one record (dict-measured.ts says why).
+export const DICT_MEASURED = parseDictMeasured(dictMeasuredRecord);
+export const DICT_FACTS = dictFacts(DICT_MEASURED);
 
 // The verdicts a single rule can return. `veto` means the dictionary is dead;
 // `warn` means it works but not the way you probably intended.
@@ -51,7 +57,7 @@ export const RULES = [
     check: (cc, headers) =>
       headers["use-as-dictionary"]
         ? { verdict: OK, detail: headers["use-as-dictionary"].slice(0, 60) }
-        : { verdict: VETO, detail: "absent — nothing here is offered as a dictionary" },
+        : { verdict: VETO, detail: "absent: nothing here is offered as a dictionary" },
   },
   {
     id: "no-store",
@@ -192,9 +198,12 @@ export async function auditUrl(target, env) {
 export const MEASURED = [
   ["shell assets (js/css)", "93-97% off, per-asset dictionaries"],
   ["pages, family corpus", "~26% off q11 (298,933 B vs 405,909 B across 38 pages)"],
-  ["a dictionary 11 days stale", "still 87-93% — freshness matters far less than people fear"],
-  ["dcz vs dcb, size", "dcb wins by ~6.8% across 12 pairs"],
-  ["dcz vs dcb, decode", "dcz 0.0165ms vs brotli 0.1368ms on a 47KB rebuild — 8.3x"],
-  ["why dcz anyway", "decode scales with the REBUILD, not the delta, so a smaller dcb never closes it"],
+  ["a dictionary 11 days stale", "still 87-93%: freshness matters far less than people fear"],
+  ["dcz vs dcb, size", `dcb wins by ${DICT_FACTS.dcbSmaller} across ${DICT_FACTS.pairs} (${DICT_MEASURED.measured})`],
+  ["dcz vs dcb, decode", `dcz ${DICT_FACTS.dczUs} vs dcb ${DICT_FACTS.dcbUs} per rebuild in C, ${DICT_FACTS.decodeRatio}`],
+  [
+    "why dcz anyway",
+    `close call: dcb's ${DICT_FACTS.savedBytes} saved beats its extra decode only below ~${DICT_FACTS.breakEvenMbps} on a laptop, ~${DICT_FACTS.phoneBreakEvenMbps} on a phone`,
+  ],
   ["zstd level 19 vs 22", "byte-identical on every asset here; above 19 is dead weight"],
 ];

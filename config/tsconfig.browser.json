@@ -16,15 +16,14 @@
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
+    "noUncheckedSideEffectImports": true,
     // Type-only changes must preserve the minified asset bytes and hashes.
     // config/ts-baseline.json holds the remaining per-file diagnostic counts.
     "strictNullChecks": true,
     "strict": false
   },
   // Browser programs and injected page demos use DOM globals. The service
-  // worker has its own program. Vendored pretext is not in it: its minified
-  // bytes are not ours to check, and pretext.lib.d.ts beside it carries
-  // upstream's declaration for any TypeScript that imports it.
+  // worker has its own program.
   "exclude": ["../src/client/sw.ts", "../src/client/**/tests/**"],
   "include": [
     "../src/client/**/*.ts",

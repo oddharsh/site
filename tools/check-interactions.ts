@@ -5,6 +5,8 @@
 //   bun run act:check                       # build, boot the Worker in-process, operate everything
 //   bun run act:check -- --only /lwe/dac    # some pages
 //   bun run act:check -- --list             # count the controls and operate nothing
+//   bun run act:check -- --changed origin/main --sample 5   # pages the diff reaches, and 1 in 5 of the rest
+//                                           # (lib/browser-pages.ts picks them, as for browser:check)
 //
 // browser:check reads a page while it loads and stops (gotcha 108). The site's substance is
 // what happens after: the demos, sliders, filters, pickers. This opens each
@@ -42,17 +44,20 @@
 // proves the keyboard readings pass a control that is fine. A reading that
 // misses its plant exits 2 ("blind").
 import { chromium } from "playwright-core";
-import type { BrowserContext, CDPSession, Page } from "playwright-core";
+import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createTestHarness } from "wrangler";
+import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { overflows } from "./lib/browser-readings.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const { values } = parseArgs({ options: { only: { type: "string" }, list: { type: "boolean" } } });
+const { values } = parseArgs({
+  options: { only: { type: "string" }, list: { type: "boolean" }, changed: { type: "string" }, sample: { type: "string" } },
+});
 
 /** One blocking task longer than this, under 4x throttle, is a stutter. */
 const SLOW_MS = 300;
@@ -60,6 +65,8 @@ const SLOW_MS = 300;
 const SETTLE_MS = 250;
 /** How much longer a press that has caused nothing yet is given before it reads dead. */
 const LATE_MS = 750;
+/** How long after a missing name it is read again, for the failure's detail only. */
+const NAME_LATE_MS = 500;
 /** Controls operated per page. A page with more names how many it skipped. */
 const PER_PAGE = 60;
 const PARALLEL = 3;
@@ -89,7 +96,8 @@ const authoredKey = (key: string) => {
 };
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
 const only = values.only?.split(",");
-const paths = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
+const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
+const paths = values.changed === undefined ? every : changedPages({ root, ref: values.changed, sample: values.sample, every, check: "act" });
 
 declare global {
   var __act: { effects: string[]; longest: number; mark(): void };
@@ -125,11 +133,19 @@ function instrument() {
         };
         const moved = [...r.addedNodes, ...r.removedNodes];
         if (shell(r.target) || (r.target === document.body && moved.length > 0 && moved.every((n) => shell(n) || n.nodeType !== Node.ELEMENT_NODE))) continue;
+        // nav.ts initRaise brings a window to the front on any press inside it
+        // that isn't already on top, by its inline z-index. The window has no
+        // axp- name, so the first press on every page read alive through it,
+        // a dead one included (gotcha 122).
+        if (r.attributeName === "style" && r.target instanceof Element && r.target.matches(".window, .np-window, .axp-acc")) {
+          const unraised = (style: string | null) => (style ?? "").replace(/(^|;)\s*z-index\s*:[^;]*;?/g, "$1").trim();
+          if (unraised(r.oldValue) === unraised(r.target.getAttribute("style"))) continue;
+        }
         // The pressed element's own state (aria-pressed, class) counts: a
         // toggle that only restyles itself did respond.
         saw(r.type === "childList" ? "dom" : r.type === "attributes" ? `attr:${r.attributeName}` : "text");
       }
-    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeOldValue: true, characterData: true });
   });
   const wrap = (proto: object | undefined, methods: string[], what: string) => {
     if (!proto) return;
@@ -218,7 +234,9 @@ const controlsIn = (page: Page, scope: string) =>
   }, scope);
 
 /** What a keyboard and a screen reader get from a control, read before it is pressed. */
-type Reach = { name: string | null; focusable: boolean; ring: boolean; native: boolean };
+/** The name a screen reader is handed, or what the page looked like when there was none. */
+type Name = { said: string } | { missing: string };
+type Reach = { name: Name; focusable: boolean; ring: boolean; native: boolean };
 
 /**
  * Three readings, taken through the DevTools protocol so they are the
@@ -248,8 +266,17 @@ async function reach(page: Page, cdp: CDPSession, control: Control): Promise<Rea
   const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
   const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
   if (!nodeId) return null;
-  const { nodes } = await cdp.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false });
-  const name = nodes[0]?.ignored ? null : String(nodes[0]?.name?.value ?? "").trim() || null;
+  const axName = async () => {
+    const [node] = (await cdp.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false })).nodes;
+    const said = node?.ignored ? "" : String(node?.name?.value ?? "").trim();
+    return { said, ignored: node?.ignoredReasons?.map((r) => r.name) ?? [] };
+  };
+  const first = await axName();
+  // A missing name still fails, and says what the page looked like. On CI,
+  // /garage/horizon's "Cut" read no name in 1 of 57 sweeps (2026-11-20 to
+  // 2026-11-28) and its text label every other time, and no throttle from 4x
+  // to 20x reproduced it locally, so the next one has to explain itself.
+  const name: Name = first.said ? { said: first.said } : { missing: await nameless(page, el, first.ignored, axName) };
   // What focus is allowed to change: the control, the label that draws it (a
   // radio shown as its label, as /coffee's slots are), or its parent.
   const look = () =>
@@ -291,10 +318,27 @@ async function reach(page: Page, cdp: CDPSession, control: Control): Promise<Rea
   return { name, ring, ...seen };
 }
 
+/** What the page looked like when a control had no name, read once more after NAME_LATE_MS. */
+async function nameless(page: Page, el: Locator, ignored: string[], axName: () => Promise<{ said: string }>): Promise<string> {
+  const box = await el.evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    return { onScreen: r.bottom > 0 && r.top < innerHeight, rendered: node.checkVisibility({ contentVisibilityAuto: true }) };
+  });
+  await page.waitForTimeout(NAME_LATE_MS);
+  const { said } = await axName();
+  return [
+    ignored.length ? `ignored (${ignored.join(", ")})` : "not ignored",
+    box.onScreen ? "on screen" : "off screen",
+    box.rendered ? "rendered" : "not rendered",
+    `${page.context().pages().length} page(s) open`,
+    said ? `named "${said}" ${NAME_LATE_MS} ms later` : `still none ${NAME_LATE_MS} ms later`,
+  ].join("; ");
+}
+
 /** What a reach reading fails on. */
 function reachVerdicts(r: Reach): Verdict[] {
   const failed: Verdict[] = [];
-  if (!r.name) failed.push("name");
+  if ("missing" in r.name) failed.push("name");
   if (!r.focusable) failed.push("focus");
   else if (!r.ring) failed.push("ring");
   return failed;
@@ -387,6 +431,10 @@ async function open(ctx: BrowserContext, url: string) {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 160)));
   page.on("dialog", (dialog) => void dialog.dismiss());
+  // A <label for> a file input opens the picker with no script, so no wrapper
+  // sees it: /garage/chunks' drop zone read dead as a label (PR 1892). With a
+  // listener, Playwright takes the chooser instead of opening it.
+  page.on("filechooser", () => void page.evaluate(() => globalThis.__act.effects.push("view")).catch(() => {}));
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   await page.addInitScript(instrument);
@@ -420,13 +468,13 @@ const context = (browser: Awaited<ReturnType<typeof chromium.launch>>) =>
   });
 
 /** Every reading for one control: what a keyboard and a screen reader get, then what a press causes. */
-async function read(page: Page, cdp: CDPSession, control: Control, errors: string[]): Promise<{ outcome: Outcome; failed: Verdict[] } | null> {
+async function read(page: Page, cdp: CDPSession, control: Control, errors: string[]): Promise<{ outcome: Outcome; reached: Reach; failed: Verdict[] } | null> {
   const reached = await reach(page, cdp, control);
   const outcome = await operate(page, control, errors);
   if (outcome.gone || !reached) return null;
   const failed = [...reachVerdicts(reached), ...verdicts(outcome)];
   if (control.kind === "press" && !reached.native && reached.focusable && !outcome.left && !(await answersKeys(page, control))) failed.push("key");
-  return { outcome, failed };
+  return { outcome, reached, failed };
 }
 
 async function controls(ctx: BrowserContext, base: string) {
@@ -463,8 +511,10 @@ async function controls(ctx: BrowserContext, base: string) {
     // The plain plants also prove the keyboard readings pass a control that is fine.
     if (only && got.length !== 1) blind.push(`the planted #${id} should fail ${verdict} alone and read ${JSON.stringify(got)}`);
   };
-  await expect("p-throw", "error", true);
+  // First, on a page no press has touched: the first press raises the window
+  // (nav.ts initRaise), and that must not read as the dead button answering.
   await expect("p-dead", "dead", true);
+  await expect("p-throw", "error", true);
   await expect("p-slow", "slow", true);
   await expect("p-noname", "name");
   await expect("p-nofocus", "focus");
@@ -498,7 +548,7 @@ async function sweep(ctx: BrowserContext, base: string) {
       for (const control of found.slice(0, PER_PAGE)) {
         const reading = await read(page, cdp, control, errors);
         if (!reading) continue;
-        const { outcome, failed } = reading;
+        const { outcome, reached, failed } = reading;
         operated++;
         const named = authoredKey(control.key);
         const allow = new Set(allowed[named]?.allow);
@@ -517,7 +567,7 @@ async function sweep(ctx: BrowserContext, base: string) {
               : verdict === "scroll"
                 ? outcome.scroll[0]
                 : verdict === "name"
-                  ? "a screen reader has no name to announce for it"
+                  ? `a screen reader has no name to announce for it (${"missing" in reached.name ? reached.name.missing : ""})`
                   : verdict === "focus"
                     ? "the Tab key can't land on it"
                     : verdict === "ring"

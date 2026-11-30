@@ -1,4 +1,3 @@
-import { runInNewContext } from "node:vm";
 // ── text in another script carries its language ─────────────────────────────
 // Every page is <html lang="en">, so a screen reader reads 中 with an English
 // voice: it spells the code point, mispronounces it or skips it. WCAG 3.1.2
@@ -9,9 +8,7 @@ import { runInNewContext } from "node:vm";
 // isolate for the Arabic.
 //
 // The static check walks text the parser would render (not script, style or
-// attribute values) and asks the nearest lang for each Han or Arabic run. The
-// pretext demo builds its lines in script, so its marking function is run on
-// the demo's own string.
+// attribute values) and asks the nearest lang for each Han or Arabic run.
 import { readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
 import { stripUnrendered } from "../lib/html-raw-text.ts";
@@ -75,20 +72,4 @@ test("no static page renders CJK or Arabic text without a matching lang", () => 
   assert.ok(pages.length >= 40, `only ${pages.length} static pages found`);
   const found = pages.flatMap((file) => unmarked(readFileSync(file, "utf8")).map((r) => `${file}: ${r}`));
   assert.deepEqual(found, []);
-});
-
-test("/garage/pretext's international demo marks each script run it draws", () => {
-  const page = readFileSync("src/pages/garage/pretext.html", "utf8");
-  const sample = /const I18N = ("[^"]+");/.exec(page)?.[1];
-  const fn = /const RUNS = [\s\S]*?\n  function marked\(t\) \{[\s\S]*?\n  \}\n/.exec(page)?.[0];
-  assert.ok(sample && fn, "the demo's I18N string or its marked() helper moved; point this test at them");
-  const esc = (s) => s.replace(/[&<]/g, (c) => (c === "&" ? "&amp;" : "&lt;"));
-  const marked = runInNewContext(`${fn}; marked;`, { esc });
-  const text = JSON.parse(sample);
-  // Every way the demo can break the line still marks each fragment.
-  for (const line of [text, ...text.split(/(?<=\s)|(?<=，)/u)]) {
-    const html = `<html lang="en"><body><div class="ln">${marked(line)}</div></body></html>`;
-    assert.deepEqual(unmarked(html), [], `line ${JSON.stringify(line)}`);
-  }
-  assert.match(marked(text), /<bdi lang="ar">[^<]+<\/bdi>/, "the Arabic needs a direction isolate, not just a lang");
 });

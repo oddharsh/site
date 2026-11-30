@@ -226,7 +226,7 @@ async function route_book(req, env, ctx) {
   // snapshot is too old, refuse rather than book over a real event we can't see.
   const { slots, cal } = await listOpenSlots(env, ctx);
   if (!cal.ok || cal.ageMs > BOOK_MAX_STALE_MS) {
-    return failPage(env, 503, "can't confirm the calendar right now — grab a slot again in a minute.", { "retry-after": "60" });
+    return failPage(env, 503, "can't confirm the calendar right now. grab a slot again in a minute.", { "retry-after": "60" });
   }
   const slot = slots.find((s) => s.start === start);
   if (!slot) {
@@ -403,7 +403,7 @@ async function resolveHostAction(env, id, sig, action: "location" | "reschedule"
   // it with the note a would-be guest should actually receive.
   if (action === "cancel" && booking.status !== "confirmed") {
     return {
-      err: failPage(env, 409, "this booking isn't confirmed yet — decline it from the request mail instead."),
+      err: failPage(env, 409, "this booking isn't confirmed yet. decline it from the request mail instead."),
     };
   }
   return { booking };
@@ -479,7 +479,7 @@ async function route_reschedule_save(req, env, ctx) {
   // as putting a new one there. A stale snapshot refuses rather than guesses.
   const { slots, cal } = await listOpenSlots(env, ctx);
   if (!cal.ok || cal.ageMs > BOOK_MAX_STALE_MS) {
-    return failPage(env, 503, "can't confirm the calendar right now — try again in a minute.", { "retry-after": "60" });
+    return failPage(env, 503, "can't confirm the calendar right now. try again in a minute.", { "retry-after": "60" });
   }
   const slot = slots.find((sl) => sl.start === start);
   if (!slot) {

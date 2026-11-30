@@ -148,6 +148,12 @@ test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", as
 // harness for the base and one for HEAD through tools/paint-serve.ts, spawned
 // as node children from the module, so the 2026-09-16 measurement above is its
 // reason too and the scan below sees only the package script.
+//
+// THE TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), which
+// boots its two checkouts the same way, through tools/lib/serve-checkout.ts.
+//
+// THE ELEVENTH, taken 2026-11-28: `twin:bench` (tools/twin-bench.ts), which
+// drives Playwright in three engines the way browser:check does.
 // Browser erasure is another module-level Node boundary: Bun does not export
 // node:module.stripTypeScriptTypes. browser-source.ts batches the browser
 // programs through browser-source-node.ts; contract-browser-typescript.test.ts
@@ -160,7 +166,18 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, ["act:check", "browser:check", "cpu:sweep", "paint:diff", "routes:check", "routes:check:remote", "test:node", "test:workerd"]);
+  assert.deepEqual(nodeScripts, [
+    "act:check",
+    "browser:check",
+    "cpu:sweep",
+    "paint:diff",
+    "parity:diff",
+    "routes:check",
+    "routes:check:remote",
+    "test:node",
+    "test:workerd",
+    "twin:bench",
+  ]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {

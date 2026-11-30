@@ -150,9 +150,10 @@ question too. Three are, and each earns its place with a number.
 `bun audit` reads the **committed lockfile** against npm's advisory database in
 under half a second, 184 packages, clean on 2026-09-10. `bun run deps:audit`
 runs it, and it is a LOCAL command. So is the wider scan: `osv-scanner` covers
-three lockfiles across two ecosystems (`bun.lock`, `lens-reader/bun.lock`,
-zenc's `Cargo.lock`; the photo pipeline's `requirements.txt` left with the last
-Python on 2026-09-15). It ran as an advisory step in `validate` until #1001
+every tracked lockfile, five across two ecosystems (`bun.lock`,
+`lens-reader/bun.lock`, and the `Cargo.lock` of zenc, photo-metrics and
+jixel-enc; the photo pipeline's `requirements.txt` left with the last Python
+on 2026-09-15). It ran as an advisory step in `validate` until #1001
 moved it to the workstation on 2026-09-28, and there is no package script for
 it; the header of [`osv-scanner.toml`](../osv-scanner.toml) carries the
 command. Reach for `deps:audit` when you want the npm half answered in the time
@@ -195,9 +196,8 @@ under node too, so a `Bun.` reference there fails `test:node` and passes every
 local run.** That is why 22 tools walk directories with `readdirSync` rather than
 `Bun.Glob`, why `check-tools.ts` walks `PATH` by hand rather than calling
 `Bun.which`, and why TOML is read by `tools/lib/toml.ts` rather than `Bun.TOML`:
-its three consumers (`tools/lib/dependency-docs.ts`, `tools/lib/retired.ts` and
-`contract-osv-ignore-names-a-url-pin.test.ts`) are each a test or imported by
-one. That module replaced `smol-toml` on 2026-10-08. Two files are audited exceptions today, each
+its two consumers (`tools/lib/dependency-docs.ts` and `tools/lib/retired.ts`)
+are each imported by a test. That module replaced `smol-toml` on 2026-10-08. Two files are audited exceptions today, each
 run only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`)
 and `gen-repo-card.ts` (`Bun.WebView`, `Bun.write`). No scanner enforces this. `bun run test:node` in CI is the
 enforcement, and it fails by name.
@@ -281,9 +281,10 @@ elsewhere. Three facts make the bun design wrong here:
   newest release of it on every run. Patches and minors are already current
   everywhere, with no PR and nothing to remember. There is no drift to close.
 - **The only decision left is the major**, which is a policy call rather than a
-  version comparison. Node ships one every April and October and half of them
-  never become LTS, so a job proposing node 27 the day it lands would be
-  proposing to leave the LTS line.
+  version comparison. Through Node 26, odd majors never became LTS; starting
+  with Node 27 (October 2026), Node moved to an annual schedule where every
+  major becomes LTS after six months in Current, so jumping on release day
+  would still leave the Active LTS line prematurely.
 - **Node builds nothing here.** `node tools/build.ts` cannot run at all since
   `lib/link-integrity.ts` began parsing with HTMLRewriter. What node does is run
   wrangler, on the path that publishes production, plus the route oracle and the
@@ -306,8 +307,8 @@ states, and only three:
 | entered maintenance | security fixes only, so the clock is running |
 
 A pin sitting on a pre-LTS **Current** release is reported and never escalated,
-because it resolves itself on a date already in the schedule. That is the state
-today: node 26 became Current on 2026-05-05 and enters Active LTS on 2026-10-28.
+because it resolves itself on a date already in the schedule: node 26 became
+Current on 2026-05-05 and entered Active LTS on 2026-10-28 (through 2029-04-30).
 
 [`.github/workflows/node-support-window.yml`](../.github/workflows/node-support-window.yml)
 runs it weekly, since the events are years apart, and files an ISSUE rather than
@@ -440,7 +441,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- @cloudflare/config 1.0.0-rc.4 is the exact root pin for the helpers
+- @cloudflare/config 1.0.0-rc.5 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -903,41 +904,3 @@ match Bun's `mock.module`: `cal/test/preload.ts` uses that API for the
 
 `[lint]` names no plugins: Bun's built-in ones need no loading, and a
 `plugins` list there loads ESLint plugin packages, which run in JavaScript.
-
-## Vendored bundle: @chenglou/pretext
-
-`src/client/garage/pretext.lib.js` is @chenglou/pretext 1.0.0 (published
-2026-10-14), the one third-party JavaScript the site ships. `/garage/pretext`
-imports it on that page only, and the build serves it as a page-scoped `/a/`
-asset. It is a bundle rather than a `package.json` dependency, so neither
-`deps-pin.yml` nor `minimumReleaseAge` sees it: a new release reaches it only
-through a person.
-
-`bun tools/vendor-pretext.ts`, run under the pinned bun, is the recipe. It
-fetches the registry tarball, refuses it unless its sha512 matches the one
-pinned in the script, and runs
-`bun build dist/layout.js --format=esm --minify` with a license banner. It
-also writes `pretext.lib.d.ts`, upstream's `dist/layout.d.ts` with its one
-import inlined, which is why `config/tsconfig.browser.json` no longer has to
-type-check the minified bundle. Two runs on 2026-10-17 under
-1.4.3-canary.20261013.1 wrote the same bytes.
-
-0.0.7, vendored 2026-06-02 in 978f1f7a, recorded no recipe, and none of the three `bun build` flag sets tried on
-2026-10-17 reproduces its 47,832 bytes (`--minify` came closest, at 48,358). That is the gap this section and the script close.
-
-To update:
-
-1. Set `VERSION` and `INTEGRITY` in the script from the registry's `dist`
-   record, wait out the same 24 hours `minimumReleaseAge` would, and run it.
-2. Read that version's `CHANGELOG.md` for anything the page calls. 1.0.0 moved
-   `layoutNextLine()`'s width before its cursor, and it throws a `RangeError`
-   for a font string Canvas ignores.
-3. Check the three demos on `/garage/pretext` in a browser, and the page's
-   prose about versions and sizes.
-4. Label the PR `hashed-asset`: the bundle's `/a/` URL re-mints (gotcha 35),
-   and the dictionary roll after release adds the new bytes to `src/dict/a-dict`.
-
-Sizes on the wire, brotli q11 as served: 12,635 B at 0.0.7, 34,710 B at 1.0.0.
-Upstream's changelog puts about 23 KB gzipped of the 1.0 bundle in each
-browser's line-break and grapheme data and the code that reads it, which
-replaced pretext's own break rules.

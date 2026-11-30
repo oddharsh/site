@@ -5,12 +5,17 @@
 
 import { browserJavaScript } from "./lib/browser-source.ts";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { parseCss } from "./lib/css-parse.ts";
+import { dashesInText, proseDashes } from "./lib/prose-dashes.ts";
+import type { ProseDash } from "./lib/prose-dashes.ts";
+import { siteConfig } from "./lib/site-config.ts";
 import { footnoteProblems } from "./lib/footnotes.ts";
 import { closeTagSource } from "./lib/html-raw-text.ts";
+import { readManifest } from "./gen-manifest.ts";
 import { validateUnderstanding } from "../pipelines/content/page-contract.ts";
 import { pageHtml as renderLwePage } from "../pipelines/lwe/generate.ts";
 import { pageHtml as renderGaragePage } from "../pipelines/garage/generate.ts";
@@ -95,6 +100,38 @@ for (const file of garageSpecFiles) {
   // months) fails here instead of being dropped by the next regeneration.
   const published = await readFile(join(ROOT, "src/pages/garage", `${spec.id}.html`), "utf8");
   assert.equal(html, published, `src/pages/garage/${spec.id}.html: run node pipelines/garage/generate.ts page ${spec.id}`);
+}
+
+// Every Garage page has one title, held in site-manifest.json, and it follows
+// the rules in pipelines/garage/README.md ("Titles"). Each page used to carry
+// up to three, mostly fragments, until 2026-11-09.
+const TITLE_BREAKS: [RegExp, string][] = [
+  [/,/, "a comma"],
+  [/;/, "a semicolon"],
+  [/:/, "a colon"],
+  [/[()]/, "a parenthetical"],
+  [/["“”]/, "quotation marks"],
+  [/\binstead of\b|\brather than\b/i, "an instead-of contrast"],
+  [/—/, "an em dash"],
+  [/\.$/, "a trailing period"],
+];
+const garageTitles: { path: string; title: string }[] = readManifest().surfaces.filter((s) => s.path.startsWith("/garage/"));
+assert.ok(garageTitles.length >= 25, `site-manifest.json yielded ${garageTitles.length} Garage titles; did its shape change?`);
+const unescape = (s) =>
+  s
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
+for (const { path, title } of garageTitles) {
+  for (const [rule, what] of TITLE_BREAKS) assert.doesNotMatch(title, rule, `${path}: the title has ${what}: ${title}`);
+  const words = title.split(/\s+/).length;
+  assert.ok(words <= 11, `${path}: the title runs ${words} words, over 11: ${title}`);
+  const html = await readFile(join(ROOT, "src/pages", `${path}.html`), "utf8").catch(() => null);
+  if (html === null) continue; // /garage/dyno is a document the Worker builds
+  const h1 = unescape((html.match(/<h1>([\s\S]*?)<\/h1>/)?.[1] ?? "").replace(/\s*<span class="badge[^"]*">[^<]*<\/span>/, ""));
+  assert.equal(h1, title, `${path}: the h1 says "${h1}" where site-manifest.json says "${title}"`);
+  const head = unescape(html.match(/<title>([^<]*)<\/title>/)?.[1] ?? "");
+  assert.equal(head, `aadhar.sh${path}: ${title}`, `${path}: the <title> says "${head}"`);
 }
 const garageFixture = {
   id: "contract-fixture",
@@ -213,6 +250,106 @@ for (const file of pageFiles) {
   assert.deepEqual(footnoteProblems(page), [], `src/pages/${file}: footnotes out of step`);
 }
 assert.doesNotMatch(await readFile(join(ROOT, "src/styles/lwe-base.css"), "utf8"), restatesDefaults, "lwe-base.css restates page defaults luna.css owns");
+
+// No em dash in any page's prose (gotcha 32), in the static pages and in every
+// document the Worker renders. tools/lib/prose-dashes.ts says what counts as
+// prose and why a value placeholder does not.
+const dashProblems: string[] = [];
+const reportDashes = (doc: string, found: ProseDash[]) => {
+  for (const d of found) dashProblems.push(`${doc} (${d.where}): ${d.context}`);
+};
+for (const file of (await readdir(join(ROOT, "src/pages"), { recursive: true })).filter((f) => f.endsWith(".html")).sort()) {
+  reportDashes(`src/pages/${file}`, proseDashes(await readFile(join(ROOT, "src/pages", file), "utf8")));
+}
+// The Worker's documents, rendered in this process with no bindings, so each
+// data-backed one answers its fallback (the /reading empty state is one). Each
+// island fragment is rendered beside its shell, since the shell bakes none of
+// its text. A page in site-manifest.json with no file in src/pages must have a
+// row here or in NOT_DOCUMENTS, so a new Worker page cannot skip the check.
+{
+  const worker = (m: string) => import(join(ROOT, "src/worker", m));
+  const serendipity = () => import(join(ROOT, "serendipity/serendipity.ts"));
+  // The posts and their text, from where the build copies them into /writing.
+  const content = {
+    async fetch(input: RequestInfo) {
+      const file = Bun.file(join(ROOT, "src/content", new URL(new Request(input).url).pathname));
+      return (await file.exists()) ? new Response(file) : new Response("not found", { status: 404 });
+    },
+  };
+  // Workers Cache, as a cache that never hits: cachedRender then renders, which
+  // is the path under test. Bun has no `caches`.
+  const miss = { match: async () => undefined, put: async () => {} };
+  (globalThis as { caches?: unknown }).caches ??= { default: miss, open: async () => miss };
+  const env = { ASSETS: content };
+  const ctx = { waitUntil() {}, passThroughOnException() {} };
+  const get = (path: string) => new Request(`https://aadhar.sh${path}`, { headers: { "accept": "text/html", "sec-fetch-dest": "document" } });
+  const checkpoints = { points: JSON.parse(await readFile(join(ROOT, "src/worker/checkpoints.json"), "utf8")), state: "ok" };
+  const posts: { slug: string }[] = JSON.parse(await readFile(join(ROOT, "src/content/writing/posts.json"), "utf8"));
+  const calVars = (await siteConfig()).vars as Record<string, string>;
+  const WORKER_DOCUMENTS: Record<string, () => Promise<Response>> = {
+    "/photos": async () => (await worker("photos.ts")).handlePhotos(get("/photos"), env, ctx),
+    "/whoareyou": async () => (await worker("whoareyou.ts")).renderWhoareyouPage(),
+    "/whoareyou/values.html": async () => (await worker("whoareyou.ts")).handleWhoareyouValues(get("/whoareyou/values.html"), env, ctx),
+    "/security": async () => (await worker("security.ts")).renderSecurityCenter(),
+    "/updates": async () => (await worker("updates.ts")).renderWindowsUpdate(checkpoints),
+    "/restore": async () => (await worker("updates.ts")).renderSystemRestore(checkpoints),
+    "/around": async () => (await worker("around.ts")).renderAroundPage(),
+    "/around/snapshot.html": async () => (await worker("around.ts")).handleAroundSnapshot(get("/around/snapshot.html"), env, ctx),
+    "/serendipity": async () => (await serendipity()).renderSerendipityPage(),
+    "/serendipity/mcp-info": async () => (await serendipity()).renderMcpInfoPage(),
+    "/coffee": async () => new Response((await import(join(ROOT, "cal/src/templates.ts"))).bookingPage({ ...calVars, BASE_PATH: "/coffee" })),
+    "/writing": async () => (await worker("writing.ts")).renderWritingIndex(env),
+    "/writing/no-such-note": async () => (await worker("writing.ts")).renderWritingPost("no-such-note", env),
+    "/reading": async () => (await worker("reading.ts")).renderReadingPage(),
+    "/reading/list.html": async () => (await worker("reading.ts")).handleReadingList(get("/reading/list.html"), env, ctx),
+    "/lens": async () => (await worker("lens.ts")).renderLensShell(),
+    "/garage/dyno": async () => (await worker("dyno.ts")).renderDynoPage(),
+    "/garage/dyno/pulls.html": async () => (await worker("dyno.ts")).handleDynoPulls(get("/garage/dyno/pulls.html"), env, ctx),
+    "/bot": async () => (await worker("bot.ts")).renderBotPage(),
+    "/about": async () => (await worker("trust.ts")).renderAboutPage(),
+    "/contact": async () => (await worker("trust.ts")).renderContactPage(),
+    "/privacy": async () => (await worker("trust.ts")).renderPrivacyPage(),
+    "/developers": async () => (await worker("trust.ts")).renderDevelopersPage(),
+    "/inbox": async () => (await worker("inbox.ts")).renderInboxPage(),
+    "/inbox/mail.html": async () => (await worker("inbox.ts")).handleInboxMail(get("/inbox/mail.html"), env, ctx),
+    "/search": async () => (await worker("search.ts")).renderSearchPage(),
+    "/lens/census": async () => (await worker("census.ts")).renderCensusPage(),
+    "/lens/census/table.html": async () => (await worker("census.ts")).handleCensusTable(get("/lens/census/table.html"), env),
+    "/ledger": async () => (await worker("ledger.ts")).renderLedgerPage(),
+    "/ledger/lines.html": async () => (await worker("ledger.ts")).handleLedgerLines(get("/ledger/lines.html"), env, ctx),
+    "/guestbook": async () => (await worker("guestbook.ts")).renderGuestbookPage(),
+    "/guestbook/entries.html": async () => (await worker("guestbook.ts")).handleGuestbookEntries(get("/guestbook/entries.html"), env),
+    "/run": async () => (await worker("run.ts")).renderRun(),
+  };
+  for (const { slug } of posts) WORKER_DOCUMENTS[`/writing/${slug}`] = async () => (await worker("writing.ts")).renderWritingPost(slug, env);
+  // The terminal tools put their whole page in one <pre class="tool-out">,
+  // which proseDashes skips as code, so each is read twice: the document for
+  // its <head>, and its .txt twin for the frame a reader sees.
+  const TOOLS = ["finger", "radar", "dict", "cache", "encode", "agent-ready"];
+  for (const tool of TOOLS) WORKER_DOCUMENTS[`/${tool}`] = async () => (await worker("terminal.ts")).handleTool(get(`/${tool}`), env, ctx);
+  const NOT_DOCUMENTS: Record<string, string> = {
+    "/rn": "a browser gets a 302 to the Spotify playlist; the page has no text of its own",
+  };
+  const manifestPages = readManifest().surfaces.map((s) => s.path);
+  const pageFile = (path: string) => [`${path}.html`, `${path}/index.html`].some((f) => existsSync(join(ROOT, "src/pages", f)));
+  const unchecked = manifestPages.filter((p) => p !== "/" && !pageFile(p) && !(p in WORKER_DOCUMENTS) && !(p in NOT_DOCUMENTS));
+  assert.deepEqual(unchecked, [], `site-manifest.json pages with no file in src/pages and no row in WORKER_DOCUMENTS: ${unchecked.join(", ")}`);
+  for (const [path, render] of Object.entries(WORKER_DOCUMENTS)) {
+    const html = await (await render()).text();
+    assert.ok(html.length > 0, `${path}: the renderer returned an empty body`);
+    reportDashes(path, proseDashes(html));
+  }
+  for (const tool of TOOLS) {
+    const frame = await (await (await worker("terminal.ts")).handleTool(get(`/${tool}.txt`), env, ctx)).text();
+    // A frame's line ends are edges, the way an element's are in a document.
+    reportDashes(`/${tool}.txt`, dashesInText(frame.replaceAll("\n", "\u0001"), "frame"));
+  }
+}
+assert.equal(
+  dashProblems.length,
+  0,
+  `page prose contains ${dashProblems.length} em dashes (gotcha 32); use a colon, comma, period or parentheses:\n  ${dashProblems.join("\n  ")}`,
+);
 
 const invalidUnderstanding = JSON.parse(JSON.stringify(garageFixture.understanding));
 invalidUnderstanding.questions[0].options[1].ok = true;

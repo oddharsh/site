@@ -164,8 +164,11 @@ skips it.
     Checked by: nothing (judgment).
 
 32. **`bun run pages:check` lints page text and is required.** It bans em
-    dashes, AI filler and "X, not Y" negations, but only in the quiz and
-    editorial fields; lint your own diff for the rest. #1001 folded CI into
+    dashes in the prose of every static page and every document the Worker
+    renders (`tools/lib/prose-dashes.ts` says what counts, since 2026-11-28),
+    and bans AI filler and "X, not Y" negations in the quiz and editorial
+    fields only; lint your own diff for the rest. A tool frame shown only for
+    an inspected target is out of its reach. #1001 folded CI into
     one job on 2026-09-28 and left it out until 2026-10-14; `contract-ci-required-gate` now fails
     if `validate` stops running it.
     Checked by: `tools/check-page-contracts.ts`, `tools/tests/contract-ci-required-gate.test.ts`.
@@ -210,6 +213,14 @@ skips it.
     `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
     (oven-sh/bun#39247). Bun tests that dispatch through the harness wrap
     their body in `underNode()`. Check support per command, never per tool.
+    Wrangler's `createTestHarness()` hits the same bug: under bun it answers
+    every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
+    bun 1.4.4, node 26.13.1). That holds `routes:check`, `routes:check:remote`,
+    `browser:check`, `act:check` and `test:workerd` on node; under bun,
+    `browser:check` reads the 503 as an unstyled page and exits 2 (BLIND).
+    When the `fetch-honours-dispatcher` watch in
+    `tools/lib/upstream-watches.ts` reads landed, rerun those five under bun.
+    `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 
 39. **A dev server on your port may belong to another checkout.** Check the
@@ -1343,3 +1354,24 @@ skips it.
     do not each store a duplicate response at the edge. Browser cache policy
     stays unchanged. Empty or already-encoded asset-layer deltas fall back too.
     Checked by: `src/worker/lib/tests/contract-dictionary-names-agree-between-build-and-worker.test.ts`, `src/worker/lib/tests/contract-dictionary-fallbacks-keep-caches-safe.test.ts`.
+122. **A plant read after another plant can't see what only the first press
+    does.** nav.ts brings a window to the front on any press inside it that
+    isn't already on top, by writing its inline `z-index`. The window carries
+    no `axp-` name, so act:check counted that write as the first pressed
+    control's effect, and a dead first button read alive on every page. The
+    planted inert button never met it, because the planted thrower was
+    pressed before it and took the raise. A button planted first in
+    `/lwe/knots` read alive in 3 of 3 runs, credited with `attr:style` on
+    `div.window`. The observer now skips a window's style change when only
+    its `z-index` moved, and the inert plant is pressed first.
+    Checked by: `tools/check-interactions.ts`.
+123. **A minify differential across two picks needs `--classes` on every record.**
+    Build step 5e mints class names from the shipped scripts, so a changed
+    pick renames classes on every page. A plain `record` keeps the served
+    names, and on 2026-11-28 the nav-run.js re-pick read as 80 of 80 pages
+    differing, each at a renamed class, while `--classes` records read 4 of
+    80, none from the pick. The noise controls can't mask it, since every
+    picks-off record agrees on the old names. `record` now writes
+    `record.meta` (the flag and a digest of `.build/class-names.json`), and
+    `diff` refuses records whose class maps differ unless all used `--classes`.
+    Checked by: `tools/tests/contract-a-minify-diff-refuses-plain-records-across-class-maps.test.ts`.

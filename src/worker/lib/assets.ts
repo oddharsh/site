@@ -543,8 +543,9 @@ export async function servePrecompressedShell(request, env, url: URL) {
 // shell path: without it the runtime would brotli these already-brotli bytes.
 //
 // js and css joined on 2026-09-16, for the scripts that live under a section
-// prefix rather than in the content-hashed shell (/lwe/ask.js, the vendored
-// /garage/pretext.lib.js) and for the readable .src.js / .src.css twins. html is
+// prefix rather than in the content-hashed shell (/lwe/ask.js and, until
+// 2026-11-30, the vendored /garage/pretext.lib.js) and for the readable .src.js /
+// .src.css twins. html is
 // deliberately NOT a member: `/garage/horizon.html` reaches serveStaticPage's
 // extension branch too, and a twin lookup there would answer the page at a
 // second URL with a 200 where the asset layer redirects it to the canonical one.
