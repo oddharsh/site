@@ -632,6 +632,43 @@
       93.36 and butteraugli 0.143 against 0.189. <code>tools/photos/gen-jxl-source-crops.ts</code>
       rebuilds the crops from the two R2 files.</p>
 
+    <h3 id="archive-sweep">The sweep behind the HIF archives <span class="badge review">measured</span></h3>
+    <p class="note">Every published HIF photo went through it, all 119, split by alternating sorted
+      stems into 60 to tune on and 59 held out. The reference is sips&apos;s 16-bit decode of each
+      HIF with its metadata chunks stripped, so every file compares in sensor orientation (the same
+      rotation trap <a href="/garage/ig-prep">ig-prep</a> measures before it trusts a decoder). Per
+      photo, <code>tools/photos/hif-archive.ts</code> bisects the encoder&apos;s distance for the
+      largest one, the fewest bytes, whose encode still beats the old archive on SSIMULACRA2 and
+      butteraugli both.</p>
+    <p class="note">Each bar first had to read a number already known. Through djpeg, XT509488
+      scored 88.15, the figure in the archive-cost table above. Through the corrected path, the repack
+      decoded at 8 bits, XT509890 scored 93.39 against 93.36 from an independent decode.</p>
+    <p class="note">Against that corrected bar, on 2026-10-14, with cjxl <code>-e 7 -p</code> as the
+      encoder. 118 of the 119 finished; XT508830 failed a read from R2.</p>
+    <table class="enc-table">
+      <thead><tr><th></th><th>median or count</th><th>range</th></tr></thead>
+      <tbody>
+        <tr><td>photos that shrank</td><td class="num">99 of 118</td><td></td></tr>
+        <tr><td>their saving</td><td class="num">9.4%</td><td class="num">0.5%&nbsp;to&nbsp;37.3%</td></tr>
+        <tr><td>kept the repack, since only a larger file won</td><td class="num">19</td><td></td></tr>
+        <tr><td>distance</td><td class="num">0.163</td><td class="num">0.088&nbsp;to&nbsp;0.444</td></tr>
+        <tr><td>all 118</td><td class="num"><b>&minus;8.6%</b></td><td class="num">2.43&nbsp;to&nbsp;2.22&nbsp;GB</td></tr>
+      </tbody>
+    </table>
+    <p class="note">The two halves read &minus;8.1% and &minus;9.1%, so the held-out photos agree with
+      the ones the search was tuned on. The real run two days later re-encoded 102, kept 16 and found
+      the canary already done; the 9.8% above counts only the 102 files that changed. Effort 9, tried
+      on the first sweep, saved 0.1% for 40% more encode time and was left off.</p>
+    <p class="note"><b>The encoder moved on 2026-11-05.</b> jixel, a Rust JPEG XL encoder, ran the same
+      bisection against cjxl&apos;s <code>-p</code> files on 8 HIFs and came out smaller at matched
+      quality on 8 of 8, median 2.6%. Only its progressive-DC mode keeps the early paint: a whole frame
+      from the first 3 to 5&nbsp;KB, where plain cjxl waited for 478&nbsp;KB. Against the real bars
+      on 10 HIFs, all 10 went direct at a median 7.5% under the cjxl archives R2 served, including
+      3 that cjxl had to leave as repacks. It costs 9 encodes and a median 9.4 minutes a photo,
+      about twice cjxl. The migration skips any archive already encoded from its HIF, so moving the
+      102 onto jixel would take a run of its own. <a href="/garage/ranges">ranges</a> reads these
+      same files in pieces through Cloudflare&apos;s cache.</p>
+
     <h2>What aadhar.sh actually ships</h2>
     <ul class="enc-ships">
       <li><b>AVIF primary</b> (<code>q63</code>, <code>4:4:4</code> color / <code>4:0:0</code> gray) +
@@ -647,7 +684,7 @@
       <li><b>Full-res originals in R2 as JPEG XL</b>, one progressive file per photo. A JPG-source
         original is the camera&apos;s file, rearranged by <code>jpegtran</code> and repacked by cjxl,
         both lossless, so <code>djxl -J</code> rebuilds it. A HIF photo&apos;s is encoded from the HIF
-        at the fewest bytes that beat its old <code>q100 4:2:2</code> JPEG as a browser decodes it.
+        (by cjxl in the October migration, by jixel for photos added since 2026-11-05) at the fewest bytes that beat its old <code>q100 4:2:2</code> JPEG as a browser decodes it.
         When nothing smaller wins, it stays that JPEG&apos;s repack. The true HEIF originals stay on
         local disk.</li>
     </ul>
