@@ -373,6 +373,12 @@ export const AGENT_SURFACES = [
     "description": "Five PRs swapped page scripts for HTML and CSS. Measured in three engines for pixels, bytes, work per press, keyboard and the XP look."
   },
   {
+    "path": "/garage/coffee-races",
+    "title": "A model checker found six races in the coffee booking flow",
+    "mimeType": "text/html",
+    "description": "A TLA+ model of the /coffee booking flow found six interleavings across three stores that can't commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold."
+  },
+  {
     "path": "/bot",
     "title": "AadharshBot",
     "mimeType": "text/html",
@@ -475,6 +481,7 @@ export const WEBMENTION_PATHS = [
   "/garage/speculation",
   "/garage/controls",
   "/garage/html-over-js",
+  "/garage/coffee-races",
   "/inbox"
 ];
 export const WEBMENTION_SECTIONS = [

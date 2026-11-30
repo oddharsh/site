@@ -191,7 +191,7 @@
   </url>
   <url>
     <loc>https://aadhar.sh/garage/wire</loc>
-    <lastmod>2026-07-23</lastmod>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>
@@ -246,7 +246,7 @@
   </url>
   <url>
     <loc>https://aadhar.sh/garage/encoding</loc>
-    <lastmod>2026-10-23</lastmod>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>
@@ -277,6 +277,12 @@
   <url>
     <loc>https://aadhar.sh/garage/html-over-js</loc>
     <lastmod>2026-11-27</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://aadhar.sh/garage/coffee-races</loc>
+    <lastmod>2026-11-30</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.3</priority>
   </url>

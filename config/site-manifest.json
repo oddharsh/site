@@ -1072,6 +1072,23 @@
       }
     },
     {
+      "path": "/garage/coffee-races",
+      "title": "A model checker found six races in the coffee booking flow",
+      "section": "garage",
+      "kind": "content",
+      "description": "A TLA+ model of the /coffee booking flow found six interleavings across three stores that can't commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold.",
+      "hint": "coffee-races: step through the booking race a TLA+ model found",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
       "path": "/bot",
       "title": "AadharshBot",
       "section": "identity",
