@@ -1,7 +1,7 @@
 {
   "$comment": "Machine-owned. Per-input hashes for config/derivations.json, so a stale result can name what moved. Written by `bun run derive:check -- --lock`; do not hand-edit.",
   "files": {
-    "config/site-manifest.json": "465f5cc96e9e792f7e9257b9faef51811a01db714ef32a2f8d329b8eb1e8fdcf",
+    "config/site-manifest.json": "efca9d40714a1e0ae4e9697be3d52c2adfe1e8414438338c4e72a2d57ef21fde",
     "images/alt#L1000069_3": "set",
     "images/alt#L1009919_2": "set",
     "images/alt#L1009920": "set",
