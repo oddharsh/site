@@ -5,7 +5,7 @@
 //
 //   bun run parity:diff ../base                          # every page that serves a different document
 //   bun run parity:diff ../base --max-pages 4            # the first 4 of them, in manifest order
-//   bun run parity:diff ../base --only /garage/gpt56,/lwe/tee   # these pages, changed or not
+//   bun run parity:diff ../base --only /garage/dyno,/lwe/tee   # these pages, changed or not
 //   bun run parity:diff ../base --only /access --engines webkit --shots .parity
 //   bun run parity:diff ../base --only /writing --out parity.json
 //   bun run parity:diff ../base --head ../pr --only /lens   # HEAD is another checkout

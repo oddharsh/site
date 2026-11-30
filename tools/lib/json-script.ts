@@ -17,9 +17,9 @@
 // JSON.parse unescapes `\/` and `<` back to literal characters and
 // JSON.stringify never re-escapes `<`, so a string authored safely as
 // `"<\/script>"` would come out of the round trip as a live close tag and
-// truncate the element at that point. Zero blocks carry either sequence today
-// and one (garage/typed-config) already carries a deliberate `<`, which
-// is the shape of the future bug. Two guards, one for each sequence, and the
+// truncate the element at that point. Zero blocks carry either sequence today,
+// and garage/typed-config carried a deliberate `<` until the page retired on
+// 2026-11-30, which is the shape of the future bug. Two guards, one for each sequence, and the
 // output is checked for both on every build so the guard failing is a red
 // build rather than a silent truncated quiz.
 
