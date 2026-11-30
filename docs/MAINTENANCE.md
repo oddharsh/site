@@ -1370,7 +1370,8 @@ To re-pick, after a build:
 bun run minify:pick          # stale picks only; --all re-picks every script
 ```
 
-That takes about 30 s, mostly pretext.lib.js. A changed pick re-mints that
+Until 2026-11-30 that took about 30 s, mostly the vendored pretext bundle,
+which retired with its page. A changed pick re-mints that
 script's `/a/` URL, so the PR takes the `hashed-asset` label. Before merging a
 changed pick, run the Chrome page differential that `tools/minify-pick.ts`'s
 header spells out: 3 records of the `MINIFY_PICKS=off` build, 1 of the pick

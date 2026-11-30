@@ -173,9 +173,7 @@ function main() {
   const problems = baselineProblems(actual, declared, inScope);
 
   if (full) {
-    // The vendored pretext bundle is minified upstream code with its own
-    // declaration beside it (tools/vendor-pretext.ts), so no program checks it.
-    const NOT_SOURCE = ["src/dict/", "tools/fixtures/", "src/client/garage/pretext.lib.js"];
+    const NOT_SOURCE = ["src/dict/", "tools/fixtures/"];
     // Untracked files count: a new module outside every program has to fail
     // here before `git add`, not first in CI (gotcha 91).
     const owned = repoFiles([], REPO).filter((f) => /\.(?:js|mjs|cjs|ts)$/.test(f) && !NOT_SOURCE.some((prefix) => f.startsWith(prefix)));

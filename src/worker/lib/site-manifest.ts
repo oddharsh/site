@@ -223,12 +223,6 @@ export const AGENT_SURFACES = [
     "description": "AppleFontSmoothing 0 to 3 measured on macOS 27.2, subpixel versus greyscale antialiasing, ClearType, and why external monitors blur on a Mac."
   },
   {
-    "path": "/garage/blueprint",
-    "title": "Fable 5 reads every file and draws the rebuild plan",
-    "mimeType": "text/html",
-    "description": "The teardown's sequel: Fable 5 read every file in the repo and drew the blueprint it would rebuild from."
-  },
-  {
     "path": "/garage/chunks",
     "title": "FastCDC splits files into content-addressed chunks in the browser",
     "mimeType": "text/html",
@@ -265,12 +259,6 @@ export const AGENT_SURFACES = [
     "description": "Shipping brotli q11 and zstd shared-dictionary deltas: what the edge really does, three platform limits that turned out innocent, and the one-line bug behind all of them."
   },
   {
-    "path": "/garage/gpt56",
-    "title": "5.6 Sol's performance pass came down to three changes",
-    "mimeType": "text/html",
-    "description": "The performance pass outlined with 5.6 Sol: the bytes, cache boundaries, and first-paint decisions."
-  },
-  {
     "path": "/garage/horizon",
     "title": "Web features wait here until a second engine ships them",
     "mimeType": "text/html",
@@ -295,18 +283,6 @@ export const AGENT_SURFACES = [
     "description": "The site on the rollers: worker bundle, pages, and client assets weighed nightly, charted over time."
   },
   {
-    "path": "/garage/octane",
-    "title": "Nextane's benchmark gets a row for a site with no framework",
-    "mimeType": "text/html",
-    "description": "Nextane's 60.9% win over Next.js, re-measured on the live demo, then given the row every framework benchmark leaves out: a site that ships no framework at all."
-  },
-  {
-    "path": "/garage/pretext",
-    "title": "pretext measures multiline text without touching the DOM",
-    "mimeType": "text/html",
-    "description": "chenglou/pretext measures and lays out multiline text with canvas as ground truth instead of the DOM."
-  },
-  {
     "path": "/garage/pqc",
     "title": "workerd signs the crawler's ML-DSA-44 header in 0.12 ms",
     "mimeType": "text/html",
@@ -317,12 +293,6 @@ export const AGENT_SURFACES = [
     "title": "nytimes.com refuses 4 real crawler tokens and admits 2 fake ones",
     "mimeType": "text/html",
     "description": "Sixteen identities against eleven sites: two invented user-agent strings cleared a wall four documented crawler tokens could not, one site caught the lie, and Reddit served a link-preview bot 1,640 words where a browser got one."
-  },
-  {
-    "path": "/garage/hidden-flags",
-    "title": "Wrangler accepts 19 hidden flags whether they do anything",
-    "mimeType": "text/html",
-    "description": "Nineteen hidden flags in one CLI, and the control that separates an option being accepted from an option doing anything: on a closed schema those are two questions, and the first one is free."
   },
   {
     "path": "/garage/htmx",
@@ -341,12 +311,6 @@ export const AGENT_SURFACES = [
     "title": "Scroll-driven animations draw the XP file-copy progress bar",
     "mimeType": "text/html",
     "description": "Scroll-driven animations in a period-correct Windows XP idiom: the Luna file-copy progress bar and more."
-  },
-  {
-    "path": "/garage/teardown",
-    "title": "Fable 5's audit found homepage HTML served at thumbnail URLs",
-    "mimeType": "text/html",
-    "description": "What Fable 5's multi-agent audit found and fixed across aadhar.sh, from a cache-poisoning hole on down."
   },
   {
     "path": "/garage/tooltips",
@@ -487,26 +451,20 @@ export const WEBMENTION_PATHS = [
   "/lwe/lean",
   "/lwe/fuse",
   "/lwe/smoothing",
-  "/garage/blueprint",
   "/garage/chunks",
   "/garage/cloudflare",
   "/garage/encoding",
   "/garage/ig-prep",
   "/garage/resample",
   "/garage/compression",
-  "/garage/gpt56",
   "/garage/horizon",
   "/garage/iroh",
   "/garage/masonry",
-  "/garage/octane",
-  "/garage/pretext",
   "/garage/pqc",
   "/garage/useragent",
-  "/garage/hidden-flags",
   "/garage/htmx",
   "/garage/safari27",
   "/garage/scroll",
-  "/garage/teardown",
   "/garage/tooltips",
   "/garage/wire",
   "/garage/workers",

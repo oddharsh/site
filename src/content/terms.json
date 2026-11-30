@@ -9,11 +9,6 @@
     "plain": "The HTTP request header where a browser lists the compression formats it can decode, such as gzip, br and zstd.",
     "src": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Accept-Encoding"
   },
-  "agent2agent": {
-    "label": "Agent2Agent",
-    "plain": "An open protocol that lets AI agents built by different companies find each other and hand off tasks.",
-    "src": "https://a2a-protocol.org/"
-  },
   "ai-gateway": {
     "label": "AI Gateway",
     "plain": "Cloudflare's proxy for calls to AI models. It logs requests and responses, counts tokens and cost, and can cache or rate-limit calls.",
@@ -149,11 +144,6 @@
     "plain": "A video standard whose matrix converts red, green and blue into one brightness and two colour channels, with red weighted at 0.299 of brightness.",
     "src": "https://en.wikipedia.org/wiki/Rec._601"
   },
-  "bun": {
-    "label": "Bun",
-    "plain": "A JavaScript runtime that also bundles a package manager, bundler and test runner, built to work as a replacement for Node.js.",
-    "src": "https://en.wikipedia.org/wiki/Bun_(software)"
-  },
   "butteraugli": {
     "label": "Butteraugli",
     "plain": "Google's perceptual metric that estimates how visible the differences between two images are to a human eye. Lower is better.",
@@ -254,11 +244,6 @@
     "plain": "A Cloudflare Workers feature for multi-step jobs that saves progress after each step and retries the ones that fail.",
     "src": "https://developers.cloudflare.com/workflows/"
   },
-  "cls": {
-    "label": "Cumulative Layout Shift",
-    "plain": "A score for how much visible content jumps around while a page loads; lower is better, and 0 means nothing moved.",
-    "src": "https://developer.mozilla.org/en-US/docs/Glossary/CLS"
-  },
   "collatz-conjecture": {
     "label": "Collatz conjecture",
     "plain": "An unproven claim that repeatedly halving even numbers and turning odd n into 3n + 1 always reaches 1, from any positive starting number.",
@@ -293,11 +278,6 @@
     "label": "Content-defined chunking",
     "plain": "Splitting a file wherever its own bytes match a pattern, so an insertion only moves the boundaries near it and the other chunks stay identical.",
     "src": "https://en.wikipedia.org/wiki/Rolling_hash#Content-based_slicing_using_a_rolling_hash"
-  },
-  "content-negotiation": {
-    "label": "content negotiation",
-    "plain": "The HTTP mechanism where one URL can answer in different formats, such as HTML or Markdown, depending on what the client says it accepts.",
-    "src": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Content_negotiation"
   },
   "context-window": {
     "label": "Context window",
@@ -344,11 +324,6 @@
     "plain": "A basic, well-studied building block of cryptography, such as a hash function or a cipher, that larger protocols are built from.",
     "src": "https://en.wikipedia.org/wiki/Cryptographic_primitive"
   },
-  "csp": {
-    "label": "Content Security Policy",
-    "plain": "A header that tells the browser which sources a page may load scripts, styles and other resources from, to block injected code.",
-    "src": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP"
-  },
   "css-custom-properties": {
     "label": "CSS custom properties",
     "plain": "Variables written in CSS, named with two leading dashes, that other style rules can read and JavaScript can change.",
@@ -389,11 +364,6 @@
     "plain": "A list of things to block, where anything not on the list is allowed through by default.",
     "src": "https://en.wikipedia.org/wiki/Blacklist_(computing)"
   },
-  "dependency-array": {
-    "label": "dependency array",
-    "plain": "The list of values a React hook watches; the hook runs again only when one of them changes.",
-    "src": "https://react.dev/reference/react/useEffect"
-  },
   "diaphragm": {
     "label": "diaphragm",
     "plain": "The thin membrane in a speaker or headphone that moves back and forth to push air and make sound.",
@@ -429,11 +399,6 @@
     "plain": "A widely used digital signature scheme built on an elliptic curve, with 32-byte public keys and 64-byte signatures that are fast to make and check.",
     "src": "https://en.wikipedia.org/wiki/EdDSA"
   },
-  "edge": {
-    "label": "the edge",
-    "plain": "A network of servers spread around the world close to users, so each request is answered from somewhere nearby.",
-    "src": "https://en.wikipedia.org/wiki/Edge_computing"
-  },
   "entropy": {
     "label": "entropy",
     "plain": "A measure of how unpredictable data is. The less predictable the bytes, the less a compressor can shrink them.",
@@ -464,11 +429,6 @@
     "plain": "Metadata a camera writes into a photo: exposure settings, date, lens, and an Orientation tag saying which way up to show it.",
     "src": "https://en.wikipedia.org/wiki/Exif"
   },
-  "exit-code": {
-    "label": "exit code",
-    "plain": "The number a program reports when it finishes; 0 means success and anything else signals an error.",
-    "src": "https://en.wikipedia.org/wiki/Exit_status"
-  },
   "exploit": {
     "label": "exploit",
     "plain": "Code or a technique that uses a bug to make a system do something its makers never intended, like leak data or run an attacker's code.",
@@ -488,11 +448,6 @@
     "label": "firmware",
     "plain": "Low-level software stored on a device's chips that starts and controls the hardware, beneath the operating system.",
     "src": "https://en.wikipedia.org/wiki/Firmware"
-  },
-  "first-paint": {
-    "label": "first paint",
-    "plain": "The moment the browser first draws anything on screen after it starts loading a page.",
-    "src": "https://developer.mozilla.org/en-US/docs/Glossary/First_paint"
   },
   "fixed-point": {
     "label": "fixed point",
@@ -614,11 +569,6 @@
     "plain": "A trick that lets two devices behind home routers or firewalls connect directly, by having both send packets toward each other at the same time.",
     "src": "https://en.wikipedia.org/wiki/Hole_punching_(networking)"
   },
-  "htmlrewriter": {
-    "label": "HTMLRewriter",
-    "plain": "A Cloudflare Workers API that edits HTML while it streams through, changing elements on the fly without holding the whole page in memory.",
-    "src": "https://developers.cloudflare.com/workers/runtime-apis/html-rewriter/"
-  },
   "http-304": {
     "label": "304 Not Modified",
     "plain": "The HTTP status code saying the browser's cached copy is still current, so the server sends no body.",
@@ -634,11 +584,6 @@
     "plain": "The HTTP status code meaning the server understood the request and refuses to serve it.",
     "src": "https://www.rfc-editor.org/rfc/rfc9110.html#status.403"
   },
-  "http-cache": {
-    "label": "HTTP cache",
-    "plain": "The browser's store of earlier responses, which it reuses instead of downloading again for as long as the server's cache headers allow.",
-    "src": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching"
-  },
   "http-message-signatures": {
     "label": "HTTP Message Signatures",
     "plain": "A standard way to sign parts of an HTTP request, so the receiver can check who sent it and that nobody altered it on the way.",
@@ -653,11 +598,6 @@
     "label": "Huffman coding",
     "plain": "A lossless coding method that gives short bit codes to common symbols and longer ones to rare symbols, shrinking the total.",
     "src": "https://en.wikipedia.org/wiki/Huffman_coding"
-  },
-  "hydration": {
-    "label": "hydration",
-    "plain": "Making server-rendered HTML interactive by running a framework's JavaScript over it in the browser to attach state and event handlers.",
-    "src": "https://en.wikipedia.org/wiki/Hydration_(web_development)"
   },
   "hypermedia": {
     "label": "hypermedia",
@@ -678,16 +618,6 @@
     "label": "Resampling",
     "plain": "Computing a new grid of pixels for an image at a different size, estimating each new pixel from the old ones around it.",
     "src": "https://en.wikipedia.org/wiki/Image_scaling"
-  },
-  "immutable": {
-    "label": "immutable",
-    "plain": "A Cache-Control setting that tells the browser a file will never change, so it can skip checking for a newer copy.",
-    "src": "https://www.rfc-editor.org/rfc/rfc8246.html"
-  },
-  "imperative-programming": {
-    "label": "imperative programming",
-    "plain": "Writing code as step-by-step commands that change state directly, such as create this element, then move it.",
-    "src": "https://en.wikipedia.org/wiki/Imperative_programming"
   },
   "intel-sgx": {
     "label": "Intel SGX",
@@ -764,11 +694,6 @@
     "plain": "Cryptography built on hard problems about points in a grid with hundreds of dimensions, believed hard even for quantum computers. ML-KEM and ML-DSA use it.",
     "src": "https://en.wikipedia.org/wiki/Lattice-based_cryptography"
   },
-  "lcp": {
-    "label": "Largest Contentful Paint",
-    "plain": "How long after a page starts loading its biggest image or block of text appears on screen.",
-    "src": "https://developer.mozilla.org/en-US/docs/Glossary/Largest_contentful_paint"
-  },
   "leading": {
     "label": "leading",
     "plain": "The extra space between lines of text. CSS splits it into two halves, one above the letters and one below, called half-leading.",
@@ -798,11 +723,6 @@
     "label": "Luna",
     "plain": "The default visual style of Windows XP, with blue title bars, a green Start button and rounded, glossy controls.",
     "src": "https://en.wikipedia.org/wiki/Windows_XP_visual_styles"
-  },
-  "main-thread": {
-    "label": "main thread",
-    "plain": "The single thread where a browser runs a page's JavaScript, handles input and lays out the page, so long work there freezes everything.",
-    "src": "https://developer.mozilla.org/en-US/docs/Glossary/Main_thread"
   },
   "markdown": {
     "label": "Markdown",
@@ -864,16 +784,6 @@
     "plain": "A run of n letters in a row; a quadgram is four. Scoring text by how common its quadgrams are in English measures how language-like it reads.",
     "src": "https://en.wikipedia.org/wiki/N-gram"
   },
-  "nextjs": {
-    "label": "Next.js",
-    "plain": "A web framework built on React, with server rendering and routing built in.",
-    "src": "https://en.wikipedia.org/wiki/Next.js"
-  },
-  "nodejs": {
-    "label": "Node.js",
-    "plain": "A program that runs JavaScript outside the browser, widely used for servers and build tools.",
-    "src": "https://en.wikipedia.org/wiki/Node.js"
-  },
   "normal-mode": {
     "label": "vibration mode",
     "plain": "A pattern in which an object vibrates at one frequency, with some regions moving and others standing still.",
@@ -883,11 +793,6 @@
     "label": "Nyquist frequency",
     "plain": "The finest detail a sampling grid can record: half its sampling rate. In an image, a pattern that alternates every pixel.",
     "src": "https://en.wikipedia.org/wiki/Nyquist_frequency"
-  },
-  "oauth": {
-    "label": "OAuth",
-    "plain": "A standard that lets you grant an app limited access to your account on another service without giving it your password.",
-    "src": "https://www.rfc-editor.org/rfc/rfc6749.html"
   },
   "oblivious-transfer": {
     "label": "oblivious transfer",
@@ -989,11 +894,6 @@
     "plain": "A JPEG saved as several passes over the whole image, coarse first, so a browser can show a rough picture before the download finishes.",
     "src": "https://en.wikipedia.org/wiki/JPEG#JPEG_compression"
   },
-  "pseudo-class": {
-    "label": "pseudo-class",
-    "plain": "A CSS selector keyword starting with a colon that matches elements in a certain state, like :hover or :popover-open.",
-    "src": "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/Pseudo-classes"
-  },
   "pseudo-element": {
     "label": "pseudo-element",
     "plain": "A CSS selector for a part of an element that has no tag of its own, such as ::before or a dropdown's picker icon, so it can be styled.",
@@ -1039,21 +939,6 @@
     "plain": "A browser API that runs a callback just before the next screen repaint, the usual way to sync JavaScript animation with the display.",
     "src": "https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame"
   },
-  "react": {
-    "label": "React",
-    "plain": "A JavaScript library from Meta for building user interfaces out of reusable components.",
-    "src": "https://en.wikipedia.org/wiki/React_(software)"
-  },
-  "react-suspense": {
-    "label": "Suspense",
-    "plain": "A React feature that shows a fallback, such as a spinner, while part of the page waits for code or data to load.",
-    "src": "https://react.dev/reference/react/Suspense"
-  },
-  "reactive-programming": {
-    "label": "reactivity",
-    "plain": "A programming style where values that depend on other values update automatically whenever those change.",
-    "src": "https://en.wikipedia.org/wiki/Reactive_programming"
-  },
   "reconstruction-filter": {
     "label": "reconstruction filter",
     "plain": "The low-pass filter after a DAC that smooths its stepped output into a continuous wave and removes copies of the signal above the audio band.",
@@ -1069,11 +954,6 @@
     "plain": "The browser recomputing the size and position of elements on a page, which makes content jump when something like an image finishes loading.",
     "src": "https://developer.mozilla.org/en-US/docs/Glossary/Reflow"
   },
-  "render-blocking": {
-    "label": "render-blocking",
-    "plain": "A file, usually CSS or JavaScript, that the browser must download and process before it can show the page.",
-    "src": "https://developer.mozilla.org/en-US/docs/Glossary/Render_blocking"
-  },
   "request-destination": {
     "label": "Request destination",
     "plain": "A label the browser attaches to each request saying what it's for, such as document, image or script. Requests made with fetch() leave it empty.",
@@ -1088,11 +968,6 @@
     "label": "Response",
     "plain": "The JavaScript object a web server or Worker builds to describe its reply: status code, headers and body.",
     "src": "https://developer.mozilla.org/en-US/docs/Web/API/Response"
-  },
-  "rest-api": {
-    "label": "REST",
-    "plain": "A common style of web API where each URL names a resource and standard HTTP methods such as GET and POST act on it.",
-    "src": "https://en.wikipedia.org/wiki/REST"
   },
   "reverse-dns": {
     "label": "reverse DNS",
@@ -1134,11 +1009,6 @@
     "plain": "Apple's early-release Safari for developers, updated every few weeks with web features that haven't reached regular Safari yet.",
     "src": "https://developer.apple.com/safari/technology-preview/"
   },
-  "same-origin": {
-    "label": "same-origin policy",
-    "plain": "The browser rule that treats a page's own scheme, host and port as one site, and limits what pages from other origins can read.",
-    "src": "https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy"
-  },
   "sample": {
     "label": "sample",
     "plain": "One measurement of a signal's level at an instant. Digital audio stores sound as tens of thousands of these per second.",
@@ -1173,11 +1043,6 @@
     "label": "Shamir's secret sharing",
     "plain": "A way to split a secret into n shares so that any k of them rebuild it, while fewer than k reveal nothing about it.",
     "src": "https://en.wikipedia.org/wiki/Shamir%27s_secret_sharing"
-  },
-  "shim": {
-    "label": "shim",
-    "plain": "A small layer of code that makes one interface behave like another, so code written for the old one keeps working.",
-    "src": "https://en.wikipedia.org/wiki/Shim_(computing)"
   },
   "shoelace-knot": {
     "label": "shoelace knot",
@@ -1244,11 +1109,6 @@
     "plain": "System on a chip: one chip holding a device's processor, graphics, memory controller and other parts that once sat on separate chips.",
     "src": "https://en.wikipedia.org/wiki/System_on_a_chip"
   },
-  "software-alpha": {
-    "label": "alpha",
-    "plain": "An early stage of software, before beta, when features are still incomplete and bugs and breaking changes are expected.",
-    "src": "https://en.wikipedia.org/wiki/Software_release_life_cycle"
-  },
   "solidity": {
     "label": "Solidity",
     "plain": "The main programming language for writing smart contracts on Ethereum.",
@@ -1283,11 +1143,6 @@
     "label": "server-side rendering",
     "plain": "Building a page's HTML on the server for each request, so the browser receives finished markup ready to display.",
     "src": "https://developer.mozilla.org/en-US/docs/Glossary/SSR"
-  },
-  "stale-while-revalidate": {
-    "label": "stale-while-revalidate",
-    "plain": "A caching rule: hand out the saved copy right away even after it expires, then fetch a fresh one in the background for next time.",
-    "src": "https://www.rfc-editor.org/rfc/rfc5861.html"
   },
   "standard-streams": {
     "label": "stdin",
@@ -1349,11 +1204,6 @@
     "plain": "Streams that can be handed from one thread to another, such as to a worker, so the data moves without being copied.",
     "src": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects"
   },
-  "tree-shaking": {
-    "label": "tree shaking",
-    "plain": "A build step that drops code a program never uses, so the shipped bundle contains only what runs.",
-    "src": "https://en.wikipedia.org/wiki/Tree_shaking"
-  },
   "trellis-quantization": {
     "label": "Trellis quantization",
     "plain": "An encoder search that tries alternative rounding choices for each block and keeps whichever gives the best trade of file size against error.",
@@ -1368,11 +1218,6 @@
     "label": "TTFB",
     "plain": "Time to first byte: how long a browser waits after sending a request before the first byte of the response arrives.",
     "src": "https://en.wikipedia.org/wiki/Time_to_first_byte"
-  },
-  "ttl": {
-    "label": "TTL",
-    "plain": "Time to live: how long a cached or stored copy counts as fresh before it expires and has to be fetched again.",
-    "src": "https://en.wikipedia.org/wiki/Time_to_live"
   },
   "undefined-behavior": {
     "label": "undefined behavior",
@@ -1398,16 +1243,6 @@
     "label": "viewport",
     "plain": "The part of a web page currently visible in the browser window; anything outside it needs scrolling to see.",
     "src": "https://developer.mozilla.org/en-US/docs/Glossary/Viewport"
-  },
-  "vinext": {
-    "label": "Vinext",
-    "plain": "A Vite plugin from Cloudflare that reimplements the Next.js API, so Next.js apps can build with Vite and deploy to Workers or elsewhere.",
-    "src": "https://github.com/cloudflare/vinext"
-  },
-  "virtual-dom": {
-    "label": "virtual DOM",
-    "plain": "An in-memory copy of the page's structure that a framework compares against, to work out the smallest set of real changes to make.",
-    "src": "https://en.wikipedia.org/wiki/Virtual_DOM"
   },
   "vmaf": {
     "label": "VMAF",
@@ -1438,11 +1273,6 @@
     "label": "Web Crypto",
     "plain": "The browser's built-in cryptography toolkit for scripts, offering hashing, encryption and signatures.",
     "src": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API"
-  },
-  "web-font": {
-    "label": "web font",
-    "plain": "A font file a site sends along with its pages, so text shows in that typeface even when the reader's device lacks it.",
-    "src": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Text_styling/Web_fonts"
   },
   "webassembly": {
     "label": "WebAssembly",
@@ -1528,10 +1358,5 @@
     "label": "Trained dictionary",
     "plain": "A zstd dictionary built by zstd --train from sample files. It holds their most common byte patterns and an ID that each compressed frame records.",
     "src": "https://github.com/facebook/zstd#dictionary-compression-via-training"
-  },
-  "zwj": {
-    "label": "zero-width joiner",
-    "plain": "An invisible Unicode character that joins its neighbors, used to combine several emoji into one, such as a family.",
-    "src": "https://en.wikipedia.org/wiki/Zero-width_joiner"
   }
 }

@@ -24,12 +24,6 @@
       "button.xp-button \"Delete\"": { "allow": ["dead"], "why": "The focusgroup demo's toolbar, as Cut." },
       "button.xp-button \"label\"": { "allow": ["dead"], "why": "The align-content demo sets a <button> beside a <div> to compare how each centres its label. It is a specimen." }
     },
-    "/garage/pretext": {
-      "button#race \"Race 2,000 re-layouts\"": {
-        "allow": ["slow"],
-        "why": "The demo is the race: 2,000 DOM reflows on the main thread, timed against pretext doing the same layout without them."
-      }
-    },
     "/garage/safari27": {
       "button.xp-button \"hover me\"": {
         "allow": ["dead"],

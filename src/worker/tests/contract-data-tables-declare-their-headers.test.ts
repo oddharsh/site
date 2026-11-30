@@ -61,7 +61,7 @@ test("no static page ships a data table without a declared header row", () => {
 });
 
 test('the audited tables say scope="col" outright', () => {
-  const audited = ["octane", "pqc", "hidden-flags", "teardown"].map((p) => `src/pages/garage/${p}.html`);
+  const audited = ["pqc"].map((p) => `src/pages/garage/${p}.html`);
   for (const file of audited) {
     const html = readFileSync(file, "utf8");
     assert.ok(/<thead>/.test(strip(html)), `${file}: no static <thead>; did its tables move?`);
@@ -70,7 +70,7 @@ test('the audited tables say scope="col" outright', () => {
 });
 
 test("a page script that draws a table puts its header cells in a <thead> with scope", () => {
-  const drawn = ["src/pages/garage/hidden-flags.html"];
+  const drawn = ["src/pages/garage/html-over-js.html"];
   for (const file of drawn) {
     const page = readFileSync(file, "utf8");
     const headers = [...page.matchAll(/var th = document\.createElement\("th"\);\n(\s*)(.*)/g)];
