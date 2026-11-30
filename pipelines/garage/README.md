@@ -121,7 +121,7 @@ with `--stats` and a profile of 0% for every feature.
 ```
 
 A spec may also carry `"favicon"`, an SVG `data:image/svg+xml,` URI that
-becomes the page's own tab icon (`/garage/octane` uses one). Edit the spec
+becomes the page's own tab icon (no spec carries one today). Edit the spec
 rather than the page: `bun run pages:check` fails when a published page differs
 from its spec by one byte, so a hand edit cannot be lost to the next
 regeneration.
@@ -129,10 +129,9 @@ regeneration.
 `pageJs` runs at the end of the document, after the first paint on a long page.
 A script that BUILDS visible structure (a table, a filter bar, a picker) belongs
 in `bodyHtml` as a `<script>` straight after the markup it fills, so the demo
-exists before anything below it is laid out. `/garage/hidden-flags` built both
-of its demos from `pageJs` and pushed the essay down after paint: layout shift
-0.091 in each of 3 loads under 4x CPU throttle, 0 once the two scripts moved
-(2026-11-10). Keep `pageJs` for behavior that changes nothing a reader can see
+exists before anything below it is laid out. One page built both of its demos
+from `pageJs` and pushed the essay down after paint: layout shift 0.091 in each
+of 3 loads under 4x CPU throttle, 0 once the two scripts moved (2026-11-10). Keep `pageJs` for behavior that changes nothing a reader can see
 until they act. Two such scripts that share data pass it on `window`
 (`/garage/useragent` uses `window.UA`): the build scopes each inline script, so
 a top-level `var` in one is not defined in the next.
@@ -145,12 +144,12 @@ authoring record fail together when the contract breaks.
 ## Cite the upstream in the card
 
 A garage card that exists because of somebody else's work opens by naming that
-work, linked, before it says what we did with it. `/garage/pretext` is the model:
+work, linked, before it says what we did with it. `/garage/html-over-js` is the
+model:
 
-> [chenglou/pretext](https://github.com/chenglou/pretext) measures multiline text
-> with the canvas as ground truth instead of the DOM, so asking "how tall at
-> 320px?" never forces a reflow. A from-scratch re-creation of the technique
-> [...] and why it's still tagged "watching."
+> [Aleth Gueguen's performance.now() talk](https://alethgueguen.com/slides/2026_Performance_now/go-fast-go-web-native.html)
+> asks whether modern HTML can replace the script behind a widget. Five PRs here
+> tried it on 22 pages and called it identical. [...]
 
 The reader learns whose idea it is before they learn what the page adds, which is
 the honest order. Upstream means a library, a repo, a spec, a release note, or the
@@ -158,8 +157,8 @@ demo the page is arguing with. Cloudflare and the browsers are the platform this
 site runs on rather than an upstream, so a page about a Workers feature does not
 owe the dashboard a citation.
 
-**A page with no upstream cites nothing, and that is correct.** `/garage/teardown`,
-`/garage/blueprint`, `/garage/gpt56` and `/garage/dyno` are about this site.
+**A page with no upstream cites nothing, and that is correct.** `/garage/dyno`
+and `/garage/controls` are about this site.
 Manufacturing a citation for them would be worse than the gap.
 
 [`contract-rss-feeds.test.ts`](../../tools/tests/contract-rss-feeds.test.ts) enforces the half that rots: **every external URL in a card

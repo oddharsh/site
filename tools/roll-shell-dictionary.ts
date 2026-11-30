@@ -154,8 +154,8 @@ if (!live && !existsSync(BUILT)) {
 // The live shell, read the way the page half reads pages. No single document references
 // every dictionary-carrying asset, so this walks a few: the homepage pulls nav + luna +
 // hoist + tooltip, /lens pulls lens-boot, an LWE page pulls lwe-base.css, quiz.js and
-// ask.js, /writing pulls notepad.js, and /dotfiles and /garage/pretext each pull the
-// one page-scoped script only they load (SHELL_DISCOVERY_ROOTS in lib/shell-roots.ts,
+// ask.js, /writing pulls notepad.js, and /dotfiles pulls the one page-scoped
+// script only it loads (SHELL_DISCOVERY_ROOTS in lib/shell-roots.ts,
 // shared with dcz:check).
 //
 // Walking DOCUMENTS alone is not enough, and the gap was silent for as long as --live has
@@ -327,7 +327,7 @@ else {
     throw new Error(`pages:roll — no s-maxage + stale-while-revalidate in PAGE_CACHE_CONTROL (${PAGE_CACHE_CONTROL}); refusing to prune without a lifetime`);
   const FETCH_CONCURRENCY = 6;
   const parse = parsePageSnapshot;
-  // `.build/public/garage/pretext.html` is served at `/garage/pretext`, and an
+  // `.build/public/garage/resample.html` is served at `/garage/resample`, and an
   // index file is served at its directory: `garage/index.html` -> `/garage`,
   // `index.html` -> `/`.
   const routeOf = (rel) => {

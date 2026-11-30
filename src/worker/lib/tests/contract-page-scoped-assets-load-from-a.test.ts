@@ -28,13 +28,6 @@ const needsBuild = !existsSync(BUILT) && "needs a built tree: bun run build";
 const lwePages = ["dac", "drivers", "encoding", "fhe", "fuse", "knots", "lean", "mpc", "pcrypto", "tee", "utf8", "vigenere"].map((p) => `lwe/${p}.html`);
 const ASSETS = [
   { plain: "lwe/ask.js", base: "ask", ext: "js", loader: /src=["']?\/lwe\/ask\.js/, pages: lwePages },
-  {
-    plain: "garage/pretext.lib.js",
-    base: "pretext-lib",
-    ext: "js",
-    loader: /import\(\s*["'`](?:\.\/|\/garage\/)pretext\.lib\.js/,
-    pages: ["garage/pretext.html"],
-  },
   { plain: "dotfiles.js", base: "dotfiles", ext: "js", loader: /from\s*["'`]\/dotfiles\.js/, pages: ["dotfiles/index.html"] },
   {
     plain: "pixel-peeper/manifest.json",
@@ -126,7 +119,6 @@ test("an /a/ json is served as the q11 twin, typed as json, and stays off the di
 
 test("the roll and dcz:check discover assets from one list, and it reaches the page-scoped scripts", async () => {
   assert.ok(SHELL_DISCOVERY_ROOTS.includes("/dotfiles"), "/dotfiles.js is loaded by /dotfiles alone");
-  assert.ok(SHELL_DISCOVERY_ROOTS.includes("/garage/pretext"), "the pretext library is loaded by /garage/pretext alone");
   assert.ok(
     SHELL_DISCOVERY_ROOTS.some((p) => p.startsWith("/lwe/")),
     "ask.js is loaded by the LWE pages alone",

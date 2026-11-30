@@ -11,16 +11,11 @@
 // bugs, where the Chrome page differential (tools/check-minify-diff.ts, run by
 // hand before a pick changes) caught 58%. It runs on every push because it
 // costs about 2 s; the Chrome one takes about 15 minutes.
-//
-// pretext.lib.js is left out: it is vendored, its trace takes about 8 s, and
-// its pick changes only when the vendored file or an engine does, which is when
-// minify:pick and the Chrome differential run.
 import { existsSync, readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
 import { minifiedScripts } from "../lib/client-assets.ts";
 import { dashTokens, freshness, readPicks, replayPick } from "../lib/minify-picks.ts";
 
-const SLOW = new Set(["garage/pretext.lib.js"]);
 const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(".build/public/nav.src.js") && "needs a build";
 
 test("every client script has a pick, and the picks name no other file", () => {
@@ -38,7 +33,6 @@ test("every fresh pick behaves like its source, and a planted bug does not", { s
   const stale: string[] = [];
   let checked = 0;
   for (const row of minifiedScripts()) {
-    if (SLOW.has(row.file)) continue;
     const source = readFileSync(`.build/public${row.twin}`, "utf8");
     const state = freshness(picks[row.file], source, versions);
     if (state.kind === "stale") {
