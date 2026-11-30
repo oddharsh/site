@@ -99,11 +99,6 @@
     "plain": "A fully homomorphic encryption scheme by Brakerski, Gentry and Vaikuntanathan that computes exactly on encrypted integers and runs fixed-depth circuits without bootstrapping.",
     "src": "https://eprint.iacr.org/2011/277"
   },
-  "binding": {
-    "label": "binding",
-    "plain": "A named handle in a Worker's environment that connects its code to a resource, such as a database, a storage bucket or another Worker.",
-    "src": "https://developers.cloudflare.com/workers/runtime-apis/bindings/"
-  },
   "bittorrent": {
     "label": "BitTorrent",
     "plain": "A file sharing protocol that splits a file into pieces so many computers each upload and download parts of it at once.",
@@ -419,11 +414,6 @@
     "plain": "Low-level random noise added before rounding a signal, which turns the rounding's patterned distortion into a steady, gentler hiss.",
     "src": "https://en.wikipedia.org/wiki/Dither"
   },
-  "dry-run": {
-    "label": "dry run",
-    "plain": "Running a command so it reports what it would do without actually doing it.",
-    "src": "https://en.wikipedia.org/wiki/Dry_run_(testing)"
-  },
   "durable-object": {
     "label": "Durable Object",
     "plain": "A Cloudflare Workers object with its own built-in storage, where each named instance lives in one place so every request to it is coordinated.",
@@ -543,11 +533,6 @@
     "label": "Gecko",
     "plain": "The browser engine inside Firefox that turns HTML, CSS and JavaScript into the page you see.",
     "src": "https://en.wikipedia.org/wiki/Gecko_(software)"
-  },
-  "generics": {
-    "label": "generics",
-    "plain": "Code written in terms of a type parameter, so one definition, such as a list, works with many specific types.",
-    "src": "https://en.wikipedia.org/wiki/Generic_programming"
   },
   "glyph": {
     "label": "glyph",
@@ -1189,11 +1174,6 @@
     "plain": "A way to split a secret into n shares so that any k of them rebuild it, while fewer than k reveal nothing about it.",
     "src": "https://en.wikipedia.org/wiki/Shamir%27s_secret_sharing"
   },
-  "shebang": {
-    "label": "shebang",
-    "plain": "The #! line at the top of a script that tells the operating system which program should run it.",
-    "src": "https://en.wikipedia.org/wiki/Shebang_(Unix)"
-  },
   "shim": {
     "label": "shim",
     "plain": "A small layer of code that makes one interface behave like another, so code written for the old one keeps working.",
@@ -1393,16 +1373,6 @@
     "label": "TTL",
     "plain": "Time to live: how long a cached or stored copy counts as fresh before it expires and has to be fetched again.",
     "src": "https://en.wikipedia.org/wiki/Time_to_live"
-  },
-  "type-inference": {
-    "label": "type inference",
-    "plain": "A compiler working out the types of values from how they are written and used, without the programmer spelling them out.",
-    "src": "https://en.wikipedia.org/wiki/Type_inference"
-  },
-  "typescript": {
-    "label": "TypeScript",
-    "plain": "JavaScript with type annotations, checked by a compiler that catches mismatched types before the code runs.",
-    "src": "https://en.wikipedia.org/wiki/TypeScript"
   },
   "undefined-behavior": {
     "label": "undefined behavior",

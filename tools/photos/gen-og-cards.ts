@@ -86,7 +86,6 @@ const HERO = {
   // hidden-flags has two .hf-demo blocks and the first is the inventory,
   // which is the one worth unfurling.
   "garage-hidden-flags": { hero: [".hf-demo"] },
-  "garage-typed-config": { hero: [".tc-demo"] },
   "garage-useragent": { hero: [".ua-demo"] },
   "garage-gpt56": { hero: [".workbench"] },
   // The tab bench holds both twins with their labels; .workbench alone reads as gpt56.

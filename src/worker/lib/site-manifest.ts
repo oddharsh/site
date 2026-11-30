@@ -319,12 +319,6 @@ export const AGENT_SURFACES = [
     "description": "Sixteen identities against eleven sites: two invented user-agent strings cleared a wall four documented crawler tokens could not, one site caught the lie, and Reddit served a link-preview bot 1,640 words where a browser got one."
   },
   {
-    "path": "/garage/typed-config",
-    "title": "A TypeScript Wrangler config types every binding it declares",
-    "mimeType": "text/html",
-    "description": "Wrangler's TypeScript config, re-measured on wrangler 4.147.0 and cf: a byte-identical upload and a Durable Object type that now threads across Workers."
-  },
-  {
     "path": "/garage/hidden-flags",
     "title": "Wrangler accepts 19 hidden flags whether they do anything",
     "mimeType": "text/html",
@@ -508,7 +502,6 @@ export const WEBMENTION_PATHS = [
   "/garage/pretext",
   "/garage/pqc",
   "/garage/useragent",
-  "/garage/typed-config",
   "/garage/hidden-flags",
   "/garage/htmx",
   "/garage/safari27",
