@@ -60,7 +60,7 @@ test("dictionary lookups distinguish hashes with the same 64-bit prefix", () => 
 const PAGES = [
   ["index.html", "/"],
   ["garage/index.html", "/garage"],
-  ["garage/pretext.html", "/garage/pretext"],
+  ["garage/resample.html", "/garage/resample"],
   ["lwe/index.html", "/lwe"],
   ["access/index.html", "/access"],
   ["updates.html", "/updates"],
@@ -86,7 +86,7 @@ test("a page delta is found at the name the build wrote it under, section indexe
     assert.ok(pageLookups(route, available(DICT)).includes(written), `${route}: the Worker never asks for ${written}`);
   }
   // direct name first: a sub-page costs one lookup
-  assert.equal(pageLookups("/garage/pretext", available(DICT))[0], writtenPageDelta("garage/pretext.html", DICT));
+  assert.equal(pageLookups("/garage/resample", available(DICT))[0], writtenPageDelta("garage/resample.html", DICT));
   assert.equal(writtenPageDelta("garage/index.html", DICT), `/pd/garage__index.${dictionaryTag(DICT)}.dcz`);
 });
 

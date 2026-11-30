@@ -219,11 +219,11 @@ test("each loader shape rewrites its own syntax and leaves a bare mention of the
   assert.equal(run(asset("lens-wire.js"), { via: "string", query: "?v=1" }, 's.src="/lens-wire.js?v=1";"/lens-wire.js"'), 's.src="/a/X";"/lens-wire.js"');
   assert.equal(
     run(
-      asset("garage/pretext.lib.js"),
-      { via: "import", also: ["./pretext.lib.js"] },
-      'import("./pretext.lib.js");import("/garage/pretext.lib.js");<code>/garage/pretext.lib.js</code>',
+      asset("garage/md-to-html.js"),
+      { via: "import", also: ["./md-to-html.js"] },
+      'import("./md-to-html.js");import("/garage/md-to-html.js");<code>/garage/md-to-html.js</code>',
     ),
-    'import("/a/X");import("/a/X");<code>/garage/pretext.lib.js</code>',
+    'import("/a/X");import("/a/X");<code>/garage/md-to-html.js</code>',
   );
   assert.equal(run(asset("pixel-peeper/manifest.json"), { via: "fetch" }, "fetch('/pixel-peeper/manifest.json')"), "fetch('/a/X')");
   assert.equal(
@@ -274,7 +274,6 @@ const HAND_SORTED = [
   "lens.js",
   "tooltip.js",
   "infotip.js",
-  "garage/pretext.lib.js",
   "garage/md-to-html.js",
   "garage/av2-decode.js",
   "dotfiles.js",
@@ -345,7 +344,6 @@ test("perf-budget and the route oracle read projections of the same rows", () =>
     "dotfiles.js",
     "garage/av2-decode.js",
     "garage/md-to-html.js",
-    "garage/pretext.lib.js",
     "infotip.css",
     "infotip.js",
     "lens-markdown.js",
