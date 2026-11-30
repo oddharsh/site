@@ -24,6 +24,9 @@
 //                of navigating, so the render had no reader (#337)
 //   /rn          a 302 to Spotify built from a KV read, so the prerender spends
 //                a worker invocation and then dies at the cross-origin redirect
+//   /lens        its example chips are links to /lens?url=<a third-party
+//                site> since #1893, so hovering one would prerender a fetch
+//                and inspection of that site nobody asked for
 //   the others   raw text and images, which are not documents
 //
 // There is deliberately NO prefetch rule. An eager /garage/* + /lwe/* one lived
@@ -41,7 +44,7 @@ export const SPECULATION = {
       where: {
         and: [
           { href_matches: "/*" },
-          ...["/whoareyou*", "/run", "/rn*", "/images*", "/index.md", "/llms.txt"].map((href_matches) => ({ not: { href_matches } })),
+          ...["/whoareyou*", "/run", "/rn*", "/lens*", "/images*", "/index.md", "/llms.txt"].map((href_matches) => ({ not: { href_matches } })),
         ],
       },
       eagerness: "moderate",
