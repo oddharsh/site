@@ -2,16 +2,22 @@
 # osv-scanner.toml beside each lockfile it is handed). CI stopped running it
 # on 2026-09-28 (#1001, ci.yml's "What left" list), so the scan is a
 # workstation command now, run by hand from the repository root. It is the
-# invocation the retired CI step used:
+# retired CI step's invocation plus every lockfile added since:
 #
 #   osv-scanner scan source \
 #     --lockfile bun.lock \
 #     --lockfile lens-reader/bun.lock \
 #     --lockfile tools/photos/zenc/Cargo.lock \
-#     --lockfile tools/photos/photo-metrics/Cargo.lock
+#     --lockfile tools/photos/photo-metrics/Cargo.lock \
+#     --lockfile tools/photos/jixel-enc/Cargo.lock
 #
 # Exit 0 is clean, 1 is findings (advisory), and anything else means the scan
 # never ran, usually a wrong lockfile path.
+#
+# The command names every tracked lockfile, and
+# contract-osv-scans-every-lockfile fails when a new one isn't on it.
+# jixel-enc's Cargo.lock arrived on 2026-11-26 (#1626) and went unscanned
+# until 2026-11-29.
 #
 # No advisory is ignored. The one this file used to ignore, GHSA-8c93-4hch-xgxp
 # on wrangler, was a misread: wrangler is pinned to a pkg.pr.new tarball URL,
