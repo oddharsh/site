@@ -11,7 +11,7 @@
 <link rel="canonical" href="https://aadhar.sh/garage/wire">
 <meta property="og:type" content="website">
 <meta property="og:title" content="aadhar.sh/garage/wire: Brotli at q11 earned the site its first build step">
-<meta property="og:description" content="The site's first build step and the brotli rabbit hole that led there: edge compression quality, deploy-time Oxc and Lightning CSS minification with readable-source twins, and making s-maxage true with the Cache API. Real numbers, live probes.">
+<meta property="og:description" content="The site's first build step and the brotli rabbit hole that led there: edge compression quality, deploy-time Oxc and Lightning CSS minification with readable-source twins, spokeshave (a per-file minifier portfolio of my own), and making s-maxage true with the Cache API. Real numbers, live probes.">
 <meta property="og:url" content="https://aadhar.sh/garage/wire">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="https://aadhar.sh/og/garage-wire.jpg">
@@ -392,6 +392,58 @@ transition:filter 60ms ease-out}</pre></figure>
         inspectable islands.</p>
     </div>
 
+    <h2>Then I built my own minifier anyway</h2>
+    <p>Oxc stayed the only knife until a probe on 2026-11-21 asked whether one minifier is
+      smallest on every script. None is. Picking the best pipeline per file beat Oxc alone by
+      <code class="m">1.55%</code> of brotli bytes across the 27 client scripts. The probe
+      had set a 2% bar before measuring, because a switch re-mints every
+      <code class="m">/a/</code> URL, so its verdict was to decline. I built it anyway, as
+      <a href="https://github.com/oddharsh/spokeshave" rel="external">spokeshave</a>.</p>
+    <p>spokeshave writes no transforms of its own. For the site it runs Oxc, SWC, terser and
+      two chains of them on each file, and keeps the smallest brotli output that its oracle
+      says behaves like the source. A better pass upstream arrives with the next engine pin
+      bump. A second step renames variables to whichever names compress best, and keeps a
+      rename only when re-analysis proves the program is the same up to names. Bun is in
+      spokeshave but out of the site's portfolio: it won 1 file by 5 bytes, and the nightly
+      Bun pin bump would make that pick stale every night.</p>
+
+    <table class="cmp">
+      <thead><tr><th>27 client scripts</th><th>brotli</th><th>saved</th></tr></thead>
+      <tbody>
+        <tr><td>Oxc alone</td><td class="n">131,537</td><td>&nbsp;</td></tr>
+        <tr><td>spokeshave picks + renames</td><td class="y">128,862</td><td class="y">2,675 (2.03%)</td></tr>
+        <tr><td>&nbsp;&nbsp;of which renames</td><td>&nbsp;</td><td>520</td></tr>
+      </tbody>
+      <caption>Measured on the tree <a href="https://github.com/oddharsh/site/pull/1803" rel="external">PR 1803</a>
+        merged on 2026-11-23. The winning pipelines: SWC then Oxc on 12 scripts, Oxc then terser
+        on 9, SWC on 4, Oxc on 2. The largest single win is the vendored
+        <code>pretext.lib.js</code>, 34,629 to 33,756 bytes.</caption>
+    </table>
+
+    <p>The build never runs the search. The portfolio alone takes about 30 seconds cold, 26 of
+      them on <code class="m">pretext.lib.js</code>, and the renamer pushes the whole search
+      to about 3.5 minutes. CI and Workers Builds run with the build cache off, so every deploy
+      would pay that. The oracle also bounds each run with a 500 ms vm timeout, so a slow
+      machine could reject a candidate a fast one accepted and mint different
+      <code class="m">/a/</code> bytes from the same commit.</p>
+    <p>So the picks are committed. <code class="m">config/minify-picks.json</code> records, per
+      script, the pipeline, the rename map, the source's sha256 and the engine versions, and the
+      build replays them in about 800 ms. Replaying a rename map proves it alpha-equivalent
+      again and throws rather than ship a different program. When a source or an engine moves,
+      that script ships plain Oxc output with a build log line until
+      <code class="m">bun run minify:pick</code> re-picks it, so a client edit never waits on
+      the search.</p>
+
+    <div class="callout">
+      <strong>The oracle is the weak part, and I measured how weak.</strong> The vm oracle in
+      the test suite catches 17% of bugs planted in Oxc's output, because stubs never produce
+      the DOM state most island code waits for. A Chrome walk of all 77 pages
+      (<code class="m">tools/check-minify-diff.ts</code>) caught 32 of 55 planted bugs and
+      found no page where spokeshave's build differs from Oxc's once timing noise is
+      controlled. It misses every bug on lens, photos, md-to-html and serendipity, which
+      render from data the local harness doesn't have.
+    </div>
+
     <h2>Making s-maxage true</h2>
     <p>The second shipment in this batch fixed a quieter embarrassment. Worker-rendered
       pages here sent <code class="m">s-maxage=300</code>, and the edge ignored it:
@@ -491,6 +543,7 @@ transition:filter 60ms ease-out}</pre></figure>
       <thead><tr><th>&nbsp;</th><th>before</th><th>after</th><th>mechanism</th></tr></thead>
       <tbody>
         <tr><td>six JS shells</td><td class="n">230.4KB raw</td><td class="y">128.2KB raw</td><td>Oxc at deploy; 6 independent files</td></tr>
+        <tr><td>27 client scripts</td><td class="n">131,537 B brotli, Oxc</td><td class="y">128,862 B brotli</td><td>spokeshave picks + renames, committed and replayed</td></tr>
         <tr><td>luna.css</td><td class="n">64.2KB raw</td><td class="y">36.0KB raw</td><td>Lightning CSS at deploy; readable twin</td></tr>
         <tr><td>Worker CSS literals</td><td class="n">5 static blocks</td><td class="y">~3.8KB raw saved</td><td>only <code>/*min*/</code> is eligible</td></tr>
         <tr><td>repeat /lens, /writing, /reading</td><td class="n">full re-render</td><td class="y">colo cache hit</td><td>caches.default, 200-only, short TTLs</td></tr>
@@ -506,7 +559,7 @@ transition:filter 60ms ease-out}</pre></figure>
 
     <footer>
       <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a> &middot; kin: <a href="/garage/workers">off Pages, onto Workers</a> &middot; <a href="/garage/encoding">the thumbnail encoding study</a></p>
-      <p><small>build measurements refreshed 2026-07-19 on this site; built-page bytes measured in production 2026-09-25; the prober reads live production headers.</small></p>
+      <p><small>build measurements refreshed 2026-07-19 on this site; built-page bytes measured in production 2026-09-25; spokeshave bytes from PR 1803, merged 2026-11-23; the prober reads live production headers.</small></p>
     </footer>
 
     <hr>
