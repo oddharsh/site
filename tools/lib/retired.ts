@@ -49,14 +49,6 @@ export const BAN_KINDS: readonly string[] = ["npm", "binary", "cargo", "source"]
 /** The four maps npm resolves a direct dependency from. */
 const DEPENDENCY_MAPS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 
-/** A finding. `where` is the file, `what` names the banned thing found in it. */
-export interface Violation {
-  id: string;
-  kind: string;
-  where: string;
-  what: string;
-}
-
 /** Banned packages asked for by one package.json.
  *
  *  Reads the four dependency maps and NEVER bun.lock, which is a deliberate

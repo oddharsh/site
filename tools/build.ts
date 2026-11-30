@@ -64,6 +64,7 @@ import {
   shellDeltaName,
 } from "../src/worker/lib/dictionary-names.ts";
 import { chooseFamilyDictionary, FAMILY_DICT_DIR, FAMILY_DICT_SIZE, FAMILY_FRESH, FAMILY_REPORT, hash8, readCommittedFamily } from "./lib/page-family.ts";
+import type { FamilyReport } from "./lib/page-family.ts";
 import { trainFamilyDictionary } from "./lib/family-trainer.ts";
 import { unpackHistogram } from "./photos/build-histogram-index.ts";
 import { clientScriptProblems, minifiedScripts, minifiedStyles, shellRankedFiles } from "./lib/client-assets.ts";
@@ -3222,7 +3223,7 @@ phase("8 page q11 + deltas");
         drift: family.drift,
         threshold: family.threshold,
         pages: compressedPages.length,
-      },
+      } satisfies FamilyReport,
       null,
       2,
     ) + "\n",
