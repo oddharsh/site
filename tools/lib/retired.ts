@@ -35,7 +35,7 @@ export interface Bans {
 
 /** The ban kinds this module implements.
  *
- *  The contract test asserts the ledger uses NOTHING ELSE. An unrecognised key
+ *  parseRetiredLedger refuses ANY OTHER key in `bans`. An unrecognised key
  *  would otherwise sit in the file looking like enforcement while doing
  *  nothing, which is how `.github/dependabot.yml` shipped a `labels:` list
  *  naming a label GitHub did not have.
@@ -45,6 +45,73 @@ export interface Bans {
  *  question it exists to answer. `Bans` above is the type-level twin.
  */
 export const BAN_KINDS: readonly string[] = ["npm", "binary", "cargo", "source"];
+
+/** config/retired.json, read once into the types above. A field of the wrong
+ *  shape, or a ban kind BAN_KINDS does not name, throws with the entry's index
+ *  and key, so the contract test reads a typed ledger instead of `any`. */
+export function parseRetiredLedger(text: string): { retired: Retirement[] } {
+  const retired = asRecord(JSON.parse(text))?.retired;
+  if (!Array.isArray(retired)) throw new Error("config/retired.json: no retired list");
+  return {
+    retired: retired.map((value, index) => {
+      const at = `config/retired.json retired[${index}]`;
+      const record = (from: unknown, key: string): Record<string, unknown> => {
+        const found = asRecord(from);
+        if (found === null) throw new Error(`${at}: ${key} is not an object`);
+        return found;
+      };
+      const text = (from: Record<string, unknown>, key: string): string => {
+        const found = asText(from[key]);
+        if (found === null) throw new Error(`${at}: ${key} is not a non-empty string`);
+        return found;
+      };
+      const texts = (from: Record<string, unknown>, key: string): string[] => {
+        const list = from[key];
+        if (!Array.isArray(list)) throw new Error(`${at}: ${key} is not a list`);
+        return list.map((item, i) => {
+          const found = asText(item);
+          if (found === null) throw new Error(`${at}: ${key}[${i}] is not a non-empty string`);
+          return found;
+        });
+      };
+      const entry = record(value, "entry");
+      const bans = record(entry.bans, "bans");
+      for (const kind of Object.keys(bans)) {
+        if (!BAN_KINDS.includes(kind)) throw new Error(`${at}: bans.${kind} is not a ban tools/lib/retired.ts implements`);
+      }
+      const parsed: Bans = {};
+      if ("npm" in bans) parsed.npm = texts(bans, "npm");
+      if ("binary" in bans) parsed.binary = texts(bans, "binary");
+      if ("cargo" in bans) {
+        const cargo = record(bans.cargo, "bans.cargo");
+        parsed.cargo = { manifest: text(cargo, "manifest") };
+        if ("crates" in cargo) parsed.cargo.crates = texts(cargo, "crates");
+        if ("features" in cargo) {
+          if (!Array.isArray(cargo.features)) throw new Error(`${at}: bans.cargo.features is not a list`);
+          parsed.cargo.features = cargo.features.map((pair) => {
+            const found = record(pair, "bans.cargo.features[]");
+            return { crate: text(found, "crate"), feature: text(found, "feature") };
+          });
+        }
+      }
+      if ("source" in bans) {
+        const source = record(bans.source, "bans.source");
+        parsed.source = { specifiers: texts(source, "specifiers"), trees: texts(source, "trees") };
+        if ("except" in source) parsed.source.except = texts(source, "except");
+      }
+      const retirement: Retirement = {
+        id: text(entry, "id"),
+        replaced_by: text(entry, "replaced_by"),
+        on: text(entry, "on"),
+        why: text(entry, "why"),
+        measured: text(entry, "measured"),
+        bans: parsed,
+      };
+      if ("scope" in entry) retirement.scope = text(entry, "scope");
+      return retirement;
+    }),
+  };
+}
 
 /** The four maps npm resolves a direct dependency from. */
 const DEPENDENCY_MAPS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
