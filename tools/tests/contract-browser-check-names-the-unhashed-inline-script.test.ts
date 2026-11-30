@@ -13,7 +13,8 @@ test("browser:check: a hashed inline script reads listed, and an unhashed one MI
 });
 
 test("browser:check: data blocks and external scripts are not inline scripts to hash", () => {
-  const html = '<script type=application/ld+json>{"@type":"Person"}</script><script type="application/json">b()</script><script defer src=/a/nav.js></script><script>a()</script>';
+  const html =
+    '<script type=application/ld+json>{"@type":"Person"}</script><script type="application/json">b()</script><script defer src=/a/nav.js></script><script>a()</script>';
   assert.deepEqual(inlineScriptsAgainstPolicy(POLICY, html), [`${A} listed`]);
 });
 

@@ -262,7 +262,13 @@ async function confirmed(ctx: BrowserContext, url: string, widths: number[], max
   if (first.shift <= max) return first;
   const second = await load(ctx, url, widths);
   return second.shift < first.shift
-    ? { ...second, errors: [...first.errors, ...second.errors], intl: [...first.intl, ...second.intl], csp: [...first.csp, ...second.csp], served: second.served ?? first.served }
+    ? {
+        ...second,
+        errors: [...first.errors, ...second.errors],
+        intl: [...first.intl, ...second.intl],
+        csp: [...first.csp, ...second.csp],
+        served: second.served ?? first.served,
+      }
     : first;
 }
 
