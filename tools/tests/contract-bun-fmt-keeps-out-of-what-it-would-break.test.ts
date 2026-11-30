@@ -78,6 +78,7 @@ test("bunfig.toml's [fmt] section keeps every setting the hazards need", async (
     "src/client/nav-run.ts",
     "src/client/lwe/ask.ts",
     "lwe-ask/src/passages.ts",
+    "tools/fixtures/twins/**",
   ])
     assert.ok(conf.ignorePatterns.includes(pattern), `gotcha 74: ${pattern} left [fmt].ignorePatterns`);
 });
