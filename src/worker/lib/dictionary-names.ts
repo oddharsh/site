@@ -135,7 +135,7 @@ export function parsePageSnapshot(name: string): { slug: string; tag: string; na
 //
 // Direct name first, so a sub-page still costs one lookup and only an index
 // pays for the second. `rel` is the request path with its slashes trimmed
-// (`garage`, `garage/pretext`), and `index` for the root.
+// (`garage`, `garage/resample`), and `index` for the root.
 export function pageDeltaPaths(rel: string, tag: string): string[] {
   return [rel, `${rel}/index`].map((stem) => `/pd/${pageDeltaName(pageSlug(stem), tag)}`);
 }

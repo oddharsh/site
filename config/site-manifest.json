@@ -645,23 +645,6 @@
       }
     },
     {
-      "path": "/garage/blueprint",
-      "title": "Fable 5 reads every file and draws the rebuild plan",
-      "section": "garage",
-      "kind": "content",
-      "description": "The teardown's sequel: Fable 5 read every file in the repo and drew the blueprint it would rebuild from.",
-      "hint": "the repo, blueprinted by Fable 5",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/chunks",
       "title": "FastCDC splits files into content-addressed chunks in the browser",
       "section": "garage",
@@ -764,24 +747,6 @@
       }
     },
     {
-      "path": "/garage/gpt56",
-      "title": "5.6 Sol's performance pass came down to three changes",
-      "section": "garage",
-      "kind": "content",
-      "short": "5.6 sol",
-      "description": "The performance pass outlined with 5.6 Sol: the bytes, cache boundaries, and first-paint decisions.",
-      "hint": "the performance pass outlined with 5.6 Sol",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/horizon",
       "title": "Web features wait here until a second engine ships them",
       "section": "garage",
@@ -850,41 +815,6 @@
       }
     },
     {
-      "path": "/garage/octane",
-      "title": "Nextane's benchmark gets a row for a site with no framework",
-      "section": "garage",
-      "kind": "content",
-      "short": "octane",
-      "description": "Nextane's 60.9% win over Next.js, re-measured on the live demo, then given the row every framework benchmark leaves out: a site that ships no framework at all.",
-      "hint": "what a framework's floor costs against no framework",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/pretext",
-      "title": "pretext measures multiline text without touching the DOM",
-      "section": "garage",
-      "kind": "content",
-      "description": "chenglou/pretext measures and lays out multiline text with canvas as ground truth instead of the DOM.",
-      "hint": "DOM-free text measurement",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/pqc",
       "title": "workerd signs the crawler's ML-DSA-44 header in 0.12 ms",
       "section": "garage",
@@ -909,42 +839,6 @@
       "short": "user-agent",
       "description": "Sixteen identities against eleven sites: two invented user-agent strings cleared a wall four documented crawler tokens could not, one site caught the lie, and Reddit served a link-preview bot 1,640 words where a browser got one.",
       "hint": "what a crawler name is worth when nothing verifies it",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/typed-config",
-      "title": "A TypeScript Wrangler config types every binding it declares",
-      "section": "garage",
-      "kind": "content",
-      "short": "typed config",
-      "description": "Wrangler's TypeScript config, re-measured on wrangler 4.147.0 and cf: a byte-identical upload and a Durable Object type that now threads across Workers.",
-      "hint": "what a config that is a program buys, and what it loses",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/hidden-flags",
-      "title": "Wrangler accepts 19 hidden flags whether they do anything",
-      "section": "garage",
-      "kind": "content",
-      "short": "hidden flags",
-      "description": "Nineteen hidden flags in one CLI, and the control that separates an option being accepted from an option doing anything: on a closed schema those are two questions, and the first one is free.",
-      "hint": "how to tell an ignored option from an honoured one",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -997,23 +891,6 @@
       "kind": "content",
       "description": "Scroll-driven animations in a period-correct Windows XP idiom: the Luna file-copy progress bar and more.",
       "hint": "XP scroll chrome",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/teardown",
-      "title": "Fable 5's audit found homepage HTML served at thumbnail URLs",
-      "section": "garage",
-      "kind": "content",
-      "description": "What Fable 5's multi-agent audit found and fixed across aadhar.sh, from a cache-poisoning hole on down.",
-      "hint": "what a multi-agent audit found + fixed",
       "flags": {
         "run": true,
         "taskbar": false,

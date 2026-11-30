@@ -144,7 +144,6 @@ test("step 5c plans with the registry's shell tier, which is every hashed file m
   const pageScoped = [
     "serendipity.js",
     "lwe/ask.js",
-    "garage/pretext.lib.js",
     "garage/md-to-html.js",
     "garage/av2-decode.js",
     "dotfiles.js",
