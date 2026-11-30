@@ -46,7 +46,11 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 .seg input:checked + label { color: oklch(100% 0 0);
   background: linear-gradient(180deg, var(--blue-80), var(--blue-60)); box-shadow: inset 1px 1px 2px oklch(36% 0.16 263); }
 @supports not (display: grid-lanes) {
-  #bMasonry, label[for="bMasonry"] { pointer-events: none; }
+  /* The script this replaced set bMasonry.disabled. pointer-events stops only
+     the mouse, so the radio also leaves the tab order and the accessibility
+     tree: no keyboard pick, and no "Masonry, checked" for a layout not drawn. */
+  #bMasonry { display: none; }
+  label[for="bMasonry"] { pointer-events: none; }
   label[for="bMasonry"] { color: var(--ink-faint); background: linear-gradient(180deg, oklch(99% 0 0), var(--mist-92)); box-shadow: none; cursor: not-allowed; }
   label[for="bSquares"] { color: oklch(100% 0 0); background: linear-gradient(180deg, var(--blue-80), var(--blue-60)); box-shadow: inset 1px 1px 2px oklch(36% 0.16 263); }
 }
@@ -233,7 +237,7 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
         {
           "t": "The Masonry button is disabled, and both layouts render the fixed-square fallback grid.",
           "ok": true,
-          "why": "Right. The chip reports no support, and the masonry rule sits behind @supports (display: grid-lanes), so an unsupported engine never applies it. The toggle would change nothing, which is why the script disables the button, and you see the same squares the homepage ships."
+          "why": "Right. The chip reports no support, and the masonry rule sits behind @supports (display: grid-lanes), so an unsupported engine never applies it. The toggle would change nothing, which is why the page disables the button, and you see the same squares the homepage ships."
         },
         {
           "t": "A small JavaScript polyfill steps in and lays out the ragged sheet anyway.",
