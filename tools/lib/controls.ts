@@ -1107,4 +1107,18 @@ export const CONTROLS: Control[] = [
     run: NARROWED,
     expect: /contract-inbox-and-census-are-built-documents\.test\.ts:\n[\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
   },
+  {
+    id: "ssrf-floor-misses-the-v4-mapped-hex-spelling",
+    plants: "the SSRF floor reads only the dotted spelling of a v4-mapped address, so [::ffff:a9fe:a9fe] (what new URL() makes of the metadata address) passes",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "const mappedHex = h.match(", replace: "const mappedHex = null && h.match(" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 1098915573, case 0: https:\/\/\[::ffff:192\.168\.96\.202\]/,
+  },
+  {
+    id: "ssrf-floor-misses-a-trailing-dot",
+    plants: "the SSRF floor compares a host before stripping its trailing dot, so printer.local. passes where printer.local is refused",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: '    .replace(/\\.$/, "");', replace: "    ;" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 1243210757, case \d+: https:\/\/\S+\.(:443)?\//,
+  },
 ];
