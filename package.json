@@ -28,6 +28,7 @@
     "captions": "bun tools/photos/gen-alt-text.ts",
     "perf-budget": "bun tools/perf-budget.ts",
     "minify:pick": "bun tools/minify-pick.ts",
+    "minify:diff": "node tools/check-minify-diff.ts",
     "cpu:sweep": "node tools/cpu-sweep.ts",
     "served:manifest": "bun tools/served-manifest.ts",
     "served:check": "bun tools/check-served.ts",

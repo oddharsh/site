@@ -154,6 +154,10 @@ test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", as
 //
 // THE ELEVENTH, taken 2026-11-28: `twin:bench` (tools/twin-bench.ts), which
 // drives Playwright in three engines the way browser:check does.
+//
+// THE TWELFTH, taken 2026-12-01: `minify:diff` (tools/check-minify-diff.ts),
+// the Chrome differential minify-repick.yml runs. It boots createTestHarness
+// for every page it records, so the 2026-09-16 measurement above is its reason too.
 // Browser erasure is another module-level Node boundary: Bun does not export
 // node:module.stripTypeScriptTypes. browser-source.ts batches the browser
 // programs through browser-source-node.ts; contract-browser-typescript.test.ts
@@ -170,6 +174,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     "act:check",
     "browser:check",
     "cpu:sweep",
+    "minify:diff",
     "paint:diff",
     "parity:diff",
     "routes:check",
