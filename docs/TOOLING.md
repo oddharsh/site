@@ -57,7 +57,7 @@ its arguments changes the validation used to propose runtime pins.
 
 | Command | Purpose |
 | --- | --- |
-| `bun run check:fast` | Local lint, format check, typecheck, and contracts |
+| `bun run check:fast` | Local lint, format check, typecheck, and the contracts the edit since the last green run can reach (`tools/test-inputs.ts`); the whole suite with no `test-inputs.json`, which `bun run test:map` fetches |
 | `bun run build` | Produce `.build/`, including minified assets and readable twins |
 | `bun run perf-budget` | Check built size budgets |
 | `bun run derive:check` | Verify generated artifacts against their declared sources |

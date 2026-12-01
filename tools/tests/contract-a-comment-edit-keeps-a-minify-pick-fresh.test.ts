@@ -1,0 +1,89 @@
+// ── a comment edit keeps a minify pick fresh, and a code edit stales it ─────
+//
+// A pick is keyed on codeDigest, the program its source parses to
+// (tools/lib/minify-picks.ts). The literal cases pin what counts as code: a
+// comment line in an empty catch and a rewrapped expression don't; a changed
+// token, a line break that moves a semicolon, and a comment an engine reads
+// do. The differential below checks the claim behind the key on the build's
+// own twins: an edit that keeps the digest keeps every site pipeline's bytes.
+import { existsSync, readFileSync } from "node:fs";
+import { tokenizer } from "acorn";
+import { assert, test } from "./contract-shared.ts";
+import { minifiedScripts } from "../lib/client-assets.ts";
+import { codeDigest, freshness, SITE_PIPELINES } from "../lib/minify-picks.ts";
+import type { Pick } from "../lib/minify-picks.ts";
+
+const BASE = `function bump(count) {
+  try {
+    localStorage.setItem("count", String(count));
+  } catch {}
+  return count + 1;
+}
+bump(1);
+`;
+
+const versions = { oxc: "1", bun: "1", swc: "1", terser: "1" };
+const pick: Pick = { pipeline: "oxc", code_sha256: codeDigest(BASE), engines: { oxc: "1" }, renames: [], brotli_oxc: 0, brotli_pick: 0 };
+const kindOf = (source: string) => freshness(pick, source, versions).kind;
+
+test("a comment or whitespace edit keeps a pick fresh", () => {
+  assert.equal(kindOf(BASE), "fresh");
+  assert.equal(
+    kindOf(BASE.replace("} catch {}", "} catch {\n    // private mode refuses storage; the count stays in memory\n  }")),
+    "fresh",
+    "a comment line in an empty catch staled the pick",
+  );
+  assert.equal(kindOf(`/** Bumps the stored count. */\n${BASE}`), "fresh");
+  assert.equal(kindOf(BASE.replace("return count + 1;", "return count +\n    1;")), "fresh");
+});
+
+test("a code edit, a semicolon-moving line break, or a comment an engine reads stales it", () => {
+  const stale = { kind: "stale", reason: "the code changed" };
+  assert.deepEqual(freshness(pick, BASE.replace("count + 1", "count + 2"), versions), stale);
+  // ASI: `return` followed by a line break returns undefined.
+  assert.deepEqual(freshness(pick, BASE.replace("return count", "return\n    count"), versions), stale);
+  // All 5 site pipelines drop this call once it is marked pure (checked 2026-12-01).
+  assert.deepEqual(freshness(pick, BASE.replace("bump(1);", "/* @__PURE__ */ bump(1);"), versions), stale, "a @__PURE__ annotation kept the pick fresh");
+  assert.deepEqual(freshness(pick, `/*! MIT */\n${BASE}`, versions), stale);
+  // A classic script's HTML comment would be a syntax error in a module, so it parses as a script.
+  assert.deepEqual(freshness(pick, `<!-- legacy\n${BASE}`, versions), stale);
+});
+
+const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(".build/public/nav.src.js") && "needs a build";
+
+test("on every built twin, a seeded comment edit keeps the digest and every pipeline's bytes", { skip: needs }, async () => {
+  const { runPipeline } = await import("spokeshave");
+  // Template parts and the gaps beside them are string bytes, not gaps between tokens.
+  const TEMPLATE = new Set(["template", "`", "${", "invalidTemplate"]);
+  const COMMENTS = ["/* note */", "// note\n", "\n// a whole comment line\n", "/*\n  two lines\n*/"];
+  let seed = 1;
+  const next = (n: number) => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0), seed % n);
+  let edits = 0;
+  for (const row of minifiedScripts()) {
+    const source = readFileSync(`.build/public${row.twin}`, "utf8");
+    const gaps: number[] = [];
+    let previous: { end: number; label: string } | null = null;
+    try {
+      for (const t of tokenizer(source, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true })) {
+        if (previous && !TEMPLATE.has(previous.label) && !TEMPLATE.has(t.type.label) && t.type.label !== "eof") gaps.push(previous.end);
+        previous = { end: t.end, label: t.type.label };
+      }
+    } catch {
+      continue; // a classic-only script; the module twins and the rest still run
+    }
+    const options = { filename: row.file, kind: row.module ? "module" : "script", toplevel: row.module } as const;
+    const at = gaps[next(gaps.length)];
+    const edited = source.slice(0, at) + COMMENTS[next(COMMENTS.length)] + source.slice(at);
+    assert.equal(codeDigest(edited), codeDigest(source), `${row.file}: a comment at ${at} changed the digest`);
+    for (const pipeline of SITE_PIPELINES) {
+      assert.equal(
+        await runPipeline(pipeline, edited, options),
+        await runPipeline(pipeline, source, options),
+        `${row.file}: ${pipeline.join(">")} output moved on a comment at ${at}`,
+      );
+    }
+    edits++;
+  }
+  // Count what ran, so a tokenizer that refuses every twin can't pass on nothing.
+  assert.ok(edits >= 20, `only ${edits} twins tokenized`);
+});

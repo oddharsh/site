@@ -104,6 +104,19 @@ export const CONTROLS: Control[] = [
     expect: /a planted shift that never moved CLS must read blind/,
   },
   {
+    id: "ssrf-floor-refuses-names-starting-fc-or-fd",
+    plants: "the unique-local check tests the host string for an fc or fd prefix, so it refuses fdic.gov and fcbarcelona.com along with fd00::1",
+    mutations: [
+      {
+        file: "src/worker/lib/public-fetch.ts",
+        find: "if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;",
+        replace: 'if (h.startsWith("fc") || h.startsWith("fd")) return true;',
+      },
+    ],
+    run: contract("contract-public-fetch-keeps-fc-and-fd-names-public"),
+    expect: /seed 64512, case 0: https:\/\/FCf\.com\/ was refused/,
+  },
+  {
     id: "paint-diff-unplanted-control-blind",
     plants: "paint:diff stops judging the unplanted control, so the noise floor can move unseen",
     mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return METRICS", replace: "if (must === null) return [] || METRICS" }],
@@ -1037,6 +1050,20 @@ export const CONTROLS: Control[] = [
     expect: /diff compared plain records across class maps/,
   },
   {
+    id: "minify-pick-keys-on-raw-source",
+    plants: "a pick is keyed on the source's bytes again, so a comment edit ships oxc's fallback and re-mints every /a/ URL",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "  return sourceDigest(tree);\n", replace: "  return sourceDigest(source);\n" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a comment line in an empty catch staled the pick/,
+  },
+  {
+    id: "minify-pick-key-ignores-annotations",
+    plants: "the pick key drops every comment, so adding a @__PURE__ annotation keeps a pick fresh while the engines drop the call",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "if (READ_COMMENT.test(text)) comments.push(", replace: "if (false) comments.push(" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a @__PURE__ annotation kept the pick fresh/,
+  },
+  {
     id: "contract-shared-imports-a-worker-module",
     plants: "contract-shared.ts re-exports a Worker module again, so every test's trace reads it and a change there reruns the suite",
     gotcha: 111,
@@ -1094,6 +1121,20 @@ export const CONTROLS: Control[] = [
     expect: /image_inspect output: an object with no fields/,
   },
   {
+    id: "accept-tie-goes-to-html",
+    plants: "wantsMarkdown breaks an equal-q tie toward HTML, so text/markdown, text/html, */* (what Claude Code sends) gets markup",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "  if (markdownQ !== htmlQ) return markdownQ > htmlQ;", replace: "  return markdownQ > htmlQ;" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case 5: wantsMarkdown on/,
+  },
+  {
+    id: "accept-wildcard-overrides-a-refusal",
+    plants: "acceptQ takes the highest q of any matching range, so */* lifts an explicit text/markdown;q=0 back to 1",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "    if (rank > specificity) {", replace: "    if (q > best) {" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case \d+: wants(Markdown|Json) on/,
+  },
+  {
     id: "inbox-mail-prints-the-author-unescaped",
     plants: "the /inbox mail island prints a webmention's author without escaping it, so a sender's name can carry markup",
     gotcha: 111,
@@ -1147,5 +1188,19 @@ export const CONTROLS: Control[] = [
     mutations: [{ file: "tools/lib/html-to-md.ts", find: "executesRatherThanAddresses(href)) {", replace: 'href.startsWith("javascript:")) {' }],
     run: contract("contract-twins-never-link-an-executing-scheme"),
     expect: /seed 892444779, case 0, markdown: /,
+  },
+  {
+    id: "coffee-ledger-cap-off-by-one",
+    plants: "the coffee ledger lets a day take one booking past its daily cap",
+    mutations: [
+      {
+        file: "cal/src/ledger.ts",
+        find: 'if (day >= limits.daily || week >= limits.weekly) return "cap";',
+        replace: 'if (day > limits.daily || week >= limits.weekly) return "cap";',
+      },
+    ],
+    // cal's suite reads cal/bunfig.toml, so it runs from cal/.
+    run: ["bun", "--cwd=cal", "test", "test/ledger-properties.test.ts"],
+    expect: /CapHeld: 2 holders on \d{4}-\d{2}-\d{2}, daily limit 1/,
   },
 ];

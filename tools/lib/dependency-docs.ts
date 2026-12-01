@@ -38,6 +38,7 @@ export const DOC_ALIASES = [
   // is the half a lockfile can hold still.
   { prose: "playwright-core", pkg: "playwright-core" },
   { prose: "everystate", pkg: "everystate" },
+  { prose: "acorn", pkg: "acorn" },
 ];
 
 // Documented on purpose WITHOUT a version, each for a stated reason. An entry
