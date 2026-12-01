@@ -70,28 +70,21 @@ export function createRun(options) {
     { label: "lwe · smoothing", path: "/lwe/smoothing", hint: "macOS font smoothing: AppleFontSmoothing, subpixel vs greyscale, ClearType" },
 // generated:lwe-pages:end
     // generated:garage-pages:start
-    { label: "garage · blueprint", path: "/garage/blueprint", hint: "the repo, blueprinted by Fable 5" },
     { label: "garage · chunks", path: "/garage/chunks", hint: "content-addressed chunking" },
     { label: "garage · cloudflare", path: "/garage/cloudflare", hint: "free Cloudflare features" },
     { label: "garage · encoding", path: "/garage/encoding", hint: "thumbnail encoding study" },
     { label: "garage · ig-prep", path: "/garage/ig-prep", hint: "hand Instagram pixels it has no reason to resample" },
     { label: "garage · resample", path: "/garage/resample", hint: "a checkerboard, and six instruments that could not see the defect" },
     { label: "garage · compression", path: "/garage/compression", hint: "brotli q11 + dcz deltas" },
-    { label: "garage · 5.6 sol", path: "/garage/gpt56", hint: "the performance pass outlined with 5.6 Sol" },
     { label: "garage · horizon", path: "/garage/horizon", hint: "web-platform horizon" },
     { label: "garage · iroh", path: "/garage/iroh", hint: "dial a machine by its public key" },
     { label: "garage · masonry", path: "/garage/masonry", hint: "Grid Lanes masonry photo grid (with fixed-square fallback)" },
     { label: "garage · dyno", path: "/garage/dyno", hint: "what this site weighs on the wire, one pull a night" },
-    { label: "garage · octane", path: "/garage/octane", hint: "what a framework's floor costs against no framework" },
-    { label: "garage · pretext", path: "/garage/pretext", hint: "DOM-free text measurement" },
     { label: "garage · pqc", path: "/garage/pqc", hint: "what a PQ signature costs in bytes and milliseconds" },
     { label: "garage · user-agent", path: "/garage/useragent", hint: "what a crawler name is worth when nothing verifies it" },
-    { label: "garage · typed config", path: "/garage/typed-config", hint: "what a config that is a program buys, and what it loses" },
-    { label: "garage · hidden flags", path: "/garage/hidden-flags", hint: "how to tell an ignored option from an honoured one" },
     { label: "garage · htmx", path: "/garage/htmx", hint: "what a hypermedia library costs a site with nothing to swap" },
     { label: "garage · safari 27", path: "/garage/safari27", hint: "WWDC26 Safari 27 features, through this site's lens" },
     { label: "garage · scroll", path: "/garage/scroll", hint: "XP scroll chrome" },
-    { label: "garage · teardown", path: "/garage/teardown", hint: "what a multi-agent audit found + fixed" },
     { label: "garage · tooltips", path: "/garage/tooltips", hint: "tooltip experiments" },
     { label: "garage · wire", path: "/garage/wire", hint: "the first build step + the brotli rabbit hole" },
     { label: "garage · workers", path: "/garage/workers", hint: "off Pages, onto Workers" },
@@ -102,6 +95,7 @@ export function createRun(options) {
     { label: "garage · speculation", path: "/garage/speculation", hint: "cursor prediction, hover delays, and prefetch versus prerender" },
     { label: "garage · controls", path: "/garage/controls", hint: "controls: plant each check's defect, and the ledger of what went blind" },
     { label: "garage · html-over-js", path: "/garage/html-over-js", hint: "html-over-js: five PRs that traded page scripts for CSS, measured" },
+    { label: "garage · coffee-races", path: "/garage/coffee-races", hint: "coffee-races: step through the booking race a TLA+ model found" },
     // generated:garage-pages:end
     // Raycast deep-link easter eggs — fire built-in Raycast commands (every Raycast
     // user has these). kind "raycast" → location.href to the protocol URL: the OS

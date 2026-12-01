@@ -41,7 +41,10 @@ type BusySnapshot = { ts?: number; busy?: Interval[] };
 // happily from a stale snapshot.
 export const BUSY_KEY = "cal:busy"; // KV: { busy:[{start,end}], ts }
 export const CAL_FRESH_MS = 5 * 60_000; // snapshot is "fresh" under 5 min
-export const CAL_DEADLINE_MS = 2_000; // hard cap on a blocking ICS fetch
+// Hard cap on a blocking ICS fetch. Was 2 s until 2026-11-30: sampled traces had
+// the feed answering in 1160, 1373 and 1716 ms, and one fetch that hit the cap
+// made /coffee/availability.json answer 503 over an 18.5 min old snapshot (issue 1947).
+export const CAL_DEADLINE_MS = 4_000;
 export const BOOK_MAX_STALE_MS = 15 * 60_000; // booking refuses a calendar older than this
 
 // returns { busy, ageMs, ok, source }. ok:false only when there is neither a live

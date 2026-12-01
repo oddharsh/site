@@ -35,6 +35,7 @@ const LENS_TOOLS = defineLens({
           origin,
           host,
           unreadable: !!probe.unreadable,
+          gated: !!probe.gated,
           error: probe.detail || "the MCP door did not answer",
         },
       };

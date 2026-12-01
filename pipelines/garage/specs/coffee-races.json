@@ -1,0 +1,98 @@
+{
+  "id": "coffee-races",
+  "title": "A model checker found six races in the coffee booking flow",
+  "description": "A TLA+ model of the /coffee booking flow found six interleavings across three stores that can't commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold.",
+  "status": "shipped",
+  "added": "2026-11-30",
+  "bodyHtml": "<h1>A model checker found six races in the coffee booking flow</h1>\n<p class=\"garage-intro\">Booking a coffee at <a href=\"/coffee\">/coffee</a> writes to three stores that can&apos;t commit together. On 2026-11-28 a TLA+ model of that flow, checked by <a href=\"https://github.com/mattzcarey/everystate\">everystate</a>, found six interleavings that break it. Two of them replayed against the real code 10 times out of 10, and one ends with two guests on the same half hour.</p>\n\n<h2>One booking lived in three stores</h2>\n<p>Before the fix, a booking&apos;s state was split three ways. The KV record <code>booking:&lt;id&gt;</code> was read, edited and written back whole, so the last writer won. A KV key <code>held:&lt;slot&gt;</code> hid the slot from <code>/slots</code>, and its delete never checked who owned it. A claim in the Counter Durable Object refused a second booking on the slot, and that one was atomic and checked the booking id.</p>\n<p>Each route kept the three in step by ordering its writes. KV has no compare-and-set, so a read and its write are two steps, and another request can land between them. cal&apos;s own tests already called that gap &quot;the window KV cannot close&quot; (<a href=\"https://github.com/oddharsh/site/pull/1577\">#1577</a>). The tests treated it as a duplicate mail. The model asks what else it costs.</p>\n\n<h2>Step through the first finding</h2>\n<p>This is everystate&apos;s counterexample for finding 1, copied state by state from its trace. Booking b1 starts pending on slot s1. An approve and a decline for b1 start at once, and a second guest, b2, wants the same half hour.</p>\n<section class=\"demo cr-bench\" id=\"cr-bench\" aria-label=\"the counterexample for finding 1, one step at a time\">\n  <div class=\"cr-controls\">\n    <button type=\"button\" class=\"xp-button compact\" id=\"cr-prev\">Back</button>\n    <button type=\"button\" class=\"xp-button compact\" id=\"cr-next\">Step</button>\n    <button type=\"button\" class=\"xp-button compact\" id=\"cr-end\">Run to the end</button>\n    <button type=\"button\" class=\"xp-button compact\" id=\"cr-reset\">Reset</button>\n    <label class=\"cr-cas\"><input type=\"checkbox\" id=\"cr-cas\"> compare-and-set on the record</label>\n  </div>\n  <p class=\"cr-step\" id=\"cr-step\" aria-live=\"polite\"></p>\n  <div class=\"cr-stores\" id=\"cr-stores\"></div>\n  <p class=\"cr-verdict\" id=\"cr-verdict\"></p>\n  <noscript><p>The stepper needs JavaScript. The table below lists every finding and what broke.</p></noscript>\n</section>\n<script>\n(function(){\n  var B = document.getElementById(\"cr-bench\");\n  if (!B) return;\n  var S = function(b1, b2, held, claim, m1, m2){ return { b1: b1, b2: b2, held: held, claim: claim, m1: m1, m2: m2 }; };\n  var start = S(\"pending on s1\", \"none\", \"b1\", \"b1\", \"\", \"\");\n  var plain = [\n    [\"Start. b1 is pending on s1, and both stores hold s1 for it.\", start],\n    [\"approve reads the record: pending.\", start],\n    [\"decline reads the record: pending.\", start],\n    [\"decline writes the record back as declined.\", S(\"declined on s1\", \"none\", \"b1\", \"b1\", \"\", \"\")],\n    [\"approve writes its own copy back as confirmed. Its copy still says pending, and KV can&apos;t tell, so the decline is gone.\", S(\"confirmed on s1\", \"none\", \"b1\", \"b1\", \"\", \"\")],\n    [\"approve mails b1 an invite.\", S(\"confirmed on s1\", \"none\", \"b1\", \"b1\", \"invite\", \"\")],\n    [\"decline deletes held:s1. The delete doesn&apos;t check the record.\", S(\"confirmed on s1\", \"none\", \"none\", \"b1\", \"invite\", \"\")],\n    [\"decline drops b1&apos;s claim on s1. The claim belongs to b1, so the id check passes.\", S(\"confirmed on s1\", \"none\", \"none\", \"none\", \"invite\", \"\")],\n    [\"decline mails b1 a decline. b1 now holds an invite and a decline.\", S(\"confirmed on s1\", \"none\", \"none\", \"none\", \"invite, decline\", \"\")],\n    [\"b2 sees s1 free on /slots and starts a booking.\", S(\"confirmed on s1\", \"pending on s1\", \"none\", \"none\", \"invite, decline\", \"\")],\n    [\"b2 claims s1 in the Durable Object. Nobody holds it.\", S(\"confirmed on s1\", \"pending on s1\", \"none\", \"b2\", \"invite, decline\", \"\")],\n    [\"b2 holds s1 and the host gets an approval request for it.\", S(\"confirmed on s1\", \"pending on s1\", \"b2\", \"b2\", \"invite, decline\", \"requested\")]\n  ];\n  var cas = plain.slice(0, 4).concat([\n    [\"approve&apos;s compare-and-set finds declined where it read pending. The write loses and approve stops without mailing.\", S(\"declined on s1\", \"none\", \"b1\", \"b1\", \"\", \"\")],\n    [\"decline deletes held:s1.\", S(\"declined on s1\", \"none\", \"none\", \"b1\", \"\", \"\")],\n    [\"decline drops b1&apos;s claim on s1.\", S(\"declined on s1\", \"none\", \"none\", \"none\", \"\", \"\")],\n    [\"decline mails b1 a decline.\", S(\"declined on s1\", \"none\", \"none\", \"none\", \"decline\", \"\")],\n    [\"b2 sees s1 free on /slots and starts a booking.\", S(\"declined on s1\", \"pending on s1\", \"none\", \"none\", \"decline\", \"\")],\n    [\"b2 claims s1 in the Durable Object.\", S(\"declined on s1\", \"pending on s1\", \"none\", \"b2\", \"decline\", \"\")],\n    [\"b2 holds s1 and the host gets an approval request for it.\", S(\"declined on s1\", \"pending on s1\", \"b2\", \"b2\", \"decline\", \"requested\")]\n  ]);\n  var ROWS = [[\"b1\", \"KV booking:b1\"], [\"b2\", \"KV booking:b2\"], [\"held\", \"KV held:s1\"], [\"claim\", \"DO claim on s1\"], [\"m1\", \"mail to b1\"], [\"m2\", \"mail to b2\"]];\n  var i = 0, box = document.getElementById(\"cr-cas\");\n  var steps = function(){ return box.checked ? cas : plain; };\n  var stores = document.getElementById(\"cr-stores\"), cap = document.getElementById(\"cr-step\"), ver = document.getElementById(\"cr-verdict\");\n  stores.innerHTML = ROWS.map(function(r){ return '<div class=\"cr-cell\" data-k=\"' + r[0] + '\"><span class=\"cr-name\">' + r[1] + '</span><code></code></div>'; }).join(\"\");\n  function draw(){\n    var t = steps(), now = t[i][1], was = t[Math.max(0, i - 1)][1];\n    cap.innerHTML = \"<b>Step \" + i + \" of \" + (t.length - 1) + \".</b> \" + t[i][0];\n    ROWS.forEach(function(r){\n      var c = stores.querySelector('[data-k=\"' + r[0] + '\"]');\n      c.querySelector(\"code\").textContent = now[r[0]] || \"nothing\";\n      c.classList.toggle(\"moved\", i > 0 && now[r[0]] !== was[r[0]]);\n    });\n    if (i < t.length - 1) { ver.className = \"cr-verdict\"; ver.textContent = \"\"; return; }\n    var two = now.b1.indexOf(\"confirmed\") === 0 && now.b2.indexOf(\"pending\") === 0;\n    ver.className = \"cr-verdict \" + (two ? \"bad\" : \"good\");\n    ver.textContent = two\n      ? \"NoDoubleBooking breaks: b1 is confirmed on s1 and b2 is asking for s1. NoMixedSignals breaks too.\"\n      : \"Every property holds: b1 is declined, b2 is the only live booking on s1, and b1 was told one thing.\";\n  }\n  document.getElementById(\"cr-next\").onclick = function(){ i = Math.min(steps().length - 1, i + 1); draw(); };\n  document.getElementById(\"cr-prev\").onclick = function(){ i = Math.max(0, i - 1); draw(); };\n  document.getElementById(\"cr-end\").onclick = function(){ i = steps().length - 1; draw(); };\n  document.getElementById(\"cr-reset\").onclick = function(){ i = 0; draw(); };\n  box.onchange = function(){ i = Math.min(i, steps().length - 1); draw(); };\n  draw();\n})();\n</script>\n<p>Step to 4. The decline has already written declined, and the approve writes confirmed over it from a copy it read before the decline landed. The decline never rereads the record, so it frees s1 in both stores and mails a decline anyway. At the end b1 is confirmed on s1 and b2 is booking s1.</p>\n<p>Now tick compare-and-set and step again. At step 4 the approve&apos;s write checks the live record, finds declined, and loses. b1 gets one mail, and b2 books a slot nobody holds.</p>\n\n<h2>Six findings, and what a compare-and-set fixes</h2>\n<p>Each finding is a run of the model that breaks one named property. I reran every one on 2026-11-30 with the record write switched to a compare-and-set, the guard a D1 conditional update or a Durable Object would give it.</p>\n<div class=\"cr-scroll\"><table class=\"cr-table\">\n<thead><tr><th>#</th><th>What interleaves</th><th>Breaks</th><th>On the real code</th><th>Compare-and-set</th></tr></thead>\n<tbody>\n<tr><td>1</td><td>An approve and a decline both land in the record&apos;s read-write gap</td><td><code>NoDoubleBooking</code></td><td>replayed, 10 of 10</td><td>clears it</td></tr>\n<tr><td>2</td><td>The expiry step is retried after its slot release throws, finds the booking expired, and releases nothing</td><td><code>NoLeakedClaim</code></td><td>replayed, 10 of 10</td><td>still fails</td></tr>\n<tr><td>3</td><td>A reschedule writes back a record a decline already retired, and the booking returns as pending</td><td><code>TellsTheTruth</code></td><td>model only</td><td>clears it</td></tr>\n<tr><td>4</td><td>A double-submitted reschedule frees the slot it just moved into</td><td><code>LiveOwnsSlot</code></td><td>model only</td><td>still fails</td></tr>\n<tr><td>5</td><td>A request cut between its steps leaves a claim with no hold, so the slot shows free and refuses everyone</td><td><code>NoLeakedClaim</code></td><td>model only</td><td>still fails</td></tr>\n<tr><td>6</td><td>An approve races the expiry timer, mails an invite, and the slot is freed under it</td><td><code>LiveOwnsSlot</code></td><td>model only</td><td>clears it</td></tr>\n</tbody></table></div>\n<p>A compare-and-set clears 3 of the 6. The other three need the record, the hold and the claim to change in one step, and nothing in the old design could see all three at once. Two guard patches tried on 2026-11-28 left them failing. A seventh came from reading the design: the daily cap was counted from a KV list, so two guests on different slots each passed a cap of one.</p>\n<p>The replays used a KV proxy that held each write until the other request had read. Without that hook neither outcome happened, which is the control: the proxy forces the interleaving, and the code does the rest.</p>\n\n<h2>One owner for all three</h2>\n<p>The fix in <a href=\"https://github.com/oddharsh/site/pull/1939\">#1939</a> moves every booking into one Durable Object instance, <code>coffee-ledger</code>, on the Counter class that already held the claims (<a href=\"https://github.com/oddharsh/site/pull/268\">#268</a> added them). A slot counts as held because a live booking sits on it, so the hold is derived from the status and there&apos;s no second copy to drift. Each route makes one ledger call and mails only when the ledger says it moved the booking.</p>\n<p>A second model, <code>CoffeeLedger.tla</code>, checks that design with all 9 actors, crashes and retries: 11,674,788 states, and every safety property holds. A model that never fails proves little, so the suite also plants 4 defects in the ledger, such as splitting one call into two, and each one fails the property that guards it. The models and their runner live in <code>cal/model/</code>.</p>\n<p>One gap stays on purpose. Mail goes out at most once, as before: a request cut after its ledger call keeps the change and drops the mail. The model shows that too, as two runs expected to fail.</p>\n\n<h2>What the model leaves out</h2>\n<p>The model is small on purpose: 3 bookings, 2 slots on one day, and time as a single flag for whether b1&apos;s pending window has lapsed. It leaves out KV&apos;s cross-region lag, which only widens the old windows, plus the calendar feed, the weekly cap and the 90-day sweep.</p>\n<p>The model of the old code is a hand translation of <code>cal/src</code> at <code>19665e4c</code>. Findings 3 to 6 rest on that translation being faithful, which is why the two that could be forced were replayed on the code. The runner takes about 6 s and isn&apos;t wired into CI yet.</p>",
+  "pageCss": ".cr-bench{border:1px solid var(--slate-73);background:var(--row-alt);box-shadow:inset 1px 1px 0 var(--highlight);padding:12px;margin:10px 0 14px}\n.cr-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}\n.cr-cas{display:flex;gap:6px;align-items:center;font-size:var(--text-xs);color:var(--slate-30);margin-left:4px}\n.cr-step{font-size:var(--text-sm);color:var(--slate-30);margin:0 0 10px;min-height:3.2em}\n.cr-stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}\n.cr-cell{border:1px solid var(--slate-82);background:var(--surface-field);padding:6px 8px;display:grid;gap:2px}\n.cr-cell.moved{border-color:var(--luna-44);box-shadow:inset 0 0 0 1px var(--luna-44)}\n.cr-name{font-family:var(--font-caption);font-size:var(--text-micro);color:var(--ink-dim)}\n.cr-cell code{font-size:var(--text-xs);white-space:normal;overflow-wrap:anywhere}\n.cr-verdict{margin:8px 0 0;font-size:var(--text-xs);min-height:1.4em}\n.cr-verdict.bad{color:var(--danger-deep);font-weight:bold}\n.cr-verdict.good{color:var(--green-51);font-weight:bold}\n.cr-scroll{overflow-x:auto;margin:0 0 12px}\n.cr-table{border-collapse:collapse;width:100%;font-size:var(--text-sm)}\n.cr-table th,.cr-table td{border:1px solid var(--slate-82);padding:4px 8px;text-align:left;vertical-align:top}\n.cr-table thead th{background:var(--slate-92);font-family:var(--font-caption);color:var(--luna-44)}\n.cr-table tbody tr:nth-child(even){background:var(--row-alt)}",
+  "pageJs": "",
+  "editorial": {
+    "reader": "Someone who builds on a key-value store and keeps a record in step with other stores by ordering the writes.",
+    "problem": "A read followed by a write looks safe when each request is tested alone, and the races between requests never show up in a unit test.",
+    "thesis": "When one fact lives in three stores that can't commit together, ordering the writes can't keep them in step; one owner has to change all three in one step.",
+    "evidence": [
+      "everystate found six interleavings in a TLA+ model of the old flow, each one breaking a named property in under 1 s.",
+      "Two of them replayed against the real code 10 times out of 10 with a KV proxy that forced the interleaving, and neither happened without it.",
+      "A compare-and-set on the record clears 3 of the 6; the ledger design keeps every safety property over 11,674,788 states, and 4 planted defects each fail."
+    ],
+    "uncertainty": "The model of the old code is a hand translation, so the four findings that weren't replayed rest on it being faithful."
+  },
+  "understanding": {
+    "intro": "Before you close the hood, rebuild the race in four questions.",
+    "questions": [
+      {
+        "q": "In finding 1 the approve's write wins. Why does the decline still free the slot?",
+        "options": [
+          {
+            "t": "It frees the slot its own early read named, and never rereads the record.",
+            "ok": true,
+            "why": "Right. The decline acts on its snapshot. Nothing after its write checks whether the record still says declined."
+          },
+          {
+            "t": "The approve's write deletes the held key as part of confirming the booking.",
+            "why": "Confirming touches only the record. The held key is deleted by the decline, from the slot it read."
+          },
+          {
+            "t": "The Durable Object drops any claim that two requests touch in the same second.",
+            "why": "The claim is dropped by an explicit, id-checked call from the decline. It passes because b1 does own the claim."
+          }
+        ]
+      },
+      {
+        "q": "A compare-and-set on the record clears finding 1. Why does finding 5, a request cut between its steps, survive it?",
+        "options": [
+          {
+            "t": "The record write succeeds, and the hold and claim writes after it never run.",
+            "ok": true,
+            "why": "Right. A compare-and-set guards one write. The damage comes from the writes that a cut request never reaches."
+          },
+          {
+            "t": "The cut request never writes the record, so the guard has nothing to compare.",
+            "why": "The decline writes the record first. That write succeeds; it's the later steps that go missing."
+          },
+          {
+            "t": "KV retries the cut write later and overwrites the value the guard compared.",
+            "why": "KV doesn't replay a cancelled request's writes. The request simply stops where it was cut."
+          }
+        ]
+      },
+      {
+        "q": "The ledger model holds every safety property. What shows those properties can fail at all?",
+        "options": [
+          {
+            "t": "Each of 4 planted defects in the ledger fails the property that guards it.",
+            "ok": true,
+            "why": "Right. A property that never fails might be checking nothing. Each mutant proves its property can still go red."
+          },
+          {
+            "t": "The ledger model explores 11,674,788 states and finds no violation in any.",
+            "why": "A large clean run is what a blind property would also produce. It shows coverage, and the mutants show sensitivity."
+          },
+          {
+            "t": "Two findings against the old code replayed on the real code 10 of 10 times.",
+            "why": "Those replays check the old model's translation. They say nothing about whether the ledger's properties can fail."
+          }
+        ]
+      },
+      {
+        "q": "Why were findings 1 and 2 replayed on the real code at all?",
+        "options": [
+          {
+            "t": "The model is a hand translation, and a replay checks that it matches the code.",
+            "ok": true,
+            "why": "Right. The checker is exact about the model. Only a replay shows the model describes what cal actually ran."
+          },
+          {
+            "t": "everystate reports a trace only for actions that also exist in the codebase.",
+            "why": "everystate knows nothing about the codebase. It checks the TLA+ text it is given, whatever that text describes."
+          },
+          {
+            "t": "A model checker can't find KV races unless real KV latency drives the run.",
+            "why": "The model has no latency at all. It tries every order of steps, which is why it found races tests had missed."
+          }
+        ]
+      }
+    ]
+  }
+}

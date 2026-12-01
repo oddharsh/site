@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assert, test } from "./contract-shared.ts";
-import { GATES, passedBefore, pushDir, remember, treeId, verdict } from "../push-gate.ts";
+import { GATES, gateRoot, passedBefore, pushDir, remember, treeId, verdict } from "../push-gate.ts";
 
 // tools/push-gate.ts runs before every Bash call an agent makes, so it has to
 // pick out the pushes from this repo and leave everything else alone,
@@ -12,7 +12,7 @@ import { GATES, passedBefore, pushDir, remember, treeId, verdict } from "../push
 
 const root = "/work/site";
 
-test("push gate: catches a push or PR from this repo, however the command is chained", () => {
+test("push gate: catches a push or PR, however the command is chained", () => {
   for (const command of [
     "git push",
     "rtk git push -u origin claude/x",
@@ -22,10 +22,12 @@ test("push gate: catches a push or PR from this repo, however the command is cha
     "gh pr create --title t --body b",
     `git -C ${root} push`,
   ])
-    assert.equal(pushDir(command, root, root) !== null, true, command);
+    assert.equal(pushDir(command, root) !== null, true, command);
+  assert.equal(pushDir("cd /elsewhere && git push", root), "/elsewhere", "it follows cd to where the push runs");
+  assert.equal(pushDir(`git -C ../other push`, root), "/work/other");
 });
 
-test("push gate: leaves alone what isn't a push from this repo", () => {
+test("push gate: leaves alone what isn't a push", () => {
   for (const command of [
     "git status",
     "git log --oneline origin/main..",
@@ -33,11 +35,8 @@ test("push gate: leaves alone what isn't a push from this repo", () => {
     "gh pr view 1492",
     "git push origin --delete claude/old",
     "SKIP_PUSH_GATE=1 git push",
-    "cd ~/noodling/bun && git push",
-    "cd /elsewhere && gh pr create",
-    "git -C /elsewhere push",
   ])
-    assert.equal(pushDir(command, root, root), null, command);
+    assert.equal(pushDir(command, root), null, command);
 });
 
 test("push gate: says which gates failed, and nothing when all pass", () => {
@@ -103,6 +102,48 @@ test("push gate: remembers a passing tree, and only that one", () => {
     for (let i = 0; i < 60; i++) remember(memo, `t${i + 2} bun-1.4.4`);
     assert.equal(passedBefore(memo, "t1 bun-1.4.4"), false, "the memo keeps the last 50");
     assert.equal(passedBefore(memo, "t61 bun-1.4.4"), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A push from another worktree of this repo is held to that worktree's tree.
+// Until 2026-11-30 the hook gated CLAUDE_PROJECT_DIR: a sibling worktree's push
+// skipped the gate, and a nested one ran the gates on the parent's tree.
+test("push gate: holds a push to the tree of the worktree it runs from", () => {
+  const dir = mkdtempSync(join(tmpdir(), "push-gate-worktrees-"));
+  try {
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    const scripts = (code: number) => JSON.stringify({ scripts: Object.fromEntries(GATES.map((g) => [g, `exit ${code}`])) });
+    const main = join(dir, "main");
+    mkdirSync(main);
+    git(main, "init", "-q");
+    writeFileSync(join(main, "package.json"), scripts(0));
+    git(main, "add", "-A");
+    git(main, "commit", "-qm", "base");
+    const sibling = join(dir, "sibling");
+    const nested = join(main, "nested");
+    git(main, "worktree", "add", "-q", "-b", "s", sibling);
+    git(main, "worktree", "add", "-q", "-b", "n", nested);
+    // Each worktree's own package.json decides its gates, so red there means
+    // the hook read that tree and green in main means it didn't need to.
+    writeFileSync(join(sibling, "package.json"), scripts(1));
+    writeFileSync(join(nested, "package.json"), scripts(1));
+    const other = join(dir, "other");
+    mkdirSync(other);
+    git(other, "init", "-q");
+    writeFileSync(join(other, "package.json"), scripts(1));
+    const hook = (cd: string) =>
+      Bun.spawnSync([process.execPath, new URL("../push-gate.ts", import.meta.url).pathname], {
+        stdin: Buffer.from(JSON.stringify({ cwd: main, tool_input: { command: `cd ${cd} && git push` } })),
+        env: { ...process.env, CLAUDE_PROJECT_DIR: main },
+      }).exitCode;
+    assert.equal(hook(main), 0, "main's own gates pass");
+    assert.equal(hook(sibling), 2, "a sibling worktree's failing gates hold its push");
+    assert.equal(hook(nested), 2, "a nested worktree is gated on its own tree, not main's");
+    assert.equal(hook(other), 0, "another repo's push isn't this repo's to hold");
+    assert.equal(gateRoot(join(dir, "missing"), main), null, "nor is a directory that isn't a checkout");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

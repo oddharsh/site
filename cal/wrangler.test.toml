@@ -8,7 +8,7 @@ name = "cal-aadhar-sh-tests"
 # 2026-08-23 while the old Vitest pool, which mapped `.js` onto `.ts`, stayed
 # green; tools/tests/contract-every-wrangler-entry-point-exists.test.ts now checks it.
 main = "test/harness-entry.ts" # cal's routes plus the Counter class, see that file
-compatibility_date = "2026-11-27"
+compatibility_date = "2026-11-29"
 # 2026-11-27 enables `new_module_registry` and `enable_request_signal` by default,
 # matching the root cloudflare.config.ts.
 compatibility_flags = []

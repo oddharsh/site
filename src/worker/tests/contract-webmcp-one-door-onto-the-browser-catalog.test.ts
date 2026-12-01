@@ -262,27 +262,34 @@ test("the tray reads the log rather than fetching it, and renders every outcome"
 // registrar hands the browser is the claim an agent sees. This runs the real
 // registerTool against a stand-in document.modelContext and reads back exactly
 // what it was given.
-test("registerTool hands the browser the three WebMCP hints, derived from the tool's own claims", async () => {
-  const received: Array<{ name: string; annotations: unknown }> = [];
-  const fake = {
-    getTools: async () => received.map(({ name }) => ({ name })),
-    registerTool: async (tool) => {
-      received.push({ name: tool.name, annotations: tool.annotations });
-    },
-  };
-  // webmcp.ts captures the API once at module load, so the stand-in has to be
-  // on globalThis for the import and can come off right after it.
+// webmcp.ts captures the API once at module load, and bun test keys its module
+// cache by path, ignoring the query (bun 1.4.6-canary.1, checked 2026-11-30),
+// so every test that imports it shares one instance. Whichever test imports
+// first decides what that instance captured; under --randomize that was the
+// budget test, with no stand-in, and registerTool answered "unsupported"
+// (issue 1599). Every import goes through here, so the stand-in is always the
+// one captured. It sits on globalThis for the import and comes off right after.
+const received: Array<{ name: string; annotations: unknown }> = [];
+const fakeModelContext = {
+  getTools: async () => received.map(({ name }) => ({ name })),
+  registerTool: async (tool) => {
+    received.push({ name: tool.name, annotations: tool.annotations });
+  },
+};
+async function loadWebmcp() {
   const had = Object.prototype.hasOwnProperty.call(globalThis, "document");
   const previous = (globalThis as any).document;
-  (globalThis as any).document = { modelContext: fake };
-  let wm;
+  (globalThis as any).document = { modelContext: fakeModelContext };
   try {
-    // A query of its own, so no other importer inherits the stand-in.
-    wm = await import(new URL("../../client/webmcp.ts?hints", import.meta.url).href);
+    return await import(new URL("../../client/webmcp.ts", import.meta.url).href);
   } finally {
     if (had) (globalThis as any).document = previous;
     else delete (globalThis as any).document;
   }
+}
+
+test("registerTool hands the browser the three WebMCP hints, derived from the tool's own claims", async () => {
+  const wm = await loadWebmcp();
   const execute = () => "ok";
   // The /mcp vault writer: not read-only, so `writes` defaults on.
   assert.equal(
@@ -366,11 +373,7 @@ function overBudget(tools: Registered[]): string[] {
 }
 
 test("every WebMCP tool fits Chrome's character budgets as registered", async () => {
-  // The instance the hints test above loaded with its stand-in. Bun keys the
-  // module cache by path under --no-isolate, so a second file importing
-  // webmcp.ts would decide which stand-in that test sees; keeping every import
-  // in this file, after it, keeps that deterministic.
-  const { registeredDescription } = await import(new URL("../../client/webmcp.ts?hints", import.meta.url).href);
+  const { registeredDescription } = await loadWebmcp();
   const server = SITE_MCP_TOOLS.map((tool) => ({
     name: tool.name,
     // The same shape registerSiteTools() builds from a tools/list answer.

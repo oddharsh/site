@@ -72,12 +72,12 @@ test("bunfig.toml's [fmt] section keeps every setting the hazards need", async (
     "design/tokens/**",
     "**/*.json",
     "pipelines/*/specs/**",
-    "**/pretext.lib.*",
     "src/worker/lib/desktop.*",
     "src/worker/lib/site-manifest.*",
     "src/client/nav-run.ts",
     "src/client/lwe/ask.ts",
     "lwe-ask/src/passages.ts",
+    "tools/fixtures/twins/**",
   ])
     assert.ok(conf.ignorePatterns.includes(pattern), `gotcha 74: ${pattern} left [fmt].ignorePatterns`);
 });
@@ -111,8 +111,6 @@ test("bun fmt never reaches a file whose exact text something else reads", () =>
     "src/worker/lib/site-manifest.ts",
     "src/client/nav-run.ts",
     "src/client/lwe/ask.ts",
-    "src/client/garage/pretext.lib.js",
-    "src/client/garage/pretext.lib.d.ts",
     "config/derivations.json",
     "config/ts-baseline.json",
     "src/pages/index.html",

@@ -35,18 +35,26 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 .chip { font-family: var(--font-mono); font-size: var(--text-micro); font-weight: bold; padding: 2px 7px; border: 1px solid; border-radius: 2px; white-space: nowrap;
   color: var(--ink-dim); border-color: var(--grey-70); background: oklch(97% 0 0); }
 @media (max-width: 340px) { .chip { white-space: normal; } }
-.chip.yes { color: oklch(49.32% 0.1678 142.50); border-color: oklch(49.32% 0.1678 142.50); background: oklch(97% 0.04 142); }
-.chip.yes::before { content: "\2713 "; } .chip.no::before { content: "\2717 "; }
+.chip::before { content: "\2717 "; }
+.chip .cap-yes, .note-yes { display: none; }
 .seg { display: inline-flex; border: 1px solid var(--slate-50); border-radius: 3px; overflow: hidden; }
-.seg button { font: inherit; font-size: var(--text-sm); padding: 3px 12px; border: 0; cursor: pointer; color: var(--ink);
-  background: linear-gradient(180deg, oklch(99% 0 0), var(--mist-92)); }
-.seg button + button { border-left: 1px solid oklch(70% 0.03 263); }
-.seg button[aria-pressed="true"] { color: oklch(100% 0 0);
+.seg input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.seg label { font: inherit; font-size: var(--text-sm); padding: 3px 12px; border: 0; cursor: pointer; color: var(--ink);
+  background: linear-gradient(180deg, oklch(99% 0 0), var(--mist-92)); user-select: none; }
+.seg label + input + label { border-left: 1px solid oklch(70% 0.03 263); }
+.seg input:focus-visible + label { outline: 1px dotted var(--ink,#000); outline-offset: -3px; }
+.seg input:checked + label { color: oklch(100% 0 0);
   background: linear-gradient(180deg, var(--blue-80), var(--blue-60)); box-shadow: inset 1px 1px 2px oklch(36% 0.16 263); }
-.seg button:disabled { color: var(--ink-faint); cursor: not-allowed; }
-/* reserve the note's height (JS fills it a tick after load, and the longer
-   "no Grid Lanes" message runs ~3 lines) so the sheet below doesn't get shoved
-   down. kills a ~0.02 CLS. */
+@supports not (display: grid-lanes) {
+  /* The script this replaced set bMasonry.disabled. pointer-events stops only
+     the mouse, so the radio also leaves the tab order and the accessibility
+     tree: no keyboard pick, and no "Masonry, checked" for a layout not drawn. */
+  #bMasonry { display: none; }
+  label[for="bMasonry"] { pointer-events: none; }
+  label[for="bMasonry"] { color: var(--ink-faint); background: linear-gradient(180deg, oklch(99% 0 0), var(--mist-92)); box-shadow: none; cursor: not-allowed; }
+  label[for="bSquares"] { color: oklch(100% 0 0); background: linear-gradient(180deg, var(--blue-80), var(--blue-60)); box-shadow: inset 1px 1px 2px oklch(36% 0.16 263); }
+}
+/* reserve the note's height so the sheet below doesn't shift between browsers. */
 .note { font-size: var(--text-xs); color: var(--ink-quiet); margin: -6px 0 14px; min-height: 3.4em; }
 
 /* ── the contact sheet ───────────────────────────────────────────────── */
@@ -69,8 +77,12 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
    aspect ratio (EXIF pins it up front, so nothing reflows) → a ragged
    contact sheet, no crop. flip the toggle to A/B it against the squares above. */
 @supports (display: grid-lanes) {
-  .sheet.masonry { display: grid-lanes; flow-tolerance: 1em; }
-  .sheet.masonry .tile { aspect-ratio: var(--ar, 1); }
+  .chip { color: oklch(49.32% 0.1678 142.50); border-color: oklch(49.32% 0.1678 142.50); background: oklch(97% 0.04 142); }
+  .chip::before { content: "\2713 "; }
+  .chip .cap-no, .note-no { display: none; }
+  .chip .cap-yes, .note-yes { display: inline; }
+  main:has(#bMasonry:checked) .sheet { display: grid-lanes; flow-tolerance: 1em; }
+  main:has(#bMasonry:checked) .sheet .tile { aspect-ratio: var(--ar, 1); }
   /* a correctly-proportioned box means object-fit:cover shows the WHOLE frame */
 }
 
@@ -93,15 +105,15 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
     <p class="lede">The homepage grid crops every photo to a 1:1 square: <code>object-fit: cover</code> drops each one into the same cell. <strong><a href="https://drafts.csswg.org/css-grid-3/" rel="external">CSS Grid Lanes</a></strong> (<code>display: grid-lanes</code>, shipped in Safari&nbsp;27; see <a href="/garage/safari27">the Safari 27 notes</a>) lays the columns on a grid but stacks the rows <a class="term" data-t="masonry" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout/Grid_lanes" title="A layout that stacks items in columns at their natural heights, each filling the gap under the one above, like bricks in a wall." rel="external">masonry</a>-style, so a portrait and a landscape sit side by side at their true heights. No JavaScript lays anything out, no <a class="term" data-t="media-queries" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries" title="CSS rules that apply only when the screen matches a condition, such as a width range, so a page can rearrange itself." rel="external">media queries</a> fire.</p>
 
     <div class="bar">
-      <span class="chip" id="cap">checking <code>display: grid-lanes</code>…</span>
-      <span class="seg" role="group" aria-label="layout">
-        <button type="button" id="bMasonry" aria-pressed="true">Masonry</button>
-        <button type="button" id="bSquares" aria-pressed="false">Fixed squares</button>
+      <span class="chip" id="cap"><code>display: grid-lanes</code> <span class="cap-yes">in your browser</span><span class="cap-no">not in your browser</span></span>
+      <span class="seg" role="radiogroup" aria-label="layout">
+        <input type="radio" name="m-mode" id="bMasonry" checked><label for="bMasonry">Masonry</label>
+        <input type="radio" name="m-mode" id="bSquares"><label for="bSquares">Fixed squares</label>
       </span>
     </div>
-    <p class="note" id="note"></p>
+    <p class="note" id="note"><span class="note-yes">Toggle to A/B the ragged masonry against the cropped squares the homepage ships.</span><span class="note-no">Your browser doesn't have Grid Lanes yet, so both buttons show the fixed-square fallback, same as the homepage. Open it in Safari 27 (or Chrome/Firefox with the flag) to see the ragged version.</span></p>
 
-    <div class="sheet masonry" id="sheet" aria-label="photo contact sheet"><p class="empty">Loading the pool…</p></div>
+    <div class="sheet" id="sheet" aria-label="photo contact sheet"><p class="empty">Loading the pool…</p></div>
 
     <hr>
     <p style="font-size:9pt;color:oklch(45% 0 0)">Same markup both ways. One line differs: <code>display: grid-lanes</code> behind an <code>@supports</code> guard, with <a class="term" data-t="exif" href="https://en.wikipedia.org/wiki/Exif" title="Metadata a camera writes into a photo: exposure settings, date, lens, and an Orientation tag saying which way up to show it." rel="external">EXIF</a> pinning each photo's <code>aspect-ratio</code> so nothing <a class="term" data-t="reflow" href="https://developer.mozilla.org/en-US/docs/Glossary/Reflow" title="The browser recomputing the size and position of elements on a page, which makes content jump when something like an image finishes loading." rel="external">reflows</a> as the images load. Browsers without Grid Lanes fall back to the squares. Still a prototype: the live homepage ships the squares.</p>
@@ -119,27 +131,6 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 (function () {
   "use strict";
   var sheet = document.getElementById("sheet");
-  var cap = document.getElementById("cap"), note = document.getElementById("note");
-  var bM = document.getElementById("bMasonry"), bS = document.getElementById("bSquares");
-
-  var supported = false;
-  try { supported = CSS.supports("display: grid-lanes"); } catch (e) {}
-  cap.className = "chip " + (supported ? "yes" : "no");
-  cap.innerHTML = "<code>display: grid-lanes</code> " + (supported ? "in your browser" : "not in your browser");
-  if (!supported) {
-    note.textContent = "Your browser doesn't have Grid Lanes yet, so both buttons show the fixed-square fallback, same as the homepage. Open it in Safari 27 (or Chrome/Firefox with the flag) to see the ragged version.";
-    bM.disabled = true; // the toggle can't do anything without support
-  } else {
-    note.textContent = "Toggle to A/B the ragged masonry against the cropped squares the homepage ships.";
-  }
-
-  function setMode(masonry) {
-    sheet.classList.toggle("masonry", masonry);
-    bM.setAttribute("aria-pressed", String(masonry));
-    bS.setAttribute("aria-pressed", String(!masonry));
-  }
-  bM.addEventListener("click", function () { if (!bM.disabled) setMode(true); });
-  bS.addEventListener("click", function () { setMode(false); });
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 
@@ -246,7 +237,7 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
         {
           "t": "The Masonry button is disabled, and both layouts render the fixed-square fallback grid.",
           "ok": true,
-          "why": "Right. The chip reports no support, and the masonry rule sits behind @supports (display: grid-lanes), so an unsupported engine never applies it. The toggle would change nothing, which is why the script disables the button, and you see the same squares the homepage ships."
+          "why": "Right. The chip reports no support, and the masonry rule sits behind @supports (display: grid-lanes), so an unsupported engine never applies it. The toggle would change nothing, which is why the page disables the button, and you see the same squares the homepage ships."
         },
         {
           "t": "A small JavaScript polyfill steps in and lays out the ragged sheet anyway.",
@@ -267,6 +258,6 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 </script>
 <script src="/quiz.js" defer></script>
 <script src="/nav.js" defer></script>
-<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="32"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test: whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden><img src="/icons.svg#tray-sound-off" alt=""></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
+<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="26"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test: whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden><img src="/icons.svg#tray-sound-off" alt=""></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
 </body>
 </html>

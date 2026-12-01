@@ -151,6 +151,9 @@ test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", as
 //
 // THE TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), which
 // boots its two checkouts the same way, through tools/lib/serve-checkout.ts.
+//
+// THE ELEVENTH, taken 2026-11-28: `twin:bench` (tools/twin-bench.ts), which
+// drives Playwright in three engines the way browser:check does.
 // Browser erasure is another module-level Node boundary: Bun does not export
 // node:module.stripTypeScriptTypes. browser-source.ts batches the browser
 // programs through browser-source-node.ts; contract-browser-typescript.test.ts
@@ -173,6 +176,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     "routes:check:remote",
     "test:node",
     "test:workerd",
+    "twin:bench",
   ]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];

@@ -11,8 +11,7 @@ import { repoFiles } from "../lib/repo-files.ts";
 import { copyServedTree, linkServedTree, planServedTree } from "../lib/served-tree.ts";
 import { watchClientSources } from "../dev-stage.ts";
 
-const authoredJs = (files: string[]) =>
-  files.filter((file) => !file.startsWith("src/dict/") && !file.startsWith("tools/fixtures/") && file !== "src/client/garage/pretext.lib.js");
+const authoredJs = (files: string[]) => files.filter((file) => !file.startsWith("src/dict/") && !file.startsWith("tools/fixtures/"));
 
 test("owned JavaScript has migrated; dictionaries, byte fixtures and vendored code keep their bytes", () => {
   const files = repoFiles(["*.js", "*.mjs", "*.cjs"]);
