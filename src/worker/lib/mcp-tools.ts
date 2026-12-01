@@ -96,7 +96,8 @@ export type ToolDefinition = {
 export function mcpTool<T extends ToolDefinition>(tool: T, { title, openWorldHint }: { title?: string; openWorldHint?: boolean } = {}) {
   // The type proves this for every typed definition; this proves it for any
   // that reach here as `any`, before the server answers its first call.
-  if (typeof tool.annotations?.readOnlyHint !== "boolean") throw new Error(`mcp tool ${tool.name}: annotations.readOnlyHint must say whether it writes`);
+  const { readOnlyHint, ...declared } = tool.annotations ?? {};
+  if (readOnlyHint !== true && readOnlyHint !== false) throw new Error(`mcp tool ${tool.name}: annotations.readOnlyHint must say whether it writes`);
   return {
     ...tool,
     title: tool.title || title || titleFor(tool.name),
@@ -107,12 +108,12 @@ export function mcpTool<T extends ToolDefinition>(tool: T, { title, openWorldHin
     annotations: {
       // First, where the default used to put it, so the server cards
       // tools/gen-mcp-cards.ts writes keep their bytes.
-      readOnlyHint: tool.annotations.readOnlyHint,
+      readOnlyHint,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: openWorldHint ?? OPEN_WORLD_TOOLS.has(tool.name),
       untrustedContentHint: UNTRUSTED_CONTENT_TOOLS.has(tool.name),
-      ...tool.annotations,
+      ...declared,
     },
   };
 }

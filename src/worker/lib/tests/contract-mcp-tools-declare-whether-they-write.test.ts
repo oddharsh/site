@@ -30,7 +30,7 @@ test("every tool on both servers states readOnlyHint, and only the vault writers
     all
       .filter((tool) => tool.annotations.readOnlyHint === false)
       .map((tool) => tool.name)
-      .sort(),
+      .sort((a, b) => a.localeCompare(b)),
     ["representation_capture", "representation_compare"],
   );
   assert.ok(all.length >= 30, `only ${all.length} tools; an import resolved to the wrong list`);
