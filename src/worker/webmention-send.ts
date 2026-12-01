@@ -5,7 +5,7 @@ import { WEBMENTION_PATHS, WEBMENTION_SECTIONS } from "./lib/site-manifest.ts";
 import { createBudget, isSubrequestLimit, meteredTransport, recordBudget } from "./lib/budget.ts";
 import { span } from "./lib/trace.ts";
 import type { PublicTransport } from "./lib/public-fetch.ts";
-import { asText } from "./lib/parse.ts";
+import { readPosts } from "./writing.ts";
 import { isolateMemo } from "./lib/isolate-memo.ts";
 
 const SEND_TIMEOUT_MS = 8000;
@@ -263,16 +263,7 @@ export async function mentionablePages(env, origin) {
   const paths = WEBMENTION_PATHS.filter((p) => !WEBMENTION_SECTIONS.includes(p));
   for (const section of WEBMENTION_SECTIONS) {
     if (section !== "/writing") continue;
-    try {
-      const res = await env.ASSETS.fetch("https://assets.local/writing/posts.json");
-      if (!res.ok) continue;
-      const posts = await res.json();
-      for (const p of Array.isArray(posts) ? posts : []) {
-        if (p && asText(p.slug) !== null) paths.push(`/writing/${p.slug}`);
-      }
-    } catch {
-      // Without posts.json this run checks pages only.
-    }
+    for (const p of await readPosts(env)) paths.push(`/writing/${p.slug}`);
   }
   return paths.map((p) => origin + p);
 }

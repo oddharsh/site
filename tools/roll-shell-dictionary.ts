@@ -220,22 +220,26 @@ async function liveShell() {
     console.error(`shell:roll --live: no /a/ references found at ${ORIGIN}. Refusing to roll.`);
     process.exit(1);
   }
-  return [...names].map(parse).filter(Boolean);
+  return [...names].map(parse).filter((asset) => asset !== null);
 }
 
 if (only === "pages" || only === "family") console.log(`shell:roll — --${only} given, leaving src/dict/a-dict/ alone.`);
 else {
   await mkdir(DICTS, { recursive: true });
-  const shell = live ? await liveShell() : (await readdir(BUILT)).map(parse).filter(Boolean);
+  const shell = live ? await liveShell() : (await readdir(BUILT)).map(parse).filter((asset) => asset !== null);
   console.log(`shell:roll: ${shell.length} candidate(s) from ${live ? `${ORIGIN} (live)` : BUILT}`);
   let adopted = 0;
   for (const a of shell) {
     if (existsSync(`${DICTS}/${a.name}`)) continue;
     // liveBody already holds every .js the walk fetched; css was never walked, so it
     // still costs one request here.
-    const bytes = live
-      ? (liveBody.get(a.name) ?? Buffer.from(await (await fetch(`${ORIGIN}/a/${a.name}`, { headers: { "accept-encoding": "identity" } })).arrayBuffer()))
-      : await readFile(`${BUILT}/${a.name}`);
+    const bytes = live ? (liveBody.get(a.name) ?? (await fetchLive(`/a/${a.name}`))) : await readFile(`${BUILT}/${a.name}`);
+    // Only bytes the name names. A referenced asset production no longer serves
+    // answers 404, and until 2026-12 its body was adopted as the dictionary (#1072).
+    if (!bytes || hash8(bytes) !== a.hash8) {
+      console.log(`  skipped ${a.name} (${bytes ? `bytes hash to ${hash8(bytes)}` : "not served"})`);
+      continue;
+    }
     await writeFile(`${DICTS}/${a.name}`, bytes);
     adopted++;
     console.log(`adopted ${a.name}`);

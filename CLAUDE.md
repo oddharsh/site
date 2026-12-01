@@ -39,7 +39,7 @@ byte for byte? Then it's `public/`. The site config is `cloudflare.config.ts` +
 ```bash
 bun run dev                 # cf dev on config/dev + Counter beside it (needs `bun add -g cf`)
 bun run build               # stage .build/ (minify, hash /a/ assets, twins, dictionaries)
-bun run check:fast          # lint + format + typecheck + test, in parallel
+bun run check:fast          # lint + format + typecheck + the tests an edit can reach (`test:map` fetches the map)
 bun run lint                # bun lint (built in), type-aware
 bun run format              # bun fmt; `format:check` is what validate runs
 bun run typecheck

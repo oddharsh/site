@@ -34,6 +34,7 @@ import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget }
 import { readResponseCapped } from "./lib/crawl.ts";
 import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
+import { readPosts } from "./writing.ts";
 import { overBudget, rateLimitedHeaders } from "./lib/ratelimit.ts";
 import { sign, verify } from "./lib/sign.ts";
 import { resendSend } from "../../cal/src/email.ts";
@@ -661,14 +662,7 @@ export async function acceptsWebmention(path, env) {
   if (!WEBMENTION_SECTIONS.includes("/writing") || !path.startsWith("/writing/")) return false;
   const slug = path.slice("/writing/".length);
   if (!slug || slug.includes("/") || slug.includes(".")) return false;
-  try {
-    const res = await env.ASSETS.fetch("https://assets.local/writing/posts.json");
-    if (!res.ok) return false;
-    const posts = await res.json();
-    return Array.isArray(posts) && posts.some((p) => p.slug === slug);
-  } catch {
-    return false;
-  }
+  return (await readPosts(env)).some((p) => p.slug === slug);
 }
 
 /** A URL a machine sent, rather than a string a person typed: it carries an

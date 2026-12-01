@@ -1,10 +1,10 @@
 // ── test-inputs: a diff selects the test files that opened what it changed ──
 import { assert, test } from "./contract-shared.ts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accesses, changeSince, entry, lockPackages, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
+import { accesses, changeSince, entry, lockPackages, mapArtifact, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
 import type { InputMap } from "../test-inputs.ts";
 
 // tools/test-inputs.ts reads `strace -f -y` logs. These lines are that format,
@@ -235,4 +235,27 @@ test("test-inputs: --sample runs 1 in n of the skipped files, and n turns cover 
   assert.deepEqual(turns.flat().sort(), skip, "3 turns of n=3 run every skipped file once");
   assert.deepEqual(sample(selection, 1, 12345).skip, [], "n=1 runs everything");
   assert.deepEqual(sample({ run: ["r0"], skip: [], why: {} }, 5, 2).run, ["r0"], "nothing skipped, nothing to sample");
+});
+
+test("test-inputs: a fetched artifact moves in only when it is the map alone", () => {
+  const map = JSON.stringify({ commit: "381b6ff9e4292d1bf7ecf2b6430a5d91dd4babbe", files: {} });
+  const artifact = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "test-inputs-artifact-"));
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+    return dir;
+  };
+  const ok = artifact({ "test-inputs.json": map });
+  const extra = artifact({ "test-inputs.json": map, ".env": "BUN_OPTIONS=--preload ./evil.ts\n" });
+  const notMap = artifact({ "test-inputs.json": JSON.stringify({ commit: "main", files: {} }) });
+  const linked = artifact({ "target.json": map });
+  symlinkSync(join(linked, "target.json"), join(linked, "test-inputs.json"));
+  rmSync(join(linked, "target.json"));
+  try {
+    assert.equal(mapArtifact(ok).commit, "381b6ff9e4292d1bf7ecf2b6430a5d91dd4babbe");
+    assert.throws(() => mapArtifact(extra), /holds \.env, test-inputs\.json, not test-inputs\.json alone/);
+    assert.throws(() => mapArtifact(notMap), /is not an input map/);
+    assert.throws(() => mapArtifact(linked), /not test-inputs\.json alone/);
+  } finally {
+    for (const dir of [ok, extra, notMap, linked]) rmSync(dir, { recursive: true, force: true });
+  }
 });
