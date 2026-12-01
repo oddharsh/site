@@ -1110,9 +1110,16 @@ export const CONTROLS: Control[] = [
   {
     id: "ssrf-floor-misses-the-v4-mapped-hex-spelling",
     plants: "the SSRF floor reads only the dotted spelling of a v4-mapped address, so [::ffff:a9fe:a9fe] (what new URL() makes of the metadata address) passes",
-    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "const mappedHex = h.match(", replace: "const mappedHex = null && h.match(" }],
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "if (zeroBefore(5) && groups[5] === 0xffff)", replace: "if (false)" }],
     run: contract("contract-public-fetch-refuses-every-spelling"),
     expect: /seed 1098915573, case 0: https:\/\/\[::ffff:192\.168\.96\.202\]/,
+  },
+  {
+    id: "ssrf-floor-unwraps-only-the-v4-mapped-prefix",
+    plants: "the SSRF floor unwraps only ::ffff:0:0/96, so the v4-translated [::ffff:0:a9fe:a9fe] reaches the metadata address",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "if (zeroBefore(4) && groups[4] === 0xffff && groups[5] === 0)", replace: "if (false)" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 8194, case 0: https:\/\/\[::ffff:0:6458:6706\]/,
   },
   {
     id: "ssrf-floor-misses-a-trailing-dot",
