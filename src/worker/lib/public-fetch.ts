@@ -35,7 +35,8 @@ export function privateHostBlocked(host) {
     .replace(/\.$/, "");
   if (!h) return true;
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".onion")) return true;
-  if (h === "::" || h === "::1" || h.startsWith("fc") || h.startsWith("fd")) return true;
+  if (h === "::" || h === "::1") return true;
+  if (/^f[cd][0-9a-f]{2}:/.test(h)) return true; // fc00::/7 unique-local; a name like fdic.gov has no colon
   if (/^fe[89ab][0-9a-f]:/.test(h)) return true; // fe80::/10 link-local, all 64 prefixes
   // v4-mapped IPv6, in BOTH spellings, because the caller decides which one this
   // function ever sees. `new URL("https://[::ffff:169.254.169.254]/").hostname`

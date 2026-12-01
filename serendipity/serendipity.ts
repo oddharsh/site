@@ -3447,6 +3447,7 @@ async function mcpSharedEvents(d, qa, qb) {
 const MCP_TOOL_DEFINITIONS = [
   {
     name: "list_events",
+    annotations: { readOnlyHint: true },
     description:
       'List events in the Serendipity pool, each with a head count of who\'s going, an RSVP tier, and a classified topic and format with confidences (null until an event is tagged; filter with topic/format). The pool mixes events a contributor actually RSVP\'d to or hosts (rsvp:"going" — first-class, the ones with real rosters) with events synced from just browsing a Luma feed (rsvp:"invited"/"pending"/etc — no roster, second-class). By default only the going (RSVP\'d) events are returned, with a discovered_hidden count noting how many browsed events were omitted; pass rsvp:"all" to include them (first-class first) or rsvp:"discovered" for only the browsed ones. Each event carries attending (bool) + rsvp (raw status). Defaults to upcoming, soonest first.',
     inputSchema: {
@@ -3476,6 +3477,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "get_event",
+    annotations: { readOnlyHint: true },
     description:
       "Full detail for one event by id: description, time, location, Luma link, hosts, the guest list (who's going, with role/company/socials when known), and which contributors added it.",
     inputSchema: {
@@ -3486,6 +3488,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "search_people",
+    annotations: { readOnlyHint: true },
     description:
       "Search people across all events by name. Returns who they are (role/company/socials when known), how many events they've turned up at, and their events split into going_to (upcoming) and been_to (past), so you see both trajectory and reach.",
     inputSchema: {
@@ -3499,12 +3502,14 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "list_contributors",
+    annotations: { readOnlyHint: true },
     description:
       "List the contributors feeding the pool (the people who synced a Luma feed): their label, an 8-char id prefix, and how many events each has fed in. Use the label or id prefix with contributor_events.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "contributor_events",
+    annotations: { readOnlyHint: true },
     description:
       "Given a contributor (their cookie id / user_key, an id prefix, or their label), return every event they fed into the pool, split into going_to (upcoming) and been_to (past). This is one contributor's whole event footprint.",
     inputSchema: {
@@ -3515,6 +3520,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "frequent_people",
+    annotations: { readOnlyHint: true },
     description:
       "The people who show up across the most events in the pool (who you're seeing a lot), each with an event count. Optionally restrict the count to upcoming or past.",
     inputSchema: {
@@ -3527,6 +3533,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "co_attendees",
+    annotations: { readOnlyHint: true },
     description:
       'Given a person by name, who they cross paths with most: the people most often at the same events, with a shared-event count and the names of those shared events. Pass your own name to answer "who am I seeing a lot".',
     inputSchema: {
@@ -3540,6 +3547,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "connections",
+    annotations: { readOnlyHint: true },
     description:
       "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges.",
     inputSchema: {
@@ -3552,6 +3560,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "shared_events",
+    annotations: { readOnlyHint: true },
     description: "Given two people by name, the events they both attended (did these two cross paths, and where).",
     inputSchema: {
       type: "object",
@@ -3564,6 +3573,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "stats",
+    annotations: { readOnlyHint: true },
     description: "Overview of the pool: upcoming/past event counts, distinct people seen, and active contributors.",
     inputSchema: { type: "object", properties: {} },
   },
