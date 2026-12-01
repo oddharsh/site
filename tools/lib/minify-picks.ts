@@ -102,3 +102,10 @@ export const freshness = (pick: Pick | undefined, source: string, versions: Reco
   }
   return { kind: "fresh", pick };
 };
+
+// Whether a run checked enough fresh picks to mean anything: at least one, and
+// at least half of the scripts that have one. A PR that edits a few scripts
+// leaves their picks stale and still passes; a toolchain bump that stales most
+// of them fails. A fixed count of 20 stopped a 5-PR stack on 2026-11-30 at 19
+// of 27 fresh, and would block every PR once the site has fewer than 21 picks.
+export const enoughFresh = (checked: number, eligible: number): boolean => checked > 0 && checked >= Math.ceil(eligible / 2);

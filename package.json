@@ -28,6 +28,7 @@
     "captions": "bun tools/photos/gen-alt-text.ts",
     "perf-budget": "bun tools/perf-budget.ts",
     "minify:pick": "bun tools/minify-pick.ts",
+    "minify:diff": "node tools/check-minify-diff.ts",
     "cpu:sweep": "node tools/cpu-sweep.ts",
     "served:manifest": "bun tools/served-manifest.ts",
     "served:check": "bun tools/check-served.ts",
@@ -59,7 +60,7 @@
     "paint:diff": "node tools/paint-diff.ts",
     "parity:diff": "node tools/parity-diff.ts",
     "twin:bench": "node tools/twin-bench.ts",
-    "test": "bun test --parallel=4 --no-isolate --timeout=30000 --timings=config/test-timings.json --preload ./tools/lib/no-network.ts ./tools/tests/ ./src/",
+    "test": "bun test --parallel=4 --isolate --timeout=30000 --timings=config/test-timings.json --preload ./tools/lib/no-network.ts ./tools/tests/ ./src/",
     "conflicts": "bun tools/conflict-triage.ts",
     "inflight": "bun tools/inflight.ts",
     "deps:pin": "bun tools/bump-deps.ts",
@@ -130,7 +131,7 @@
     "workerd"
   ],
   "catalog": {
-    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@3d78112"
+    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@e4119e4"
   },
   "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
 }
