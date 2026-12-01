@@ -1,0 +1,78 @@
+// ── a mention verifies on a rendered link to the target, and nothing else ──
+// b558b3f4 (2026-08-07): linksTo matched href strings against raw source, so a
+// link in a comment, a <script>, a <template> or a <textarea> verified a
+// mention, while a protocol-relative href or an uppercase host did not. The
+// literal cases live in contract-webmention-link-verification. This generates
+// the page around them: any inert region, holding any spelling of the target,
+// beside or without a real anchor, and asserts the verdict is exactly "is
+// there a real <a href> that resolves to the target".
+//
+// Inert regions close with `</tag>` or `</tag >` here, the closes
+// documentContent reads. It doesn't end a region at `</script bar>` or
+// `</script/>` (2026-12-01), which refuses a real mention after one; that is
+// the direction its comment chooses, so the generator leaves those closes out.
+import { assert, test } from "../../../tools/tests/contract-shared.ts";
+import { rng } from "../../../tools/lib/sim-world.ts";
+import { linksTo } from "../webmention.ts";
+
+type Rng = ReturnType<typeof rng>;
+const target = "https://aadhar.sh/writing/in-flux";
+const source = "https://mari.example/notes/post";
+
+// Hrefs a browser resolves to the target page, from `source`.
+const TARGET_HREFS = [
+  "https://aadhar.sh/writing/in-flux",
+  "https://AADHAR.SH/writing/in-flux",
+  "//aadhar.sh/writing/in-flux",
+  "https://aadhar.sh/writing/in-flux/",
+  "https://aadhar.sh/writing/in-flux?utm_source=feed",
+  "https://aadhar.sh/writing/in-flux#second",
+  "  https://aadhar.sh/writing/in-flux  ",
+];
+// Hrefs that are not the target, however close they look.
+const OTHER_HREFS = [
+  "https://aadhar.sh.evil.example/writing/in-flux",
+  "https://aadhar.sh/writing/in-flux-2",
+  "https://aadhar.sh/writing/IN-FLUX",
+  "/writing/in-flux",
+  "https://mari.example/writing/in-flux",
+  "",
+];
+const INERT = ["script", "style", "template", "textarea", "svg", "noscript"];
+
+function anchor(r: Rng, href: string) {
+  const quoted = r.pick([`"${href}"`, `'${href}'`, /\s/.test(href) || !href ? `"${href}"` : href]);
+  const pre = r.pick(["", ' class="u-in-reply-to"', ' rel="nofollow"']);
+  return `<a${pre} href${r.pick(["=", " = ", "="])}${quoted}>${r.pick(["this", "a post", "it"])}</a>`;
+}
+
+// A region a browser never renders as a link, holding an anchor to the target.
+function inert(r: Rng, closed: boolean) {
+  const inner = anchor(r, r.pick(TARGET_HREFS));
+  if (r.int(0, 2) === 0) return `<!-- draft: ${inner}${closed ? " -->" : ""}`;
+  const tag = r.pick(INERT);
+  const open = r.pick([`<${tag}>`, `<${tag.toUpperCase()} id="x">`]);
+  return open + inner + (closed ? r.pick([`</${tag}>`, `</${tag} >`]) : "");
+}
+
+test("linksTo credits exactly the pages that render a link to the target", () => {
+  const seed = 0xb558b3f4;
+  const r = rng(seed);
+  for (let n = 0; n < 3000; n++) {
+    const real = r.int(0, 1) === 1;
+    const parts = ["<p>Some prose naming https://aadhar.sh/writing/in-flux in passing.</p>"];
+    for (let k = r.int(0, 3); k > 0; k--) parts.push(r.int(0, 1) ? inert(r, true) : `<p>${anchor(r, r.pick(OTHER_HREFS))}</p>`);
+    if (real) parts.splice(r.int(0, parts.length), 0, `<p>Replying to ${anchor(r, r.pick(TARGET_HREFS))}.</p>`);
+    // An unterminated region swallows the rest of the page, so it goes last.
+    if (r.int(0, 3) === 0) parts.push(inert(r, false));
+    const html = `<html><body><article class="h-entry">${parts.join("\n")}</article></body></html>`;
+    assert.equal(linksTo(html, target, source), real, `seed ${seed}, case ${n}:\n${html}`);
+  }
+});
+
+test("the shapes b558b3f4 measured", () => {
+  assert.equal(linksTo(`<!-- <a href="${target}">x</a> -->`, target, source), false);
+  assert.equal(linksTo(`<textarea><a href="${target}">x</a></textarea>`, target, source), false);
+  assert.equal(linksTo(`<a href="//aadhar.sh/writing/in-flux">x</a>`, target, source), true);
+  assert.equal(linksTo(`<a href="https://AADHAR.SH/writing/in-flux">x</a>`, target, source), true);
+});

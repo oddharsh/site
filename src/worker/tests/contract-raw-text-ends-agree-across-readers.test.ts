@@ -1,0 +1,96 @@
+// ── every reader ends a <script> where the tokenizer ends it ───────────────
+// Five readers here find where a raw-text element ends without a parser, and
+// three fixes landed one reader at a time: contentOf and lensMarkdown in
+// cbeff714 (2026-08-13, `</script bar>` is a close), the shared closeTagSource
+// in 25e49106 (2026-08-24), and pageLoads in 91fc3551 (2026-11-30), which read
+// `</script >` as more script and counted an /a/ path in the prose after it as
+// an import. contract-raw-text-end-tags pins 4 close shapes on 2 readers; this
+// generates the shapes, the case, and decoys inside the body, and runs every
+// reader on the same document, so a reader that drifts from the rest fails here.
+//
+// What each reader is held to is what its fix claimed. contentOf and
+// lensMarkdown close on `</script\b[^>]*>`, so they also close on `</script-x>`,
+// which the tokenizer reads as a different element. That divergence is real on
+// HEAD (2026-12-01) and left out of their decoys; the closeTagSource readers
+// get it. webmention.ts's documentContent is left out entirely: its inert-region
+// strip closes only on `</script\s*>`, which is the safe direction for its job.
+import { assert, test } from "../../../tools/tests/contract-shared.ts";
+import { rng } from "../../../tools/lib/sim-world.ts";
+import { stripRawText } from "../../../tools/lib/html-raw-text.ts";
+import { readDocument } from "../../../tools/lib/html-to-md.ts";
+import { pageLoads } from "../../../tools/lib/user-bytes.ts";
+import { lensMarkdown } from "../lens.ts";
+import { contentOf } from "../webmention-send.ts";
+
+type Rng = ReturnType<typeof rng>;
+const flipCase = (r: Rng, s: string) =>
+  s
+    .split("")
+    .map((c) => (r.int(0, 1) ? c.toUpperCase() : c))
+    .join("");
+
+// After `</script`, the tokenizer ends the element at whitespace, a solidus or
+// the bracket, then skips to the next `>`.
+const CLOSE_TAILS = [">", " >", "\t\n bar>", "/>", " x=1>", "\f>", "\n>", '  type="x" >'];
+// Not a close: a longer name, or `</` not followed by the name.
+const LETTER_DECOYS = ["</scriptfoo>", "</scripts>", "< /script>", "</ script>", "<\\/script>"];
+const NAME_DECOYS = ["</script-x>", "</script_y>"];
+
+function page(r: Rng, decoys: readonly string[]) {
+  const close = "</" + flipCase(r, "script") + r.pick(CLOSE_TAILS);
+  const body = ["SECRET1", r.pick(decoys), "SECRET2", '"/a/sec.deadbeef.js"', r.pick(decoys), "SECRET3"].join(" ");
+  const open = r.pick(["<script>", '<script type="module">', "<SCRIPT>"]);
+  const html =
+    "<p>Before VIS0</p>" +
+    open +
+    body +
+    close +
+    "<p>After VIS1 /a/prose.0123abcd.js</p>" +
+    r.pick(["<script>tail()</script>", "<script>t()</script >", ""]) +
+    "<p>End VIS2</p>";
+  return { html, close };
+}
+
+const shows = (out: string, label: string) => {
+  assert.doesNotMatch(out, /SECRET/, `${label}: a script body leaked`);
+  for (const v of ["VIS0", "VIS1", "VIS2"]) assert.match(out, new RegExp(v), `${label}: lost ${v}`);
+};
+
+test("the closeTagSource readers agree with the tokenizer on every close and decoy", () => {
+  const seed = 0x91fc3551;
+  const r = rng(seed);
+  for (let n = 0; n < 1500; n++) {
+    const { html, close } = page(r, [...LETTER_DECOYS, ...NAME_DECOYS]);
+    const label = `seed ${seed}, case ${n}, close ${JSON.stringify(close)}`;
+    shows(stripRawText(html, "script"), `${label}, stripRawText`);
+    for (const format of ["markdown", "text"] as const)
+      shows(readDocument(`<body><main>${html}</main></body>`, { format }).body, `${label}, readDocument ${format}`);
+    assert.deepEqual(
+      pageLoads(html).map((l) => l.url),
+      ["/a/sec.deadbeef.js"],
+      `${label}, pageLoads`,
+    );
+  }
+});
+
+test("contentOf and lensMarkdown agree with the tokenizer on every close", () => {
+  const seed = 0xcbeff714;
+  const r = rng(seed);
+  for (let n = 0; n < 1500; n++) {
+    const { html, close } = page(r, LETTER_DECOYS);
+    const label = `seed ${seed}, case ${n}, close ${JSON.stringify(close)}`;
+    shows(contentOf(html), `${label}, contentOf`);
+    shows(lensMarkdown(html, "https://example.com/"), `${label}, lensMarkdown`);
+  }
+});
+
+test("the inputs each fix was written for", () => {
+  // 91fc3551: a spaced close ran the script on to the next `</script>`.
+  assert.deepEqual(
+    pageLoads('<script>import("/a/x.0123abcd.js")</script ><p>/a/prose.89abcdef.js</p><script>y()</script>').map((l) => l.url),
+    ["/a/x.0123abcd.js"],
+  );
+  // cbeff714: an end tag carries attributes.
+  assert.equal(contentOf("<p>a</p><script>LEAK</script bar><p>b</p>").replace(/\s+/g, " "), "<p>a</p> <p>b</p>");
+  assert.doesNotMatch(lensMarkdown("<p>a</p><script>LEAK</script bar><p>b</p>", "https://example.com/"), /LEAK/);
+});
