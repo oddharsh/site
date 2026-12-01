@@ -8,11 +8,9 @@
 // generates the shapes, the case, and decoys inside the body, and runs every
 // reader on the same document, so a reader that drifts from the rest fails here.
 //
-// What each reader is held to is what its fix claimed. contentOf and
-// lensMarkdown close on `</script\b[^>]*>`, so they also close on `</script-x>`,
-// which the tokenizer reads as a different element. That divergence is real on
-// HEAD (2026-12-01) and left out of their decoys; the closeTagSource readers
-// get it. webmention.ts's documentContent is left out entirely: its inert-region
+// contentOf and lensMarkdown closed on `</script\b[^>]*>` until 2026-12-01, so
+// `</script-x>`, which the tokenizer reads as a different element, ended their
+// script early; every reader now gets the same decoys. webmention.ts's documentContent is left out entirely: its inert-region
 // strip closes only on `</script\s*>`, which is the safe direction for its job.
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { rng } from "../../../tools/lib/sim-world.ts";
@@ -77,7 +75,7 @@ test("contentOf and lensMarkdown agree with the tokenizer on every close", () =>
   const seed = 0xcbeff714;
   const r = rng(seed);
   for (let n = 0; n < 1500; n++) {
-    const { html, close } = page(r, LETTER_DECOYS);
+    const { html, close } = page(r, [...LETTER_DECOYS, ...NAME_DECOYS]);
     const label = `seed ${seed}, case ${n}, close ${JSON.stringify(close)}`;
     shows(contentOf(html), `${label}, contentOf`);
     shows(lensMarkdown(html, "https://example.com/"), `${label}, lensMarkdown`);
