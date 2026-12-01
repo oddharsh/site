@@ -49,7 +49,7 @@ const EDGES: Record<Booking["status"], Booking["status"][]> = {
 // Days 1 and 2 share a week with each other more often than not, and day 8
 // never does. The day and week labels come from the slot's own start, the way
 // booking.ts slotOf derives them, here in UTC.
-const SHAPES = [
+const MINUTES_PAST_10 = [
   [0, 30],
   [15, 45],
   [45, 75],
@@ -57,10 +57,10 @@ const SHAPES = [
 const DAYS = [1, 2, 8];
 const WEEK = 7 * DAY;
 const MONDAY = Date.UTC(2026, 11, 7);
-function slotAt(now: number, dayOffset: number, shape: (typeof SHAPES)[number]): Slot {
+function slotAt(now: number, dayOffset: number, minutes: (typeof MINUTES_PAST_10)[number]): Slot {
   const base = Math.floor(now / DAY) * DAY + dayOffset * DAY + 15 * HOUR;
-  const start = base + shape[0] * MINUTE;
-  return { start, end: base + shape[1] * MINUTE, day: new Date(start).toISOString().slice(0, 10), week: `W${Math.floor((start - MONDAY) / WEEK)}` };
+  const start = base + minutes[0] * MINUTE;
+  return { start, end: base + minutes[1] * MINUTE, day: new Date(start).toISOString().slice(0, 10), week: `W${Math.floor((start - MONDAY) / WEEK)}` };
 }
 // Clock jumps, mostly none: an hour, a day, past a pending window, past a hold tail.
 const TICKS = [0, 0, 0, 0, HOUR, DAY, PENDING_MS + MINUTE, 10 * DAY];
@@ -75,7 +75,7 @@ function generator(seed: number) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)] as T;
+  const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)];
   return { pick };
 }
 
@@ -117,7 +117,7 @@ function newBooking(id: string, slot: Slot, now: number): LedgerBooking {
 type Step = { op: string; run: (api: LedgerStorage, now: number) => Promise<Answer> };
 
 function randomStep(rng: ReturnType<typeof generator>, limits: Limits, map: Map<string, unknown>, now: number, made: number): Step {
-  const slot = slotAt(now, rng.pick(DAYS), rng.pick(SHAPES));
+  const slot = slotAt(now, rng.pick(DAYS), rng.pick(MINUTES_PAST_10));
   const where = `${slot.day} +${(slot.start % DAY) / MINUTE - 900}m`;
   const known = [...bookings(map, now).read.values()];
   const kind = rng.pick(["book", "book", "book", "transition", "transition", "transition", "reschedule", "locate"] as const);
@@ -148,7 +148,7 @@ function stateProblems(all: Map<string, LedgerBooking>, limits: Limits, now: num
   const holders = [...all.values()].filter((b) => holds(b, now));
   for (let i = 0; i < holders.length; i++) {
     for (let j = i + 1; j < holders.length; j++) {
-      if (overlap(holders[i]!, holders[j]!)) problems.push(`OneHolderPerSlot: ${holders[i]!.id} and ${holders[j]!.id} both hold`);
+      if (overlap(holders[i], holders[j])) problems.push(`OneHolderPerSlot: ${holders[i].id} and ${holders[j].id} both hold`);
     }
   }
   const count = (field: "day" | "week") => {
