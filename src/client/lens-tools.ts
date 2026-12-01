@@ -720,12 +720,16 @@ type PlannedField = {
     if (state.pending)
       return section("What it accepts", { text: "reading" }, "Asking the origin for its tool list.", '<div class="lx-cap">Reading tools/list…</div>');
     if (!state.ok) {
-      var why = state.unreadable
-        ? "The probe never reached a server, so this says nothing about whether one is there."
-        : "The origin answered, and the answer was not a tool list.";
+      // Locked, unreadable and shut are three findings, kept apart the way the
+      // NLWeb pane keeps them (lens-nlweb.ts, shutPane).
+      var why = state.gated
+        ? "The origin answered and asked for credentials, so an MCP door is there and its tool list is behind sign-in."
+        : state.unreadable
+          ? "The probe never reached a server, so this says nothing about whether one is there."
+          : "The origin answered, and the answer was not a tool list.";
       return section(
         "What it accepts",
-        { text: state.unreadable ? "unreadable" : "no catalogue", kind: "warn" },
+        { text: state.gated ? "locked" : state.unreadable ? "unreadable" : "no catalogue", kind: "warn" },
         why,
         '<div class="lx-tools-fail">' +
           esc(state.error || "no detail") +
@@ -887,6 +891,7 @@ type PlannedField = {
     },
     // Exported for the contract tests, which exercise the planner with no DOM.
     _plan: planForm,
+    _intro: intro,
     _validate: validate,
     _frame: buildFrame,
   };
