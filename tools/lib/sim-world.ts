@@ -30,6 +30,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
+import { AUTHORED_ROOTS } from "./served-tree.ts";
 
 export const SUBREQUEST_CAP = 50;
 const KV_PUT_SPACING_MS = 1000;
@@ -481,7 +482,9 @@ export function createWorld(seed: number, root: string) {
   };
   g.caches = { default: cache, open: async () => cache };
 
-  // ── static assets: public/ then src/pages/, at their served paths ─────────
+  // ── static assets: the authored roots, at their served paths ─────────────
+  // From served-tree.ts's declaration, so the world serves src/content/ too:
+  // /writing/posts.json lives there, and readPosts throws without it.
   const TYPES: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css",
@@ -493,7 +496,7 @@ export function createWorld(seed: number, root: string) {
     ".xml": "application/xml",
   };
   const assetPath = (pathname: string) => {
-    for (const dir of ["public", "src/pages"]) {
+    for (const dir of AUTHORED_ROOTS) {
       for (const candidate of [pathname, pathname + ".html", join(pathname, "index.html")]) {
         const file = join(root, dir, candidate);
         if (existsSync(file) && statSync(file).isFile()) return file;
