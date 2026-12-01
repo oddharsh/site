@@ -9,10 +9,11 @@ name: Minify re-pick
 # left 8 of 27 picks stale, which stopped #1893 at the contract test's old floor,
 # and #1967 left nav-run.js stale on main.
 #
-# This job does the remembering. It builds main, and stops unless the build
-# reports a stale pick. Otherwise it records the pages as main ships them, re-picks,
-# records again, and opens one PR with the re-pick and the Chrome differential's
-# verdict.
+# This job does the remembering. It builds main and re-picks whatever the build
+# reports stale. If that changes a pick, it records the pages as main ships them,
+# rebuilds with the re-pick, records again, and opens one PR with the re-pick and
+# the Chrome differential's verdict. If nothing changes, it closes any re-pick PR
+# still open, since that PR would describe sources main no longer has.
 #
 # The differential compares main AS SHIPPED (A1 to A3, stale scripts on oxc)
 # against the re-pick (B), so the only scripts that differ between A and B are
@@ -56,6 +57,9 @@ jobs:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Explicit, because a dispatch from another branch would otherwise
+          # check that branch out and force-push its commits into a PR on main.
+          ref: main
           persist-credentials: false
 
       - name: Set up Node.js
@@ -86,25 +90,37 @@ jobs:
             echo "$line"
           fi
 
-      - name: Record main as shipped, three times
-        if: steps.stale.outputs.stale == 'true'
-        run: |
-          set -euo pipefail
-          for run in A1 A2 A3; do bun run minify:diff -- record "$RUNNER_TEMP/$run" --classes; done
-
       - name: Re-pick the stale scripts
         if: steps.stale.outputs.stale == 'true'
         run: bun run minify:pick | tee "$RUNNER_TEMP/pick.txt"
 
+      - name: Anything to propose?
+        id: propose
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.stale.outputs.stale }}" = "true" ] && ! git diff --quiet config/minify-picks.json; then
+            echo "propose=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "propose=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Record main as shipped, three times
+        # minify:pick wrote only config/minify-picks.json, so .build still holds
+        # main as it ships and these records are side A.
+        if: steps.propose.outputs.propose == 'true'
+        run: |
+          set -euo pipefail
+          for run in A1 A2 A3; do bun run minify:diff -- record "$RUNNER_TEMP/$run" --classes; done
+
       - name: Record the re-pick
-        if: steps.stale.outputs.stale == 'true'
+        if: steps.propose.outputs.propose == 'true'
         run: |
           set -euo pipefail
           bun run build
           bun run minify:diff -- record "$RUNNER_TEMP/B" --classes
 
       - name: Compare
-        if: steps.stale.outputs.stale == 'true'
+        if: steps.propose.outputs.propose == 'true'
         id: diff
         run: |
           set -uo pipefail
@@ -112,26 +128,37 @@ jobs:
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/diff.txt"
 
-      - name: Mint the App token that opens the PR
-        if: steps.stale.outputs.stale == 'true'
+      - name: Mint the App token that opens or closes the PR
         id: bot
         uses: ./.github/actions/bot-pr-token
         with:
           app-id: ${{ secrets.RELOCK_APP_ID }}
           private-key: ${{ secrets.RELOCK_APP_PRIVATE_KEY }}
 
+      - name: Close a re-pick PR main no longer needs
+        # A PR opened yesterday describes yesterday's sources. Once main is fresh
+        # again (the edit was reverted, or someone re-picked by hand), merging it
+        # would stale those picks a second time, so it closes.
+        if: steps.propose.outputs.propose == 'false'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          BRANCH: chore/minify-repick
+        run: |
+          set -euo pipefail
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr close "$BRANCH" --delete-branch --comment "Main's picks are fresh again, so this re-pick no longer describes main. Closed by minify-repick.yml."
+          else
+            echo "No open re-pick PR, and nothing to propose."
+          fi
+
       - name: Open or update the re-pick PR
-        if: steps.stale.outputs.stale == 'true'
+        if: steps.propose.outputs.propose == 'true'
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
           BRANCH: chore/minify-repick
           DIFF_EXIT: ${{ steps.diff.outputs.exit }}
         run: |
           set -euo pipefail
-          if git diff --quiet config/minify-picks.json; then
-            echo "minify:pick changed nothing, so there is nothing to propose."
-            exit 0
-          fi
           summary=$(grep -E '^minify:pick: ' "$RUNNER_TEMP/pick.txt" || true)
           picked=$(grep -E '^[^ ]+\.js: ' "$RUNNER_TEMP/pick.txt" | sed 's/^/- /' || true)
           verdict=$(grep -E '^diff: ' "$RUNNER_TEMP/diff.txt" || echo "diff: no verdict line (exit $DIFF_EXIT)")
@@ -176,9 +203,9 @@ jobs:
           {
             echo "### Minify re-pick"
             echo
-            if [ "${{ steps.stale.outputs.stale }}" = "true" ]; then
+            if [ "${{ steps.propose.outputs.propose }}" = "true" ]; then
               echo "Re-picked; PR on \`chore/minify-repick\`. Differential exit ${{ steps.diff.outputs.exit }}."
             else
-              echo "No change: every pick is fresh."
+              echo "Nothing to propose; any open re-pick PR was closed."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
