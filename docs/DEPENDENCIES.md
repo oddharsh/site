@@ -488,6 +488,13 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
+- acorn 8.19.0 is an exact root pin, since 2026-12-01, for the key a minify
+  pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
+  parsed program, so a comment edit keeps a pick fresh. It was already in the
+  lockfile as terser's dependency and has none of its own. A bump that changes
+  the tree it builds stales every pick once, and `minify:pick` re-picks them;
+  it can't keep a pick fresh that should have gone stale unless two different
+  programs come to parse to the same tree.
 - **The linter is Bun's, as of 2026-10-15.** `bun run lint`, a required step
   in `validate`, runs `bun lint --type-aware`, which read `.oxlintrc.json` as
   it stood and runs the type-aware rules against the same programs Bun's
