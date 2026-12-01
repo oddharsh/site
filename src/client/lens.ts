@@ -414,7 +414,9 @@
     try {
       // oxlint-disable-next-line typescript/unbound-method -- call below explicitly binds either selected history method
       (push ? history.pushState : history.replaceState).call(history, null, "", next);
-    } catch (e) {}
+    } catch (e) {
+      // History calls throw in sandboxed frames and past Safari's rate limit; the view still changes, only the URL lags.
+    }
   }
 
   // The "state of the machine web" exhibit is the cold-start argument. The four
@@ -429,7 +431,9 @@
     if (d && !d.open && d.showModal) {
       try {
         d.showModal();
-      } catch (e) {}
+      } catch (e) {
+        // showModal throws on a dialog that's already open or detached; the click then does nothing.
+      }
     }
   }
 
@@ -892,7 +896,9 @@
     if (view !== "both" && view !== "browser") return;
     try {
       if (matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches) return;
-    } catch (e) {}
+    } catch (e) {
+      // Without matchMedia the device counts as a desktop, so the browser pane auto-runs.
+    }
     runBrowser();
   }
 
@@ -1927,7 +1933,9 @@
       try {
         document.execCommand("copy");
         done();
-      } catch (e) {}
+      } catch (e) {
+        // execCommand throws where clipboard access is blocked; done() never runs, so the button keeps its label.
+      }
       ta.remove();
     }
   }
@@ -3655,7 +3663,9 @@
     view = v;
     try {
       localStorage.setItem("lx-mode", v);
-    } catch (e) {}
+    } catch (e) {
+      // Storage throws in private mode and when full; the choice then lasts this visit only.
+    }
     if (writeHistory !== false) syncUrl(true);
     panes.className = "lx-panes is-" + v;
     updateModeUi();
@@ -3796,7 +3806,9 @@
         if (abtDialog && !abtDialog.open && abtDialog.showModal) {
           try {
             abtDialog.showModal();
-          } catch (e) {}
+          } catch (e) {
+            // showModal throws on a dialog that's already open or detached; the click then does nothing.
+          }
         }
       });
     });
@@ -3840,7 +3852,9 @@
   try {
     var savedView = localStorage.getItem("lx-mode");
     if (["both", "human", "machine", "browser", "delta"].indexOf(savedView) >= 0) view = savedView;
-  } catch (e) {}
+  } catch (e) {
+    // Storage throws in private mode and when blocked; the view keeps its default.
+  }
   if (urlState.view !== "both") view = urlState.view;
   if (urlState.lens !== "anatomy") lens = urlState.lens;
   counterfactuals = urlState.counterfactuals;
@@ -3915,7 +3929,9 @@
         run(qp);
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    // A deep link that fails to start leaves the empty form, which still works by hand.
+  }
 
   // ---- WebMCP: the handlers that need THIS WINDOW -----------------------
   //

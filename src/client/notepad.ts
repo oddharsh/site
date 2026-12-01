@@ -402,7 +402,9 @@
               ta.focus();
               try {
                 D.execCommand("undo");
-              } catch (e) {}
+              } catch (e) {
+                // execCommand throws where undo isn't supported; the menu item then does nothing.
+              }
             },
           },
           "sep",
@@ -514,7 +516,9 @@
       try {
         pop.hidePopover();
         pop.showPopover();
-      } catch (_) {}
+      } catch (_) {
+        // The popover calls throw on a popover that left the page; the text area still takes focus.
+      }
       if (ta) ta.focus();
       return;
     }

@@ -737,7 +737,7 @@
   },
   "hoist.js": {
     "pipeline": "swc",
-    "source_sha256": "f65709a9752ef2904945725b2765db2ad2fcd1523e8990f7db0f4c8d6db4eee7",
+    "source_sha256": "6a5ace477b7a459ea5808b213646896fffceeb85d37cd848a86671ec9b9aecb8",
     "engines": {
       "swc": "1.16.22",
       "terser": "5.51.2"
@@ -882,7 +882,7 @@
   },
   "infotip.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "b081bbf574763cf9fb5b57c81462ae68edbe324a774af6016b1d31955213a8c5",
+    "source_sha256": "4f5c53c57c2426bea24ed074d15eb0c2701273e84042bb249633530cc02de3af",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -972,7 +972,7 @@
   },
   "lens-browser.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "abca71ed770b253b36cde71b37b826b3d8f0d70811aa6e366f79db15e9e69138",
+    "source_sha256": "3024a0fb200fe85befef625cd15bbcebd3176ba35079b9029aa98879f0fc263b",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -1493,7 +1493,7 @@
   },
   "lens-reader.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "462e60eb02172f64e5bcfdd95dd721c8cce4231eaa3a4aa7596f088e836d53ec",
+    "source_sha256": "243db1d090693c07c19538062e41a29506ca107fafb5a49c9e5f3a140d42b257",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -2237,7 +2237,7 @@
   },
   "lens-wire.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "347f8db4af13449c28b1863abd82cf24e1fdcfe628a695784d94ef3f2310063e",
+    "source_sha256": "149f5de68bc0eb3189f9874cc0c4cee5b7352fadf2bca931bf9a29d3ea0619a3",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -2415,7 +2415,7 @@
   },
   "lens.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "00dffc09e6083eed6b775764653c9c4502f1cbe4ea8ed303e8328c49acfa8608",
+    "source_sha256": "3bc0edb91fcb68f6df14bdfbdad8dc22ed47554704fd28e925bf69e5fb1b1196",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -4753,7 +4753,7 @@
   },
   "nav-tips.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "9bd3a9ef32cbf5058bdc7e0c604bb06b5a9fca408099b00d96b08f4f42ad48b1",
+    "source_sha256": "c2a9cc0d4dde573cb647b53c6773d8eb7a6bad493b31a4f994fb6c4b2443ba7c",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -4826,7 +4826,7 @@
   },
   "nav-tray.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "f2e5b951f4bb93d685e28421a67f90e44156196c3a3f15645672ef6266cfd7ad",
+    "source_sha256": "711c65187e3ade1eebdf3d3e2b1d2ce58b44cc63cde029f4afe2b0a060a22dca",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -5048,7 +5048,7 @@
   },
   "nav.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "3700342a509e71947ed00b07bef5e08214c24005914b0bde4ceb156e070c988f",
+    "source_sha256": "d735fab3bf6cd7b1a8dcd8523ebd19150a1784b305eb98ea8d2992dea55b8b44",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -5837,7 +5837,7 @@
   },
   "notepad.js": {
     "pipeline": "swc",
-    "source_sha256": "cfc59e182c93feba094a4d5283d0865d0b0da56b4f489f2beb6992c56cfdd748",
+    "source_sha256": "a29e556428b344348315dbf367cbb1c16e67ded1634c100968a874130c778ae9",
     "engines": {
       "swc": "1.16.22",
       "terser": "5.51.2"
@@ -6752,7 +6752,7 @@
   },
   "quiz.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "852cfda5cdd9c416ae2800eab6587441859480b007ade96f5fd8f430e2b2138c",
+    "source_sha256": "0d2aa6c8eb91d36f997ae5344e7f469203a775845996d2542ca90bba3a4a3299",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -6908,7 +6908,7 @@
   },
   "tooltip.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "01973737f29a963546ce5fe5b0b43290cc8cd61b29caddb9bc44459c7659bde2",
+    "source_sha256": "a37bf63afbc3b1c75973800c0948d82bc100480b6987e9c90be6c56459e05dff",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",

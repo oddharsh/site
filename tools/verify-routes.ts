@@ -94,7 +94,9 @@ let HASHED = null;
 try {
   const hashes = JSON.parse(readFileSync(new URL("./public/images/hashes.json", ROOT), "utf8"));
   if (hashes[META] && hashes[META].a) HASHED = `/i/${META}.${hashes[META].a}.avif`;
-} catch {}
+} catch {
+  // No hashes.json in this checkout: HASHED stays null and its route row is skipped.
+}
 
 // status: a number, or an array of acceptable numbers.
 // ct: a content-type prefix the response must start with (skipped for redirects).

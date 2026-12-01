@@ -371,7 +371,9 @@ function cdpSession(env, sessionId: string) {
     async [Symbol.asyncDispose]() {
       try {
         await env.BROWSER.fetch(`${CDP_BASE}/${sessionId}`, { method: "DELETE" });
-      } catch (_e) {}
+      } catch (_e) {
+        // A failed DELETE leaves the session to Browser Run's idle timeout.
+      }
     },
   };
 }
@@ -416,7 +418,9 @@ export async function runWireSession(env, url): Promise<WireSession> {
     let detail = "";
     try {
       detail = (await created.text()).slice(0, 200);
-    } catch (_e) {}
+    } catch (_e) {
+      // An unreadable error body leaves detail empty; the status still goes in the report.
+    }
     return { error: `Browser Run refused a CDP session (${created.status}).`, detail, status: created.status };
   }
   const { sessionId } = await created.json();
@@ -434,7 +438,9 @@ export async function runWireSession(env, url): Promise<WireSession> {
     [Symbol.dispose]() {
       try {
         ws.close(1000, "done");
-      } catch (_e) {}
+      } catch (_e) {
+        // close throws on a socket the far end already closed, which is the state this wants.
+      }
     },
   };
   const cdp = cdpClient(ws);

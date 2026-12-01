@@ -78,7 +78,9 @@ export function start(initial) {
           const z = Temporal.Instant.from(s).toZonedDateTimeISO(Temporal.Now.timeZoneId());
           return `${p2(z.month)}-${p2(z.day)}-${z.year}, ${p2(z.hour)}:${p2(z.minute)}`;
         }
-      } catch (e) {}
+      } catch (e) {
+        // A string Temporal rejects falls through to the Date parse below.
+      }
       const d = new Date(s);
       if (isNaN(d.getTime())) return "";
       return `${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()}, ${p2(d.getHours())}:${p2(d.getMinutes())}`;
@@ -90,7 +92,9 @@ export function start(initial) {
         const t = Temporal.PlainDateTime.from(s);
         return `${p2(t.month)}-${p2(t.day)}-${t.year}, ${p2(t.hour)}:${p2(t.minute)}`;
       }
-    } catch (e) {}
+    } catch (e) {
+      // A string Temporal rejects falls through to the Date parse below.
+    }
     const m = s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     return m ? `${m[2]}-${m[3]}-${m[1]}, ${m[4]}:${m[5]}` : "";
   };

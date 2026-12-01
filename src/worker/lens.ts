@@ -2056,7 +2056,9 @@ const LENS_SHOT = defineLens({
       let detail = "";
       try {
         detail = (await r.text()).slice(0, 300);
-      } catch (_e) {}
+      } catch (_e) {
+        // An unreadable error body leaves detail empty; the status still goes in the report.
+      }
       s.setAttribute("http.response.status_code", r.status);
       return { ok: false, status: 502, outcome: "not_an_image", payload: { ok: false, error: "Browser Run returned " + r.status + ".", detail } };
     }
@@ -2213,7 +2215,9 @@ const LENS_BROWSER = defineLens({
       let detail = "";
       try {
         detail = (await response.text()).slice(0, 500);
-      } catch (_e) {}
+      } catch (_e) {
+        // An unreadable error body leaves detail empty; the status still goes in the report.
+      }
       s.setAttribute("http.response.status_code", response.status);
       return { ok: false, status: 502, outcome: "upstream_not_ok", payload: { ok: false, error: "Browser Run returned " + response.status + ".", detail } };
     }
@@ -2592,7 +2596,9 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     } else if (undecodable0) {
       try {
         await r0.body?.cancel();
-      } catch (_e) {}
+      } catch (_e) {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
     }
     if (undecodable0) s.setAttribute("lens.undecodable_encoding", undecodable0);
     s.setAttribute("http.response.status_code", r0.status);
@@ -3686,7 +3692,9 @@ export async function lensProbe(url, env, accept?, parentSignal?: AbortSignal) {
     if (!res.ok) {
       try {
         await res.body?.cancel();
-      } catch (_e) {}
+      } catch (_e) {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
       const headers = {};
       for (const [key, value] of res.headers) headers[key.toLowerCase()] = value;
       return { ok: false, status: res.status, url, headers };
@@ -4178,7 +4186,9 @@ export function lensTerms({ finalUrl, status, headers, body, robots, tdmrep, met
   try {
     const u = new URL(finalUrl);
     path = u.pathname + u.search;
-  } catch (_e) {}
+  } catch (_e) {
+    // A final URL that won't parse keeps path at /.
+  }
   // The terms envelope is assembled tier by tier below (scoreboard, signals,
   // paid, enforcement, directives, tdmrep, spectrum), and each tier is skipped
   // when the site does not carry it. Same reason the inspect accumulator is
@@ -4209,7 +4219,9 @@ export function lensTerms({ finalUrl, status, headers, body, robots, tdmrep, met
     try {
       const j = JSON.parse(body);
       if (j && (j.x402Version != null || j.accepts)) t.paid.x402 = JSON.stringify(j, null, 2).slice(0, 6000);
-    } catch (_e) {}
+    } catch (_e) {
+      // A 402 body that isn't JSON carries no x402 envelope, so x402 stays null.
+    }
   }
 
   // enforcement: what actually happened to our identified, signed fetch.
@@ -4419,7 +4431,9 @@ async function lensProbeMdNego(pageUrl, env, parentSignal?: AbortSignal) {
     const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
     try {
       await res.body?.cancel();
-    } catch (_e) {}
+    } catch (_e) {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return { supported: /^text\/markdown$/i.test(ct), contentType: ct, status: res.status };
   } catch (e) {
     return { supported: false, note: "probe failed", error: probeErrorText(e) };

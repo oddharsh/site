@@ -1400,7 +1400,9 @@ export async function readParams(request, url) {
           if (!out.has(k)) out.set(k, String(data[k]));
         }
       }
-    } catch {}
+    } catch {
+      // A body that won't parse adds no params; the query string still counts.
+    }
   }
   return out;
 }

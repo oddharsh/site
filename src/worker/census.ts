@@ -559,7 +559,9 @@ export function censusExhibitHtml(grouped) {
       let surf: Partial<Record<"llms" | "md" | "mcp" | "agents" | "jsonld" | "webBotAuth", unknown>> = {};
       try {
         surf = JSON.parse(last.surfaces || "{}");
-      } catch (_e) {}
+      } catch (_e) {
+        // A surfaces column that won't parse renders as no chips.
+      }
       const chips = [
         surf.llms ? "llms.txt" : "",
         surf.md ? "markdown" : "",
