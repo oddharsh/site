@@ -613,8 +613,8 @@ describe("book → approve / decline lifecycle", () => {
 
     // Each signature grants its one action. The approve link may hand back the
     // manage links; a decline link must not mint a cancel capability.
-    const manageLinks = (html) => [...html.matchAll(/href="[^"]*\/(cancel|reschedule|location)\?/g)].map((m) => m[1]).sort();
-    expect(manageLinks(await (await dispatch(confirmed.approve)).text())).toEqual(["cancel", "location", "reschedule"]);
+    const manageLinks = (html) => [...html.matchAll(/href="[^"]*\/(cancel|reschedule|location)\?/g)].map((m) => m[1]);
+    expect(manageLinks(await (await dispatch(confirmed.approve)).text())).toEqual(["location", "reschedule", "cancel"]);
     expect(manageLinks(await (await dispatch(confirmed.decline)).text())).toEqual([]);
   });
 
