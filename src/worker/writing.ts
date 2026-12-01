@@ -249,7 +249,9 @@ export async function renderWritingPost(slug, env) {
     try {
       const r = await env.ASSETS.fetch("https://a/writing/" + safe + ".txt");
       if (r.ok) text = await r.text();
-    } catch {}
+    } catch {
+      // A post without its .txt twin renders without the text.
+    }
   }
   if (!post || text == null) {
     const body = notepadWindow("(not found).txt", "This note doesn't exist yet. Maybe I haven't written it.\n\nThe index lives at /writing.", "/writing");
@@ -290,7 +292,9 @@ export async function renderWritingIndex(env) {
       try {
         const r = await env.ASSETS.fetch("https://a/writing/" + safe + ".txt");
         if (r.ok) text = await r.text();
-      } catch {}
+      } catch {
+        // A post without its .txt twin counts as empty text.
+      }
       return { p: p, safe: safe, text: text, chars: text.length };
     }),
   );

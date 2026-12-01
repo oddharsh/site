@@ -261,7 +261,9 @@ export function forMethod(request: Request, res: Response): Response {
   if (request.method !== "HEAD") return res;
   try {
     void res.body?.cancel();
-  } catch {}
+  } catch {
+    // Cancel only frees a body nobody reads; one already closed has nothing to free.
+  }
   return new Response(null, { status: res.status, headers: new Headers(res.headers) });
 }
 

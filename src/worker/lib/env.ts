@@ -52,7 +52,7 @@ import type { CensusWorkflow } from "../census-workflow.ts";
 export interface EnvBindings {
   /** Playlist tracks, cover metadata, /lens response caches, the visit mirror. */
   RN_KV: KVNamespace;
-  /** Pending and confirmed coffee bookings, plus the per-slot `held:` keys. */
+  /** The coffee calendar cache, and the pre-ledger booking records cal imports once (cal/src/booking.ts). */
   BOOKINGS: KVNamespace;
   /** `aadhar-photos`: the SOOC originals. */
   PHOTOS_R2: R2Bucket;

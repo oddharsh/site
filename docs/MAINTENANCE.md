@@ -272,12 +272,12 @@ before the soonest `exp`. Either answer clears it:
 
 cf-garage, lwe-ask, lens-reader and aadhar-counter each get their own Workers
 Builds trigger, connected to this repository. `bun tools/aux-builds.ts` prints
-the plan and `--apply` creates them through Cloudflare's `cf` CLI; it skips a
-Worker that already has a trigger. Run it from a workstation logged in with
-`bun run cf auth login`, because nothing in CI can do this: its token is read-only
-by design. The dashboard path (Workers & Pages > the Worker > Settings > Builds)
-works too. Every trigger uses the same settings except the variable and the
-watch paths:
+the plan and `--apply` creates them through Cloudflare's `cf` CLI. For a Worker
+that already has a trigger, it changes only the watch paths, to match the file.
+Run it from a workstation logged in with `bun run cf auth login`, because
+nothing in CI can do this: its token is read-only by design. The dashboard path
+(Workers & Pages > the Worker > Settings > Builds) works too. Every trigger
+uses the same settings except the variable and the watch paths:
 
 | setting | value |
 |---|---|
@@ -293,11 +293,13 @@ watch paths:
 | cf-garage | `cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
 | lwe-ask | `lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
 | lens-reader | `lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
-| aadhar-counter | `counter` | `counter/*`, `cal/src/reservation.ts`, `src/worker/lib/*` |
+| aadhar-counter | `counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
 
 The watch paths are each Worker's own directory plus everything outside it
 that it imports. If a Worker gains an import from somewhere else, add that
-path here, in `tools/aux-builds.ts` and on the live trigger, or a change there won't redeploy it.
+path here and in `tools/aux-builds.ts`, then run
+`bun tools/aux-builds.ts --apply`, which brings the live trigger's watch
+paths in line. Until then, a change there won't redeploy it.
 `bun.lock` is left out on purpose: the nightly wrangler bump would otherwise
 redeploy all four with unchanged code. The counter's deploy must stay
 `deploy` (never `versions upload`), because it owns a Durable Object.

@@ -320,7 +320,9 @@ export function start(o: {
     let zone = "";
     try {
       zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    } catch (_) {}
+    } catch (_) {
+      // An engine without Intl time zones leaves Zone blank, and the card still shows.
+    }
     let date = "";
     try {
       date = new Intl.DateTimeFormat(undefined, {
@@ -329,7 +331,9 @@ export function start(o: {
         month: "long",
         day: "numeric",
       }).format(new Date());
-    } catch (_) {}
+    } catch (_) {
+      // A failed format falls back to the "Date and Time" title below.
+    }
     return card(date || "Date and Time", "", [["Zone", zone]]);
   };
 
@@ -391,7 +395,9 @@ export function start(o: {
     let host = "";
     try {
       host = new URL(a.href).host;
-    } catch (_) {}
+    } catch (_) {
+      // An href with no parseable host makes the tip name no source.
+    }
     const src = SOURCES[host] || host.replace(/^www\./, "");
     return (
       `<div class="n">${esc(a.textContent.trim())}</div>` +

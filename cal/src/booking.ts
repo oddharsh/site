@@ -1,32 +1,27 @@
-// booking.ts: KV ops for bookings and the slots they hold.
+// booking.ts: cal's side of the booking store.
 //
-// keys:
-//   booking:<id>          full booking payload (JSON), kept 90d for rendering
-//                         approve/decline pages and post-hoc introspection.
-//   held:<start>:<end>    a slot currently held by a pending-or-confirmed
-//                         booking. Presence = held; the value is the booking id
-//                         (for debugging). One key PER SLOT.
+// Every booking lives in the ledger (ledger.ts), one Durable Object instance on
+// the COUNTER namespace. Each function below is ONE call to it, so a route
+// decides from the ledger's answer and never from an earlier read of its own:
+// `changed` says whether this request is the one that moved the booking, and
+// only that request mails anyone.
 //
-// Per-slot keys mean writes for different slots cannot clobber each other, which
-// a shared pending/confirmed index could. The per-slot Durable Object in
-// reservation.ts decides which booking owns a slot; these KV keys expose that
-// hold to availability readers. KV alone cannot make the availability check and
-// claim atomic.
-//
-// A held key self-expires ~1 day after its slot ends, so a confirmed booking
-// keeps holding its slot (and counting toward the daily/weekly caps) right up to
-// the event, and even a leaked hold can't shadow availability for a future slot.
-// That also means there's nothing to sweep: each booking's BookingWorkflow
-// (workflow.ts) reclaims an abandoned pending slot on timeout.
+// Before the ledger, bookings were KV records (`booking:<id>`) beside one
+// `held:<start>:<end>` key per held slot. The ledger starts UNSEEDED and
+// imports the live ones on the first write that reaches it (seedFromKv below).
+// Until then, reads answer from KV the way they always did, so a read route,
+// which preview URLs allow, never writes production state. Nothing writes those
+// keys any more; they expire on their own, a held key a day after its slot and
+// a record 90 days after its last change.
 
-// A held slot is the same half-open span of unix-ms that availability.ts calls
-// an Interval, and generateSlots takes both as conflict lists, so it is that
-// type rather than a second declaration of it.
 import type { Interval } from "./availability.ts";
+import { ymd, yw } from "./availability.ts";
+import { LEDGER_NAME } from "./ledger.ts";
+import { asRecord } from "../../src/worker/lib/parse.ts";
+import type { Answer, LedgerBooking, Limits, Reply, Slot } from "./ledger.ts";
 
-// The booking record, written to KV and read back by every route that acts on
-// one. cal/test/booking.test.ts types its fixtures against it through a JSDoc
-// import, so `bun run typecheck` fails there if a field changes shape.
+// The booking record. cal/test/booking.test.ts types its fixtures against it,
+// so `bun run typecheck` fails there if a field changes shape.
 export type Booking = {
   id: string;
   name: string;
@@ -60,141 +55,147 @@ export type Booking = {
   sequence?: number;
 };
 
-// booking records expire after 90d for cleanup; /privacy prints this number
-export const TTL_BOOKING_DAYS = 90;
+/** The ledger could not answer: no binding, a failed call, or a reply that is
+ *  not the ledger's (aadhar-counter mid-deploy on its previous code). Routes
+ *  answer 503 and write nothing. */
+export class LedgerUnavailable extends Error {}
 
-export async function createBooking(env, fields: Omit<Booking, "id">): Promise<Booking> {
-  const id = crypto.randomUUID().replace(/-/g, "");
-  const booking = { id, ...fields };
-  await putBooking(env, booking);
-  return booking;
+/** The most bookings the one-time import reads. Workers Free allows 50
+ *  subrequests per invocation and KV calls count: the import makes 1 list and 2
+ *  gets per booking, so 20 leaves room for the request's own calls. Past it the
+ *  import refuses rather than seeding a partial ledger. */
+export const SEED_MAX = 20;
+
+// The ledger's reply, or null for anything else, parsed once here so the rest
+// of this file trusts the type.
+function asReply(value: unknown): Reply | null {
+  const reply = asRecord(value);
+  if (!reply || reply.ledger !== 1) return null;
+  if (reply.ok === true) return { ledger: 1, ok: true, result: reply.result };
+  if (reply.ok === false && (reply.error === "unseeded" || reply.error === "bad-request")) return { ledger: 1, ok: false, error: reply.error };
+  return null;
 }
 
+async function call(env, op: string, body: unknown): Promise<Reply> {
+  if (!env?.COUNTER) throw new LedgerUnavailable("no COUNTER binding");
+  const stub = env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME));
+  let raw: unknown;
+  try {
+    const response = await stub.fetch(`https://do/ledger/${op}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    raw = await response.json();
+  } catch (e) {
+    throw new LedgerUnavailable(`ledger ${op}: ${e?.message || e}`);
+  }
+  const reply = asReply(raw);
+  if (!reply) throw new LedgerUnavailable(`ledger ${op}: the reply is not the ledger's`);
+  return reply;
+}
+
+function result<T>(op: string, reply: Reply): T {
+  if (!reply.ok) throw new LedgerUnavailable(`ledger ${op}: ${reply.error}`);
+  // SAFETY: ledger.ts serve() answers each op with that op's return type.
+  return reply.result as T;
+}
+
+// A write seeds the ledger the first time, then asks again.
+async function write(env, op: string, body: unknown): Promise<Answer> {
+  let reply = await call(env, op, body);
+  if (!reply.ok && reply.error === "unseeded") {
+    await seedFromKv(env);
+    reply = await call(env, op, body);
+  }
+  return result<Answer>(op, reply);
+}
+
+const limitsOf = (env): Limits => ({ daily: +env.DAILY_LIMIT, weekly: +env.WEEKLY_LIMIT });
+const pendingTtlMs = (env) => (+env.PENDING_TTL_DAYS || 7) * 86_400_000;
+export const slotOf = (env, interval: Interval): Slot => ({
+  start: interval.start,
+  end: interval.end,
+  day: ymd(interval.start, env.HOST_TIMEZONE),
+  week: yw(interval.start, env.HOST_TIMEZONE),
+});
+const ledgered = (env, booking: Booking): LedgerBooking => ({
+  ...booking,
+  ...slotOf(env, booking),
+  expiresAt: booking.created + pendingTtlMs(env),
+  updated: booking.created,
+});
+
+/** Take a slot for a new booking. The ledger re-checks the slot and the daily
+ *  and weekly caps against every held booking, and refuses with `taken` or
+ *  `cap` without writing. */
+export async function bookSlot(env, fields: Omit<Booking, "id" | "status">): Promise<Answer> {
+  const booking = ledgered(env, { id: crypto.randomUUID().replace(/-/g, ""), status: "pending", ...fields });
+  return write(env, "book", { booking, limits: limitsOf(env) });
+}
+
+/** Move a booking from one status to another if it is still in `from`. */
+export async function decide(env, id: string, move: { from: Booking["status"]; to: Booking["status"] }): Promise<Answer> {
+  return write(env, "transition", { id, ...move });
+}
+
+/** Move a live booking onto another slot. `same-slot` means it is already there. */
+export async function reschedule(env, id: string, slot: Interval): Promise<Answer> {
+  return write(env, "reschedule", { target: { id, ...slotOf(env, slot) }, limits: limitsOf(env) });
+}
+
+/** Set the venue on a live booking. */
+export async function setLocation(env, id: string, location: string): Promise<Answer> {
+  return write(env, "locate", { id, location });
+}
+
+/** One booking, for rendering a page about it. */
 export async function getBooking(env, id: string): Promise<Booking | null> {
+  const reply = await call(env, "get", { id });
+  if (!reply.ok && reply.error === "unseeded") return legacyBooking(env, id);
+  return result<Booking | null>("get", reply);
+}
+
+/** Every held slot, for generateSlots. */
+export async function listHeld(env): Promise<Interval[]> {
+  const reply = await call(env, "held", {});
+  if (!reply.ok && reply.error === "unseeded") return (await legacyHeld(env)).map(({ slot }) => slot);
+  return result<Interval[]>("held", reply);
+}
+
+// ── before the ledger: the KV records, read-only ────────────────────────────────
+
+async function legacyBooking(env, id: string): Promise<Booking | null> {
   const raw = await env.BOOKINGS.get(`booking:${id}`);
   return raw ? JSON.parse(raw) : null;
 }
 
-// Move a booking from one status to another, but only if it is still in `from`.
-// Returns the record as written, or null when it is missing or has already
-// moved on, and a null means the caller LOST: it must not send the mail or
-// release the slot that the transition would have earned. Every caller read the
-// booking earlier and decided from that read; this re-read is what stops two of
-// them (approve and decline, approve and the expiry timer, a double click) from
-// both acting on the same `pending`.
-//
-// KV has no compare-and-set, so this narrows the race to the gap between this
-// read and this write rather than closing it. Records only; slot-holding is a
-// separate concern (holdSlot/releaseSlot), because a confirmed booking keeps its
-// slot while a declined/expired one gives it back.
-export async function setStatus(env, id: string, move: { from: Booking["status"]; to: Booking["status"] }): Promise<Booking | null> {
-  const b = await getBooking(env, id);
-  if (!b || b.status !== move.from) return null;
-  b.status = move.to;
-  b.acted_at = Date.now();
-  await putBooking(env, b);
-  return b;
-}
-
-// Patch the venue and advance the sequence. Separate from setStatus because the
-// two are independent axes: a location can be set on a booking that is still
-// pending (so it rides the first invite out) and changed again long after it is
-// confirmed. Returns null when there is nothing to patch, including a booking
-// that was declined, expired or cancelled after the caller last read it.
-export async function setLocation(env, id: string, location: string): Promise<Booking | null> {
-  const b = await getBooking(env, id);
-  if (!b || !isLive(b)) return null;
-  b.location = location;
-  // Bump only for a booking whose invite is already out. A pending booking has
-  // never sent a VEVENT, so its first one must go out at SEQUENCE:0 — starting
-  // it higher makes the guest's client treat the ORIGINAL invite as an update to
-  // an event it has never seen, which Outlook in particular declines to show.
-  if (b.status === "confirmed") b.sequence = (b.sequence ?? 0) + 1;
-  await putBooking(env, b);
-  return b;
-}
-
-// Move a booking to a different slot. Separate from setLocation for the same
-// reason that one is separate from setStatus, and one step further: this is the
-// axis that touches HELD SLOTS, so a caller has to take the new hold and give
-// back the old one around it. Folding that in here would hide the ordering that
-// makes it safe.
-//
-// Returns the slot it VACATED alongside the patched booking, because the old
-// start/end are gone from the record the moment this writes, and releasing a
-// hold needs exactly those two numbers.
-export async function setSchedule(env, id: string, slot: Interval): Promise<{ booking: Booking; was: Interval } | null> {
-  const b = await getBooking(env, id);
-  if (!b || !isLive(b)) return null;
-  const was = { start: b.start, end: b.end };
-  b.start = slot.start;
-  b.end = slot.end;
-  // Same rule as setLocation: only a booking whose invite is already out has a
-  // VEVENT to supersede. A pending one still owes its first at SEQUENCE:0.
-  if (b.status === "confirmed") b.sequence = (b.sequence ?? 0) + 1;
-  await putBooking(env, b);
-  return { booking: b, was };
-}
-
-// Cancelling is a status change that ALSO has to SUPERSEDE a VEVENT the guest
-// is already holding, which is why it is not setStatus(id, "cancelled"). iTIP
-// has a client compare SEQUENCE before applying a CANCEL, so a withdrawal sent
-// at the same sequence as the invite is one a client may legitimately ignore,
-// and the entry then sits on the guest's calendar for a coffee that is off.
-// cal/test/index.test.ts asserts the withdrawal goes out at SEQUENCE:1.
-//
-// Unconditional, unlike setLocation's bump, because /cancel only ever reaches a
-// CONFIRMED booking. A pending one has no invite out and is declined instead.
-// That holds at the write too: null means the booking is gone or is no longer
-// confirmed, the same lost-transition answer setStatus gives.
-export async function cancelBooking(env, id: string): Promise<Booking | null> {
-  const b = await getBooking(env, id);
-  if (!b || b.status !== "confirmed") return null;
-  b.status = "cancelled";
-  b.acted_at = Date.now();
-  b.sequence = (b.sequence ?? 0) + 1;
-  await putBooking(env, b);
-  return b;
-}
-
-// The two statuses a host can still act on. The other three are terminal.
-const isLive = (b: Booking) => b.status === "pending" || b.status === "confirmed";
-
-async function putBooking(env, b) {
-  await env.BOOKINGS.put(`booking:${b.id}`, JSON.stringify(b), {
-    expirationTtl: TTL_BOOKING_DAYS * 86400,
-  });
-}
-
-// ── held slots ──────────────────────────────────────────────────────────
-const heldKey = (b: Interval) => `held:${b.start}:${b.end}`;
-
-// mark a slot held. Expires ~1d after the slot ends (absolute KV expiration),
-// floored to a safe minimum so KV never rejects a near-term slot.
-export async function holdSlot(env, b: Booking) {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const expiration = Math.max(Math.floor(b.end / 1000) + 86400, nowSec + 120);
-  await env.BOOKINGS.put(heldKey(b), b.id, { expiration });
-}
-
-export async function releaseSlot(env, b: Interval) {
-  await env.BOOKINGS.delete(heldKey(b));
-}
-
-// every currently-held slot, as { start, end }. Both pending and confirmed
-// bookings hold slots; availability treats them identically (conflict + count
-// toward the caps), so a single list is all generateSlots needs. start/end are
-// encoded in the key name, so this is one list() with no per-key gets.
-export async function listHeld(env): Promise<Interval[]> {
-  const held: Interval[] = [];
+// Every `held:` key, as its slot and the key name. start and end are encoded in
+// the name, so this is one list() with no per-key gets.
+async function legacyHeld(env): Promise<{ name: string; slot: Interval }[]> {
+  const held: { name: string; slot: Interval }[] = [];
   let cursor;
   do {
     const page = await env.BOOKINGS.list({ prefix: "held:", cursor });
     for (const k of page.keys) {
       const [start, end] = k.name.slice("held:".length).split(":").map(Number);
-      if (Number.isFinite(start) && Number.isFinite(end)) held.push({ start, end });
+      if (Number.isFinite(start) && Number.isFinite(end)) held.push({ name: k.name, slot: { start, end } });
     }
     cursor = page.list_complete ? null : page.cursor;
   } while (cursor);
   return held;
+}
+
+// The import: each held key's value is the id of the booking holding it, so
+// these are exactly the bookings that were live in KV.
+async function seedFromKv(env) {
+  const held = await legacyHeld(env);
+  if (held.length > SEED_MAX) throw new LedgerUnavailable(`seed: ${held.length} held slots is over SEED_MAX (${SEED_MAX})`);
+  const bookings: LedgerBooking[] = [];
+  for (const { name } of held) {
+    const id = await env.BOOKINGS.get(name);
+    const booking = id ? await legacyBooking(env, id) : null;
+    if (booking) bookings.push(ledgered(env, booking));
+  }
+  result("seed", await call(env, "seed", { bookings }));
 }

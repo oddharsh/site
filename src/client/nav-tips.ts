@@ -127,7 +127,9 @@ export function createTips(options) {
   function write(v) {
     try {
       localStorage.setItem(key, v);
-    } catch (_) {}
+    } catch (_) {
+      // Storage throws in private mode and when full; the choice then lasts this visit only.
+    }
   }
 
   function disarm() {

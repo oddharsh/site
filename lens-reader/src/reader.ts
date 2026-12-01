@@ -518,7 +518,9 @@ async function readCapped(response, maxBytes) {
     if (total >= maxBytes) {
       try {
         await reader.cancel();
-      } catch (_e) {}
+      } catch (_e) {
+        // The bytes already read are the result; a failed cancel leaves nothing to clean up.
+      }
       break;
     }
   }

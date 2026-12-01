@@ -139,7 +139,9 @@ async function readBytesCapped(response, maxBytes) {
     if (truncated) {
       try {
         await reader.cancel();
-      } catch {}
+      } catch {
+        // The bytes already read are the result; a failed cancel leaves nothing to clean up.
+      }
     }
   }
   if (truncated) return { bytes: null, truncated: true };
@@ -359,7 +361,9 @@ function archiveStemFromUrl(rawUrl, hashes) {
       if ((tier === "j" && entry.j === match[3]) || (tier === "a" && entry.a === match[3]) || (tier === "s" && entry.s === match[3]))
         return { stem: match[1], kind: "archive-url", tier };
     }
-  } catch {}
+  } catch {
+    // A URL that won't parse or decode names no archive photo, so it falls to the null below.
+  }
   return null;
 }
 

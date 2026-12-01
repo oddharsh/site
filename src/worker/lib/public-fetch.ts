@@ -209,7 +209,9 @@ export async function readBytesCapped(response, maxBytes: number, signal?: Abort
     if (truncated) {
       try {
         await reader.cancel();
-      } catch (_e) {}
+      } catch (_e) {
+        // The bytes already read are the result; a failed cancel leaves nothing to clean up.
+      }
     }
   }
 

@@ -173,17 +173,14 @@ undici@7.29.1
         └─ dev lwe-ask@workspace (requires https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf)
 ```
 
-`bun test --parallel=4 --no-isolate --timeout=30000` runs the suite's files
-four at a time. On CI, where it counts, the `validate` test step went from
-15-18s sequential to 7-10s (92 files, 2026-09-10); a version keeping the
-`--isolate` that `--parallel` implies measured 15s, inside the sequential
-range, so the win there is the isolation flag rather than the parallelism. On a
-macOS laptop, where a process spawn costs far more, it is 37s to 19s. These
-flags are measured rather than defaulted: more workers only starve the
-interpreters these tests spawn, `--isolate` (which `--parallel` implies unless
-you decline it) costs about 35% more CPU for a guarantee this suite does not
-need, and the runner's 5s per-test default is what breaks first under
-contention. `--timings=config/test-timings.json` (2026-10-19) starts the
+`bun test --parallel=4 --isolate --timeout=30000` runs the suite's files
+four at a time, each in a fresh global. On 2026-09-10 (92 files) isolation
+cost about 35% more CPU and the suite declined it: CI's `validate` test step
+read 15s isolated against 7-10s shared. Re-measured 2026-12-01 on bun 1.4.6
+(331 files), it costs about 2.5ms of CPU a file and no measurable wall time,
+so the suite isolates again. These flags are measured rather than defaulted:
+more workers only starve the interpreters these tests spawn, and the runner's
+5s per-test default is what breaks first under contention. `--timings=config/test-timings.json` (2026-10-19) starts the
 slowest files first, since three spawn-bound files now carry 57s of the
 suite's 98s and the longest one sets the floor. That's a laptop win (about
 22%); CI measured no change, because there the cpu-sweep contract test alone
@@ -457,7 +454,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- Oxc Minify 0.160.0 and Lightning CSS 1.33.0 are exact root pins for the
+- Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers. Their platform-specific optional
   packages run only in the build environment; they add no browser or Worker
   runtime dependency. A bump PR's review should read their release notes for output,

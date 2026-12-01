@@ -1,17 +1,18 @@
 // The per-booking expiry timer (src/workflow.ts), driven through wrangler's
 // Workflow introspector. The workflow waits for a "host-decision" event and, if
-// none arrives within PENDING_TTL_DAYS, reclaims an abandoned pending booking.
-// It touches KV only (never sends mail), which is exactly why the
+// none arrives within PENDING_TTL_DAYS, marks the pending booking expired.
+// It touches the ledger only (never sends mail), which is exactly why the
 // confirm/decline emails stayed in the request routes — the introspector can
-// drive KV outcomes, but a Workflow's outbound fetch is out of the test stub's
-// reach.
+// drive ledger outcomes, but a Workflow's outbound fetch is out of the test
+// stub's reach.
 //
 // The workflow itself runs INSIDE the harness's workerd (it is the class
 // wrangler.test.toml binds), while this file drives it from the host through
-// the proxied binding. The KV it writes is the same KV `env.BOOKINGS` reads.
+// the proxied binding. The ledger it writes is the same instance `env.COUNTER`
+// reaches.
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
 import { bootCal } from "./harness.ts";
-import { createBooking, getBooking, holdSlot, setStatus, listHeld } from "../src/booking.ts";
+import { bookSlot, decide, getBooking, listHeld } from "../src/booking.ts";
 import type { CalEnv } from "./harness.ts";
 
 let cal: Awaited<ReturnType<typeof bootCal>>;
@@ -25,7 +26,8 @@ afterAll(() => cal.close());
 beforeEach(() => cal.clearBookings());
 const introspectWorkflowInstance = (id) => cal.worker.introspectWorkflowInstance("BOOKING_WORKFLOW", id);
 
-// getBooking and setStatus both answer `Booking | null`, and every assertion
+// getBooking answers `Booking | null`, and every assertion below reads
+// through the result.| null`, and every assertion
 // below reads through the result. A miss means the record was not written,
 // which is worth saying out loud rather than surfacing as a TypeError on the
 // next property access.
@@ -41,15 +43,15 @@ const soon = () => {
   return { start, end: start + 30 * 60_000 };
 };
 async function heldPending() {
-  const b = await createBooking(env, { status: "pending", created: Date.now(), name: "Ada", email: "a@x.dev", topic: "coffee", ...soon() });
-  await holdSlot(env, b);
-  return b;
+  const { booking } = await bookSlot(env, { created: Date.now(), name: "Ada", email: "a@x.dev", topic: "coffee", ...soon() });
+  if (!booking) throw new Error("expected the ledger to take a free slot");
+  return booking;
 }
 
 const WAIT_STEP = { name: "wait for host decision" };
 
 describe("BookingWorkflow expiry timer", () => {
-  it("abandoned pending booking → timeout expires it and frees the slot", async () => {
+  it("abandoned pending booking → timeout expires it, and the slot stays free", async () => {
     const b = await heldPending();
     await using instance = await introspectWorkflowInstance(b.id);
     await instance.modify(async (m) => {
@@ -65,7 +67,7 @@ describe("BookingWorkflow expiry timer", () => {
 
   it("host decision arrives → timer ends early and leaves the booking untouched", async () => {
     const b = await heldPending();
-    await setStatus(env, b.id, { from: "pending", to: "confirmed" }); // the route already confirmed it
+    await decide(env, b.id, { from: "pending", to: "confirmed" }); // the route already confirmed it
     await using instance = await introspectWorkflowInstance(b.id);
     await instance.modify(async (m) => {
       await m.mockEvent({ type: "host-decision", payload: { resolved: true } });
@@ -80,7 +82,7 @@ describe("BookingWorkflow expiry timer", () => {
 
   it("timeout fires but the booking was already resolved → guard leaves it alone", async () => {
     const b = await heldPending();
-    await setStatus(env, b.id, { from: "pending", to: "confirmed" }); // resolved, but pretend the host-decision event was lost
+    await decide(env, b.id, { from: "pending", to: "confirmed" }); // resolved, but pretend the host-decision event was lost
     await using instance = await introspectWorkflowInstance(b.id);
     await instance.modify(async (m) => {
       await m.forceEventTimeout(WAIT_STEP);

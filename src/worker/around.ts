@@ -585,7 +585,9 @@ export async function refreshAroundSnapshot(request, env, url = new URL(request.
   if (published) {
     try {
       await caches.default.put(edgeKey(url.origin, SNAPSHOT_URL, env), await withWeakEtag(fresh.clone()));
-    } catch {}
+    } catch {
+      // A failed edge write keeps the old copy until its TTL; this response is fresh either way.
+    }
   }
   // Set after the put, so only the owner's response carries it.
   fresh.headers.set("x-around-bust", published ? "published" : "kept-last-good");
