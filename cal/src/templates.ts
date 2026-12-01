@@ -1046,7 +1046,7 @@ export function declinedPage(booking, env, already) {
 
 // What an approve or decline link shows when it lost the race to settle the
 // booking: the status the loser re-read, whichever link was clicked.
-export function settledPage(booking: Booking, env, locationUrl: string, manage: { reschedule?: string; cancel?: string }) {
+export function settledPage(booking: Booking, env, locationUrl?: string, manage: { reschedule?: string; cancel?: string } = {}) {
   switch (booking.status) {
     case "confirmed":
       return confirmedPage(booking, env, /*already=*/ true, locationUrl, manage);

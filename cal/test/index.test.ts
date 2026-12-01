@@ -610,6 +610,12 @@ describe("book → approve / decline lifecycle", () => {
     await dispatch(confirmed.approve);
     expect(await headline(confirmed.approve)).toBe("Already confirmed");
     expect(await headline(confirmed.decline)).toBe("Already confirmed");
+
+    // Each signature grants its one action. The approve link may hand back the
+    // manage links; a decline link must not mint a cancel capability.
+    const manageLinks = (html) => [...html.matchAll(/href="[^"]*\/(cancel|reschedule|location)\?/g)].map((m) => m[1]).sort();
+    expect(manageLinks(await (await dispatch(confirmed.approve)).text())).toEqual(["cancel", "location", "reschedule"]);
+    expect(manageLinks(await (await dispatch(confirmed.decline)).text())).toEqual([]);
   });
 
   it("rejects an approve link with a bad signature (401)", async () => {
