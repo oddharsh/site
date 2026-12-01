@@ -6,6 +6,7 @@ import { DESKTOP_CHROME, DESKTOP_HISTNAV, DESKTOP_TOP } from "./lib/desktop.ts";
 import { addressBar, taskPane } from "./lib/explorer.ts";
 import { shareMeta } from "./lib/chrome.ts";
 import { esc } from "./lib/http.ts";
+import { asRecord, asText } from "./lib/parse.ts";
 import { twinFor } from "./lib/twins.ts";
 
 // Written content lives in plain .txt files under /writing/ + a posts.json registry.
@@ -203,15 +204,29 @@ export function notepadWindow(filename, text, closeHref, date?, popId?, entry?: 
   );
 }
 
-export async function readPosts(env) {
-  try {
-    const r = await env.ASSETS.fetch("https://a/writing/posts.json");
-    if (r.ok) {
-      const j = await r.json();
-      if (Array.isArray(j)) return j;
-    }
-  } catch {}
-  return [];
+/** One entry of src/content/writing/posts.json, the writing registry. */
+export type Post = { slug: string; title: string; date: string };
+
+// The one reader of the registry in the Worker (contract-posts-json-has-one-loader
+// holds the others out). tools/build.ts already parses posts.json, so a read
+// that fails here is a broken deploy or a failed ASSETS read, and it throws
+// rather than serving an empty /writing that looks like a site with no posts.
+export function parsePosts(raw: unknown): Post[] {
+  if (!Array.isArray(raw)) throw new Error("posts.json: expected an array of posts");
+  return raw.map((entry, index) => {
+    const record = asRecord(entry);
+    const slug = asText(record?.slug);
+    const title = asText(record?.title);
+    const date = asText(record?.date);
+    if (slug === null || title === null || date === null) throw new Error(`posts.json: entry ${index} lacks a slug, title or date`);
+    return { slug, title, date };
+  });
+}
+
+export async function readPosts(env): Promise<Post[]> {
+  const res = await env.ASSETS.fetch("https://a/writing/posts.json");
+  if (!res.ok) throw new Error(`posts.json: ASSETS answered HTTP ${res.status}`);
+  return parsePosts(await res.json());
 }
 
 // Production serves both /writing views as baked documents through
