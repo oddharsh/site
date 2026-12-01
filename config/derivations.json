@@ -230,7 +230,7 @@
       },
       "regenerate": "bun tools/gen-tool-schemas.ts",
       "recorded": {
-        "inputs": "b95d25cc898c72503969bcd11d74b0c724373d0a8e5153a4a458b2e8607a71d2",
+        "inputs": "ee17dbd5060e7c11610ef764dd7c7ce41748cb3365dedf75a6ceb85d16663430",
         "count": 4
       }
     },

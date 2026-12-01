@@ -11,6 +11,7 @@ import { radarFrame, readSamples } from "./radar.ts";
 import { AGENT_SURFACES } from "./lib/site-manifest.ts";
 import { CACHE_EMPTY, CACHE_LIVE, CACHE_STATIC, mcpBatchRefusal, mcpCorsHeaders, mcpError, mcpHttpStatus, mcpRequest, mcpServer } from "./lib/mcp-protocol.ts";
 import { mcpTool } from "./lib/mcp-tools.ts";
+import type { ToolDefinition } from "./lib/mcp-tools.ts";
 import { previewToolRefusal } from "./lib/preview.ts";
 import { overBudget } from "./lib/ratelimit.ts";
 import { asRecord, asText } from "./lib/parse.ts";
@@ -157,6 +158,7 @@ const PERSISTENCE = str("What the vault keeps: normalized headers, metadata, and
 const HOSTED_TOOLS = [
   {
     name: "image_inspect",
+    annotations: { readOnlyHint: true },
     description:
       "Inspect an image's format, dimensions, byte size and whether it is animated, from bytes you send or a public URL. Returns a receipt with the input's size and SHA-256 and what Cloudflare Images read. Use it before image_transform to see what you have. Image bytes are processed ephemerally and are not stored.",
     inputSchema: {
@@ -167,6 +169,7 @@ const HOSTED_TOOLS = [
   },
   {
     name: "image_transform",
+    annotations: { readOnlyHint: true },
     description:
       "Resize, re-encode or rotate one image through Cloudflare Images, from a preset or explicit width, height, fit, format and quality. Returns the transformed image inline plus a receipt of exact input and output bytes and hashes. Use it to make a web-ready copy. The output is ephemeral.",
     inputSchema: {
@@ -202,6 +205,7 @@ const HOSTED_TOOLS = [
   },
   {
     name: "image_compare",
+    annotations: { readOnlyHint: true },
     description:
       "Encode one image into up to three format variants (AVIF, WebP, JPEG) at the same size and quality, and return each variant inline plus a receipt of exact byte sizes, hashes and the smallest format. Use it to pick a delivery format by bytes. It does not score visual quality.",
     inputSchema: {
@@ -249,6 +253,7 @@ const HOSTED_TOOLS = [
   },
   {
     name: "photo_recipe",
+    annotations: { readOnlyHint: true },
     description:
       "Return the exact public EXIF and Fuji recipe for a named archive photo, an archive URL, or the exact bytes of a published thumbnail. Use it to learn how a photo on aadhar.sh was shot. Returns matched false with a reason for anything else, since visual lookalikes are not treated as matches.",
     inputSchema: {
@@ -360,6 +365,7 @@ const HOSTED_TOOLS = [
   },
   {
     name: "representation_read",
+    annotations: { readOnlyHint: true },
     description:
       "Read one stored HTTP representation snapshot from the vault by id, as representation_capture or representation_compare returned it. Returns its status, normalized headers, body size and digest, title and word count. Raw response bodies are never returned because they are never stored.",
     inputSchema: {
@@ -407,11 +413,11 @@ const HOSTED_TOOLS = [
       ["url", "profile", "previousSnapshotId", "snapshotId", "changed", "changes", "before", "after", "persistence"],
     ),
   },
-];
+] satisfies ToolDefinition[];
 
-const MCP_TOOL_DEFINITIONS = [
-  ...DATA_TOOLS,
-  ...HOSTED_TOOLS,
+// Its own array so `satisfies` checks each one: spread beside DATA_TOOLS,
+// which is typed any, these would be checked as nothing.
+const TERMINAL_TOOLS = [
   // ── the terminal programs ───────────────────────────────────────────────
   // These return a rendered 80-column FRAME as text, not a record. That is the
   // point rather than a limitation: the frame names its own controls, so a
@@ -426,6 +432,7 @@ const MCP_TOOL_DEFINITIONS = [
   // window is noise the model then has to be robust to.
   {
     name: "finger",
+    annotations: { readOnlyHint: true },
     outputSchema: terminalOutputSchema,
     description:
       "Look up who runs aadhar.sh, as a drivable terminal program. Panes: overview, writing, reading, listening, photos, around, coffee, deploys, search. Send `keys` to move (1-9 pane, j/k cursor, <cr> open, h back, ? help) and pass the returned `url`'s params back to continue. Returns a rendered 80-column frame.",
@@ -446,6 +453,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "photos",
+    annotations: { readOnlyHint: true },
     outputSchema: terminalOutputSchema,
     description:
       "Browse the published photo archive as a terminal frame, filterable by caption, film simulation, body, and lens. Opening a frame shows its exposure and the in-camera recipe it was shot with. Send `keys` (j/k cursor, <cr> open, n/p page).",
@@ -468,6 +476,7 @@ const MCP_TOOL_DEFINITIONS = [
     // shell has an antenna; this origin does not. So the agent samples and this
     // draws. radar.ts's header says why a hosted radar is otherwise dishonest.
     name: "radar",
+    annotations: { readOnlyHint: true },
     outputSchema: {
       type: "object",
       properties: {
@@ -503,6 +512,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "encode",
+    annotations: { readOnlyHint: true },
     outputSchema: terminalOutputSchema,
     description:
       "Read a JPEG or AVIF at a URL and report what its encoder actually did: chroma subsampling, baseline vs progressive and the scan count, an estimated quality with the deviation from the IJG Annex K table shown, AVIF bit depth, and whether ICC/EXIF/XMP is riding along. NO PIXELS ARE DECODED — every fact comes from the container — so this works on files a Worker could never decode.",
@@ -510,6 +520,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "agent_ready",
+    annotations: { readOnlyHint: true },
     outputSchema: terminalOutputSchema,
     description:
       "Grade how much of an origin a machine can actually use: llms.txt, a markdown twin, an agent card, an API catalog, and a real tools/list against its MCP server. Doors are COUNTED, never scored — a check that could not run is reported as unreadable rather than as a failure. Called with no url it audits aadhar.sh itself and prints what building that cost in files and lines.",
@@ -517,6 +528,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "dict",
+    annotations: { readOnlyHint: true },
     outputSchema: terminalOutputSchema,
     description:
       "Will a browser ever actually use the compression dictionary a URL is serving? Compression dictionaries fail in total silence — Chromium declines to register a perfectly good one because of a cache directive, with no warning anywhere. Returns a rendered frame grading every registration rule, plus whether a delta-serving response varies on available-dictionary. Same route as /dict.",
@@ -527,6 +539,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "cache",
+    annotations: { readOnlyHint: true },
     outputSchema: terminalOutputSchema,
     description:
       "Does a URL's ETag ever actually 304? A BEHAVIORAL probe rather than a header read: fetches twice to see whether the validator survives two identical requests, then replays it with If-None-Match and reports what the origin did. Also checks Accept negotiation against Vary. Returns a rendered frame. Same route as /cache.",
@@ -537,6 +550,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "lens",
+    annotations: { readOnlyHint: true },
     outputSchema: terminalOutputSchema,
     description:
       "Inspect one public HTTP(S) URL and render the observation as a terminal frame: readability, agent doors, and what a single scan costs to read. Same rate limit and same refusals as lens_inspect; use lens_inspect instead if you want the fields rather than the frame.",
@@ -553,7 +567,8 @@ const MCP_TOOL_DEFINITIONS = [
       required: ["url"],
     },
   },
-];
+] satisfies ToolDefinition[];
+const MCP_TOOL_DEFINITIONS = [...DATA_TOOLS, ...HOSTED_TOOLS, ...TERMINAL_TOOLS];
 
 export const MCP_TOOLS = MCP_TOOL_DEFINITIONS.map((tool) => mcpTool(tool));
 
