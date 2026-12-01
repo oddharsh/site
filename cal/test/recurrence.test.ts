@@ -168,7 +168,7 @@ describe("expansion agrees with a brute-force expander", () => {
       const roll = generator(seed);
       const freq = roll(2) ? "WEEKLY" : "DAILY";
       const interval = 1 + roll(3);
-      const byday = freq === "WEEKLY" && roll(2) ? [...new Set([roll(7), roll(7), roll(7)])].sort() : undefined;
+      const byday = freq === "WEEKLY" && roll(2) ? [...new Set([roll(7), roll(7), roll(7)])].sort((a, b) => a - b) : undefined;
       const count = roll(4) ? undefined : 50 + roll(600);
       const startWall = Date.UTC(2023, 0, 1) + roll(1400) * DAY + roll(24) * 3_600_000 + roll(4) * 15 * 60_000;
       const parts = [
@@ -183,7 +183,7 @@ describe("expansion agrees with a brute-force expander", () => {
         const missing = want.filter((x) => !got.includes(x)).slice(0, 3);
         const extra = got.filter((x) => !want.includes(x)).slice(0, 3);
         throw new Error(
-          `seed ${seed}: ${parts.join(";")} from ${icsLocal(startWall)}: ${got.length} blocks, want ${want.length}; missing ${missing}; extra ${extra}`,
+          `seed ${seed}: ${parts.join(";")} from ${icsLocal(startWall)}: ${got.length} blocks, want ${want.length}; missing ${missing.join(", ")}; extra ${extra.join(", ")}`,
         );
       }
       compared += want.length;
