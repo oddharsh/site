@@ -101,4 +101,14 @@ test("a scheme split by a deleted character or a named colon is still refused", 
     assert.equal(body.includes("[LINKTEXT]("), false, label);
   }
   assert.ok(readDocument('<body><main><a href="https://example.com/a&colon;b">ok</a></main></body>').body.includes("[ok](https://example.com/a:b)"));
+  // A browser deletes a tab or newline in a URL, and a Markdown destination
+  // can't hold one, so the twin drops it too.
+  for (const ws of ["&Tab;", "&NewLine;", "\t", "\n"])
+    assert.ok(readDocument(`<body><main><a href="https://example.com/a${ws}b">ok</a></main></body>`).body.includes("[ok](https://example.com/ab)"), ws);
+  // The same through an anchor the page lays out as a box, which renders on the
+  // block path (contract-twins-keep-css-boxes-apart).
+  const boxed = (href: string) =>
+    readDocument(`<head><style>.c{display:block}</style></head><body><main><a class="c" href="${href}"><span>ok</span></a></main></body>`).body;
+  assert.ok(boxed("https://example.com/a&Tab;b").includes("[ok](https://example.com/ab)"), boxed("https://example.com/a&Tab;b"));
+  assert.ok(!boxed("java&Tab;script:x").includes("[ok]("), boxed("java&Tab;script:x"));
 });
