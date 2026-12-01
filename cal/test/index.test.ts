@@ -581,6 +581,37 @@ describe("book → approve / decline lifecycle", () => {
     expect(after.find((s) => s.start === slot.start)).toBeDefined();
   });
 
+  // A link that loses the race renders the status it finds. These pages used
+  // to take one `already` boolean, so approving an expired request said
+  // "you've already approved this booking".
+  it("a late approve or decline renders the booking's real status", async () => {
+    const headline = async (path) => (await (await dispatch(path)).text()).match(/<h1>([^<]*)<\/h1>/)?.[1];
+    const fresh = async () => {
+      await postBook({ name: "Lee", email: "lee@x.dev", topic: "hi", start: (await firstSlot()).start });
+      const id = lastBookingId();
+      return {
+        id,
+        approve: `/approve?t=${id}&sig=${await sign(`${id}|approve`, SECRET)}`,
+        decline: `/decline?t=${id}&sig=${await sign(`${id}|decline`, SECRET)}`,
+      };
+    };
+
+    const expired = await fresh();
+    await expireIfStillPending(env, expired.id);
+    expect(await headline(expired.approve)).toBe("Expired");
+    expect(await headline(expired.decline)).toBe("Expired");
+
+    const declined = await fresh();
+    await dispatch(declined.decline);
+    expect(await headline(declined.approve)).toBe("Already declined");
+    expect(await headline(declined.decline)).toBe("Already declined");
+
+    const confirmed = await fresh();
+    await dispatch(confirmed.approve);
+    expect(await headline(confirmed.approve)).toBe("Already confirmed");
+    expect(await headline(confirmed.decline)).toBe("Already confirmed");
+  });
+
   it("rejects an approve link with a bad signature (401)", async () => {
     expect((await dispatch("/approve?t=anything&sig=forged")).status).toBe(401);
   });
