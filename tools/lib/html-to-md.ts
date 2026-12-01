@@ -29,7 +29,9 @@ const UNSAFE_SCHEME = /^(?:javascript|data|vbscript):/i;
 function executesRatherThanAddresses(href) {
   let i = 0;
   while (i < href.length && href.charCodeAt(i) <= 0x20) i++;
-  return UNSAFE_SCHEME.test(href.slice(i));
+  // The URL parser also deletes every tab, newline and CR, so `java\tscript:`
+  // runs too.
+  return UNSAFE_SCHEME.test(href.slice(i).replace(/[\t\n\r]/g, ""));
 }
 
 // void elements never have children and never close
@@ -283,6 +285,9 @@ const IMPLIED_CLOSE = {
 
 const ENTITIES = {
   amp: "&",
+  colon: ":",
+  Tab: "\t",
+  NewLine: "\n",
   lt: "<",
   gt: ">",
   quot: '"',
