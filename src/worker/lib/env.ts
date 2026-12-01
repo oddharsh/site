@@ -17,7 +17,7 @@
 // types config/tsconfig.json already loads (through @cloudflare/workers-types
 // until 2026-09-02, and since then through the same command's runtime half,
 // which tools/gen-runtime-types.ts runs with `--include-env=false` for exactly
-// the reason this paragraph gives), and it types COUNTER and BOOKING_WORKFLOW by importing
+// the reason this paragraph gives), and it types COUNTER and CENSUS_WORKFLOW by importing
 // `./.build/src/worker/index` — BUILD OUTPUT, which does not exist in a fresh
 // checkout, so a committed copy type-checks only after a build and any job
 // running typecheck before build reads as broken. It also cannot see tiers 4
@@ -42,7 +42,6 @@
 
 import type { BotRobotsRead } from "./botauth.ts";
 import type { PublicTransport } from "./public-fetch.ts";
-import type { BookingWorkflow } from "../../../cal/src/workflow.ts";
 import type { CensusWorkflow } from "../census-workflow.ts";
 
 // ---------------------------------------------------------------------------
@@ -130,7 +129,6 @@ export interface EnvBindings {
    * DurableObject.
    */
   COUNTER: DurableObjectNamespace;
-  BOOKING_WORKFLOW: Workflow<Parameters<BookingWorkflow["run"]>[0]["payload"]>;
   CENSUS_WORKFLOW: Workflow<Parameters<CensusWorkflow["run"]>[0]["payload"]>;
 }
 

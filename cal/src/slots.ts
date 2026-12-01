@@ -1,14 +1,10 @@
-// Slot computation, split out of index.ts so it can be imported without
-// pulling in the Workflow class.
-//
-// index.ts re-exports BookingWorkflow (cal/src/workflow.ts), which imports
-// `cloudflare:workers`. That's fine inside wrangler, which resolves the scheme
-// at bundle time, but plain node can't load it: the default ESM loader only
-// understands file:, data:, and node:, and the contract suite also runs under
-// node (`bun run test:node`). So anything a contract test touches has to reach
-// the slot logic WITHOUT going through index.ts. The site Worker's coffee.ts
-// (/coffee/availability.json), terminal.ts and lib/tools.ts, and
-// tools/tests/contract-shared.ts, all import from here for that reason.
+// Slot computation, split out of index.ts so the slot list can be read without
+// loading cal's routes. The site Worker's coffee.ts (/coffee/availability.json),
+// terminal.ts and lib/tools.ts, and tools/tests/contract-shared.ts, all import
+// from here. The split was made while index.ts re-exported a Workflow class
+// whose `cloudflare:workers` import plain node can't load (gotcha 16); that
+// class is gone since 2026-12, and nobody has checked whether these importers
+// could take index.ts now.
 
 import { generateSlots, fetchBusySWR, BOOK_MAX_STALE_MS } from "./availability.ts";
 import { LedgerUnavailable, listHeld } from "./booking.ts";

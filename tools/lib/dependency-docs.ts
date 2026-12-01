@@ -37,6 +37,7 @@ export const DOC_ALIASES = [
   // an argument about the BROWSER rather than about the library, and the library
   // is the half a lockfile can hold still.
   { prose: "playwright-core", pkg: "playwright-core" },
+  { prose: "everystate", pkg: "everystate" },
 ];
 
 // Documented on purpose WITHOUT a version, each for a stated reason. An entry

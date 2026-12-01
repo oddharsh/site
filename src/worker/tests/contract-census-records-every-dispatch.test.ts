@@ -174,10 +174,7 @@ test("the production deploy command registers the Workflows the site exports", (
   const workflows = [...config.matchAll(/exports\.workflow\(\{\s*name:\s*"([^"]+)"/g)].map((m) => m[1]);
   // FLOOR, so a matcher that stops matching cannot turn this into a pass over
   // a site that exports nothing.
-  assert.ok(
-    workflows.includes("lens-census-host") && workflows.includes("cal-booking-expiry"),
-    `found ${JSON.stringify(workflows)}; the export matcher is broken`,
-  );
+  assert.ok(workflows.includes("lens-census-host"), `found ${JSON.stringify(workflows)}; the export matcher is broken`);
 
   const release = JSON.parse(readFileSync(new URL("config/infra.json", ROOT), "utf8")).release;
   const production = wranglerArgs(release.deploy_command);

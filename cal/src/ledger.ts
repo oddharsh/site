@@ -69,7 +69,7 @@ export const SWEEP_MAX = 50;
 /** The status changes the routes may ask for. Anything else is a programmer
  *  error in cal, and the operation throws. */
 const TRANSITIONS: Record<Booking["status"], Booking["status"][]> = {
-  pending: ["confirmed", "declined", "expired"],
+  pending: ["confirmed", "declined"],
   confirmed: ["cancelled"],
   declined: [],
   expired: [],
@@ -84,16 +84,27 @@ export function holds(booking: LedgerBooking, now: number): boolean {
   return false;
 }
 
-const isLive = (booking: LedgerBooking) => booking.status === "pending" || booking.status === "confirmed";
-
-async function read(storage: LedgerStorage, id: string): Promise<LedgerBooking | null> {
-  // SAFETY: every value under PREFIX was written by this file as a LedgerBooking.
-  return ((await storage.get(key(id))) as LedgerBooking | undefined) ?? null;
+/** The booking as it stands at `now`. A pending request whose window has
+ *  passed reads as expired. The status is derived on every read and never
+ *  written, so no timer has to wake up to record it, and nothing can read a
+ *  lapsed request as still pending. */
+export function current(booking: LedgerBooking, now: number): LedgerBooking {
+  if (booking.status === "pending" && booking.expiresAt <= now) return { ...booking, status: "expired" };
+  return booking;
 }
 
-async function readAll(storage: LedgerStorage): Promise<LedgerBooking[]> {
+const isLive = (booking: LedgerBooking) => booking.status === "pending" || booking.status === "confirmed";
+
+async function read(storage: LedgerStorage, id: string, now: number): Promise<LedgerBooking | null> {
+  // SAFETY: every value under PREFIX was written by this file as a LedgerBooking.
+  const stored = (await storage.get(key(id))) as LedgerBooking | undefined;
+  return stored ? current(stored, now) : null;
+}
+
+async function readAll(storage: LedgerStorage, now: number): Promise<LedgerBooking[]> {
   // SAFETY: as in read().
-  return [...(await storage.list({ prefix: PREFIX })).values()] as LedgerBooking[];
+  const stored = [...(await storage.list({ prefix: PREFIX })).values()] as LedgerBooking[];
+  return stored.map((booking) => current(booking, now));
 }
 
 async function write(storage: LedgerStorage, booking: LedgerBooking, now: number): Promise<LedgerBooking> {
@@ -131,9 +142,9 @@ async function sweep(storage: LedgerStorage, bookings: LedgerBooking[], now: num
 
 /** Take a slot for a new booking, or refuse without writing. */
 export async function book(storage: LedgerStorage, booking: LedgerBooking, limits: Limits, now: number): Promise<Answer> {
-  const existing = await read(storage, booking.id);
+  const existing = await read(storage, booking.id, now);
   if (existing) return { changed: false, why: "exists", booking: existing };
-  const bookings = await readAll(storage);
+  const bookings = await readAll(storage, now);
   const refused = refusal(bookings, booking, limits, now, booking.id);
   if (refused) return { changed: false, why: refused, booking: null };
   const written = await write(storage, { ...booking, status: "pending" }, now);
@@ -142,11 +153,13 @@ export async function book(storage: LedgerStorage, booking: LedgerBooking, limit
 }
 
 /** Move a booking from one status to another if it is still in `from`. A
- *  pending booking whose window lapsed can still be declined or expired, which
- *  frees nothing it holds, but never confirmed. */
+ *  pending request past its window reads as expired (current), so it answers
+ *  `status` to approve and decline alike. A pending request still inside its
+ *  window whose slot ended more than HOLD_TAIL_MS ago holds nothing, so it can
+ *  be declined but answers `lapsed` to approve. */
 export async function transition(storage: LedgerStorage, move: { id: string; from: Booking["status"]; to: Booking["status"] }, now: number): Promise<Answer> {
   if (!TRANSITIONS[move.from].includes(move.to)) throw new Error(`ledger: ${move.from} -> ${move.to} is not a transition`);
-  const booking = await read(storage, move.id);
+  const booking = await read(storage, move.id, now);
   if (!booking) return { changed: false, why: "missing", booking: null };
   if (booking.status !== move.from) return { changed: false, why: "status", booking };
   if (move.to === "confirmed" && !holds(booking, now)) return { changed: false, why: "lapsed", booking };
@@ -160,12 +173,12 @@ export async function transition(storage: LedgerStorage, move: { id: string; fro
  *  left out. Asking for the slot it already has changes nothing, which is what
  *  makes a double-submitted reschedule harmless. */
 export async function reschedule(storage: LedgerStorage, target: { id: string } & Slot, limits: Limits, now: number): Promise<Answer> {
-  const booking = await read(storage, target.id);
+  const booking = await read(storage, target.id, now);
   if (!booking) return { changed: false, why: "missing", booking: null };
   if (!isLive(booking)) return { changed: false, why: "status", booking };
   if (!holds(booking, now)) return { changed: false, why: "lapsed", booking };
   if (booking.start === target.start && booking.end === target.end) return { changed: false, why: "same-slot", booking };
-  const refused = refusal(await readAll(storage), target, limits, now, booking.id);
+  const refused = refusal(await readAll(storage, now), target, limits, now, booking.id);
   if (refused) return { changed: false, why: refused, booking };
   // Only a booking whose invite is out has a VEVENT to supersede; a pending one
   // still owes its first at SEQUENCE:0 (email.ts).
@@ -176,7 +189,7 @@ export async function reschedule(storage: LedgerStorage, target: { id: string } 
 
 /** Set the venue on a live booking. Same SEQUENCE rule as reschedule. */
 export async function locate(storage: LedgerStorage, patch: { id: string; location: string }, now: number): Promise<Answer> {
-  const booking = await read(storage, patch.id);
+  const booking = await read(storage, patch.id, now);
   if (!booking) return { changed: false, why: "missing", booking: null };
   if (!isLive(booking)) return { changed: false, why: "status", booking };
   const sequence = booking.status === "confirmed" ? (booking.sequence ?? 0) + 1 : booking.sequence;
@@ -185,7 +198,7 @@ export async function locate(storage: LedgerStorage, patch: { id: string; locati
 
 /** The held slots, for generateSlots. */
 export async function held(storage: LedgerStorage, now: number) {
-  return (await readAll(storage)).filter((b) => holds(b, now)).map((b) => ({ start: b.start, end: b.end }));
+  return (await readAll(storage, now)).filter((b) => holds(b, now)).map((b) => ({ start: b.start, end: b.end }));
 }
 
 /** Load the bookings KV held before the ledger existed. Runs once: the first
@@ -195,7 +208,7 @@ export async function seed(storage: LedgerStorage, bookings: LedgerBooking[], no
   if (await storage.get(SEEDED)) return { imported: 0 };
   let imported = 0;
   for (const booking of bookings) {
-    if (await read(storage, booking.id)) continue;
+    if (await read(storage, booking.id, now)) continue;
     await write(storage, booking, now);
     imported += 1;
   }
@@ -216,7 +229,7 @@ export async function serve(storage: LedgerStorage, op: string, body: any, now: 
   const reply = (result: unknown): Reply => ({ ledger: 1, ok: true, result });
   if (op === "seed") return reply(await seed(storage, body.bookings, now));
   if (!(await storage.get(SEEDED))) return { ledger: 1, ok: false, error: "unseeded" };
-  if (op === "get") return reply(await read(storage, body.id));
+  if (op === "get") return reply(await read(storage, body.id, now));
   if (op === "held") return reply(await held(storage, now));
   if (op === "book") return reply(await book(storage, body.booking, body.limits, now));
   if (op === "transition") return reply(await transition(storage, body, now));

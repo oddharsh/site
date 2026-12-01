@@ -149,6 +149,16 @@ jobs:
         run: bun run --filter cal-aadhar-sh test
         background: true
 
+      # The TLA+ models of the coffee ledger, on the everystate pin in the root
+      # package.json. It reads only cal/model/ and writes one .cfg to the temp
+      # dir. A run says something new only when cal/model/ or the pin moves, but
+      # gating it on those paths would need a deeper checkout of this required
+      # job and a diff step; it runs every time instead.
+      - name: Check the coffee booking model
+        id: model
+        run: bun run model:check
+        background: true
+
       # perf-budget owns the build and the Worker dry-run; the route oracle
       # below loads that exact bundle. It starts in the background, right
       # after install, so the Rust cache restores below overlap it instead of

@@ -19,8 +19,9 @@ booking policy live in [cloudflare.config.ts](../cloudflare.config.ts).
   decline frees the slot in the same ledger call that records it.
 - Signed `/coffee/location` links let the host choose or update the venue.
   Confirmed bookings send an updated invite with an incremented sequence number.
-- A pending request stops holding its slot after `PENDING_TTL_DAYS`. Its
-  `BookingWorkflow` timer then marks it expired, if it is still pending.
+- A pending request stops holding its slot after `PENDING_TTL_DAYS` and reads
+  as expired from then on. The ledger derives that on every read, so no timer
+  has to wake up to write it.
 
 `src/slots.ts` owns the slot calculation and public availability payload shared
 by the JSON endpoint, terminal, and MCP tool. [src/ledger.ts](src/ledger.ts)
@@ -37,7 +38,7 @@ bun run --filter cal-aadhar-sh test
 ```
 
 The suite runs route code in Bun and uses `wrangler.test.toml` for real local
-KV, Workflow and Durable Object bindings, the last running the real Counter
+KV and Durable Object bindings, the last running the real Counter
 class and so the real ledger. [test/harness.ts](test/harness.ts) explains that split;
 [test/preload.ts](test/preload.ts) supplies the host shims. The cache shim always
 misses, so these tests do not exercise the slot list's edge-cache hit path.

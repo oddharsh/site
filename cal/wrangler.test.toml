@@ -17,13 +17,6 @@ compatibility_flags = []
 binding = "BOOKINGS"
 id = "37acb65118fe485583a90a94cb89365e"
 
-# The per-booking expiry timer (cal/src/workflow.ts, re-exported from src/index.ts).
-# Lets the harness create and introspect BookingWorkflow instances.
-[[workflows]]
-name = "cal-booking-expiry"
-binding = "BOOKING_WORKFLOW"
-class_name = "BookingWorkflow"
-
 # The booking ledger (cal/src/ledger.ts), on the real Counter class. Production
 # binds it from aadhar-counter; here test/harness-entry.ts exports it.
 [[durable_objects.bindings]]

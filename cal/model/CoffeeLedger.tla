@@ -10,14 +10,15 @@
 \*   "none"          the design as proposed
 \*   "split"         a transition reads in one call and writes in another (today's KV)
 \*   "capsOutside"   the daily cap is counted by the route before the DO call
-\*   "noLapseCheck"  approve ignores that the pending window has passed
+\*   "noLapseCheck"  the ledger compares the stored status, so a lapsed request
+\*                   still reads as pending
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Actors, Start, DailyLimit, Crashes, Mutant
 
 Slots     == {"s1", "s2"}          \* both on one day, so DailyLimit counts across them
 Bookings  == {"b1", "b2", "b3"}
-AllActors == {"approve", "approve2", "decline", "expire", "resched", "resched2", "cancel", "book2", "book3"}
+AllActors == {"approve", "approve2", "decline", "resched", "resched2", "cancel", "book2", "book3"}
 Statuses  == {"absent", "pending", "confirmed", "declined", "expired", "cancelled"}
 Live(st)  == st \in {"pending", "confirmed"}
 R(st, sl, sq) == [status |-> st, slot |-> sl, seq |-> sq]
@@ -35,6 +36,11 @@ Holds(b) == \/ book[b].status = "confirmed"
             \/ book[b].status = "pending" /\ ~(b = "b1" /\ lapsed)
 OnDay    == {b \in Bookings : Holds(b)}
 
+\* The status a read answers with (ledger.ts current): a pending request whose
+\* window has passed reads as expired. Derived on every read and never written,
+\* so nothing has to wake up at the TTL. Only b1's window can lapse.
+StatusOf(bk, lp, b) == IF b = "b1" /\ lp /\ bk[b].status = "pending" THEN "expired" ELSE bk[b].status
+
 Init ==
   /\ book   = [b \in Bookings |-> IF b = "b1" THEN R(Start, "s1", 0) ELSE R("absent", "s1", 0)]
   /\ lapsed = FALSE
@@ -45,22 +51,24 @@ Init ==
 
 Tell(b, m) == mail' = [mail EXCEPT ![b] = @ \union {m}]
 Basis(a)   == IF Mutant = "split" THEN seen[a] ELSE book["b1"]
+\* The status the ledger decides on: derived from the basis, or under
+\* noLapseCheck the stored one.
+Judged(a)  == IF Mutant = "noLapseCheck" THEN Basis(a).status
+              ELSE StatusOf([book EXCEPT !["b1"] = Basis(a)], lapsed, "b1")
 
 \* The route's first step. Under "split" it is a real read the write builds on later.
 Read(a) ==
   /\ pc[a] = "start" /\ pc' = [pc EXCEPT ![a] = "commit"]
-  /\ a = "expire" => lapsed      \* the Workflow wakes at the TTL
   /\ seen' = IF Mutant = "split" THEN [seen EXCEPT ![a] = book["b1"]] ELSE seen
   /\ UNCHANGED <<book, lapsed, mail, won>>
 
-\* ---- ledger.transition(id, from, to): approve, decline, expire, cancel --------
-\* A lapsed pending request can still be declined or expired, which frees
-\* nothing it holds, but never confirmed (ledger.ts transition).
+\* ---- ledger.transition(id, from, to): approve, decline, cancel ---------------
+\* A lapsed pending request reads as expired, so neither approve nor decline can
+\* move it (ledger.ts transition).
 Transition(a, from, to) ==
   /\ pc[a] = "commit"
   /\ LET r  == Basis(a)
-         ok == /\ r.status = from
-               /\ (to = "confirmed" /\ Mutant /= "noLapseCheck") => ~lapsed
+         ok == Judged(a) = from
      IN /\ won'  = [won EXCEPT ![a] = ok]
         /\ book' = IF ok THEN [book EXCEPT !["b1"] = [r EXCEPT !.status = to,
                                   !.seq = IF to = "cancelled" THEN @ + 1 ELSE @]]
@@ -74,8 +82,7 @@ Transition(a, from, to) ==
 Move(a) ==
   /\ pc[a] = "commit"
   /\ LET r  == Basis(a)
-         ok == /\ Live(r.status)
-               /\ r.status = "pending" => ~lapsed
+         ok == /\ Live(Judged(a))
                /\ r.slot /= "s2"
                /\ ~\E x \in Bookings \ {"b1"} : book[x].slot = "s2" /\ Holds(x)
      IN /\ won'  = [won EXCEPT ![a] = ok]
@@ -115,12 +122,12 @@ UpdateMail(a) ==   \* a move mails only a confirmed booking, from the record as 
 Tick == ~lapsed /\ lapsed' = TRUE /\ UNCHANGED <<book, mail, pc, won, seen>>
 
 \* A request cut between its DO call and its waitUntil keeps the DO's commit but
-\* drops the mail. The expiry step retries from the top instead.
+\* drops the mail.
 Crash ==
   /\ Crashes
   /\ \E a \in Actors :
        /\ pc[a] \in {"commit", "mail"}
-       /\ pc' = [pc EXCEPT ![a] = IF a = "expire" THEN "start" ELSE "done"]
+       /\ pc' = [pc EXCEPT ![a] = "done"]
   /\ UNCHANGED <<book, lapsed, mail, won, seen>>
 
 Do(a) == a \in Actors
@@ -128,7 +135,6 @@ Next ==
   \/ \E a \in Actors \ {"book2", "book3"} : Read(a)
   \/ \E a \in {"approve", "approve2"} : Do(a) /\ (Transition(a, "pending", "confirmed") \/ Mail(a, "b1", "invite"))
   \/ Do("decline") /\ (Transition("decline", "pending", "declined") \/ Mail("decline", "b1", "decline"))
-  \/ Do("expire")  /\ (Transition("expire", "pending", "expired") \/ Mail("expire", "b1", ""))
   \/ Do("cancel")  /\ (Transition("cancel", "confirmed", "cancelled") \/ Mail("cancel", "b1", "cancel"))
   \/ \E a \in {"resched", "resched2"} : Do(a) /\ (Move(a) \/ UpdateMail(a))
   \/ Do("book2") /\ (BookStart("book2", "s1") \/ BookCommit("book2", "b2", "s1") \/ Mail("book2", "b2", "requested"))
@@ -153,9 +159,11 @@ TellsTheTruth ==
   Quiet => /\ ("decline" \in mail["b1"] => book["b1"].status = "declined")
            /\ ("invite" \in mail["b1"] /\ "cancel" \notin mail["b1"] => book["b1"].status = "confirmed")
 
-\* Terminal statuses stay terminal (today a reschedule can revive a declined booking).
+\* Terminal statuses stay terminal, read the way the ledger reads them (before the
+\* ledger, a reschedule could revive a declined booking).
 ForwardOnly == [][\A b \in Bookings :
-                    book[b].status \in {"declined", "expired", "cancelled"} => book'[b].status = book[b].status]_book
+                    StatusOf(book, lapsed, b) \in {"declined", "expired", "cancelled"}
+                      => StatusOf(book', lapsed', b) = StatusOf(book, lapsed, b)]_<<book, lapsed>>
 
 \* The gap this design keeps: mail is at most once. A request cut after its
 \* commit leaves a confirmed coffee whose guest was never invited, or a

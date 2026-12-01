@@ -457,6 +457,14 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
+- everystate 0.4.1, a TLA+ model checker, is an exact root pin since
+  2026-12-01 for `bun run model:check` (`cal/model/`), which `validate`
+  runs. It lives in the root manifest because `cal/package.json` keeps no
+  devDependencies. It has no install scripts: a node launcher runs the
+  prebuilt binary from `native/<platform>-<arch>` (linux-x64 and darwin-arm64
+  both ship), which costs node's startup on each of check.ts's 15 runs. 0.4.1
+  is the version the model's results were recorded with. 0.4.2 to 0.4.6 exist,
+  and a bump is its own PR, checked against `check.ts --full`.
 - Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers. Their platform-specific optional
   packages run only in the build environment; they add no browser or Worker
