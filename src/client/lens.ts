@@ -3693,16 +3693,16 @@
     else run(urlInput.value);
   });
   [].forEach.call(document.querySelectorAll(".lx-chip"), (c) => {
-    c.addEventListener("click", (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    c.addEventListener("click", (event: MouseEvent) => {
+      if (c.tagName === "A" && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
       var pair = c.getAttribute("data-vs-pair");
       if (pair && pair.indexOf("|") > 0) {
-        e.preventDefault();
+        event.preventDefault();
         runVs(pair.split("|")[0], pair.split("|")[1]);
         return;
       }
       if (c.getAttribute("data-url")) {
-        e.preventDefault();
+        event.preventDefault();
         run(c.getAttribute("data-url"));
       }
     });

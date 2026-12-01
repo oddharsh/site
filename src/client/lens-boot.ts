@@ -74,7 +74,7 @@
   }
 
   function control(event) {
-    var el = event.target && event.target.closest && event.target.closest("button,a.lx-chip,input,select,textarea");
+    var el = event.target && event.target.closest && event.target.closest("button,input,select,textarea,a[data-url],a[data-vs-pair]");
     return el && !isNativeDialogControl(el) ? el : null;
   }
 
@@ -83,9 +83,9 @@
   }
 
   function click(event) {
-    var el = event.target && event.target.closest && event.target.closest("button,a.lx-chip");
+    var el = event.target && event.target.closest && event.target.closest("button,a[data-url],a[data-vs-pair]");
     if (!el || ready || replaying || isNativeDialogControl(el)) return;
-    if (el.tagName === "A" && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+    if (el.tagName === "A" && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     var replay = () => {

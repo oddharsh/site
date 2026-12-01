@@ -42,8 +42,7 @@ import { AUTHORED_ROOTS, copyServedTree, planServedTree, ServedTreeCollision } f
 import type { ServedTreePlan } from "./lib/served-tree.ts";
 import { transform as transformCss } from "lightningcss";
 import { minifySync } from "oxc-minify";
-import type { MinifyOptions } from "oxc-minify";
-import { OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
+import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
 import { engineVersions } from "spokeshave";
 import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
 import { readManifest, workerModule, navFenceBody, readFenceBody, runProfilesBody } from "./gen-manifest.ts";
@@ -1188,14 +1187,6 @@ phase("1b client edge");
 
 phase("1c minifier setup");
 
-const minifyJavaScript = (filename, sourceText, options: MinifyOptions = OXC_MINIFY_OPTIONS) => {
-  const result = minifySync(filename, sourceText, options);
-  if (result.errors.length) {
-    throw new Error(`${filename}: Oxc parse/minify failed: ${result.errors.map((e) => e.message).join("; ")}`);
-  }
-  return result.code;
-};
-
 // The tolerated-warning family and the pass-through re-proof live in
 // tools/lib/css-parse.ts, shared with check-page-contracts.ts so a stylesheet
 // cannot pass one CSS check and fail the other. See that file for why.
@@ -1305,7 +1296,10 @@ const transformInlineHtmlBlocks = (source, label = "src/pages/index.html") => {
     if (tag === "style") {
       out += cache.memo(INLINE_CSS, [body], () => minifyCss(`${label} inline <style>`, body));
     } else if (tag === "script" && isJavaScriptScript(token)) {
-      out += cache.memo(INLINE_JS, [body], () => minifyJavaScript(`${label} inline <script>`, body));
+      // The tag decides the parse: a module without import, export or top-level
+      // await would otherwise parse as a classic script (gotcha 121).
+      const options = { ...OXC_MINIFY_OPTIONS, module: scriptType(token) === "module" };
+      out += cache.memo(INLINE_JS, [JSON.stringify(options), body], () => minifyJavaScript(`${label} inline <script>`, body, options));
     } else if (tag === "script" && isJsonScriptType(scriptType(token)) && !body.trim() && /\sdata-src=/i.test(token)) {
       // An empty data block that names its payload elsewhere: the luq-data
       // element after step 5d moved the quiz to /a/. Nothing to minify, and an
