@@ -19,7 +19,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CF_ACCOUNT, cf } from "./lib/cf.ts";
 import { redactCredentials } from "./lib/redact.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
+import { apiToken } from "./lib/wrangler-bin.ts";
 import { CADENCE_FRESH_HOURS, LEDGER_FRESH_HOURS, verdicts } from "./lib/observe-signals.ts";
 import type { Automation, Ingest, Policy, Reading, Route, Webhook } from "./lib/observe-signals.ts";
 
@@ -39,12 +39,6 @@ if (!Number.isInteger(days) || days < 1 || days > 30) {
 }
 const now = new Date();
 const since = new Date(now.getTime() - days * 86400_000);
-
-async function token(): Promise<string> {
-  if (process.env.CLOUDFLARE_API_TOKEN) return process.env.CLOUDFLARE_API_TOKEN;
-  const { stdout } = await exec(...wranglerCommand(["auth", "token", "--json"]));
-  return JSON.parse(stdout).token;
-}
 
 const unreadable = (e: unknown): Reading => ({ kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) });
 
@@ -193,7 +187,7 @@ async function github(): Promise<Reading> {
 }
 
 const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh, ingested] = await Promise.all([
-  token().then(invocations, (e: unknown) => ({ invocations: unreadable(e), exceptions: unreadable(e) })),
+  apiToken().then(invocations, (e: unknown) => ({ invocations: unreadable(e), exceptions: unreadable(e) })),
   sqlCount("logs.workersLogs", "timestamp", `scriptName = '${SCRIPT}'`),
   exceptionIssues(),
   route(),

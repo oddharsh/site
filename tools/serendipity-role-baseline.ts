@@ -55,20 +55,17 @@
 // Worker would send them. The token is CLOUDFLARE_API_TOKEN when set, else
 // wrangler's own OAuth login. Without labels it prints counts only, never a bio.
 
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { roleTier } from "../serendipity/serendipity.ts";
 import { ROLE_LABELS, ROLE_MODEL, buildRoleRequest, parseRoleAnswer } from "../serendipity/roles.ts";
 import type { RolePrediction } from "../serendipity/roles.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
+import { apiToken } from "./lib/wrangler-bin.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { D1, d1Rows } from "./lib/cf.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const run = promisify(execFile);
 
 // The classifier's options, so a hand label and a Clef answer are one vocabulary.
 // A contract test pins the list, since every label file ever written uses it.
@@ -192,20 +189,12 @@ export function tierRecallOnTierable(bios: readonly Bio[], labels: Record<string
 }
 
 // ── the Workers AI transport ────────────────────────────────────────────────
-export async function workersAiAuth(): Promise<{ token: string; account: string }> {
-  const account = String((await siteConfig()).account_id);
-  if (process.env.CLOUDFLARE_API_TOKEN) return { token: process.env.CLOUDFLARE_API_TOKEN, account };
-  const { stdout } = await run(...wranglerCommand(["auth", "token", "--json"]), { cwd: ROOT });
-  const token = JSON.parse(stdout)?.token;
-  if (!token) throw new Error("no CLOUDFLARE_API_TOKEN and wrangler auth token returned none; run `bun run wrangler login`");
-  return { token, account };
-}
-
 /** Every bio through Clef, `width` at a time. A failure is recorded as null
  *  and tallied by cause rather than thrown, so one bad call does not cost the
  *  other 119 and the failures still reach the report. */
 async function classifyAll(bios: readonly Bio[], width = 8) {
-  const { token, account } = await workersAiAuth();
+  const token = await apiToken();
+  const account = String((await siteConfig()).account_id);
   const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${ROLE_MODEL}`;
   const out: Record<string, RolePrediction | null> = {};
   const failures: Record<string, number> = {};
