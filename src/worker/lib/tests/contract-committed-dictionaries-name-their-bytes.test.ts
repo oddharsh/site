@@ -9,12 +9,12 @@
 // The roll wrote two such files on 2026-10-01 (#1072): its fallback fetch kept
 // a 404's 9-byte body, "not found", under the names of two quiz assets the walk
 // had found referenced but not served.
-import { assert, test } from "./contract-shared.ts";
+import { assert, test } from "../../../../tools/tests/contract-shared.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
-import { hash8 } from "../lib/page-family.ts";
-import { dictionaryTag } from "../lib/dcz.ts";
-import { parsePageSnapshot, parseShellAsset } from "../../src/worker/lib/dictionary-names.ts";
+import { hash8 } from "../../../../tools/lib/page-family.ts";
+import { dictionaryTag } from "../../../../tools/lib/dcz.ts";
+import { parsePageSnapshot, parseShellAsset } from "../dictionary-names.ts";
 
 const listed = (dir: string) => readdirSync(dir).filter((name) => !name.startsWith("."));
 
