@@ -1094,6 +1094,20 @@ export const CONTROLS: Control[] = [
     expect: /image_inspect output: an object with no fields/,
   },
   {
+    id: "accept-tie-goes-to-html",
+    plants: "wantsMarkdown breaks an equal-q tie toward HTML, so text/markdown, text/html, */* (what Claude Code sends) gets markup",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "  if (markdownQ !== htmlQ) return markdownQ > htmlQ;", replace: "  return markdownQ > htmlQ;" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case 5: wantsMarkdown on/,
+  },
+  {
+    id: "accept-wildcard-overrides-a-refusal",
+    plants: "acceptQ takes the highest q of any matching range, so */* lifts an explicit text/markdown;q=0 back to 1",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "    if (rank > specificity) {", replace: "    if (q > best) {" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case \d+: wants(Markdown|Json) on/,
+  },
+  {
     id: "inbox-mail-prints-the-author-unescaped",
     plants: "the /inbox mail island prints a webmention's author without escaping it, so a sender's name can carry markup",
     gotcha: 111,
