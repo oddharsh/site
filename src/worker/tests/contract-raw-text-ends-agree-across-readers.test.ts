@@ -32,7 +32,7 @@ const flipCase = (r: Rng, s: string) =>
 const CLOSE_TAILS = [">", " >", "\t\n bar>", "/>", " x=1>", "\f>", "\n>", '  type="x" >'];
 // Not a close: a longer name, or `</` not followed by the name.
 const LETTER_DECOYS = ["</scriptfoo>", "</scripts>", "< /script>", "</ script>", "<\\/script>"];
-const NAME_DECOYS = ["</script-x>", "</script_y>"];
+const NAME_DECOYS = ["</script-x>", "</script_y>", "</script\u00a0x>"];
 
 // A custom element whose name starts with "script" is ordinary rendered markup,
 // so the text after it must survive too (VIS3). Chosen by case number, not by

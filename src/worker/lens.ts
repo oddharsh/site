@@ -3969,7 +3969,11 @@ export const LENS_ELEMENTS = {
   em: { head: /<(em|i)\b/gi, attrs: true, closer: lensNamedCloser(">") },
   comment: { head: /<!--/g, attrs: false, closer: lensFixedCloser(/-->|--!>/g) },
   textSkip: { head: /<(script|style|noscript|template|svg)/gi, attrs: false, closer: lensNamedCloser(">") },
-  markdownSkip: { head: /<(script|style|noscript|template|svg|head|nav|footer|aside)(?=[\s/>])/gi, attrs: false, closer: lensNamedCloser("(?=[\\s/>])[^>]*>") },
+  markdownSkip: {
+    head: /<(script|style|noscript|template|svg|head|nav|footer|aside)(?=[\t\n\f\r />])/gi,
+    attrs: false,
+    closer: lensNamedCloser("(?=[\\t\\n\\f\\r />])[^>]*>"),
+  },
 } satisfies Record<string, LensElement>;
 
 function lensHeadings(html) {
