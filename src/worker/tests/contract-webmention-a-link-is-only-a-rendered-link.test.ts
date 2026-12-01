@@ -47,13 +47,49 @@ function anchor(r: Rng, href: string) {
   return `<a${pre} href${r.pick(["=", " = ", "="])}${quoted}>${r.pick(["this", "a post", "it"])}</a>`;
 }
 
+// Text a browser keeps inside the region although it looks like the close: a
+// name the tokenizer doesn't end (NBSP, a longer name) and, where the region
+// holds markup, a close inside a comment, a bogus comment, an attribute, a
+// nested element, CDATA or a nested script. Each one forged a mention through
+// a scan that missed it (Codex review on #2005).
+function decoy(r: Rng, tag: string) {
+  const any = [`</${tag}\u00a0bar>`, `</${tag}x>`];
+  const markup = [`<!-- </${tag} bar> -->`, `<i title="</${tag}>">`, `<!x </${tag}>`, `<${tag}></${tag}>`];
+  const pool =
+    tag === "template"
+      ? [...any, ...markup, "<script></template></script>"]
+      : tag === "svg"
+        ? [...any, ...markup, "<![CDATA[</svg>]]>"]
+        : tag === "script"
+          ? [...any, "<!--<script></script>"]
+          : any;
+  const pick = r.pick(pool);
+  return r.int(0, 1) ? pick : "";
+}
+
 // A region a browser never renders as a link, holding an anchor to the target.
 function inert(r: Rng, closed: boolean) {
   const inner = anchor(r, r.pick(TARGET_HREFS));
   if (r.int(0, 2) === 0) return `<!-- draft: ${inner}${closed ? " -->" : ""}`;
   const tag = r.pick(INERT);
   const open = r.pick([`<${tag}>`, `<${tag.toUpperCase()} id="x">`]);
-  return open + inner + (closed ? r.pick([`</${tag}>`, `</${tag} >`, `</${tag} bar>`, `</${tag}/>`, `</${tag.toUpperCase()}\t\n>`, `</${tag} data='>${anchor(r, target)}'>`, `</${tag} title="a>b">`]) : "");
+  return (
+    open +
+    decoy(r, tag) +
+    inner +
+    (closed
+      ? r.pick([
+          `</${tag}>`,
+          `</${tag} >`,
+          `</${tag} bar>`,
+          `</${tag}/>`,
+          `</${tag.toUpperCase()}\t\n>`,
+          `</${tag} data='>${anchor(r, target)}'>`,
+          `</${tag} title="a>b">`,
+          `</${tag} foo">`,
+        ])
+      : "")
+  );
 }
 
 test("linksTo credits exactly the pages that render a link to the target", () => {
@@ -87,4 +123,19 @@ test("an anchor inside a close tag's quoted attribute is never credited, and the
   assert.equal(linksTo(`<script>${'</script "'.repeat(20_000)}<a href="${target}">x</a>`, target, source), false);
   const ms = performance.now() - start;
   assert.ok(ms < 50, `20,000 unclosed quotes took ${ms.toFixed(0)} ms`);
+});
+
+test("the three forgeries and the refusal the second Codex review on #2005 found", () => {
+  const real = `<a href="${target}">real</a>`;
+  const fake = `<a href="${target}">fake</a>`;
+  // NBSP doesn't end the name, so this is script text.
+  assert.equal(linksTo(`<script>x</script foo>${fake}`, target, source), false);
+  // A close inside a comment in a template is comment text.
+  assert.equal(linksTo(`<template><!-- </template bar> -->${fake}</template>`, target, source), false);
+  // A quote outside a value is part of an attribute name, so the close still ends at `>`.
+  assert.equal(linksTo(`<script>x</script foo">${real}`, target, source), true);
+  // A double-escaped script doesn't end at its first </script>.
+  assert.equal(linksTo(`<script><!--<script></script>${fake}</script>`, target, source), false);
+  // A self-closing <svg/> ends itself, so what follows is content.
+  assert.equal(linksTo(`<svg/>${real}`, target, source), true);
 });
