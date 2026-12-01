@@ -110,13 +110,10 @@ applied, and its .jxl stays as the metadata source. `reencode-thumbnails` and
 `refresh-metadata` handle both kinds; remote `add-photo` refuses a HIF photo by
 name, because its archive already is what ingest would make.
 
-`bun tools/photos/migrate-originals.ts` moves the originals published as JPEGs:
-it downloads each JPEG (MD5 against R2's ETag), takes or makes its .jxl, proves
-the rebuild, records the move in the index (`full` is the .jxl, `jpeg` the
-retired key) and, with `--delete`, deletes the JPEG. The Worker answers the
-retired URL with a 301 to the .jxl, so old links keep working; `--delete`
-refuses to run until production does. It needs R2 write access, so it runs from
-a workstation.
+Every original published as a JPEG moved to JPEG XL in 2026-10 (#1228,
+#1229): 165 of 165 `full` keys end in `.jxl`, and the Worker answers each
+retired JPEG URL with a 301. The script that did it is gone; restore it with
+`git show 95cf5b06:tools/photos/migrate-originals.ts`.
 
 `bun tools/photos/reencode-hif-archives.ts --hif-dir <dir> --backup <dir>` moves
 the HIF photos published before 2026-10 onto the same encoder. For each it
