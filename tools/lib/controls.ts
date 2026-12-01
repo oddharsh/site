@@ -1037,6 +1037,20 @@ export const CONTROLS: Control[] = [
     expect: /diff compared plain records across class maps/,
   },
   {
+    id: "minify-pick-keys-on-raw-source",
+    plants: "a pick is keyed on the source's bytes again, so a comment edit ships oxc's fallback and re-mints every /a/ URL",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "  return sourceDigest(tree);\n", replace: "  return sourceDigest(source);\n" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a comment line in an empty catch staled the pick/,
+  },
+  {
+    id: "minify-pick-key-ignores-annotations",
+    plants: "the pick key drops every comment, so adding a @__PURE__ annotation keeps a pick fresh while the engines drop the call",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "if (READ_COMMENT.test(text)) comments.push(", replace: "if (false) comments.push(" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a @__PURE__ annotation kept the pick fresh/,
+  },
+  {
     id: "contract-shared-imports-a-worker-module",
     plants: "contract-shared.ts re-exports a Worker module again, so every test's trace reads it and a change there reruns the suite",
     gotcha: 111,

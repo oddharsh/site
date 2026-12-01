@@ -1,7 +1,7 @@
 {
   "dotfiles.js": {
     "pipeline": "oxc",
-    "source_sha256": "ed8e2ca48d9983df778851c18469490450974de225a7dbe8760b71140fec8b0b",
+    "code_sha256": "cd2cc2c3a0e8642dab9da9e0bdc313936fa311bda6eab9f7e953d947322d17ef",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -174,7 +174,7 @@
   },
   "garage/av2-decode.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "5b8dc315fcb3a1309b979fec500056a828d699072110fe906dae2f98a890b6b0",
+    "code_sha256": "621917cfe9b43e6e641363d2c9c6253c141f80ec9701c4f0f988057bec1ebc8b",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -435,7 +435,7 @@
   },
   "garage/md-to-html.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "64b98dfa54c2f6b0c2554242b59553a0f901edf52414bacca94a13a87dcc03a8",
+    "code_sha256": "0f7d784b8cf0fcd287150f4148b401172b0c66d7400c4d46b581dbcde355d063",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -737,7 +737,7 @@
   },
   "hoist.js": {
     "pipeline": "swc",
-    "source_sha256": "6a5ace477b7a459ea5808b213646896fffceeb85d37cd848a86671ec9b9aecb8",
+    "code_sha256": "1abfc5c6a15baa562537bca81e7894baa2067d771a0eda1256318670fc570ea5",
     "engines": {
       "swc": "1.16.22",
       "terser": "5.51.2"
@@ -882,7 +882,7 @@
   },
   "infotip.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "4f5c53c57c2426bea24ed074d15eb0c2701273e84042bb249633530cc02de3af",
+    "code_sha256": "0c68691147da38ec40fe900aec40c958d0ca2ad19e70ebdbb97233f2f22a9fd2",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -927,7 +927,7 @@
   },
   "lens-boot.js": {
     "pipeline": "swc",
-    "source_sha256": "a09af956657fbb58409d990b873bb5057f64b9df5381c2ca1bf278a8c9a41003",
+    "code_sha256": "05cdc955fb0883cb30f8c2dd8adaf1e6a61ca97c600313a7afb7ca6700e6ed16",
     "engines": {
       "swc": "1.16.22",
       "terser": "5.51.2"
@@ -972,7 +972,7 @@
   },
   "lens-browser.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "3024a0fb200fe85befef625cd15bbcebd3176ba35079b9029aa98879f0fc263b",
+    "code_sha256": "c7cc8ad94c3aa6c026de717947f11e0a0238477163912cbe8d1c6476607caf2a",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -1230,7 +1230,7 @@
   },
   "lens-markdown.js": {
     "pipeline": "oxc",
-    "source_sha256": "2103e99bebadc96acd20f24d8f70e945d380f94bca546c0c5415278cb0db91e6",
+    "code_sha256": "82b47e98356255c2b7e7a2f6a875fc6f705845febdfe3174369ae28762fcbb81",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -1359,7 +1359,7 @@
   },
   "lens-nlweb.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "f6b0f2007c888ff433353baa3d15bc2843e8f317553ef0c818e8a6398494a005",
+    "code_sha256": "8f110314f9c7fd030b7eb37e3aaae818addf360edecf372f6f145abc0d14a1f5",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -1493,7 +1493,7 @@
   },
   "lens-reader.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "243db1d090693c07c19538062e41a29506ca107fafb5a49c9e5f3a140d42b257",
+    "code_sha256": "3610ad788a828870653ca7d672e22672bb3c191f5f7a579a3c39cb3d737f3490",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -1607,7 +1607,7 @@
   },
   "lens-tools.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "23ecc5312a72147718a200a032bea27e924d7bff8f7dc5dd136ad3020cdc383a",
+    "code_sha256": "none: stale before the code digest; minify:pick re-picks it",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -2216,7 +2216,7 @@
   },
   "lens-webmcp.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "5e0739d9b05468dfe0b02d00fcf9cd85f36a5fb7f5b0b64f16ee2a80cb11339d",
+    "code_sha256": "66da2df644ea1d5456dbd234bedfcf3133a09ca8186916e645f8de4d8df0eb9e",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -2237,7 +2237,7 @@
   },
   "lens-wire.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "149f5de68bc0eb3189f9874cc0c4cee5b7352fadf2bca931bf9a29d3ea0619a3",
+    "code_sha256": "e9804a021b30a77dc8d877cb763b0aa112808cf9701fe5f92083b8e3bb9fe1a4",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -2415,7 +2415,7 @@
   },
   "lens.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "3bc0edb91fcb68f6df14bdfbdad8dc22ed47554704fd28e925bf69e5fb1b1196",
+    "code_sha256": "7a7b8243ab660d870d5b900ed5cc922b0e29b4508a6c79a516626f3025b168b5",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -4168,7 +4168,7 @@
   },
   "lwe/ask.js": {
     "pipeline": "terser",
-    "source_sha256": "ad1bb1c5e6b29d33325a6812e7c54b5c02dc35341efff83b7100e6f4b9e5651f",
+    "code_sha256": "467f0cc8c8654be513f4d4916293f22b745960c2611efc17afc3683ec93f5a1a",
     "engines": {
       "terser": "5.51.2"
     },
@@ -4268,7 +4268,7 @@
   },
   "nav-pipes.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "f08cf779e38d923f18fe572c5fb5c03a8e799249002584773ec9901ad3a59003",
+    "code_sha256": "0f158061ea0c7da30b905ecf8d96b404d736a33228801b1097aab0049569b498",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -4421,7 +4421,7 @@
   },
   "nav-run.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "623ffc87926eb5d559a13a6fae08941ac64a6688656514015af0519d337d49ba",
+    "code_sha256": "none: stale before the code digest; minify:pick re-picks it",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -4707,7 +4707,7 @@
   },
   "nav-sound.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "cb3caea447aa77e221a6bbb800e7b15f7a5d8864d9914139d22f39130da84e22",
+    "code_sha256": "c7a8133a3642a31cb84d7bee32bdef36af57b6a3b7f93941c3ecc3c5a29e3612",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -4753,7 +4753,7 @@
   },
   "nav-tips.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "c2a9cc0d4dde573cb647b53c6773d8eb7a6bad493b31a4f994fb6c4b2443ba7c",
+    "code_sha256": "30511eef85e387c626dbd731b3d3acc6ebc403e7ef4227deaa2ed0f58712f867",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -4826,7 +4826,7 @@
   },
   "nav-tray.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "711c65187e3ade1eebdf3d3e2b1d2ce58b44cc63cde029f4afe2b0a060a22dca",
+    "code_sha256": "a8d796f5945f30c07cbcbc34c9f75cdcf0ca4ca5b1fd56716f06cff28191e8ea",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -5048,7 +5048,7 @@
   },
   "nav.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "d735fab3bf6cd7b1a8dcd8523ebd19150a1784b305eb98ea8d2992dea55b8b44",
+    "code_sha256": "5093b175d8dbff6392500e8b8e45dbca727932a3a701075eb918ab9229483b48",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
@@ -5837,7 +5837,7 @@
   },
   "notepad.js": {
     "pipeline": "swc",
-    "source_sha256": "a29e556428b344348315dbf367cbb1c16e67ded1634c100968a874130c778ae9",
+    "code_sha256": "83e1e0f0163419be3fa2ff700e484792c02482dc299da0db6b6e97f9101bf901",
     "engines": {
       "swc": "1.16.22",
       "terser": "5.51.2"
@@ -6178,7 +6178,7 @@
   },
   "photos-view.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "7a80dea22af7725fd1d783a912f441d2a2be74722339598e0e06e05c27d3d0c3",
+    "code_sha256": "9dc712fcbfcc1866a8ed66ace8b9b51cef990748335716abdf9308ab32cb4e11",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -6752,7 +6752,7 @@
   },
   "quiz.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "0d2aa6c8eb91d36f997ae5344e7f469203a775845996d2542ca90bba3a4a3299",
+    "code_sha256": "83e84c90000657a4c1625e19b089f2a95d897fb8ccf2cfb2c10e0608143c466b",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -6826,7 +6826,7 @@
   },
   "serendipity.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "f745ba6fbb863826945c67d560730d6e6e80d61d783186e2381e28d527a18789",
+    "code_sha256": "6aad79386abb0ceade6a2357d3ac85a76927237131e0cc78420462ea440f0f96",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -6908,7 +6908,7 @@
   },
   "tooltip.js": {
     "pipeline": "swc>oxc",
-    "source_sha256": "a37bf63afbc3b1c75973800c0948d82bc100480b6987e9c90be6c56459e05dff",
+    "code_sha256": "f01068c2f62adf3ecb87dbbb50c2b9983f93602f8af3939e5563ce72689942ef",
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
@@ -7270,7 +7270,7 @@
   },
   "webmcp.js": {
     "pipeline": "oxc>terser",
-    "source_sha256": "1298d26f261430abd194e7e2cc6864ac9a6e1fbf5135491db9e78a93e84c03a9",
+    "code_sha256": "eb4b23da60a5062a8f2c06b5bd639488022c438cbf3aca6fa86d04118021c296",
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.2"
