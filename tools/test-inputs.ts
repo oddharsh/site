@@ -300,7 +300,7 @@ export function mapArtifact(dir: string): InputMap {
   if (found.length !== 1 || found[0] !== "test-inputs.json" || !lstatSync(file).isFile())
     throw new Error(`the artifact holds ${found.join(", ") || "nothing"}, not test-inputs.json alone`);
   const map: InputMap = JSON.parse(readFileSync(file, "utf8"));
-  if (typeof map.commit !== "string" || !/^[0-9a-f]{40}$/.test(map.commit) || typeof map.files !== "object" || map.files === null)
+  if (!/^[0-9a-f]{40}$/.test(String(map.commit)) || !(map.files instanceof Object) || Array.isArray(map.files))
     throw new Error("the artifact's test-inputs.json is not an input map");
   return map;
 }
