@@ -21,7 +21,7 @@ import { RATE_WINDOW_S, rateLimitPolicy } from "./lib/ratelimit.ts";
 import { ASK_BUDGET } from "./ask-rank.ts";
 import { LENS_BUDGETS } from "./lens-pipeline.ts";
 import { RDAP_CACHE_TTL_S } from "./whoareyou.ts";
-import { TTL_BOOKING_DAYS } from "../../cal/src/booking.ts";
+import { TTL_BOOKING_DAYS } from "../../cal/src/ledger.ts";
 import { UID_COOKIE, UID_COOKIE_MAX_AGE_S } from "../../serendipity/serendipity.ts";
 
 export const CONTACT_EMAIL = "coffee@aadhar.sh";

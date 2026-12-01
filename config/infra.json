@@ -321,7 +321,7 @@
     "$comment": "IDs live in cloudflare.config.ts. This lists what must exist in the account and why, and the checker joins the two by binding name.",
     "kv_namespaces": [
       { "binding": "RN_KV", "title": "rn-cache", "why": "Playlist tracks, photo manifest, artist pics, Lens screenshots, the /around crawl snapshot." },
-      { "binding": "BOOKINGS", "title": "cal-aadhar-sh-CAL_BOOKINGS", "why": "Pending and confirmed coffee bookings, plus the per-slot held: keys." }
+      { "binding": "BOOKINGS", "title": "cal-aadhar-sh-CAL_BOOKINGS", "why": "The coffee calendar cache, and the pre-ledger booking records the ledger imports once." }
     ],
     "r2_buckets": [
       { "binding": "PHOTOS_R2", "bucket": "aadhar-photos", "why": "The SOOC originals, ~3GB over 158 photos. The only copy that is not on the owner's SSD." }

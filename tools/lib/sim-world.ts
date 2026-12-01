@@ -370,7 +370,8 @@ export function createWorld(seed: number, root: string) {
       if (Array.isArray(key)) return key.filter((k) => storage.delete(k)).length;
       return storage.delete(key);
     },
-    list: async () => new Map([...storage.entries()].sort(([a], [b]) => (a < b ? -1 : 1))),
+    list: async (options: { prefix?: string } = {}) =>
+      new Map([...storage.entries()].filter(([k]) => k.startsWith(options.prefix ?? "")).sort(([a], [b]) => (a < b ? -1 : 1))),
     transaction: async (fn: (txn: unknown) => Promise<unknown>) => fn(storageApi(storage)),
   });
   const counterNamespace = {

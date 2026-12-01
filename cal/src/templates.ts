@@ -1058,8 +1058,9 @@ export function settledPage(booking: Booking, env, locationUrl?: string, manage:
     case "cancelled":
       return shell("Cancelled", `<h1>Cancelled</h1><div class="banner"><div>this coffee was cancelled, and ${esc(booking.name)} was told.</div></div>`, env);
     case "pending":
-      // The write that beat this link hasn't reached this read yet (KV is
-      // eventually consistent), so a second click lands on the settled record.
+      // The ledger refuses a pending booking only as "lapsed", which
+      // route_approve answers before it gets here, so neither caller reaches
+      // this arm today. It stays for the switch's exhaustiveness.
       return errorPage("this booking is still settling. open the link again in a minute.", env);
   }
 }

@@ -2,15 +2,15 @@
 // dispatching into the harness's workerd, we import the worker and call
 // worker.fetch() directly in THIS process, so the globalThis.fetch stub
 // intercepts its outbound calls. The calendar feed and Resend are both stubbed
-// below. The KV binding, the Workflow binding and the working-hours vars come
-// from wrangler.test.toml through the harness (see harness.ts).
+// below. The KV binding, the Workflow binding, the ledger's Durable Object and
+// the working-hours vars come from wrangler.test.toml through the harness (see
+// harness.ts).
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
 import { bootCal, createExecutionContext, waitOnExecutionContext } from "./harness.ts";
 import { routeFetch } from "../../tools/lib/fetch-routes.ts";
 import worker from "../src/index.ts";
 import { sign } from "../../src/worker/lib/sign.ts";
-import { getBooking, listHeld } from "../src/booking.ts";
-import { reserveSlot } from "../src/reservation.ts";
+import { bookSlot, getBooking, listHeld } from "../src/booking.ts";
 import { expireIfStillPending } from "../src/workflow.ts";
 import type { CalEnv } from "./harness.ts";
 
@@ -49,8 +49,8 @@ beforeEach(async () => {
   // each would block on a 7-day waitForEvent inside the harness and leak state
   // between tests. These integration tests exercise the REQUEST flow, not the
   // timer, so we deliver the benign "host decided" event to every instance:
-  // the workflow completes immediately as a no-op (it only touches KV on the
-  // timeout path), matching what cancelExpiry does in production. The timer's
+  // the workflow completes immediately as a no-op (it only touches the ledger
+  // on the timeout path), matching what cancelExpiry does in production. The timer's
   // own logic is covered in workflow.test.js.
   bookingWf = await cal.worker.introspectWorkflow("BOOKING_WORKFLOW");
   await bookingWf.modifyAll(async (m) => {
@@ -99,72 +99,32 @@ async function postBook(fields, overrides: Record<string, any> = {}) {
   );
 }
 
-// BOOKINGS with a barrier after the read of held slots: each of the first
-// `parties` requests to list them waits there until all have read. That forces
-// the interleaving the race test documents. Left to the scheduler, one request
-// sometimes finished its write before the other read, and CI saw [200, 409] on
-// 2026-10-16.
-function readBeforeEitherWrites(kv, parties = 2) {
+// COUNTER with a barrier after the ledger's `held` answer: each of the first
+// `parties` requests to ask which slots are held waits there until all have
+// asked. That forces the interleaving the race tests need, every request past
+// the availability read before any reaches the ledger with its write. Left to
+// the scheduler, one request sometimes finished before the other read, and CI
+// saw [200, 409] on 2026-10-16 for the KV version of this barrier. Every call
+// still reaches the real ledger in the harness's workerd.
+function heldBeforeEitherWrites(parties = 2) {
   let arrived = 0;
   let release = () => {};
   const allRead = new Promise<void>((r) => {
     release = r;
   });
-  return new Proxy(kv, {
-    get(target, prop) {
-      const value = Reflect.get(target, prop);
-      if (prop !== "list") return typeof value === "function" ? value.bind(target) : value;
-      return async (opts) => {
-        const page = await target.list(opts);
-        if (opts?.prefix === "held:" && arrived < parties) {
-          if (++arrived === parties) release();
-          await allRead;
-        }
-        return page;
-      };
-    },
-  });
-}
-
-// A stand-in for the COUNTER Durable Object namespace.
-//
-// It reproduces the ONE property the real thing is being used for: requests to a
-// given instance run one at a time. Instances are keyed by name, so two slots
-// never contend, and each holds its own storage. The claim logic itself is the
-// real module — only the serialization is simulated, because the class lives in
-// counter/src/counter.ts, and importing it from cal would make
-// cal untestable without the aadhar-counter tree.
-function stubCounterNamespace() {
-  const instances = new Map();
+  const real = env.COUNTER;
   return {
-    idFromName: (name) => name,
-    get(name) {
-      if (!instances.has(name)) instances.set(name, { records: new Map(), queue: Promise.resolve() });
-      const instance = instances.get(name);
+    idFromName: (name) => real.idFromName(name),
+    get(id) {
+      const stub = real.get(id);
       return {
         fetch: async (url, init) => {
-          // Serialize: each call waits for the previous one on this instance.
-          const run = instance.queue.then(async () => {
-            const { claimReservation, dropReservation } = await import("../src/reservation.ts");
-            const storage = {
-              get: async (key) => instance.records.get(key),
-              put: async (key, value) => {
-                instance.records.set(key, value);
-              },
-              delete: async (key) => {
-                instance.records.delete(key);
-              },
-            };
-            const body = JSON.parse(init.body);
-            return new URL(url).pathname === "/release"
-              ? Response.json({ released: await dropReservation(storage, body.bookingId) })
-              : Response.json({ claimed: await claimReservation(storage, body.bookingId, body.start, body.end) });
-          });
-          instance.queue = run.then(
-            () => undefined,
-            () => undefined,
-          );
-          return run;
+          const response = await stub.fetch(url, init);
+          if (new URL(url).pathname === "/ledger/held" && arrived < parties) {
+            if (++arrived === parties) release();
+            await allRead;
+          }
+          return response;
         },
       };
     },
@@ -352,62 +312,68 @@ describe("POST /book validation", () => {
     expect(invalidFields(html).map((f) => f.id)).toEqual(["topic"]);
   });
 
-  // The bug this closes: availability is READ, then the hold is WRITTEN. Two
+  // The bug this closes: availability is READ, then the booking is WRITTEN. Two
   // requests arriving together both pass the read before either write lands, so
-  // both get a booking for one half hour and the host is emailed twice.
-  //
-  // The first assertion is the regression itself. It runs with no COUNTER bound,
-  // which is exactly how this code behaved before the reservation existed, and
-  // it fails to hold the invariant — that is the point of asserting it: it
-  // documents the race rather than hiding it.
-  it("without an atomic claim, two simultaneous bookings both take the same slot", async () => {
+  // before any atomic owner both got a booking for one half hour and the host
+  // was emailed twice. The ledger judges the slot again inside its one call.
+  it("without the ledger bound, a booking is refused and nothing is written", async () => {
     const slot = await firstSlot();
-    const BOOKINGS = readBeforeEitherWrites(env.BOOKINGS);
-    const [a, b] = await Promise.all([
-      postBook({ name: "A", email: "a@a.co", topic: "one", start: slot.start }, { BOOKINGS }),
-      postBook({ name: "B", email: "b@b.co", topic: "two", start: slot.start }, { BOOKINGS }),
-    ]);
-    expect([a.status, b.status]).toEqual([200, 200]);
-    expect(mailCalls.length).toBe(2); // the host is asked to approve one slot twice
+    const res = await postBook({ name: "A", email: "a@a.co", topic: "one", start: slot.start }, { COUNTER: undefined });
+    expect(res.status).toBe(503);
+    expect(mailCalls).toHaveLength(0);
+    expect(await listHeld(env)).toHaveLength(0);
   });
 
-  it("with the atomic claim, exactly one of two simultaneous bookings wins", async () => {
+  it("exactly one of two simultaneous bookings for one slot wins", async () => {
     const slot = await firstSlot();
-    const COUNTER = stubCounterNamespace();
-    // Both pass the availability read, so the claim is what refuses one.
-    const BOOKINGS = readBeforeEitherWrites(env.BOOKINGS);
+    // Both pass the availability read, so the ledger is what refuses one.
+    const COUNTER = heldBeforeEitherWrites();
     const [a, b] = await Promise.all([
-      postBook({ name: "A", email: "a@a.co", topic: "one", start: slot.start }, { COUNTER, BOOKINGS }),
-      postBook({ name: "B", email: "b@b.co", topic: "two", start: slot.start }, { COUNTER, BOOKINGS }),
+      postBook({ name: "A", email: "a@a.co", topic: "one", start: slot.start }, { COUNTER }),
+      postBook({ name: "B", email: "b@b.co", topic: "two", start: slot.start }, { COUNTER }),
     ]);
-    const statuses = [a.status, b.status].sort((a, b) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0));
-    expect(statuses).toEqual([200, 409]);
+    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([200, 409]);
     expect(mailCalls.length).toBe(1); // one approval request, not two
-    expect(await listHeld(env)).toHaveLength(1); // one slot held
+    expect(await listHeld(env)).toEqual([{ start: slot.start, end: slot.end }]);
   });
 
-  it("a different slot is never blocked by a claim on its neighbour", async () => {
+  // The same race on the daily cap, which no per-slot claim could see: the two
+  // guests want different slots, so each passed the cap with the other unbooked.
+  it("two simultaneous bookings on one day cannot pass a daily cap of one", async () => {
     const { slots } = await slotsOf(await dispatch("/slots"));
-    const COUNTER = stubCounterNamespace();
+    const dayOf = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: env.HOST_TIMEZONE });
+    const first = slots[Math.floor(slots.length / 2)];
+    const second = slots.find((s) => s.start !== first.start && dayOf(s.start) === dayOf(first.start))!;
+    const COUNTER = heldBeforeEitherWrites();
     const [a, b] = await Promise.all([
-      postBook({ name: "A", email: "a@a.co", topic: "one", start: slots[2].start }, { COUNTER }),
-      postBook({ name: "B", email: "b@b.co", topic: "two", start: slots[4].start }, { COUNTER }),
+      postBook({ name: "A", email: "a@a.co", topic: "one", start: first.start }, { COUNTER, DAILY_LIMIT: "1" }),
+      postBook({ name: "B", email: "b@b.co", topic: "two", start: second.start }, { COUNTER, DAILY_LIMIT: "1" }),
+    ]);
+    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([200, 409]);
+    expect(await (a.status === 409 ? a : b).text()).toContain("that day just filled up. pick another.");
+    expect(await listHeld(env)).toHaveLength(1);
+  });
+
+  it("a different slot is never blocked by a booking on its neighbour", async () => {
+    const { slots } = await slotsOf(await dispatch("/slots"));
+    const [a, b] = await Promise.all([
+      postBook({ name: "A", email: "a@a.co", topic: "one", start: slots[2].start }),
+      postBook({ name: "B", email: "b@b.co", topic: "two", start: slots[4].start }),
     ]);
     expect([a.status, b.status]).toEqual([200, 200]);
   });
 
-  it("declining releases the claim, so the slot can be booked again", async () => {
+  it("declining frees the slot, so it can be booked again", async () => {
     const slot = await firstSlot();
-    const COUNTER = stubCounterNamespace();
-    const first = await postBook({ name: "A", email: "a@a.co", topic: "one", start: slot.start }, { COUNTER });
+    const first = await postBook({ name: "A", email: "a@a.co", topic: "one", start: slot.start });
     expect(first.status).toBe(200);
-    expect((await postBook({ name: "B", email: "b@b.co", topic: "two", start: slot.start }, { COUNTER })).status).toBe(409);
+    expect((await postBook({ name: "B", email: "b@b.co", topic: "two", start: slot.start })).status).toBe(409);
 
     const id = lastBookingId();
     const sig = await sign(`${id}|decline`, SECRET);
-    expect((await dispatch(`/decline?t=${id}&sig=${sig}`, {}, { COUNTER })).status).toBe(200);
+    expect((await dispatch(`/decline?t=${id}&sig=${sig}`)).status).toBe(200);
 
-    const retry = await postBook({ name: "C", email: "c@c.co", topic: "three", start: slot.start }, { COUNTER });
+    const retry = await postBook({ name: "C", email: "c@c.co", topic: "three", start: slot.start });
     expect(retry.status).toBe(200);
   });
 
@@ -650,12 +616,16 @@ describe("book → approve / decline lifecycle", () => {
   // Worker's preview and early-data guards, and keeps a link-prefetching mail
   // client from calling off a coffee by looking at it.
   const sigFor = (id, action) => sign(`${id}|${action}`, SECRET);
-  const postForm = (path, fields) =>
-    dispatch(path, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams(fields).toString(),
-    });
+  const postForm = (path, fields, overrides: Record<string, any> = {}) =>
+    dispatch(
+      path,
+      {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams(fields).toString(),
+      },
+      overrides,
+    );
 
   // Narrowing AND a precondition. `find` gives `T | undefined`, which the cal
   // test program refuses at zero errors, and a reschedule test that ran against
@@ -758,67 +728,77 @@ describe("book → approve / decline lifecycle", () => {
     expect(mailCalls).toHaveLength(0);
   });
 
-  // The slot lives in two stores: the KV hold that /slots reads, and the
-  // Durable Object claim that decides who may book it. The tests above see only
-  // the hold, so these run with COUNTER bound and book against the claim.
-  describe("with the atomic claim bound", () => {
-    let COUNTER;
-    const withCounter = (path, init: Record<string, any> = {}) => dispatch(path, init, { COUNTER });
-    const postWithCounter = (path, fields) =>
-      withCounter(path, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams(fields).toString(),
-      });
+  // A slot is held only by the live booking that sits on it (ledger.ts holds),
+  // so freeing one is the same write as the status or slot change, and these
+  // book against what the ledger decides rather than what /slots last drew.
+  describe("slots follow the booking", () => {
     const claimedBooking = async (who) => {
       const slot = await firstSlot();
-      expect((await postBook({ name: who, email: `${who.toLowerCase()}@x.dev`, topic: "hi", start: slot.start }, { COUNTER })).status).toBe(200);
+      expect((await postBook({ name: who, email: `${who.toLowerCase()}@x.dev`, topic: "hi", start: slot.start })).status).toBe(200);
       const id = lastBookingId();
-      await withCounter(`/approve?t=${id}&sig=${await sigFor(id, "approve")}`);
+      await dispatch(`/approve?t=${id}&sig=${await sigFor(id, "approve")}`);
       return { id, slot };
     };
-    beforeEach(() => {
-      COUNTER = stubCounterNamespace();
-    });
+    const racer = (slot) => bookSlot(env, { name: "Racer", email: "r@x.dev", topic: "hi", created: Date.now(), start: slot.start, end: slot.end });
 
-    it("cancelling releases the claim, so the slot can be booked again", async () => {
+    it("cancelling frees the slot, so it can be booked again", async () => {
       const { id, slot } = await claimedBooking("Juno");
-      expect((await postWithCounter("/cancel", { t: id, sig: await sigFor(id, "cancel") })).status).toBe(200);
+      expect((await postForm("/cancel", { t: id, sig: await sigFor(id, "cancel") })).status).toBe(200);
 
-      const next = await postBook({ name: "Lee", email: "lee@x.dev", topic: "hi", start: slot.start }, { COUNTER });
+      const next = await postBook({ name: "Lee", email: "lee@x.dev", topic: "hi", start: slot.start });
       expect(next.status).toBe(200);
     });
 
-    it("rescheduling releases the old slot's claim, so it can be booked again", async () => {
+    it("rescheduling frees the old slot, so it can be booked again", async () => {
       const { id, slot } = await claimedBooking("Pax");
       const target = await otherOpenSlot(slot.start);
-      expect((await postWithCounter("/reschedule", { t: id, sig: await sigFor(id, "reschedule"), start: String(target.start) })).status).toBe(200);
+      expect((await postForm("/reschedule", { t: id, sig: await sigFor(id, "reschedule"), start: String(target.start) })).status).toBe(200);
 
-      const next = await postBook({ name: "Lee", email: "lee@x.dev", topic: "hi", start: slot.start }, { COUNTER });
+      const next = await postBook({ name: "Lee", email: "lee@x.dev", topic: "hi", start: slot.start });
       expect(next.status).toBe(200);
     });
 
-    it("rescheduling claims the new slot, so a racing booking cannot take it", async () => {
+    it("rescheduling takes the new slot, so a racing booking cannot", async () => {
       const { id, slot } = await claimedBooking("Rue");
       const target = await otherOpenSlot(slot.start);
-      expect((await postWithCounter("/reschedule", { t: id, sig: await sigFor(id, "reschedule"), start: String(target.start) })).status).toBe(200);
+      expect((await postForm("/reschedule", { t: id, sig: await sigFor(id, "reschedule"), start: String(target.start) })).status).toBe(200);
 
-      // A /book that read /slots before the hold landed goes straight to the claim.
-      expect(await reserveSlot({ COUNTER }, { id: "racer", start: target.start, end: target.end })).toBe(false);
-      expect(await reserveSlot({ COUNTER }, { id: "racer", start: slot.start, end: slot.end })).toBe(true);
+      // A /book that read /slots before the move goes straight to the ledger.
+      expect(await racer(target)).toEqual({ changed: false, why: "taken", booking: null });
+      expect((await racer(slot)).changed).toBe(true);
     });
 
-    it("refuses to move onto a slot another booking has already claimed, and changes nothing", async () => {
+    it("refuses to move onto a slot another booking holds, and changes nothing", async () => {
       const { id, slot } = await claimedBooking("Ivo");
       const target = await otherOpenSlot(slot.start);
-      expect(await reserveSlot({ COUNTER }, { id: "racer", start: target.start, end: target.end })).toBe(true);
+      expect((await racer(target)).changed).toBe(true);
       mailCalls.length = 0;
 
-      const res = await postWithCounter("/reschedule", { t: id, sig: await sigFor(id, "reschedule"), start: String(target.start) });
+      const res = await postForm("/reschedule", { t: id, sig: await sigFor(id, "reschedule"), start: String(target.start) });
       expect(res.status).toBe(409);
       expect((await getBooking(env, id))?.start).toBe(slot.start);
       expect(mailCalls).toHaveLength(0);
-      expect((await listHeld(env)).map((h) => h.start)).toEqual([slot.start]);
+      expect((await listHeld(env)).map((h) => h.start).sort((x, y) => x - y)).toEqual([slot.start, target.start].sort((x, y) => x - y));
+    });
+
+    // Before the ledger, the second submit read the record after the first had
+    // moved it, took the new slot for its "old" one and released it: a confirmed
+    // coffee holding nothing (cal/model/README.md, finding 4).
+    it("a double-submitted reschedule moves the coffee once and keeps its new slot", async () => {
+      const { id, slot } = await claimedBooking("Sol");
+      const target = await otherOpenSlot(slot.start);
+      mailCalls.length = 0;
+      const sig = await sigFor(id, "reschedule");
+      // Both submits pass the open-slot read before either reaches the ledger.
+      const COUNTER = heldBeforeEitherWrites();
+      const move = () => postForm("/reschedule", { t: id, sig, start: String(target.start) }, { COUNTER });
+      const [a, b] = await Promise.all([move(), move()]);
+
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect(await getBooking(env, id)).toMatchObject({ start: target.start, sequence: 1 });
+      expect(await listHeld(env)).toEqual([{ start: target.start, end: target.end }]);
+      expect(mailCalls.filter((m) => m.body.attachments?.[0]?.filename === "coffee.ics")).toHaveLength(1);
+      expect((await racer(slot)).changed).toBe(true);
     });
   });
 
@@ -856,39 +836,11 @@ describe("book → approve / decline lifecycle", () => {
   });
 });
 
-// BOOKINGS that runs `during` to completion just before the SECOND read of
-// `key`. That pins the interleaving the old status races needed: a request
-// reads the booking, decides from that read, and then re-reads it on the way to
-// its write; a second request that finishes its whole transition in that gap
-// used to be overwritten. Left to the scheduler, it almost never lands there,
-// so these would pass on broken code.
-//
-// Code with ONE read before its write has no such gap, and `during` never fires
-// mid-flight; `settle` then runs it afterwards, so both requests always happen.
-// The gap between that one read and its write is the window KV cannot close
-// (no compare-and-set), and these tests do not pretend to.
-function landsBetweenReads(kv: KVNamespace, key: string, during: () => Promise<unknown>) {
-  let reads = 0;
-  let fired = false;
-  const fire = async () => {
-    if (fired) return;
-    fired = true;
-    await during();
-  };
-  const BOOKINGS = new Proxy(kv, {
-    get(target, prop) {
-      const value = Reflect.get(target, prop);
-      if (prop !== "get") return typeof value === "function" ? value.bind(target) : value;
-      return async (k: string, ...rest: unknown[]) => {
-        if (k === key && ++reads === 2) await fire();
-        return (target.get as (...a: unknown[]) => Promise<unknown>)(k, ...rest);
-      };
-    },
-  });
-  return { BOOKINGS, settle: fire };
-}
-
-describe("status transitions under a stale read", () => {
+// Two decisions on one pending booking. Each route is one ledger call, so there
+// is no gap between a read and a write left to aim a request into: these fire
+// both at once through the real Durable Object and check that exactly one won,
+// then pin each order on its own so both branches are asserted literally.
+describe("status transitions that race", () => {
   // subjects from email.ts: the invite is "confirmed: …", the decline "re: …"
   const sent = (prefix: string) => mailCalls.filter((m) => m.body.subject.startsWith(prefix)).length;
   async function pendingBooking() {
@@ -900,48 +852,58 @@ describe("status transitions under a stale read", () => {
     return { id, slot, approve: await link("approve"), decline: await link("decline") };
   }
 
-  // The timer used to decide on one read and write through a second; an approve
-  // between the two was overwritten, leaving a coffee whose invite had gone out
-  // marked expired with its slot freed. Now the decision and the write share one
-  // read, so whichever lands first wins outright: here the timer, and the
-  // approve that follows finds nothing to confirm.
-  it("the expiry timer and an approve never both win", async () => {
-    const { id, slot, approve } = await pendingBooking();
-    const { BOOKINGS, settle } = landsBetweenReads(env.BOOKINGS, `booking:${id}`, () => dispatch(approve));
-    await expireIfStillPending({ ...env, BOOKINGS }, id);
-    await settle();
-    expect(await statusOf(id)).toBe("expired");
-    expect(sent("confirmed:")).toBe(0);
-    expect(await listHeld(env)).not.toContainEqual({ start: slot.start, end: slot.end });
+  // Before the ledger, both could read pending inside setStatus and both write:
+  // an invite AND a decline went out, and the decline freed the slot under the
+  // confirmed coffee (cal/model/README.md, finding 1).
+  it("an approve and a decline fired together: one wins, and the mail and the slot agree with it", async () => {
+    const { id, slot, approve, decline } = await pendingBooking();
+    await Promise.all([dispatch(approve), dispatch(decline)]);
+    const status = await statusOf(id);
+    expect([sent("confirmed:"), sent("re:")]).toEqual(status === "confirmed" ? [1, 0] : [0, 1]);
+    expect(await listHeld(env)).toEqual(status === "confirmed" ? [{ start: slot.start, end: slot.end }] : []);
+    expect(status).toBeOneOf(["confirmed", "declined"]);
   });
 
-  it("a decline that read pending before an approve landed sends no decline", async () => {
+  it("a decline after an approve sends no decline and keeps the slot", async () => {
     const { id, slot, approve, decline } = await pendingBooking();
-    const { BOOKINGS, settle } = landsBetweenReads(env.BOOKINGS, `booking:${id}`, () => dispatch(approve));
-    await dispatch(decline, {}, { BOOKINGS });
-    await settle();
+    await dispatch(approve);
+    await dispatch(decline);
     expect(await statusOf(id)).toBe("confirmed");
-    expect(sent("confirmed:")).toBe(1);
-    expect(sent("re:")).toBe(0);
-    expect(await listHeld(env)).toContainEqual({ start: slot.start, end: slot.end });
+    expect([sent("confirmed:"), sent("re:")]).toEqual([1, 0]);
+    expect(await listHeld(env)).toEqual([{ start: slot.start, end: slot.end }]);
   });
 
-  it("an approve that read pending before a decline landed sends no invite", async () => {
-    const { id, slot, approve, decline } = await pendingBooking();
-    const { BOOKINGS, settle } = landsBetweenReads(env.BOOKINGS, `booking:${id}`, () => dispatch(decline));
-    await dispatch(approve, {}, { BOOKINGS });
-    await settle();
+  it("an approve after a decline sends no invite and leaves the slot free", async () => {
+    const { id, approve, decline } = await pendingBooking();
+    await dispatch(decline);
+    await dispatch(approve);
     expect(await statusOf(id)).toBe("declined");
-    expect(sent("re:")).toBe(1);
-    expect(sent("confirmed:")).toBe(0);
-    expect(await listHeld(env)).not.toContainEqual({ start: slot.start, end: slot.end });
+    expect([sent("confirmed:"), sent("re:")]).toEqual([0, 1]);
+    expect(await listHeld(env)).toEqual([]);
+  });
+
+  it("the expiry timer and an approve fired together never both win", async () => {
+    const { id, approve } = await pendingBooking();
+    await Promise.all([expireIfStillPending(env, id), dispatch(approve)]);
+    const status = await statusOf(id);
+    expect(status).toBeOneOf(["confirmed", "expired"]);
+    expect(sent("confirmed:")).toBe(status === "confirmed" ? 1 : 0);
+  });
+
+  // Before the ledger, a retried expiry step found the booking already expired
+  // and released nothing, so a throw mid-step leaked the slot (finding 2).
+  it("a rerun of the expiry step changes nothing and leaves the slot free", async () => {
+    const { id, slot } = await pendingBooking();
+    await expireIfStillPending(env, id);
+    await expireIfStillPending(env, id);
+    expect(await statusOf(id)).toBe("expired");
+    expect(await listHeld(env)).toEqual([]);
+    expect((await postBook({ name: "Eve", email: "eve@x.dev", topic: "yo", start: slot.start })).status).toBe(200);
   });
 
   it("a double-clicked approve sends one invite", async () => {
     const { id, approve } = await pendingBooking();
-    const { BOOKINGS, settle } = landsBetweenReads(env.BOOKINGS, `booking:${id}`, () => dispatch(approve));
-    await dispatch(approve, {}, { BOOKINGS });
-    await settle();
+    await Promise.all([dispatch(approve), dispatch(approve)]);
     expect(await statusOf(id)).toBe("confirmed");
     expect(sent("confirmed:")).toBe(1);
   });
