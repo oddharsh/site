@@ -49,6 +49,7 @@ import {
   successPage,
   confirmedPage,
   declinedPage,
+  settledPage,
   locationPage,
   locationSavedPage,
   reschedulePage,
@@ -339,7 +340,7 @@ async function route_approve(req, env, ctx, url) {
   }
   const links = await hostLinks(req, env, id);
   if (!answer.changed) {
-    return htmlPage(confirmedPage(answer.booking, env, /*already=*/ true, links.location, links));
+    return htmlPage(settledPage(answer.booking, env, links.location, links));
   }
   const confirmed = answer.booking;
   // The slot stays held (confirmed coffees hold their slot + count toward caps).
@@ -547,7 +548,9 @@ async function route_decline(req, env, ctx, url) {
     return failPage(env, 404, "booking not found (already expired?).");
   }
   if (!answer.changed) {
-    return htmlPage(declinedPage(answer.booking, env, /*already=*/ true));
+    // No management links: a decline signature grants decline alone, and the
+    // confirmed page would otherwise hand its holder a signed cancel URL.
+    return htmlPage(settledPage(answer.booking, env));
   }
   const declined = answer.booking;
   ctx.waitUntil(sendDecline(env, declined));
