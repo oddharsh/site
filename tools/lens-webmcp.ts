@@ -5,6 +5,7 @@
 // experimental and is not currently available through the Workers browser
 // binding. The script discovers WebMCP tools without executing them, prints a
 // short-lived Live View URL, and closes the session unless --keep-open is set.
+// claim: lens-webmcp-lab-pool-unbound
 
 import { cf } from "./lib/cf.ts";
 

@@ -1,0 +1,171 @@
+{
+  "claims": [
+    {
+      "id": "site-view-transitions-off",
+      "says": "aadhar.sh does not opt in to cross-document view transitions; only the vt-check mule pages do.",
+      "check": { "kind": "test" }
+    },
+    {
+      "id": "horizon-nightly-probe-sweep",
+      "says": "A nightly canary leg runs /garage/horizon's probes in stable and prerelease browsers.",
+      "check": { "kind": "test" }
+    },
+    {
+      "id": "bot-ancillary-calls-unsigned",
+      "says": "Browser rendering, webmention delivery and ancillary service calls send AadharshBot's User-Agent without a Web Bot Auth signature.",
+      "check": { "kind": "measured", "on": "2026-09-16", "how": "stated when the identity section was written, commit 8e2d2e2b" }
+    },
+    {
+      "id": "horizon-bevel-shades-hand-picked",
+      "says": "The bevels' hover, active and border shades are hand-picked OKLCH tokens rather than relative colors.",
+      "check": { "kind": "measured", "on": "2026-11-30", "how": "read luna.css: the shades are separate --luna-* tokens, and its one relative color is a drop shadow" }
+    },
+    {
+      "id": "horizon-bevels-box-shadow",
+      "says": "Luna's bevels are stacked inset box-shadows with hand-mixed OKLCH border colors.",
+      "check": { "kind": "measured", "on": "2026-11-30", "how": "read luna.css: 21 inset box-shadow declarations draw the bevels" }
+    },
+    {
+      "id": "horizon-outline-traces-box",
+      "says": "A focus outline around a bevelled control follows the element's box, not the bevel.",
+      "check": { "kind": "measured", "on": "2026-07-26", "how": "stated when the card was written, commit 4356c0aa" }
+    },
+    {
+      "id": "horizon-sites-infer-device-class",
+      "says": "Sites infer device class from hardwareConcurrency, the user-agent string, or a synthetic benchmark at page load.",
+      "check": { "kind": "measured", "on": "2026-07-26", "how": "stated when the card was written, commit 4356c0aa" }
+    },
+    {
+      "id": "horizon-margin-trim-grid",
+      "says": "Safari 27.3 beta dropped margin-trim on grid containers to match a CSSWG resolution.",
+      "check": { "kind": "measured", "on": "2026-11-12", "how": "stated at the last edit to the card, commit e1c69d79" }
+    },
+    {
+      "id": "horizon-soft-navs-unseen",
+      "says": "Core Web Vitals measure LCP once per document load, so a same-document navigation goes unmeasured.",
+      "check": { "kind": "measured", "on": "2026-07-31", "how": "stated when the card was written, commit 1fbc3958" }
+    },
+    {
+      "id": "horizon-rum-drops-killed-renderers",
+      "says": "Script-based RUM loses the visits whose renderer is killed or whose request fails.",
+      "check": { "kind": "measured", "on": "2026-07-31", "how": "stated when the card was written, commit 1fbc3958" }
+    },
+    {
+      "id": "horizon-encoding-inferred",
+      "says": "Which content encoding a visitor received can only be inferred from the page.",
+      "check": { "kind": "measured", "on": "2026-07-31", "how": "stated when the card was written, commit 1fbc3958" }
+    },
+    {
+      "id": "horizon-media-queries-redeclare",
+      "says": "Where a media query backs one cascade layer off, luna.css re-declares the value underneath by hand.",
+      "check": { "kind": "measured", "on": "2026-11-30", "how": "searched src/styles: no revert-rule anywhere" }
+    },
+    {
+      "id": "horizon-bars-need-js",
+      "says": "The photo tooltip's histogram bars and the dyno charts need script to get their heights.",
+      "check": { "kind": "measured", "on": "2026-11-12", "how": "stated at the last edit to the card, commit e1c69d79" }
+    },
+    {
+      "id": "horizon-underline-butts-punctuation",
+      "says": "On Notepad and folder-index links, the underline runs into adjacent punctuation.",
+      "check": { "kind": "measured", "on": "2026-08-10", "how": "stated when the card was written, commit 375c7a3c" }
+    },
+    {
+      "id": "lean-kernel-checkable",
+      "says": "The repo checks on the Lean kernel that was patched three days before the repo shipped.",
+      "check": { "kind": "measured", "on": "2026-10-13", "how": "stated at the last edit to the sentence, commit cf26dc60" }
+    },
+    {
+      "id": "lean-stark-protocol-in-production",
+      "says": "The protocol underlies most STARK-shaped proving systems in production.",
+      "check": { "kind": "measured", "on": "2026-10-06", "how": "stated at the last edit to the sentence, commit a8af9d57" }
+    },
+    {
+      "id": "dotfiles-macos-ignores-keys",
+      "says": "macOS ignores LSQuarantine, the Launchpad springboard keys and the others listed.",
+      "check": { "kind": "measured", "on": "2026-10-09", "how": "stated when the page was written, commit c36eb08c" }
+    },
+    {
+      "id": "access-computer-use-worse",
+      "says": "Computer use is materially worse than tool access and file-system access for an agent.",
+      "check": { "kind": "measured", "on": "2026-10-13", "how": "stated at the last edit to the row, commit cf26dc60" }
+    },
+    {
+      "id": "access-peer-agents-specifying",
+      "says": "Agent-to-agent protocols are specifying from scratch a federated transport an IETF standard has covered since 2004.",
+      "check": { "kind": "measured", "on": "2026-08-04", "how": "stated when the node was written, commit d0864911" }
+    },
+    {
+      "id": "access-sessions-start-cold",
+      "says": "Every agent session starts with no memory of what earlier sessions learned about a codebase.",
+      "check": { "kind": "measured", "on": "2026-10-13", "how": "stated at the last edit to the node, commit cf26dc60" }
+    },
+    {
+      "id": "access-failures-discarded",
+      "says": "Agent tooling throws away failed attempts rather than storing them.",
+      "check": { "kind": "measured", "on": "2026-08-04", "how": "stated when the node was written, commit 11be55a7" }
+    },
+    {
+      "id": "compression-decode-gap",
+      "says": "brotli's size lead outweighs zstd's decode-speed lead on this site's pages.",
+      "check": { "kind": "measured", "on": "2026-11-26", "how": "the page's size and decode tables, commit 065a92bb" }
+    },
+    {
+      "id": "useragent-target-blocked",
+      "says": "The measured target blocks this address, so the bands cannot be reproduced from it.",
+      "check": { "kind": "measured", "on": "2026-11-10", "how": "the control gate's run, commit df201f63" }
+    },
+    {
+      "id": "webmention-send-cap-cannot-bind",
+      "says": "MAX_SENDS_PER_RUN cannot bind under the 40-subrequest budget, which buys about 12 sends.",
+      "check": { "kind": "measured", "on": "2026-08-28", "how": "stated when the cap was written, commit 042df5b7" }
+    },
+    {
+      "id": "lens-webmcp-lab-pool-unbound",
+      "says": "Browser Run's Chrome-beta lab pool is not reachable through the Workers browser binding.",
+      "check": { "kind": "measured", "on": "2026-07-16", "how": "stated when the script was written, commit 0055c056" }
+    },
+    {
+      "id": "perf-budget-no-field-rum",
+      "says": "perf-budget reads no field-RUM outcome source.",
+      "check": { "kind": "measured", "on": "2026-11-30", "how": "read tools/perf-budget.ts: it reads no VITALS data; /garage/horizon's beacon is the site's only field source" }
+    },
+    {
+      "id": "photo-index-660-tier-files",
+      "says": "The fingerprint index reads 660 tier files.",
+      "check": { "kind": "measured", "on": "2026-11-30", "how": "165 photos in src/worker/photo-index.json, times 4 TIER_KEYS" }
+    },
+    {
+      "id": "csp-img-src-self-only",
+      "says": "Every image on every page comes from this origin, so img-src needs only 'self' and data:.",
+      "check": { "kind": "measured", "on": "2026-07-30", "how": "a cold incognito capture: 133 requests, all to one host" }
+    }
+  ],
+  "generic": [
+    { "file": "src/pages/index.html", "text": "listening to right now", "why": "the playlist is live data, read on every request" },
+    { "file": "src/content/index.md", "text": "listening to right now", "why": "the playlist is live data, read on every request" },
+    { "file": "src/pages/lwe/smoothing.html", "text": "at the moment it rasterizes", "why": "an instant in a pipeline, not a status" },
+    { "file": "src/pages/access/index.html", "text": "vendor that currently occupies it", "why": "whichever vendor, at any time" },
+    { "file": "src/pages/access/index.html", "text": "who currently sells it", "why": "whoever sells it, at any time" },
+    { "file": "src/pages/garage/resample.html", "text": "doing it right now", "why": "the demo runs in the reader's browser as they read" },
+    { "file": "src/pages/garage/av2.html", "text": "Your browser, right now", "why": "the demo runs in the reader's browser as they read" },
+    { "file": "src/pages/garage/iroh.html", "text": "you can run right now", "why": "the demo runs in the reader's browser as they read" },
+    { "file": "src/pages/garage/horizon.html", "text": "route is currently active", "why": "names CSS state, not a fact about the world" },
+    { "file": "src/pages/garage/horizon.html", "text": "header is currently stuck", "why": "names CSS state, not a fact about the world" },
+    { "file": "src/pages/garage/horizon.html", "text": "would actually use right now", "why": "a comment inside a code sample" },
+    { "file": "cal/src/booking.ts", "text": "currently", "why": "names booking state" },
+    { "file": "cal/src/index.ts", "text": "RIGHT NOW", "why": "names the request's instant" },
+    { "file": "src/worker/lens.ts", "text": "switches currently on", "why": "names UI state" },
+    { "file": "src/worker/lens.ts", "text": "being rendered right now", "why": "names the request's instant" },
+    { "file": "src/worker/lens-recipes.ts", "text": "being rendered right now", "why": "names the request's instant" },
+    { "file": "src/worker/rn.ts", "text": "to show right now", "why": "names the request's instant" },
+    { "file": "src/worker/encode.ts", "text": "currently locked in prose", "why": "describes what the module replaced when it was written" },
+    { "file": "src/worker/lib/html.ts", "text": "we currently happen to write", "why": "quotes the kind of contract it rules out" },
+    { "file": "tools/roll-shell-dictionary.ts", "text": "currently", "why": "names what production serves during the run" },
+    { "file": "tools/roll-shell-dictionary.ts", "text": "right now", "why": "names what production serves during the run" },
+    { "file": "tools/deploy-promote.ts", "text": "serving right now", "why": "names what production serves during the run" },
+    { "file": "tools/photos/codec-knob-probe.ts", "text": "currently ships", "why": "names whatever the axis ships during the run" },
+    { "file": "tools/check-dictionary-support.ts", "text": "against production right now", "why": "names what production serves during the run" },
+    { "file": "src/worker/claims.ts", "text": "says \"currently\"", "why": "names the word this registry exists for" }
+  ]
+}

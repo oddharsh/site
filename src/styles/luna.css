@@ -966,6 +966,9 @@ a.car-link:visited { text-decoration-style: dotted; text-underline-offset: 2px; 
    links make, that hovering says more before clicking leaves. */
 a.term:link,
 a.term:visited { text-decoration-style: dotted; text-underline-offset: 2px; }
+/* A present-tense claim (src/worker/claims.json): the same dotted promise,
+   and hovering says when it was last verified. */
+.claim { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 /* Hold Alt (nav.js initExact): a figure showing its exact value reads in the
    mono face the site keeps for raw readouts, so you can tell which ones moved. */
 .exact data[data-shown] { font-family: var(--font-mono); }

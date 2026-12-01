@@ -1107,4 +1107,52 @@ export const CONTROLS: Control[] = [
     run: NARROWED,
     expect: /contract-inbox-and-census-are-built-documents\.test\.ts:\n[\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
   },
+  {
+    id: "claim-goes-unrecorded",
+    plants: "a page says 'currently' with no record of when it was verified",
+    mutations: [
+      {
+        file: "src/pages/garage/vt-check.html",
+        find: "This diagnostic pair keeps its own opt-in",
+        replace: "This diagnostic pair currently keeps its own opt-in",
+      },
+    ],
+    run: contract("contract-every-claim-has-a-fresh-record"),
+    expect: /1 unmarked claim\(s\)[\s\S]*src\/pages\/garage\/vt-check\.html:\d+: "currently"/,
+  },
+  {
+    id: "claim-measurement-expires",
+    plants: "a hand-measured claim's record is older than MEASURED_MAX_AGE_DAYS",
+    mutations: [
+      {
+        file: "src/worker/claims.json",
+        find: '"check": { "kind": "measured", "on": "2026-07-30", "how": "a cold incognito capture: 133 requests, all to one host" }',
+        replace: '"check": { "kind": "measured", "on": "2025-07-30", "how": "a cold incognito capture: 133 requests, all to one host" }',
+      },
+    ],
+    run: contract("contract-every-claim-has-a-fresh-record"),
+    expect: /csp-img-src-self-only: verified 2025-07-30, expired 2026-01-26/,
+  },
+  {
+    id: "claim-title-drifts",
+    plants: "a page's claim span keeps an old title after its record changed",
+    mutations: [
+      {
+        file: "src/pages/garage/vt-check.html",
+        find: 'data-claim="site-view-transitions-off" title="Verified by a contract test on every release"',
+        replace: 'data-claim="site-view-transitions-off" title="Verified 2026-07-30: by hand"',
+      },
+    ],
+    run: contract("contract-every-claim-has-a-fresh-record"),
+    expect: /site-view-transitions-off's title drifted from its record/,
+  },
+  {
+    id: "claim-view-transitions-come-back",
+    plants: "luna.css opts the whole site back in to cross-document view transitions",
+    mutations: [
+      { file: "src/styles/luna.css", find: ".claim { text-decoration:", replace: "@view-transition { navigation: auto; }\n.claim { text-decoration:" },
+    ],
+    run: contract("contract-claims-hold"),
+    expect: /only the vt-check mule pair may opt in/,
+  },
 ];

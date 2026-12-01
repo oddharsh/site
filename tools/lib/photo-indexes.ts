@@ -139,6 +139,7 @@ export const TIER_KEYS = ["a", "j", "s", "x"] as const;
 // trials on 2026-09-01 cut the derivation median from 54.05ms to 15.99ms without
 // changing a digest or the emitted key order. Nine alternating clean builds
 // moved from 1671.23ms to 1603.61ms (4.0%).
+// claim: photo-index-660-tier-files
 const FINGERPRINT_READ_CONCURRENCY = 8;
 
 /** The four published pixel-tier filenames for one stem, from its hashes.json entry. */

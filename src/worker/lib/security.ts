@@ -18,6 +18,7 @@ import { PREVIEW_ROBOTS } from "./preview.ts";
 // /rn/art/, and a cold incognito capture on 2026-07-30 measured 133 requests to
 // exactly one host. An allowance nothing uses is a standing permission to
 // hotlink again by accident, so it leaves with the last request that needed it.
+// claim: csp-img-src-self-only
 //
 // The renderer enforces it: rn.ts emits NO image attribute for art it
 // cannot re-host, precisely so a cover this policy would block renders as the
