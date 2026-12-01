@@ -6,15 +6,14 @@
 // a tag that never closes, and asserts footnoteProblems accepts the id that
 // matches the rendered text and names the one that doesn't.
 //
-// Words never hold a bare `<`. The tokenizer reads `1 < 2` as text and
-// plainText reads `< 2` as a tag to the end (2026-12-01); the fix didn't claim
-// that shape, and no footnote here writes one.
+// Some words are a bare `<`, which the tokenizer reads as text unless a letter,
+// `/`, `!` or `?` follows it. plainText read `1 < 2` as `1` until 2026-12-01.
 import { assert, test } from "./contract-shared.ts";
 import { rng } from "../lib/sim-world.ts";
 import { footnoteProblems } from "../lib/footnotes.ts";
 
 type Rng = ReturnType<typeof rng>;
-const WORDS = ["The", "note", "as", "a", "sentence.", "Measured", "2026-11-21,", "in", "Chrome", "café", "x→y", "(aside)"];
+const WORDS = ["The", "note", "as", "a", "sentence.", "Measured", "2026-11-21,", "in", "Chrome", "café", "x→y", "(aside)", "<", "<3", "<=", "1<2"];
 const INLINE = ["<i>", "</i>", "<b>", "</b>", '<a href="/writing/in-flux">', "</a>", "<br>", '<span class="u">', "</span>", "<code>", "</code>"];
 const UNCLOSED = ["<i", "<b", '<span class="x"', "<a href=/x"];
 
