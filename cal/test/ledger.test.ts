@@ -2,7 +2,7 @@
 // cal/test/index.test.ts drives the same code through the real Counter Durable
 // Object and the routes, races included.
 import { describe, it, expect } from "bun:test";
-import { book, held, HOLD_TAIL_MS, holds, RETAIN_MS, reschedule, seed, serve, SWEEP_MAX, transition } from "../src/ledger.ts";
+import { book, current, held, HOLD_TAIL_MS, holds, locate, RETAIN_MS, reschedule, seed, serve, SWEEP_MAX, transition } from "../src/ledger.ts";
 import type { LedgerBooking, LedgerStorage } from "../src/ledger.ts";
 
 const NOW = Date.UTC(2026, 10, 30, 15); // Monday 2026-11-30, 10:00 in New York
@@ -122,6 +122,26 @@ describe("holds", () => {
   });
 });
 
+describe("current", () => {
+  it("reads a pending request as expired from its expiresAt on, and leaves every other booking alone", () => {
+    const b = pending("a", 24 * 10);
+    expect(current(b, b.expiresAt - 1)).toEqual(b);
+    expect(current(b, b.expiresAt)).toEqual({ ...b, status: "expired" });
+    const confirmed = pending("a", 24 * 10, { status: "confirmed" });
+    expect(current(confirmed, confirmed.expiresAt)).toEqual(confirmed);
+  });
+
+  it("answers reads with the derived status and never writes it", async () => {
+    const { api, map } = await seeded();
+    const { booking } = await book(api, pending("a", 24 * 10), LIMITS, NOW);
+    const later = booking!.expiresAt;
+    expect(await serve(api, "get", { id: "a" }, later)).toMatchObject({ ok: true, result: { status: "expired" } });
+    expect(await serve(api, "get", { id: "a" }, later - 1)).toMatchObject({ ok: true, result: { status: "pending" } });
+    await transition(api, { id: "a", from: "pending", to: "declined" }, later);
+    expect(map.get("b:a")).toMatchObject({ status: "pending" });
+  });
+});
+
 describe("transition", () => {
   it("lets exactly one of approve and decline move a pending booking", async () => {
     const { api } = await seeded();
@@ -132,12 +152,32 @@ describe("transition", () => {
     expect(declined).toMatchObject({ changed: false, why: "status", booking: { status: "confirmed" } });
   });
 
-  it("refuses to confirm a lapsed request but still lets it be declined", async () => {
+  // Until 2026-12 an expired request could still be declined, rescheduled or
+  // given a venue in the moments before the Workflow wrote `expired`.
+  it("refuses every move on a request past its window, answering with the expired booking", async () => {
     const { api } = await seeded();
     const { booking } = await book(api, pending("a", 24 * 10), LIMITS, NOW);
     const later = booking!.expiresAt;
-    expect(await transition(api, { id: "a", from: "pending", to: "confirmed" }, later)).toMatchObject({ changed: false, why: "lapsed" });
-    expect(await transition(api, { id: "a", from: "pending", to: "declined" }, later)).toMatchObject({ changed: true, booking: { status: "declined" } });
+    const expired = { changed: false, why: "status", booking: { status: "expired" } };
+    expect(await transition(api, { id: "a", from: "pending", to: "confirmed" }, later)).toMatchObject(expired);
+    expect(await transition(api, { id: "a", from: "pending", to: "declined" }, later)).toMatchObject(expired);
+    expect(await locate(api, { id: "a", location: "Devoción" }, later)).toMatchObject(expired);
+    const target = { id: "a", start: NOW + 26 * HOUR, end: NOW + 26 * HOUR + 30 * 60_000, day: "2026-12-01", week: "2026-W49" };
+    expect(await reschedule(api, target, LIMITS, later)).toMatchObject(expired);
+  });
+
+  it("refuses to confirm a request whose slot ended a HOLD_TAIL_MS ago, but lets it be declined", async () => {
+    const { api } = await seeded();
+    const { booking } = await book(api, pending("a", 1), LIMITS, NOW);
+    const after = booking!.end + HOLD_TAIL_MS;
+    expect(after).toBeLessThan(booking!.expiresAt);
+    expect(await transition(api, { id: "a", from: "pending", to: "confirmed" }, after)).toMatchObject({ changed: false, why: "lapsed" });
+    expect(await transition(api, { id: "a", from: "pending", to: "declined" }, after)).toMatchObject({ changed: true, booking: { status: "declined" } });
+  });
+
+  it("throws on pending -> expired, which only the deleted Workflow asked for", async () => {
+    const { api } = await seeded();
+    await expect(transition(api, { id: "a", from: "pending", to: "expired" }, NOW)).rejects.toThrow("ledger: pending -> expired is not a transition");
   });
 
   it("frees the slot the moment it declines", async () => {

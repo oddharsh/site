@@ -3,7 +3,7 @@
 //
 // `createTestHarness` boots cal/wrangler.test.toml in a real workerd and hands
 // back the environment as MAGIC PROXIES: `env.BOOKINGS` is miniflare's KV and
-// `env.BOOKING_WORKFLOW` is the real Workflow binding, both driven from this
+// `env.COUNTER` is the real Durable Object namespace, both driven from this
 // process. The route code itself runs HERE, in bun, imported straight from
 // cal/src (preload.ts is what makes that import possible), so a test can stub
 // `globalThis.fetch` and read what the worker would have sent to Resend. That
@@ -21,7 +21,7 @@
 //
 // The proxies do not use `globalThis.fetch`, measured the same day with the
 // network tripwire armed: the run exits 0 with zero recorded escapes.
-// KVNamespace, Workflow and ExecutionContext are GLOBALS here, from the runtime
+// KVNamespace, DurableObjectNamespace and ExecutionContext are GLOBALS here, from the runtime
 // declarations tools/gen-runtime-types.ts writes out of the pinned workerd. The
 // program in config/tsconfig.cal-test.json includes that file, and its header
 // says why the union with bun's globals is the one this repo accepts.
@@ -46,8 +46,6 @@ import { LEDGER_NAME } from "../src/ledger.ts";
 export type CalEnv = {
   // [[kv_namespaces]]
   BOOKINGS: KVNamespace;
-  // [[workflows]]
-  BOOKING_WORKFLOW: Workflow;
   // [[durable_objects.bindings]]: the booking ledger
   COUNTER: DurableObjectNamespace;
   // [vars]

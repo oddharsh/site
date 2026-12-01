@@ -2,22 +2,30 @@
 
 Two TLA+ models of the /coffee booking flow, checked with
 [everystate](https://github.com/mattzcarey/everystate) 0.4.1, a TLC-compatible
-model checker written in Rust.
+model checker written in Rust. The root `package.json` pins it, so
+`bun install` at the repository root installs it.
 
 - `CoffeeLedger.tla` is the design `cal/src/ledger.ts` implements: one Durable
   Object instance owns every booking, and a slot is held because a live booking
-  sits on it.
+  sits on it. A pending request past its window reads as expired, derived on
+  every read and never written (`StatusOf`, `ledger.ts current`), so no actor
+  expires it.
 - `Coffee.tla` is the design before it, as `cal/src` ran at `19665e4c`
   (2026-11-28). It is kept as the record of the findings below.
 
 ```bash
-npm install -g everystate@0.4.1
-bun cal/model/check.ts
+bun run model:check
+bun cal/model/check.ts --full
 ```
 
-`check.ts` takes `EVERYSTATE=<path>` when the binary isn't on `PATH`. It runs in
-about 6 s; `--full` adds all 9 actors with crashes and retries (11.7M states),
-about 45 s. Nothing runs it in CI yet.
+`check.ts` runs the pinned binary from `node_modules/.bin`, or
+`EVERYSTATE=<path>` when it's set. `.github/workflows/model.yml` runs
+`model:check` when `cal/model/`, `package.json` or `bun.lock` changes.
+Measured 2026-12-01 on an M-series Mac under a load average of 24 to 33: the
+default run took a median 6.4 s through that launcher (5.6 to 12.1 s, 5 runs)
+and 4.6 s on the native binary it starts (3.5 to 7.0 s), since the launcher
+adds node's startup to each of the 15 runs. `--full` adds all 8 actors with
+crashes (3.7M states in the largest run) and took 45 s.
 
 ## What each action stands for
 
@@ -25,13 +33,13 @@ about 45 s. Nothing runs it in CI yet.
 |---|---|
 | `Transition(a, "pending", "confirmed")` | `route_approve` → `decide` → `ledger.ts transition` |
 | `Transition(a, "pending", "declined")` | `route_decline` |
-| `Transition("expire", ...)` | `workflow.ts expireIfStillPending`, retried by `step.do` |
 | `Transition("cancel", ...)` | `route_cancel_apply` |
 | `Move` | `route_reschedule_save` → `ledger.ts reschedule` |
 | `BookStart`, `BookCommit` | `route_book`: the `/slots` read, then `ledger.ts book` |
 | `Mail` | the route's `ctx.waitUntil(mail...)` after the ledger answers |
-| `Crash` | a client disconnect cancelling the handler, or a step retry |
+| `Crash` | a client disconnect cancelling the handler |
 | `Holds` | `ledger.ts holds` |
+| `StatusOf` | `ledger.ts current`, applied by every read |
 
 Each DO operation is one step because the Counter handler awaits only storage
 between its first read and its last write (`counter/src/counter.ts`). A change
@@ -41,7 +49,9 @@ that awaits anything else inside a ledger operation breaks that, and the
 ## Bounds and what is left out
 
 - 3 bookings, 2 slots on one day, the daily cap at 1 or 2.
-- Time is one flag: b1's pending window has lapsed or not.
+- Time is one flag: b1's pending window has lapsed or not. The other way a
+  pending request stops holding (its slot ended a day ago, `ledger.ts`
+  `HOLD_TAIL_MS`) isn't modelled.
 - Left out: KV's cross-region lag (it only widened the old windows), the
   calendar feed, the weekly cap (the same code path as the daily one), and the
   90-day sweep.
@@ -75,5 +85,9 @@ A seventh came from reading the design rather than the model: the daily cap
 was counted from a KV list, so two guests on different slots each passed a
 cap of one. `CapHeld` and the `capsOutside` mutant cover it.
 
-Last confirmed against the code on 2026-11-29, in the change that added
-`cal/src/ledger.ts`.
+Findings 2 and 6 involve the expiry Workflow, which the ledger design no longer
+has: `Coffee.tla` keeps its `expire` actor because it models the code as it
+ran then.
+
+Last confirmed against the code on 2026-12-01, in the change that deleted
+`BookingWorkflow` and derived expiry on read.

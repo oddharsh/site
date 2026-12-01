@@ -559,7 +559,6 @@ export function createWorld(seed: number, root: string) {
     ANALYTICS: { sql: () => op("analytics.sql", () => ({ data: [] })) },
     COUNTER: counterNamespace,
     ASSETS: assets,
-    BOOKING_WORKFLOW: workflow,
     CENSUS_WORKFLOW: workflow,
     CF_VERSION_METADATA: { id: "sim-version", tag: "", timestamp: new RealDate(clockStart).toISOString() },
     CF_ACCOUNT_ID: "sim",

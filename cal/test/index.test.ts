@@ -2,16 +2,14 @@
 // dispatching into the harness's workerd, we import the worker and call
 // worker.fetch() directly in THIS process, so the globalThis.fetch stub
 // intercepts its outbound calls. The calendar feed and Resend are both stubbed
-// below. The KV binding, the Workflow binding, the ledger's Durable Object and
-// the working-hours vars come from wrangler.test.toml through the harness (see
-// harness.ts).
+// below. The KV binding, the ledger's Durable Object and the working-hours
+// vars come from wrangler.test.toml through the harness (see harness.ts).
 import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
 import { bootCal, createExecutionContext, waitOnExecutionContext } from "./harness.ts";
 import { routeFetch } from "../../tools/lib/fetch-routes.ts";
 import worker from "../src/index.ts";
 import { sign } from "../../src/worker/lib/sign.ts";
 import { bookSlot, getBooking, listHeld } from "../src/booking.ts";
-import { expireIfStillPending } from "../src/workflow.ts";
 import type { CalEnv } from "./harness.ts";
 
 const SECRET = "integration-signing-secret";
@@ -39,23 +37,10 @@ let mailCalls;
 // attachment rather than by index.
 const guestMail = () => mailCalls.find((m) => m.body.attachments?.[0]?.filename === "coffee.ics");
 const hostMail = () => mailCalls.find((m) => m.body.attachments?.[0]?.filename === "coffee-host.ics");
-let bookingWf;
 let fetchRoutes: ReturnType<typeof routeFetch>;
 beforeEach(async () => {
   // An empty booking pool per test; clearBookings in harness.ts says why.
   await cal.clearBookings();
-
-  // route_book spins up a real expiry-timer instance per booking. Left alone,
-  // each would block on a 7-day waitForEvent inside the harness and leak state
-  // between tests. These integration tests exercise the REQUEST flow, not the
-  // timer, so we deliver the benign "host decided" event to every instance:
-  // the workflow completes immediately as a no-op (it only touches the ledger
-  // on the timeout path), matching what cancelExpiry does in production. The timer's
-  // own logic is covered in workflow.test.js.
-  bookingWf = await cal.worker.introspectWorkflow("BOOKING_WORKFLOW");
-  await bookingWf.modifyAll(async (m) => {
-    await m.mockEvent({ type: "host-decision", payload: { resolved: true } });
-  });
 
   mailCalls = [];
   fetchRoutes = routeFetch({
@@ -73,9 +58,8 @@ beforeEach(async () => {
     },
   });
 });
-afterEach(async () => {
+afterEach(() => {
   fetchRoutes[Symbol.dispose]();
-  await bookingWf.dispose(); // tear down any booking expiry timers this test created
 });
 
 // dispatch a request through the worker and flush ctx.waitUntil (the emails)
@@ -155,6 +139,15 @@ const lastBookingId = () => {
   const id = new URL(link[1]).searchParams.get("t");
   if (!id) throw new Error(`approve link carried no booking id: ${link[1]}`);
   return id;
+};
+// A request made a day more than PENDING_TTL_DAYS (wrangler.test.toml) ago, on
+// an open slot. `created` is the clock the ledger's expiry reads, so this is
+// the request route_book would have written 8 days back.
+const lapsedBooking = async () => {
+  const slot = await firstSlot();
+  const answer = await bookSlot(env, { name: "Old", email: "old@x.dev", topic: "hi", created: Date.now() - 8 * 86_400_000, start: slot.start, end: slot.end });
+  if (!answer.changed) throw new Error(`the ledger refused the lapsed booking: ${answer.why}`);
+  return { id: answer.booking.id, slot };
 };
 
 describe("routing", () => {
@@ -578,8 +571,11 @@ describe("book → approve / decline lifecycle", () => {
       };
     };
 
-    const expired = await fresh();
-    await expireIfStillPending(env, expired.id);
+    const { id: lapsedId } = await lapsedBooking();
+    const expired = {
+      approve: `/approve?t=${lapsedId}&sig=${await sign(`${lapsedId}|approve`, SECRET)}`,
+      decline: `/decline?t=${lapsedId}&sig=${await sign(`${lapsedId}|decline`, SECRET)}`,
+    };
     expect(await headline(expired.approve)).toBe("Expired");
     expect(await headline(expired.decline)).toBe("Expired");
 
@@ -882,23 +878,31 @@ describe("status transitions that race", () => {
     expect(await listHeld(env)).toEqual([]);
   });
 
-  it("the expiry timer and an approve fired together never both win", async () => {
-    const { id, approve } = await pendingBooking();
-    await Promise.all([expireIfStillPending(env, id), dispatch(approve)]);
-    const status = await statusOf(id);
-    expect(status).toBeOneOf(["confirmed", "expired"]);
-    expect(sent("confirmed:")).toBe(status === "confirmed" ? 1 : 0);
-  });
-
-  // Before the ledger, a retried expiry step found the booking already expired
-  // and released nothing, so a throw mid-step leaked the slot (finding 2).
-  it("a rerun of the expiry step changes nothing and leaves the slot free", async () => {
-    const { id, slot } = await pendingBooking();
-    await expireIfStillPending(env, id);
-    await expireIfStillPending(env, id);
+  // Expiry is derived on read (ledger.ts current), so there is no expiry step
+  // left to race an approve or to leak a slot on a retry (finding 2). A request
+  // past its window reads as expired to every route, and nothing moves it.
+  it("a request past its window reads as expired: approve and decline both refuse it, and its slot is free", async () => {
+    const { id, slot } = await lapsedBooking();
+    const link = async (action: string) => `/${action}?t=${id}&sig=${await sign(`${id}|${action}`, SECRET)}`;
     expect(await statusOf(id)).toBe("expired");
+    expect((await dispatch(await link("approve"))).status).toBe(200);
+    expect((await dispatch(await link("decline"))).status).toBe(200);
+    expect((await dispatch(await link("location"))).status).toBe(409);
+    expect(await statusOf(id)).toBe("expired");
+    expect([sent("confirmed:"), sent("re:")]).toEqual([0, 0]);
     expect(await listHeld(env)).toEqual([]);
     expect((await postBook({ name: "Eve", email: "eve@x.dev", topic: "yo", start: slot.start })).status).toBe(200);
+  });
+
+  // The control for the test above: the same booking made today is pending,
+  // holds its slot, and the same approve link confirms it.
+  it("a request inside its window is still pending and approvable", async () => {
+    const { id, slot, approve } = await pendingBooking();
+    expect(await statusOf(id)).toBe("pending");
+    expect(await listHeld(env)).toEqual([{ start: slot.start, end: slot.end }]);
+    await dispatch(approve);
+    expect(await statusOf(id)).toBe("confirmed");
+    expect(sent("confirmed:")).toBe(1);
   });
 
   it("a double-clicked approve sends one invite", async () => {

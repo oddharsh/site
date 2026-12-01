@@ -14,9 +14,9 @@
 //       another open slot, /cancel withdraws it. All three GET a form and POST
 //       the change, and each carries its OWN signature scope, so the link that
 //       names a cafe cannot be replayed to call the coffee off.
-//   5. expiry timer          → a pending booking stops holding its slot after
-//                              PENDING_TTL_DAYS, and its BookingWorkflow then
-//                              marks it expired
+//   5. no answer             → a pending booking stops holding its slot after
+//                              PENDING_TTL_DAYS and reads as expired from then
+//                              on (ledger.ts current)
 //
 // design notes:
 //   - every booking lives in one Durable Object instance (ledger.ts), which
@@ -31,10 +31,9 @@
 //     separately from the guest's invitation, so the host owns and can edit
 //     the entry. an edit made there reaches nobody: /location and its SEQUENCE
 //     bump are still the only path a change takes to the guest.
-//   - abandoned bookings expire via a durable per-booking Workflow, not a cron:
-//     /book spins up one instance (id = booking id) that waits PENDING_TTL_DAYS
-//     for a "host-decision" event; approve/decline fire that event to end it
-//     early, and a timeout marks the booking expired (see cal/src/workflow.ts).
+//   - abandoned bookings expire with no timer and no cron: the ledger derives
+//     `expired` from the record's expiresAt on every read and never writes it,
+//     so a late approve or decline finds the request already expired.
 
 import { BOOK_MAX_STALE_MS } from "./availability.ts";
 import { listOpenSlots } from "./slots.ts";
@@ -62,13 +61,6 @@ import type { BookingAnswers } from "./templates.ts";
 import { cappedRequestBody, jsonResponse } from "../../src/worker/lib/http.ts";
 import { ISLAND_CSP, ISLAND_MARKER } from "../../src/worker/lib/island.ts";
 import { asRecord, asScalarText } from "../../src/worker/lib/parse.ts";
-
-// Re-exported for cal/wrangler.test.toml, whose `main` is this file and whose
-// [[workflows]] entry names BookingWorkflow as its class_name, so the test
-// harness's workerd resolves the class from here. Production's BOOKING_WORKFLOW
-// is bound on the root aadhar-sh Worker, which exports the class from
-// cal/src/workflow.ts itself (src/worker/index.ts).
-export { BookingWorkflow } from "./workflow.ts";
 
 export default {
   async fetch(req, env, ctx) {
@@ -269,22 +261,6 @@ async function route_book(req, env, ctx) {
   }
   const booking = answer.booking;
 
-  // spin up the durable expiry timer for this booking. Instance id = booking id,
-  // so approve/decline can address it directly. Best-effort + guarded: if the
-  // binding is missing the booking still works and only loses auto-expiry, and
-  // no cron backs it up.
-  if (env.BOOKING_WORKFLOW) {
-    ctx.waitUntil(
-      (async () => {
-        try {
-          await env.BOOKING_WORKFLOW.create({ id: booking.id, params: { id: booking.id } });
-        } catch (e) {
-          console.error("booking workflow create failed", e?.stack || e);
-        }
-      })(),
-    );
-  }
-
   // sign approve/decline links so only someone with the secret can act on them
   const approveSig = await sign(`${booking.id}|approve`, env.SIGNING_SECRET);
   const declineSig = await sign(`${booking.id}|decline`, env.SIGNING_SECRET);
@@ -303,34 +279,16 @@ async function route_book(req, env, ctx) {
   return htmlPage(successPage(env));
 }
 
-// tell a booking's expiry timer the host has acted, so it stops waiting and
-// completes instead of sitting idle until the PENDING_TTL_DAYS timeout. Fire-
-// and-forget: if the instance is already gone (completed/expired), sendEvent
-// throws and we swallow it — the route already owns the state transition, so a
-// missed cancel only means the workflow times out later and no-ops on the guard.
-function cancelExpiry(env, ctx, id) {
-  if (!env.BOOKING_WORKFLOW) return;
-  ctx.waitUntil(
-    (async () => {
-      try {
-        const instance = await env.BOOKING_WORKFLOW.get(id);
-        await instance.sendEvent({ type: "host-decision", payload: { resolved: true } });
-      } catch {
-        /* instance already finished or never created */
-      }
-    })(),
-  );
-}
-
 async function route_approve(req, env, ctx, url) {
   const id = url.searchParams.get("t");
   const sig = url.searchParams.get("sig");
   if (!id || !sig || !(await verify(`${id}|approve`, sig, env.SIGNING_SECRET))) {
     return failPage(env, 401, "approval link invalid or expired.");
   }
-  // Only the request that WINS pending -> confirmed sends the invite. A decline,
-  // the expiry timer or a second click may race it, and the ledger lets exactly
-  // one of them move the booking; the losers render what it holds now.
+  // Only the request that WINS pending -> confirmed sends the invite. A decline
+  // or a second click may race it, and the ledger lets exactly one of them move
+  // the booking; the losers render what it holds now, which is `expired` once
+  // the request outlived PENDING_TTL_DAYS.
   const answer = await decide(env, id, { from: "pending", to: "confirmed" });
   if (!answer.booking) {
     return failPage(env, 404, "booking not found (already expired?).");
@@ -350,7 +308,6 @@ async function route_approve(req, env, ctx, url) {
   // plain PUBLISH copy they own outright. See buildICS in email.ts. The links
   // ride the host copy because it is the mail the host keeps.
   ctx.waitUntil(mailBooking(env, confirmed, "confirmed", links));
-  cancelExpiry(env, ctx, id); // end the durable timer early
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env))); // pending slot resolved
   return htmlPage(confirmedPage(confirmed, env, /*already=*/ false, links.location, links));
 }
@@ -529,7 +486,6 @@ async function route_cancel_apply(req, env, ctx) {
   const answer = await decide(env, id, { from: "confirmed", to: "cancelled" });
   if (!answer.changed) return changedUnderfoot(env);
   const cancelled = answer.booking;
-  cancelExpiry(env, ctx, id);
   ctx.waitUntil(mailBooking(env, cancelled, "cancelled"));
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env)));
   return htmlPage(cancelledPage(cancelled, env));
@@ -554,7 +510,6 @@ async function route_decline(req, env, ctx, url) {
   }
   const declined = answer.booking;
   ctx.waitUntil(sendDecline(env, declined));
-  cancelExpiry(env, ctx, id); // end the durable timer early
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env))); // slot freed again
   return htmlPage(declinedPage(declined, env, /*already=*/ false));
 }

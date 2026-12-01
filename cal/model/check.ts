@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// Model-checks the coffee booking design with everystate (a TLA+ checker; see
-// README.md for how to get it). Exits 0 only when every run comes out as
+// Model-checks the coffee booking design with everystate (a TLA+ checker,
+// pinned in the root package.json). Exits 0 only when every run comes out as
 // expected:
 //   - the ledger design (CoffeeLedger.tla) keeps every property,
 //   - each planted mutant of it fails the property it targets, which is what
@@ -8,15 +8,16 @@
 //   - the one gap the design keeps (mail at most once) still shows,
 //   - and each finding against the pre-ledger design (Coffee.tla) still fails.
 //
-//   bun cal/model/check.ts           about 3 s: every run but the two largest
-//   bun cal/model/check.ts --full    adds all 9 actors with crashes, about 45 s
+//   bun run model:check              every run but the two largest
+//   bun cal/model/check.ts --full    adds all 8 actors with crashes
+// README.md has the measured times.
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const DIR = import.meta.dir;
-const EVERYSTATE = process.env.EVERYSTATE ?? "everystate";
+const EVERYSTATE = process.env.EVERYSTATE ?? join(DIR, "..", "..", "node_modules", ".bin", "everystate");
 const FULL = process.argv.includes("--full");
 
 // Each constant as the TLA+ text the .cfg carries.
@@ -26,7 +27,7 @@ const flag = (value: boolean) => (value ? "TRUE" : "FALSE");
 const set = (values: string[]) => `{${values.map(text).join(", ")}}`;
 type Run = { name: string; spec: string; constants: Constants; invariants: string[]; properties?: string[]; expect: "ok" | "fail"; full?: boolean };
 
-const ALL = ["approve", "approve2", "decline", "expire", "resched", "resched2", "cancel", "book2", "book3"];
+const ALL = ["approve", "approve2", "decline", "resched", "resched2", "cancel", "book2", "book3"];
 const SAFETY = ["OneHolderPerSlot", "CapHeld", "NoMixedSignals"];
 const ledger = (c: Partial<{ actors: string[]; start: string; limit: number; crashes: boolean; mutant: string }>): Constants => ({
   Actors: set(c.actors ?? ALL),
@@ -167,7 +168,7 @@ for (const run of RUNS) {
   const t0 = performance.now();
   const child = spawnSync(EVERYSTATE, ["-json", "-workers", "auto", "-config", config, join(DIR, `${run.spec}.tla`)], { encoding: "utf8" });
   if (child.error) {
-    console.error(`check: cannot run ${EVERYSTATE} (${child.error.message}). README.md says how to install it.`);
+    console.error(`check: cannot run ${EVERYSTATE} (${child.error.message}). Run \`bun install\` at the repository root.`);
     process.exit(2);
   }
   const result = JSON.parse(child.stdout.trim().split("\n").at(-1) ?? "{}");

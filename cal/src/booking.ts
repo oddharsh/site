@@ -16,7 +16,7 @@
 
 import type { Interval } from "./availability.ts";
 import { ymd, yw } from "./availability.ts";
-import { LEDGER_NAME } from "./ledger.ts";
+import { current, LEDGER_NAME } from "./ledger.ts";
 import { asRecord } from "../../src/worker/lib/parse.ts";
 import type { Answer, LedgerBooking, Limits, Reply, Slot } from "./ledger.ts";
 
@@ -152,7 +152,12 @@ export async function setLocation(env, id: string, location: string): Promise<An
 /** One booking, for rendering a page about it. */
 export async function getBooking(env, id: string): Promise<Booking | null> {
   const reply = await call(env, "get", { id });
-  if (!reply.ok && reply.error === "unseeded") return legacyBooking(env, id);
+  if (!reply.ok && reply.error === "unseeded") {
+    // The same rule the ledger reads by, so a lapsed request reads as expired
+    // whichever store answers.
+    const raw = await legacyBooking(env, id);
+    return raw ? current(ledgered(env, raw), Date.now()) : null;
+  }
   return result<Booking | null>("get", reply);
 }
 
