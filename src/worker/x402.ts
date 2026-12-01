@@ -19,6 +19,7 @@ import type { Env, SiteRequest } from "./lib/env.ts";
 import { servePrecompressedAsset } from "./lib/assets.ts";
 import { jsonResponse } from "./lib/http.ts";
 import { renderLlmsFull, WRITING_HEADING } from "./lib/llms-full.ts";
+import { readPosts } from "./writing.ts";
 import type { LlmsFullDoc } from "./lib/llms-full.ts";
 
 const X402_VERSION = 1;
@@ -162,20 +163,11 @@ async function llmsFullResponse(request: SiteRequest, env: Env, url: URL, extraH
     const r = await env.ASSETS.fetch(new Request(new URL(path, url)));
     return r.ok ? await r.text() : null;
   };
-  return new Response(await assembleWritingOnly(grab), { headers });
+  return new Response(await assembleWritingOnly(env, grab), { headers });
 }
 
-async function assembleWritingOnly(grab: (path: string) => Promise<string | null>) {
-  const [llms, postsRaw] = await Promise.all([grab("/llms.txt"), grab("/writing/posts.json")]);
-  // Annotated because `let posts = []` infers `never[]`, which makes `p` below
-  // `never` and every field read on it an error. The shape is the registry's,
-  // src/content/writing/posts.json.
-  let posts: Array<{ slug: string; title: string; date: string }> = [];
-  try {
-    posts = JSON.parse(postsRaw || "[]");
-  } catch (_e) {
-    // A posts.json that won't parse inlines no writing posts.
-  }
+async function assembleWritingOnly(env: Env, grab: (path: string) => Promise<string | null>) {
+  const [llms, posts] = await Promise.all([grab("/llms.txt"), readPosts(env)]);
   const docs = (
     await Promise.all(
       posts.map(async (p): Promise<LlmsFullDoc | null> => {
