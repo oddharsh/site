@@ -285,7 +285,7 @@ async function fetchSource(url) {
 // Stripping is the SAFE direction for this check. Removing too much loses a link
 // and refuses a real mention; removing too little credits a fake one. So an
 // unterminated region swallows the rest of the document on purpose.
-const INERT_REGIONS = /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|svg|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const INERT_REGIONS = /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|svg|noscript)\b[\s\S]*?(?:<\/\1(?=[\s/>])[^>]*>|$)/gi;
 
 export function documentContent(html) {
   return String(html ?? "").replace(INERT_REGIONS, " ");

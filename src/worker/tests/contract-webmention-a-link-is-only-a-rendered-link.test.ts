@@ -7,10 +7,9 @@
 // beside or without a real anchor, and asserts the verdict is exactly "is
 // there a real <a href> that resolves to the target".
 //
-// Inert regions close with `</tag>` or `</tag >` here, the closes
-// documentContent reads. It doesn't end a region at `</script bar>` or
-// `</script/>` (2026-12-01), which refuses a real mention after one; that is
-// the direction its comment chooses, so the generator leaves those closes out.
+// Inert regions close in every shape the tokenizer accepts. documentContent
+// ended one only at `</tag>` or `</tag >` until 2026-12-01, so `</script bar>`
+// or `</script/>` swallowed the rest of the page and refused a real mention.
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { rng } from "../../../tools/lib/sim-world.ts";
 import { linksTo } from "../webmention.ts";
@@ -52,7 +51,7 @@ function inert(r: Rng, closed: boolean) {
   if (r.int(0, 2) === 0) return `<!-- draft: ${inner}${closed ? " -->" : ""}`;
   const tag = r.pick(INERT);
   const open = r.pick([`<${tag}>`, `<${tag.toUpperCase()} id="x">`]);
-  return open + inner + (closed ? r.pick([`</${tag}>`, `</${tag} >`]) : "");
+  return open + inner + (closed ? r.pick([`</${tag}>`, `</${tag} >`, `</${tag} bar>`, `</${tag}/>`, `</${tag.toUpperCase()}\t\n>`]) : "");
 }
 
 test("linksTo credits exactly the pages that render a link to the target", () => {
