@@ -84,7 +84,9 @@ export async function swrKV<T>(env, ctx, key, ttl, buildFn: () => T | Promise<T>
       const read = await kv.getWithMetadata(key, cacheTtl ? { type, cacheTtl } : { type });
       value = read.value;
       fresh = isStampFresh(read.metadata, ttl);
-    } catch {}
+    } catch {
+      // A KV failure reads as a miss, so the caller recomputes.
+    }
 
     if (isValid(value)) {
       if (!fresh && ctx) {
@@ -184,7 +186,9 @@ export function notModifiedIfFresh(request, response) {
   // decide not to serve in assets.js.
   try {
     response.body?.cancel();
-  } catch {}
+  } catch {
+    // Cancel only frees a body nobody reads; one already closed has nothing to free.
+  }
   return new Response(null, { status: 304, headers });
 }
 

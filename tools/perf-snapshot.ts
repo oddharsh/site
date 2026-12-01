@@ -178,7 +178,9 @@ async function record(outPath, label) {
     let br = null;
     try {
       br = (await readFile(`${BUILD}/a/${name}.br`)).length;
-    } catch {}
+    } catch {
+      // No .br twin: br stays null and the row reports the raw size alone.
+    }
     const raw = (await readFile(`${BUILD}/a/${name}`)).length;
     // The understanding-check payloads (build.ts step 5d) are one file per page.
     // They fold into ONE row, because the nightly series keeps every

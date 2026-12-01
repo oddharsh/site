@@ -417,7 +417,7 @@ export function createRun(options) {
     D.body.appendChild(win);
     var bd = (win.querySelector(".bd") as HTMLElement & {_iv?: number});
     if (!bd) throw new Error("Accessory window is missing its body");
-    try { a.build(bd); } catch (e) {}
+    try { a.build(bd); } catch (e) { /* An accessory that throws while building opens an empty window rather than breaking the Run dialog. */ }
     accFront(win);
     var btn = el('<button class="axp-pin axp-acc-btn" title="' + a.hint + '"><span class="fav" aria-hidden="true">' + a.icon + '</span><span class="lbl">' + a.label + '</span></button>');
     var bar = D.getElementById("axp-taskbar"), spacer = D.getElementById("axp-spacer");
@@ -460,7 +460,7 @@ export function createRun(options) {
       accFront(win);
       var r = win.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = r.left, oy = r.top;
       var nx = ox, ny = oy, top = inset("sa-t"), floor = innerHeight - 36 - inset("sa-b");
-      try { tb.setPointerCapture(e.pointerId); } catch (er) {}
+      try { tb.setPointerCapture(e.pointerId); } catch (er) { /* Capture throws if the pointer lifted before this ran; the drag works without it. */ }
       win.classList.add("axp-dragging");   // earn-it: will-change on for the gesture, off on drop
       function mv(ev) {
         nx = Math.max(0, Math.min(innerWidth - 40, ox + ev.clientX - sx));

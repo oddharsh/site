@@ -555,7 +555,9 @@ async function resolveWorkCalendar(shortUrl: string, env: Env, ctx: ExecutionCon
       // negative-lookup behaviour before revisiting.
       const cached = await env.RN_KV.get(WORK_CAL_CACHE_KEY);
       if (cached && isResolvedCalendarUrl(cached)) return cached;
-    } catch {}
+    } catch {
+      // A KV failure falls through to resolving the calendar URL live.
+    }
   }
   const resolved = await followToCalendar(shortUrl);
   if (resolved && env.RN_KV) {
@@ -566,7 +568,9 @@ async function resolveWorkCalendar(shortUrl: string, env: Env, ctx: ExecutionCon
     else {
       try {
         await write;
-      } catch {}
+      } catch {
+        // A failed cache write means the next visit resolves the URL again.
+      }
     }
   }
   return resolved;
@@ -640,7 +644,9 @@ async function routeSerendipity(request: SiteRequest, env: Env, ctx: ExecutionCo
       if (response.status !== 404) return response;
       try {
         await response.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
     }
   }
   const response = await handleSerendipity(request, env, ctx, url);
@@ -793,7 +799,9 @@ async function routeAround(request: SiteRequest, env: Env, _ctx: ExecutionContex
     const busted = await refreshAroundSnapshot(request, env, url);
     try {
       await busted?.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
   }
   return serveBuiltPage(request, env, url, {
     headers: { ...GENERATED_PAGE_HEADERS, "x-robots-tag": "noindex" },
@@ -898,7 +906,9 @@ async function routeImagesManifest(request: SiteRequest, env: Env, _ctx: Executi
   if (response.status !== 404) return response;
   try {
     await response.body?.cancel();
-  } catch {}
+  } catch {
+    // Cancel only frees a body nobody reads; one already closed has nothing to free.
+  }
   return handleImagesManifest();
 }
 

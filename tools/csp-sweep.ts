@@ -85,7 +85,9 @@ for (const path of paths) {
       if (f === page.mainFrame()) continue;
       try {
         violations.push(...(await f.evaluate(() => globalThis.__csp || [])));
-      } catch {}
+      } catch {
+        // A frame that navigated or detached mid-sweep has no violations to read.
+      }
     }
   } catch (e) {
     errors.push(`navigation: ${String(e).split("\n")[0]}`);

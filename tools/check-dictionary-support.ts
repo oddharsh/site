@@ -178,7 +178,9 @@ const report = (name, ok, detail) => {
   const offered = home.headers.get("link")?.match(/<([^>]+)>;\s*rel="compression-dictionary"/)?.[1] || null;
   try {
     await home.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   const liveHash = parseFamilyDictionary(offered?.split("/").pop() ?? "");
   if (problem) report("family dictionary is committed", false, problem);
   else if (!liveHash) report("family dictionary is committed", false, "production's homepage advertises no rel=compression-dictionary Link");
@@ -203,7 +205,9 @@ const report = (name, ok, detail) => {
   const offered = page.headers.get("link")?.match(/<([^>]+)>;\s*rel="compression-dictionary"/)?.[1];
   try {
     await page.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   if (!offered) {
     report("page html (resample)", false, "no rel=compression-dictionary Link on the page — is PAGE_DICTIONARY populated?");
   } else {
@@ -383,7 +387,9 @@ const report = (name, ok, detail) => {
   const pcc = p.headers.get("cache-control") || "";
   try {
     await p.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   // The offer and the policy have to agree in BOTH directions. Advertising a dictionary
   // no browser will keep is the bug this check was written for; silently dropping the
   // offer on a page whose policy WOULD have kept it is the per-page tier going dark
@@ -463,7 +469,9 @@ const report = (name, ok, detail) => {
   const pce = plain.headers.get("content-encoding");
   try {
     await plain.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   report("no dictionary gets no delta", pce !== "dcz", pce === "dcz" ? "a request with no Available-Dictionary was served dcz — undecodable" : `ce=${pce}`);
 }
 console.log(

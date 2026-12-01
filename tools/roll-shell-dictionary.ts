@@ -490,7 +490,9 @@ else {
       const offered = home.headers.get("link")?.match(/<([^>]+)>;\s*rel="compression-dictionary"/)?.[1];
       try {
         await home.body?.cancel();
-      } catch {}
+      } catch {
+        // Only the headers matter here; the body is dropped either way.
+      }
       if (!offered) {
         console.error(`family:roll --live: no rel="compression-dictionary" Link on ${ORIGIN}/. Refusing to roll.`);
         process.exit(1);

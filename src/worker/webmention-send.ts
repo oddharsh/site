@@ -270,7 +270,9 @@ export async function mentionablePages(env, origin) {
       for (const p of Array.isArray(posts) ? posts : []) {
         if (p && asText(p.slug) !== null) paths.push(`/writing/${p.slug}`);
       }
-    } catch {}
+    } catch {
+      // Without posts.json this run checks pages only.
+    }
   }
   return paths.map((p) => origin + p);
 }

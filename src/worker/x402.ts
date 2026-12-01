@@ -173,7 +173,9 @@ async function assembleWritingOnly(grab: (path: string) => Promise<string | null
   let posts: Array<{ slug: string; title: string; date: string }> = [];
   try {
     posts = JSON.parse(postsRaw || "[]");
-  } catch (_e) {}
+  } catch (_e) {
+    // A posts.json that won't parse inlines no writing posts.
+  }
   const docs = (
     await Promise.all(
       posts.map(async (p): Promise<LlmsFullDoc | null> => {

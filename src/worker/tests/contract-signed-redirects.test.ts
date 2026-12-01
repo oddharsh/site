@@ -146,7 +146,9 @@ test("self-dispatch stays unsigned and a failed local binding never falls throug
           };
           try {
             await run(binding === "SELF_FETCH" ? { SELF_FETCH: broken } : { ASSETS: { fetch: broken } });
-          } catch {}
+          } catch {
+            // run() is meant to throw here; the assertion below checks it made no unsigned fallback.
+          }
           assert.equal(seen.length, 0, "a binding failure is not authorization for an unsigned external fallback");
         }
       },

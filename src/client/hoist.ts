@@ -361,7 +361,9 @@ export function createHoist(o: {
         if (!target) return;
         try {
           if (!target.matches(":focus-visible")) return;
-        } catch (_) {}
+        } catch (_) {
+          // Engines without :focus-visible throw here, and their focus still gets the tip.
+        }
         showAnchored(target); // keyboard focus is deliberate: no cold delay
       });
       document.addEventListener("focusout", (e) => {

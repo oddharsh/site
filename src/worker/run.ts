@@ -57,7 +57,9 @@ async function resolve(cmd, env, request) {
       const hit = Array.isArray(posts) && posts.find((p) => p.slug && p.slug.toLowerCase() === q);
       if (hit) return `/writing/${hit.slug}`;
     }
-  } catch {}
+  } catch {
+    // Without posts.json the name skips the post lookup and resolves against pages below.
+  }
   if (/^[a-z0-9_@-]+$/i.test(q)) {
     const hit = PHOTO_POOL.find((p) => p.stem.toLowerCase() === q);
     if (hit) return `/images/full/${encodeURIComponent(hit.full).replace(/%2F/g, "/")}`;

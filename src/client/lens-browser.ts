@@ -440,7 +440,9 @@
           var json: any = null;
           try {
             json = JSON.parse(text);
-          } catch (_e) {}
+          } catch (_e) {
+            // A body that isn't JSON leaves json null, and the branch below reports it.
+          }
           if (!json) {
             throw new Error(
               "the server answered with " +

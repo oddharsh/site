@@ -260,12 +260,11 @@ correctness = "error"
 # tier of that script. allowShortCircuit covers the `x && f()` twin.
 "no-unused-expressions" = ["error", { allowTernary = true, allowShortCircuit = true }]
 
-# An empty block anywhere but a catch is a branch, loop or function body that
-# was meant to do something and does nothing. allowEmptyCatch keeps the 96 empty
-# catches the no-unused-vars note above covers, the house form for a failure the
-# caller survives. Without the option the rule reported exactly those 96 and
-# nothing else (2026-12-01). One of Bun's held-back defaults, adopted.
-"no-empty" = ["error", { allowEmptyCatch = true }]
+# An empty block is a branch, loop or function body that was meant to do
+# something and does nothing. A catch that survives a failure on purpose says
+# why inside its braces, so the reason sits where the next reader of that
+# catch looks. One of Bun's held-back defaults, adopted.
+"no-empty" = "error"
 
 # OFF because its AUTOFIX introduced a real regression here, measured
 # 2026-08-14. In webmention.js the spread is load-bearing:
@@ -636,8 +635,11 @@ files = ["cal/test/**"]
 # The minifier fixtures are frozen bytes: tools/lib/upstream-watches.ts measures
 # oxc-minify's brotli output on exactly these files against SWC's 5,786 B, so an
 # edit would move the number it compares. They're also JavaScript, where the
-# `: unknown` this rule asks for can't be written.
+# `: unknown` this rule asks for can't be written. no-empty is off for the same
+# frozen bytes: their 3 empty catches are copies of src/client code that carries
+# the reason.
 [[lint.overrides]]
 files = ["tools/fixtures/minify-parity/**"]
 [lint.overrides.rules]
 "typescript/use-unknown-in-catch-callback-variable" = "off"
+"no-empty" = "off"
