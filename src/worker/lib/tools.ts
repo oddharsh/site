@@ -17,6 +17,7 @@ import { currentPlaylistId, getTracksSWR } from "../rn.ts";
 import { NLWEB_MODES, nlwebAsk, parseAskRequest } from "../nlweb.ts";
 import { searchSite } from "../search.ts";
 import { mcpTool } from "./mcp-tools.ts";
+import type { ToolDefinition } from "./mcp-tools.ts";
 import { ASK_LIMITS, CHANGE_RADAR_LIMITS, PHOTO_QUERY_LIMITS, SEARCH_LIMITS } from "./api-limits.ts";
 // This registry imports serendipity, the reverse of the established direction
 // (serendipity already imports lib/desktop.ts, lib/mcp-protocol.ts and other lib/
@@ -65,6 +66,7 @@ const DATA_TOOL_DEFINITIONS = [
     // (`url`/`name`/`site`/`score`/`description`/`schema_object`). A caller who
     // wants a schema.org object per hit wants this one.
     name: "ask",
+    annotations: { readOnlyHint: true },
     operationId: "askSite",
     description:
       "Ask aadhar.sh a natural-language question and get NLWeb-shaped results: for each match a url, name, site, score (0-100), description, and a schema.org schema_object. Retrieval is lexical over the site's own corpus and descriptions are extractive, so this returns the passages that answer the question rather than a written answer. mode=summarize and mode=generate are refused by name: this origin runs no language model.",
@@ -94,6 +96,7 @@ const DATA_TOOL_DEFINITIONS = [
   },
   {
     name: "search_site",
+    annotations: { readOnlyHint: true },
     operationId: "searchSite",
     description:
       "Search the public pages, writing, garage notes, and utility descriptions on aadhar.sh by keyword. Returns ranked hits, each with a url, title, kind and snippet. Use it to find a page on this site; use ask when you want NLWeb's result shape with a schema.org object per hit.",
@@ -108,6 +111,7 @@ const DATA_TOOL_DEFINITIONS = [
   },
   {
     name: "now_playing",
+    annotations: { readOnlyHint: true },
     operationId: "getNowPlaying",
     description:
       "Read what Aadharsh is listening to right now: the current rn playlist's id and name and its tracks, each with title, artists, duration and Spotify link. A cold cache may refresh from the public Spotify embed using AadharshBot.",
@@ -115,6 +119,7 @@ const DATA_TOOL_DEFINITIONS = [
   },
   {
     name: "photo_query",
+    annotations: { readOnlyHint: true },
     operationId: "queryPhotos",
     description:
       'Search the photo archive. `q` is free text scored per term across caption, EXIF and an offline term expansion, so "classic chrome bridge" matches film and subject; camera, lens, film, recipe and from/to are exact filters. Results carry `score`, `matched` (fields that answered) and a `recipe` card of in-camera settings. `ranking.mode` is all-terms, partial or no-match; `ranking.dropped` and `ranking.common` name ignored terms. GPS and unlisted EXIF are never returned.',
@@ -138,6 +143,7 @@ const DATA_TOOL_DEFINITIONS = [
   },
   {
     name: "coffee_availability",
+    annotations: { readOnlyHint: true },
     operationId: "getCoffeeAvailability",
     description:
       "Read the open coffee-chat slots with Aadharsh, in the host timezone, plus the booking URL. Use it before suggesting a time to meet. If the calendar is stale or unavailable, the result is explicitly unavailable and contains no slots.",
@@ -145,6 +151,7 @@ const DATA_TOOL_DEFINITIONS = [
   },
   {
     name: "change_radar",
+    annotations: { readOnlyHint: true },
     operationId: "getChangeRadar",
     description:
       "Read what changed recently across the sites AadharshBot crawls daily (the VC neighborhood on /around): per target, which of status, final URL, title, description, content type, robots and content moved, when, and how severe. Raw crawled bodies are not stored or returned.",
@@ -152,6 +159,7 @@ const DATA_TOOL_DEFINITIONS = [
   },
   {
     name: "lens_inspect",
+    annotations: { readOnlyHint: true },
     parametersFrom: "inspectUrl",
     outputFrom: "LensSummary",
     description:
@@ -165,6 +173,7 @@ const DATA_TOOL_DEFINITIONS = [
     // rather than zero, and `phases` says so, because "no agent doors" and
     // "nobody looked" are different claims.
     name: "lens_page",
+    annotations: { readOnlyHint: true },
     parametersFrom: "inspectUrl",
     outputFrom: "LensSummary",
     description:
@@ -173,6 +182,7 @@ const DATA_TOOL_DEFINITIONS = [
   },
   {
     name: "lens_compare",
+    annotations: { readOnlyHint: true },
     parametersFrom: "compareUrls",
     outputFrom: "LensComparisonValue",
     description:
@@ -188,6 +198,7 @@ const DATA_TOOL_DEFINITIONS = [
   // `document.modelContext`, and a second schema to keep in step with the pool.
   {
     name: "find_events",
+    annotations: { readOnlyHint: true },
     description:
       "Search the Serendipity event pool (community events worth going to, and who's RSVP'd) by keyword. Returns events the pool's contributors actually said yes to; pass rsvp:\"all\" to include events that were only browsed.",
     inputSchema: {
@@ -250,7 +261,7 @@ const DATA_TOOL_DEFINITIONS = [
       ["when", "rsvp", "total", "returned", "events"],
     ),
   },
-];
+] satisfies ToolDefinition[];
 
 // Component schemas from lib/openapi.ts that a tool returns without a REST
 // operation of its own: the Lens summaries (lensObservationSummary) and an

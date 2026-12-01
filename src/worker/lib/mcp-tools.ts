@@ -5,12 +5,18 @@
 // Keeping the decoration here means /ask, /mcp, /serendipity/mcp, the
 // browser-side WebMCP bridge, and the published server cards see one shape.
 //
-// The DEFAULT is the shape most of this site's tools actually have: read a
-// public thing on this origin, return it, change nothing. A tool that is not
-// that says so on its own definition, next to the code that makes it untrue —
-// see `representation_capture` in mcp.ts, which writes a row. Defaults that
-// have to be true for every tool are the ones that quietly become lies when
-// somebody adds the next tool on another branch.
+// The DEFAULTS are the shape most of this site's tools actually have: return a
+// thing without destroying anything, the same answer twice. A tool that is not
+// that says so on its own definition, next to the code that makes it untrue.
+// Defaults that have to be true for every tool are the ones that quietly become
+// lies when somebody adds the next tool on another branch.
+//
+// readOnlyHint has no default, because it decides more than a hint: preview
+// URLs run production bindings, and lib/preview.ts refuses a tool there only
+// when it says readOnlyHint: false. Until 2026-12 the default was true, so a
+// new writer that forgot the flag ran on every preview against production
+// data. Every definition now states it, the type requires it, and mcpTool
+// throws at module load on one that doesn't.
 
 const OPEN_WORLD_TOOLS = new Set([
   "now_playing",
@@ -79,7 +85,18 @@ function titleFor(name) {
     .map((word) => word[0].toUpperCase() + word.slice(1))
     .join(" ");
 }
-export function mcpTool(tool, { title, openWorldHint }: { title?: string; openWorldHint?: boolean } = {}) {
+/** A tool definition as its module writes it. Only the fields this file reads are named. */
+export type ToolDefinition = {
+  name: string;
+  title?: string;
+  outputSchema?: unknown;
+  annotations: { readOnlyHint: boolean } & Record<string, unknown>;
+} & Record<string, unknown>;
+
+export function mcpTool<T extends ToolDefinition>(tool: T, { title, openWorldHint }: { title?: string; openWorldHint?: boolean } = {}) {
+  // The type proves this for every typed definition; this proves it for any
+  // that reach here as `any`, before the server answers its first call.
+  if (typeof tool.annotations?.readOnlyHint !== "boolean") throw new Error(`mcp tool ${tool.name}: annotations.readOnlyHint must say whether it writes`);
   return {
     ...tool,
     title: tool.title || title || titleFor(tool.name),
@@ -88,7 +105,9 @@ export function mcpTool(tool, { title, openWorldHint }: { title?: string; openWo
     // idempotent, which matters because DATA_TOOLS is decorated once in
     // lib/tools.ts and again when mcp.ts composes it into MCP_TOOLS.
     annotations: {
-      readOnlyHint: true,
+      // First, where the default used to put it, so the server cards
+      // tools/gen-mcp-cards.ts writes keep their bytes.
+      readOnlyHint: tool.annotations.readOnlyHint,
       destructiveHint: false,
       idempotentHint: true,
       openWorldHint: openWorldHint ?? OPEN_WORLD_TOOLS.has(tool.name),
