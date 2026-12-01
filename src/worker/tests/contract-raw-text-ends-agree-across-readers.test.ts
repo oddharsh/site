@@ -8,11 +8,9 @@
 // generates the shapes, the case, and decoys inside the body, and runs every
 // reader on the same document, so a reader that drifts from the rest fails here.
 //
-// What each reader is held to is what its fix claimed. contentOf and
-// lensMarkdown close on `</script\b[^>]*>`, so they also close on `</script-x>`,
-// which the tokenizer reads as a different element. That divergence is real on
-// HEAD (2026-12-01) and left out of their decoys; the closeTagSource readers
-// get it. webmention.ts's documentContent is left out entirely: its inert-region
+// contentOf and lensMarkdown closed on `</script\b[^>]*>` until 2026-12-01, so
+// `</script-x>`, which the tokenizer reads as a different element, ended their
+// script early; every reader now gets the same decoys. webmention.ts's documentContent is left out entirely: its inert-region
 // strip closes only on `</script\s*>`, which is the safe direction for its job.
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { rng } from "../../../tools/lib/sim-world.ts";
@@ -34,37 +32,43 @@ const flipCase = (r: Rng, s: string) =>
 const CLOSE_TAILS = [">", " >", "\t\n bar>", "/>", " x=1>", "\f>", "\n>", '  type="x" >'];
 // Not a close: a longer name, or `</` not followed by the name.
 const LETTER_DECOYS = ["</scriptfoo>", "</scripts>", "< /script>", "</ script>", "<\\/script>"];
-const NAME_DECOYS = ["</script-x>", "</script_y>"];
+const NAME_DECOYS = ["</script-x>", "</script_y>", "</script\u00a0x>"];
 
-function page(r: Rng, decoys: readonly string[]) {
+// A custom element whose name starts with "script" is ordinary rendered markup,
+// so the text after it must survive too (VIS3). Chosen by case number, not by
+// the generator, so adding it moved no other case.
+const CUSTOM = '<script-x data-a="1">custom</script-x><p>Between VIS3</p>';
+
+function page(r: Rng, decoys: readonly string[], custom = false) {
   const close = "</" + flipCase(r, "script") + r.pick(CLOSE_TAILS);
   const body = ["SECRET1", r.pick(decoys), "SECRET2", '"/a/sec.deadbeef.js"', r.pick(decoys), "SECRET3"].join(" ");
   const open = r.pick(["<script>", '<script type="module">', "<SCRIPT>"]);
   const html =
     "<p>Before VIS0</p>" +
+    (custom ? CUSTOM : "") +
     open +
     body +
     close +
     "<p>After VIS1 /a/prose.0123abcd.js</p>" +
     r.pick(["<script>tail()</script>", "<script>t()</script >", ""]) +
     "<p>End VIS2</p>";
-  return { html, close };
+  return { html, close, visible: custom ? ["VIS0", "VIS1", "VIS2", "VIS3"] : ["VIS0", "VIS1", "VIS2"] };
 }
 
-const shows = (out: string, label: string) => {
+const shows = (out: string, label: string, visible: string[]) => {
   assert.doesNotMatch(out, /SECRET/, `${label}: a script body leaked`);
-  for (const v of ["VIS0", "VIS1", "VIS2"]) assert.match(out, new RegExp(v), `${label}: lost ${v}`);
+  for (const v of visible) assert.match(out, new RegExp(v), `${label}: lost ${v}`);
 };
 
 test("the closeTagSource readers agree with the tokenizer on every close and decoy", () => {
   const seed = 0x91fc3551;
   const r = rng(seed);
   for (let n = 0; n < 1500; n++) {
-    const { html, close } = page(r, [...LETTER_DECOYS, ...NAME_DECOYS]);
+    const { html, close, visible } = page(r, [...LETTER_DECOYS, ...NAME_DECOYS], n % 3 === 1);
     const label = `seed ${seed}, case ${n}, close ${JSON.stringify(close)}`;
-    shows(stripRawText(html, "script"), `${label}, stripRawText`);
+    shows(stripRawText(html, "script"), `${label}, stripRawText`, visible);
     for (const format of ["markdown", "text"] as const)
-      shows(readDocument(`<body><main>${html}</main></body>`, { format }).body, `${label}, readDocument ${format}`);
+      shows(readDocument(`<body><main>${html}</main></body>`, { format }).body, `${label}, readDocument ${format}`, visible);
     assert.deepEqual(
       pageLoads(html).map((l) => l.url),
       ["/a/sec.deadbeef.js"],
@@ -77,10 +81,10 @@ test("contentOf and lensMarkdown agree with the tokenizer on every close", () =>
   const seed = 0xcbeff714;
   const r = rng(seed);
   for (let n = 0; n < 1500; n++) {
-    const { html, close } = page(r, LETTER_DECOYS);
+    const { html, close, visible } = page(r, [...LETTER_DECOYS, ...NAME_DECOYS], n % 3 === 1);
     const label = `seed ${seed}, case ${n}, close ${JSON.stringify(close)}`;
-    shows(contentOf(html), `${label}, contentOf`);
-    shows(lensMarkdown(html, "https://example.com/"), `${label}, lensMarkdown`);
+    shows(contentOf(html), `${label}, contentOf`, visible);
+    shows(lensMarkdown(html, "https://example.com/"), `${label}, lensMarkdown`, visible);
   }
 });
 

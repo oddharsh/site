@@ -27,7 +27,10 @@ const ORIGINALS = {
   em: [/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, true],
   comment: [/<!--([\s\S]*?)(?:-->|--!>)/g, false],
   textSkip: [/<(script|style|noscript|template|svg)([\s\S]*?)<\/\1>/gi, true],
-  markdownSkip: [/<(script|style|noscript|template|svg|head|nav|footer|aside)\b([\s\S]*?)<\/\1\b[^>]*>/gi, true],
+  // markdownSkip's name ends where the tokenizer ends one (whitespace, a
+  // solidus or the bracket) since 2026-12-01, so `<script-x>` and `</script-x>`
+  // are other elements; the reference carries the same boundary.
+  markdownSkip: [/<(script|style|noscript|template|svg|head|nav|footer|aside)(?=[\t\n\f\r />])([\s\S]*?)<\/\1(?=[\t\n\f\r />])[^>]*>/gi, true],
 } as const;
 
 const TOKENS = [
