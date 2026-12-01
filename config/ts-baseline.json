@@ -57,7 +57,7 @@
     "tools/perf-snapshot.ts": 7,
     "tools/photos/check-photo-pipeline.ts": 3,
     "tools/photos/gen-og-cards.ts": 18,
-    "tools/roll-shell-dictionary.ts": 16,
+    "tools/roll-shell-dictionary.ts": 9,
     "tools/tests/contract-every-lwe-content-page-carries-a-wired-ask-surface.test.ts": 1,
     "tools/tests/contract-shared.ts": 1,
     "tools/tests/contract-the-vigenere-cracker-scores-against-the-table-it-ships.test.ts": 3,
