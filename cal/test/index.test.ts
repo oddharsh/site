@@ -269,6 +269,22 @@ describe("POST /book validation", () => {
     expect((await postBook({ name: "A", email: "a@b.co", topic: "", start: 123 })).status).toBe(400);
   });
 
+  // A JSON body that isn't an object used to throw on `payload.name` and answer
+  // 500. Each one is an empty form: 400, with every required field flagged.
+  it("refuses a JSON body that is not an object with the form's 400", async () => {
+    const postJson = (body) => dispatch("/book", { method: "POST", headers: { "content-type": "application/json" }, body });
+    for (const body of ["null", "[]", '"hi"', "7", "{"]) {
+      const res = await postJson(body);
+      expect([body, res.status]).toEqual([body, 400]);
+      expect(await res.text()).toContain("add the name that should go on the invite.");
+    }
+    const named = await postJson(JSON.stringify({ name: "A", email: "a@b.co", topic: "" }));
+    expect(named.status).toBe(400);
+    const html = await named.text();
+    expect(html).not.toContain("add the name that should go on the invite.");
+    expect(html).toContain("add a sentence or two.");
+  });
+
   it("rejects a malformed email with 400", async () => {
     expect((await postBook({ name: "A", email: "nope", topic: "hi", start: 123 })).status).toBe(400);
   });
