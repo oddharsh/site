@@ -3,19 +3,18 @@ name: Randomized suite order
 # The contract suite in a new order every night, to find tests that pass only
 # because of what ran before them.
 #
-# `validate` runs the suite as `--parallel=4 --no-isolate`: each worker keeps
-# one global and one module registry across every file it is handed, and which
-# files share a worker depends on timing. So a test that leans on another
-# file's leftovers (a cache it filled, a stub it forgot to restore, a global it
-# set) is green on most runs and red on the run where the scheduler pairs them
-# differently. That red lands on an unrelated PR, a re-run turns it green, and
-# the dependency survives. package.json's comment:test-node names the hazard;
-# this job hunts it.
+# Since 2026-12-01 `validate` runs the suite as `--parallel=4 --isolate`, a
+# fresh global per file, so a leak between files can't reach it. Two runners
+# still share state: `bun run test:node` keeps one process for every file
+# (--test-isolation=none), and a bare `bun test` runs every file in one
+# global. There, a test that leans on another file's leftovers (a cache it
+# filled, a stub it forgot to restore, a global it set) passes or fails by
+# file order. docs/TOOLCHAIN-DECISIONS.md, test-node, names the hazard; this
+# job hunts it.
 #
 # SEQUENTIAL ON PURPOSE, and it is the stronger instrument, not the cheaper
 # one. Without --parallel, bun runs every file in ONE global, so every pair of
-# files shares state on every run. Under --parallel=4 --no-isolate any two files
-# CAN land on one worker, so any leak found here is reachable in `validate`.
+# files shares state on every run.
 # And a sequential order is a pure function of the seed: --randomize shuffles
 # the file order and the test order inside each file, and the same seed
 # replays both exactly (measured 2026-10-07 on bun 1.4.3). A parallel run adds
