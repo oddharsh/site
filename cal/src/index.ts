@@ -58,6 +58,7 @@ import {
 import type { BookingAnswers } from "./templates.ts";
 import { cappedRequestBody, jsonResponse } from "../../src/worker/lib/http.ts";
 import { ISLAND_CSP, ISLAND_MARKER } from "../../src/worker/lib/island.ts";
+import { asRecord, asScalarText } from "../../src/worker/lib/parse.ts";
 
 // Re-exported for cal/wrangler.test.toml, whose `main` is this file and whose
 // [[workflows]] entry names BookingWorkflow as its class_name, so the test
@@ -187,23 +188,19 @@ async function route_book(req, env, ctx) {
   const ct = req.headers.get("content-type") || "";
   const capped = await cappedRequestBody(req);
   if (!capped) return failPage(env, 413, "that request was too large.");
-  let payload;
-  if (ct.includes("application/json")) {
-    payload = await capped.json();
-  } else {
-    const form = await capped.formData();
-    payload = Object.fromEntries(form);
-  }
+  // A body that isn't a JSON object (null, an array, a syntax error) is an empty
+  // form, so it gets the same 400 and field messages a blank form does.
+  const payload = asRecord(ct.includes("application/json") ? await capped.json().catch(() => null) : Object.fromEntries(await capped.formData())) ?? {};
 
   // basic validation. real abuse prevention happens in the slot check below
   // (you can't double-book a slot that's already pending).
-  const name = (payload.name || "").toString().trim().slice(0, 100);
-  const email = (payload.email || "").toString().trim().slice(0, 200);
-  const topic = (payload.topic || "").toString().trim().slice(0, 1000);
+  const name = asScalarText(payload.name).trim().slice(0, 100);
+  const email = asScalarText(payload.email).trim().slice(0, 200);
+  const topic = asScalarText(payload.topic).trim().slice(0, 1000);
   // Optional. A blank answer is a real answer ("wherever, I'll travel"), and a
   // required field here would turn a nice-to-have into a reason a request fails.
-  const area = (payload.area || "").toString().trim().slice(0, 120);
-  const start = parseInt(payload.start, 10);
+  const area = asScalarText(payload.area).trim().slice(0, 120);
+  const start = parseInt(asScalarText(payload.start), 10);
 
   // A refusal re-renders the booking page with everything typed still in it
   // and a message on each field at fault, rather than an error page whose
