@@ -159,6 +159,16 @@ jobs:
           DIFF_EXIT: ${{ steps.diff.outputs.exit }}
         run: |
           set -euo pipefail
+          # The recordings take about 20 minutes. If main moved meanwhile, these
+          # picks describe a main that is gone; a stale pick only ships oxc, but a
+          # PR that reads fresh and is not misleads, so skip and let the next run
+          # re-pick the new main.
+          built=$(git rev-parse HEAD)
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$built" != "$current" ]; then
+            echo "::notice::main moved from $built to $current during the run; not proposing picks for the old main."
+            exit 0
+          fi
           summary=$(grep -E '^minify:pick: ' "$RUNNER_TEMP/pick.txt" || true)
           picked=$(grep -E '^[^ ]+\.js: ' "$RUNNER_TEMP/pick.txt" | sed 's/^/- /' || true)
           verdict=$(grep -E '^diff: ' "$RUNNER_TEMP/diff.txt" || echo "diff: no verdict line (exit $DIFF_EXIT)")
