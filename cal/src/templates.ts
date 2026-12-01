@@ -41,6 +41,7 @@ import { DESKTOP_CHROME, DESKTOP_HISTNAV, DESKTOP_TOP } from "../../src/worker/l
 import { unsafeHtml } from "../../src/worker/lib/html.ts";
 import { esc } from "../../src/worker/lib/http.ts";
 import { island, islandScript } from "../../src/worker/lib/island.ts";
+import type { Booking } from "./booking.ts";
 
 const STYLES = `/*min*/
 * { box-sizing: border-box; }
@@ -1038,6 +1039,29 @@ export function declinedPage(booking, env, already) {
     </div>
   `;
   return shell(title, body, env);
+}
+
+// What an approve or decline link shows when it lost the race to settle the
+// booking: the status the loser re-read, whichever link was clicked.
+export function settledPage(booking: Booking, env, locationUrl?: string, manage: { reschedule?: string; cancel?: string } = {}) {
+  switch (booking.status) {
+    case "confirmed":
+      return confirmedPage(booking, env, /*already=*/ true, locationUrl, manage);
+    case "declined":
+      return declinedPage(booking, env, /*already=*/ true);
+    case "expired":
+      return shell(
+        "Expired",
+        `<h1>Expired</h1><div class="banner"><div>this request timed out before anyone answered it, so the slot went back on offer.</div></div>`,
+        env,
+      );
+    case "cancelled":
+      return shell("Cancelled", `<h1>Cancelled</h1><div class="banner"><div>this coffee was cancelled, and ${esc(booking.name)} was told.</div></div>`, env);
+    case "pending":
+      // The write that beat this link hasn't reached this read yet (KV is
+      // eventually consistent), so a second click lands on the settled record.
+      return errorPage("this booking is still settling. open the link again in a minute.", env);
+  }
 }
 
 export function errorPage(message, env) {

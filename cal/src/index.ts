@@ -47,6 +47,7 @@ import {
   successPage,
   confirmedPage,
   declinedPage,
+  settledPage,
   locationPage,
   locationSavedPage,
   reschedulePage,
@@ -340,7 +341,7 @@ async function route_approve(req, env, ctx, url) {
   const confirmed = booking.status === "pending" ? await setStatus(env, id, { from: "pending", to: "confirmed" }) : null;
   if (!confirmed) {
     const current = (await getBooking(env, id)) ?? booking;
-    return htmlPage(confirmedPage(current, env, /*already=*/ true, links.location, links));
+    return htmlPage(settledPage(current, env, links.location, links));
   }
   // The slot stays held (confirmed coffees hold their slot + count toward caps).
   // Mail goes from the record as written, which carries any venue or time set
@@ -561,8 +562,10 @@ async function route_decline(req, env, ctx, url) {
   // the guest and frees the slot.
   const declined = booking.status === "pending" ? await setStatus(env, id, { from: "pending", to: "declined" }) : null;
   if (!declined) {
+    // No management links: a decline signature grants decline alone, and the
+    // confirmed page would otherwise hand its holder a signed cancel URL.
     const current = (await getBooking(env, id)) ?? booking;
-    return htmlPage(declinedPage(current, env, /*already=*/ true));
+    return htmlPage(settledPage(current, env));
   }
   await releaseSlot(env, declined); // free the slot NOW so /slots reoffers it immediately
   await releaseSlotClaim(env, declined); // and give up the atomic claim, so the next booker can take it
