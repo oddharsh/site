@@ -59,7 +59,7 @@
     "paint:diff": "node tools/paint-diff.ts",
     "parity:diff": "node tools/parity-diff.ts",
     "twin:bench": "node tools/twin-bench.ts",
-    "test": "bun test --parallel=4 --no-isolate --timeout=30000 --timings=config/test-timings.json --preload ./tools/lib/no-network.ts ./tools/tests/ ./src/",
+    "test": "bun test --parallel=4 --isolate --timeout=30000 --timings=config/test-timings.json --preload ./tools/lib/no-network.ts ./tools/tests/ ./src/",
     "conflicts": "bun tools/conflict-triage.ts",
     "inflight": "bun tools/inflight.ts",
     "deps:pin": "bun tools/bump-deps.ts",
