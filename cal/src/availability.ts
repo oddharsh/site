@@ -260,9 +260,9 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzi
   const until = R.UNTIL ? parseICSDate(R.UNTIL, "") : null;
   if (["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].indexOf(freq) === -1) return [iv(dtstart)]; // unknown FREQ → base only
 
-  const zoned = Number.isFinite(icsZoneOffsetMinutes(dtstart, tzid));
-  const toWall = (ms) => (zoned ? wallAsUtc(ms, tzid) : ms);
-  const toInstant = (wall) => (zoned ? wall + icsZoneOffsetMinutes(wall, tzid) * 60000 : wall);
+  const zone = tzid && Number.isFinite(icsZoneOffsetMinutes(dtstart, tzid)) ? tzid : null;
+  const toWall = (ms) => (zone ? wallAsUtc(ms, zone) : ms);
+  const toInstant = (wall) => (zone ? wall + icsZoneOffsetMinutes(wall, zone) * 60000 : wall);
   const startWall = toWall(dtstart);
   const windowStartWall = toWall(windowStart);
 
