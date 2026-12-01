@@ -167,19 +167,19 @@ function parseICS(text) {
 
   const busy: Interval[] = [];
   let inEvent = false;
-  let dtstart, dtend, status, transp, rrule, exdates;
+  let dtstart, dtend, status, transp, rrule, exdates, tzid;
 
   for (const line of lines) {
     if (line === "BEGIN:VEVENT") {
       inEvent = true;
-      dtstart = dtend = status = transp = rrule = undefined;
+      dtstart = dtend = status = transp = rrule = tzid = undefined;
       exdates = new Set();
       continue;
     }
     if (line === "END:VEVENT") {
       // ignore cancelled events and events marked TRANSP:TRANSPARENT (free time)
       if (inEvent && dtstart && dtend && status !== "CANCELLED" && transp !== "TRANSPARENT") {
-        for (const iv of expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd)) busy.push(iv);
+        for (const iv of expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzid)) busy.push(iv);
       }
       inEvent = false;
       continue;
@@ -191,7 +191,10 @@ function parseICS(text) {
     if (!m) continue;
     const [, key, params = "", value] = m;
 
-    if (key === "DTSTART") dtstart = parseICSDate(value, params);
+    if (key === "DTSTART") {
+      dtstart = parseICSDate(value, params);
+      tzid = (/;TZID=([^:;,]+)/.exec(params) || [])[1];
+    }
     if (key === "DTEND") dtend = parseICSDate(value, params);
     if (key === "STATUS") status = value;
     if (key === "TRANSP") transp = value;
@@ -230,7 +233,15 @@ function addYearsUTC(ms, n) {
 // interval; a recurring one yields every occurrence whose START falls within
 // [windowStart, windowEnd], each keeping the base DURATION, minus EXDATEs. An RRULE
 // we cannot parse yields just the base occurrence — over-block, never under-block.
-function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd) {
+//
+// A rule repeats in DTSTART's own zone (RFC 5545 §3.3.10): a 9:00 standup stays at
+// 9:00 local across a DST change, and BYDAY names the local weekday. So the series
+// is walked in wall time (`tzid`'s clock read as if it were UTC) and each
+// occurrence turned back into an instant by the same offset rule parseICSDate
+// applies to DTSTART. With no TZID (a UTC or floating DTSTART) wall time and
+// instant are the same thing. Until 2026-12 the walk stepped instants, so a rule
+// begun in summer blocked the wrong hour all winter.
+function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzid?: string) {
   const dur = dtend > dtstart ? dtend - dtstart : 0;
   const iv = (start) => ({ start, end: start + dur });
   const ex = exdates || new Set();
@@ -249,13 +260,28 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd) {
   const until = R.UNTIL ? parseICSDate(R.UNTIL, "") : null;
   if (["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].indexOf(freq) === -1) return [iv(dtstart)]; // unknown FREQ → base only
 
+  const zoned = Number.isFinite(icsZoneOffsetMinutes(dtstart, tzid));
+  const toWall = (ms) => (zoned ? wallAsUtc(ms, tzid) : ms);
+  const toInstant = (wall) => (zoned ? wall + icsZoneOffsetMinutes(wall, tzid) * 60000 : wall);
+  const startWall = toWall(dtstart);
+  const windowStartWall = toWall(windowStart);
+
   const out: Interval[] = [];
-  let n = 0; // occurrence index (counts toward COUNT even before the window)
+  // n is the occurrence index from DTSTART, which COUNT is measured against, so
+  // the fast-forwards below set it exactly. `steps` counts the occurrences walked
+  // after the fast-forward, and only those spend RRULE_MAX_INSTANCES: until
+  // 2026-12 the cap read n, so a daily meeting begun 400 days back blocked nothing.
+  let n = 0;
+  let steps = 0;
   // true once the series is exhausted (UNTIL / COUNT / cap / past the window)
-  const stop = (start) => (until && start > until) || (count != null && n >= count) || n >= RRULE_MAX_INSTANCES || start > windowEnd;
-  const emit = (start) => {
-    if (!ex.has(start) && start >= windowStart && start <= windowEnd) out.push(iv(start));
+  const stop = (start) => (until && start > until) || (count != null && n >= count) || steps >= RRULE_MAX_INSTANCES || start > windowEnd;
+  const visit = (wall) => {
+    const start = toInstant(wall);
+    if (stop(start)) return false;
+    if (!ex.has(start) && start >= windowStart) out.push(iv(start));
     n++;
+    steps++;
+    return true;
   };
 
   const byday = R.BYDAY
@@ -266,23 +292,22 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd) {
     : null;
 
   if (freq === "WEEKLY" && byday && byday.length) {
-    const weekSunday = dtstart - new Date(dtstart).getUTCDay() * DAY_MS; // whole-day shift keeps time-of-day
+    const weekSunday = startWall - new Date(startWall).getUTCDay() * DAY_MS; // whole-day shift keeps time-of-day
     // fast-forward whole blocks that end before the window, so a weekly meeting from
-    // long ago doesn't burn the instance budget before reaching today. n advances by
-    // one block's worth of occurrences so COUNT/cap stay roughly honest.
+    // long ago doesn't walk every week since. n advances by the occurrences those
+    // blocks held: every listed day, less the days of the first week before DTSTART.
     let block = 0;
-    if (windowStart > weekSunday + 6 * DAY_MS) {
-      block = Math.floor((windowStart - weekSunday) / (interval * 7 * DAY_MS));
-      n = block * byday.length;
+    if (windowStartWall > weekSunday + 6 * DAY_MS) {
+      block = Math.floor((windowStartWall - weekSunday) / (interval * 7 * DAY_MS));
+      const before = byday.filter((dow) => weekSunday + dow * DAY_MS < startWall).length;
+      n = block * byday.length - before;
     }
     for (; block < 100000; block++) {
       const weekBase = weekSunday + block * interval * 7 * DAY_MS;
-      if (weekBase - 7 * DAY_MS > windowEnd) break;
       for (const dow of byday) {
         const occ = weekBase + dow * DAY_MS;
-        if (occ < dtstart) continue; // before the series actually starts
-        if (stop(occ)) return out;
-        emit(occ);
+        if (occ < startWall) continue; // before the series actually starts
+        if (!visit(occ)) return out;
       }
     }
     return out;
@@ -290,19 +315,14 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd) {
 
   const stepMs = freq === "DAILY" ? interval * DAY_MS : freq === "WEEKLY" ? interval * 7 * DAY_MS : 0;
   const advance = (k) =>
-    freq === "MONTHLY" ? addMonthsUTC(dtstart, k * interval) : freq === "YEARLY" ? addYearsUTC(dtstart, k * interval) : dtstart + k * stepMs;
-  // fast-forward arithmetic freqs into the window (monthly/yearly steps are large,
-  // so from k=0 they reach the window in well under the cap even from years back).
+    freq === "MONTHLY" ? addMonthsUTC(startWall, k * interval) : freq === "YEARLY" ? addYearsUTC(startWall, k * interval) : startWall + k * stepMs;
+  // fast-forward arithmetic freqs into the window, so k is the exact occurrence
+  // index (monthly/yearly steps are large, so from k=0 they reach the window in
+  // well under the cap even from years back).
   let k = 0;
-  if (stepMs && windowStart > dtstart) {
-    k = Math.floor((windowStart - dtstart) / stepMs);
-    n = k;
-  }
-  for (; ; k++) {
-    const occ = advance(k);
-    if (stop(occ)) break;
-    emit(occ);
-  }
+  if (stepMs && windowStartWall > startWall) k = Math.floor((windowStartWall - startWall) / stepMs);
+  n = k;
+  for (; ; k++) if (!visit(advance(k))) break;
   return out;
 }
 
