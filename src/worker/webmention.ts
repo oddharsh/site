@@ -285,10 +285,54 @@ async function fetchSource(url) {
 // Stripping is the SAFE direction for this check. Removing too much loses a link
 // and refuses a real mention; removing too little credits a fake one. So an
 // unterminated region swallows the rest of the document on purpose.
-const INERT_REGIONS = /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|svg|noscript)\b[\s\S]*?(?:<\/\1(?=[\s/>])[^>]*>|$)/gi;
+//
+// A region ends where the tokenizer ends it: `</name` followed by whitespace, a
+// solidus or the bracket, then up to the first `>` outside a quoted attribute
+// value. Until 2026-12-01 a regex ended it at the first `>`, so an anchor
+// written inside `</script data='>…'>` was credited (Codex review on #2005).
+// This is a scan rather than a quote-aware regex because that regex rescans to
+// the end of the page from every unclosed quote, and the page is whatever a
+// stranger sent.
+const INERT_OPEN = /<!--|<(script|style|template|textarea|svg|noscript)\b/gi;
 
 export function documentContent(html) {
-  return String(html ?? "").replace(INERT_REGIONS, " ");
+  const s = String(html ?? "");
+  let out = "";
+  let at = 0;
+  INERT_OPEN.lastIndex = 0;
+  for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
+    out += s.slice(at, m.index) + " ";
+    const after = m.index + m[0].length;
+    const end = m[1] ? inertRegionEnd(s, after, m[1].toLowerCase()) : commentEnd(s, after);
+    if (end === -1) return out;
+    at = end;
+    INERT_OPEN.lastIndex = end;
+  }
+  return out + s.slice(at);
+}
+
+function commentEnd(s: string, from: number) {
+  const close = s.indexOf("-->", from);
+  return close === -1 ? -1 : close + 3;
+}
+
+// Where the region `<name` opened ends, or -1 when nothing closes it.
+function inertRegionEnd(s: string, from: number, name: string) {
+  const close = new RegExp(`</${name}(?=[\\s/>])`, "gi");
+  close.lastIndex = from;
+  if (!close.exec(s)) return -1;
+  let quote = "";
+  for (let i = close.lastIndex; i < s.length; i++) {
+    const c = s[i];
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if (c === ">") {
+      return i + 1;
+    }
+  }
+  return -1;
 }
 
 /** Compare on the parts of a URL that identify a page: scheme, host (which is

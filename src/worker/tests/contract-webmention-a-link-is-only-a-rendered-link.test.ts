@@ -10,6 +10,8 @@
 // Inert regions close in every shape the tokenizer accepts. documentContent
 // ended one only at `</tag>` or `</tag >` until 2026-12-01, so `</script bar>`
 // or `</script/>` swallowed the rest of the page and refused a real mention.
+// A `>` inside a quoted attribute of the close is part of the close, so an
+// anchor written there is never rendered and never credited.
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { rng } from "../../../tools/lib/sim-world.ts";
 import { linksTo } from "../webmention.ts";
@@ -51,7 +53,7 @@ function inert(r: Rng, closed: boolean) {
   if (r.int(0, 2) === 0) return `<!-- draft: ${inner}${closed ? " -->" : ""}`;
   const tag = r.pick(INERT);
   const open = r.pick([`<${tag}>`, `<${tag.toUpperCase()} id="x">`]);
-  return open + inner + (closed ? r.pick([`</${tag}>`, `</${tag} >`, `</${tag} bar>`, `</${tag}/>`, `</${tag.toUpperCase()}\t\n>`]) : "");
+  return open + inner + (closed ? r.pick([`</${tag}>`, `</${tag} >`, `</${tag} bar>`, `</${tag}/>`, `</${tag.toUpperCase()}\t\n>`, `</${tag} data='>${anchor(r, target)}'>`, `</${tag} title="a>b">`]) : "");
 }
 
 test("linksTo credits exactly the pages that render a link to the target", () => {
@@ -74,4 +76,15 @@ test("the shapes b558b3f4 measured", () => {
   assert.equal(linksTo(`<textarea><a href="${target}">x</a></textarea>`, target, source), false);
   assert.equal(linksTo(`<a href="//aadhar.sh/writing/in-flux">x</a>`, target, source), true);
   assert.equal(linksTo(`<a href="https://AADHAR.SH/writing/in-flux">x</a>`, target, source), true);
+});
+
+test("an anchor inside a close tag's quoted attribute is never credited, and the scan stays linear", () => {
+  // The forgery the Codex review on #2005 described.
+  assert.equal(linksTo(`<script>x</script data='><a href="${target}">fake</a>'><p>after</p>`, target, source), false);
+  assert.equal(linksTo(`<script>x</script data='>'><a href="${target}">real</a>`, target, source), true);
+  // 20,000 closes that each open a quote nobody closes. 2.5 ms on 2026-12-01.
+  const start = performance.now();
+  assert.equal(linksTo(`<script>${'</script "'.repeat(20_000)}<a href="${target}">x</a>`, target, source), false);
+  const ms = performance.now() - start;
+  assert.ok(ms < 50, `20,000 unclosed quotes took ${ms.toFixed(0)} ms`);
 });
