@@ -19,7 +19,8 @@ bun cal/model/check.ts --full
 ```
 
 `check.ts` runs the pinned binary from `node_modules/.bin`, or
-`EVERYSTATE=<path>` when it's set. `validate` runs `model:check` on every push.
+`EVERYSTATE=<path>` when it's set. `.github/workflows/model.yml` runs
+`model:check` when `cal/model/`, `package.json` or `bun.lock` changes.
 Measured 2026-12-01 on an M-series Mac under a load average of 24 to 33: the
 default run took a median 6.4 s through that launcher (5.6 to 12.1 s, 5 runs)
 and 4.6 s on the native binary it starts (3.5 to 7.0 s), since the launcher

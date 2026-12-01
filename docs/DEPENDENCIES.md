@@ -455,8 +455,9 @@ does not make a failed write safe to ignore.
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
 - everystate 0.4.1, a TLA+ model checker, is an exact root pin since
-  2026-12-01 for `bun run model:check` (`cal/model/`), which `validate`
-  runs. It lives in the root manifest because `cal/package.json` keeps no
+  2026-12-01 for `bun run model:check` (`cal/model/`), which
+  `.github/workflows/model.yml` runs when the models or the pin move. It
+  lives in the root manifest because `cal/package.json` keeps no
   devDependencies. It has no install scripts: a node launcher runs the
   prebuilt binary from `native/<platform>-<arch>` (linux-x64 and darwin-arm64
   both ship), which costs node's startup on each of check.ts's 15 runs. 0.4.1

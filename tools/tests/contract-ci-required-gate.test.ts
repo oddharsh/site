@@ -93,7 +93,6 @@ test("validate still runs the checks that protect what ships", () => {
     "bun run routes:check",
     SUITE,
     "bun run --filter cal-aadhar-sh test",
-    "bun run model:check",
   ]) {
     assert.ok(runs.includes(command), `validate no longer runs ${command}`);
   }
