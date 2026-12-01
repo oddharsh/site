@@ -233,9 +233,13 @@ else {
     if (existsSync(`${DICTS}/${a.name}`)) continue;
     // liveBody already holds every .js the walk fetched; css was never walked, so it
     // still costs one request here.
-    const bytes = live
-      ? (liveBody.get(a.name) ?? Buffer.from(await (await fetch(`${ORIGIN}/a/${a.name}`, { headers: { "accept-encoding": "identity" } })).arrayBuffer()))
-      : await readFile(`${BUILT}/${a.name}`);
+    const bytes = live ? (liveBody.get(a.name) ?? (await fetchLive(`/a/${a.name}`))) : await readFile(`${BUILT}/${a.name}`);
+    // Only bytes the name names. A referenced asset production no longer serves
+    // answers 404, and until 2026-12 its body was adopted as the dictionary (#1072).
+    if (!bytes || hash8(bytes) !== a.hash8) {
+      console.log(`  skipped ${a.name} (${bytes ? `bytes hash to ${hash8(bytes)}` : "not served"})`);
+      continue;
+    }
     await writeFile(`${DICTS}/${a.name}`, bytes);
     adopted++;
     console.log(`adopted ${a.name}`);
