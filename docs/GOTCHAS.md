@@ -1392,3 +1392,20 @@ skips it.
     `record.meta` (the flag and a digest of `.build/class-names.json`), and
     `diff` refuses records whose class maps differ unless all used `--classes`.
     Checked by: `tools/tests/contract-a-minify-diff-refuses-plain-records-across-class-maps.test.ts`.
+124. **`bun test`'s own discovery walk is in every test's trace.** Traced
+    selection records what each test process touched, and before `bun test`
+    opens the file it was given, its main thread lists the repo looking for
+    test files: 200 directory listings on 2026-12-02, the same 86 directories
+    for every one of 338 entries. Gotcha 111 stopped an edit in place from
+    matching a listing, but a file added or removed anywhere in those 86
+    still selected the whole suite, and every dictionary roll adds hashed
+    files under `src/dict`. Replayed over 248 merges since 2026-11-18, 151
+    ran more than 300 of 338 files. `accesses()` now marks a listing the
+    first process makes before it opens the test file, and `entry()` drops
+    it. A new test file still runs, as one missing from the map. A test that
+    lists a directory itself does so after that open, and keeps it:
+    `contract-long-pages-fold-below-the-screen` lists `src/pages/garage` and
+    `src/pages/lwe`, both also in the walk, which is why subtracting what
+    every test shares would have been wrong. The control
+    `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
