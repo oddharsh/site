@@ -31,7 +31,7 @@
 //
 // ── what it does NOT do ───────────────────────────────────────────────────
 // It doesn't gate CI. It needs a Chrome with WebMCP and a reachable origin, the
-// same reasons check-agent.ts and csp-sweep.ts run by hand. Registration
+// same reasons check-agent.ts runs by hand. Registration
 // happens on idle (nav.js loads webmcp.js then), so each page is polled until
 // its catalog stops growing rather than read once.
 import { chromium } from "playwright-core";

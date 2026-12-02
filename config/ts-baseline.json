@@ -52,7 +52,6 @@
     "tools/gen-md-twins.ts": 6,
     "tools/lens-seed.ts": 8,
     "tools/lens-warm.ts": 5,
-    "tools/lens-webmcp.ts": 2,
     "tools/lib/zstd-batch.ts": 2,
     "tools/perf-snapshot.ts": 7,
     "tools/photos/check-photo-pipeline.ts": 3,
