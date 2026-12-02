@@ -11,9 +11,10 @@ import { assert, test } from "../../../tools/tests/contract-shared.ts";
 
 const env = {
   ASSETS: {
+    // The binding takes a Request or a URL string, as the real ASSETS does.
     fetch: async (req) =>
-      new Response(new URL(req.url).pathname === "/writing/posts.json" ? "[]" : "not found", {
-        status: new URL(req.url).pathname === "/writing/posts.json" ? 200 : 404,
+      new Response(new URL(req.url ?? req).pathname === "/writing/posts.json" ? "[]" : "not found", {
+        status: new URL(req.url ?? req).pathname === "/writing/posts.json" ? 200 : 404,
       }),
   },
 };

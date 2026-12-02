@@ -234,7 +234,9 @@ async function present(tool: Tool): Promise<string | null> {
     try {
       await access(candidate, fsConstants.X_OK);
       return candidate;
-    } catch {}
+    } catch {
+      // Not executable at this path; try the next candidate.
+    }
   }
   return null;
 }

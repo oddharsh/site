@@ -178,7 +178,9 @@
       loading: Promise<{ play: (name: string) => void } | null> | null = null;
     try {
       on = localStorage.getItem("axp-sound") === "on";
-    } catch (e) {}
+    } catch (e) {
+      // Storage throws in private mode and when blocked; sound stays off.
+    }
     function load() {
       if (!loading) {
         loading = import("/nav-sound.js").then(
@@ -197,7 +199,9 @@
         on = !!v;
         try {
           localStorage.setItem("axp-sound", on ? "on" : "off");
-        } catch (e) {}
+        } catch (e) {
+          // Storage throws in private mode and when full; the choice then lasts this visit only.
+        }
       },
       play: (name) => {
         if (!on) return;
@@ -409,7 +413,9 @@
   // is inert, it just wastes a slot in someone's localStorage.
   try {
     localStorage.removeItem("axp-icons-pos");
-  } catch (_) {}
+  } catch (_) {
+    // Storage throws in private mode and when blocked; and there's no old key to remove there.
+  }
 
   // drag desktop icons around the wallpaper (transform-free: left/top).
   // a movement threshold distinguishes a drag from a click so links still open.
@@ -464,7 +470,9 @@
       oy = parseFloat(a.style.top) || 0;
       try {
         a.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        // Capture throws if the pointer lifted before this ran; the drag works without it.
+      }
       D.addEventListener("pointermove", mv);
       D.addEventListener("pointerup", up, { once: true });
       D.addEventListener("pointercancel", up, { once: true });
@@ -800,7 +808,9 @@
       sy = e.clientY;
       try {
         b.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        // Capture throws if the pointer lifted before this ran; the drag works without it.
+      }
       e.preventDefault();
       D.addEventListener("pointermove", move);
       D.addEventListener("pointerup", up, { once: true });
@@ -840,7 +850,9 @@
     var save = () => {
       try {
         sessionStorage.setItem(key, String(sc.scrollTop));
-      } catch (e) {}
+      } catch (e) {
+        // Storage throws in private mode and when blocked; the page then reopens at the top.
+      }
     };
     var nav = performance.getEntriesByType && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined);
     if (nav && nav.type === "reload") {
@@ -873,16 +885,13 @@
 
   // ── resizable windows (bottom-right grip) ─────────────────────────────────────
   function initResize() {
-    // CSS `resize: both` does the actual resizing now (phase C follow-up; the
-    // pointer math lived here). What remains: the decorative XP dotted grip
-    // (pointer-events:none, so the native resizer under it gets the drag) and
-    // one real job the platform can't do — pages clamp windows with their
-    // design max-width/height, which native resize cannot exceed, so a
-    // gesture starting in the corner lifts the clamps first.
+    // CSS `resize: both` does the actual resizing and luna.css draws the dotted
+    // grip via ::after. What remains is the one job the platform can't do:
+    // pages clamp windows with their design max-width/height, which native
+    // resize cannot exceed, so a gesture starting in the corner lifts the
+    // clamps first.
     [].forEach.call(D.querySelectorAll(".window,.np-window"), (f) => {
       if (f.classList.contains("np-folder")) return; // folder hugs its content — not resizable
-      if (f.querySelector(":scope > .axp-resize")) return;
-      f.appendChild(el('<div class="axp-resize" aria-hidden="true"></div>'));
       f.addEventListener("pointerdown", (e) => {
         if (f.classList.contains("axp-max")) return;
         var r = f.getBoundingClientRect();
@@ -1171,7 +1180,9 @@
       if (!t) return;
       try {
         if (!t.matches(":focus-visible")) return;
-      } catch (_) {}
+      } catch (_) {
+        // Engines without :focus-visible throw here, and their focus still gets the tip.
+      }
       pending = { target: t, focus: true };
       load();
     }

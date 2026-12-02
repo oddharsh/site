@@ -40,18 +40,18 @@ export function createRun(options) {
     { label: "serendipity", path: "/serendipity", hint: "events worth going to" },
     { label: "music", path: "/rn", hint: "what I'm listening to right now" },
     { label: "coffee", path: "/coffee", hint: "book a coffee / bagel" },
-    { label: "writing", path: "/writing", hint: "notes, in flux — an editable notepad" },
-    { label: "inbox", path: "/inbox", hint: "who linked here — webmentions from the open web, rendered as Outlook Express mail" },
+    { label: "writing", path: "/writing", hint: "notes, in flux: an editable notepad" },
+    { label: "inbox", path: "/inbox", hint: "who linked here: webmentions from the open web, rendered as Outlook Express mail" },
     { label: "guestbook", path: "/guestbook", hint: "agents sign in and say why they came" },
-    { label: "reading", path: "/reading", hint: "what I've been reading — saved to Curius, mirrored here" },
-    { label: "lens", path: "/lens", hint: "the other web: see any URL the way a machine does — raw HTML, JSON-LD, llms.txt" },
-    { label: "finger", path: "/finger", hint: "who runs this host — drivable by keypress" },
+    { label: "reading", path: "/reading", hint: "what I've been reading, saved to Curius and mirrored here" },
+    { label: "lens", path: "/lens", hint: "the other web: see any URL the way a machine does (raw HTML, JSON-LD, llms.txt)" },
+    { label: "finger", path: "/finger", hint: "who runs this host, drivable by keypress" },
     { label: "radar", path: "/radar", hint: "signal readings in, a terminal instrument out" },
-    { label: "dict", path: "/dict", hint: "compression dictionary lint — will a browser ever use it?" },
-    { label: "cache", path: "/cache", hint: "behavioral revalidation lint — does your ETag ever 304?" },
+    { label: "dict", path: "/dict", hint: "compression dictionary lint: will a browser ever use it?" },
+    { label: "cache", path: "/cache", hint: "behavioral revalidation lint: does your ETag ever 304?" },
     { label: "encode", path: "/encode", hint: "what did your encoder actually do?" },
     { label: "agent ready", path: "/agent-ready", hint: "the scorecard, pointed at anyone including us" },
-    { label: "pixel peeper", path: "/pixel-peeper", hint: "whose eye do you have? a compression vision test — pick the best encode, blind" },
+    { label: "pixel peeper", path: "/pixel-peeper", hint: "a compression vision test: pick the best encode, blind" },
     { label: "dotfiles", path: "/dotfiles", hint: "folder options for a mac: tick the defaults you want, get the script that sets them" },
     { label: "learning with errors", path: "/lwe", hint: "chat-style explainers + live demos" },
     // generated:lwe-pages:start
@@ -70,28 +70,21 @@ export function createRun(options) {
     { label: "lwe · smoothing", path: "/lwe/smoothing", hint: "macOS font smoothing: AppleFontSmoothing, subpixel vs greyscale, ClearType" },
 // generated:lwe-pages:end
     // generated:garage-pages:start
-    { label: "garage · blueprint", path: "/garage/blueprint", hint: "the repo, blueprinted by Fable 5" },
     { label: "garage · chunks", path: "/garage/chunks", hint: "content-addressed chunking" },
     { label: "garage · cloudflare", path: "/garage/cloudflare", hint: "free Cloudflare features" },
     { label: "garage · encoding", path: "/garage/encoding", hint: "thumbnail encoding study" },
     { label: "garage · ig-prep", path: "/garage/ig-prep", hint: "hand Instagram pixels it has no reason to resample" },
     { label: "garage · resample", path: "/garage/resample", hint: "a checkerboard, and six instruments that could not see the defect" },
     { label: "garage · compression", path: "/garage/compression", hint: "brotli q11 + dcz deltas" },
-    { label: "garage · 5.6 sol", path: "/garage/gpt56", hint: "the performance pass outlined with 5.6 Sol" },
     { label: "garage · horizon", path: "/garage/horizon", hint: "web-platform horizon" },
     { label: "garage · iroh", path: "/garage/iroh", hint: "dial a machine by its public key" },
     { label: "garage · masonry", path: "/garage/masonry", hint: "Grid Lanes masonry photo grid (with fixed-square fallback)" },
     { label: "garage · dyno", path: "/garage/dyno", hint: "what this site weighs on the wire, one pull a night" },
-    { label: "garage · octane", path: "/garage/octane", hint: "what a framework's floor costs against no framework" },
-    { label: "garage · pretext", path: "/garage/pretext", hint: "DOM-free text measurement" },
     { label: "garage · pqc", path: "/garage/pqc", hint: "what a PQ signature costs in bytes and milliseconds" },
     { label: "garage · user-agent", path: "/garage/useragent", hint: "what a crawler name is worth when nothing verifies it" },
-    { label: "garage · typed config", path: "/garage/typed-config", hint: "what a config that is a program buys, and what it loses" },
-    { label: "garage · hidden flags", path: "/garage/hidden-flags", hint: "how to tell an ignored option from an honoured one" },
     { label: "garage · htmx", path: "/garage/htmx", hint: "what a hypermedia library costs a site with nothing to swap" },
     { label: "garage · safari 27", path: "/garage/safari27", hint: "WWDC26 Safari 27 features, through this site's lens" },
     { label: "garage · scroll", path: "/garage/scroll", hint: "XP scroll chrome" },
-    { label: "garage · teardown", path: "/garage/teardown", hint: "what a multi-agent audit found + fixed" },
     { label: "garage · tooltips", path: "/garage/tooltips", hint: "tooltip experiments" },
     { label: "garage · wire", path: "/garage/wire", hint: "the first build step + the brotli rabbit hole" },
     { label: "garage · workers", path: "/garage/workers", hint: "off Pages, onto Workers" },
@@ -102,14 +95,15 @@ export function createRun(options) {
     { label: "garage · speculation", path: "/garage/speculation", hint: "cursor prediction, hover delays, and prefetch versus prerender" },
     { label: "garage · controls", path: "/garage/controls", hint: "controls: plant each check's defect, and the ledger of what went blind" },
     { label: "garage · html-over-js", path: "/garage/html-over-js", hint: "html-over-js: five PRs that traded page scripts for CSS, measured" },
+    { label: "garage · coffee-races", path: "/garage/coffee-races", hint: "coffee-races: step through the booking race a TLA+ model found" },
     // generated:garage-pages:end
     // Raycast deep-link easter eggs — fire built-in Raycast commands (every Raycast
     // user has these). kind "raycast" → location.href to the protocol URL: the OS
     // hands it to Raycast and the page stays put. Without Raycast it's a harmless
     // no-op / "open Raycast?" prompt, so they're explicitly labeled. Naturally
     // excluded from the prerender ruleset (the href isn't a "/*" path).
-    { label: "confetti 🎉", path: "raycast://extensions/raycast/raycast/confetti", hint: "fire Raycast confetti — needs Raycast installed", kind: "raycast" },
-    { label: "toggle bounce", path: "raycast://extensions/raycast/raycast/toggle-bounce-animation", hint: "toggle Raycast's window bounce — needs Raycast", kind: "raycast" }
+    { label: "confetti 🎉", path: "raycast://extensions/raycast/raycast/confetti", hint: "fire Raycast confetti (needs Raycast installed)", kind: "raycast" },
+    { label: "toggle bounce", path: "raycast://extensions/raycast/raycast/toggle-bounce-animation", hint: "toggle Raycast's window bounce (needs Raycast)", kind: "raycast" }
   ];
   // `icon` (when present) keys the tile colour + glyph; `hint` doubles as a Run
   // search alias + tooltip, so "Photos"/"Music" still resolve to insta/spotify.
@@ -287,7 +281,7 @@ export function createRun(options) {
           "</" + (navigable ? "a" : "div") + ">";
       });
     });
-    list.innerHTML = html || '<div class="empty">No match. Try a page name, a photo stem, or a profile — or <a href="/photos">browse all photos</a>.</div>';
+    list.innerHTML = html || '<div class="empty">No match. Try a page name, a photo stem, or a profile, or <a href="/photos">browse all photos</a>.</div>';
     // route the freshly-rendered selection through the one funnel, so a new
     // query re-points the preview card instead of stranding it on a dead row.
     setSel(sel);
@@ -423,7 +417,7 @@ export function createRun(options) {
     D.body.appendChild(win);
     var bd = (win.querySelector(".bd") as HTMLElement & {_iv?: number});
     if (!bd) throw new Error("Accessory window is missing its body");
-    try { a.build(bd); } catch (e) {}
+    try { a.build(bd); } catch (e) { /* An accessory that throws while building opens an empty window rather than breaking the Run dialog. */ }
     accFront(win);
     var btn = el('<button class="axp-pin axp-acc-btn" title="' + a.hint + '"><span class="fav" aria-hidden="true">' + a.icon + '</span><span class="lbl">' + a.label + '</span></button>');
     var bar = D.getElementById("axp-taskbar"), spacer = D.getElementById("axp-spacer");
@@ -466,7 +460,7 @@ export function createRun(options) {
       accFront(win);
       var r = win.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = r.left, oy = r.top;
       var nx = ox, ny = oy, top = inset("sa-t"), floor = innerHeight - 36 - inset("sa-b");
-      try { tb.setPointerCapture(e.pointerId); } catch (er) {}
+      try { tb.setPointerCapture(e.pointerId); } catch (er) { /* Capture throws if the pointer lifted before this ran; the drag works without it. */ }
       win.classList.add("axp-dragging");   // earn-it: will-change on for the gesture, off on drop
       function mv(ev) {
         nx = Math.max(0, Math.min(innerWidth - 40, ox + ev.clientX - sx));

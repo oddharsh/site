@@ -41,7 +41,9 @@
   var best = 0;
   try {
     best = parseInt(localStorage.getItem(storeKey) || "0", 10) || 0;
-  } catch (e) {}
+  } catch (e) {
+    // Storage throws in private mode and when blocked; the best score starts at 0.
+  }
 
   var CREDIT =
     'understanding check &middot; the idea is <a href="https://www.geoffreylitt.com/2026/07/02/understanding-is-the-new-bottleneck" rel="external">Geoffrey Litt&rsquo;s</a>: ' +
@@ -83,7 +85,9 @@
       best = score;
       try {
         localStorage.setItem(storeKey, String(score));
-      } catch (e) {}
+      } catch (e) {
+        // Storage throws in private mode and when full; the best score then lasts this visit only.
+      }
     }
   }
 
@@ -365,5 +369,12 @@
     },
     { root: root, rootMargin: "150% 0px" },
   );
-  io.observe(sentinel);
+  // On a long essay the sentinel sits inside a <section class="fold">, which
+  // prose.css gives content-visibility: auto. WebKit doesn't lay out a skipped
+  // fold's contents, so an observer on the sentinel fired only once the fold
+  // itself neared the screen: 0.27 screens ahead on /garage/compression whatever
+  // the rootMargin, where Chrome got 1.48 (Playwright WebKit 27.2, 1280x900,
+  // 2026-11-28). The fold keeps a box while skipped, so observe that instead;
+  // its top edge reaches the margin no later than the sentinel does.
+  io.observe(sentinel.closest(".fold") || sentinel);
 })();

@@ -394,7 +394,7 @@ export function renderLedgerLines(q: LedgerRead | Pending, cost: BillableRead | 
   } else if (cost.ok) {
     const families = cost.services.length ? cost.services.join(", ") : "no billed products";
     costLine = `<div class="lg-cost">Cost of actually running this account, same ${WINDOW_DAYS} days: <b>$${cost.totalUsd.toFixed(2)}</b> ${esc(cost.currency)}
-      <span class="lg-cost-sub">Cloudflare's billing feed, account-wide (${esc(families)}) — not the crawlers' share, which nobody can compute.</span></div>`;
+      <span class="lg-cost-sub">Cloudflare's billing feed, account-wide (${esc(families)}). The crawlers' share is not in it, since nobody can compute one.</span></div>`;
   } else if (cost.reason === "unconfigured") {
     costLine = `<div class="lg-cost"><span class="lg-cost-sub">The cost side of this invoice is unreadable until the bookkeeper gets a Billing Read token. Only the imaginary column renders today.</span></div>`;
   } else {
@@ -468,7 +468,7 @@ footer a { color:var(--link); }
 
   const body = html`
     <h1>The Crawl Ledger</h1>
-    <p class="lg-lede">AI crawlers read this site all month; nobody pays. Here's the arithmetic anyway — every identified crawler hit on a worker-served route, priced at the same one cent <a href="/llms-full.txt">/llms-full.txt</a> charges. The uncollected revenue of one small site on the open web, itemized. See any page's terms through <a href="/lens">the lens</a>.</p>
+    <p class="lg-lede">AI crawlers read this site all month; nobody pays. Here's the arithmetic anyway: every identified crawler hit on a worker-served route, priced at the same one cent <a href="/llms-full.txt">/llms-full.txt</a> charges. The uncollected revenue of one small site on the open web, itemized. See any page's terms through <a href="/lens">the lens</a>.</p>
 
     <div class="lg-paper">
       <span class="lg-stamp">UNPAID</span>
@@ -484,10 +484,10 @@ footer a { color:var(--link); }
     <div class="lg-terms">
       <b>Terms &amp; honesty notes</b>
       <ul>
-        <li>Only worker-served requests are countable — static files served straight from the edge never wake the worker, so the true crawl count is higher than this.</li>
+        <li>Only worker-served requests are countable: static files served straight from the edge never wake the worker, so the true crawl count is higher than this.</li>
         <li>Identity is self-reported: a row is a user-agent claim, not a verified signature. A bot that lies about its name bills to nobody.</li>
-        <li>The rate is this site's posted price (the /llms-full.txt cent), not a market quote. Robots policy and Content Signals live in <a href="/robots.txt">robots.txt</a>: reading here is welcome — this invoice is the point being made, not a demand letter.</li>
-        <li>The cost line is the only figure here that changed hands, and it is account-wide: every product on this Cloudflare account over the same window, not the crawlers' share. Billing lands daily and carries no per-request identity, so splitting it per bot would mean modelling a number and printing it next to measured ones. Coverage is whatever Cloudflare bills through that feed, which leaves out Analytics Engine, Browser Run, and KV — read it as a floor.</li>
+        <li>The rate is this site's posted price (the /llms-full.txt cent), not a market quote. Robots policy and Content Signals live in <a href="/robots.txt">robots.txt</a>: reading here is welcome. This invoice makes a point and asks for nothing.</li>
+        <li>The cost line is the only figure here that changed hands, and it is account-wide: every product on this Cloudflare account over the same window, not the crawlers' share. Billing lands daily and carries no per-request identity, so splitting it per bot would mean modelling a number and printing it next to measured ones. Coverage is whatever Cloudflare bills through that feed, which leaves out Analytics Engine, Browser Run, and KV, so read it as a floor.</li>
         <li>Machine-readable twin at <a href="/ledger.json">/ledger.json</a>.</li>
       </ul>
     </div>

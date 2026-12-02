@@ -30,7 +30,9 @@
 // hook's verdict. Measured 2026-11-27 on bun 1.4.4-canary.1+5c6d4e24c with a
 // probe test that catches a refused fetch: serial `bun test` and `node --test`
 // exit 1 from the exit hook, but `bun test --parallel=4 --no-isolate` (the `test`
-// script) prints the tripwire report from the worker and still exits 0, because
+// script then; it isolates since 2026-12-01, and the tripwire's contract test
+// runs whatever flags the script carries) prints the tripwire report from the
+// worker and still exits 0, because
 // the coordinator ignores a worker's `process.exitCode`. A global `afterAll`
 // registered here fails as a test failure instead, which the coordinator
 // counts. Node has no `bun:test`, so it keeps the exit hook. Serial `bun test`

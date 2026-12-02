@@ -25,7 +25,7 @@
       "section": "photos",
       "kind": "utility",
       "description": "The straight-out-of-camera photo archive and public photo query utility.",
-      "hint": "every photo, Explorer Thumbnails view — the archive the old /images/ listing became",
+      "hint": "every photo, Explorer Thumbnails view: the archive the old /images/ listing became",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -196,7 +196,7 @@
       "section": "writing",
       "kind": "section",
       "description": "Notes, in flux: an editable XP Notepad. Posts are registered in posts.json.",
-      "hint": "notes, in flux — an editable notepad",
+      "hint": "notes, in flux: an editable notepad",
       "flags": {
         "run": true,
         "taskbar": true,
@@ -213,7 +213,7 @@
       "section": "reading",
       "kind": "utility",
       "description": "A native mirror of Aadharsh's saved reading list, synced from Curius.",
-      "hint": "what I've been reading — saved to Curius, mirrored here",
+      "hint": "what I've been reading, saved to Curius and mirrored here",
       "flags": {
         "run": true,
         "taskbar": true,
@@ -230,7 +230,7 @@
       "section": "lens",
       "kind": "utility",
       "description": "Inspect how a public URL reads to people and machines: raw HTML, JSON-LD, llms.txt.",
-      "hint": "the other web: see any URL the way a machine does — raw HTML, JSON-LD, llms.txt",
+      "hint": "the other web: see any URL the way a machine does (raw HTML, JSON-LD, llms.txt)",
       "flags": {
         "run": true,
         "taskbar": true,
@@ -248,7 +248,7 @@
       "section": "finger",
       "kind": "utility",
       "description": "Look up who runs this host: writing, reading, listening, photographs, neighborhood, availability, deploy log, and a search across all of it.",
-      "hint": "who runs this host — drivable by keypress",
+      "hint": "who runs this host, drivable by keypress",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -301,7 +301,7 @@
       "mimeType": "text/plain",
       "section": "cache",
       "kind": "utility",
-      "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID — the failure header graders cannot see.",
+      "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID: the failure header graders cannot see.",
       "hint": "behavioral revalidation lint",
       "flags": {
         "run": true,
@@ -319,7 +319,7 @@
       "mimeType": "text/plain",
       "section": "encode",
       "kind": "utility",
-      "description": "What did your encoder actually do? Reads a JPEG or AVIF container — quantization tables, scan script, chroma subsampling, bit depth — and says where bytes are being left on the table. No pixels are decoded.",
+      "description": "What did your encoder actually do? Reads a JPEG or AVIF container (quantization tables, scan script, chroma subsampling, bit depth) and says where bytes are being left on the table. No pixels are decoded.",
       "hint": "what did your encoder actually do?",
       "flags": {
         "run": true,
@@ -337,7 +337,7 @@
       "mimeType": "text/plain",
       "section": "agent-ready",
       "kind": "utility",
-      "description": "How much of an origin a machine can actually use — the agent doors, counted rather than scored — and, for this origin, what building all of it cost in files and lines.",
+      "description": "How much of an origin a machine can actually use (the agent doors, counted rather than scored) and, for this origin, what building all of it cost in files and lines.",
       "hint": "the scorecard, pointed at anyone including us",
       "flags": {
         "run": true,
@@ -355,7 +355,7 @@
       "section": "access",
       "kind": "page",
       "description": "Device Manager for language models: the flavors of access that shipped, what they depend on, and the ones with no driver installed.",
-      "hint": "a skill tree for model access — what shipped, what's blocked, what nobody built",
+      "hint": "a skill tree for model access: what shipped, what's blocked, what nobody built",
       "note": "EVERY FLAG IS FALSE ON PURPOSE, and this is the only surface here in that state. The route is live and canonical, but it stays out of the Run palette, the taskbar, the sitemap, the agent catalog, and the search index until the internal research presentation it was built for has happened (owner call, 2026-08-03). Flipping run/taskbar/sitemap/agents/searchIndex to true is the entire follow-up: nothing else about the page changes, and build.ts #8b will then demand the matching nav.js and sitemap.xml entries, which is the point of registering it now rather than later.",
       "flags": {
         "run": false,
@@ -645,23 +645,6 @@
       }
     },
     {
-      "path": "/garage/blueprint",
-      "title": "Fable 5 reads every file and draws the rebuild plan",
-      "section": "garage",
-      "kind": "content",
-      "description": "The teardown's sequel: Fable 5 read every file in the repo and drew the blueprint it would rebuild from.",
-      "hint": "the repo, blueprinted by Fable 5",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/chunks",
       "title": "FastCDC splits files into content-addressed chunks in the browser",
       "section": "garage",
@@ -764,24 +747,6 @@
       }
     },
     {
-      "path": "/garage/gpt56",
-      "title": "5.6 Sol's performance pass came down to three changes",
-      "section": "garage",
-      "kind": "content",
-      "short": "5.6 sol",
-      "description": "The performance pass outlined with 5.6 Sol: the bytes, cache boundaries, and first-paint decisions.",
-      "hint": "the performance pass outlined with 5.6 Sol",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/horizon",
       "title": "Web features wait here until a second engine ships them",
       "section": "garage",
@@ -850,41 +815,6 @@
       }
     },
     {
-      "path": "/garage/octane",
-      "title": "Nextane's benchmark gets a row for a site with no framework",
-      "section": "garage",
-      "kind": "content",
-      "short": "octane",
-      "description": "Nextane's 60.9% win over Next.js, re-measured on the live demo, then given the row every framework benchmark leaves out: a site that ships no framework at all.",
-      "hint": "what a framework's floor costs against no framework",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/pretext",
-      "title": "pretext measures multiline text without touching the DOM",
-      "section": "garage",
-      "kind": "content",
-      "description": "chenglou/pretext measures and lays out multiline text with canvas as ground truth instead of the DOM.",
-      "hint": "DOM-free text measurement",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/pqc",
       "title": "workerd signs the crawler's ML-DSA-44 header in 0.12 ms",
       "section": "garage",
@@ -909,42 +839,6 @@
       "short": "user-agent",
       "description": "Sixteen identities against eleven sites: two invented user-agent strings cleared a wall four documented crawler tokens could not, one site caught the lie, and Reddit served a link-preview bot 1,640 words where a browser got one.",
       "hint": "what a crawler name is worth when nothing verifies it",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/typed-config",
-      "title": "A TypeScript Wrangler config types every binding it declares",
-      "section": "garage",
-      "kind": "content",
-      "short": "typed config",
-      "description": "Wrangler's TypeScript config, re-measured on wrangler 4.147.0 and cf: a byte-identical upload and a Durable Object type that now threads across Workers.",
-      "hint": "what a config that is a program buys, and what it loses",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/hidden-flags",
-      "title": "Wrangler accepts 19 hidden flags whether they do anything",
-      "section": "garage",
-      "kind": "content",
-      "short": "hidden flags",
-      "description": "Nineteen hidden flags in one CLI, and the control that separates an option being accepted from an option doing anything: on a closed schema those are two questions, and the first one is free.",
-      "hint": "how to tell an ignored option from an honoured one",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -997,23 +891,6 @@
       "kind": "content",
       "description": "Scroll-driven animations in a period-correct Windows XP idiom: the Luna file-copy progress bar and more.",
       "hint": "XP scroll chrome",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/teardown",
-      "title": "Fable 5's audit found homepage HTML served at thumbnail URLs",
-      "section": "garage",
-      "kind": "content",
-      "description": "What Fable 5's multi-agent audit found and fixed across aadhar.sh, from a cache-poisoning hole on down.",
-      "hint": "what a multi-agent audit found + fixed",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -1184,6 +1061,23 @@
       "kind": "content",
       "description": "Five PRs swapped page scripts for HTML and CSS. Measured in three engines for pixels, bytes, work per press, keyboard and the XP look.",
       "hint": "html-over-js: five PRs that traded page scripts for CSS, measured",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
+      "path": "/garage/coffee-races",
+      "title": "A model checker found six races in the coffee booking flow",
+      "section": "garage",
+      "kind": "content",
+      "description": "A TLA+ model of the /coffee booking flow found six interleavings across three stores that can't commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold.",
+      "hint": "coffee-races: step through the booking race a TLA+ model found",
       "flags": {
         "run": true,
         "taskbar": false,

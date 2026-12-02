@@ -27,7 +27,9 @@ export async function serveFreshAsset(request, env, contentType) {
   if (res.status === 404) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return new Response("not found", {
       status: 404,
       headers: {
@@ -60,7 +62,9 @@ export async function serveMarkdownTwin(request, env, twinPath, extraHeaders = {
   if (!res.ok) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return null;
   }
   const body = await res.text();
@@ -96,7 +100,9 @@ export async function serveAssetWith404Clamp(request, env, opts: AssetOptions = 
   if (res.status === 404) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return new Response(opts.notFoundBody || "not found", {
       status: 404,
       headers: {
@@ -351,7 +357,9 @@ async function serveDictionaryDelta(url, ext, request, env) {
   if (!usableDictionaryDelta(res)) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return null;
   }
 
@@ -456,7 +464,9 @@ export async function servePrecompressedShell(request, env, url: URL) {
   if (!br.ok || br.headers.get("content-encoding")) {
     try {
       await br.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return plainShell();
   }
 
@@ -543,8 +553,9 @@ export async function servePrecompressedShell(request, env, url: URL) {
 // shell path: without it the runtime would brotli these already-brotli bytes.
 //
 // js and css joined on 2026-09-16, for the scripts that live under a section
-// prefix rather than in the content-hashed shell (/lwe/ask.js, the vendored
-// /garage/pretext.lib.js) and for the readable .src.js / .src.css twins. html is
+// prefix rather than in the content-hashed shell (/lwe/ask.js and, until
+// 2026-11-30, the vendored /garage/pretext.lib.js) and for the readable .src.js /
+// .src.css twins. html is
 // deliberately NOT a member: `/garage/horizon.html` reaches serveStaticPage's
 // extension branch too, and a twin lookup there would answer the page at a
 // second URL with a 200 where the asset layer redirects it to the canonical one.
@@ -576,7 +587,9 @@ export async function servePrecompressedAsset(request, env, url: URL, opts: Asse
   const drop = async (r) => {
     try {
       await r?.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
   };
   if (!plain?.ok || !twin?.ok || twin.headers.get("content-encoding")) {
     await Promise.all([drop(plain), drop(twin)]);
@@ -761,7 +774,9 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
         }
         try {
           await d.body?.cancel();
-        } catch {}
+        } catch {
+          // Cancel only frees a body nobody reads; one already closed has nothing to free.
+        }
       } catch {
         /* fall through to the twin */
       }
@@ -791,7 +806,9 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
         }
         try {
           await br.body?.cancel();
-        } catch {}
+        } catch {
+          // Cancel only frees a body nobody reads; one already closed has nothing to free.
+        }
       } catch {
         /* fall through to the plain asset */
       }
@@ -818,7 +835,9 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
     if (fresh.status === 304) {
       try {
         await delta?.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
       return fresh;
     }
   }
@@ -837,7 +856,9 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
       if (encoded) delta.headers.set("etag", encoded);
       try {
         await br.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
     }
     // cache-control just moved; the self-offer has to agree with the one that shipped.
     offerIfStorable(delta.headers);

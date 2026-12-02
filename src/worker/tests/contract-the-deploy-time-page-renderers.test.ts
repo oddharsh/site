@@ -68,7 +68,7 @@ test("renderAlbumPage is pure over the committed pool and never invents a format
     const b = await renderAlbumPage(album, pool, alt).text();
     assert.equal(a, b, `${album.slug}: same inputs must give byte-identical output`);
     assert.equal(a.split('class="ph"').length - 1, members.length, `${album.slug}: one tile per member`);
-    // An original is a JPEG or, once migrate-originals.ts moved it, JPEG XL,
+    // An original is a JPEG or, once it moved, JPEG XL,
     // and the label names whichever the key holds.
     const jxl = members.filter((p) => /\.jxl$/i.test(p.full ?? "")).length;
     assert.equal(a.split(">JPEG</a>").length - 1, members.length - jxl, `${album.slug}: every JPEG original downloads as JPEG`);

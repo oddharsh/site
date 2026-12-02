@@ -40,7 +40,9 @@ import { fileURLToPath } from "node:url";
 import { COMPANY_MODEL, buildCompanyRequest, companyAt, parseCompanyAnswer } from "../serendipity/companies.ts";
 import type { CompanyPrediction } from "../serendipity/companies.ts";
 import { asRecord, asText } from "../src/worker/lib/parse.ts";
-import { readBios, workersAiAuth } from "./serendipity-role-baseline.ts";
+import { readBios } from "./serendipity-role-baseline.ts";
+import { siteConfig } from "./lib/site-config.ts";
+import { apiToken } from "./lib/wrangler-bin.ts";
 import type { Bio } from "./serendipity-role-baseline.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -118,7 +120,8 @@ export function scoreCompanies(ids: readonly string[], labels: Record<string, Co
 
 /** Every bio through Clairic, `width` at a time, failures tallied by cause. */
 async function extractAll(bios: readonly Bio[], width = 8) {
-  const { token, account } = await workersAiAuth();
+  const token = await apiToken();
+  const account = String((await siteConfig()).account_id);
   const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${COMPANY_MODEL}`;
   const out: Record<string, CompanyPrediction | null> = {};
   const failures: Record<string, number> = {};

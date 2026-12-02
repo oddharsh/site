@@ -144,7 +144,8 @@ test("every page that accepts a mention also advertises where to send it", async
   // outright: a page can join WEBMENTION_PATHS with one manifest flag, and the
   // whole point of this test is that the flag is not enough on its own.
   const workerRendered = {
-    "/writing": () => handleWritingIndex(new Request("https://aadhar.sh/writing"), { ASSETS: staticAssets({}) }, context()),
+    // An empty registry, since every deploy ships one and readPosts throws without it.
+    "/writing": () => handleWritingIndex(new Request("https://aadhar.sh/writing"), { ASSETS: staticAssets({ "/writing/posts.json": [] }) }, context()),
     "/inbox": () => handleInbox(new Request("https://aadhar.sh/inbox"), { ASSETS: staticAssets({}) }),
   };
 

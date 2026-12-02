@@ -53,7 +53,9 @@ export async function fetchCuriusLinks(env) {
       let domain = "";
       try {
         domain = new URL(it.link).hostname.replace(/^www\./, "");
-      } catch (_e) {}
+      } catch (_e) {
+        // A link that won't parse shows no domain.
+      }
       out.push({
         title: (it.title || it.link).replace(/\s+/g, " ").trim().slice(0, 200),
         link: it.link,
@@ -158,7 +160,9 @@ export async function refreshReadingList(request, env, ctx, url = new URL(reques
   if (ok) {
     try {
       await caches.default.put(edgeKey(url.origin, LIST_URL, env), await withWeakEtag(response.clone()));
-    } catch {}
+    } catch {
+      // A failed edge write keeps the old copy until its TTL; this response is fresh either way.
+    }
   }
   return response;
 }
@@ -180,7 +184,9 @@ export async function handleReading(request, env, ctx, url = new URL(request.url
     const busted = await refreshReadingList(request, env, ctx, url);
     try {
       await busted?.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
   }
   return serveBuiltPage(request, env, url, {
     headers: {
@@ -219,7 +225,7 @@ export function renderReadingList(read, hn: HnMap = {}): Html {
   let listHtml,
     discussed = 0;
   if (!count) {
-    listHtml = `<div class="rd-empty">Couldn't reach Curius just now — the list refills on the next sync. It always lives at <a href="${esc(profile)}" rel="external" target="_blank">curius.app/${esc(CURIUS_HANDLE)}</a>.</div>`;
+    listHtml = `<div class="rd-empty">Couldn't reach Curius just now. The list refills on the next sync. It always lives at <a href="${esc(profile)}" rel="external" target="_blank">curius.app/${esc(CURIUS_HANDLE)}</a>.</div>`;
   } else {
     let curMonth = "",
       parts = [];

@@ -111,7 +111,7 @@ minimumReleaseAgeExcludes = [
 # with a control (a test that calls `fetch` fails the run at exit, by name).
 #
 # The two commands agree on WHAT runs, and since 2026-09-10 they no longer
-# agree on how: the script adds `--parallel=4 --no-isolate --timeout=30000`,
+# agree on how: the script adds `--parallel=4 --isolate --timeout=30000`,
 # so a bare `bun test` sweeps the same files green, sequentially, at roughly
 # twice the wall clock and under the runner's own 5s per-test default. Those
 # flags live in the script for the same reason the preload is stated there, and
@@ -172,12 +172,12 @@ ignorePatterns = [
   "**/*.md",
   "**/*.json",
   "pipelines/*/specs/**",
-  "**/pretext.lib.*",
   "src/worker/lib/desktop.*",
   "src/worker/lib/site-manifest.*",
   "src/client/nav-run.ts",
   "src/client/lwe/ask.ts",
   "lwe-ask/src/passages.ts",
+  "tools/fixtures/twins/**",
   "**/bun.lock",
 ]
 
@@ -186,13 +186,10 @@ ignorePatterns = [
 # `bun lint` reads this section, and `bun lint --doctor` says "Using bunfig.toml".
 # The rules lived in .oxlintrc.json, oxlint's format, until 2026-11-17.
 
-# Two directories hold committed JavaScript that nobody here authored.
-# `a-dict` is the shell dictionary snapshots, which are minified BUILD INPUT
-# captured off the wire, and `pretext.lib.js` is @chenglou/pretext, bundled by
-# tools/vendor-pretext.ts and vendored same-origin so /garage/pretext can load it
-# under `script-src 'self'`. Linting either one reports on somebody else's
-# minifier.
-ignorePatterns = ["src/dict/a-dict/**", "src/client/garage/pretext.lib.js", ".build/**"]
+# `a-dict` holds committed JavaScript that nobody here authored: the shell
+# dictionary snapshots, which are minified BUILD INPUT captured off the wire.
+# Linting it reports on somebody else's minifier.
+ignorePatterns = ["src/dict/a-dict/**", ".build/**"]
 
 # A suppression that no longer suppresses anything is a claim about the code that
 # has quietly stopped being true, and every one in this tree carries a reason
@@ -262,6 +259,12 @@ correctness = "error"
 # A ternary used as a statement for its side effects is the house form for every
 # tier of that script. allowShortCircuit covers the `x && f()` twin.
 "no-unused-expressions" = ["error", { allowTernary = true, allowShortCircuit = true }]
+
+# An empty block is a branch, loop or function body that was meant to do
+# something and does nothing. A catch that survives a failure on purpose says
+# why inside its braces, so the reason sits where the next reader of that
+# catch looks. One of Bun's held-back defaults, adopted.
+"no-empty" = "error"
 
 # OFF because its AUTOFIX introduced a real regression here, measured
 # 2026-08-14. In webmention.js the spread is load-bearing:
@@ -469,7 +472,6 @@ correctness = "error"
 "no-redeclare" = "off"
 "no-undef" = "off"
 "no-case-declarations" = "off"
-"no-empty" = "off"
 "no-octal" = "off"
 "no-prototype-builtins" = "off"
 "no-regex-spaces" = "off"
@@ -633,8 +635,11 @@ files = ["cal/test/**"]
 # The minifier fixtures are frozen bytes: tools/lib/upstream-watches.ts measures
 # oxc-minify's brotli output on exactly these files against SWC's 5,786 B, so an
 # edit would move the number it compares. They're also JavaScript, where the
-# `: unknown` this rule asks for can't be written.
+# `: unknown` this rule asks for can't be written. no-empty is off for the same
+# frozen bytes: their 3 empty catches are copies of src/client code that carries
+# the reason.
 [[lint.overrides]]
 files = ["tools/fixtures/minify-parity/**"]
 [lint.overrides.rules]
 "typescript/use-unknown-in-catch-callback-variable" = "off"
+"no-empty" = "off"

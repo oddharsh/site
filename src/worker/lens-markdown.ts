@@ -282,8 +282,9 @@ async function readCounting(res, keepBytes, maxBytes) {
   return { bytes, head: head.slice(0, keepBytes), truncated };
 }
 
-async function probeOnce(targetUrl, env, accept) {
-  const deadline = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+async function probeOnce(targetUrl, env, accept, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) return { ok: false, accept, error: "aborted" };
+  const deadline = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) : AbortSignal.timeout(PROBE_TIMEOUT_MS);
   try {
     const res = await lensFetch(targetUrl, env, deadline, accept, FAN_OUT);
     const body = await readCounting(res, BODY_SAMPLE, MAX_BODY_BYTES);
@@ -313,7 +314,7 @@ const LENS_MARKDOWN = defineLens({
   budget: "markdown",
   targets: (params: URLSearchParams) => params.get("url") || "",
   cache: { prefix: "lens:md:", ttl: MARKDOWN_CACHE_SECONDS },
-  run: async ({ target, env, span: s }) => {
+  run: async ({ target, env, request, span: s }) => {
     const host = new URL(target).hostname;
 
     const { probes, agentProbe } = probePlan();
@@ -321,7 +322,7 @@ const LENS_MARKDOWN = defineLens({
     // This is the same ceiling the representation vault uses for comparing one
     // origin: enough overlap to remove idle network time, still small enough that
     // a refusal is evidence about negotiation rather than our own load pattern.
-    const results = await mapWithConcurrency(probes, 2, (p) => probeOnce(target, env, p.accept));
+    const results = await mapWithConcurrency(probes, 2, (p) => probeOnce(target, env, p.accept, request?.signal));
     const byId = new Map();
     for (let i = 0; i < probes.length; i++) byId.set(probes[i].id, results[i]);
 

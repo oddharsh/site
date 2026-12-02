@@ -221,11 +221,11 @@ export function judgeEncode(info, byteLength) {
     // delivery sizes — /pixel-peeper's whole thesis. 4:2:2 is the deliberate
     // ARCHIVE choice here (Fuji HIF is 4:2:2 native), so it is not a fault.
     if (info.subsampling === "4:4:4") {
-      add("chroma", "warn", "4:4:4 — full chroma resolution. At delivery sizes this is a byte tax for detail the eye does not resolve; 4:2:0 is usually free.");
+      add("chroma", "warn", "4:4:4, full chroma resolution. At delivery sizes this is a byte tax for detail the eye does not resolve; 4:2:0 is usually free.");
     } else if (info.subsampling === "4:2:2") {
-      add("chroma", "ok", "4:2:2 — the archive choice (and what a Fuji HIF is natively). Defensible for masters, more than delivery needs.");
+      add("chroma", "ok", "4:2:2, the archive choice (and what a Fuji HIF is natively). Defensible for masters, more than delivery needs.");
     } else if (info.subsampling === "4:2:0") {
-      add("chroma", "ok", "4:2:0 — the right default for delivery");
+      add("chroma", "ok", "4:2:0, the right default for delivery");
     } else if (info.subsampling) {
       add("chroma", "ok", info.subsampling);
     }
@@ -235,7 +235,7 @@ export function judgeEncode(info, byteLength) {
       add(
         "scan",
         "ok",
-        `progressive, ${info.scans} scan${info.scans === 1 ? "" : "s"}${info.truncated ? "+ (walk truncated)" : ""} — typically several percent smaller than baseline at equal quality`,
+        `progressive, ${info.scans} scan${info.scans === 1 ? "" : "s"}${info.truncated ? "+ (walk truncated)" : ""}, typically several percent smaller than baseline at equal quality`,
       );
     } else if (info.progressive === false) {
       add("scan", "warn", "baseline. Progressive is usually a few percent smaller at identical quality and costs nothing but encoder time.");
@@ -245,7 +245,7 @@ export function judgeEncode(info, byteLength) {
     if (luma) {
       const q = estimateQuality(luma.values);
       if (q.standard) {
-        add("quality", "ok", `~q${q.quality} against the IJG Annex K table (deviation ${q.mad.toFixed(2)}/coefficient) — a libjpeg-family encoder`);
+        add("quality", "ok", `~q${q.quality} against the IJG Annex K table (deviation ${q.mad.toFixed(2)}/coefficient): a libjpeg-family encoder`);
       } else {
         add(
           "quality",
@@ -262,7 +262,7 @@ export function judgeEncode(info, byteLength) {
     add(
       "metadata",
       metaBytes.length ? "warn" : "ok",
-      metaBytes.length ? `carries ${metaBytes.join(", ")} — fine for an archive, dead weight on a thumbnail` : "stripped, which is what a delivery tier wants",
+      metaBytes.length ? `carries ${metaBytes.join(", ")}: fine for an archive, dead weight on a thumbnail` : "stripped, which is what a delivery tier wants",
     );
   }
 
@@ -271,10 +271,10 @@ export function judgeEncode(info, byteLength) {
       add(
         "depth",
         "warn",
-        "8-bit. 10-bit AVIF measured ~6% smaller at equal quality on this site's corpus, for free — the extra depth improves the transform, it does not cost bytes.",
+        "8-bit. 10-bit AVIF measured ~6% smaller at equal quality on this site's corpus, for free: the extra depth improves the transform, it does not cost bytes.",
       );
     } else if (info.bitDepth) {
-      add("depth", "ok", `${info.bitDepth}-bit — the free win; 10-bit beats 8-bit at equal quality`);
+      add("depth", "ok", `${info.bitDepth}-bit: the free win; 10-bit beats 8-bit at equal quality`);
     }
     // NOT the JPEG rule above, measured 2026-09-26 on this site's own tiers: at
     // equal bytes 4:4:4 AVIF beat 4:2:0 by ~0.5 ssimulacra2 on every tier size,
@@ -305,7 +305,7 @@ export function encodeReadout(info, byteLength) {
     kv("format", info.format, INNER, { gutter: 14 }),
     kv("dimensions", info.width ? `${info.width} x ${info.height}` : null, INNER, { gutter: 14 }),
     kv("bytes", byteLength.toLocaleString(), INNER, { gutter: 14 }),
-    info.truncated ? [s("  (read the first 1 MB — scan count is a floor, not a total)", "warn")] : blank(),
+    info.truncated ? [s("  (read the first 1 MB; scan count is a floor, not a total)", "warn")] : blank(),
     blank(),
     rule(INNER, "what the encoder did"),
     ...findings.map((f) => [s(MARK[f.verdict] || "  ??  ", f.verdict === "warn" ? "warn" : "ok"), ...fit([s(f.id, "strong")], 12), s(f.detail, "dim")]),
@@ -315,7 +315,7 @@ export function encodeReadout(info, byteLength) {
       : [s("  Nothing here is leaving bytes on the table.", "ok")],
     blank(),
     ...wrap(
-      "No pixels were decoded. Every fact above comes from the container — quantization tables, the scan script, component sampling factors, the av1C record — which is why this runs in a Worker at all.",
+      "No pixels were decoded. Every fact above comes from the container (quantization tables, the scan script, component sampling factors, the av1C record), which is why this runs in a Worker at all.",
       INNER,
     ).map((row) => [s(row, "dim")]),
   );

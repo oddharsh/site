@@ -90,10 +90,63 @@ const contract = (name: string) => {
 };
 
 // The suite as validate runs it on a pull request: narrowed by the traced input
-// map at test-inputs.json (gotcha 111), or whole when there is none.
+// map at test-inputs.json (gotcha 111), or whole when there is none. It leaves
+// out CI's --sample 5 on purpose: a sampled file could run the planted test by
+// luck, 1 push in 5, and hide a selector that missed it.
 const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
 export const CONTROLS: Control[] = [
+  {
+    id: "paint-diff-planted-control-blind",
+    plants: "paint:diff passes a planted control whether or not its metric moved, so a blind instrument reads sighted",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return must.filter((metric) => !r[metric].moved);", replace: "return [];" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a planted shift that never moved CLS must read blind/,
+  },
+  {
+    id: "ssrf-floor-refuses-names-starting-fc-or-fd",
+    plants: "the unique-local check tests the host string for an fc or fd prefix, so it refuses fdic.gov and fcbarcelona.com along with fd00::1",
+    mutations: [
+      {
+        file: "src/worker/lib/public-fetch.ts",
+        find: "if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;",
+        replace: 'if (h.startsWith("fc") || h.startsWith("fd")) return true;',
+      },
+    ],
+    run: contract("contract-public-fetch-keeps-fc-and-fd-names-public"),
+    expect: /seed 64512, case 0: https:\/\/FCf\.com\/ was refused/,
+  },
+  {
+    id: "paint-diff-unplanted-control-blind",
+    plants: "paint:diff stops judging the unplanted control, so the noise floor can move unseen",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "if (must === null) return METRICS", replace: "if (must === null) return [] || METRICS" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /an unplanted FCP move must read blind/,
+  },
+  {
+    id: "paint-diff-placebo-pool-one-page",
+    plants: "paint:diff pools only the first placebo page, so a Worker delay that leans every page by 7 of 9 pairs reads as noise",
+    mutations: [
+      { file: "tools/lib/paint-diff.ts", find: "pages.flatMap((p) => p.base),", replace: "pages[0].base," },
+      { file: "tools/lib/paint-diff.ts", find: "pages.flatMap((p) => p.head),", replace: "pages[0].head," },
+    ],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a shared lean must move the pool/,
+  },
+  {
+    id: "paint-diff-ttfb-floor-zero",
+    plants: "paint:diff drops the TTFB floor to 0, so a sub-millisecond lean on identical documents flags as a Worker regression",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "ttfb: 5 }", replace: "ttfb: 0 }" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a lean inside the runner's noise must not flag/,
+  },
+  {
+    id: "paint-diff-ttfb-floor-over-plant",
+    plants: "paint:diff raises the TTFB floor past the 60 ms a 60 ms Worker wait reads, so a serving-path regression on every document reads flat",
+    mutations: [{ file: "tools/lib/paint-diff.ts", find: "ttfb: 5 }", replace: "ttfb: 61 }" }],
+    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
+    expect: /a Worker delay must move the pooled TTFB/,
+  },
   {
     id: "dict-measured-stale-prose",
     plants: "a dcb vs dcz figure moves and the page prose keeps the old one",
@@ -106,6 +159,15 @@ export const CONTROLS: Control[] = [
     ],
     run: contract("contract-dict-measured-matches-the-page"),
     expect: /the prose no longer quotes \d+ Mbps \(phoneBreakEvenMbps\)/,
+  },
+  {
+    id: "lens-examples-without-script",
+    plants: "Lens example controls stop being links without JavaScript",
+    mutations: [
+      { file: "src/worker/lens.ts", find: '<a class="lx-chip" data-url="${esc(target)}"', replace: '<button class="lx-chip" data-url="${esc(target)}"' },
+    ],
+    run: contract("contract-lens-examples-are-real-links"),
+    expect: /all eight Lens examples must be links with scan URLs/,
   },
   {
     id: "dictionary-shell-fallback-encoding",
@@ -363,6 +425,28 @@ export const CONTROLS: Control[] = [
     expect: /contains em dashes/,
   },
   {
+    id: "em-dash-in-static-page-prose",
+    plants: "an em dash in a static page's heading, outside any quiz",
+    gotcha: 32,
+    mutations: [{ file: "src/pages/garage/vt-b.html", find: "<h1>Page B: the verdict</h1>", replace: "<h1>Page B — the verdict</h1>" }],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /src\/pages\/garage\/vt-b\.html \(text\): .*Page B — the verdict/,
+  },
+  {
+    id: "em-dash-in-worker-document-prose",
+    plants: "an em dash in prose the Worker renders, which no file in src/pages holds",
+    gotcha: 32,
+    mutations: [
+      {
+        file: "src/worker/ledger.ts",
+        find: "Here's the arithmetic anyway: every identified crawler hit",
+        replace: "Here's the arithmetic anyway — every identified crawler hit",
+      },
+    ],
+    run: ["bun", "tools/check-page-contracts.ts"],
+    expect: /\/ledger \(text\): .*arithmetic anyway — every identified/,
+  },
+  {
     id: "garage-title-goes-back-to-a-fragment",
     plants: "a Garage title in site-manifest.json goes back to a comma fragment",
     mutations: [
@@ -502,8 +586,8 @@ export const CONTROLS: Control[] = [
     mutations: [
       {
         file: "src/worker/lens.ts",
-        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side })",
-        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side })",
+        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side, signal: opts.signal })",
+        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side, signal: opts.signal })",
       },
     ],
     run: contract("contract-lens-compare-stays-under-the-subrequest-cap"),
@@ -958,6 +1042,28 @@ export const CONTROLS: Control[] = [
     expect: /catch: missed serendipity:3 on \/serendipity/,
   },
   {
+    id: "minify-diff-compares-plain-records-across-class-maps",
+    plants: "the page differential compares records of two picks made without --classes again, so every page reads as different at a renamed class",
+    gotcha: 123,
+    mutations: [{ file: "tools/check-minify-diff.ts", find: "  if (trap !== null) throw new Error(`diff: ${trap}`);\n", replace: "" }],
+    run: contract("contract-a-minify-diff-refuses-plain-records-across-class-maps"),
+    expect: /diff compared plain records across class maps/,
+  },
+  {
+    id: "minify-pick-keys-on-raw-source",
+    plants: "a pick is keyed on the source's bytes again, so a comment edit ships oxc's fallback and re-mints every /a/ URL",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "  return sourceDigest(tree);\n", replace: "  return sourceDigest(source);\n" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a comment line in an empty catch staled the pick/,
+  },
+  {
+    id: "minify-pick-key-ignores-annotations",
+    plants: "the pick key drops every comment, so adding a @__PURE__ annotation keeps a pick fresh while the engines drop the call",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "if (READ_COMMENT.test(text)) comments.push(", replace: "if (false) comments.push(" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a @__PURE__ annotation kept the pick fresh/,
+  },
+  {
     id: "contract-shared-imports-a-worker-module",
     plants: "contract-shared.ts re-exports a Worker module again, so every test's trace reads it and a change there reruns the suite",
     gotcha: 111,
@@ -1015,6 +1121,20 @@ export const CONTROLS: Control[] = [
     expect: /image_inspect output: an object with no fields/,
   },
   {
+    id: "accept-tie-goes-to-html",
+    plants: "wantsMarkdown breaks an equal-q tie toward HTML, so text/markdown, text/html, */* (what Claude Code sends) gets markup",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "  if (markdownQ !== htmlQ) return markdownQ > htmlQ;", replace: "  return markdownQ > htmlQ;" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case 5: wantsMarkdown on/,
+  },
+  {
+    id: "accept-wildcard-overrides-a-refusal",
+    plants: "acceptQ takes the highest q of any matching range, so */* lifts an explicit text/markdown;q=0 back to 1",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "    if (rank > specificity) {", replace: "    if (q > best) {" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case \d+: wants(Markdown|Json) on/,
+  },
+  {
     id: "inbox-mail-prints-the-author-unescaped",
     plants: "the /inbox mail island prints a webmention's author without escaping it, so a sender's name can carry markup",
     gotcha: 111,
@@ -1027,5 +1147,19 @@ export const CONTROLS: Control[] = [
     ],
     run: NARROWED,
     expect: /contract-inbox-and-census-are-built-documents\.test\.ts:\n[\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
+  },
+  {
+    id: "coffee-ledger-cap-off-by-one",
+    plants: "the coffee ledger lets a day take one booking past its daily cap",
+    mutations: [
+      {
+        file: "cal/src/ledger.ts",
+        find: 'if (day >= limits.daily || week >= limits.weekly) return "cap";',
+        replace: 'if (day > limits.daily || week >= limits.weekly) return "cap";',
+      },
+    ],
+    // cal's suite reads cal/bunfig.toml, so it runs from cal/.
+    run: ["bun", "--cwd=cal", "test", "test/ledger-properties.test.ts"],
+    expect: /CapHeld: 2 holders on \d{4}-\d{2}-\d{2}, daily limit 1/,
   },
 ];

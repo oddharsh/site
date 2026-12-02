@@ -94,7 +94,9 @@ let HASHED = null;
 try {
   const hashes = JSON.parse(readFileSync(new URL("./public/images/hashes.json", ROOT), "utf8"));
   if (hashes[META] && hashes[META].a) HASHED = `/i/${META}.${hashes[META].a}.avif`;
-} catch {}
+} catch {
+  // No hashes.json in this checkout: HASHED stays null and its route row is skipped.
+}
 
 // status: a number, or an array of acceptable numbers.
 // ct: a content-type prefix the response must start with (skipped for redirects).
@@ -426,14 +428,14 @@ const ROUTES = [
   // used to show, so an old link is told where to go rather than shrugged at.
   { path: "/terminal", status: 410, ct: "text/plain", marker: "POST https://aadhar.sh/mcp" },
   { path: "/terminal/", status: 410, ct: "text/plain", marker: "POST https://aadhar.sh/mcp" },
-  { path: "/finger?plain=1", status: 200, ct: "text/plain", marker: "finger — aadharsh@aadhar.sh" },
+  { path: "/finger?plain=1", status: 200, ct: "text/plain", marker: "finger - aadharsh@aadhar.sh" },
   // Driving. Two keys switch to the writing pane and open its first note, and
   // the frame prints the state that produced it. If the key loop silently stops
   // applying, every other row here still passes — the frame renders fine, it
   // just renders the wrong one.
   { path: "/finger?plain=1&keys=2%3Ccr%3E", status: 200, ct: "text/plain", marker: "pane=writing" },
   { path: "/finger?plain=1&help=1", status: 200, ct: "text/plain", marker: "driving this thing" },
-  { path: "/photos.txt?plain=1", status: 200, ct: "text/plain", marker: "photos — the archive" },
+  { path: "/photos.txt?plain=1", status: 200, ct: "text/plain", marker: "photos - the archive" },
   { path: "/lens.txt?plain=1", status: 200, ct: "text/plain", marker: "the other web" },
   // A refused target must be refused BEFORE anything is fetched, and must come
   // back as a frame rather than a stack trace.
@@ -639,8 +641,6 @@ const ROUTES = [
   { path: "/garage/scroll", status: 200, ct: "text/html" },
   { path: "/garage/workers", status: 200, ct: "text/html", marker: "run_worker_first" },
   { path: "/garage/wire", status: 200, ct: "text/html", marker: "x-edge-cache" },
-  { path: "/garage/blueprint", status: 200, ct: "text/html", marker: "run_worker_first" },
-  { path: "/garage/gpt56", status: 200, ct: "text/html", marker: "5.6 Sol" },
   { path: "/garage/enc/z-zc90.jpg", status: 200, ct: "image/jpeg" }, // the JPEG cell /lwe/encoding actually loads
   { path: "/lwe", status: 200, ct: "text/html" },
   { path: "/lwe/", status: 301, location: "/lwe" }, // as /garage/
@@ -682,7 +682,6 @@ const ROUTES = [
   // URL would fail on the marker rather than pass on the encoding.
   { path: "/lwe/ask.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "minified at deploy", encoding: "br" },
   { path: "/lwe/ask.src.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "generated:concepts:start", encoding: "br" },
-  { path: "/garage/pretext.lib.js", status: 200, ct: ["text/javascript", "application/javascript"], encoding: "br" },
   { path: "/garage/horizon.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
   { path: "/index.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
   { path: "/.well-known/mcp/server-card.json", status: 200, ct: "application/json", marker: '"tools"', encoding: "br" },

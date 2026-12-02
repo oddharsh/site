@@ -17,7 +17,7 @@
 // types config/tsconfig.json already loads (through @cloudflare/workers-types
 // until 2026-09-02, and since then through the same command's runtime half,
 // which tools/gen-runtime-types.ts runs with `--include-env=false` for exactly
-// the reason this paragraph gives), and it types COUNTER and BOOKING_WORKFLOW by importing
+// the reason this paragraph gives), and it types COUNTER and CENSUS_WORKFLOW by importing
 // `./.build/src/worker/index` — BUILD OUTPUT, which does not exist in a fresh
 // checkout, so a committed copy type-checks only after a build and any job
 // running typecheck before build reads as broken. It also cannot see tiers 4
@@ -42,7 +42,6 @@
 
 import type { BotRobotsRead } from "./botauth.ts";
 import type { PublicTransport } from "./public-fetch.ts";
-import type { BookingWorkflow } from "../../../cal/src/workflow.ts";
 import type { CensusWorkflow } from "../census-workflow.ts";
 
 // ---------------------------------------------------------------------------
@@ -52,7 +51,7 @@ import type { CensusWorkflow } from "../census-workflow.ts";
 export interface EnvBindings {
   /** Playlist tracks, cover metadata, /lens response caches, the visit mirror. */
   RN_KV: KVNamespace;
-  /** Pending and confirmed coffee bookings, plus the per-slot `held:` keys. */
+  /** The coffee calendar cache, and the pre-ledger booking records cal imports once (cal/src/booking.ts). */
   BOOKINGS: KVNamespace;
   /** `aadhar-photos`: the SOOC originals. */
   PHOTOS_R2: R2Bucket;
@@ -130,7 +129,6 @@ export interface EnvBindings {
    * DurableObject.
    */
   COUNTER: DurableObjectNamespace;
-  BOOKING_WORKFLOW: Workflow<Parameters<BookingWorkflow["run"]>[0]["payload"]>;
   CENSUS_WORKFLOW: Workflow<Parameters<CensusWorkflow["run"]>[0]["payload"]>;
 }
 
@@ -168,8 +166,8 @@ export interface EnvVars {
 // cloudflare.config.ts's `bindings.secret()` entries, which makes them a
 // DEPLOY GATE: wrangler refuses to publish unless each is configured on the
 // Worker. That gate is what earns them a non-optional type here. Set one with
-// the versions form, then promote, since `wrangler secret put` deploys
-// immediately (CLAUDE.md, Release path):
+// the versions form, since `wrangler secret put` deploys immediately, and
+// promote it only as CLAUDE.md's Release path allows:
 //   bun run wrangler:site versions secret put <NAME>
 // ---------------------------------------------------------------------------
 export interface EnvSecrets {
@@ -201,6 +199,10 @@ export interface EnvOptionalSecrets {
   BILLING_READ_TOKEN?: string;
   /** Browser Rendering EDIT scope, for the REST fallback in lens-render.ts; unused while the BROWSER binding exists. */
   BROWSER_RUN_TOKEN?: string;
+  /** Second unlisted booking link on cal.aadhar.sh. Absent means its path 404s like any unknown one. */
+  CALENDAR_LINK_SLUG?: string;
+  /** Full https://calendar.google.com appointment URL that CALENDAR_LINK_SLUG redirects to. */
+  CALENDAR_LINK_URL?: string;
   /** Serendipity cover images; falls back to SYNC_SECRET. */
   COVER_SECRET?: string;
   /** Serendipity enrichment. Absent means the enrich pass reports itself skipped. */

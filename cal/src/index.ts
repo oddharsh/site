@@ -5,7 +5,7 @@
 //   1. visitor GET /         → the booking page (built on aadhar.sh), whose
 //                              slot list loads from /slots.html, an island
 //                              rendered from the ICS feed
-//   2. visitor POST /book    → creates pending booking in KV, emails host
+//   2. visitor POST /book    → creates pending booking in the ledger, emails host
 //                              with signed approve/decline links
 //   3. host clicks /approve  → marks confirmed, emails requester an .ics invite
 //   4. host clicks /decline  → marks declined, frees the slot, emails a polite no
@@ -14,12 +14,15 @@
 //       another open slot, /cancel withdraws it. All three GET a form and POST
 //       the change, and each carries its OWN signature scope, so the link that
 //       names a cafe cannot be replayed to call the coffee off.
-//   5. expiry timer          → each booking's BookingWorkflow reclaims the slot
-//                              if the host never acts within PENDING_TTL_DAYS
+//   5. no answer             → a pending booking stops holding its slot after
+//                              PENDING_TTL_DAYS and reads as expired from then
+//                              on (ledger.ts current)
 //
 // design notes:
-//   - all state in KV, plus the per-slot claim in the Counter Durable Object
-//     (reservation.ts); nothing in memory, Worker can scale to zero
+//   - every booking lives in one Durable Object instance (ledger.ts), which
+//     decides each change in a single call. KV keeps the calendar cache and
+//     the pre-ledger records it imports once. nothing in memory, Worker can
+//     scale to zero
 //   - no auth: the only "host" interaction is clicking signed URLs from email
 //   - signing uses HMAC-SHA256 over `${id}|${action}` with SIGNING_SECRET
 //   - timezones are real: HOST_TIMEZONE drives display + working hours
@@ -28,15 +31,13 @@
 //     separately from the guest's invitation, so the host owns and can edit
 //     the entry. an edit made there reaches nobody: /location and its SEQUENCE
 //     bump are still the only path a change takes to the guest.
-//   - abandoned bookings expire via a durable per-booking Workflow, not a cron:
-//     /book spins up one instance (id = booking id) that waits PENDING_TTL_DAYS
-//     for a "host-decision" event; approve/decline fire that event to end it
-//     early, and a timeout reclaims the slot (see cal/src/workflow.ts).
+//   - abandoned bookings expire with no timer and no cron: the ledger derives
+//     `expired` from the record's expiresAt on every read and never writes it,
+//     so a late approve or decline finds the request already expired.
 
 import { BOOK_MAX_STALE_MS } from "./availability.ts";
 import { listOpenSlots } from "./slots.ts";
-import { createBooking, getBooking, setStatus, holdSlot, releaseSlot, setLocation, setSchedule, cancelBooking } from "./booking.ts";
-import { releaseSlotClaim, reserveSlot } from "./reservation.ts";
+import { bookSlot, decide, getBooking, LedgerUnavailable, reschedule, setLocation } from "./booking.ts";
 import { mailBooking, sendApprovalRequest, sendDecline } from "./email.ts";
 import { sign, verify } from "../../src/worker/lib/sign.ts";
 import {
@@ -47,6 +48,7 @@ import {
   successPage,
   confirmedPage,
   declinedPage,
+  settledPage,
   locationPage,
   locationSavedPage,
   reschedulePage,
@@ -58,13 +60,7 @@ import {
 import type { BookingAnswers } from "./templates.ts";
 import { cappedRequestBody, jsonResponse } from "../../src/worker/lib/http.ts";
 import { ISLAND_CSP, ISLAND_MARKER } from "../../src/worker/lib/island.ts";
-
-// Re-exported for cal/wrangler.test.toml, whose `main` is this file and whose
-// [[workflows]] entry names BookingWorkflow as its class_name, so the test
-// harness's workerd resolves the class from here. Production's BOOKING_WORKFLOW
-// is bound on the root aadhar-sh Worker, which exports the class from
-// cal/src/workflow.ts itself (src/worker/index.ts).
-export { BookingWorkflow } from "./workflow.ts";
+import { asRecord, asScalarText } from "../../src/worker/lib/parse.ts";
 
 export default {
   async fetch(req, env, ctx) {
@@ -78,19 +74,21 @@ export default {
     env = { ...env, BASE_PATH: basePath };
 
     try {
-      // routing — small enough not to need a router lib
-      if (req.method === "GET" && (path === "/" || path === "")) return route_index(req, env, ctx);
-      if (req.method === "GET" && path === "/slots") return route_slots(req, env, ctx);
-      if (req.method === "GET" && path === SLOTS_PATH) return route_slots_html(req, env, ctx);
-      if (req.method === "GET" && path === PICK_PATH) return route_pick(req, env, ctx);
-      if (req.method === "POST" && path === "/book") return route_book(req, env, ctx);
-      if (req.method === "GET" && path === "/approve") return route_approve(req, env, ctx, url);
-      if (req.method === "GET" && path === "/decline") return route_decline(req, env, ctx, url);
+      // routing: small enough not to need a router lib. `return await`, not
+      // `return`: a returned promise's rejection skips the catch below, and
+      // until 2026-11-29 every async route failure did, 503s included.
+      if (req.method === "GET" && (path === "/" || path === "")) return await route_index(req, env, ctx);
+      if (req.method === "GET" && path === "/slots") return await route_slots(req, env, ctx);
+      if (req.method === "GET" && path === SLOTS_PATH) return await route_slots_html(req, env, ctx);
+      if (req.method === "GET" && path === PICK_PATH) return await route_pick(req, env, ctx);
+      if (req.method === "POST" && path === "/book") return await route_book(req, env, ctx);
+      if (req.method === "GET" && path === "/approve") return await route_approve(req, env, ctx, url);
+      if (req.method === "GET" && path === "/decline") return await route_decline(req, env, ctx, url);
       // GET renders the form, POST applies it. Both carry the same signature, so
       // the form is not a second capability: anyone who can open the page could
       // already have submitted it by hand.
-      if (req.method === "GET" && path === "/location") return route_location_form(req, env, ctx, url);
-      if (req.method === "POST" && path === "/location") return route_location_save(req, env, ctx);
+      if (req.method === "GET" && path === "/location") return await route_location_form(req, env, ctx, url);
+      if (req.method === "POST" && path === "/location") return await route_location_save(req, env, ctx);
       // Reschedule and cancel are POST-applied for the same reason /location is,
       // and cancel has a second reason. A GET that writes would need adding to
       // BOTH lib/preview.ts's guard list and lib/early-data.ts's 425 list in the
@@ -98,12 +96,18 @@ export default {
       // a form keeps this feature out of that pair entirely. And a destructive
       // action reached from a mail client that prefetches links should not fire
       // because something looked at it.
-      if (req.method === "GET" && path === "/reschedule") return route_reschedule_form(req, env, ctx, url);
-      if (req.method === "POST" && path === "/reschedule") return route_reschedule_save(req, env, ctx);
-      if (req.method === "GET" && path === "/cancel") return route_cancel_form(req, env, ctx, url);
-      if (req.method === "POST" && path === "/cancel") return route_cancel_apply(req, env, ctx);
+      if (req.method === "GET" && path === "/reschedule") return await route_reschedule_form(req, env, ctx, url);
+      if (req.method === "POST" && path === "/reschedule") return await route_reschedule_save(req, env, ctx);
+      if (req.method === "GET" && path === "/cancel") return await route_cancel_form(req, env, ctx, url);
+      if (req.method === "POST" && path === "/cancel") return await route_cancel_apply(req, env, ctx);
       return failPage(env, 404, "not found");
     } catch (e) {
+      // The ledger refused or could not be reached, and nothing was written:
+      // the one failure a retry in a minute is likely to fix.
+      if (e instanceof LedgerUnavailable) {
+        console.error("ledger unavailable", e.message);
+        return failPage(env, 503, "can't reach the booking ledger right now. try again in a minute.", { "retry-after": "60" });
+      }
       console.error("unhandled", e?.stack || e);
       return failPage(env, 500, "something broke. try again in a minute.");
     }
@@ -187,23 +191,19 @@ async function route_book(req, env, ctx) {
   const ct = req.headers.get("content-type") || "";
   const capped = await cappedRequestBody(req);
   if (!capped) return failPage(env, 413, "that request was too large.");
-  let payload;
-  if (ct.includes("application/json")) {
-    payload = await capped.json();
-  } else {
-    const form = await capped.formData();
-    payload = Object.fromEntries(form);
-  }
+  // A body that isn't a JSON object (null, an array, a syntax error) is an empty
+  // form, so it gets the same 400 and field messages a blank form does.
+  const payload = asRecord(ct.includes("application/json") ? await capped.json().catch(() => null) : Object.fromEntries(await capped.formData())) ?? {};
 
   // basic validation. real abuse prevention happens in the slot check below
   // (you can't double-book a slot that's already pending).
-  const name = (payload.name || "").toString().trim().slice(0, 100);
-  const email = (payload.email || "").toString().trim().slice(0, 200);
-  const topic = (payload.topic || "").toString().trim().slice(0, 1000);
+  const name = asScalarText(payload.name).trim().slice(0, 100);
+  const email = asScalarText(payload.email).trim().slice(0, 200);
+  const topic = asScalarText(payload.topic).trim().slice(0, 1000);
   // Optional. A blank answer is a real answer ("wherever, I'll travel"), and a
   // required field here would turn a nice-to-have into a reason a request fails.
-  const area = (payload.area || "").toString().trim().slice(0, 120);
-  const start = parseInt(payload.start, 10);
+  const area = asScalarText(payload.area).trim().slice(0, 120);
+  const start = parseInt(asScalarText(payload.start), 10);
 
   // A refusal re-renders the booking page with everything typed still in it
   // and a message on each field at fault, rather than an error page whose
@@ -226,7 +226,7 @@ async function route_book(req, env, ctx) {
   // snapshot is too old, refuse rather than book over a real event we can't see.
   const { slots, cal } = await listOpenSlots(env, ctx);
   if (!cal.ok || cal.ageMs > BOOK_MAX_STALE_MS) {
-    return failPage(env, 503, "can't confirm the calendar right now — grab a slot again in a minute.", { "retry-after": "60" });
+    return failPage(env, 503, "can't confirm the calendar right now. grab a slot again in a minute.", { "retry-after": "60" });
   }
   const slot = slots.find((s) => s.start === start);
   if (!slot) {
@@ -239,55 +239,27 @@ async function route_book(req, env, ctx) {
     return htmlPage(successPage(env));
   }
 
-  const booking = await createBooking(env, {
+  // The list above is a READ, so two requests arriving together both found this
+  // slot open, and two guests on different slots both found the day under its
+  // cap. The ledger judges both again inside one Durable Object call, so exactly
+  // one of them wins, and the loser leaves nothing behind (ledger.ts book).
+  const answer = await bookSlot(env, {
     name,
     email,
     topic,
     // Blank stays undefined rather than "": JSON.stringify drops an undefined
-    // key outright, so an unanswered field is ABSENT in KV rather than an empty
-    // string every later reader has to remember to test for.
+    // key outright, so an unanswered field is ABSENT from the record rather than
+    // an empty string every later reader has to remember to test for.
     area: area || undefined,
     start: slot.start,
     end: slot.end,
     created: Date.now(),
-    status: "pending",
   });
-
-  // Claim the slot ATOMICALLY before anything else happens. The availability
-  // read above and the hold below are two separate steps, so two requests
-  // arriving together both found this slot free; writing the hold synchronously
-  // never closed that, because the check and the write still interleave (and KV
-  // is eventually consistent between colos besides). The result was two
-  // approvable bookings for one half hour. A per-slot Durable Object serializes
-  // the pair, so exactly one of the two callers wins. See cal/src/reservation.ts.
-  if (!(await reserveSlot(env, booking))) {
-    // The record was already minted, so retire it rather than leaving a pending
-    // booking nobody can act on: `expired` is the one status the approve path
-    // refuses, and the 90-day TTL clears the row on its own.
-    await setStatus(env, booking.id, { from: "pending", to: "expired" });
-    return failPage(env, 409, "someone just took that slot. pick another.");
+  if (!answer.changed) {
+    const message = answer.why === "cap" ? "that day just filled up. pick another." : "someone just took that slot. pick another.";
+    return failPage(env, 409, message);
   }
-  // The KV hold stays: it is what listOpenSlots (/slots, /slots.html, /pick)
-  // reads to draw availability, and it carries the expiry the reservation deliberately does
-  // not. The Durable Object decides WHO gets the slot; this records THAT it is
-  // taken for every reader that is not racing for it.
-  await holdSlot(env, booking);
-
-  // spin up the durable expiry timer for this booking. Instance id = booking id,
-  // so approve/decline can address it directly. Best-effort + guarded: if the
-  // binding is missing the booking still works and only loses auto-expiry, and
-  // no cron backs it up.
-  if (env.BOOKING_WORKFLOW) {
-    ctx.waitUntil(
-      (async () => {
-        try {
-          await env.BOOKING_WORKFLOW.create({ id: booking.id, params: { id: booking.id } });
-        } catch (e) {
-          console.error("booking workflow create failed", e?.stack || e);
-        }
-      })(),
-    );
-  }
+  const booking = answer.booking;
 
   // sign approve/decline links so only someone with the secret can act on them
   const approveSig = await sign(`${booking.id}|approve`, env.SIGNING_SECRET);
@@ -307,44 +279,28 @@ async function route_book(req, env, ctx) {
   return htmlPage(successPage(env));
 }
 
-// tell a booking's expiry timer the host has acted, so it stops waiting and
-// completes instead of sitting idle until the PENDING_TTL_DAYS timeout. Fire-
-// and-forget: if the instance is already gone (completed/expired), sendEvent
-// throws and we swallow it — the route already owns the state transition, so a
-// missed cancel only means the workflow times out later and no-ops on the guard.
-function cancelExpiry(env, ctx, id) {
-  if (!env.BOOKING_WORKFLOW) return;
-  ctx.waitUntil(
-    (async () => {
-      try {
-        const instance = await env.BOOKING_WORKFLOW.get(id);
-        await instance.sendEvent({ type: "host-decision", payload: { resolved: true } });
-      } catch {
-        /* instance already finished or never created */
-      }
-    })(),
-  );
-}
-
 async function route_approve(req, env, ctx, url) {
   const id = url.searchParams.get("t");
   const sig = url.searchParams.get("sig");
   if (!id || !sig || !(await verify(`${id}|approve`, sig, env.SIGNING_SECRET))) {
     return failPage(env, 401, "approval link invalid or expired.");
   }
-  const booking = await getBooking(env, id);
-  if (!booking) {
+  // Only the request that WINS pending -> confirmed sends the invite. A decline
+  // or a second click may race it, and the ledger lets exactly one of them move
+  // the booking; the losers render what it holds now, which is `expired` once
+  // the request outlived PENDING_TTL_DAYS.
+  const answer = await decide(env, id, { from: "pending", to: "confirmed" });
+  if (!answer.booking) {
     return failPage(env, 404, "booking not found (already expired?).");
   }
-  const links = await hostLinks(req, env, booking.id);
-  // Only the request that WINS pending -> confirmed sends the invite. A decline,
-  // the expiry timer or a second click can each have read the same pending
-  // record; the loser renders what it finds instead.
-  const confirmed = booking.status === "pending" ? await setStatus(env, id, { from: "pending", to: "confirmed" }) : null;
-  if (!confirmed) {
-    const current = (await getBooking(env, id)) ?? booking;
-    return htmlPage(confirmedPage(current, env, /*already=*/ true, links.location, links));
+  if (!answer.changed && answer.why === "lapsed") {
+    return failPage(env, 409, "this request waited too long and its slot was released. they can book again.");
   }
+  const links = await hostLinks(req, env, id);
+  if (!answer.changed) {
+    return htmlPage(settledPage(answer.booking, env, links.location, links));
+  }
+  const confirmed = answer.booking;
   // The slot stays held (confirmed coffees hold their slot + count toward caps).
   // Mail goes from the record as written, which carries any venue or time set
   // since this request first read it.
@@ -352,7 +308,6 @@ async function route_approve(req, env, ctx, url) {
   // plain PUBLISH copy they own outright. See buildICS in email.ts. The links
   // ride the host copy because it is the mail the host keeps.
   ctx.waitUntil(mailBooking(env, confirmed, "confirmed", links));
-  cancelExpiry(env, ctx, id); // end the durable timer early
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env))); // pending slot resolved
   return htmlPage(confirmedPage(confirmed, env, /*already=*/ false, links.location, links));
 }
@@ -403,7 +358,7 @@ async function resolveHostAction(env, id, sig, action: "location" | "reschedule"
   // it with the note a would-be guest should actually receive.
   if (action === "cancel" && booking.status !== "confirmed") {
     return {
-      err: failPage(env, 409, "this booking isn't confirmed yet — decline it from the request mail instead."),
+      err: failPage(env, 409, "this booking isn't confirmed yet. decline it from the request mail instead."),
     };
   }
   return { booking };
@@ -435,11 +390,11 @@ async function route_location_save(req, env, ctx) {
     return failPage(env, 400, "give it somewhere to be.");
   }
 
-  const updated = await setLocation(env, id, location);
-  // resolveLocationTarget already passed this record, so a null here means it
-  // changed between the two reads: declined, expired or cancelled meanwhile, or
-  // its 90-day TTL landing mid-request. The same check answers either way.
-  if (!updated) return changedUnderfoot(env);
+  const answer = await setLocation(env, id, location);
+  // resolveLocationTarget already passed this record, so an unchanged answer
+  // means it was declined, expired or cancelled since, or swept at 90 days.
+  if (!answer.changed) return changedUnderfoot(env);
+  const updated = answer.booking;
   // A pending booking has no invite out yet, so there is nothing to update and
   // the address simply rides the first one. Mailing here would tell a guest
   // where to meet before telling them the meeting is happening.
@@ -466,7 +421,7 @@ async function route_reschedule_save(req, env, ctx) {
   const form = new URLSearchParams(await capped.text());
   const id = (form.get("t") || "").toString();
   const sig = (form.get("sig") || "").toString();
-  const { booking, err } = await resolveHostAction(env, id, sig, "reschedule");
+  const { err } = await resolveHostAction(env, id, sig, "reschedule");
   if (err) return err;
 
   const start = parseInt((form.get("start") || "").toString(), 10);
@@ -479,42 +434,32 @@ async function route_reschedule_save(req, env, ctx) {
   // as putting a new one there. A stale snapshot refuses rather than guesses.
   const { slots, cal } = await listOpenSlots(env, ctx);
   if (!cal.ok || cal.ageMs > BOOK_MAX_STALE_MS) {
-    return failPage(env, 503, "can't confirm the calendar right now — try again in a minute.", { "retry-after": "60" });
+    return failPage(env, 503, "can't confirm the calendar right now. try again in a minute.", { "retry-after": "60" });
   }
   const slot = slots.find((sl) => sl.start === start);
   if (!slot) {
     return failPage(env, 409, "that slot was taken or expired. pick another.");
   }
 
-  // ORDER IS THE SAFETY PROPERTY. Take the new slot first, so no one can win a
-  // race into it while this writes; then patch the record; then give the old one
-  // back. Releasing first would open the old slot to a booking that still owns
-  // it, and a failure in between would leave the coffee holding nothing at all.
-  // Taking a slot is the same two steps route_book runs: the Durable Object
-  // claim decides who gets it, and the KV hold tells /slots it is gone.
-  const target = { ...booking, start: slot.start, end: slot.end };
-  if (!(await reserveSlot(env, target))) {
-    return failPage(env, 409, "that slot was taken or expired. pick another.");
-  }
-  await holdSlot(env, target);
-  const moved = await setSchedule(env, id, slot);
-  if (!moved) {
-    // The booking left pending/confirmed (or its TTL landed) between the two
-    // reads, and the slot just taken has to go back.
-    await releaseSlot(env, slot);
-    await releaseSlotClaim(env, target);
+  // The ledger judges the new slot like a new booking with this one left out,
+  // and moves the booking in the same call. There is no old slot to give back:
+  // a slot is held only by the booking that sits on it. A second submit of the
+  // same move finds the booking already there (`same-slot`) and mails nobody.
+  const answer = await reschedule(env, id, slot);
+  if (!answer.changed) {
+    if (answer.why === "same-slot") return htmlPage(rescheduledPage(answer.booking, env, false));
+    if (answer.why === "taken" || answer.why === "cap") return failPage(env, 409, "that slot was taken or expired. pick another.");
     return changedUnderfoot(env);
   }
-  await releaseSlot(env, moved.was);
-  await releaseSlotClaim(env, { id, ...moved.was });
+  const moved = answer.booking;
 
-  const mailed = moved.booking.status === "confirmed";
+  const mailed = moved.status === "confirmed";
   if (mailed) {
-    ctx.waitUntil(mailBooking(env, moved.booking, "updated", await hostLinks(req, env, id)));
+    ctx.waitUntil(mailBooking(env, moved, "updated", await hostLinks(req, env, id)));
   }
   // Both slots changed state, so the cached index is wrong in two directions.
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env)));
-  return htmlPage(rescheduledPage(moved.booking, env, mailed));
+  return htmlPage(rescheduledPage(moved, env, mailed));
 }
 
 async function route_cancel_form(req, env, ctx, url) {
@@ -535,16 +480,12 @@ async function route_cancel_apply(req, env, ctx) {
   const { err } = await resolveHostAction(env, id, sig, "cancel");
   if (err) return err;
 
-  const cancelled = await cancelBooking(env, id);
-  if (!cancelled) return changedUnderfoot(env);
-  // A cancelled coffee gives its slot back, which is what separates this from
-  // the confirmed state it leaves: confirmed bookings hold their slot and count
-  // toward the caps, and this one should do neither the moment it is called off.
-  // The slot is the one the record holds as cancelled, in case a reschedule
-  // moved it after the first read.
-  await releaseSlot(env, cancelled);
-  await releaseSlotClaim(env, cancelled);
-  cancelExpiry(env, ctx, id);
+  // A cancelled booking holds nothing, so the slot is free the moment this
+  // returns changed, and the withdrawal goes out at a higher SEQUENCE than the
+  // invite (ledger.ts transition).
+  const answer = await decide(env, id, { from: "confirmed", to: "cancelled" });
+  if (!answer.changed) return changedUnderfoot(env);
+  const cancelled = answer.booking;
   ctx.waitUntil(mailBooking(env, cancelled, "cancelled"));
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env)));
   return htmlPage(cancelledPage(cancelled, env));
@@ -556,21 +497,19 @@ async function route_decline(req, env, ctx, url) {
   if (!id || !sig || !(await verify(`${id}|decline`, sig, env.SIGNING_SECRET))) {
     return failPage(env, 401, "decline link invalid or expired.");
   }
-  const booking = await getBooking(env, id);
-  if (!booking) {
+  // Same rule as route_approve: only the winner of pending -> declined mails
+  // the guest. The slot is free the moment the ledger answers changed.
+  const answer = await decide(env, id, { from: "pending", to: "declined" });
+  if (!answer.booking) {
     return failPage(env, 404, "booking not found (already expired?).");
   }
-  // Same rule as route_approve: only the winner of pending -> declined mails
-  // the guest and frees the slot.
-  const declined = booking.status === "pending" ? await setStatus(env, id, { from: "pending", to: "declined" }) : null;
-  if (!declined) {
-    const current = (await getBooking(env, id)) ?? booking;
-    return htmlPage(declinedPage(current, env, /*already=*/ true));
+  if (!answer.changed) {
+    // No management links: a decline signature grants decline alone, and the
+    // confirmed page would otherwise hand its holder a signed cancel URL.
+    return htmlPage(settledPage(answer.booking, env));
   }
-  await releaseSlot(env, declined); // free the slot NOW so /slots reoffers it immediately
-  await releaseSlotClaim(env, declined); // and give up the atomic claim, so the next booker can take it
+  const declined = answer.booking;
   ctx.waitUntil(sendDecline(env, declined));
-  cancelExpiry(env, ctx, id); // end the durable timer early
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env))); // slot freed again
   return htmlPage(declinedPage(declined, env, /*already=*/ false));
 }

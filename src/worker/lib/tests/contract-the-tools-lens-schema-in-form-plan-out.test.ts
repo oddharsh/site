@@ -15,6 +15,28 @@ function loadLensTools() {
   return win.LensTools;
 }
 
+// A server that answers 401 did answer: it has an MCP door that wants sign-in.
+// The target is this origin because lib/outbound.ts sends only aadhar.sh
+// through SELF_FETCH; any other host would go to the network.
+// The worker used to drop `gated` from the payload, so the pane told the reader
+// the probe "never reached a server".
+test("a 401 MCP door reaches the Tools pane as locked, a transport failure as unreadable", async () => {
+  const { handleLensTools } = await import("../../lens-tools.ts");
+  const probe = async (answer) => (await handleLensTools(new Request("https://aadhar.sh/lens/tools?url=https://aadhar.sh"), { SELF_FETCH: answer })).json();
+  const locked = await probe(async () => new Response("", { status: 401, headers: { "www-authenticate": 'Bearer resource_metadata="x"' } }));
+  const broken = await probe(async () => {
+    throw new TypeError("network down");
+  });
+  assert.deepEqual([locked.unreadable, locked.gated], [true, true]);
+  assert.deepEqual([broken.unreadable, broken.gated], [true, false]);
+
+  const { _intro } = loadLensTools();
+  assert.match(_intro(locked), /lx-badge warn">locked</);
+  assert.match(_intro(locked), /The origin answered and asked for credentials/);
+  assert.doesNotMatch(_intro(locked), /never reached a server/);
+  assert.match(_intro(broken), /never reached a server/);
+});
+
 test("the Tools planner keeps an enum's ORIGINAL type, so a numeric enum stays numeric", () => {
   const { _plan } = loadLensTools();
   // The site's own image_transform ships exactly this.

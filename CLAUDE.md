@@ -39,7 +39,7 @@ byte for byte? Then it's `public/`. The site config is `cloudflare.config.ts` +
 ```bash
 bun run dev                 # cf dev on config/dev + Counter beside it (needs `bun add -g cf`)
 bun run build               # stage .build/ (minify, hash /a/ assets, twins, dictionaries)
-bun run check:fast          # lint + format + typecheck + test, in parallel
+bun run check:fast          # lint + format + typecheck + the tests an edit can reach (`test:map` fetches the map)
 bun run lint                # bun lint (built in), type-aware
 bun run format              # bun fmt; `format:check` is what validate runs
 bun run typecheck
@@ -99,8 +99,11 @@ moves no traffic.
 - Roll back with `bun run deploy:promote --rollback`; `--status` shows what's
   serving. Never roll back past `fc50de44`, since older versions bind a
   Durable Object this Worker no longer owns.
-- Secrets: `bun run wrangler:site versions secret put <NAME>`, then promote.
-  Plain `wrangler secret put` is refused because it would deploy.
+- Secrets: `bun run wrangler:site versions secret put <NAME>`. The version it
+  returns copies the newest upload's code, often a branch preview, so promote
+  it only when the serving version was newest; otherwise the next release
+  carries the secret (docs/MAINTENANCE.md, "Rotate Cal's calendar or approval
+  secret"). Plain `wrangler secret put` is refused because it would deploy.
 - No deploy path may create Cloudflare resources: every deploy command passes
   `--x-provision=false --x-auto-create=false`. Resources come from
   `bun run infra:apply`, which is workstation-only.
