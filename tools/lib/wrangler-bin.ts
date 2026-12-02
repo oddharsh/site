@@ -36,7 +36,10 @@
 // A manager is still never named. bunx and npx FETCH what they cannot resolve
 // (gotcha 29), so the one path that publishes production must not be able to
 // reach the registry for a wrangler nobody pinned.
+import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { dirname, join } from "node:path";
 
 // Resolved from THIS file rather than from cwd, so a tool that runs from a
@@ -61,4 +64,13 @@ const NODE = process.versions.bun ? "node" : process.execPath;
  */
 export function wranglerCommand(args: string[] = []): [cmd: string, argv: string[]] {
   return [NODE, [WRANGLER_ENTRY, ...args]];
+}
+
+/** CLOUDFLARE_API_TOKEN, or the token behind `wrangler login`. Throws when there is neither. */
+export async function apiToken(): Promise<string> {
+  if (process.env.CLOUDFLARE_API_TOKEN) return process.env.CLOUDFLARE_API_TOKEN;
+  const { stdout } = await promisify(execFile)(...wranglerCommand(["auth", "token", "--json"]), { cwd: REPO });
+  const token = asText(asRecord(JSON.parse(stdout))?.token);
+  if (!token) throw new Error("no CLOUDFLARE_API_TOKEN, and `wrangler auth token` returned none; run `bun run wrangler login`");
+  return token;
 }
