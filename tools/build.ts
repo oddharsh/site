@@ -2377,7 +2377,6 @@ phase("5d quiz data");
 // never emits a script body either way.
 {
   const { extractQuizData, quizReference } = await import("./lib/quiz-data.ts");
-  const hash8q = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
   await mkdir(`${OUT}/public/a`, { recursive: true });
 
   // Which pages carry a quiz in SOURCE. The staged set is checked against this,
@@ -2399,7 +2398,7 @@ phase("5d quiz data");
   const extracted = new Set<string>();
   for (const rel of staged) {
     const html = await readFile(`${OUT}/public/${rel}`, "utf8");
-    const out = extractQuizData(html, rel, hash8q);
+    const out = extractQuizData(html, rel, hash8);
     if (!out) continue;
     await writeFile(`${OUT}/public${out.file.url}`, out.file.bytes);
     await writeFile(`${OUT}/public/${rel}`, out.html);
@@ -2504,7 +2503,6 @@ phase("6 hash shell assets");
 // (nav.js carries its own /luna.css fallback string, which must stay plain and must
 // not desync the hash we just computed). Owner-approved 2026-07-21.
 {
-  const hash8 = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 8);
   // Which assets, in which order, rewritten by which patterns and witnessed by
   // which files: all of it is the registry's (tools/lib/client-assets.ts) and
   // the hasher's (tools/lib/hash-client-assets.ts), which takes the staged root.
