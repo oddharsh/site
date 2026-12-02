@@ -1399,13 +1399,15 @@ skips it.
     for every one of 338 entries. Gotcha 111 stopped an edit in place from
     matching a listing, but a file added or removed anywhere in those 86
     still selected the whole suite, and every dictionary roll adds hashed
-    files under `src/dict`. Replayed over 248 merges since 2026-11-18, 151
-    ran more than 300 of 338 files. `accesses()` now marks a listing the
+    files under `src/dict`. `accesses()` now marks a listing the
     first process makes before it opens the test file, and `entry()` drops
     it. A new test file still runs, as one missing from the map. A test that
     lists a directory itself does so after that open, and keeps it:
     `contract-long-pages-fold-below-the-screen` lists `src/pages/garage` and
     `src/pages/lwe`, both also in the walk, which is why subtracting what
-    every test shares would have been wrong. The control
+    every test shares would have been wrong. Replayed over the 242 merges
+    from 2026-11-18 to 12-02 against a trace of each rule: 54,608 of 81,796
+    file runs before (66.8%, median 338 a merge, 146 merges over 300),
+    35,065 after (42.9%, median 70, 68 over 300). The control
     `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
