@@ -4,9 +4,8 @@
 // check-infra.ts (100 and 101, 2026-08-29), both at the print loops that drain
 // the fail/warn/pass funnel, and both tracing back to
 // `process.env.CLOUDFLARE_ACCOUNT_ID`. On the VALUE the rule is wrong: that id
-// is committed at cloudflare.config.ts's `accountId`, repeated in config/infra.json,
-// and print-account-id.ts is what sets the variable in CI by reading that same
-// committed literal. The id is not a secret.
+// is committed at cloudflare.config.ts's `accountId` and repeated in
+// config/infra.json. The id is not a secret.
 //
 // On the SHAPE the rule is right, which is the reason for this module. Those
 // three arrays (built in lib/infra-report.ts) are a funnel that 172 call sites

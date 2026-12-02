@@ -305,8 +305,7 @@
       "why": "each full-resolution original that is not encoded from a HIF, a lossless JPEG XL transcode (--lossless_jpeg=1 -e 9) of the JPEG it replaces in R2, and the repack a HIF archive is scored against and falls back to. jixel-enc makes the HIF-born ones",
       "required_by": [
         "tools/photos/add-photos.sh",
-        "tools/photos/hif-archive.ts",
-        "tools/photos/migrate-originals.ts"
+        "tools/photos/hif-archive.ts"
       ],
       "version": {
         "flag": "--version",
@@ -323,8 +322,7 @@
         "tools/photos/add-photos.sh",
         "tools/photos/download-remote-photos.sh",
         "tools/photos/gen-jxl-source-crops.ts",
-        "tools/photos/hif-archive.ts",
-        "tools/photos/migrate-originals.ts"
+        "tools/photos/hif-archive.ts"
       ],
       "version": {
         "flag": "--version",

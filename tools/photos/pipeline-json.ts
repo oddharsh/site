@@ -101,8 +101,8 @@ export function jqUri(s: string): string {
   ).join("");
 }
 
-/** `jpeg` is the R2 key a JPEG original had before migrate-originals.ts moved
- *  it to JPEG XL (`full` is then the .jxl). The Worker redirects that old URL,
+/** `jpeg` is the R2 key a JPEG original had before the 2026-10 move
+ *  to JPEG XL (`full` is then the .jxl). The Worker redirects that old URL,
  *  so the key outlives the object it named. */
 export type IndexEntry = { full: string; size: number; uploaded?: string; album?: string; heif?: string; jpeg?: string };
 

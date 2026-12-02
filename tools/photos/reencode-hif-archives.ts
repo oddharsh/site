@@ -31,8 +31,7 @@
 // with ARCHIVE_VERSION bumped, then Purge Everything once. Bumping BEFORE the
 // run would let visitors re-cache the old bytes under the new key.
 //
-// It stops itself after three connection or login failures in a row, as
-// migrate-originals.ts does, and --dry-run writes nothing anywhere.
+// It stops itself after three connection or login failures in a row, and --dry-run writes nothing anywhere.
 // Uploading is a workstation job: CI's Cloudflare token is read-only.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";

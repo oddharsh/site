@@ -604,13 +604,6 @@ async function checkApi(infra, wrangler, token: string) {
   // the SOURCE OF TRUTH per infra.json's account block, and checkTree has
   // already proven all 7 declarations agree by the time this runs.
   //
-  // SECOND READER of that field, and deliberately not shared with the first:
-  // tools/print-account-id.ts reads the same field and prints it for a
-  // `$GITHUB_ENV` append. It cannot be imported, because
-  // it reads and writes at module scope, so importing it to borrow the lookup
-  // would print to stdout as a side effect. Two readers of one committed
-  // string, both failing loudly when it is absent, is the cheap shape here.
-  //
   // What this replaces: a jump straight from the env var to enumerating
   // /accounts, which is a network call for a value sitting in the object this
   // function is handed, and a `return` that BLANKS THE WHOLE TIER when the
