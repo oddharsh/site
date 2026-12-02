@@ -207,12 +207,18 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
       await new Promise((r) => {
         setTimeout(r, PLANT_DOC_MS);
       });
-      const upstream = await fetch(head + req.url, { headers: { "sec-fetch-dest": "document" }, redirect: "manual" });
+      // Only the path and query come from the request, so an absolute-form
+      // request line can't point the proxy at another host.
+      const asked = new URL(req.url ?? "/", "http://proxy.invalid");
+      const target = new URL(head);
+      target.pathname = asked.pathname;
+      target.search = asked.search;
+      const upstream = await fetch(target, { headers: { "sec-fetch-dest": "document" }, redirect: "manual" });
       res.writeHead(upstream.status, { "content-type": upstream.headers.get("content-type") ?? "text/plain" });
       res.end(Buffer.from(await upstream.arrayBuffer()));
     };
     forward().catch((error: unknown) => {
-      res.writeHead(502);
+      res.writeHead(502, { "content-type": "text/plain" });
       res.end(String(error));
     });
   });
