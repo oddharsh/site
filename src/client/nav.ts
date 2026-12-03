@@ -1260,6 +1260,53 @@
     addEventListener("blur", () => set(false));
   }
 
+  // ── islands that load as the reader nears them ──────────────────────────────
+  // A page declares a script first paint doesn't need as
+  //   <script type="island" src="/quiz.js" data-near="#luq"></script>
+  // A script element with a non-JavaScript type is a data block, so the parser
+  // never fetches it, and the build's src= rewrite still points it at /a/.
+  // Here it loads once its data-near element comes within a screen and a half
+  // of the scroller's view, or at once on a hover or focus inside that element.
+  // quiz.js and lwe/ask.js were plain defer scripts until 2026-12-02: 6.0 KiB
+  // gzip fetched on every LWE page load for widgets at the bottom of the page.
+  //
+  // Kept outside boot() because an island belongs to the page, not to the
+  // desktop shell. The scroller is luna.css's, found by selector for the reason
+  // quiz.ts gives beside its own observer (WebKit runs deferred scripts before
+  // a non-blocking sheet applies, so computed overflow reads visible).
+  function initIslands() {
+    var tags = D.querySelectorAll('script[type="island"][src]');
+    for (var i = 0; i < tags.length; i++) armIsland(tags[i] as HTMLScriptElement);
+  }
+  function armIsland(tag: HTMLScriptElement) {
+    var near = tag.dataset.near ? D.querySelector(tag.dataset.near) : null;
+    var io: IntersectionObserver | null = null;
+    var loaded = false;
+    var load = () => {
+      if (loaded) return;
+      loaded = true;
+      if (io) io.disconnect();
+      if (near) {
+        near.removeEventListener("pointerover", load);
+        near.removeEventListener("focusin", load);
+      }
+      var script = D.createElement("script");
+      script.src = tag.getAttribute("src") || "";
+      tag.after(script);
+    };
+    // A page whose marker is missing still gets its island, just not lazily.
+    if (!near || !("IntersectionObserver" in window)) return load();
+    near.addEventListener("pointerover", load, { passive: true });
+    near.addEventListener("focusin", load);
+    io = new IntersectionObserver(
+      (entries) => {
+        for (var i = 0; i < entries.length; i++) if (entries[i].isIntersecting) return load();
+      },
+      { root: near.closest(".window > .content") || D.body, rootMargin: "150% 0px" },
+    );
+    io.observe(near);
+  }
+
   function boot() {
     var bar = D.getElementById("axp-taskbar");
     if (!bar || !D.getElementById("axp-desktop")) return;
@@ -1357,4 +1404,6 @@
 
   if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", bootAfterStaticPaint);
   else bootAfterStaticPaint();
+  if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", initIslands);
+  else initIslands();
 })();
