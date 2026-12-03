@@ -115,15 +115,12 @@ Every original published as a JPEG moved to JPEG XL in 2026-10 (#1228,
 retired JPEG URL with a 301. The script that did it is gone; restore it with
 `git show 95cf5b06:tools/photos/migrate-originals.ts`.
 
-`bun tools/photos/reencode-hif-archives.ts --hif-dir <dir> --backup <dir>` moves
-the HIF photos published before 2026-10 onto the same encoder. For each it
-reads the archive from R2, skips it if it is already direct (so a rerun
-resumes), keeps the old bytes in `--backup`, scores against the JPEG inside,
-overwrites the SAME key, reads it back, and records the new size. `--dry-run`
-writes nothing. The key does not move, so this is an in-place overwrite: after
-the run, ship the index with `ARCHIVE_VERSION` bumped in
-`src/worker/lib/const.ts`, then Purge Everything once. Bumping before the run
-would let visitors re-cache the old bytes under the new key.
+The HIF photos published before 2026-10 moved onto the same encoder on
+2026-10-16: 103 archives re-encoded in place (ARCHIVE_VERSION 4), 16 kept as
+JPEG repacks. The script that did it is gone; restore it with
+`git show e7b9e2fb:tools/photos/reencode-hif-archives.ts`. An in-place overwrite
+still means the same order: run it, ship the index with `ARCHIVE_VERSION`
+bumped in `src/worker/lib/const.ts`, then Purge Everything once.
 
 The committed records are:
 

@@ -121,7 +121,7 @@ function eventDescription(ev, d: Date | null, going: number): string {
 const EVENT_SCRIPT = '<script src="/serendipity.js" defer></script>';
 
 // influence/seniority proxy, first match wins. Exported as a table so a
-// classifier meant to replace it (tools/serendipity-role-baseline.ts) is
+// classifier meant to replace it (the role baseline, `git show e7b9e2fb:tools/serendipity-role-baseline.ts`) is
 // measured against exactly the regex the roster sorts by.
 //
 // The tiers came from the Next app's attendeeScore, which was written for a
