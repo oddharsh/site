@@ -41,13 +41,14 @@ function banner(msg) {
 }
 
 // stable initials-avatar (no external images → CSP-clean + light). hue from name.
-function avatar(name, size = 30) {
+// exported for contract-serendipity-avatar-initials.test.ts
+export function avatar(name, size = 30) {
   const initials =
     (name || "?")
       .trim()
       .split(/\s+/)
       .slice(0, 2)
-      .map((w) => w[0] || "")
+      .map((w) => [...w][0] || "")
       .join("")
       .toUpperCase() || "?";
   let h = 0;
