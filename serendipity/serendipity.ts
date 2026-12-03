@@ -41,13 +41,14 @@ function banner(msg) {
 }
 
 // stable initials-avatar (no external images → CSP-clean + light). hue from name.
-function avatar(name, size = 30) {
+// exported for contract-serendipity-avatar-initials.test.ts
+export function avatar(name, size = 30) {
   const initials =
     (name || "?")
       .trim()
       .split(/\s+/)
       .slice(0, 2)
-      .map((w) => w[0] || "")
+      .map((w) => [...w][0] || "")
       .join("")
       .toUpperCase() || "?";
   let h = 0;
@@ -404,7 +405,7 @@ function shellCss() {
   .pane-body a.current{background:#3a6ea5;color:#fff;font-weight:bold}
   .pane .foot{margin-top:14px;padding-top:8px;border-top:1px solid #a8c0e0;font-size:10px;color:oklch(45% 0.01 250)}
   .content{flex:1;min-width:0;padding:22px 26px}
-  h1.page{font-size:19pt;font-weight:bold;color:oklch(33% 0.10 255);margin:0 0 2px;letter-spacing:-.01em}
+  h1.page{font-size:19pt;font-weight:bold;color:oklch(33% 0.10 255);margin:0 0 2px;letter-spacing:-.01em;overflow-wrap:anywhere}
   .lede{color:oklch(40% 0.01 250);font-size:11px;margin:0 0 16px;max-width:62ch}
   hr.sep{border:0;border-top:1px solid oklch(85% 0.03 250);margin:14px 0}
   .grp{font:bold var(--text-micro) var(--font-caption);text-transform:uppercase;letter-spacing:.06em;color:oklch(45% 0.02 255);margin:18px 0 8px}
@@ -416,7 +417,7 @@ function shellCss() {
   .ev .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
   .count{font-size:11px;color:oklch(42% 0.02 255)}
   .badge{display:inline-block;font:bold 9px var(--font-ui);padding:1px 6px;border:1px solid;border-radius:0;text-transform:uppercase;letter-spacing:.04em}
-  .badge.via{background:oklch(96% 0.02 250);color:oklch(42% 0.03 255);border-color:oklch(80% 0.04 250);font-weight:normal;text-transform:none}
+  .badge.via{background:oklch(96% 0.02 250);color:oklch(42% 0.03 255);border-color:oklch(80% 0.04 250);font-weight:normal;text-transform:none;overflow-wrap:anywhere}
   .badge.past{background:var(--grey-95);color:var(--ink-quiet);border-color:oklch(78% 0 0)}
   .badge.browsed{background:oklch(95% 0.03 75);color:oklch(46% 0.08 60);border-color:oklch(83% 0.06 75);font-weight:normal;text-transform:none}
   .ev.disc{opacity:.5;background:oklch(98.5% 0 0)}
@@ -436,7 +437,7 @@ function shellCss() {
      generated box in layout, so strip its chrome until the browser removes hidden. */
   .evdesc{white-space:pre-wrap;margin:0 0 16px;padding:10px 12px;background:var(--paper-cool);border:1px solid oklch(85% 0.015 250);border-radius:0;font-size:12px;color:oklch(28% 0.01 250);max-width:64ch}
   .evdesc[hidden="until-found"]{margin:0;padding:0;border:0}
-  .att .who{min-width:0;flex:1}
+  .att .who{min-width:0;flex:1;overflow-wrap:anywhere}
   .att .who .n{font-weight:bold;color:oklch(20% 0.02 255)}
   .att .who .sub{font-size:11px;color:oklch(45% 0.01 250);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .att .soc{display:flex;gap:6px;flex:0 0 auto}

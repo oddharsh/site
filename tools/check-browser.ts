@@ -36,8 +36,10 @@
 // longer needs is reported too, so the file can only shrink.
 //
 // The harness's KV, R2 and D1 come up empty (routes:check's header has the
-// rest), so a data-backed page is measured in its fallback state here. --base
-// reads a deployment with its data, and is the reading to trust for those.
+// rest), so a data-backed page is measured in its fallback state here, except
+// where lib/worst-case.ts seeds the widest text a stranger can hand it: the
+// guestbook and Serendipity's events (gotcha 125). --base reads a deployment
+// with its data, and is the reading to trust for the rest.
 // The runner has Linux's fallback fonts, wider than Tahoma and Verdana, so a
 // scroll pass is the conservative one.
 //
@@ -56,6 +58,7 @@ import { chromeChannel } from "./lib/browser-channel.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { inlineScriptsAgainstPolicy, overflows } from "./lib/browser-readings.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
+import { seedWorstCase } from "./lib/worst-case.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({
@@ -320,17 +323,18 @@ async function controls(browser: Browser, base: string) {
   return blind;
 }
 
-async function sweep(browser: Browser, base: string) {
+async function sweep(browser: Browser, base: string, swept: string[], borrows: Map<string, string>) {
   const legs = await Promise.all(viewports.map(async (v) => ({ ...VIEWPORTS[v], ctx: await prepared(await VIEWPORTS[v].open(browser), base) })));
   const failures: string[] = [];
   const stale: string[] = [];
   const notes: string[] = [];
   const served: string[] = [];
   const suspects: { path: string; leg: (typeof legs)[number]; max: number; under: number }[] = [];
-  const queue = [...paths];
+  const queue = [...swept];
   const worker = async () => {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
-      const max = budget.shift[path]?.max ?? SHIFT_MAX;
+      const key = borrows.get(path) ?? path;
+      const max = budget.shift[key]?.max ?? SHIFT_MAX;
       const readings: { at: string; r: Reading }[] = [];
       for (const leg of legs) readings.push({ at: leg.at, r: await confirmed(leg.ctx, base + path, leg.widths, max) });
       const fail = (kind: string, detail: string) => failures.push(`FAIL  ${kind.padEnd(6)} ${path}  ${detail}`);
@@ -340,7 +344,7 @@ async function sweep(browser: Browser, base: string) {
         if (r.shift > max) suspects.push({ path, leg: legs[i], max, under: r.shift });
       });
       const calls = every((r) => r.intl);
-      if (calls.length && !budget.intl[path]) fail("intl", `${calls.join(", ")} before the reader acts`);
+      if (calls.length && !budget.intl[key]) fail("intl", `${calls.join(", ")} before the reader acts`);
       for (const error of every((r) => r.errors)) fail("error", error);
       for (const violation of every((r) => r.csp)) fail("csp", violation);
       for (const { at, r } of readings) if (r.served) served.push(`CSP   ${path}  at ${at}: ${r.served}`);
@@ -357,7 +361,7 @@ async function sweep(browser: Browser, base: string) {
       // call one unneeded: the desktop job alone would retire a budget the
       // phone load still spends. CI's split jobs never judge; a local
       // `bun run browser:check` does.
-      if (!values.base && viewports.length === NAMES.length && engine === ENGINES.chromium) {
+      if (!values.base && viewports.length === NAMES.length && engine === ENGINES.chromium && key === path) {
         const allowed = budget.shift[path];
         const worst = Math.max(...readings.map(({ r }) => r.shift));
         if (allowed && worst <= SHIFT_MAX / 2) stale.push(`${path} holds a shift budget of ${allowed.max} and read ${worst.toFixed(3)}`);
@@ -383,7 +387,8 @@ async function sweep(browser: Browser, base: string) {
   return { failures: failures.sort(), stale: stale.sort(), notes: notes.sort(), served: served.sort() };
 }
 
-async function run(base: string) {
+async function run(base: string, borrows = new Map<string, string>()) {
+  const swept = [...paths, ...borrows.keys()];
   const browser = await engine.launch();
   try {
     if (values.base) {
@@ -396,14 +401,14 @@ async function run(base: string) {
       for (const line of blind) console.error(`browser:check is BLIND. ${line}`);
       return 2;
     }
-    const { failures, stale, notes, served } = await sweep(browser, base);
+    const { failures, stale, notes, served } = await sweep(browser, base, swept, borrows);
     for (const line of failures) console.log(line);
     for (const line of served) console.log(line);
     for (const line of notes) console.log(`NOTE  shift  ${line}`);
     for (const line of stale) console.log(`STALE ${line}: drop it from config/browser-budget.json`);
     const unread = ENGINES.chromium.reads.filter((r) => !reads(r));
     console.log(
-      `browser:check: ${paths.length} pages at ${viewports.join(" and ")} in ${engine.name} against ${values.base ?? "the local build"}, ${failures.length} failure(s), ${stale.length} stale budget(s); every planted control was caught${unread.length ? `. NOT READ in ${engine.name}: ${unread.join(", ")}` : ""}.`,
+      `browser:check: ${swept.length} pages at ${viewports.join(" and ")} in ${engine.name} against ${values.base ?? "the local build"}, ${failures.length} failure(s), ${stale.length} stale budget(s); every planted control was caught${unread.length ? `. NOT READ in ${engine.name}: ${unread.join(", ")}` : ""}.`,
     );
     return failures.length || stale.length ? 1 : 0;
   } finally {
@@ -419,7 +424,12 @@ if (values.base) {
     workers: [{ configPath: "./" + (await writeSiteConfigFile({ localOnly: true })) }, { configPath: `${root}counter/wrangler.jsonc` }],
   });
   try {
-    code = await run(String((await server.listen()).url).replace(/\/$/, ""));
+    const url = String((await server.listen()).url).replace(/\/$/, "");
+    // Seeded before the controls, so no load reads an empty table. Its event
+    // pages join the sweep only when /serendipity itself is in it, and run
+    // the same script, so they hold its budget; only /serendipity judges it stale.
+    const events = await seedWorstCase(server);
+    code = await run(url, new Map(paths.includes("/serendipity") ? events.map((e) => [e, "/serendipity"]) : []));
   } finally {
     // workerd holds the process open; close() before the exit code is reported.
     await server.close();
