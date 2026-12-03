@@ -6,7 +6,7 @@
 //
 // Both files are R2 objects for XT509890. <repack.jxl> is the archive it had
 // until 2026-10-16 (the q100 4:2:2 zenc JPEG, repacked losslessly), which
-// reencode-hif-archives.ts --backup kept. <direct.jxl> is what R2 serves now,
+// reencode-hif-archives.ts --backup kept (`git show e7b9e2fb:tools/photos/reencode-hif-archives.ts`). <direct.jxl> is what R2 serves now,
 // encoded from the HIF by hif-archive.ts: https://aadhar.sh/images/full/XT509890.jxl
 //
 // WHY. The two files share an extension and nothing else. A JPEG goes into

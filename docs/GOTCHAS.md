@@ -94,8 +94,8 @@ skips it.
     covered documents. Event-handler attributes can't be hashed and fail the
     build. Worker-rendered `lunaPage` output hashes its own. Island fragments
     (`islandResponse`, cal's slot list) send `script-src 'self'` with no
-    hashes, since `innerHTML` never runs their scripts. `bun run csp:sweep` is
-    the browser check; perturb one script as its control.
+    hashes, since `innerHTML` never runs their scripts. `bun run browser:check` is
+    the browser check: it records every `securitypolicyviolation` on every page.
     Checked by: `src/worker/tests/contract-worker-pages-hash-their-inline-scripts.test.ts`.
 
 18. **`scrollbar-color` inherits and disables `::-webkit-scrollbar` rules.**
