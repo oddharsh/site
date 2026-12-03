@@ -313,8 +313,8 @@ export function contentOf(html) {
     .replace(/<!-- axp:shell -->[\s\S]*?<!-- \/axp:shell -->/g, " ")
     .replace(/<!-- axp:desktop -->[\s\S]*?<!-- \/axp:desktop -->/g, " ")
     .replace(/<head\b[\s\S]*?<\/head\b[^>]*>/i, " ")
-    .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, " ")
-    .replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<script(?=[\t\n\f\r />])[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
+    .replace(/<style(?=[\t\n\f\r />])[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " ")
     .replace(/<!--[\s\S]*?(?:-->|--!>)/g, " ");
 }
 

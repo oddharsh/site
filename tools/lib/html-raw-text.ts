@@ -19,14 +19,14 @@
 // so a caller can compose it into a larger pattern. The lookahead is what keeps
 // `</scriptfoo>` from reading as a close: an end tag name has to end at the
 // bracket, at whitespace, or at a solidus.
-export const closeTagSource = (tag: string) => `</${tag}(?=[\\s/>])[^>]*>`;
+export const closeTagSource = (tag: string) => `</${tag}(?=[\\t\\n\\f\\r />])[^>]*>`;
 
 // Raw text elements are removed BY SCAN rather than by one regex, because a
 // lazy `[\s\S]*?` between an open and a close still has to know every shape of
 // close, and composing that into one pattern per element was the third attempt.
 export const stripRawText = (s: string, tag: string): string => {
-  const open = new RegExp("<" + tag + "(?=[\\s/>])", "i");
-  const close = new RegExp("</" + tag + "(?=[\\s/>])", "i");
+  const open = new RegExp("<" + tag + "(?=[\\t\\n\\f\\r />])", "i");
+  const close = new RegExp("</" + tag + "(?=[\\t\\n\\f\\r />])", "i");
   const kept: string[] = [];
   let rest = s;
   for (;;) {
@@ -57,7 +57,7 @@ export const stripRawText = (s: string, tag: string): string => {
 // job and CodeQL's js/incomplete-multi-character-sanitization flagged each one,
 // since one pass can splice a new `<script` out of the leftovers.
 export const stripUnrendered = (s: string, tags: readonly string[] = ["script", "style", "template"]): string => {
-  const opens = tags.map((tag) => ({ tag, open: new RegExp("<" + tag + "(?=[\\s/>])", "i") }));
+  const opens = tags.map((tag) => ({ tag, open: new RegExp("<" + tag + "(?=[\\t\\n\\f\\r />])", "i") }));
   const kept: string[] = [];
   let rest = s;
   for (;;) {
@@ -75,7 +75,7 @@ export const stripUnrendered = (s: string, tags: readonly string[] = ["script", 
     const after = rest.slice(first.at);
     let end;
     if (first.tag) {
-      const c = after.search(new RegExp("</" + first.tag + "(?=[\\s/>])", "i"));
+      const c = after.search(new RegExp("</" + first.tag + "(?=[\\t\\n\\f\\r />])", "i"));
       end = c < 0 ? -1 : after.indexOf(">", c) + 1;
     } else {
       // A comment closes at `-->` or the parser's tolerated `--!>`, never

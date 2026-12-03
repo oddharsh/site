@@ -32,6 +32,7 @@
 // A displayed mention should still be TRUE, the same reason /around re-crawls.
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
+import { inertElementEnd } from "./lib/inert-html.ts";
 import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
 import { readPosts } from "./writing.ts";
@@ -286,10 +287,30 @@ async function fetchSource(url) {
 // Stripping is the SAFE direction for this check. Removing too much loses a link
 // and refuses a real mention; removing too little credits a fake one. So an
 // unterminated region swallows the rest of the document on purpose.
-const INERT_REGIONS = /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|svg|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+//
+// Each element region ends where the tokenizer ends it; lib/inert-html.ts reads
+// that, and says which forgeries each of its rules closed.
+const INERT_OPEN = /<!--|<(script|style|template|textarea|svg|noscript)\b/gi;
 
 export function documentContent(html) {
-  return String(html ?? "").replace(INERT_REGIONS, " ");
+  const s = String(html ?? "");
+  let out = "";
+  let at = 0;
+  INERT_OPEN.lastIndex = 0;
+  for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
+    out += s.slice(at, m.index) + " ";
+    const after = m.index + m[0].length;
+    const end = m[1] ? inertElementEnd(s, after, m[1].toLowerCase()) : commentEnd(s, after);
+    if (end === -1) return out;
+    at = end;
+    INERT_OPEN.lastIndex = end;
+  }
+  return out + s.slice(at);
+}
+
+function commentEnd(s: string, from: number) {
+  const close = s.indexOf("-->", from);
+  return close === -1 ? -1 : close + 3;
 }
 
 /** Compare on the parts of a URL that identify a page: scheme, host (which is
