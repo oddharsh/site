@@ -256,6 +256,14 @@ jobs:
         run: bun run routes:check --prebuilt .build/.perfbudget
         background: true
 
+      # The same oracle against the same bundle in bare `workerd serve`, with no
+      # Miniflare. Writes only .wrangler.workerd.jsonc and a mkdtemp, binds port
+      # 0, so it overlaps the step above. 0.43 s median on an M-series laptop.
+      - name: Verify route surface against bare workerd
+        id: routes-workerd
+        run: bun run routes:check:workerd --prebuilt .build/.perfbudget
+        background: true
+
       - name: Wait for the runtime types
         wait: types
 

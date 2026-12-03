@@ -772,6 +772,21 @@ export const CONTROLS: Control[] = [
       /\/rn\/tracks +<- origin-trial is present on a response that should carry none[\s\S]*\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS|\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS[\s\S]*\/rn\/tracks +<- origin-trial is present/,
   },
   {
+    id: "workerd-serve-gap-undeclared",
+    plants: "routes:check:workerd loses its /coffee/pick gap, so a row that fails under bare workerd is no longer expected to",
+    // The arm's only job is to fail on a row nobody declared; this shows it does
+    // on the real oracle run. perf-budget first, since the arm serves its bundle.
+    mutations: [
+      {
+        file: "tools/check-routes-workerd.ts",
+        find: '  ["/coffee/pick", { why: "COUNTER binds a class in aadhar-counter (script_name), which serve refuses", link: "https://github.com/oddharsh/site/issues/2041" }],\n',
+        replace: "",
+      },
+    ],
+    run: ["sh", "-c", "bun run perf-budget && bun run routes:check:workerd"],
+    expect: /NEW +\/coffee\/pick +<- fails under workerd serve/,
+  },
+  {
     id: "served-shell-unminified",
     plants: "build.ts ships a shell script's readable source under the deploy banner, the bypass #1392's size tripwire exists for",
     // One shell, and the banner and marker survive, so only the size row can
