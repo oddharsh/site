@@ -5,7 +5,7 @@
     "": {
       "name": "aadhar-sh",
       "devDependencies": {
-        "@cloudflare/config": "1.0.0-rc.5",
+        "@cloudflare/config": "1.0.0-rc.6",
         "@types/bun": "1.4.5",
         "acorn": "8.19.0",
         "av2-tone": "github:oddharsh/av2-tone#462f9ca175a5e4f9c1640ed6d8a47266e2590418",
@@ -55,7 +55,7 @@
     "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@bf2e791",
   },
   "packages": {
-    "@cloudflare/config": ["@cloudflare/config@1.0.0-rc.5", "", { "dependencies": { "zod": "4.6.6" } }, "sha512-EJGL1OqAj4NZpAscupy8i+tOcYpjJI0WPCg3rAytBHKoV+DtrrOVgZZIq52fDj7k99AAdrw+J5KjPJYVfluKMg=="],
+    "@cloudflare/config": ["@cloudflare/config@1.0.0-rc.6", "", { "dependencies": { "zod": "4.6.6" } }, "sha512-5RCB/U5jItAod/CZFw+c+YlfyuWv4BzAs9gzEKKTTbczMjDU4/yCdzIALhSoF/TBsi1uyN+dNgrwszriit3l1A=="],
 
     "@cloudflare/kv-asset-handler": ["@cloudflare/kv-asset-handler@https://pkg.pr.new/cloudflare/workers-sdk/@cloudflare/kv-asset-handler@bf2e791", {}, "sha512-SQZaSKJkNwiaWchLwt2DZDUebt6CWbpsnYjYVzb9ktVXdvPoN3yEzFWxMNTrnVhg7w7SGoeiy2xzKdpe3WvAPw=="],
 
