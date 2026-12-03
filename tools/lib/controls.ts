@@ -18,12 +18,16 @@
 // `validate` and fails when a mutation's anchor text has moved, so a refactor
 // that strands a control has to update it in the same PR.
 //
-// Adding one: write the edit that reintroduces the bug, run
+// Adding one: write it as its own file, tools/lib/controls/<id>.ts, exporting
+// `control` (a ControlFile). Write the edit that reintroduces the bug, run
 // `bun run controls -- <id>`, and copy the line the check prints into `expect`.
+// Every control appended to the one array below collided with the others: on
+// 2026-12-02 and 03 the property-test PRs needed 6 conflict merges in this file,
+// and a file per control adds a path no other PR touches.
 // An `expect` that matches any failure is a control that can't tell a crash
 // from a catch, so quote the check's own words.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suiteFiles } from "./test-roots.ts";
@@ -95,14 +99,33 @@ const contract = (name: string) => {
 // luck, 1 push in 5, and hide a selector that missed it.
 const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
+/** What a control file gets handed, so it imports only types from this module:
+ *  a runtime import back here would be a cycle through the top-level await below. */
+export interface ControlKit {
+  contract: typeof contract;
+  BUILD: string[];
+  NARROWED: string[];
+}
+export type ControlFile = (kit: ControlKit) => Control;
+
+const FILED_DIR = new URL("./controls/", import.meta.url);
+const filed = await Promise.all(
+  readdirSync(FILED_DIR)
+    .filter((name) => name.endsWith(".ts"))
+    .sort()
+    .map(async (name) => {
+      const module: { control?: ControlFile } = await import(new URL(name, FILED_DIR).href);
+      if (!module.control) throw new Error(`tools/lib/controls/${name} exports no \`control\``);
+      const c = module.control({ contract, BUILD, NARROWED });
+      // The file name is the id, so the filesystem keeps ids unique and `ls` finds one.
+      if (`${c.id}.ts` !== name) throw new Error(`tools/lib/controls/${name} holds the control ${c.id}; name the file ${c.id}.ts`);
+      return c;
+    }),
+);
+
+// Older controls live inline below. New ones go in tools/lib/controls/.
 export const CONTROLS: Control[] = [
-  {
-    id: "paint-diff-planted-control-blind",
-    plants: "paint:diff passes a planted control whether or not its metric moved, so a blind instrument reads sighted",
-    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return must.filter((metric) => !r[metric].moved);", replace: "return [];" }],
-    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
-    expect: /a planted shift that never moved CLS must read blind/,
-  },
+  ...filed,
   {
     id: "ssrf-floor-refuses-names-starting-fc-or-fd",
     plants: "the unique-local check tests the host string for an fc or fd prefix, so it refuses fdic.gov and fcbarcelona.com along with fd00::1",
