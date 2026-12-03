@@ -19,6 +19,15 @@ export const overflows = (page: Page) =>
         while (up && up !== box && !clips(up)) up = up.parentElement;
         if (up === box) culprits.push(`${name(el)} +${Math.round(el.getBoundingClientRect().right - edge)}px`);
       }
+      // Unbroken text spills out of a box that stays narrow, so no box sticks
+      // out (worst-case.ts found it on /guestbook, 2026-12-02). Name the
+      // innermost unclipped element whose content is wider than it.
+      const spills = (el: Element) => !clips(el) && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0;
+      if (!culprits.length) {
+        for (const el of box.querySelectorAll("*")) {
+          if (spills(el) && ![...el.querySelectorAll("*")].some(spills)) culprits.push(`${name(el)} text +${el.scrollWidth - el.clientWidth}px`);
+        }
+      }
       found.push(`${name(box)} is ${box.scrollWidth}px in a ${box.clientWidth}px box: ${culprits.slice(0, 4).join(", ") || "no leaf found"}`);
     }
     return found;
