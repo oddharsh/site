@@ -874,6 +874,14 @@ export const CONTROLS: Control[] = [
     expect: /a push to main must find no map and run the whole suite/,
   },
   {
+    id: "test-inputs-keeps-the-discovery-walk",
+    plants: "entry() keeps the listings bun test's discovery walk makes, so adding any file under src/dict selects the whole suite",
+    gotcha: 124,
+    mutations: [{ file: "tools/test-inputs.ts", find: "    if (listed && startup) continue;\n", replace: "" }],
+    run: contract("contract-test-inputs-select-what-a-diff-can-reach"),
+    expect: /the runner's discovery walk leaked into a test's inputs/,
+  },
+  {
     id: "codeql-skips-a-push-to-tools",
     plants: "CodeQL's push trigger ignores tools/**, so a change to analyzed code ships unscanned",
     mutations: [

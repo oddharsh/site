@@ -144,6 +144,29 @@ test("test-inputs: an edit in place in a listed directory selects its readers, n
   assert.equal(select(MAP, TESTS, { paths: ["src/pages/a.html"], moved: ["src/pages/a.html"] }).why["tools/tests/pages.test.ts"], "lists src/pages");
 });
 
+// bun test's main thread walks the repo for test files, then opens the one it
+// was given. Every listing before that open is the walk, the same for every
+// test, so a dictionary roll that adds a file to src/dict selected the whole
+// suite (gotcha 124). The test's own listings come after the open.
+test("test-inputs: the runner's discovery walk is no input, and the test's own listing still is", () => {
+  const log = [
+    `500 getdents64(9</repo/src/dict>, 0x55d0 /* 40 entries */, 32768) = 2048`,
+    `501 getdents64(10</repo/docs>, 0x55d0 /* 3 entries */, 32768) = 96`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+    `500 getdents64(9</repo/src/content>, 0x55d0 /* 4 entries */, 32768) = 128`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY|O_CLOEXEC) = 11</repo/tools/tests/x.test.ts>`,
+    `500 getdents64(12</repo/src/pages>, 0x55d0 /* 12 entries */, 32768) = 384`,
+  ].join("\n");
+  const found = accesses(log, ROOT, "/repo/tools/tests/x.test.ts");
+  assert.deepEqual(
+    found.filter((a) => a.startup).map((a) => a.path),
+    ["/repo/src/dict", "/repo/src/content"],
+    "the first process's listings before it opens the test, past a failed open; another process's never",
+  );
+  assert.deepEqual(entry(found, TRACKED, ROOT).lists, ["docs", "src/pages"], "the runner's discovery walk leaked into a test's inputs");
+  assert.deepEqual(entry(accesses(log, ROOT), TRACKED, ROOT).lists, ["docs", "src/content", "src/dict", "src/pages"], "with no anchor nothing is startup");
+});
+
 test("test-inputs: a test that lists tracked files reruns when the change adds or removes one", () => {
   assert.ok(select(MAP, TESTS, { paths: ["src/new.ts"], moved: ["src/new.ts"] }).run.includes("tools/tests/ls.test.ts"));
   assert.ok(!select(MAP, TESTS, { paths: ["src/old.ts"] }).run.includes("tools/tests/ls.test.ts"), "an edit in place doesn't");

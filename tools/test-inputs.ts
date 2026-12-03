@@ -81,8 +81,12 @@ const TREE_ONLY = [/^ls-files\b/, /^rev-parse --(show-toplevel|show-prefix|git-d
 export type Entry = { reads: string[]; lists: string[]; uses: string[]; packages: string[]; tree?: true; always?: string };
 export type InputMap = { commit: string; files: Record<string, Entry> };
 
-/** A path a process touched, or (with `git`) a git call and the directory it ran against. */
-export type Access = { path: string; listed: boolean; missing: boolean; byGit: boolean; git?: string };
+/**
+ * A path a process touched, or (with `git`) a git call and the directory it
+ * ran against. `startup`: the runner listed it before it opened the file under
+ * test, which is `bun test` discovering test files.
+ */
+export type Access = { path: string; listed: boolean; missing: boolean; byGit: boolean; git?: string; startup?: true };
 
 const result = (args: string) => / = (-?\d+)(?:<[^>]*>)?(?: (E[A-Z]+))?(?: \(.*\))?$/.exec(args);
 
@@ -90,9 +94,17 @@ const result = (args: string) => / = (-?\d+)(?:<[^>]*>)?(?: (E[A-Z]+))?(?: \(.*\
  * Every path an strace -f -y log touched. *at calls resolve against their
  * directory fd, and relative paths against the calling process's working
  * directory, followed through fork and chdir from `cwd`.
+ *
+ * With `anchor`, the absolute path of the file under test, a listing the
+ * log's first process makes before it opens that file is marked `startup`.
+ * That is `bun test` walking the repo for test files: traced 2026-12-02, its
+ * main thread listed 200 directories, every one before opening the test
+ * file, and every test shared the same 86. A test's own listings come after.
  */
-export function accesses(log: string, cwd: string): Access[] {
+export function accesses(log: string, cwd: string, anchor?: string): Access[] {
   const out: Access[] = [];
+  let root: string | undefined,
+    starting = anchor !== undefined;
   // A directory per process, shared by the threads that clone with CLONE_FS:
   // libuv's pool threads open what the main thread's chdir pointed at.
   const cwds = new Map<string, { dir: string }>(),
@@ -119,6 +131,7 @@ export function accesses(log: string, cwd: string): Access[] {
     const call = /^(\d+)\s+(\w+)\((.*)$/.exec(line);
     if (!call) continue;
     const [, pid, name, args] = call;
+    root ??= pid;
     // Run now, or when the call resumes: strace -f splits a call another process interrupts.
     const finish = (fn: (ret: string, errno?: string) => void) => {
       if (args.endsWith("<unfinished ...>")) pending.set(pid, fn);
@@ -138,7 +151,11 @@ export function accesses(log: string, cwd: string): Access[] {
     }
     if (name === "getdents64") {
       const dir = /^\d+<([^>]+)>/.exec(args);
-      if (dir) out.push({ path: dir[1], listed: true, missing: false, byGit: gits.has(pid) });
+      if (dir) {
+        const listing: Access = { path: dir[1], listed: true, missing: false, byGit: gits.has(pid) };
+        if (starting && pid === root) listing.startup = true;
+        out.push(listing);
+      }
       continue;
     }
     const strings = [...args.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, "$1"));
@@ -171,7 +188,10 @@ export function accesses(log: string, cwd: string): Access[] {
     }
     const access: Access = { path, listed: false, missing: false, byGit: gits.has(pid) };
     out.push(access);
-    finish((_, errno) => (access.missing = errno === "ENOENT"));
+    finish((ret, errno) => {
+      access.missing = errno === "ENOENT";
+      if (starting && pid === root && path === anchor && name.startsWith("open") && Number(ret) >= 0) starting = false;
+    });
   }
   return out;
 }
@@ -199,7 +219,7 @@ export function entry(found: Access[], tracked: Set<string>, root: string): Entr
     packages = new Set<string>();
   let tree = false;
   let always: string | undefined;
-  for (const { path, listed, missing, byGit, git } of found) {
+  for (const { path, listed, missing, byGit, git, startup } of found) {
     const rel = within(root, path);
     if (git !== undefined) {
       // A git call against a temp repo of the test's own says nothing about this one.
@@ -223,6 +243,10 @@ export function entry(found: Access[], tracked: Set<string>, root: string): Entr
       uses.add(producer[0]);
       continue;
     }
+    // The runner's discovery walk lists the same directories for every test
+    // (gotcha 124). A new test file runs as "not in the map" anyway, so the
+    // walk says nothing about which tests a change reaches.
+    if (listed && startup) continue;
     if (listed) lists.add(rel);
     else if (tracked.has(rel) || missing) reads.add(rel);
     else always ??= `reads untracked ${rel}`;
@@ -446,7 +470,9 @@ if (import.meta.main) {
     await pool(testFiles(), Number(arg("--jobs") ?? 4), async (test) => {
       const { code, log } = await traced(["bun", "test", "--preload", "./tools/lib/no-network.ts", "--timeout=60000", test], dir, test);
       files[test] =
-        code === 0 ? entry(accesses(log, ROOT), tracked, ROOT) : { reads: [], lists: [], uses: [], packages: [], always: `failed under strace (exit ${code})` };
+        code === 0
+          ? entry(accesses(log, ROOT, join(ROOT, test)), tracked, ROOT)
+          : { reads: [], lists: [], uses: [], packages: [], always: `failed under strace (exit ${code})` };
     });
     rmSync(dir, { recursive: true, force: true });
     const map: InputMap = { commit: git("rev-parse", "HEAD").trim(), files };
