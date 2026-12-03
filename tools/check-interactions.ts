@@ -41,7 +41,9 @@
 // 400 ms, one pushes a 600px block into the page, one has no text, one is a
 // span that takes no focus, one has its focus ring removed and one answers
 // only a click. Three of them must fail their own reading and no other, which
-// proves the keyboard readings pass a control that is fine. A reading that
+// proves the keyboard readings pass a control that is fine. Two more sit in
+// content-visibility folds that render late, one after 600 ms and one never:
+// the first must read its name and the second must not. A reading that
 // misses its plant exits 2 ("blind").
 import { chromium } from "playwright-core";
 import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core";
@@ -67,6 +69,10 @@ const SETTLE_MS = 250;
 const LATE_MS = 750;
 /** How long after a missing name it is read again, for the failure's detail only. */
 const NAME_LATE_MS = 500;
+/** How long a control scrolled on screen is given to render before its name is read anyway. */
+const RENDER_MS = 2000;
+/** How often the accessibility tree is read while waiting on a render. */
+const RENDER_POLL_MS = 50;
 /** Controls operated per page. A page with more names how many it skipped. */
 const PER_PAGE = 60;
 const PARALLEL = 3;
@@ -262,7 +268,6 @@ async function reach(page: Page, cdp: CDPSession, control: Control): Promise<Rea
   // takes no focus: read from the top of /garage/horizon, 27 buttons with
   // plain text labels had "no name".
   await el.evaluate((node) => node.scrollIntoView({ block: "center" }));
-  await page.waitForTimeout(250);
   const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
   const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
   if (!nodeId) return null;
@@ -271,11 +276,18 @@ async function reach(page: Page, cdp: CDPSession, control: Control): Promise<Rea
     const said = node?.ignored ? "" : String(node?.name?.value ?? "").trim();
     return { said, ignored: node?.ignoredReasons?.map((r) => r.name) ?? [] };
   };
-  const first = await axName();
-  // A missing name still fails, and says what the page looked like. On CI,
-  // /garage/horizon's "Cut" read no name in 1 of 57 sweeps (2026-11-20 to
-  // 2026-11-28) and its text label every other time, and no throttle from 4x
-  // to 20x reproduced it locally, so the next one has to explain itself.
+  // The section renders on Chrome's next frame after the scroll, and a busy
+  // runner can take longer than any fixed sleep: a 250 ms sleep read
+  // /garage/horizon's "Cut" as notRendered in 1 of 57 CI sweeps (2026-11-20
+  // to 2026-11-28), named 500 ms later (PR 1927, 2026-12-02). So the tree is
+  // read until the node stops reporting notRendered, for at most RENDER_MS.
+  // Past that the name is read as it stands, and a missing one still fails.
+  let first = await axName();
+  for (let waited = 0; first.ignored.includes("notRendered") && waited < RENDER_MS; waited += RENDER_POLL_MS) {
+    await page.waitForTimeout(RENDER_POLL_MS);
+    first = await axName();
+  }
+  // A missing name fails, and says what the page looked like.
   const name: Name = first.said ? { said: first.said } : { missing: await nameless(page, el, first.ignored, axName) };
   // What focus is allowed to change: the control, the label that draws it (a
   // radio shown as its label, as /coffee's slots are), or its parent.
@@ -520,6 +532,41 @@ async function controls(ctx: BrowserContext, base: string) {
   await expect("p-nofocus", "focus");
   await expect("p-noring", "ring");
   await expect("p-nokey", "key");
+  // Two content-visibility sections 3000px down, which Chrome holds back once
+  // it is about to render them, as a busy runner does: one for 600 ms, one
+  // for good. The late one must read its name and the other must read none
+  // once RENDER_MS runs out. They come after the eight because their height
+  // gives the page a scrollbar, which rewraps #plants. Read without a press,
+  // since a press finds a held section hidden and skips it.
+  await page.evaluate(() => {
+    document
+      .querySelector("main")
+      ?.insertAdjacentHTML(
+        "beforeend",
+        '<div id="plant-folds"><div style="height:3000px"></div><div data-hold="600" style="content-visibility:auto;contain-intrinsic-size:auto 40px"><button type="button" id="p-late">late</button></div>' +
+          '<div style="height:3000px"></div><div data-hold="-1" style="content-visibility:auto;contain-intrinsic-size:auto 40px"><button type="button" id="p-never">never</button></div></div>',
+      );
+    for (const fold of document.querySelectorAll<HTMLElement>("#plant-folds [data-hold]")) {
+      const hold = Number(fold.dataset.hold);
+      let held = false;
+      fold.addEventListener("contentvisibilityautostatechange", (event) => {
+        if (event.skipped || held) return;
+        held = true;
+        fold.style.contentVisibility = "hidden";
+        if (hold >= 0) setTimeout(() => (fold.style.contentVisibility = "auto"), hold);
+      });
+    }
+  });
+  const folds = await controlsIn(page, "#plant-folds");
+  for (const [id, said] of [
+    ["p-late", true],
+    ["p-never", false],
+  ] as const) {
+    const control = folds.find((c) => c.key.includes(`#${id}`));
+    const name = control && (await reach(page, cdp, control))?.name;
+    if (!name || "said" in name !== said) blind.push(`name: the planted #${id} read ${JSON.stringify(name)}`);
+  }
+  await page.evaluate(() => document.getElementById("plant-folds")?.remove());
   // Last, since it leaves the page wide for whatever is read after it.
   await expect("p-wide", "scroll");
   await page.close();
@@ -635,7 +682,7 @@ try {
       for (const line of failures) console.log(line);
       for (const line of stale) console.log(`STALE ${line}: drop it from config/interaction-budget.json`);
       console.log(
-        `act:check: ${operated} control(s) operated on ${paths.length} pages at 390px, ${failures.length} failure(s), ${stale.length} stale exception(s); all eight planted controls were caught.`,
+        `act:check: ${operated} control(s) operated on ${paths.length} pages at 390px, ${failures.length} failure(s), ${stale.length} stale exception(s); all ten planted controls were caught.`,
       );
       code = failures.length || stale.length ? 1 : 0;
     }

@@ -2266,8 +2266,8 @@ const LENS_BROWSER = defineLens({
       // which is a different observation. Say which one happened.
       screenshotDropped: shotTooBig ? Math.round(rawShot.length * 0.75) : 0,
       // Runtime WebMCP listing needs Browser Run's Chrome-beta lab pool, which
-      // the Workers binding cannot reach; tools/lens-webmcp.ts is the owner's
-      // probe. This field keeps that boundary explicit.
+      // the Workers binding cannot reach (the owner's probe for it,
+      // lens-webmcp.ts, was deleted after e7b9e2fb). This field keeps that boundary explicit.
       webmcp: {
         status: "lab-required",
         detail: "Listing runtime WebMCP tools needs Browser Run's Chrome-beta lab, which this snapshot cannot reach, so none were looked for.",
@@ -3969,7 +3969,11 @@ export const LENS_ELEMENTS = {
   em: { head: /<(em|i)\b/gi, attrs: true, closer: lensNamedCloser(">") },
   comment: { head: /<!--/g, attrs: false, closer: lensFixedCloser(/-->|--!>/g) },
   textSkip: { head: /<(script|style|noscript|template|svg)/gi, attrs: false, closer: lensNamedCloser(">") },
-  markdownSkip: { head: /<(script|style|noscript|template|svg|head|nav|footer|aside)\b/gi, attrs: false, closer: lensNamedCloser("\\b[^>]*>") },
+  markdownSkip: {
+    head: /<(script|style|noscript|template|svg|head|nav|footer|aside)(?=[\t\n\f\r />])/gi,
+    attrs: false,
+    closer: lensNamedCloser("(?=[\\t\\n\\f\\r />])[^>]*>"),
+  },
 } satisfies Record<string, LensElement>;
 
 function lensHeadings(html) {

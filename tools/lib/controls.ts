@@ -353,6 +353,20 @@ export const CONTROLS: Control[] = [
     expect: /@import of tokens\/fonts\.css/,
   },
   {
+    id: "guestbook-entry-text-unwrapped",
+    plants: "a guestbook entry's visitor text can't break inside a word, so the seeded 280-character unbroken note drags /guestbook sideways on a phone",
+    gotcha: 125,
+    mutations: [
+      {
+        file: "src/worker/guestbook.ts",
+        find: "border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }",
+        replace: "border-bottom: 1px solid var(--rule); }",
+      },
+    ],
+    run: ["node", "tools/check-browser.ts", "--only", "/guestbook", "--viewport", "phone"],
+    expect: /FAIL {2}scroll \/guestbook {2}320px: main#main\.content is \d+px in a 288px box: .*blockquote\.\S+ text \+\d+px/,
+  },
+  {
     id: "homepage-reads-an-undefined-token",
     plants: "the homepage's inline :root drops a colour token its first-paint CSS reads, so that colour paints at the browser default until luna.css lands",
     mutations: [{ file: "src/pages/index.html", find: "  --ink:oklch(21.78% 0 0);\n", replace: "" }],
@@ -1155,6 +1169,68 @@ export const CONTROLS: Control[] = [
     ],
     run: NARROWED,
     expect: /contract-inbox-and-census-are-built-documents\.test\.ts:\n[\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
+  },
+  {
+    id: "raw-text-close-reads-a-longer-tag-name-as-a-close",
+    plants: "closeTagSource loses its lookahead, so </scriptfoo> inside a script body ends the script and the rest of the body reads as prose",
+    mutations: [{ file: "tools/lib/html-raw-text.ts", find: "`</${tag}(?=[\\\\t\\\\n\\\\f\\\\r />])[^>]*>`", replace: "`</${tag}[^>]*>`" }],
+    run: contract("contract-raw-text-ends-agree-across-readers"),
+    expect: /seed 2449225041, case \d+, close .*, readDocument markdown: a script body leaked/,
+  },
+  {
+    id: "page-loads-ends-a-script-only-at-a-bare-close",
+    plants: "pageLoads ends an inline script only at </script>, so </script > runs it on and an /a/ path in the prose after it counts as an import (91fc3551)",
+    mutations: [
+      { file: "tools/lib/user-bytes.ts", find: '([\\\\s\\\\S]*?)${closeTagSource("script")}`, "gi");', replace: '([\\\\s\\\\S]*?)<\\\\/script>`, "gi");' },
+    ],
+    run: contract("contract-raw-text-ends-agree-across-readers"),
+    expect: /seed 2449225041, case 0, close "<\/ScRiPT\\t\\n bar>", pageLoads/,
+  },
+  {
+    id: "webmention-credits-a-link-in-an-inert-region",
+    plants: "linksTo scans the raw source, so a link in a comment, <script> or <textarea> verifies a mention (b558b3f4)",
+    mutations: [
+      { file: "src/worker/webmention.ts", find: "for (const m of documentContent(html).matchAll(", replace: "for (const m of String(html).matchAll(" },
+    ],
+    run: contract("contract-webmention-a-link-is-only-a-rendered-link"),
+    expect: /seed 3042489332, case 3:/,
+  },
+  {
+    id: "webmention-discovery-reads-rel-by-word-boundary",
+    plants: 'endpoint discovery matches rel by word boundary, so rel="not-webmention" is taken as the endpoint (a1700d5e, webmention.rocks test 12)',
+    mutations: [
+      { file: "src/worker/webmention-send.ts", find: '.some((t) => t.toLowerCase() === "webmention");', replace: ".some((t) => /\\bwebmention\\b/i.test(t));" },
+    ],
+    run: contract("contract-webmention-discovery-skips-every-decoy"),
+    expect: /seed 2708475230, case 0:/,
+  },
+  {
+    id: "twin-links-an-executing-scheme",
+    plants: "readDocument drops only an href that starts with the bytes javascript:, so data:, vbscript: and DaTa: reach a twin as links (3531a06b)",
+    mutations: [{ file: "tools/lib/html-to-md.ts", find: "executesRatherThanAddresses(href)) {", replace: 'href.startsWith("javascript:")) {' }],
+    run: contract("contract-twins-never-link-an-executing-scheme"),
+    expect: /seed 892444779, case 0, markdown: /,
+  },
+  {
+    id: "ssrf-floor-misses-the-v4-mapped-hex-spelling",
+    plants: "the SSRF floor reads only the dotted spelling of a v4-mapped address, so [::ffff:a9fe:a9fe] (what new URL() makes of the metadata address) passes",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "if (zeroBefore(5) && groups[5] === 0xffff)", replace: "if (false)" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 1098915573, case 0: https:\/\/\[::ffff:192\.168\.96\.202\]/,
+  },
+  {
+    id: "ssrf-floor-unwraps-only-the-v4-mapped-prefix",
+    plants: "the SSRF floor unwraps only ::ffff:0:0/96, so the v4-translated [::ffff:0:a9fe:a9fe] reaches the metadata address",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "if (zeroBefore(4) && groups[4] === 0xffff && groups[5] === 0)", replace: "if (false)" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 8194, case 0: https:\/\/\[::ffff:0:6458:6706\]/,
+  },
+  {
+    id: "ssrf-floor-misses-a-trailing-dot",
+    plants: "the SSRF floor compares a host before stripping its trailing dot, so printer.local. passes where printer.local is refused",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: '    .replace(/\\.$/, "");', replace: "    ;" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 1243210757, case \d+: https:\/\/\S+\.(:443)?\//,
   },
   {
     id: "coffee-ledger-cap-off-by-one",

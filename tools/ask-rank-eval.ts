@@ -20,18 +20,15 @@
 // CLOUDFLARE_API_TOKEN when set and wrangler's own login otherwise. It writes
 // nothing.
 
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { ASK_MODEL, buildAskRequest } from "../src/worker/ask-rank.ts";
 import { _resetSearchIndex, searchSiteRanked } from "../src/worker/search.ts";
 import { siteConfig } from "./lib/site-config.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
+import { apiToken } from "./lib/wrangler-bin.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const run = promisify(execFile);
 
 export const ASK_EVAL: readonly (readonly [string, readonly string[]])[] = [
   ["how do I book time to get coffee with you", ["/coffee"]],
@@ -71,15 +68,6 @@ export function reciprocalRank(order: readonly string[], want: readonly string[]
   return i < 0 ? 0 : 1 / (i + 1);
 }
 
-async function workersAiAuth(): Promise<{ token: string; account: string }> {
-  const account = String((await siteConfig()).account_id);
-  if (process.env.CLOUDFLARE_API_TOKEN) return { token: process.env.CLOUDFLARE_API_TOKEN, account };
-  const { stdout } = await run(...wranglerCommand(["auth", "token", "--json"]), { cwd: ROOT });
-  const token = JSON.parse(stdout)?.token;
-  if (!token) throw new Error("no CLOUDFLARE_API_TOKEN and wrangler auth token returned none; run `bun run wrangler login`");
-  return { token, account };
-}
-
 if (import.meta.main) {
   const corpusPath = join(ROOT, ".build/public/search-index.json");
   const index = await readFile(corpusPath, "utf8").catch(() => {
@@ -89,7 +77,8 @@ if (import.meta.main) {
   const records = JSON.parse(index).records;
   _resetSearchIndex();
   const env = { ASSETS: { fetch: async () => new Response(index) } };
-  const { token, account } = await workersAiAuth();
+  const token = await apiToken();
+  const account = String((await siteConfig()).account_id);
   const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${ASK_MODEL}`;
 
   let lexMrr = 0,

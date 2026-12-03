@@ -19,7 +19,7 @@ const ITEM = /<li id="([^"]*)">([\s\S]*?)<\/li>/g;
 // the tokenizer reads `A.<i</li>` as the text "A." and one tag.
 function plainText(html: string) {
   return html
-    .replace(/<[^>]*>?/g, "")
+    .replace(/<(?=[a-zA-Z/!?])[^>]*>?/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }

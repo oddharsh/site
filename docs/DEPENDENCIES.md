@@ -194,9 +194,8 @@ local run.** That is why 22 tools walk directories with `readdirSync` rather tha
 `Bun.Glob`, why `check-tools.ts` walks `PATH` by hand rather than calling
 `Bun.which`, and why TOML is read by `tools/lib/toml.ts` rather than `Bun.TOML`:
 its two consumers (`tools/lib/dependency-docs.ts` and `tools/lib/retired.ts`)
-are each imported by a test. That module replaced `smol-toml` on 2026-10-08. Two files are audited exceptions today, each
-run only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`)
-and `gen-repo-card.ts` (`Bun.WebView`, `Bun.write`). No scanner enforces this. `bun run test:node` in CI is the
+are each imported by a test. That module replaced `smol-toml` on 2026-10-08. One file is an audited exception today, run
+only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`). No scanner enforces this. `bun run test:node` in CI is the
 enforcement, and it fails by name.
 
 Available, measured, and deliberately not wired in: `bun test --shard` with
@@ -438,7 +437,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- @cloudflare/config 1.0.0-rc.5 is the exact root pin for the helpers
+- @cloudflare/config 1.0.0-rc.6 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -454,7 +453,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- everystate 0.4.5, a TLA+ model checker, is an exact root pin since
+- everystate 0.4.6, a TLA+ model checker, is an exact root pin since
   2026-12-01 for `bun run model:check` (`cal/model/`), which
   `.github/workflows/model.yml` runs when the models or the pin move. It
   lives in the root manifest because `cal/package.json` keeps no
@@ -633,14 +632,14 @@ does not make a failed write safe to ignore.
   age floor elapsed. That delay needed no permanent package exemption:
   `minimumReleaseAgeExcludes` matches a package name across future versions,
   so adding one to bypass a same-day delay would outlive its reason.
-- playwright-core 1.65.1 is the exact root pin for the browser probes. It was
+- playwright-core 1.65.2 is the exact root pin for the browser probes. It was
   caret-ranged until 2026-09-10, on the reasoning that it drives the locally
   installed Google Chrome rather than a bundled browser, so there was no exact
   pin worth stating. That argument is about the BROWSER, and it left the half a
   lockfile CAN hold still floating. The scope it also rested on had gone stale:
   "only `tools/photos/gen-og-cards.ts` uses it, and no CI job and no deploy path
-  touches it" was true when written and is now four callers (`csp-sweep`,
-  `lens-seed`, `check-agent`, `gen-og-cards`) plus
+  touches it" was true when written and is now three callers (`lens-seed`,
+  `check-agent`, `gen-og-cards`) plus
   [`og-cards.yml`](../.github/workflows/og-cards.yml), which drives it in CI and
   COMMITS the PNGs it bakes. Those cards are `unverifiable` in
   `config/derivations.json`, since the homepage draws a random 12 of 158 photos

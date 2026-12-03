@@ -94,8 +94,8 @@ skips it.
     covered documents. Event-handler attributes can't be hashed and fail the
     build. Worker-rendered `lunaPage` output hashes its own. Island fragments
     (`islandResponse`, cal's slot list) send `script-src 'self'` with no
-    hashes, since `innerHTML` never runs their scripts. `bun run csp:sweep` is
-    the browser check; perturb one script as its control.
+    hashes, since `innerHTML` never runs their scripts. `bun run browser:check` is
+    the browser check: it records every `securitypolicyviolation` on every page.
     Checked by: `src/worker/tests/contract-worker-pages-hash-their-inline-scripts.test.ts`.
 
 18. **`scrollbar-color` inherits and disables `::-webkit-scrollbar` rules.**
@@ -1411,3 +1411,21 @@ skips it.
     35,065 after (42.9%, median 70, 68 over 300). The control
     `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+125. **A page drawn from strangers' text is read empty locally, and unbroken
+    text spills out of a box without moving it.** The local harness starts
+    with empty D1, so `browser:check` read /guestbook's empty state and never
+    opened a Serendipity event page. Seeded with worst-case rows on
+    2026-12-02, all four seeded pages scrolled sideways at 320, 360 and 390px:
+    a 60-character guestbook name in a flex row and a 280-character note
+    (/guestbook 1522px wide in a 288px box), and on every event page a
+    contributor badge, an attendee name and a 136-character event title (up
+    to 1545px). The reading said "no leaf found" for most of them, because a
+    box that can't wrap its text keeps its width and lets the text overflow,
+    so no element's box sticks out. Visitor text now carries
+    `overflow-wrap: anywhere` on its container, `tools/lib/worst-case.ts`
+    seeds the stores before every local sweep (the guestbook through its own
+    POST route), and the reading names an element whose text spills. Two
+    limits: an element that clips on purpose (`.sub`'s ellipsis) is skipped,
+    and a header can't carry non-Latin-1 text, so the user agent stays ASCII.
+    The `guestbook-entry-text-unwrapped` control plants the unwrapped note.
+    Checked by: `tools/check-browser.ts`.
