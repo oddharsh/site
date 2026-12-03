@@ -1173,6 +1173,47 @@ export const CONTROLS: Control[] = [
     expect: /seed 4107535107, case 0: unpack\(pack\(h\)\) is not h at 64 levels/,
   },
   {
+    id: "raw-text-close-reads-a-longer-tag-name-as-a-close",
+    plants: "closeTagSource loses its lookahead, so </scriptfoo> inside a script body ends the script and the rest of the body reads as prose",
+    mutations: [{ file: "tools/lib/html-raw-text.ts", find: "`</${tag}(?=[\\\\t\\\\n\\\\f\\\\r />])[^>]*>`", replace: "`</${tag}[^>]*>`" }],
+    run: contract("contract-raw-text-ends-agree-across-readers"),
+    expect: /seed 2449225041, case \d+, close .*, readDocument markdown: a script body leaked/,
+  },
+  {
+    id: "page-loads-ends-a-script-only-at-a-bare-close",
+    plants: "pageLoads ends an inline script only at </script>, so </script > runs it on and an /a/ path in the prose after it counts as an import (91fc3551)",
+    mutations: [
+      { file: "tools/lib/user-bytes.ts", find: '([\\\\s\\\\S]*?)${closeTagSource("script")}`, "gi");', replace: '([\\\\s\\\\S]*?)<\\\\/script>`, "gi");' },
+    ],
+    run: contract("contract-raw-text-ends-agree-across-readers"),
+    expect: /seed 2449225041, case 0, close "<\/ScRiPT\\t\\n bar>", pageLoads/,
+  },
+  {
+    id: "webmention-credits-a-link-in-an-inert-region",
+    plants: "linksTo scans the raw source, so a link in a comment, <script> or <textarea> verifies a mention (b558b3f4)",
+    mutations: [
+      { file: "src/worker/webmention.ts", find: "for (const m of documentContent(html).matchAll(", replace: "for (const m of String(html).matchAll(" },
+    ],
+    run: contract("contract-webmention-a-link-is-only-a-rendered-link"),
+    expect: /seed 3042489332, case 3:/,
+  },
+  {
+    id: "webmention-discovery-reads-rel-by-word-boundary",
+    plants: 'endpoint discovery matches rel by word boundary, so rel="not-webmention" is taken as the endpoint (a1700d5e, webmention.rocks test 12)',
+    mutations: [
+      { file: "src/worker/webmention-send.ts", find: '.some((t) => t.toLowerCase() === "webmention");', replace: ".some((t) => /\\bwebmention\\b/i.test(t));" },
+    ],
+    run: contract("contract-webmention-discovery-skips-every-decoy"),
+    expect: /seed 2708475230, case 0:/,
+  },
+  {
+    id: "twin-links-an-executing-scheme",
+    plants: "readDocument drops only an href that starts with the bytes javascript:, so data:, vbscript: and DaTa: reach a twin as links (3531a06b)",
+    mutations: [{ file: "tools/lib/html-to-md.ts", find: "executesRatherThanAddresses(href)) {", replace: 'href.startsWith("javascript:")) {' }],
+    run: contract("contract-twins-never-link-an-executing-scheme"),
+    expect: /seed 892444779, case 0, markdown: /,
+  },
+  {
     id: "ssrf-floor-misses-the-v4-mapped-hex-spelling",
     plants: "the SSRF floor reads only the dotted spelling of a v4-mapped address, so [::ffff:a9fe:a9fe] (what new URL() makes of the metadata address) passes",
     mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "if (zeroBefore(5) && groups[5] === 0xffff)", replace: "if (false)" }],
