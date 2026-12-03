@@ -26,8 +26,11 @@
 //   fe81:: … febf::   link-local is fe80::/10, which is every prefix fe80 through
 //                     febf. Matching the literal string "fe80:" covered one of 64.
 //
-// The v4 table is applied to a v4-mapped address by unwrapping to its dotted
-// quad and re-testing, so the two spellings can never drift apart again.
+// The v4 table is applied to every IPv6 address that carries an IPv4 one, by
+// unwrapping it to its dotted quad and re-testing, so the spellings can never
+// drift apart again. Until 2026-12-01 only the v4-mapped prefix was unwrapped,
+// and [::ffff:0:7f00:1], [64:ff9b::7f00:1], [::7f00:1] and [2002:7f00:1::] all
+// passed (contract-public-fetch-refuses-every-spelling generated them).
 export function privateHostBlocked(host) {
   const h = String(host || "")
     .toLowerCase()
@@ -35,23 +38,19 @@ export function privateHostBlocked(host) {
     .replace(/\.$/, "");
   if (!h) return true;
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".onion")) return true;
-  if (h === "::" || h === "::1") return true;
   if (/^f[cd][0-9a-f]{2}:/.test(h)) return true; // fc00::/7 unique-local; a name like fdic.gov has no colon
   if (/^fe[89ab][0-9a-f]:/.test(h)) return true; // fe80::/10 link-local, all 64 prefixes
-  // v4-mapped IPv6, in BOTH spellings, because the caller decides which one this
-  // function ever sees. `new URL("https://[::ffff:169.254.169.254]/").hostname`
-  // is `[::ffff:a9fe:a9fe]`: the WHATWG parser rewrites the dotted tail into hex
-  // groups. Handling only the dotted form meant this returned false for every
-  // address that arrived through a URL, which is every address /lens inspects.
-  // Caught in production 2026-08-08, after a unit test that called this function
-  // with a shape no caller produces reported it fixed.
-  const mappedDotted = h.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-  if (mappedDotted) return privateHostBlocked(mappedDotted[1]);
-  const mappedHex = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (mappedHex) {
-    const high = parseInt(mappedHex[1], 16),
-      low = parseInt(mappedHex[2], 16);
-    return privateHostBlocked(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+  // Every address is read as its 8 groups, in whichever spelling arrives.
+  // `new URL("https://[::ffff:169.254.169.254]/").hostname` is
+  // `[::ffff:a9fe:a9fe]`: the WHATWG parser rewrites a dotted tail into hex
+  // groups, and matching only the dotted form let every URL through until
+  // 2026-08-08, after a unit test that called this function with a shape no
+  // caller produces reported it fixed.
+  const groups = h.includes(":") ? ipv6Groups(h) : null;
+  if (groups) {
+    if (groups[0] === 0x64 && groups[1] === 0xff9b && groups[2] === 1) return true; // 64:ff9b:1::/48, local-use NAT64 (RFC 8215)
+    const v4 = embeddedV4(groups);
+    if (v4 !== null) return privateHostBlocked(v4);
   }
   const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (m) {
@@ -65,6 +64,39 @@ export function privateHostBlocked(host) {
     if (a >= 224) return true; // multicast / reserved
   }
   return false;
+}
+
+// An IPv6 literal as its 8 groups, or null when it isn't one. A dotted IPv4
+// tail becomes the last 2 groups.
+function ipv6Groups(h: string): number[] | null {
+  const dotted = h.match(/^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  let hex = h;
+  if (dotted) {
+    const quad = dotted.slice(2).map(Number);
+    if (quad.some((o) => o > 255)) return null;
+    hex = `${dotted[1]}${((quad[0] << 8) | quad[1]).toString(16)}:${((quad[2] << 8) | quad[3]).toString(16)}`;
+  }
+  const halves = hex.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const fill = halves.length === 2 ? 8 - head.length - tail.length : 0;
+  if (fill < 0) return null;
+  const parts = [...head, ...Array.from({ length: fill }, () => "0"), ...tail];
+  if (parts.length !== 8 || !parts.every((p) => /^[0-9a-f]{1,4}$/.test(p))) return null;
+  return parts.map((p) => parseInt(p, 16));
+}
+
+// The dotted IPv4 address an IPv6 one carries, or null when it carries none.
+function embeddedV4(groups: number[]): string | null {
+  const quad = (high: number, low: number) => `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+  const zeroBefore = (end: number) => groups.slice(0, end).every((g) => g === 0);
+  if (zeroBefore(5) && groups[5] === 0xffff) return quad(groups[6], groups[7]); // ::ffff:0:0/96, v4-mapped
+  if (zeroBefore(4) && groups[4] === 0xffff && groups[5] === 0) return quad(groups[6], groups[7]); // ::ffff:0:0:0/96, v4-translated
+  if (zeroBefore(6)) return quad(groups[6], groups[7]); // ::/96, v4-compatible; :: and ::1 land in 0.0.0.0/8
+  if (groups[0] === 0x64 && groups[1] === 0xff9b && groups.slice(2, 6).every((g) => g === 0)) return quad(groups[6], groups[7]); // 64:ff9b::/96, NAT64
+  if (groups[0] === 0x2002) return quad(groups[1], groups[2]); // 2002::/16, 6to4
+  return null;
 }
 
 // Only public http(s). Reject loopback / private / link-local / cloud-metadata

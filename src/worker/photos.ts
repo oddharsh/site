@@ -102,8 +102,8 @@ export async function servePhotoFromR2(request, env, ctx) {
   // A JPEG original that moved to JPEG XL keeps its old URL as a redirect, so
   // links from before the move (search engines, the sitemap, other sites) land
   // on the same photo. The index answers from module memory; the head() below
-  // covers the window when migrate-originals.ts has deleted a JPEG and the
-  // deploy recording its .jxl hasn't shipped yet, and costs a subrequest only
+  // covers the window when a JPEG has been deleted from R2 and the deploy
+  // recording its .jxl hasn't shipped yet, and costs a subrequest only
   // on a miss.
   const recorded = MOVED_JPEGS.get(key);
   if (recorded) return movedTo(url, recorded);
@@ -995,7 +995,7 @@ export function renderAlbumPage(album: Album, photos, altMap) {
     members.map((p, i) => {
       // `download`: the tile opens the original in the browser, the format links
       // save it. Same-origin, so the attribute is honoured; the filename is the R2
-      // key. An original is a JPEG until migrate-originals.ts moves it to JPEG XL.
+      // key. An original is a JPEG until it moves to JPEG XL.
       const links = [html`<a href="${fullUrl(p.full)}" download>${/\.jxl$/i.test(p.full ?? "") ? "JPEG XL" : "JPEG"}</a>`];
       if (p.heif) links.push(html`<a href="${fullUrl(p.heif)}" download>HEIF</a>`);
       return renderTile(

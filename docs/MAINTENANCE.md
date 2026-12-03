@@ -1349,8 +1349,8 @@ release path; this workflow is advisory by construction and holds only a
 GITHUB token with `issues: write`.
 
 `CHROME_CHANNEL` is the one knob shared with every other Playwright probe here
-(`csp:sweep`, `lens-seed`, the OG cards, ...):
-`CHROME_CHANNEL=chrome-canary bun run csp:sweep` drives Canary, and unset means the stable Chrome it always meant.
+(`lens-seed`, the OG cards, ...):
+`CHROME_CHANNEL=chrome-canary bun tools/lens-seed.ts` drives Canary, and unset means the stable Chrome it always meant.
 
 ## Re-pick a client script's minifier (`bun run minify:pick`)
 
@@ -2160,11 +2160,9 @@ Separate generator, separate size, separate destination. GitHub's social preview
 is **1280x640** and it is uploaded through the repository settings, not served by
 this site, so it lives in `.github/` rather than `public/og/` and no page links it.
 
-```bash
-bun run repo-card                        # both variants, into .github/
-bun run repo-card desktop                # just one (desktop | card)
-bun run repo-card --out /tmp/preview     # somewhere throwaway
-```
+The generator, `tools/gen-repo-card.ts`, was deleted on 2026-12-02 because it
+had not run since 2026-08. The committed card in `.github/` stays; restore the
+generator with `git show e7b9e2fb:tools/gen-repo-card.ts`.
 
 Two variants ship because the card has two honest jobs:
 
@@ -2176,8 +2174,8 @@ Two variants ship because the card has two honest jobs:
   at all: desktop icons, the window, the taskbar, real photos. It is generated on
   demand and **deliberately not committed**: the homepage draws a random 12 of
   158 photos per request, so every run would land a different PNG in the diff,
-  the same non-determinism that keeps `og-cards.yml` dispatch-only. Run
-  `bun run repo-card desktop` when you want one for a talk or a post.
+  the same non-determinism that keeps `og-cards.yml` dispatch-only. Restore
+  the generator when you want one for a talk or a post.
 
 The chips are COUNTED from `config/site-manifest.json` and
 `public/images/hashes.json` rather than typed, because a card outlives most of what

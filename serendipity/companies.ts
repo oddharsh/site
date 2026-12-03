@@ -10,7 +10,7 @@
 //
 // The question is the same kind roles.ts asks Clef, so it follows the same
 // rules: one bio per request, and the decision whether it goes into the Worker
-// left to the baseline tool (tools/serendipity-company-baseline.ts), scored on
+// left to the baseline tool (`git show e7b9e2fb:tools/serendipity-company-baseline.ts`), scored on
 // hand labels. It earned that on 2026-10-30, so the cron's company pass
 // (extractCompanies in serendipity.ts) stores one answer per bio, the way
 // event-tags.ts stores one tag per event, and the roster reads it.
