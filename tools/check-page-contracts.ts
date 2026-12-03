@@ -46,7 +46,12 @@ async function checkPublishedPages(family, skip = new Set()) {
     if (file === "index.html" || skip.has(file)) continue;
     const path = `src/pages/${family}/${file}`;
     const html = await readFile(join(ROOT, path), "utf8");
-    assert.equal((html.match(/<script src="\/quiz\.js" defer><\/script>/g) || []).length, 1, `${path}: missing shared quiz runtime`);
+    // quiz.js is an island: nav.js loads it as the reader nears data-near, so
+    // the id it names must be on the page or the quiz never loads lazily.
+    const islands = [...html.matchAll(/<script type="island" src="\/quiz\.js" data-near="#([\w-]+)"><\/script>/g)];
+    assert.equal(islands.length, 1, `${path}: missing shared quiz runtime`);
+    assert.match(html, new RegExp(`id="${islands[0][1]}"`), `${path}: quiz island's data-near target #${islands[0][1]} is missing`);
+    assert.doesNotMatch(html, /<script src="\/quiz\.js"/, `${path}: quiz.js loads eagerly; declare it as an island`);
     if (family === "lwe") {
       assert.equal((html.match(/<link rel="stylesheet" href="\/luna\.css">/g) || []).length, 1, `${path}: missing parse-time Luna shell CSS`);
     }
@@ -65,7 +70,8 @@ for (const file of lweSpecFiles) {
   const spec = JSON.parse(await readFile(join(ROOT, "pipelines/lwe/specs", file), "utf8"));
   const html = renderLwePage(spec);
   assert.match(html, /id="luq-data"/, `pipelines/lwe/specs/${file}: generator omitted quiz data`);
-  assert.match(html, /<script src="\/quiz\.js" defer><\/script>/, `pipelines/lwe/specs/${file}: generator omitted quiz runtime`);
+  assert.match(html, /<script type="island" src="\/quiz\.js" data-near="#compose"><\/script>/, `pipelines/lwe/specs/${file}: generator omitted quiz runtime`);
+  assert.match(html, /<div class="compose" id="compose">/, `pipelines/lwe/specs/${file}: generator omitted the islands' #compose target`);
   assert.match(html, /id="axp-desktop"/, `pipelines/lwe/specs/${file}: generator omitted static desktop shell`);
   assert.match(html, /id="axp-taskbar"/, `pipelines/lwe/specs/${file}: generator omitted static taskbar shell`);
   assert.equal(
@@ -185,7 +191,7 @@ const garageFixture = {
 };
 const garageHtml = renderGaragePage(garageFixture);
 assert.match(garageHtml, /id="luq-data"/, "Garage scaffold omitted quiz data");
-assert.match(garageHtml, /<script src="\/quiz\.js" defer><\/script>/, "Garage scaffold omitted quiz runtime");
+assert.match(garageHtml, /<script type="island" src="\/quiz\.js" data-near="#luq"><\/script>/, "Garage scaffold omitted quiz runtime");
 assert.match(garageHtml, /id="luq"/, "Garage scaffold omitted quiz mount");
 assert.match(garageHtml, /id="axp-desktop"/, "Garage scaffold omitted static desktop shell");
 assert.match(garageHtml, /id="axp-taskbar"/, "Garage scaffold omitted static taskbar shell");
