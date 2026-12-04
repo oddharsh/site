@@ -18,7 +18,7 @@
 // merge instead of only after a deploy. A local base drops the rows tagged
 // `remote` (see below); everything else is asserted identically.
 
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { agentRepresentation, agentSurfaces, needsBuiltTwin } from "./lib/agent-representation.ts";
 import { twinOracleRows } from "./lib/client-assets.ts";
 import { pagesLoadingWebmcp } from "./lib/webmcp-pages.ts";
@@ -930,6 +930,11 @@ async function main() {
   // transient by design. A recording of observed production BLESSES whatever
   // production did at capture time, including a downstream outage, which is the
   // opposite of what an assertion does. Add a row to ROUTES instead.
+  // VERIFY_REPORT: a path for the rows as JSON, so a caller that sorts them
+  // (routes:check:workerd, against its declared gaps) never parses the table.
+  if (process.env.VERIFY_REPORT) {
+    writeFileSync(process.env.VERIFY_REPORT, JSON.stringify(results.map((r) => ({ path: r.path, pass: r.pass, flaky: r.flaky }))));
+  }
   console.log("=".repeat(60));
   console.log(`${results.length} routes, ${hardFails} hard failure(s).`);
   process.exit(hardFails ? 1 : 0);

@@ -39,6 +39,7 @@
     "cf": "bun tools/cf.ts",
     "routes:check": "node tools/check-routes-harness.ts",
     "routes:check:remote": "node tools/check-routes-harness.ts --remote",
+    "routes:check:workerd": "bun tools/check-routes-workerd.ts",
     "infra:check": "bun tools/check-infra.ts",
     "infra:apply": "bun tools/apply-infra.ts",
     "observe:check": "bun tools/observe-check.ts",
