@@ -264,6 +264,15 @@ jobs:
         run: bun run routes:check:workerd --prebuilt .build/.perfbudget
         background: true
 
+      # The contract tests of shipped code, again inside `workerd test`, sorted
+      # against config/workerd-gaps.json; a new difference or a stale gap fails
+      # it. Reads .build/ and writes only a mkdtemp. It ran only locally until
+      # 2026-12-04 and rotted twice (#2053). 24 to 35 s on an M-series laptop.
+      - name: Run shipped code's contract tests in workerd
+        id: test-workerd
+        run: bun run test:workerd
+        background: true
+
       - name: Wait for the runtime types
         wait: types
 
