@@ -264,15 +264,6 @@ jobs:
         run: bun run routes:check:workerd --prebuilt .build/.perfbudget
         background: true
 
-      # The contract tests of shipped code, again inside `workerd test`, sorted
-      # against config/workerd-gaps.json; a new difference or a stale gap fails
-      # it. Reads .build/ and writes only a mkdtemp. It ran only locally until
-      # 2026-12-04 and rotted twice (#2053). 24 to 35 s on an M-series laptop.
-      - name: Run shipped code's contract tests in workerd
-        id: test-workerd
-        run: bun run test:workerd
-        background: true
-
       - name: Wait for the runtime types
         wait: types
 
@@ -319,6 +310,16 @@ jobs:
       # few pushes (the same shape as browser:check's --sample).
       - name: Run the contract suite
         run: bun tools/test-inputs.ts run --map test-inputs.json --sample 5
+
+      # The contract tests of shipped code, again inside `workerd test`, sorted
+      # against config/workerd-gaps.json; a new difference or a stale gap fails
+      # it. Reads .build/ and writes only a mkdtemp. It ran only locally until
+      # 2026-12-04 and rotted twice (#2053). 19 to 24 s on an M-series laptop.
+      # After the suite rather than beside it: three of its tests hold wall-clock
+      # budgets (lens-element-scans, webmention, lazy-tag-scans), and at load
+      # average 200+ on 14 cores they failed in 2 of 5 runs (#2061).
+      - name: Run shipped code's contract tests in workerd
+        run: bun run test:workerd
 
       # Every background step above joins here, and one that failed fails this
       # step by name. Actions would also join them implicitly before post-job
