@@ -665,7 +665,7 @@ async function sweep(ctx: BrowserContext, base: string) {
 const site = await bootSite({ seed: false });
 let code = 1;
 try {
-  const base = site.base;
+  const base = site.url;
   const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
   try {
     const ctx = await context(browser);

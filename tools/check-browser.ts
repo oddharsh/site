@@ -425,7 +425,7 @@ if (values.base) {
     // pages join the sweep only when /serendipity itself is in it, and run
     // the same script, so they hold its budget; only /serendipity judges it stale.
     const events = await seedWorstCase(site);
-    code = await run(site.base, new Map(paths.includes("/serendipity") ? events.map((e) => [e, "/serendipity"]) : []));
+    code = await run(site.url, new Map(paths.includes("/serendipity") ? events.map((e) => [e, "/serendipity"]) : []));
   } finally {
     site.stop();
   }
