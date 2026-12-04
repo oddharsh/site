@@ -19,6 +19,7 @@
 // these seams real.
 import type {
   AgentAnswer,
+  ChainCertificate,
   DnsObservation,
   DnsObservations,
   EarlyDataResult,
@@ -220,6 +221,8 @@ export type EdgePort = {
   probeEarlyData: (host: string) => Promise<EarlyDataResult>;
   /** A handshake offering exactly `version`, the other TLS-layer instrument. */
   probeTls: (host: string, version: string) => Promise<TlsHandshakeResult>;
+  /** The certificate chain a default handshake receives, leaf first. */
+  probeChain: (host: string) => Promise<ChainCertificate[]>;
 };
 
 /** One observation per declared edge check, keyed by its id. What to ASK is
@@ -273,6 +276,8 @@ export async function readEdge(edge, port: EdgePort): Promise<Map<string, EdgeOb
         observed.set(check.id, { kind: "early-data", result: await port.probeEarlyData(new URL(url).hostname) });
       } else if (want.tlsRefused) {
         observed.set(check.id, { kind: "tls-handshake", result: await port.probeTls(new URL(url).hostname, want.tlsRefused) });
+      } else if (want.caKeyAvoids) {
+        observed.set(check.id, { kind: "tls-chain", certificates: await port.probeChain(new URL(url).hostname) });
       } else {
         // A check may need to ASK for something before it can assert what comes back.
         // Content negotiation is the case that forced this: "the zone is not converting

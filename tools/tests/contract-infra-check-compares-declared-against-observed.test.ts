@@ -381,12 +381,18 @@ test("the DNS port asks for every lookup the comparer reads", () => {
 });
 
 const edgeCheck = (id) => infra.edge.checks.find((c) => c.id === id);
+// The day this check was written: before chain-no-p256-ca's failFrom.
+const TEST_NOW = new Date("2026-12-04T00:00:00Z");
 
 test("edge: a header the zone added is a production drift; its absence passes", () => {
   const check = edgeCheck("speed-brain-off");
-  const clean = compareEdgeCheck(check, { kind: "response", headers: {} }, { hostedRunner: false });
+  const clean = compareEdgeCheck(check, { kind: "response", headers: {} }, { hostedRunner: false, now: TEST_NOW });
   assert.deepEqual(clean, [{ level: "pass", message: "edge speed-brain-off holds" }]);
-  const drift = compareEdgeCheck(check, { kind: "response", headers: { "speculation-rules": '"/cdn-cgi/speculation"' } }, { hostedRunner: false });
+  const drift = compareEdgeCheck(
+    check,
+    { kind: "response", headers: { "speculation-rules": '"/cdn-cgi/speculation"' } },
+    { hostedRunner: false, now: TEST_NOW },
+  );
   assert.equal(drift[0].level, "fail");
   assert.ok(drift[0].message.startsWith('production edge: speed-brain-off: speculation-rules is present ("/cdn-cgi/speculation")'));
 });
@@ -402,6 +408,7 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
   const portAnswering = (contentType) => ({
     probeEarlyData: async () => ({ skip: "unused" }),
     probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async () => [],
     fetchEdge: async (url, headers: Record<string, any> = {}) => {
       seen.push({ url, accept: headers.accept });
       if (url.endsWith("/writing/posts.json")) return edgeServed(json([{ slug: "colophon" }, { slug: "in-flux" }]));
@@ -409,11 +416,11 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
     },
   });
 
-  const clean = compareEdge(edge, await readEdge(edge, portAnswering("text/html; charset=utf-8")), { hostedRunner: false });
+  const clean = compareEdge(edge, await readEdge(edge, portAnswering("text/html; charset=utf-8")), { hostedRunner: false, now: TEST_NOW });
   assert.deepEqual(clean, [{ level: "pass", message: "edge markdown-for-agents-converts-nothing holds" }]);
   assert.deepEqual(seen.at(-1), { url: "https://aadhar.sh/writing/colophon", accept: "text/markdown" });
 
-  const converted = compareEdge(edge, await readEdge(edge, portAnswering("text/markdown; charset=utf-8")), { hostedRunner: false });
+  const converted = compareEdge(edge, await readEdge(edge, portAnswering("text/markdown; charset=utf-8")), { hostedRunner: false, now: TEST_NOW });
   assert.equal(converted[0].level, "fail");
   assert.ok(
     converted[0].message.startsWith('production edge: markdown-for-agents-converts-nothing: content-type does not contain "text/html"'),
@@ -424,9 +431,10 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
   const empty = {
     probeEarlyData: async () => ({ skip: "unused" }),
     probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async () => [],
     fetchEdge: async () => edgeServed(json([])),
   };
-  const unresolved = compareEdge(edge, await readEdge(edge, empty), { hostedRunner: false });
+  const unresolved = compareEdge(edge, await readEdge(edge, empty), { hostedRunner: false, now: TEST_NOW });
   assert.equal(unresolved[0].level, "warn");
   assert.ok(unresolved[0].message.includes("could not resolve its target: posts.json carried no post slug"), unresolved[0].message);
 });
@@ -438,16 +446,20 @@ test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift on any runner; t
   const portAnswering = (result) => ({
     probeEarlyData: async () => ({ skip: "unused" }),
     probeTls: async (host: string, version: string) => (asked.push([host, version]), result),
+    probeChain: async () => [],
     fetchEdge: async () => {
       throw new Error("a TLS probe makes no HTTP request");
     },
   });
 
-  const refused = compareEdge(edge, await readEdge(edge, portAnswering({ refusal: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" })), { hostedRunner: true });
+  const refused = compareEdge(edge, await readEdge(edge, portAnswering({ refusal: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" })), {
+    hostedRunner: true,
+    now: TEST_NOW,
+  });
   assert.deepEqual(refused, [{ level: "pass", message: "edge tls-1-2-refused: TLSv1.2 refused (ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION)" }]);
   assert.deepEqual(asked, [["aadhar.sh", "TLSv1.2"]]);
 
-  const completed = compareEdge(edge, await readEdge(edge, portAnswering({ negotiated: "TLSv1.2" })), { hostedRunner: true });
+  const completed = compareEdge(edge, await readEdge(edge, portAnswering({ negotiated: "TLSv1.2" })), { hostedRunner: true, now: TEST_NOW });
   assert.deepEqual(completed, [
     {
       level: "fail",
@@ -458,8 +470,58 @@ test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift on any runner; t
 
   // A network fault is unmeasured, never the refusal.
   const reset = { ...portAnswering(null), probeTls: async () => Promise.reject(new Error("read ECONNRESET")) };
-  assert.deepEqual(compareEdge(edge, await readEdge(edge, reset), { hostedRunner: false }), [
+  assert.deepEqual(compareEdge(edge, await readEdge(edge, reset), { hostedRunner: false, now: TEST_NOW }), [
     { level: "warn", message: "edge check tls-1-2-refused could not run: read ECONNRESET" },
+  ]);
+});
+
+test("chain-no-p256-ca: a P-256 CA key warns before failFrom and fails from it; a P-256 leaf alone passes", async () => {
+  const check = edgeCheck("chain-no-p256-ca");
+  assert.deepEqual(check.assert, { caKeyAvoids: { curve: "P-256", failFrom: "2027-02-15" } });
+  const edge = { origin: "https://aadhar.sh", checks: [check] };
+  const asked: string[] = [];
+  const portServing = (certificates) => ({
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async (host: string) => (asked.push(host), certificates),
+    fetchEdge: async () => {
+      throw new Error("a TLS probe makes no HTTP request");
+    },
+  });
+  // The chain aadhar.sh served on 2026-12-04.
+  const we1 = [
+    { subject: "aadhar.sh", isCa: false, curve: "P-256" },
+    { subject: "WE1", isCa: true, curve: "P-256" },
+    { subject: "GTS Root R4", isCa: true, curve: "P-384" },
+    { subject: "GlobalSign Root CA", isCa: true, curve: null },
+  ];
+  const judge = async (certificates, now: Date) => compareEdge(edge, await readEdge(edge, portServing(certificates)), { hostedRunner: false, now });
+
+  assert.deepEqual(await judge(we1, TEST_NOW), [{ level: "warn", message: "edge check chain-no-p256-ca: CA WE1 has a P-256 key, a drift from 2027-02-15" }]);
+  assert.deepEqual(asked, ["aadhar.sh"]);
+  // The last instant before failFrom still warns; failFrom itself fails.
+  assert.equal((await judge(we1, new Date("2027-02-14T23:59:59.999Z")))[0].level, "warn");
+  assert.deepEqual(await judge(we1, new Date("2027-02-15T00:00:00Z")), [
+    {
+      level: "fail",
+      message:
+        "production edge: chain-no-p256-ca: CA WE1 has a P-256 key. Chrome blocks any chain with an ECDSA P-256 CA key from 2027-03-15 (Chrome 164), so a visitor to a site still on one gets a full-page certificate error",
+    },
+  ]);
+
+  // Let's Encrypt's shape: the leaf keeps P-256, every CA key is P-384.
+  const letsEncrypt = [
+    { subject: "aadhar.sh", isCa: false, curve: "P-256" },
+    { subject: "E8", isCa: true, curve: "P-384" },
+    { subject: "ISRG Root X2", isCa: true, curve: "P-384" },
+  ];
+  assert.deepEqual(await judge(letsEncrypt, new Date("2027-03-15T00:00:00Z")), [
+    { level: "pass", message: "edge chain-no-p256-ca: no P-256 CA key in the served chain" },
+  ]);
+
+  // A chain with no CA in it measured nothing.
+  assert.deepEqual(await judge([{ subject: "aadhar.sh", isCa: false, curve: "P-256" }], TEST_NOW), [
+    { level: "warn", message: "edge check chain-no-p256-ca could not run: the served chain carried no CA certificate" },
   ]);
 });
 
@@ -473,18 +535,21 @@ test("early data: a rejection is advisory on a hosted runner and a drift on a wo
 
   const rejected: EdgeObservation = { kind: "early-data", result: { accepted: false, attempts: 3 } };
 
-  const hosted = compareEdgeCheck(check, rejected, { hostedRunner: true });
+  const hosted = compareEdgeCheck(check, rejected, { hostedRunner: true, now: TEST_NOW });
   assert.equal(hosted.length, 1);
   assert.equal(hosted[0].level, "warn");
   assert.ok(hosted[0].message.includes("rejected on 3 spaced resumptions from a hosted runner"));
 
-  const workstation = compareEdgeCheck(check, rejected, { hostedRunner: false });
+  const workstation = compareEdgeCheck(check, rejected, { hostedRunner: false, now: TEST_NOW });
   assert.equal(workstation[0].level, "fail");
   assert.ok(workstation[0].message.startsWith("production edge: tls-0rtt-on: TLS early data rejected on 3 spaced resumptions"));
 
-  assert.equal(compareEdgeCheck(check, { kind: "early-data" as const, result: { accepted: true, attempts: 1 } }, { hostedRunner: true })[0].level, "pass");
+  assert.equal(
+    compareEdgeCheck(check, { kind: "early-data" as const, result: { accepted: true, attempts: 1 } }, { hostedRunner: true, now: TEST_NOW })[0].level,
+    "pass",
+  );
   // A machine that cannot run the probe has measured nothing.
-  assert.equal(compareEdgeCheck(check, { kind: "early-data", result: { skip: "no openssl" } }, { hostedRunner: false })[0].level, "warn");
+  assert.equal(compareEdgeCheck(check, { kind: "early-data", result: { skip: "no openssl" } }, { hostedRunner: false, now: TEST_NOW })[0].level, "warn");
 });
 
 // gotcha 112. The two etags are the ones measured on 2026-11-22: production
@@ -498,11 +563,11 @@ test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails w
   const twin = compareEdgeCheck(
     check,
     { kind: "response", headers: { "content-encoding": "br", "etag": 'W/"1e59175172b699000a54210f217055b8-br"' } },
-    { hostedRunner: false },
+    { hostedRunner: false, now: TEST_NOW },
   );
   assert.deepEqual(twin, [{ level: "pass", message: "edge html-twin-reaches-the-wire holds" }]);
 
-  const reencoded = compareEdgeCheck(check, { kind: "response", headers: { "content-encoding": "br" } }, { hostedRunner: false });
+  const reencoded = compareEdgeCheck(check, { kind: "response", headers: { "content-encoding": "br" } }, { hostedRunner: false, now: TEST_NOW });
   assert.equal(reencoded.length, 1);
   assert.equal(reencoded[0].level, "fail");
   assert.ok(
@@ -514,7 +579,7 @@ test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails w
   const delta = compareEdgeCheck(
     check,
     { kind: "response", headers: { "content-encoding": "dcz", "etag": 'W/"1e59175172b699000a54210f217055b8-dcz"' } },
-    { hostedRunner: false },
+    { hostedRunner: false, now: TEST_NOW },
   );
   assert.equal(delta[0].level, "fail");
 });
@@ -524,12 +589,12 @@ test("edge: an observation of the wrong kind, a missing body and a missing check
 
   const unusable: (EdgeObservation | undefined)[] = [{ kind: "response", headers: {} }, { kind: "prefers", got: "br" }, undefined];
   for (const seen of unusable) {
-    const findings = compareEdgeCheck(body, seen, { hostedRunner: false });
+    const findings = compareEdgeCheck(body, seen, { hostedRunner: false, now: TEST_NOW });
     assert.equal(findings.length, 1);
     assert.equal(findings[0].level, "warn", JSON.stringify(seen));
   }
   const compression = edgeCheck("compression-on");
-  const partial = compareEdgeCheck(compression, { kind: "compression", got: { zstd: "zstd" } }, { hostedRunner: false });
+  const partial = compareEdgeCheck(compression, { kind: "compression", got: { zstd: "zstd" } }, { hostedRunner: false, now: TEST_NOW });
   assert.equal(partial[0].level, "warn", "an encoding nobody asked for cannot be reported as served");
 });
 
@@ -820,8 +885,9 @@ for (const [how, respond] of Object.entries(refusals)) {
       fetchEdge: edgeFetcher(fetchImpl),
       probeEarlyData: async () => ({ skip: "fixture has no openssl" }),
       probeTls: () => Promise.reject(new Error("fixture has no TLS")),
+      probeChain: async () => [],
     };
-    const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false });
+    const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false, now: TEST_NOW });
     // Nothing here carries cf-ray, so no answer came from the edge.
     assert.deepEqual(fails(findings), []);
     assert.deepEqual(passes(findings), []);
@@ -834,8 +900,9 @@ for (const [how, respond] of Object.entries(refusals)) {
         fetchEdge: edgeFetcher(async () => edgeServed(respond())),
         probeEarlyData: async () => ({ skip: "fixture has no openssl" }),
         probeTls: () => Promise.reject(new Error("fixture has no TLS")),
+        probeChain: async () => [],
       };
-      const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false });
+      const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false, now: TEST_NOW });
       // A 401 from production IS an observation: the edge answered, without the
       // headers the declaration requires. It must not read as "holds".
       assert.ok(fails(findings).some((m) => m.startsWith("production edge: hsts-preload: strict-transport-security is ")));
@@ -861,9 +928,10 @@ test("edge port: an egress proxy's 403 is unmeasured; the same bytes from the ed
     fetchEdge: edgeFetcher(async () => respond()),
     probeEarlyData: async () => ({ skip: "unused" }),
     probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async () => [],
   });
 
-  const blocked = compareEdge(edge, await readEdge(edge, port(proxy)), { hostedRunner: false });
+  const blocked = compareEdge(edge, await readEdge(edge, port(proxy)), { hostedRunner: false, now: TEST_NOW });
   assert.deepEqual(passes(blocked), []);
   assert.deepEqual(fails(blocked), []);
   assert.equal(warns(blocked).length, edge.checks.length);
@@ -878,7 +946,7 @@ test("edge port: an egress proxy's 403 is unmeasured; the same bytes from the ed
       edge,
       port(() => edgeServed(proxy())),
     ),
-    { hostedRunner: false },
+    { hostedRunner: false, now: TEST_NOW },
   );
   assert.deepEqual(passes(served).sort(), absences.map((id) => `edge ${id} holds`).sort());
   assert.ok(fails(served).some((m) => m.startsWith("production edge: hsts-preload: ")));

@@ -82,7 +82,7 @@ import {
   compareZoneSetting,
   dnsQueries,
 } from "./lib/infra-compare.ts";
-import type { EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
+import type { ChainCertificate, EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
 import {
   cloudflareReader,
   edgeFetcher,
@@ -207,6 +207,34 @@ function probeTls(host: string, version: string): Promise<TlsHandshakeResult> {
       if (e.code === "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION") resolve({ refusal: e.code });
       else reject(e);
     });
+  });
+}
+
+// The chain a default handshake receives. getPeerCertificate(true) links each
+// certificate to its issuer, the trust-store root included, and a root links
+// to itself, so the walk stops on a repeat or at CHAIN_DEPTH_MAX.
+const CHAIN_DEPTH_MAX = 8;
+function probeChain(host: string): Promise<ChainCertificate[]> {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: 443, servername: host }, () => {
+      const chain: ChainCertificate[] = [];
+      const seen = new Set<string>();
+      let cert = socket.getPeerCertificate(true);
+      while (cert?.fingerprint256 && !seen.has(cert.fingerprint256)) {
+        if (chain.length === CHAIN_DEPTH_MAX) {
+          reject(new Error(`the chain from ${host} is longer than ${CHAIN_DEPTH_MAX} certificates`));
+          socket.end();
+          return;
+        }
+        seen.add(cert.fingerprint256);
+        chain.push({ subject: String(cert.subject?.CN ?? cert.fingerprint256), isCa: cert.ca, curve: cert.nistCurve ?? null });
+        cert = cert.issuerCertificate;
+      }
+      resolve(chain);
+      socket.end();
+    });
+    socket.setTimeout(10_000, () => socket.destroy(new Error(`TLS handshake with ${host}:443 took over 10 s`)));
+    socket.on("error", reject);
   });
 }
 
@@ -746,8 +774,9 @@ if (OFFLINE) {
 } else {
   report.add(compareDns(infra, await readDns(dnsQueries(infra))));
   report.add(
-    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData, probeTls }), {
+    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData, probeTls, probeChain }), {
       hostedRunner: Boolean(process.env.GITHUB_ACTIONS),
+      now: new Date(),
     }),
   );
   if (infra.repository) {

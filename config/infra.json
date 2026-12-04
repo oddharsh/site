@@ -581,6 +581,18 @@
         "gotcha": "Only the protocol_version alert counts as the refusal, and it is the alert Cloudflare sends: 3 of 3 probes on 2026-12-04, a few hours after the same probe had negotiated TLS 1.2 before the setting flipped. A reset or a timeout reads as unreachable, a warning, so a network fault can never pass this check."
       },
       {
+        "id": "chain-no-p256-ca",
+        "target": "homepage",
+        "assert": {
+          "caKeyAvoids": {
+            "curve": "P-256",
+            "failFrom": "2027-02-15"
+          }
+        },
+        "why": "Chrome blocks any chain with an ECDSA P-256 CA key from 2027-03-15 (Chrome 164), so a visitor to a site still on one gets a full-page certificate error. The Chrome Root Program announced it on 2026-12-03 (CCADB public list, \"Chrome will soon block certificate chains that include P-256 CA keys\"), and it covers certificates already issued. Only CA keys count: the leaf is skipped, so its own P-256 key is fine. On 2026-12-04 aadhar.sh served leaf (P-256) <- Google Trust Services WE1 (P-256) <- GTS Root R4 (P-384), with the leaf due to expire about 2027-01-25. Universal SSL on Free is ECDSA-only and Cloudflare picks the CA, so the fix arrives with Cloudflare's renewal or not at all. GTS paused ECDSA issuance on 2026-12-03 until it has P-384 intermediates, and Let's Encrypt's ECDSA intermediates are P-384. If the renewal lands on a P-256 CA again, buy Advanced Certificate Manager, order a Let's Encrypt certificate, then disable Universal SSL.",
+        "gotcha": "Advisory until failFrom (2027-02-15), a month before Chrome's date, then a drift. Until then only Cloudflare's renewal can fix it, so a failure would report nothing anyone here can act on. infra:check runs by hand on a workstation (ci.yml), so run it after the leaf renews, around 2026-12-26. Once the chain is clean this passes on its own, and it keeps catching a later swap back to a P-256 CA. Delete it after 2027-03-15 only if Chrome has shipped the block, since then the browser enforces it."
+      },
+      {
         "id": "compression-on",
         "target": "homepage",
         "assert": { "compression": ["zstd", "br", "gzip"] },
