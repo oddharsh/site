@@ -810,6 +810,19 @@ export const CONTROLS: Control[] = [
     expect: /NEW +\/coffee\/pick +<- fails under workerd serve/,
   },
   {
+    id: "workerd-serve-cross-script-unbound",
+    plants: "the capnp rerun loses the site's COUNTER binding to aadhar-counter, so the GAPS rows would pass as gaps while failing for real",
+    mutations: [
+      {
+        file: "tools/lib/workerd-serve.ts",
+        find: 'bindings = [${[...vars, ...kv, ...objects].join(", ")}]))',
+        replace: 'bindings = [${[...vars, ...kv].join(", ")}]))',
+      },
+    ],
+    run: ["sh", "-c", "bun run perf-budget && bun run routes:check:workerd"],
+    expect: /FAIL +\/coffee\/pick +<- fails with its owning Workers beside the site/,
+  },
+  {
     id: "served-shell-unminified",
     plants: "build.ts ships a shell script's readable source under the deploy banner, the bypass #1392's size tripwire exists for",
     // One shell, and the banner and marker survive, so only the size row can
