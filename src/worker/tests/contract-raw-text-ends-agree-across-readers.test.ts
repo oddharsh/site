@@ -19,6 +19,9 @@ import { readDocument } from "../../../tools/lib/html-to-md.ts";
 import { pageLoads } from "../../../tools/lib/user-bytes.ts";
 import { lensMarkdown } from "../lens.ts";
 import { contentOf } from "../webmention-send.ts";
+import { wordCount } from "../representation.ts";
+import { excerptAround } from "../webmention.ts";
+import { httpWords } from "../../../tools/check-agent.ts";
 
 type Rng = ReturnType<typeof rng>;
 const flipCase = (r: Rng, s: string) =>
@@ -43,16 +46,18 @@ function page(r: Rng, decoys: readonly string[], custom = false) {
   const close = "</" + flipCase(r, "script") + r.pick(CLOSE_TAILS);
   const body = ["SECRET1", r.pick(decoys), "SECRET2", '"/a/sec.deadbeef.js"', r.pick(decoys), "SECRET3"].join(" ");
   const open = r.pick(["<script>", '<script type="module">', "<SCRIPT>"]);
+  const element = open + body + close;
   const html =
     "<p>Before VIS0</p>" +
     (custom ? CUSTOM : "") +
-    open +
-    body +
-    close +
+    element +
     "<p>After VIS1 /a/prose.0123abcd.js</p>" +
     r.pick(["<script>tail()</script>", "<script>t()</script >", ""]) +
     "<p>End VIS2</p>";
-  return { html, close, visible: custom ? ["VIS0", "VIS1", "VIS2", "VIS3"] : ["VIS0", "VIS1", "VIS2"] };
+  // The same page with the script cut out by construction, the way every reader
+  // replaces a region: with one space.
+  const without = html.replace(element, () => " ");
+  return { html, without, close, visible: custom ? ["VIS0", "VIS1", "VIS2", "VIS3"] : ["VIS0", "VIS1", "VIS2"] };
 }
 
 const shows = (out: string, label: string, visible: string[]) => {
@@ -85,6 +90,21 @@ test("contentOf and lensMarkdown agree with the tokenizer on every close", () =>
     const label = `seed ${seed}, case ${n}, close ${JSON.stringify(close)}`;
     shows(contentOf(html), `${label}, contentOf`, visible);
     shows(lensMarkdown(html, "https://example.com/"), `${label}, lensMarkdown`, visible);
+  }
+});
+
+// Three readers that count or quote a page: the oracle is the same reader on
+// the page with its script cut out. They closed on `</script\b[^>]*>` until
+// 2026-12-03, which ends at `</script-x>` and opens at `<script-x>`.
+test("wordCount, httpWords and excerptAround read a page as if its script were gone", () => {
+  const seed = 0x5c7e;
+  const r = rng(seed);
+  for (let n = 0; n < 1500; n++) {
+    const { html, without, close } = page(r, [...LETTER_DECOYS, ...NAME_DECOYS], n % 3 === 1);
+    const label = `seed ${seed}, case ${n}, close ${JSON.stringify(close)}`;
+    assert.equal(wordCount(html), wordCount(without), `${label}, wordCount`);
+    assert.equal(httpWords(html), httpWords(without), `${label}, httpWords`);
+    assert.equal(excerptAround(html, "https://aadhar.sh/x"), excerptAround(without, "https://aadhar.sh/x"), `${label}, excerptAround`);
   }
 });
 

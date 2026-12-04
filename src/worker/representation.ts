@@ -68,8 +68,13 @@ function profileNames(value) {
   return unique.length <= 4 && unique.every((name) => PROFILES[name]) ? unique : null;
 }
 
-function wordCount(text) {
-  const plain = stripTags(text.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ").replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " "), " ")
+export function wordCount(text) {
+  const plain = stripTags(
+    text
+      .replace(/<script(?=[\t\n\f\r />])[^>]*>[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
+      .replace(/<style(?=[\t\n\f\r />])[^>]*>[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " "),
+    " ",
+  )
     .replace(/&(?:nbsp|amp|lt|gt|quot);/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
