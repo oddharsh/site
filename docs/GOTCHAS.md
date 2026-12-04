@@ -1430,3 +1430,24 @@ skips it.
     and a header can't carry non-Latin-1 text, so the user agent stays ASCII.
     The `guestbook-entry-text-unwrapped` control plants the unwrapped note.
     Checked by: `tools/check-browser.ts`.
+126. **`bun test` reads its own config in every test's trace.** Before it
+    opens the file it was given, `bun test`'s main thread reads
+    `bunfig.toml`, `package.json` and `tsconfig.json` (traced 2026-12-03),
+    so all 338 entries read all three, and a new `[lint]` rule or a new
+    script selected the whole suite. On main from 2026-10-18 to 12-02,
+    `package.json` moved in 97 of 549 merges and `bunfig.toml` in 22.
+    `accesses()` now marks everything the first process touches before that
+    open as `startup`, and `entry()` drops the startup reads of `RUNNER`.
+    `select()` then runs everything for a `RUNNER` change only when
+    `inertConfig()` can't show the runner is blind to it: in `bunfig.toml`
+    a change outside `[lint*]` and `[fmt]`, in `package.json` the test
+    script or any key besides scripts, comments, the description and
+    dependency specs (whose names join the change's packages), and any
+    `tsconfig.json` change. 93 of those 97 and 18 of those 22 were inert.
+    A test that reads one itself, or a `bun` it spawns, still selects on
+    it: 49 entries read `package.json` after startup. Replayed over the 262
+    merges from 2026-11-18 to 12-03 against a local trace: 39,998 of 88,556
+    file runs before (45.2%, 77 merges over 300), 28,827 after (32.6%, 29
+    over 300). The controls `test-inputs-keeps-the-runner-config-read` and
+    `test-inputs-skips-a-runner-config-change` plant each half.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.

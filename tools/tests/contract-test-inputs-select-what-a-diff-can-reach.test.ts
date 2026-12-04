@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accesses, changeSince, entry, lockPackages, mapArtifact, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
+import { accesses, changeSince, entry, inertConfig, lockPackages, mapArtifact, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
 import type { InputMap } from "../test-inputs.ts";
 
 // tools/test-inputs.ts reads `strace -f -y` logs. These lines are that format,
@@ -159,12 +159,99 @@ test("test-inputs: the runner's discovery walk is no input, and the test's own l
   ].join("\n");
   const found = accesses(log, ROOT, "/repo/tools/tests/x.test.ts");
   assert.deepEqual(
-    found.filter((a) => a.startup).map((a) => a.path),
+    found.filter((a) => a.startup && a.listed).map((a) => a.path),
     ["/repo/src/dict", "/repo/src/content"],
     "the first process's listings before it opens the test, past a failed open; another process's never",
   );
   assert.deepEqual(entry(found, TRACKED, ROOT).lists, ["docs", "src/pages"], "the runner's discovery walk leaked into a test's inputs");
   assert.deepEqual(entry(accesses(log, ROOT), TRACKED, ROOT).lists, ["docs", "src/content", "src/dict", "src/pages"], "with no anchor nothing is startup");
+});
+
+// bun test reads bunfig.toml, package.json and tsconfig.json before it opens
+// the test file, so every test read all three and a [lint] rule or a new
+// script ran the whole suite. select() now judges a change to one by the part
+// the runner reads; a test that reads one itself, or a bun it spawns, still
+// selects on it (gotcha 126).
+test("test-inputs: the runner's config read is no input, and a test's own read still is", () => {
+  const tracked = new Set(["bunfig.toml", "package.json", "tools", "tools/tests", "tools/tests/x.test.ts"]);
+  const startup = [
+    `500 openat(AT_FDCWD, "/repo/bunfig.toml", O_RDONLY) = 3</repo/bunfig.toml>`,
+    `500 openat(AT_FDCWD, "/repo/package.json", O_RDONLY) = 3</repo/package.json>`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY|O_CLOEXEC) = 11</repo/tools/tests/x.test.ts>`,
+  ];
+  const own = [
+    `500 openat(AT_FDCWD, "/repo/package.json", O_RDONLY) = 12</repo/package.json>`,
+    `501 openat(AT_FDCWD, "/repo/bunfig.toml", O_RDONLY) = 3</repo/bunfig.toml>`,
+  ];
+  const anchor = "/repo/tools/tests/x.test.ts";
+  assert.deepEqual(
+    entry(accesses(startup.join("\n"), ROOT, anchor), tracked, ROOT).reads,
+    ["tools/tests/x.test.ts"],
+    "the runner's config read leaked into a test's inputs",
+  );
+  assert.deepEqual(
+    entry(accesses([...startup, ...own].join("\n"), ROOT, anchor), tracked, ROOT).reads,
+    ["bunfig.toml", "package.json", "tools/tests/x.test.ts"],
+    "the test's own read after the open, and a child's, stay",
+  );
+});
+
+test("test-inputs: a config change the runner can't see is inert, and one it reads is not", () => {
+  const bunfig = `[install]\nlinker = "isolated"\n\n[test]\nroot = "."\n\n[lint]\nignorePatterns = []\n\n[[lint.overrides]]\nfiles = ["a"]\n\n[fmt]\nprintWidth = 140\n`;
+  const edit = (from: string, to: string) => inertConfig("bunfig.toml", bunfig, bunfig.replace(from, to)).inert;
+  assert.equal(edit("ignorePatterns = []", 'ignorePatterns = [".build/**"]'), true, "[lint]");
+  assert.equal(edit(`files = ["a"]`, `files = ["b"]`), true, "[[lint.overrides]]");
+  assert.equal(edit("printWidth = 140", "printWidth = 80"), true, "[fmt]");
+  assert.equal(edit("[test]\n", "[test]\n# why the root is .\n"), true, "a comment");
+  assert.equal(edit(`root = "."`, `root = "tools"`), false, "[test]");
+  assert.equal(edit(`linker = "isolated"`, `linker = "hoisted"`), false, "[install]");
+
+  const pkg = JSON.stringify({
+    name: "site",
+    type: "module",
+    scripts: { test: "bun test ./tools/tests/", build: "bun tools/build.ts" },
+    devDependencies: { wrangler: "4.0.0" },
+    catalog: { "oxc-minify": "0.155.0" },
+  });
+  const change = (
+    fn: (p: { scripts: Record<string, string>; devDependencies: Record<string, string>; catalog: Record<string, string>; [key: string]: unknown }) => void,
+  ) => {
+    const p = JSON.parse(pkg);
+    fn(p);
+    return inertConfig("package.json", pkg, JSON.stringify(p));
+  };
+  assert.deepEqual(
+    change((p) => (p.scripts.build = "bun tools/build.ts --fast")),
+    { inert: true, packages: [] },
+    "another script",
+  );
+  assert.deepEqual(
+    change((p) => (p.description = "a site")),
+    { inert: true, packages: [] },
+    "the description",
+  );
+  assert.deepEqual(
+    change((p) => ((p.devDependencies.wrangler = "4.1.0"), (p.catalog["oxc-minify"] = "0.156.0"))),
+    { inert: true, packages: ["oxc-minify", "wrangler"] },
+    "a dependency spec, by name",
+  );
+  assert.equal(change((p) => (p.scripts.test = "bun test --isolate ./tools/tests/")).inert, false, "the test script");
+  assert.equal(change((p) => (p.type = "commonjs")).inert, false, "module type");
+  assert.equal(change((p) => (p.workspaces = ["cal"])).inert, false, "a new top-level key");
+  assert.equal(inertConfig("tsconfig.json", "{}", `{"compilerOptions":{}}`).inert, false, "tsconfig.json never is");
+});
+
+test("test-inputs: an inert config change runs its own readers, and one the runner reads runs everything", () => {
+  const map: InputMap = {
+    ...MAP,
+    files: { ...MAP.files, "tools/tests/docs.test.ts": { ...MAP.files["tools/tests/docs.test.ts"], reads: ["docs/GOTCHAS.md", "package.json"] } },
+  };
+  const inert = select(map, TESTS, { paths: ["package.json"], inert: ["package.json"], packages: ["wrangler"] });
+  assert.deepEqual(inert.run, ["tools/tests/docs.test.ts", "tools/tests/git.test.ts", "tools/tests/new.test.ts", "tools/tests/pages.test.ts"]);
+  assert.equal(inert.why["tools/tests/docs.test.ts"], "reads package.json");
+  assert.equal(inert.why["tools/tests/pages.test.ts"], "loads wrangler, which the lockfile moved");
+  for (const path of ["package.json", "bunfig.toml", "tsconfig.json"])
+    assert.deepEqual(select(map, TESTS, { paths: [path] }).skip, [], `a runner config change the runner reads must run everything (${path})`);
 });
 
 test("test-inputs: a test that lists tracked files reruns when the change adds or removes one", () => {
@@ -236,11 +323,36 @@ test("test-inputs: a snapshot diff names edits, deletions and untracked files, s
     mkdirSync(join(root, "out"));
     writeFileSync(join(root, "out", "built.txt"), "ignored\n");
     const edited = snapshot(root);
-    assert.deepEqual(changeSince(root, base, edited), { paths: ["a.txt", "b.txt", "c.txt"], moved: ["b.txt", "c.txt"], packages: [] });
+    assert.deepEqual(changeSince(root, base, edited), { paths: ["a.txt", "b.txt", "c.txt"], moved: ["b.txt", "c.txt"], packages: [], inert: [] });
     assert.deepEqual(changeSince(root, "HEAD", edited).paths, ["a.txt", "b.txt", "c.txt"], "a commit works as the base too");
     assert.equal(snapshot(root), edited, "the same tree snapshots to the same id");
     assert.deepEqual(changeSince(root, edited, snapshot(root)).paths, [], "and diffs to nothing");
     assert.equal(git("status", "--porcelain"), " M a.txt\n D b.txt\n?? c.txt\n", "the real index stages nothing");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: a snapshot diff says which runner config files changed only where the runner can't see", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-inputs-config-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  try {
+    git("init", "--quiet");
+    writeFileSync(join(root, "package.json"), `{"scripts":{"test":"bun test","build":"bun b.ts"},"devDependencies":{"wrangler":"4.0.0"}}`);
+    writeFileSync(join(root, "bunfig.toml"), `[test]\nroot = "."\n`);
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    const base = snapshot(root);
+    writeFileSync(join(root, "package.json"), `{"scripts":{"test":"bun test","build":"bun c.ts"},"devDependencies":{"wrangler":"4.1.0"}}`);
+    writeFileSync(join(root, "bunfig.toml"), `[test]\nroot = "tools"\n`);
+    writeFileSync(join(root, "tsconfig.json"), "{}");
+    const change = changeSince(root, base, snapshot(root));
+    assert.deepEqual(change.inert, ["package.json"], "bunfig's [test] is read, and a new tsconfig.json never is inert");
+    assert.deepEqual(change.packages, ["wrangler"], "a dependency spec names its package");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

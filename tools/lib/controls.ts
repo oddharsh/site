@@ -912,6 +912,23 @@ export const CONTROLS: Control[] = [
     expect: /a push to main must find no map and run the whole suite/,
   },
   {
+    id: "test-inputs-keeps-the-runner-config-read",
+    plants: "entry() keeps the runner's startup read of bunfig.toml and package.json, so a [lint] rule or a new script selects the whole suite",
+    gotcha: 126,
+    mutations: [{ file: "tools/test-inputs.ts", find: "    if (startup && RUNNER.includes(rel)) continue;\n", replace: "" }],
+    run: contract("contract-test-inputs-select-what-a-diff-can-reach"),
+    expect: /the runner's config read leaked into a test's inputs/,
+  },
+  {
+    id: "test-inputs-skips-a-runner-config-change",
+    plants:
+      "select() stops treating a runner config change the runner reads as global, so a [test] or test-script change runs only the tests that read the file",
+    gotcha: 126,
+    mutations: [{ file: "tools/test-inputs.ts", find: " || (RUNNER.includes(c) && !inert.includes(c))", replace: "" }],
+    run: contract("contract-test-inputs-select-what-a-diff-can-reach"),
+    expect: /a runner config change the runner reads must run everything/,
+  },
+  {
     id: "test-inputs-keeps-the-discovery-walk",
     plants: "entry() keeps the listings bun test's discovery walk makes, so adding any file under src/dict selects the whole suite",
     gotcha: 124,

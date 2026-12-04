@@ -66,6 +66,14 @@ export const PRODUCERS: Record<string, { dirs: string[]; command: string[] }> = 
   "@types": { dirs: ["config/.generated", "cf-garage/.cloudflare"], command: ["bun", "tools/gen-runtime-types.ts", "--force"] },
 };
 
+/**
+ * Config the runner reads at startup for every test (`accesses` marks those
+ * reads). A change to one runs everything unless `inertConfig` shows the
+ * runner can't see it; a test that reads one itself still selects on it
+ * (gotcha 126).
+ */
+export const RUNNER = ["bunfig.toml", "package.json", "tsconfig.json"];
+
 // State a test writes for itself and reads back: wrangler's local dev state.
 const SCRATCH = /(^|\/)\.wrangler(\/|$)/;
 
@@ -83,8 +91,8 @@ export type InputMap = { commit: string; files: Record<string, Entry> };
 
 /**
  * A path a process touched, or (with `git`) a git call and the directory it
- * ran against. `startup`: the runner listed it before it opened the file under
- * test, which is `bun test` discovering test files.
+ * ran against. `startup`: the runner touched it before it opened the file under
+ * test, which is `bun test` reading its config and discovering test files.
  */
 export type Access = { path: string; listed: boolean; missing: boolean; byGit: boolean; git?: string; startup?: true };
 
@@ -95,11 +103,13 @@ const result = (args: string) => / = (-?\d+)(?:<[^>]*>)?(?: (E[A-Z]+))?(?: \(.*\
  * directory fd, and relative paths against the calling process's working
  * directory, followed through fork and chdir from `cwd`.
  *
- * With `anchor`, the absolute path of the file under test, a listing the
- * log's first process makes before it opens that file is marked `startup`.
+ * With `anchor`, the absolute path of the file under test, anything the
+ * log's first process touches before it opens that file is marked `startup`.
  * That is `bun test` walking the repo for test files: traced 2026-12-02, its
  * main thread listed 200 directories, every one before opening the test
- * file, and every test shared the same 86. A test's own listings come after.
+ * file, and every test shared the same 86. It also reads bunfig.toml,
+ * package.json and tsconfig.json there, and not again after (traced
+ * 2026-12-03). A test's own accesses, and its child processes', come after.
  */
 export function accesses(log: string, cwd: string, anchor?: string): Access[] {
   const out: Access[] = [];
@@ -187,6 +197,7 @@ export function accesses(log: string, cwd: string, anchor?: string): Access[] {
       continue;
     }
     const access: Access = { path, listed: false, missing: false, byGit: gits.has(pid) };
+    if (starting && pid === root) access.startup = true;
     out.push(access);
     finish((ret, errno) => {
       access.missing = errno === "ENOENT";
@@ -247,6 +258,9 @@ export function entry(found: Access[], tracked: Set<string>, root: string): Entr
     // (gotcha 124). A new test file runs as "not in the map" anyway, so the
     // walk says nothing about which tests a change reaches.
     if (listed && startup) continue;
+    // The runner reads its own config before the test file, for every test.
+    // select() judges a change to one by the part the runner reads (gotcha 126).
+    if (startup && RUNNER.includes(rel)) continue;
     if (listed) lists.add(rel);
     else if (tracked.has(rel) || missing) reads.add(rel);
     else always ??= `reads untracked ${rel}`;
@@ -263,9 +277,10 @@ export type Selection = { run: string[]; skip: string[]; why: Record<string, str
  * `paths`: every path the change touches (a rename names both). `moved`: the
  * ones it adds, removes or renames, which are all a directory listing can see.
  * `packages`: the packages its bun.lock lines name; without it, a bun.lock
- * change runs everything.
+ * change runs everything. `inert`: the RUNNER files whose change the runner
+ * can't see; any other RUNNER change runs everything.
  */
-export type Change = { paths: string[]; moved?: string[]; packages?: string[] };
+export type Change = { paths: string[]; moved?: string[]; packages?: string[]; inert?: string[] };
 
 /** Package names on the added and removed lines of a bun.lock diff. */
 export function lockPackages(diff: string): string[] {
@@ -274,12 +289,60 @@ export function lockPackages(diff: string): string[] {
   return [...names].sort();
 }
 
+/**
+ * Whether a change to a RUNNER file is one `bun test` can't see, and the
+ * dependency names it moves. bunfig.toml: only [lint] and [fmt] sections, or
+ * comments, changed. package.json: only scripts other than `test`, comments,
+ * the description, or dependency specs, whose names join the change's
+ * packages. On main from 2026-10-18 to 12-02, 93 of 97 package.json commits
+ * and 18 of 22 bunfig.toml commits were that kind; the rest changed the test
+ * script, [test] or [install]. tsconfig.json is never inert: bun transpiles
+ * with it.
+ */
+export function inertConfig(path: string, before: string, after: string): { inert: boolean; packages: string[] } {
+  const no = { inert: false, packages: [] };
+  if (path === "bunfig.toml") {
+    // Setting lines per section. Comments and blank lines say nothing, and
+    // [lint], [lint.*], [[lint.overrides]] and [fmt] are read by bun lint
+    // and bun fmt, never by bun test.
+    const read = (text: string) => {
+      let section = "";
+      const kept: string[] = [];
+      for (const line of text.split("\n")) {
+        const t = line.trim();
+        const header = /^\[\[?([^\]]+)\]\]?$/.exec(t);
+        if (header) section = header[1].trim();
+        else if (t && !t.startsWith("#") && !/^(lint|fmt)(\.|$)/.test(section)) kept.push(`${section}\t${t}`);
+      }
+      return kept.join("\n");
+    };
+    return { inert: read(before) === read(after), packages: [] };
+  }
+  if (path === "package.json") {
+    const DEPS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies", "catalog"];
+    const a = JSON.parse(before),
+      b = JSON.parse(after);
+    const moved = new Set<string>();
+    for (const key of DEPS)
+      for (const name of new Set([...Object.keys(a[key] ?? {}), ...Object.keys(b[key] ?? {})])) if (a[key]?.[name] !== b[key]?.[name]) moved.add(name);
+    // What the runner reads: everything else, and the test script.
+    const read = (pkg: Record<string, unknown>) =>
+      JSON.stringify(
+        Object.entries(pkg)
+          .filter(([key]) => !DEPS.includes(key) && !/^(\$comment|comment:.*|description|scripts)$/.test(key))
+          .concat([["scripts.test", (pkg.scripts as Record<string, unknown> | undefined)?.test ?? null]]),
+      );
+    return read(a) === read(b) ? { inert: true, packages: [...moved].sort() } : no;
+  }
+  return no;
+}
+
 /** The test files a change can reach. A test file missing from the map runs. */
-export function select(map: InputMap | null, tests: string[], { paths: changed, moved: entries = [], packages }: Change): Selection {
+export function select(map: InputMap | null, tests: string[], { paths: changed, moved: entries = [], packages, inert = [] }: Change): Selection {
   const why: Record<string, string> = {};
   const all = (reason: string) => ({ run: tests, skip: [], why: Object.fromEntries(tests.map((t) => [t, reason])) });
   if (!map) return all("no input map");
-  const global = changed.find((c) => GLOBAL.some((g) => g.test(c)) || (c === "bun.lock" && !packages));
+  const global = changed.find((c) => GLOBAL.some((g) => g.test(c)) || (c === "bun.lock" && !packages) || (RUNNER.includes(c) && !inert.includes(c)));
   if (global) return all(`${global} changed`);
   const moved = new Set(packages ?? []);
   // A listing returns names, so only an added, removed or renamed entry changes
@@ -369,10 +432,23 @@ export function snapshot(root: string): string {
 /** What changed from `base` (a commit or tree) to `tree`, a snapshot. */
 export function changeSince(root: string, base: string, tree: string): Change {
   const status = gitAt(root, "diff", "--name-status", base, tree).split("\n").filter(Boolean);
+  const paths = status.flatMap((line) => line.split("\t").slice(1));
+  const packages = new Set(lockPackages(gitAt(root, "diff", base, tree, "--", "bun.lock")));
+  const inert: string[] = [];
+  for (const line of status) {
+    const [kind, path] = line.split("\t");
+    // A RUNNER file added, removed or renamed is never inert.
+    if (kind !== "M" || !RUNNER.includes(path)) continue;
+    const config = inertConfig(path, gitAt(root, "show", `${base}:${path}`), gitAt(root, "show", `${tree}:${path}`));
+    if (!config.inert) continue;
+    inert.push(path);
+    for (const name of config.packages) packages.add(name);
+  }
   return {
-    paths: status.flatMap((line) => line.split("\t").slice(1)),
+    paths,
     moved: status.filter((line) => /^[ADRC]/.test(line)).flatMap((line) => line.split("\t").slice(1)),
-    packages: lockPackages(gitAt(root, "diff", base, tree, "--", "bun.lock")),
+    packages: [...packages].sort(),
+    inert,
   };
 }
 
