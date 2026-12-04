@@ -1,10 +1,10 @@
 // workerd-serve.ts — boot the site Worker in bare workerd, with no Miniflare.
 //
 // workerd 1.20261129.1, the build the wrangler pin carries, ships `workerd serve
-// <wrangler.json>`. tools/check-routes-workerd.ts boots the dry-run bundle
-// through it and runs the route oracle routes:check runs through Miniflare, so a
-// row the two disagree on is either a Miniflare shim or a workerd gap. First run
-// 2026-12-03 at 7e4e2d89: 419 of 421 rows agreed (oddharsh/site#2041).
+// <wrangler.json>`. tools/check-routes-workerd.ts (routes:check) boots the
+// dry-run bundle through it and runs the route oracle. First run 2026-12-03 at
+// 7e4e2d89, beside the Miniflare run routes:check was then: 419 of 421 rows
+// agreed (oddharsh/site#2041), and the other 2 needed aadhar-counter.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,10 +15,10 @@ import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
-// Resolved through wrangler and its Miniflare, so this is the binary routes:check
-// boots under Miniflare and the one compat-date.ts reads. A second workerd pin
-// would break deps-plan.ts's one-workerd rule and make the two arms differ in
-// the runtime as well as the shim, which is the one variable this arm isolates.
+// Resolved through wrangler and its Miniflare, so this is the binary
+// routes:check:remote boots under Miniflare and the one compat-date.ts reads. A
+// second workerd pin would break deps-plan.ts's one-workerd rule and let the
+// route oracle run on a workerd production's wrangler never ships.
 // realpath first: node_modules/wrangler is a symlink into bun's isolated store,
 // and node's createRequire resolves from the link's directory, where miniflare
 // isn't, while bun follows the link.

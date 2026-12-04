@@ -790,13 +790,13 @@ export const CONTROLS: Control[] = [
         replace: '  if (ct.startsWith("application/json")) {\n    const served = (headers.get("origin-trial")',
       },
     ],
-    run: ["bun", "run", "routes:check"],
+    run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
     expect:
       /\/rn\/tracks +<- origin-trial is present on a response that should carry none[\s\S]*\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS|\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS[\s\S]*\/rn\/tracks +<- origin-trial is present/,
   },
   {
     id: "workerd-serve-gap-undeclared",
-    plants: "routes:check:workerd loses its /coffee/pick gap, so a row that fails under bare workerd is no longer expected to",
+    plants: "routes:check loses its /coffee/pick gap, so a row that fails under bare workerd is no longer expected to",
     // The arm's only job is to fail on a row nobody declared; this shows it does
     // on the real oracle run. perf-budget first, since the arm serves its bundle.
     mutations: [
@@ -806,7 +806,7 @@ export const CONTROLS: Control[] = [
         replace: "",
       },
     ],
-    run: ["sh", "-c", "bun run perf-budget && bun run routes:check:workerd"],
+    run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
     expect: /NEW +\/coffee\/pick +<- fails under workerd serve/,
   },
   {
@@ -819,7 +819,7 @@ export const CONTROLS: Control[] = [
         replace: 'bindings = [${[...vars, ...kv].join(", ")}]))',
       },
     ],
-    run: ["sh", "-c", "bun run perf-budget && bun run routes:check:workerd"],
+    run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
     expect: /FAIL +\/coffee\/pick +<- fails with its owning Workers beside the site/,
   },
   {
@@ -830,7 +830,7 @@ export const CONTROLS: Control[] = [
     // 2026-10-17). Planted on nav.js, the build failed first: the CSS mangler
     // reads a comment in the unminified source as a runtime-built property name.
     mutations: [{ file: "tools/build.ts", find: "  const min = banner + code;", replace: '  const min = banner + (file === "nav-tips.js" ? src : code);' }],
-    run: ["bun", "run", "routes:check"],
+    run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
     expect: /\/nav-tips\.js +<- size \d+B > \d+B, 0\.8 of src\/client\/nav-tips\.ts/,
   },
 
