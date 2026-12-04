@@ -18,12 +18,11 @@ const PILLS = [
 ];
 
 // One character as HTML source: bare when that's legal, else a named,
-// decimal or hex reference, chosen at random. HTML also allows `&#X` with a
-// capital X, which decodeEntities leaves undecoded (found by this generator on
-// 2026-12-01 and left for its own fix), so the generator leaves it out.
+// decimal or hex reference (either case of x), chosen at random. The capital
+// X went undecoded until 2026-12-01, when this generator found it.
 function escaped(r: Rng, c: string) {
   const cp = c.codePointAt(0) ?? 0;
-  const forms = [`&#${cp};`, `&#x${cp.toString(16)};`];
+  const forms = [`&#${cp};`, `&#x${cp.toString(16)};`, `&#X${cp.toString(16).toUpperCase()};`];
   if (NAMED[c]) forms.push(NAMED[c]);
   if (!"&<>".includes(c)) forms.push(c, c);
   return r.pick(forms);

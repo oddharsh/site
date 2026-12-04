@@ -406,6 +406,37 @@ export function start(o: {
     );
   };
 
+  // A present-tense claim (src/worker/claims.ts). The span's title already says
+  // how it was verified, which is the whole tip with no script; /claims.json
+  // adds the date a test-kind claim last passed (the serving release) and the
+  // day a measured one expires. Read once per page, on the first claim hovered.
+  let claims: any = null,
+    claimsAsked = false;
+  const loadClaims = (t) => {
+    if (claimsAsked) return;
+    claimsAsked = true;
+    fetch("/claims.json", { headers: { accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && j.claims) {
+          claims = j.claims;
+          reshow(t);
+        }
+      })
+      .catch(() => {});
+  };
+  const claimTip = (t) => {
+    const c = claims && claims[t.dataset.claim];
+    if (!c) {
+      loadClaims(t);
+      return plainTip(t);
+    }
+    return card(c.verified ? `Verified ${c.verified}` : "Verified on every release", c.says, [
+      ["Checked by", c.how],
+      ["Expires", c.expires || ""],
+    ]);
+  };
+
   const contentFor = (t) => {
     // Chrome that lives ON the taskbar has to be described from ABOVE it: the
     // default below-cursor offset would put the box over the very row being
@@ -420,6 +451,7 @@ export function start(o: {
     if (t.matches("#axp-sound")) return soundTip(t);
     if (t.matches("#axp-start")) return startTip();
     if (t.matches("a.term")) return termTip(t);
+    if (t.matches(".claim[data-claim]")) return claimTip(t);
     if (t.matches("a[href]")) return linkTip(t);
     return plainTip(t);
   };
