@@ -75,5 +75,7 @@ test("the served directory keeps nbf and exp when it drops an unusable ML-DSA ke
     ASSETS: { fetch: async () => new Response(body) },
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { keys: [ed] });
+  // Expected is the entry as served, parsed from the body: workerd's exportKey
+  // carries absent JWK members as undefined (cloudflare/workerd#6892), and JSON drops them.
+  assert.deepEqual(await response.json(), { keys: [JSON.parse(body).keys[0]] });
 });

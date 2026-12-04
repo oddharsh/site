@@ -139,7 +139,9 @@ test("the AV2 decoder takes the static-page extension path with its WASM type an
   const path = `/garage/av2/${wasm}`;
   const plain = await readFile(new URL(`${dir}${wasm}`, ROOT));
   const twin = q11(plain);
-  await WebAssembly.compile(brotliDecompressSync(twin));
+  // validate, because workerd refuses WebAssembly.compile on bytes ("Wasm code
+  // generation disallowed by embedder") and this test also runs in test:workerd.
+  assert.ok(WebAssembly.validate(brotliDecompressSync(twin)), "the twin decodes to a valid module");
   const env = {
     ASSETS: {
       async fetch(req: Request) {
