@@ -1451,3 +1451,19 @@ skips it.
     over 300). The controls `test-inputs-keeps-the-runner-config-read` and
     `test-inputs-skips-a-runner-config-change` plant each half.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+127. **strace can print a child's `execve` before its parent's `clone`
+    returns.** `accesses()` placed each `git` call by its cwd map, and a child
+    the map hadn't met yet got the starting directory, which is this repo.
+    So a fixture repo's `git add` or `git rev-parse` read as a git call
+    here, and its test as always-run: `contract-conflict-triage-sees-what-github-cannot`
+    in every map (123 of its 251 git calls on 2026-12-04), and
+    `contract-remote-photo-workflow` in 6 of 8 traces under load. Those two
+    are 10.3 s of the suite's 72.7 s in `config/test-timings.json`, and
+    every PR ran them. `execve` prints no directory, but the loader's first
+    `openat(AT_FDCWD<dir>, ...)` does, before git's own `-C` chdir; a git
+    call now waits for that line, and the cwd map follows every
+    `AT_FDCWD<dir>` a process prints. Placing at the `execve`'s return alone
+    still misplaced 2 of the 8, whose whole `execve` printed ahead of the
+    clone. The control `test-inputs-places-git-by-the-cwd-map` drops the
+    kernel's placement.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
