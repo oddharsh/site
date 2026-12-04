@@ -68,10 +68,10 @@ function decoy(r: Rng, tag: string) {
 }
 
 // A region a browser never renders as a link, holding an anchor to the target.
-function inert(r: Rng, closed: boolean) {
+function inert(r: Rng, closed: boolean, tags: readonly string[] = INERT) {
   const inner = anchor(r, r.pick(TARGET_HREFS));
   if (r.int(0, 2) === 0) return `<!-- draft: ${inner}${closed ? " -->" : ""}`;
-  const tag = r.pick(INERT);
+  const tag = r.pick(tags);
   const open = r.pick([`<${tag}>`, `<${tag.toUpperCase()} id="x">`]);
   return (
     open +
@@ -105,6 +105,45 @@ test("linksTo credits exactly the pages that render a link to the target", () =>
     const html = `<html><body><article class="h-entry">${parts.join("\n")}</article></body></html>`;
     assert.equal(linksTo(html, target, source), real, `seed ${seed}, case ${n}:\n${html}`);
   }
+});
+
+// The test above draws from the six elements documentContent looked for until
+// 2026-12-04, and controls pin its seed and case numbers, so the rest of the
+// tokenizer's raw-text elements get their own stream. A blind review on
+// 2026-12-03 found both gaps: <xmp>, <iframe>, <noembed>, <noframes> and <title>
+// hide their text and were never looked for, so a link inside one was credited;
+// and `\b` read <svg-icon> as <svg>, which swallowed the rest of the page and
+// refused a real mention. <plaintext> never closes, so it only ends a page.
+const RAW = ["xmp", "iframe", "noembed", "noframes", "title"];
+const custom = (r: Rng, inner: string) => {
+  const name = r.pick(INERT) + r.pick(["-icon", "-guide", "x", "_1", "."]);
+  return `<${name}>${inner}</${name}>`;
+};
+
+test("linksTo credits exactly the rendered links beside every raw-text element and near-name custom elements", () => {
+  const seed = 0x2d0c;
+  const r = rng(seed);
+  for (let n = 0; n < 3000; n++) {
+    const real = r.int(0, 1) === 1;
+    const parts = ["<p>Some prose naming https://aadhar.sh/writing/in-flux in passing.</p>"];
+    for (let k = r.int(0, 3); k > 0; k--) {
+      const kind = r.int(0, 2);
+      parts.push(kind === 0 ? inert(r, true, RAW) : kind === 1 ? custom(r, "an icon") : `<p>${anchor(r, r.pick(OTHER_HREFS))}</p>`);
+    }
+    if (real) {
+      const link = `Replying to ${anchor(r, r.pick(TARGET_HREFS))}.`;
+      parts.splice(r.int(0, parts.length), 0, r.int(0, 2) === 0 ? custom(r, link) : `<p>${link}</p>`);
+    }
+    if (r.int(0, 3) === 0) parts.push(r.int(0, 1) ? `<plaintext>${anchor(r, r.pick(TARGET_HREFS))}` : inert(r, false, RAW));
+    const html = `<html><body><article class="h-entry">${parts.join("\n")}</article></body></html>`;
+    assert.equal(linksTo(html, target, source), real, `seed ${seed}, case ${n}:\n${html}`);
+  }
+});
+
+test("a link inside <iframe> or after <plaintext> is never rendered, and <svg-icon> is not <svg>", () => {
+  assert.equal(linksTo(`<iframe src="/embed"><a href="${target}">fallback</a></iframe>`, target, source), false);
+  assert.equal(linksTo(`<svg-icon></svg-icon><p><a href="${target}">real</a></p>`, target, source), true);
+  assert.equal(linksTo(`<plaintext></plaintext><a href="${target}">text</a>`, target, source), false, "</plaintext> ended a <plaintext>");
 });
 
 test("the shapes b558b3f4 measured", () => {

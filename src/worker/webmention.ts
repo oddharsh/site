@@ -289,8 +289,11 @@ async function fetchSource(url) {
 // unterminated region swallows the rest of the document on purpose.
 //
 // Each element region ends where the tokenizer ends it; lib/inert-html.ts reads
-// that, and says which forgeries each of its rules closed.
-const INERT_OPEN = /<!--|<(script|style|template|textarea|svg|noscript)\b/gi;
+// that, and says which forgeries each of its rules closed. It also starts where
+// the tokenizer starts one: <xmp>, <iframe>, <noembed>, <noframes> and <title>
+// hold raw text too, <plaintext> runs to the end, and a name ends only at
+// whitespace, `/` or `>`, so <svg-icon> is an ordinary element (2026-12-04).
+const INERT_OPEN = /<!--|<(script|style|template|textarea|svg|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
 
 export function documentContent(html) {
   const s = String(html ?? "");

@@ -166,6 +166,7 @@ export function inertElementEnd(s: string, from: number, name: string) {
   if (!open) return -1;
   if (name === "svg" && open.selfClosing) return open.end; // foreign content honours `<svg/>`
   if (name === "script") return scriptEnd(s, open.end);
+  if (name === "plaintext") return -1; // no end tag ends it; the document does
   if (name === "template" || name === "svg") return markupEnd(s, open.end, name);
   return rawTextEnd(s, open.end, name);
 }
