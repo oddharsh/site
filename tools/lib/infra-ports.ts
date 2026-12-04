@@ -26,6 +26,7 @@ import type {
   Read,
   RepositoryObservation,
   RulesetsObservation,
+  TlsHandshakeResult,
   VersionAffinityObservation,
   WorkersBuildsObservation,
   ZoneSettingObservation,
@@ -217,6 +218,8 @@ export type EdgePort = {
   /** The TLS 0-RTT probe. No HTTP response can carry that answer, so it is its
    *  own instrument (openssl, in check-infra.ts) handed in here. */
   probeEarlyData: (host: string) => Promise<EarlyDataResult>;
+  /** A handshake offering exactly `version`, the other TLS-layer instrument. */
+  probeTls: (host: string, version: string) => Promise<TlsHandshakeResult>;
 };
 
 /** One observation per declared edge check, keyed by its id. What to ASK is
@@ -268,6 +271,8 @@ export async function readEdge(edge, port: EdgePort): Promise<Map<string, EdgeOb
         observed.set(check.id, { kind: "prefers", got: encodingOf(res) });
       } else if (want.earlyData) {
         observed.set(check.id, { kind: "early-data", result: await port.probeEarlyData(new URL(url).hostname) });
+      } else if (want.tlsRefused) {
+        observed.set(check.id, { kind: "tls-handshake", result: await port.probeTls(new URL(url).hostname, want.tlsRefused) });
       } else {
         // A check may need to ASK for something before it can assert what comes back.
         // Content negotiation is the case that forced this: "the zone is not converting

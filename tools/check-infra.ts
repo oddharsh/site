@@ -56,6 +56,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import tls from "node:tls";
 import { promisify } from "node:util";
 import { asRecord, asText } from "../src/worker/lib/parse.ts";
 import { siteConfig } from "./lib/site-config.ts";
@@ -81,7 +82,7 @@ import {
   compareZoneSetting,
   dnsQueries,
 } from "./lib/infra-compare.ts";
-import type { EarlyDataResult, WorkflowBlocks } from "./lib/infra-compare.ts";
+import type { EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
 import {
   cloudflareReader,
   edgeFetcher,
@@ -184,6 +185,29 @@ async function probeEarlyData(host: string): Promise<EarlyDataResult> {
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+// TLS version probe: one handshake offering exactly `version`. Only the
+// protocol_version alert counts as a refusal (Bun and Node both name it
+// ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION, checked 2026-12-04 against a local
+// TLS-1.3-only server). Anything else, a reset or the timeout included,
+// throws, and readEdge reports it as unreachable instead of a refusal that
+// would pass.
+const TLS_VERSIONS: readonly tls.SecureVersion[] = ["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"];
+function probeTls(host: string, version: string): Promise<TlsHandshakeResult> {
+  const offered = TLS_VERSIONS.find((v) => v === version);
+  if (!offered) throw new Error(`tlsRefused names ${JSON.stringify(version)}, which is not one of ${TLS_VERSIONS.join(", ")}`);
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: 443, servername: host, minVersion: offered, maxVersion: offered }, () => {
+      resolve({ negotiated: socket.getProtocol() ?? "an unnamed version" });
+      socket.end();
+    });
+    socket.setTimeout(10_000, () => socket.destroy(new Error(`TLS handshake with ${host}:443 took over 10 s`)));
+    socket.on("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION") resolve({ refusal: e.code });
+      else reject(e);
+    });
+  });
 }
 
 const ROOT = new URL("../", import.meta.url).pathname;
@@ -722,7 +746,7 @@ if (OFFLINE) {
 } else {
   report.add(compareDns(infra, await readDns(dnsQueries(infra))));
   report.add(
-    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData }), {
+    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData, probeTls }), {
       hostedRunner: Boolean(process.env.GITHUB_ACTIONS),
     }),
   );

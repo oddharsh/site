@@ -421,6 +421,10 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
 export type EarlyDataResult = { skip: string; accepted?: undefined; attempts?: undefined } | { accepted: boolean; attempts: number; skip?: undefined };
 
+/** A handshake that offered exactly one TLS version: the version it completed
+ *  on, or the alert the edge refused it with. */
+export type TlsHandshakeResult = { negotiated: string; refusal?: undefined } | { refusal: string; negotiated?: undefined };
+
 /** What the edge port saw for one declared check. The first two arms are the
  *  failed reads: a target that could not be resolved to a URL, and a request
  *  that never came back. */
@@ -432,6 +436,7 @@ export type EdgeObservation =
   // One request offering the full set a browser sends.
   | { kind: "prefers"; got: string }
   | { kind: "early-data"; result: EarlyDataResult }
+  | { kind: "tls-handshake"; result: TlsHandshakeResult }
   // Header names are lower-cased; `body` is present when the check reads it.
   | { kind: "response"; headers: Record<string, string>; body?: string };
 
@@ -530,6 +535,16 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
           `edge check ${check.id}: TLS early data rejected on ${r.attempts} spaced resumptions from a hosted runner; not a drift here (three false rejections on record from this network), confirm from a workstation with \`bun run infra:check\``,
         );
       else drift(`${check.id}: TLS early data rejected on ${r.attempts} spaced resumptions — ${check.why.split(".")[0]}`);
+      return out.list;
+    }
+
+    // TLS-layer too, but deterministic: the edge either completes a handshake
+    // capped at the old version or sends protocol_version, so one sample is
+    // the answer and no hosted-runner split is needed.
+    if (want.tlsRefused) {
+      const r = expect("tls-handshake").result;
+      if (r.negotiated) drift(`${check.id}: a handshake offering only ${want.tlsRefused} completed on ${r.negotiated}. ${check.why.split(".")[0]}`);
+      else out.pass(`edge ${check.id}: ${want.tlsRefused} refused (${r.refusal})`);
       return out.list;
     }
 

@@ -401,6 +401,7 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
   const seen: any[] = [];
   const portAnswering = (contentType) => ({
     probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
     fetchEdge: async (url, headers: Record<string, any> = {}) => {
       seen.push({ url, accept: headers.accept });
       if (url.endsWith("/writing/posts.json")) return edgeServed(json([{ slug: "colophon" }, { slug: "in-flux" }]));
@@ -420,10 +421,46 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
   );
 
   // No post to probe is an unmeasured check, never a pass.
-  const empty = { probeEarlyData: async () => ({ skip: "unused" }), fetchEdge: async () => edgeServed(json([])) };
+  const empty = {
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
+    fetchEdge: async () => edgeServed(json([])),
+  };
   const unresolved = compareEdge(edge, await readEdge(edge, empty), { hostedRunner: false });
   assert.equal(unresolved[0].level, "warn");
   assert.ok(unresolved[0].message.includes("could not resolve its target: posts.json carried no post slug"), unresolved[0].message);
+});
+
+test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift on any runner; the protocol_version alert passes", async () => {
+  const check = edgeCheck("tls-1-2-refused");
+  const edge = { origin: "https://aadhar.sh", checks: [check] };
+  const asked: string[][] = [];
+  const portAnswering = (result) => ({
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async (host: string, version: string) => (asked.push([host, version]), result),
+    fetchEdge: async () => {
+      throw new Error("a TLS probe makes no HTTP request");
+    },
+  });
+
+  const refused = compareEdge(edge, await readEdge(edge, portAnswering({ refusal: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" })), { hostedRunner: true });
+  assert.deepEqual(refused, [{ level: "pass", message: "edge tls-1-2-refused: TLSv1.2 refused (ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION)" }]);
+  assert.deepEqual(asked, [["aadhar.sh", "TLSv1.2"]]);
+
+  const completed = compareEdge(edge, await readEdge(edge, portAnswering({ negotiated: "TLSv1.2" })), { hostedRunner: true });
+  assert.deepEqual(completed, [
+    {
+      level: "fail",
+      message:
+        "production edge: tls-1-2-refused: a handshake offering only TLSv1.2 completed on TLSv1.2. Every connection should land on the one TLS version where Cloudflare offers the hybrid post-quantum key exchange X25519MLKEM768",
+    },
+  ]);
+
+  // A network fault is unmeasured, never the refusal.
+  const reset = { ...portAnswering(null), probeTls: async () => Promise.reject(new Error("read ECONNRESET")) };
+  assert.deepEqual(compareEdge(edge, await readEdge(edge, reset), { hostedRunner: false }), [
+    { level: "warn", message: "edge check tls-1-2-refused could not run: read ECONNRESET" },
+  ]);
 });
 
 // Replaces a source-text assertion: the old test sliced check-infra.ts at
@@ -779,7 +816,11 @@ for (const [how, respond] of Object.entries(refusals)) {
   });
 
   test(`edge port, ${how}: a response that carries nothing asserted is never a pass by omission`, async () => {
-    const port = { fetchEdge: edgeFetcher(fetchImpl), probeEarlyData: async () => ({ skip: "fixture has no openssl" }) };
+    const port = {
+      fetchEdge: edgeFetcher(fetchImpl),
+      probeEarlyData: async () => ({ skip: "fixture has no openssl" }),
+      probeTls: () => Promise.reject(new Error("fixture has no TLS")),
+    };
     const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false });
     // Nothing here carries cf-ray, so no answer came from the edge.
     assert.deepEqual(fails(findings), []);
@@ -789,7 +830,11 @@ for (const [how, respond] of Object.entries(refusals)) {
 
   if (how !== "throw") {
     test(`edge port, ${how} from the edge itself: an observation, never a pass by omission`, async () => {
-      const port = { fetchEdge: edgeFetcher(async () => edgeServed(respond())), probeEarlyData: async () => ({ skip: "fixture has no openssl" }) };
+      const port = {
+        fetchEdge: edgeFetcher(async () => edgeServed(respond())),
+        probeEarlyData: async () => ({ skip: "fixture has no openssl" }),
+        probeTls: () => Promise.reject(new Error("fixture has no TLS")),
+      };
       const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false });
       // A 401 from production IS an observation: the edge answered, without the
       // headers the declaration requires. It must not read as "holds".
@@ -812,7 +857,11 @@ test("edge port: an egress proxy's 403 is unmeasured; the same bytes from the ed
     });
   const absences = ["speed-brain-off", "rocket-loader-off", "webmcp-bridge-off"];
   const edge = { origin: "https://aadhar.sh", checks: infra.edge.checks.filter((c) => absences.includes(c.id) || c.id === "hsts-preload") };
-  const port = (respond) => ({ fetchEdge: edgeFetcher(async () => respond()), probeEarlyData: async () => ({ skip: "unused" }) });
+  const port = (respond) => ({
+    fetchEdge: edgeFetcher(async () => respond()),
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
+  });
 
   const blocked = compareEdge(edge, await readEdge(edge, port(proxy)), { hostedRunner: false });
   assert.deepEqual(passes(blocked), []);
