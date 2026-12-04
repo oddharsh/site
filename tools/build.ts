@@ -2376,7 +2376,8 @@ phase("5d quiz data");
 // The Markdown twins are untouched: step 1g reads the SOURCE, and html-to-md
 // never emits a script body either way.
 {
-  const { extractQuizData, quizReference } = await import("./lib/quiz-data.ts");
+  const { extractQuizData, quizBase, quizReference } = await import("./lib/quiz-data.ts");
+  const { CSS_QUIZ_PAGES, renderQuizHtml } = await import("./lib/quiz-html.ts");
   await mkdir(`${OUT}/public/a`, { recursive: true });
 
   // Which pages carry a quiz in SOURCE. The staged set is checked against this,
@@ -2400,6 +2401,14 @@ phase("5d quiz data");
     const html = await readFile(`${OUT}/public/${rel}`, "utf8");
     const out = extractQuizData(html, rel, hash8);
     if (!out) continue;
+    // A CSS_QUIZ_PAGES page ships its quiz as markup in the same slot, so the
+    // fetch and the /a/ plumbing stay the same (lib/quiz-html.ts).
+    if (CSS_QUIZ_PAGES.has(rel)) {
+      const bytes = Buffer.from(JSON.stringify({ html: renderQuizHtml(JSON.parse(out.file.bytes.toString("utf8")), servedClass) }));
+      const name = `${quizBase(rel)}.${hash8(bytes)}.json`;
+      out.html = out.html.replace(`data-src="${out.file.url}"`, () => `data-src="/a/${name}"`);
+      out.file = { url: `/a/${name}`, name, bytes };
+    }
     await writeFile(`${OUT}/public${out.file.url}`, out.file.bytes);
     await writeFile(`${OUT}/public/${rel}`, out.html);
     const ref = quizReference(out.html);
