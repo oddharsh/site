@@ -82,8 +82,9 @@ probes) is in `package.json` and [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
   cal's tests and photo-metrics' cargo tests.
 - Measure before you claim, and run the control that would show your
   instrument can fail. Most gotchas are an instrument that couldn't. When
-  the instrument is a check, write the control into `tools/lib/controls.ts`
-  so it reruns on every push instead of once in a PR body (gotcha 90).
+  the instrument is a check, write the control as its own file in
+  `tools/lib/controls/` so it reruns on every push instead of once in a PR
+  body (gotcha 90).
 - Comments record what the code can't say: a decision and its measured
   reason, a constraint, what breaks if this changes. Read
   [docs/COMMENTS.md](docs/COMMENTS.md) before writing or cutting them.

@@ -879,8 +879,9 @@ skips it.
     all three. Writing 14 more that day found two live ones: gotcha 13's
     source walker had read security.ts's typed inits as Responses since
     #494 (70 days), and no check read the four deploy scripts outside
-    infra.json. Register a guard's control in `tools/lib/controls.ts` with
-    the words the guard prints, and run it before you call a check done. A
+    infra.json. Register a guard's control as its own file in
+    `tools/lib/controls/`, named for its id, with the words the guard
+    prints, and run it before you call a check done. A
     control that plants a new file marks it intent-to-add, the way CI sees
     it, unless it sets `untracked` to prove the local case (gotcha 91).
     Checked by: `tools/tests/contract-controls-still-apply.test.ts`, `tools/controls.ts`.
