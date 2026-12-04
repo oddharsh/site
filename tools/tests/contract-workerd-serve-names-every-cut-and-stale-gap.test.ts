@@ -4,7 +4,7 @@
 // pass as agreement), and its declared gaps fail the arm both ways, a new
 // failure and a gap that stopped failing.
 import { assert, test } from "./contract-shared.ts";
-import { crossScriptBindings, crossScriptCapnp, forWorkerdServe, servableKeys, sortRows, workerdBin } from "../lib/workerd-serve.ts";
+import { crossScriptBindings, siteCapnp, forWorkerdServe, servableKeys, sortRows, workerdBin } from "../lib/workerd-serve.ts";
 
 const KEYS = ["name", "main", "exports", "durable_objects", "no_bundle", "assets"];
 
@@ -77,7 +77,7 @@ test("servableKeys reads serve's accepted keys from the pinned workerd", () => {
   assert.equal(keys.includes("account_id"), false);
 });
 
-// The rerun's capnp binds each script_name class across Workers, the way
+// The whole-site capnp binds each script_name class across Workers, the way
 // production does, and only those: a local binding stays with the serve arm.
 const CROSS_SITE = {
   name: "s",
@@ -98,21 +98,30 @@ test("crossScriptBindings lists only the bindings to another Worker's class", ()
   assert.deepEqual(crossScriptBindings({ name: "x" }), []);
 });
 
-test("crossScriptCapnp binds the class through the owning Worker's service", () => {
-  const capnp = crossScriptCapnp(
-    CROSS_SITE,
-    "index.js",
-    [{ name: "o", module: "o.js", compatibilityDate: "2026-11-29", classes: [{ className: "Counter", sql: true }] }],
-    "/d",
-  );
+test("siteCapnp binds the class through its owner, shares D1 with the seeder, and routes through assets", () => {
+  const site = {
+    ...CROSS_SITE,
+    d1_databases: [{ binding: "DB", database_id: "d-1" }],
+    assets: { directory: "pub", binding: "ASSETS", html_handling: "drop-trailing-slash" },
+  };
+  const owners = [{ name: "o", module: "o.js", compatibilityDate: "2026-11-29", classes: [{ className: "Counter", sql: true }] }];
+  const assets = { path: "/r/pub", headers: null, redirects: null, ignore: null };
+  const capnp = siteCapnp(site, { siteModule: "index.js", owners, data: "/d", assets, seed: true });
   const lines = new Set(capnp.split("\n").map((line) => line.trim()));
+  const d1 =
+    '(name = "DB", wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = (name = "s-d1", props = (json = "{\\"database\\":\\"d-1\\"}")))]))';
+  assert.equal(lines.has('(name = "C", durableObjectNamespace = (className = "Counter", serviceName = "o")),'), true);
+  assert.equal(lines.has(`${d1},`), true);
+  assert.equal(lines.has('durableObjectNamespaces = [(className = "Counter", uniqueKey = "o-Counter", enableSql = true)],'), true);
+  assert.equal(capnp.includes(`bindings = [${d1}]))`), true, "the seeder binds the same D1 service and database as the site");
   assert.equal(
     lines.has(
-      'bindings = [(name = "A", text = "x"), (name = "N", json = "3"), (name = "K", kvNamespace = (name = "s-kv", props = (json = "{\\"namespace\\":\\"k1\\"}"))), (name = "C", durableObjectNamespace = (className = "Counter", serviceName = "o"))])),',
+      'sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = "s-assets"), (name = "seed", address = "127.0.0.1:0", http = (), service = "seed")]);',
     ),
     true,
   );
-  assert.equal(lines.has('durableObjectNamespaces = [(className = "Counter", uniqueKey = "o-Counter", enableSql = true)],'), true);
-  assert.equal(lines.has('(name = "o-do-storage", disk = (path = "/d/o", writable = true))],'), true);
   assert.equal(capnp.includes('"L"'), false);
+  const unseeded = siteCapnp(site, { siteModule: "index.js", owners, data: "/d", assets, seed: false });
+  assert.equal(unseeded.includes('(name = "seed"'), false);
+  assert.equal(unseeded.includes('service = "s-assets")]);'), true);
 });

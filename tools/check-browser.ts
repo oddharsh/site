@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // check-browser.ts: `bun run browser:check`. What a visitor's browser sees on
 // every page, read on every PR.
 //
-//   bun run browser:check                          # build, boot the Worker in-process, sweep
+//   bun run browser:check                          # build, boot the site in bare workerd, sweep
 //   bun run browser:check -- --base https://aadhar.sh   # sweep a deployment, with its real data
 //   bun run browser:check -- --only /coffee,/lens       # some pages
 //   bun run browser:check -- --viewport phone           # one viewport (CI runs each as its own job)
@@ -35,9 +35,9 @@
 // page not named there gets SHIFT_MAX and no Intl. A budget entry the page no
 // longer needs is reported too, so the file can only shrink.
 //
-// The harness's KV, R2 and D1 come up empty (routes:check's header has the
-// rest), so a data-backed page is measured in its fallback state here, except
-// where lib/worst-case.ts seeds the widest text a stranger can hand it: the
+// The local boot (lib/workerd-boot.ts) starts with empty KV, R2 and D1, so a
+// data-backed page is measured in its fallback state here, except where
+// lib/worst-case.ts seeds the widest text a stranger can hand it: the
 // guestbook and Serendipity's events (gotcha 125). --base reads a deployment
 // with its data, and is the reading to trust for the rest.
 // The runner has Linux's fallback fonts, wider than Tahoma and Verdana, so a
@@ -52,12 +52,11 @@ import type { Browser, BrowserContext, Response } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { createTestHarness } from "wrangler";
 import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { inlineScriptsAgainstPolicy, overflows } from "./lib/browser-readings.ts";
-import { writeSiteConfigFile } from "./lib/site-config.ts";
+import { bootSite } from "./lib/workerd-boot.ts";
 import { seedWorstCase } from "./lib/worst-case.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -420,19 +419,15 @@ let code = 1;
 if (values.base) {
   code = await run(values.base.replace(/\/$/, ""));
 } else {
-  const server = createTestHarness({
-    workers: [{ configPath: "./" + (await writeSiteConfigFile({ localOnly: true })) }, { configPath: `${root}counter/wrangler.jsonc` }],
-  });
+  const site = await bootSite({ seed: true });
   try {
-    const url = String((await server.listen()).url).replace(/\/$/, "");
     // Seeded before the controls, so no load reads an empty table. Its event
     // pages join the sweep only when /serendipity itself is in it, and run
     // the same script, so they hold its budget; only /serendipity judges it stale.
-    const events = await seedWorstCase(server);
-    code = await run(url, new Map(paths.includes("/serendipity") ? events.map((e) => [e, "/serendipity"]) : []));
+    const events = await seedWorstCase(site);
+    code = await run(site.base, new Map(paths.includes("/serendipity") ? events.map((e) => [e, "/serendipity"]) : []));
   } finally {
-    // workerd holds the process open; close() before the exit code is reported.
-    await server.close();
+    site.stop();
   }
 }
 

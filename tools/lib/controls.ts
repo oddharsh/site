@@ -386,7 +386,7 @@ export const CONTROLS: Control[] = [
         replace: "border-bottom: 1px solid var(--rule); }",
       },
     ],
-    run: ["node", "tools/check-browser.ts", "--only", "/guestbook", "--viewport", "phone"],
+    run: ["bun", "tools/check-browser.ts", "--only", "/guestbook", "--viewport", "phone"],
     expect: /FAIL {2}scroll \/guestbook {2}320px: main#main\.content is \d+px in a 288px box: .*blockquote\.\S+ text \+\d+px/,
   },
   {
@@ -811,16 +811,16 @@ export const CONTROLS: Control[] = [
   },
   {
     id: "workerd-serve-cross-script-unbound",
-    plants: "the capnp rerun loses the site's COUNTER binding to aadhar-counter, so the GAPS rows would pass as gaps while failing for real",
+    plants: "the whole-site capnp boot loses the site's COUNTER binding to aadhar-counter, so the GAPS rows would pass as gaps while failing for real",
     mutations: [
       {
         file: "tools/lib/workerd-serve.ts",
-        find: 'bindings = [${[...vars, ...kv, ...objects].join(", ")}]))',
-        replace: 'bindings = [${[...vars, ...kv].join(", ")}]))',
+        find: "...vars, ...objects, ...kv,",
+        replace: "...vars, ...kv,",
       },
     ],
     run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
-    expect: /FAIL +\/coffee\/pick +<- fails with its owning Workers beside the site/,
+    expect: /FAIL +\/coffee\/pick +<- fails on the whole-site boot/,
   },
   {
     id: "served-shell-unminified",
