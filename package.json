@@ -48,6 +48,7 @@
     "act:check": "node tools/check-interactions.ts",
     "browser:check": "node tools/check-browser.ts",
     "tools:check": "bun tools/check-tools.ts",
+    "claims": "bun tools/claims.ts",
     "controls": "bun tools/controls.ts",
     "sim": "bun tools/sim.ts",
     "derive:check": "bun tools/check-derivations.ts",
@@ -102,7 +103,7 @@
     "webmention:eval": "bun tools/webmention-sort-eval.ts"
   },
   "devDependencies": {
-    "@cloudflare/config": "1.0.0-rc.6",
+    "@cloudflare/config": "1.0.0-rc.7",
     "@types/bun": "1.4.5",
     "acorn": "8.19.0",
     "av2-tone": "github:oddharsh/av2-tone#462f9ca175a5e4f9c1640ed6d8a47266e2590418",
