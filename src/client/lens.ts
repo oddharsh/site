@@ -414,7 +414,9 @@
     try {
       // oxlint-disable-next-line typescript/unbound-method -- call below explicitly binds either selected history method
       (push ? history.pushState : history.replaceState).call(history, null, "", next);
-    } catch (e) {}
+    } catch (e) {
+      // History calls throw in sandboxed frames and past Safari's rate limit; the view still changes, only the URL lags.
+    }
   }
 
   // The "state of the machine web" exhibit is the cold-start argument. The four
@@ -429,7 +431,9 @@
     if (d && !d.open && d.showModal) {
       try {
         d.showModal();
-      } catch (e) {}
+      } catch (e) {
+        // showModal throws on a dialog that's already open or detached; the click then does nothing.
+      }
     }
   }
 
@@ -892,7 +896,9 @@
     if (view !== "both" && view !== "browser") return;
     try {
       if (matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches) return;
-    } catch (e) {}
+    } catch (e) {
+      // Without matchMedia the device counts as a desktop, so the browser pane auto-runs.
+    }
     runBrowser();
   }
 
@@ -1576,9 +1582,7 @@
         .map((x) => {
           var on = !!counterfactuals[x.key];
           return (
-            '<div class="lx-cf-card' +
-            (on ? " is-on" : "") +
-            '"><h4>' +
+            '<div class="lx-cf-card"><h4>' +
             esc(x.label) +
             "</h4><p>" +
             esc(x.detail) +
@@ -1723,9 +1727,7 @@
         .map((x) => {
           var on = !!counterfactuals[x.key];
           return (
-            '<div class="lx-cf-card' +
-            (on ? " is-on" : "") +
-            '"><h4>' +
+            '<div class="lx-cf-card"><h4>' +
             esc(x.label) +
             " " +
             badge(x.state.text, x.state.kind) +
@@ -1931,7 +1933,9 @@
       try {
         document.execCommand("copy");
         done();
-      } catch (e) {}
+      } catch (e) {
+        // execCommand throws where clipboard access is blocked; done() never runs, so the button keeps its label.
+      }
       ta.remove();
     }
   }
@@ -2464,8 +2468,16 @@
     if (wireBtn) wireBtn.addEventListener("click", runWire);
     var toolsBtn = machineBody.querySelector("#lx-tools-run");
     if (toolsBtn) toolsBtn.addEventListener("click", runTools);
-    var nlwebBtn = machineBody.querySelector("#lx-nlweb-run");
-    if (nlwebBtn) nlwebBtn.addEventListener("click", runNlweb);
+    var nlwebForm = machineBody.querySelector("#lx-nlweb-form");
+    if (nlwebForm) {
+      nlwebForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        runNlweb();
+      });
+    } else {
+      var nlwebBtn = machineBody.querySelector("#lx-nlweb-run");
+      if (nlwebBtn) nlwebBtn.addEventListener("click", runNlweb);
+    }
     var mdBtn = machineBody.querySelector("#lx-md-run");
     if (mdBtn) mdBtn.addEventListener("click", runMarkdown);
     // The catalogue's controls are real nodes rather than markup, because they
@@ -2928,7 +2940,7 @@
 
     if (has(s.og)) {
       var card = '<div class="lx-ogcard">';
-      if (s.og.image) card += '<img src="' + esc(s.og.image) + '" alt="" onerror="this.style.display=\'none\'">';
+      if (s.og.image) card += '<img src="' + esc(s.og.image) + '" alt="">';
       card += '<div><div class="t">' + esc(s.og.title || s.title || "") + "</div>";
       if (s.og.description) card += '<div class="d">' + esc(s.og.description) + "</div>";
       card += '<div class="u">' + esc(s.og.url || data.finalUrl) + (s.og.type ? "  &middot;  " + esc(s.og.type) : "") + "</div></div></div>";
@@ -3617,7 +3629,6 @@
       return counterfactuals[key];
     }).length;
     el.textContent = n ? String(n) : "";
-    el.hidden = !n;
   }
 
   function updateModeUi() {
@@ -3652,7 +3663,9 @@
     view = v;
     try {
       localStorage.setItem("lx-mode", v);
-    } catch (e) {}
+    } catch (e) {
+      // Storage throws in private mode and when full; the choice then lasts this visit only.
+    }
     if (writeHistory !== false) syncUrl(true);
     panes.className = "lx-panes is-" + v;
     updateModeUi();
@@ -3769,31 +3782,36 @@
   var lensGroup = document.querySelector(".lx-lenses");
   if (lensGroup) lensGroup.addEventListener("keydown", arrowKeys(".lx-tab"));
 
-  // "state of the machine web" dialog: close button and every [data-sow-open]
-  // trigger (the rail's "?" and the footer link).
-  var sowDialog = document.getElementById("lx-sow-dialog") as HTMLDialogElement;
-  if (sowDialog) {
-    var sowClose = document.getElementById("lx-sow-close");
-    if (sowClose)
-      sowClose.addEventListener("click", () => {
-        sowDialog.close();
-      });
+  // Hide broken OG preview images without inline onerror attributes (CSP).
+  if (machineBody) {
+    machineBody.addEventListener(
+      "error",
+      (e) => {
+        var t = e.target as HTMLElement | null;
+        if (t && t.matches && t.matches(".lx-ogcard img")) t.style.display = "none";
+      },
+      true,
+    );
   }
-  [].forEach.call(document.querySelectorAll("[data-sow-open]"), (b) => {
-    b.addEventListener("click", openStateWeb);
-  });
 
-  // The About dialog: same chrome and dismissal model as the machine-web panel.
-  // Its era cards carry .lx-goto jump buttons, which close the dialog and land
-  // on the lens that proves the era live — via Compare when the current view
-  // hides the lens tabs, mirroring what clicking a tab from Delta does.
+  // Fallback modal openers where Invoker Commands (commandfor="...") are not yet
+  // supported; closing is handled natively by <form method="dialog"> everywhere.
   var abtDialog = document.getElementById("lx-abt-dialog") as HTMLDialogElement;
-  if (abtDialog) {
-    var abtClose = document.getElementById("lx-abt-close");
-    if (abtClose)
-      abtClose.addEventListener("click", () => {
-        abtDialog.close();
+  if (!("commandForElement" in HTMLButtonElement.prototype)) {
+    [].forEach.call(document.querySelectorAll("[data-sow-open]"), (b) => {
+      b.addEventListener("click", openStateWeb);
+    });
+    [].forEach.call(document.querySelectorAll("[data-abt-open]"), (b) => {
+      b.addEventListener("click", () => {
+        if (abtDialog && !abtDialog.open && abtDialog.showModal) {
+          try {
+            abtDialog.showModal();
+          } catch (e) {
+            // showModal throws on a dialog that's already open or detached; the click then does nothing.
+          }
+        }
       });
+    });
   }
 
   // Light dismiss for both dialogs where closedby="any" is missing (Safari, per
@@ -3816,15 +3834,6 @@
       });
     });
   }
-  [].forEach.call(document.querySelectorAll("[data-abt-open]"), (b) => {
-    b.addEventListener("click", () => {
-      if (abtDialog && !abtDialog.open && abtDialog.showModal) {
-        try {
-          abtDialog.showModal();
-        } catch (e) {}
-      }
-    });
-  });
   [].forEach.call(document.querySelectorAll(".lx-goto"), (b) => {
     b.addEventListener("click", () => {
       if (abtDialog && abtDialog.open) abtDialog.close();
@@ -3843,7 +3852,9 @@
   try {
     var savedView = localStorage.getItem("lx-mode");
     if (["both", "human", "machine", "browser", "delta"].indexOf(savedView) >= 0) view = savedView;
-  } catch (e) {}
+  } catch (e) {
+    // Storage throws in private mode and when blocked; the view keeps its default.
+  }
   if (urlState.view !== "both") view = urlState.view;
   if (urlState.lens !== "anatomy") lens = urlState.lens;
   counterfactuals = urlState.counterfactuals;
@@ -3918,7 +3929,9 @@
         run(qp);
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    // A deep link that fails to start leaves the empty form, which still works by hand.
+  }
 
   // ---- WebMCP: the handlers that need THIS WINDOW -----------------------
   //

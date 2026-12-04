@@ -1,10 +1,10 @@
 // ── test-inputs: a diff selects the test files that opened what it changed ──
 import { assert, test } from "./contract-shared.ts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { accesses, changeSince, entry, lockPackages, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
+import { accesses, changeSince, entry, lockPackages, mapArtifact, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
 import type { InputMap } from "../test-inputs.ts";
 
 // tools/test-inputs.ts reads `strace -f -y` logs. These lines are that format,
@@ -144,6 +144,29 @@ test("test-inputs: an edit in place in a listed directory selects its readers, n
   assert.equal(select(MAP, TESTS, { paths: ["src/pages/a.html"], moved: ["src/pages/a.html"] }).why["tools/tests/pages.test.ts"], "lists src/pages");
 });
 
+// bun test's main thread walks the repo for test files, then opens the one it
+// was given. Every listing before that open is the walk, the same for every
+// test, so a dictionary roll that adds a file to src/dict selected the whole
+// suite (gotcha 124). The test's own listings come after the open.
+test("test-inputs: the runner's discovery walk is no input, and the test's own listing still is", () => {
+  const log = [
+    `500 getdents64(9</repo/src/dict>, 0x55d0 /* 40 entries */, 32768) = 2048`,
+    `501 getdents64(10</repo/docs>, 0x55d0 /* 3 entries */, 32768) = 96`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+    `500 getdents64(9</repo/src/content>, 0x55d0 /* 4 entries */, 32768) = 128`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY|O_CLOEXEC) = 11</repo/tools/tests/x.test.ts>`,
+    `500 getdents64(12</repo/src/pages>, 0x55d0 /* 12 entries */, 32768) = 384`,
+  ].join("\n");
+  const found = accesses(log, ROOT, "/repo/tools/tests/x.test.ts");
+  assert.deepEqual(
+    found.filter((a) => a.startup).map((a) => a.path),
+    ["/repo/src/dict", "/repo/src/content"],
+    "the first process's listings before it opens the test, past a failed open; another process's never",
+  );
+  assert.deepEqual(entry(found, TRACKED, ROOT).lists, ["docs", "src/pages"], "the runner's discovery walk leaked into a test's inputs");
+  assert.deepEqual(entry(accesses(log, ROOT), TRACKED, ROOT).lists, ["docs", "src/content", "src/dict", "src/pages"], "with no anchor nothing is startup");
+});
+
 test("test-inputs: a test that lists tracked files reruns when the change adds or removes one", () => {
   assert.ok(select(MAP, TESTS, { paths: ["src/new.ts"], moved: ["src/new.ts"] }).run.includes("tools/tests/ls.test.ts"));
   assert.ok(!select(MAP, TESTS, { paths: ["src/old.ts"] }).run.includes("tools/tests/ls.test.ts"), "an edit in place doesn't");
@@ -235,4 +258,27 @@ test("test-inputs: --sample runs 1 in n of the skipped files, and n turns cover 
   assert.deepEqual(turns.flat().sort(), skip, "3 turns of n=3 run every skipped file once");
   assert.deepEqual(sample(selection, 1, 12345).skip, [], "n=1 runs everything");
   assert.deepEqual(sample({ run: ["r0"], skip: [], why: {} }, 5, 2).run, ["r0"], "nothing skipped, nothing to sample");
+});
+
+test("test-inputs: a fetched artifact moves in only when it is the map alone", () => {
+  const map = JSON.stringify({ commit: "381b6ff9e4292d1bf7ecf2b6430a5d91dd4babbe", files: {} });
+  const artifact = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "test-inputs-artifact-"));
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+    return dir;
+  };
+  const ok = artifact({ "test-inputs.json": map });
+  const extra = artifact({ "test-inputs.json": map, ".env": "BUN_OPTIONS=--preload ./evil.ts\n" });
+  const notMap = artifact({ "test-inputs.json": JSON.stringify({ commit: "main", files: {} }) });
+  const linked = artifact({ "target.json": map });
+  symlinkSync(join(linked, "target.json"), join(linked, "test-inputs.json"));
+  rmSync(join(linked, "target.json"));
+  try {
+    assert.equal(mapArtifact(ok).commit, "381b6ff9e4292d1bf7ecf2b6430a5d91dd4babbe");
+    assert.throws(() => mapArtifact(extra), /holds \.env, test-inputs\.json, not test-inputs\.json alone/);
+    assert.throws(() => mapArtifact(notMap), /is not an input map/);
+    assert.throws(() => mapArtifact(linked), /not test-inputs\.json alone/);
+  } finally {
+    for (const dir of [ok, extra, notMap, linked]) rmSync(dir, { recursive: true, force: true });
+  }
 });

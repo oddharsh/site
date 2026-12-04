@@ -24,7 +24,7 @@ import { parseArgs } from "node:util";
 import { engineVersions, minify } from "spokeshave";
 import { renameForBrotli } from "spokeshave/rename";
 import { minifiedScripts } from "./lib/client-assets.ts";
-import { enginesFor, freshness, PICKS_PATH, readPicks, renameOptions, renamerDigest, SITE_PIPELINES, sourceDigest } from "./lib/minify-picks.ts";
+import { enginesFor, freshness, PICKS_PATH, readPicks, renameOptions, renamerDigest, SITE_PIPELINES, codeDigest } from "./lib/minify-picks.ts";
 import type { Picks } from "./lib/minify-picks.ts";
 
 const { values } = parseArgs({ options: { all: { type: "boolean", default: false } } });
@@ -55,7 +55,7 @@ for (const row of minifiedScripts()) {
   const renamed = renameForBrotli(result.code, renameOptions(row.module));
   picks[row.file] = {
     pipeline: result.pipeline,
-    source_sha256: sourceDigest(source),
+    code_sha256: codeDigest(source),
     engines: enginesFor(pipeline, versions, renamed.map),
     renames: renamed.map,
     // undefined, so JSON leaves the key out, when there is no map to tie it to.

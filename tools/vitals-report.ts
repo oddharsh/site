@@ -20,16 +20,10 @@
 //
 // It reads; it changes nothing. The token is CLOUDFLARE_API_TOKEN when set,
 // else wrangler's login, and needs Account Analytics: Read.
-import { execFile } from "node:child_process";
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
 import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { siteConfig } from "./lib/site-config.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
-
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const run = promisify(execFile);
+import { apiToken } from "./lib/wrangler-bin.ts";
 
 /** Core Web Vitals' published lines: at or under `good`, past `poor`. */
 export const LINES = { LCP: { good: 2500, poor: 4000 }, INP: { good: 200, poor: 500 }, CLS: { good: 0.1, poor: 0.25 } } as const;
@@ -80,12 +74,7 @@ if (import.meta.main) {
   const days = Number(values.days);
   if (!Number.isInteger(days) || days < 1 || days > 90) throw new Error(`--days takes a whole number from 1 to 90, got ${values.days}`);
   const account = String((await siteConfig()).account_id);
-  let token = process.env.CLOUDFLARE_API_TOKEN;
-  if (!token) {
-    const { stdout } = await run(...wranglerCommand(["auth", "token", "--json"]), { cwd: ROOT });
-    token = asText(asRecord(JSON.parse(stdout))?.token) ?? undefined;
-  }
-  if (!token) throw new Error("vitals:report: no CLOUDFLARE_API_TOKEN and wrangler's login returned none; run `bun run wrangler login`");
+  const token = await apiToken();
   const by = values.versions ? ", blob3 AS version" : "";
   const sql = `SELECT blob2 AS path, blob1 AS metric${by}, quantileWeighted(0.75)(double1, _sample_interval) AS p75, sum(_sample_interval) AS views FROM aadhar_vitals WHERE timestamp > NOW() - INTERVAL '${days}' DAY GROUP BY path, metric${values.versions ? ", version" : ""} FORMAT JSON`;
   const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/analytics_engine/sql`, {

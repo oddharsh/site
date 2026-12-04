@@ -94,8 +94,8 @@ skips it.
     covered documents. Event-handler attributes can't be hashed and fail the
     build. Worker-rendered `lunaPage` output hashes its own. Island fragments
     (`islandResponse`, cal's slot list) send `script-src 'self'` with no
-    hashes, since `innerHTML` never runs their scripts. `bun run csp:sweep` is
-    the browser check; perturb one script as its control.
+    hashes, since `innerHTML` never runs their scripts. `bun run browser:check` is
+    the browser check: it records every `securitypolicyviolation` on every page.
     Checked by: `src/worker/tests/contract-worker-pages-hash-their-inline-scripts.test.ts`.
 
 18. **`scrollbar-color` inherits and disables `::-webkit-scrollbar` rules.**
@@ -879,8 +879,9 @@ skips it.
     all three. Writing 14 more that day found two live ones: gotcha 13's
     source walker had read security.ts's typed inits as Responses since
     #494 (70 days), and no check read the four deploy scripts outside
-    infra.json. Register a guard's control in `tools/lib/controls.ts` with
-    the words the guard prints, and run it before you call a check done. A
+    infra.json. Register a guard's control as its own file in
+    `tools/lib/controls/`, named for its id, with the words the guard
+    prints, and run it before you call a check done. A
     control that plants a new file marks it intent-to-add, the way CI sees
     it, unless it sets `untracked` to prove the local case (gotcha 91).
     Checked by: `tools/tests/contract-controls-still-apply.test.ts`, `tools/controls.ts`.
@@ -1392,3 +1393,40 @@ skips it.
     `record.meta` (the flag and a digest of `.build/class-names.json`), and
     `diff` refuses records whose class maps differ unless all used `--classes`.
     Checked by: `tools/tests/contract-a-minify-diff-refuses-plain-records-across-class-maps.test.ts`.
+124. **`bun test`'s own discovery walk is in every test's trace.** Traced
+    selection records what each test process touched, and before `bun test`
+    opens the file it was given, its main thread lists the repo looking for
+    test files: 200 directory listings on 2026-12-02, the same 86 directories
+    for every one of 338 entries. Gotcha 111 stopped an edit in place from
+    matching a listing, but a file added or removed anywhere in those 86
+    still selected the whole suite, and every dictionary roll adds hashed
+    files under `src/dict`. `accesses()` now marks a listing the
+    first process makes before it opens the test file, and `entry()` drops
+    it. A new test file still runs, as one missing from the map. A test that
+    lists a directory itself does so after that open, and keeps it:
+    `contract-long-pages-fold-below-the-screen` lists `src/pages/garage` and
+    `src/pages/lwe`, both also in the walk, which is why subtracting what
+    every test shares would have been wrong. Replayed over the 242 merges
+    from 2026-11-18 to 12-02 against a trace of each rule: 54,608 of 81,796
+    file runs before (66.8%, median 338 a merge, 146 merges over 300),
+    35,065 after (42.9%, median 70, 68 over 300). The control
+    `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+125. **A page drawn from strangers' text is read empty locally, and unbroken
+    text spills out of a box without moving it.** The local harness starts
+    with empty D1, so `browser:check` read /guestbook's empty state and never
+    opened a Serendipity event page. Seeded with worst-case rows on
+    2026-12-02, all four seeded pages scrolled sideways at 320, 360 and 390px:
+    a 60-character guestbook name in a flex row and a 280-character note
+    (/guestbook 1522px wide in a 288px box), and on every event page a
+    contributor badge, an attendee name and a 136-character event title (up
+    to 1545px). The reading said "no leaf found" for most of them, because a
+    box that can't wrap its text keeps its width and lets the text overflow,
+    so no element's box sticks out. Visitor text now carries
+    `overflow-wrap: anywhere` on its container, `tools/lib/worst-case.ts`
+    seeds the stores before every local sweep (the guestbook through its own
+    POST route), and the reading names an element whose text spills. Two
+    limits: an element that clips on purpose (`.sub`'s ellipsis) is skipped,
+    and a header can't carry non-Latin-1 text, so the user agent stays ASCII.
+    The `guestbook-entry-text-unwrapped` control plants the unwrapped note.
+    Checked by: `tools/check-browser.ts`.

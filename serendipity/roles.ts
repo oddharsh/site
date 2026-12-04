@@ -1,7 +1,7 @@
 // What a person does, read from their Luma bio by Clef.
 //
 // The roster ranks people by ROLE_TIERS (serendipity.ts), a seniority regex
-// that tools/serendipity-role-baseline.ts measured on 2026-09-23 at 64% recall
+// that the role baseline (`git show e7b9e2fb:tools/serendipity-role-baseline.ts`) measured on 2026-09-23 at 64% recall
 // and about 90% precision on a held-out hand-labelled sample. Of its 15
 // held-out misses, 9 were job functions no tier names (growth, BD, sales, GTM).
 // A regex grows one phrasing at a time; a decision model reads "Growth @ Corgi"

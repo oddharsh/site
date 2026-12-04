@@ -41,7 +41,9 @@
   var best = 0;
   try {
     best = parseInt(localStorage.getItem(storeKey) || "0", 10) || 0;
-  } catch (e) {}
+  } catch (e) {
+    // Storage throws in private mode and when blocked; the best score starts at 0.
+  }
 
   var CREDIT =
     'understanding check &middot; the idea is <a href="https://www.geoffreylitt.com/2026/07/02/understanding-is-the-new-bottleneck" rel="external">Geoffrey Litt&rsquo;s</a>: ' +
@@ -83,7 +85,9 @@
       best = score;
       try {
         localStorage.setItem(storeKey, String(score));
-      } catch (e) {}
+      } catch (e) {
+        // Storage throws in private mode and when full; the best score then lasts this visit only.
+      }
     }
   }
 

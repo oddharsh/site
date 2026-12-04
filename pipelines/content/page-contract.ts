@@ -150,7 +150,7 @@ export function renderUnderstanding(understanding, skin) {
     .replaceAll("<", "\\u003c")
     .replaceAll("\u2028", "\\u2028")
     .replaceAll("\u2029", "\\u2029");
-  return `<script type="application/json" id="luq-data">\n${payload}\n</script>\n<script src="/quiz.js" defer></script>`;
+  return `<script type="application/json" id="luq-data">\n${payload}\n</script>\n<script type="island" src="/quiz.js" data-near="${skin === "lwe" ? "#compose" : "#luq"}"></script>`;
 }
 
 // Authoring guide: the shape every garage/lwe page owes its reader, beside the

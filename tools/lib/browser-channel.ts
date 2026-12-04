@@ -14,8 +14,8 @@
 // Playwright's own error naming the channel, so this does not restate the
 // list. Unset means what it always meant.
 //
-//   CHROME_CHANNEL=chrome-canary bun run csp:sweep
-//   CHROME_CHANNEL=chrome-beta bun run csp:sweep
+//   CHROME_CHANNEL=chrome-canary bun tools/lens-seed.ts
+//   CHROME_CHANNEL=chrome-beta bun tools/lens-seed.ts
 //
 // A function rather than a constant so a test can set the variable and read
 // the result without re-importing the module.

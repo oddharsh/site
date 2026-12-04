@@ -18,12 +18,16 @@
 // `validate` and fails when a mutation's anchor text has moved, so a refactor
 // that strands a control has to update it in the same PR.
 //
-// Adding one: write the edit that reintroduces the bug, run
+// Adding one: write it as its own file, tools/lib/controls/<id>.ts, exporting
+// `control` (a ControlFile). Write the edit that reintroduces the bug, run
 // `bun run controls -- <id>`, and copy the line the check prints into `expect`.
+// Every control appended to the one array below collided with the others: on
+// 2026-12-02 and 03 the property-test PRs needed 6 conflict merges in this file,
+// and a file per control adds a path no other PR touches.
 // An `expect` that matches any failure is a control that can't tell a crash
 // from a catch, so quote the check's own words.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suiteFiles } from "./test-roots.ts";
@@ -95,13 +99,45 @@ const contract = (name: string) => {
 // luck, 1 push in 5, and hide a selector that missed it.
 const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
+/** What a control file gets handed, so it imports only types from this module:
+ *  a runtime import back here would be a cycle through the top-level await below. */
+export interface ControlKit {
+  contract: typeof contract;
+  BUILD: string[];
+  NARROWED: string[];
+}
+export type ControlFile = (kit: ControlKit) => Control;
+
+const FILED_DIR = new URL("./controls/", import.meta.url);
+const filed = await Promise.all(
+  readdirSync(FILED_DIR)
+    .filter((name) => name.endsWith(".ts"))
+    .sort()
+    .map(async (name) => {
+      const module: { control?: ControlFile } = await import(new URL(name, FILED_DIR).href);
+      if (!module.control) throw new Error(`tools/lib/controls/${name} exports no \`control\``);
+      const c = module.control({ contract, BUILD, NARROWED });
+      // The file name is the id, so the filesystem keeps ids unique and `ls` finds one.
+      if (`${c.id}.ts` !== name) throw new Error(`tools/lib/controls/${name} holds the control ${c.id}; name the file ${c.id}.ts`);
+      return c;
+    }),
+);
+
+// Older controls live inline below. New ones go in tools/lib/controls/.
 export const CONTROLS: Control[] = [
+  ...filed,
   {
-    id: "paint-diff-planted-control-blind",
-    plants: "paint:diff passes a planted control whether or not its metric moved, so a blind instrument reads sighted",
-    mutations: [{ file: "tools/lib/paint-diff.ts", find: "return must.filter((metric) => !r[metric].moved);", replace: "return [];" }],
-    run: contract("contract-paint-diff-flags-a-move-and-not-noise"),
-    expect: /a planted shift that never moved CLS must read blind/,
+    id: "ssrf-floor-refuses-names-starting-fc-or-fd",
+    plants: "the unique-local check tests the host string for an fc or fd prefix, so it refuses fdic.gov and fcbarcelona.com along with fd00::1",
+    mutations: [
+      {
+        file: "src/worker/lib/public-fetch.ts",
+        find: "if (/^f[cd][0-9a-f]{2}:/.test(h)) return true;",
+        replace: 'if (h.startsWith("fc") || h.startsWith("fd")) return true;',
+      },
+    ],
+    run: contract("contract-public-fetch-keeps-fc-and-fd-names-public"),
+    expect: /seed 64512, case 0: https:\/\/FCf\.com\/ was refused/,
   },
   {
     id: "paint-diff-unplanted-control-blind",
@@ -338,6 +374,20 @@ export const CONTROLS: Control[] = [
     mutations: [{ file: "design/styles.css", find: '@import "tokens/bevels.css";', replace: `@import "tokens/bevels.css";\n@import "tokens/${"fonts"}.css";` }],
     run: contract("contract-design-fonts-stay-unloaded"),
     expect: /@import of tokens\/fonts\.css/,
+  },
+  {
+    id: "guestbook-entry-text-unwrapped",
+    plants: "a guestbook entry's visitor text can't break inside a word, so the seeded 280-character unbroken note drags /guestbook sideways on a phone",
+    gotcha: 125,
+    mutations: [
+      {
+        file: "src/worker/guestbook.ts",
+        find: "border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }",
+        replace: "border-bottom: 1px solid var(--rule); }",
+      },
+    ],
+    run: ["node", "tools/check-browser.ts", "--only", "/guestbook", "--viewport", "phone"],
+    expect: /FAIL {2}scroll \/guestbook {2}320px: main#main\.content is \d+px in a 288px box: .*blockquote\.\S+ text \+\d+px/,
   },
   {
     id: "homepage-reads-an-undefined-token",
@@ -847,6 +897,14 @@ export const CONTROLS: Control[] = [
     expect: /a push to main must find no map and run the whole suite/,
   },
   {
+    id: "test-inputs-keeps-the-discovery-walk",
+    plants: "entry() keeps the listings bun test's discovery walk makes, so adding any file under src/dict selects the whole suite",
+    gotcha: 124,
+    mutations: [{ file: "tools/test-inputs.ts", find: "    if (listed && startup) continue;\n", replace: "" }],
+    run: contract("contract-test-inputs-select-what-a-diff-can-reach"),
+    expect: /the runner's discovery walk leaked into a test's inputs/,
+  },
+  {
     id: "codeql-skips-a-push-to-tools",
     plants: "CodeQL's push trigger ignores tools/**, so a change to analyzed code ships unscanned",
     mutations: [
@@ -1037,6 +1095,20 @@ export const CONTROLS: Control[] = [
     expect: /diff compared plain records across class maps/,
   },
   {
+    id: "minify-pick-keys-on-raw-source",
+    plants: "a pick is keyed on the source's bytes again, so a comment edit ships oxc's fallback and re-mints every /a/ URL",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "  return sourceDigest(tree);\n", replace: "  return sourceDigest(source);\n" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a comment line in an empty catch staled the pick/,
+  },
+  {
+    id: "minify-pick-key-ignores-annotations",
+    plants: "the pick key drops every comment, so adding a @__PURE__ annotation keeps a pick fresh while the engines drop the call",
+    mutations: [{ file: "tools/lib/minify-picks.ts", find: "if (READ_COMMENT.test(text)) comments.push(", replace: "if (false) comments.push(" }],
+    run: contract("contract-a-comment-edit-keeps-a-minify-pick-fresh"),
+    expect: /a @__PURE__ annotation kept the pick fresh/,
+  },
+  {
     id: "contract-shared-imports-a-worker-module",
     plants: "contract-shared.ts re-exports a Worker module again, so every test's trace reads it and a change there reruns the suite",
     gotcha: 111,
@@ -1094,6 +1166,20 @@ export const CONTROLS: Control[] = [
     expect: /image_inspect output: an object with no fields/,
   },
   {
+    id: "accept-tie-goes-to-html",
+    plants: "wantsMarkdown breaks an equal-q tie toward HTML, so text/markdown, text/html, */* (what Claude Code sends) gets markup",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "  if (markdownQ !== htmlQ) return markdownQ > htmlQ;", replace: "  return markdownQ > htmlQ;" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case 5: wantsMarkdown on/,
+  },
+  {
+    id: "accept-wildcard-overrides-a-refusal",
+    plants: "acceptQ takes the highest q of any matching range, so */* lifts an explicit text/markdown;q=0 back to 1",
+    mutations: [{ file: "src/worker/lib/http.ts", find: "    if (rank > specificity) {", replace: "    if (q > best) {" }],
+    run: contract("contract-accept-negotiation-agrees-with-a-reference"),
+    expect: /seed 1331428443, case \d+: wants(Markdown|Json) on/,
+  },
+  {
     id: "inbox-mail-prints-the-author-unescaped",
     plants: "the /inbox mail island prints a webmention's author without escaping it, so a sender's name can carry markup",
     gotcha: 111,
@@ -1108,51 +1194,103 @@ export const CONTROLS: Control[] = [
     expect: /contract-inbox-and-census-are-built-documents\.test\.ts:\n[\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
   },
   {
-    id: "claim-goes-unrecorded",
-    plants: "a page says 'currently' with no record of when it was verified",
+    id: "json-script-renumbers-a-literal",
+    plants: "minifyJsonScript serializes through a plain JSON.parse again, with the literal guard gone, so 9007199254740993 ships as 9007199254740992",
     mutations: [
-      {
-        file: "src/pages/garage/vt-check.html",
-        find: "This diagnostic pair keeps its own opt-in",
-        replace: "This diagnostic pair currently keeps its own opt-in",
-      },
+      { file: "tools/lib/json-script.ts", find: "JSON.stringify(JSON.parse(body, preserveNumbers))", replace: "JSON.stringify(JSON.parse(body))" },
+      { file: "tools/lib/json-script.ts", find: "if (!isDeepStrictEqual(before, after)) {", replace: "if (before === after) {" },
     ],
-    run: contract("contract-every-claim-has-a-fresh-record"),
-    expect: /1 unmarked claim\(s\)[\s\S]*src\/pages\/garage\/vt-check\.html:\d+: "currently"/,
+    run: contract("contract-json-script-keeps-every-literal"),
+    expect: /seed 3460014805, case 13: /,
   },
   {
-    id: "claim-measurement-expires",
-    plants: "a hand-measured claim's record is older than MEASURED_MAX_AGE_DAYS",
-    mutations: [
-      {
-        file: "src/worker/claims.json",
-        find: '"check": { "kind": "measured", "on": "2026-07-30", "how": "a cold incognito capture: 133 requests, all to one host" }',
-        replace: '"check": { "kind": "measured", "on": "2025-07-30", "how": "a cold incognito capture: 133 requests, all to one host" }',
-      },
-    ],
-    run: contract("contract-every-claim-has-a-fresh-record"),
-    expect: /csp-img-src-self-only: verified 2025-07-30, expired 2026-01-26/,
+    id: "min-css-literal-reads-source-as-value",
+    plants: "the /*min*/ splice hands Lightning CSS a template literal's source text instead of its value, so terminal.ts's \\n reaches CSS as an escaped n",
+    mutations: [{ file: "tools/lib/css-literal.ts", find: "    const cooked = cookTemplate(raw);", replace: "    const cooked = raw;" }],
+    run: contract("contract-min-css-literals-round-trip-any-escape"),
+    expect: /seed 3832152806, case 0: the minifier saw /,
   },
   {
-    id: "claim-title-drifts",
-    plants: "a page's claim span keeps an old title after its record changed",
-    mutations: [
-      {
-        file: "src/pages/garage/vt-check.html",
-        find: 'data-claim="site-view-transitions-off" title="Verified by a contract test on every release"',
-        replace: 'data-claim="site-view-transitions-off" title="Verified 2026-07-30: by hand"',
-      },
-    ],
-    run: contract("contract-every-claim-has-a-fresh-record"),
-    expect: /site-view-transitions-off's title drifted from its record/,
+    id: "histogram-decoder-reads-absolute-levels",
+    plants: "unpackHistogram reads each wire character as an absolute level, as build.ts's private copy did after the encoder moved to modulo deltas",
+    mutations: [{ file: "tools/photos/build-histogram-index.ts", find: "const level = (previous + wire) % HIST_LEVELS;", replace: "const level = wire;" }],
+    run: contract("contract-histogram-packing-round-trips"),
+    expect: /seed 4107535107, case 0: unpack\(pack\(h\)\) is not h at 64 levels/,
   },
   {
-    id: "claim-view-transitions-come-back",
-    plants: "luna.css opts the whole site back in to cross-document view transitions",
+    id: "raw-text-close-reads-a-longer-tag-name-as-a-close",
+    plants: "closeTagSource loses its lookahead, so </scriptfoo> inside a script body ends the script and the rest of the body reads as prose",
+    mutations: [{ file: "tools/lib/html-raw-text.ts", find: "`</${tag}(?=[\\\\t\\\\n\\\\f\\\\r />])[^>]*>`", replace: "`</${tag}[^>]*>`" }],
+    run: contract("contract-raw-text-ends-agree-across-readers"),
+    expect: /seed 2449225041, case \d+, close .*, readDocument markdown: a script body leaked/,
+  },
+  {
+    id: "page-loads-ends-a-script-only-at-a-bare-close",
+    plants: "pageLoads ends an inline script only at </script>, so </script > runs it on and an /a/ path in the prose after it counts as an import (91fc3551)",
     mutations: [
-      { file: "src/styles/luna.css", find: ".claim { text-decoration:", replace: "@view-transition { navigation: auto; }\n.claim { text-decoration:" },
+      { file: "tools/lib/user-bytes.ts", find: '([\\\\s\\\\S]*?)${closeTagSource("script")}`, "gi");', replace: '([\\\\s\\\\S]*?)<\\\\/script>`, "gi");' },
     ],
-    run: contract("contract-claims-hold"),
-    expect: /only the vt-check mule pair may opt in/,
+    run: contract("contract-raw-text-ends-agree-across-readers"),
+    expect: /seed 2449225041, case 0, close "<\/ScRiPT\\t\\n bar>", pageLoads/,
+  },
+  {
+    id: "webmention-credits-a-link-in-an-inert-region",
+    plants: "linksTo scans the raw source, so a link in a comment, <script> or <textarea> verifies a mention (b558b3f4)",
+    mutations: [
+      { file: "src/worker/webmention.ts", find: "for (const m of documentContent(html).matchAll(", replace: "for (const m of String(html).matchAll(" },
+    ],
+    run: contract("contract-webmention-a-link-is-only-a-rendered-link"),
+    expect: /seed 3042489332, case 3:/,
+  },
+  {
+    id: "webmention-discovery-reads-rel-by-word-boundary",
+    plants: 'endpoint discovery matches rel by word boundary, so rel="not-webmention" is taken as the endpoint (a1700d5e, webmention.rocks test 12)',
+    mutations: [
+      { file: "src/worker/webmention-send.ts", find: '.some((t) => t.toLowerCase() === "webmention");', replace: ".some((t) => /\\bwebmention\\b/i.test(t));" },
+    ],
+    run: contract("contract-webmention-discovery-skips-every-decoy"),
+    expect: /seed 2708475230, case 0:/,
+  },
+  {
+    id: "twin-links-an-executing-scheme",
+    plants: "readDocument drops only an href that starts with the bytes javascript:, so data:, vbscript: and DaTa: reach a twin as links (3531a06b)",
+    mutations: [{ file: "tools/lib/html-to-md.ts", find: "executesRatherThanAddresses(href)) {", replace: 'href.startsWith("javascript:")) {' }],
+    run: contract("contract-twins-never-link-an-executing-scheme"),
+    expect: /seed 892444779, case 0, markdown: /,
+  },
+  {
+    id: "ssrf-floor-misses-the-v4-mapped-hex-spelling",
+    plants: "the SSRF floor reads only the dotted spelling of a v4-mapped address, so [::ffff:a9fe:a9fe] (what new URL() makes of the metadata address) passes",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "if (zeroBefore(5) && groups[5] === 0xffff)", replace: "if (false)" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 1098915573, case 0: https:\/\/\[::ffff:192\.168\.96\.202\]/,
+  },
+  {
+    id: "ssrf-floor-unwraps-only-the-v4-mapped-prefix",
+    plants: "the SSRF floor unwraps only ::ffff:0:0/96, so the v4-translated [::ffff:0:a9fe:a9fe] reaches the metadata address",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: "if (zeroBefore(4) && groups[4] === 0xffff && groups[5] === 0)", replace: "if (false)" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 8194, case 0: https:\/\/\[::ffff:0:6458:6706\]/,
+  },
+  {
+    id: "ssrf-floor-misses-a-trailing-dot",
+    plants: "the SSRF floor compares a host before stripping its trailing dot, so printer.local. passes where printer.local is refused",
+    mutations: [{ file: "src/worker/lib/public-fetch.ts", find: '    .replace(/\\.$/, "");', replace: "    ;" }],
+    run: contract("contract-public-fetch-refuses-every-spelling"),
+    expect: /seed 1243210757, case \d+: https:\/\/\S+\.(:443)?\//,
+  },
+  {
+    id: "coffee-ledger-cap-off-by-one",
+    plants: "the coffee ledger lets a day take one booking past its daily cap",
+    mutations: [
+      {
+        file: "cal/src/ledger.ts",
+        find: 'if (day >= limits.daily || week >= limits.weekly) return "cap";',
+        replace: 'if (day > limits.daily || week >= limits.weekly) return "cap";',
+      },
+    ],
+    // cal's suite reads cal/bunfig.toml, so it runs from cal/.
+    run: ["bun", "--cwd=cal", "test", "test/ledger-properties.test.ts"],
+    expect: /CapHeld: 2 holders on \d{4}-\d{2}-\d{2}, daily limit 1/,
   },
 ];

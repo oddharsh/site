@@ -39,7 +39,7 @@ byte for byte? Then it's `public/`. The site config is `cloudflare.config.ts` +
 ```bash
 bun run dev                 # cf dev on config/dev + Counter beside it (needs `bun add -g cf`)
 bun run build               # stage .build/ (minify, hash /a/ assets, twins, dictionaries)
-bun run check:fast          # lint + format + typecheck + test, in parallel
+bun run check:fast          # lint + format + typecheck + the tests an edit can reach (`test:map` fetches the map)
 bun run lint                # bun lint (built in), type-aware
 bun run format              # bun fmt; `format:check` is what validate runs
 bun run typecheck
@@ -82,8 +82,9 @@ probes) is in `package.json` and [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
   cal's tests and photo-metrics' cargo tests.
 - Measure before you claim, and run the control that would show your
   instrument can fail. Most gotchas are an instrument that couldn't. When
-  the instrument is a check, write the control into `tools/lib/controls.ts`
-  so it reruns on every push instead of once in a PR body (gotcha 90).
+  the instrument is a check, write the control as its own file in
+  `tools/lib/controls/` so it reruns on every push instead of once in a PR
+  body (gotcha 90).
 - Comments record what the code can't say: a decision and its measured
   reason, a constraint, what breaks if this changes. Read
   [docs/COMMENTS.md](docs/COMMENTS.md) before writing or cutting them.

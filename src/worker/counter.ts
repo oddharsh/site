@@ -54,7 +54,9 @@ async function mirrorCount(env, n, force = false) {
       if (Number.isFinite(written) && Date.now() - written < MIRROR_TTL * 1000) return;
     }
     await env.RN_KV.put(COUNT_KEY, String(n), { metadata: { t: Date.now() } });
-  } catch {} // a missed mirror costs staleness, never the response
+  } catch {
+    // a missed mirror costs staleness, never the response
+  }
 }
 
 // ── GET /hit — the counter's tick endpoint, and an odometer if you ask for one ──
@@ -140,7 +142,9 @@ export async function handleHit(request, env, ctx, url = new URL(request.url)) {
     try {
       const v = env.RN_KV && (await env.RN_KV.get(COUNT_KEY, { cacheTtl: MIRROR_TTL }));
       if (v != null) n = Number(v);
-    } catch {}
+    } catch {
+      // A KV failure answers n: null, which reads as unknown.
+    }
     return jsonResponse({ n: Number.isFinite(n) ? n : null }, 200, { "x-robots-tag": "noindex" }, { pretty: false });
   }
 

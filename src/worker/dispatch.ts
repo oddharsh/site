@@ -299,7 +299,9 @@ export function createDispatch(handlers: DispatchHandlers) {
           mc: mcpEra?.client,
         }),
       );
-    } catch {}
+    } catch {
+      // A log line that won't serialize is dropped; the response still goes out.
+    }
     // noindex EVERY hostname that is not the canonical site, not just previews.
     // `cal.aadhar.sh` is a declared zone route that mostly 404s, but /coffee* really
     // does serve there, and cal's own templates carry no rel=canonical — so the

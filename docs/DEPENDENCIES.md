@@ -173,17 +173,14 @@ undici@7.29.1
         └─ dev lwe-ask@workspace (requires https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf)
 ```
 
-`bun test --parallel=4 --no-isolate --timeout=30000` runs the suite's files
-four at a time. On CI, where it counts, the `validate` test step went from
-15-18s sequential to 7-10s (92 files, 2026-09-10); a version keeping the
-`--isolate` that `--parallel` implies measured 15s, inside the sequential
-range, so the win there is the isolation flag rather than the parallelism. On a
-macOS laptop, where a process spawn costs far more, it is 37s to 19s. These
-flags are measured rather than defaulted: more workers only starve the
-interpreters these tests spawn, `--isolate` (which `--parallel` implies unless
-you decline it) costs about 35% more CPU for a guarantee this suite does not
-need, and the runner's 5s per-test default is what breaks first under
-contention. `--timings=config/test-timings.json` (2026-10-19) starts the
+`bun test --parallel=4 --isolate --timeout=30000` runs the suite's files
+four at a time, each in a fresh global. On 2026-09-10 (92 files) isolation
+cost about 35% more CPU and the suite declined it: CI's `validate` test step
+read 15s isolated against 7-10s shared. Re-measured 2026-12-01 on bun 1.4.6
+(331 files), it costs about 2.5ms of CPU a file and no measurable wall time,
+so the suite isolates again. These flags are measured rather than defaulted:
+more workers only starve the interpreters these tests spawn, and the runner's
+5s per-test default is what breaks first under contention. `--timings=config/test-timings.json` (2026-10-19) starts the
 slowest files first, since three spawn-bound files now carry 57s of the
 suite's 98s and the longest one sets the floor. That's a laptop win (about
 22%); CI measured no change, because there the cpu-sweep contract test alone
@@ -197,9 +194,8 @@ local run.** That is why 22 tools walk directories with `readdirSync` rather tha
 `Bun.Glob`, why `check-tools.ts` walks `PATH` by hand rather than calling
 `Bun.which`, and why TOML is read by `tools/lib/toml.ts` rather than `Bun.TOML`:
 its two consumers (`tools/lib/dependency-docs.ts` and `tools/lib/retired.ts`)
-are each imported by a test. That module replaced `smol-toml` on 2026-10-08. Two files are audited exceptions today, each
-run only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`)
-and `gen-repo-card.ts` (`Bun.WebView`, `Bun.write`). No scanner enforces this. `bun run test:node` in CI is the
+are each imported by a test. That module replaced `smol-toml` on 2026-10-08. One file is an audited exception today, run
+only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`). No scanner enforces this. `bun run test:node` in CI is the
 enforcement, and it fails by name.
 
 Available, measured, and deliberately not wired in: `bun test --shard` with
@@ -441,7 +437,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- @cloudflare/config 1.0.0-rc.5 is the exact root pin for the helpers
+- @cloudflare/config 1.0.0-rc.6 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -457,7 +453,16 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- Oxc Minify 0.160.0 and Lightning CSS 1.33.0 are exact root pins for the
+- everystate 0.4.6, a TLA+ model checker, is an exact root pin since
+  2026-12-01 for `bun run model:check` (`cal/model/`), which
+  `.github/workflows/model.yml` runs when the models or the pin move. It
+  lives in the root manifest because `cal/package.json` keeps no
+  devDependencies. It has no install scripts: a node launcher runs the
+  prebuilt binary from `native/<platform>-<arch>` (linux-x64 and darwin-arm64
+  both ship), which costs node's startup on each of check.ts's 15 runs. 0.4.1
+  is the version the model's results were recorded with. 0.4.2 to 0.4.6 exist,
+  and a bump is its own PR, checked against `check.ts --full`.
+- Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers. Their platform-specific optional
   packages run only in the build environment; they add no browser or Worker
   runtime dependency. A bump PR's review should read their release notes for output,
@@ -482,6 +487,13 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
+- acorn 8.19.0 is an exact root pin, since 2026-12-01, for the key a minify
+  pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
+  parsed program, so a comment edit keeps a pick fresh. It was already in the
+  lockfile as terser's dependency and has none of its own. A bump that changes
+  the tree it builds stales every pick once, and `minify:pick` re-picks them;
+  it can't keep a pick fresh that should have gone stale unless two different
+  programs come to parse to the same tree.
 - **The linter is Bun's, as of 2026-10-15.** `bun run lint`, a required step
   in `validate`, runs `bun lint --type-aware`, which read `.oxlintrc.json` as
   it stood and runs the type-aware rules against the same programs Bun's
@@ -620,14 +632,14 @@ does not make a failed write safe to ignore.
   age floor elapsed. That delay needed no permanent package exemption:
   `minimumReleaseAgeExcludes` matches a package name across future versions,
   so adding one to bypass a same-day delay would outlive its reason.
-- playwright-core 1.65.1 is the exact root pin for the browser probes. It was
+- playwright-core 1.65.2 is the exact root pin for the browser probes. It was
   caret-ranged until 2026-09-10, on the reasoning that it drives the locally
   installed Google Chrome rather than a bundled browser, so there was no exact
   pin worth stating. That argument is about the BROWSER, and it left the half a
   lockfile CAN hold still floating. The scope it also rested on had gone stale:
   "only `tools/photos/gen-og-cards.ts` uses it, and no CI job and no deploy path
-  touches it" was true when written and is now four callers (`csp-sweep`,
-  `lens-seed`, `check-agent`, `gen-og-cards`) plus
+  touches it" was true when written and is now three callers (`lens-seed`,
+  `check-agent`, `gen-og-cards`) plus
   [`og-cards.yml`](../.github/workflows/og-cards.yml), which drives it in CI and
   COMMITS the PNGs it bakes. Those cards are `unverifiable` in
   `config/derivations.json`, since the homepage draws a random 12 of 158 photos

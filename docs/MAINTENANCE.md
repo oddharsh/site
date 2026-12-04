@@ -272,12 +272,12 @@ before the soonest `exp`. Either answer clears it:
 
 cf-garage, lwe-ask, lens-reader and aadhar-counter each get their own Workers
 Builds trigger, connected to this repository. `bun tools/aux-builds.ts` prints
-the plan and `--apply` creates them through Cloudflare's `cf` CLI; it skips a
-Worker that already has a trigger. Run it from a workstation logged in with
-`bun run cf auth login`, because nothing in CI can do this: its token is read-only
-by design. The dashboard path (Workers & Pages > the Worker > Settings > Builds)
-works too. Every trigger uses the same settings except the variable and the
-watch paths:
+the plan and `--apply` creates them through Cloudflare's `cf` CLI. For a Worker
+that already has a trigger, it changes only the watch paths, to match the file.
+Run it from a workstation logged in with `bun run cf auth login`, because
+nothing in CI can do this: its token is read-only by design. The dashboard path
+(Workers & Pages > the Worker > Settings > Builds) works too. Every trigger
+uses the same settings except the variable and the watch paths:
 
 | setting | value |
 |---|---|
@@ -293,11 +293,13 @@ watch paths:
 | cf-garage | `cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
 | lwe-ask | `lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
 | lens-reader | `lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
-| aadhar-counter | `counter` | `counter/*`, `cal/src/reservation.ts`, `src/worker/lib/*` |
+| aadhar-counter | `counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
 
 The watch paths are each Worker's own directory plus everything outside it
 that it imports. If a Worker gains an import from somewhere else, add that
-path here, in `tools/aux-builds.ts` and on the live trigger, or a change there won't redeploy it.
+path here and in `tools/aux-builds.ts`, then run
+`bun tools/aux-builds.ts --apply`, which brings the live trigger's watch
+paths in line. Until then, a change there won't redeploy it.
 `bun.lock` is left out on purpose: the nightly wrangler bump would otherwise
 redeploy all four with unchanged code. The counter's deploy must stay
 `deploy` (never `versions upload`), because it owns a Durable Object.
@@ -1347,8 +1349,8 @@ release path; this workflow is advisory by construction and holds only a
 GITHUB token with `issues: write`.
 
 `CHROME_CHANNEL` is the one knob shared with every other Playwright probe here
-(`csp:sweep`, `lens-seed`, the OG cards, ...):
-`CHROME_CHANNEL=chrome-canary bun run csp:sweep` drives Canary, and unset means the stable Chrome it always meant.
+(`lens-seed`, the OG cards, ...):
+`CHROME_CHANNEL=chrome-canary bun tools/lens-seed.ts` drives Canary, and unset means the stable Chrome it always meant.
 
 ## Re-pick a client script's minifier (`bun run minify:pick`)
 
@@ -2158,11 +2160,9 @@ Separate generator, separate size, separate destination. GitHub's social preview
 is **1280x640** and it is uploaded through the repository settings, not served by
 this site, so it lives in `.github/` rather than `public/og/` and no page links it.
 
-```bash
-bun run repo-card                        # both variants, into .github/
-bun run repo-card desktop                # just one (desktop | card)
-bun run repo-card --out /tmp/preview     # somewhere throwaway
-```
+The generator, `tools/gen-repo-card.ts`, was deleted on 2026-12-02 because it
+had not run since 2026-08. The committed card in `.github/` stays; restore the
+generator with `git show e7b9e2fb:tools/gen-repo-card.ts`.
 
 Two variants ship because the card has two honest jobs:
 
@@ -2174,8 +2174,8 @@ Two variants ship because the card has two honest jobs:
   at all: desktop icons, the window, the taskbar, real photos. It is generated on
   demand and **deliberately not committed**: the homepage draws a random 12 of
   158 photos per request, so every run would land a different PNG in the diff,
-  the same non-determinism that keeps `og-cards.yml` dispatch-only. Run
-  `bun run repo-card desktop` when you want one for a talk or a post.
+  the same non-determinism that keeps `og-cards.yml` dispatch-only. Restore
+  the generator when you want one for a talk or a post.
 
 The chips are COUNTED from `config/site-manifest.json` and
 `public/images/hashes.json` rather than typed, because a card outlives most of what

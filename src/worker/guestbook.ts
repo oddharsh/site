@@ -400,9 +400,10 @@ code { font-family: var(--font-mono); font-size: var(--text-2xs); }
 .gb-sub, .gb-terms { font-size: var(--text-xs); color: var(--ink-soft); margin: 0 0 10px; max-width: 66ch; line-height: 1.5; }
 .gb-example { font-family: var(--font-mono); font-size: var(--text-2xs); background: var(--paper-cool); border: 1px solid var(--rule); padding: 8px 10px; margin: 0 0 8px; overflow-x: auto; white-space: pre; }
 .gb-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--frame); background: var(--paper-cool); }
-.gb-entry { padding: 9px 12px; border-bottom: 1px solid var(--rule); }
+.gb-entry { padding: 9px 12px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .gb-entry:last-child { border-bottom: 0; }
 .gb-head { display: flex; gap: 10px; align-items: baseline; font-size: var(--text-body); }
+.gb-head b { min-width: 0; }
 .gb-head time { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--slate-55); }
 .gb-why { font-size: var(--text-xs); margin-top: 3px; }
 .gb-why span { color: var(--slate-55); }

@@ -1,14 +1,14 @@
 # Test-only Workers runtime configuration. Production deployment belongs to the
 # root aadhar-sh Worker (`../cloudflare.config.ts`); this file exists only because
 # cal/test/harness.ts boots the Cal module through wrangler's createTestHarness,
-# which needs a small config to emulate its KV and vars.
+# which needs a small config to emulate its KV, Durable Object and vars.
 name = "cal-aadhar-sh-tests"
 # Resolved literally, by the harness and by any wrangler command, so a wrong path
 # fails cal's suite. It said `src/index.js` from the TypeScript conversion until
 # 2026-08-23 while the old Vitest pool, which mapped `.js` onto `.ts`, stayed
 # green; tools/tests/contract-every-wrangler-entry-point-exists.test.ts now checks it.
-main = "src/index.ts"
-compatibility_date = "2026-11-27"
+main = "test/harness-entry.ts" # cal's routes plus the Counter class, see that file
+compatibility_date = "2026-11-29"
 # 2026-11-27 enables `new_module_registry` and `enable_request_signal` by default,
 # matching the root cloudflare.config.ts.
 compatibility_flags = []
@@ -17,12 +17,15 @@ compatibility_flags = []
 binding = "BOOKINGS"
 id = "37acb65118fe485583a90a94cb89365e"
 
-# The per-booking expiry timer (cal/src/workflow.ts, re-exported from src/index.ts).
-# Lets the harness create and introspect BookingWorkflow instances.
-[[workflows]]
-name = "cal-booking-expiry"
-binding = "BOOKING_WORKFLOW"
-class_name = "BookingWorkflow"
+# The booking ledger (cal/src/ledger.ts), on the real Counter class. Production
+# binds it from aadhar-counter; here test/harness-entry.ts exports it.
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counter"]
 
 [vars]
 HOST_TIMEZONE = "America/New_York"

@@ -273,7 +273,7 @@ async function capture(browser, url) {
       accessibilityTree: tree,
       screenshot: b64 && !shotTooBig ? "data:image/png;base64," + b64 : null,
       screenshotDropped: shotTooBig ? Math.round(b64.length * 0.75) : 0,
-      webmcp: { status: "lab-required", detail: "Runtime WebMCP listing requires the local Browser Run Chrome-beta lab. Use tools/lens-webmcp.ts." },
+      webmcp: { status: "lab-required", detail: "Runtime WebMCP listing requires the local Browser Run Chrome-beta lab." },
       // Both of these are read by a human deciding how much to trust the pane, so
       // neither one pretends this came off the edge.
       fetchedBy: "Local headless Chrome (Cloudflare Browser Run budget exhausted)",

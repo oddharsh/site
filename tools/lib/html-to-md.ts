@@ -32,6 +32,10 @@ function executesRatherThanAddresses(href) {
   return UNSAFE_SCHEME.test(href.slice(i));
 }
 
+// An href the way the URL parser reads it: every tab, newline and CR deleted.
+// That is why `java\tscript:` runs, and a Markdown destination can't hold one.
+const linkTarget = (href: string | undefined) => (href || "").replace(/[\t\n\r]/g, "");
+
 // void elements never have children and never close
 const VOID = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 
@@ -283,6 +287,9 @@ const IMPLIED_CLOSE = {
 
 const ENTITIES = {
   amp: "&",
+  colon: ":",
+  Tab: "\t",
+  NewLine: "\n",
   lt: "<",
   gt: ">",
   quot: '"',
@@ -648,7 +655,7 @@ function renderInline(nodes, ctx) {
       }
       case "a": {
         const inner = renderInline(n.children, ctx).trim();
-        const href = n.attrs.href || "";
+        const href = linkTarget(n.attrs.href);
         if (!inner) break;
         // in-page anchors carry nothing for a reader, and a script-bearing
         // scheme carries worse than nothing: a twin is the agent-facing copy of
@@ -830,7 +837,7 @@ function renderBlocks(nodes, ctx, depth = 0) {
           .filter(Boolean)
           .join(" · ");
         if (!inner) break;
-        const href = n.attrs.href || "";
+        const href = linkTarget(n.attrs.href);
         out.push(!href || href.startsWith("#") || executesRatherThanAddresses(href) ? inner : `[${inner}](${absolute(href, ctx.origin)})`);
         break;
       }

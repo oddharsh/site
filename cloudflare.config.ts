@@ -4,8 +4,8 @@
 // This replaced wrangler.jsonc on 2026-09-28, translated by hand. `cf migrate`
 // refused it, reporting that Workflow bindings "are not supported by the new
 // config", which is a gap in the MIGRATOR rather than the format:
-// @cloudflare/config has `exports.workflow` and `bindings.workflow`, and both
-// Workflows below use them. The upload is byte-identical to the jsonc's, index.js
+// @cloudflare/config has `exports.workflow` and `bindings.workflow`, and the
+// Workflow below uses them. The upload is byte-identical to the jsonc's, index.js
 // sha256 for sha256 under `wrangler deploy --dry-run --outdir`.
 //
 // EVERY WRANGLER COMMAND THAT READS THIS FILE PASSES `--x-new-config` and runs
@@ -45,7 +45,7 @@ const worker = defineWorker({
   // forwards client aborts to outbound subrequests, which would cancel
   // `waitUntil` work that intentionally outlives the response (cal's six Resend
   // sends, webmention.ts post-202 processing).
-  compatibilityDate: "2026-11-27",
+  compatibilityDate: "2026-11-29",
   // webcrypto_modern_algorithms (2026-10-01) puts ML-DSA and ML-KEM in
   // crypto.subtle, on BoringSSL. AadharshBot's sig2 is the one consumer: it
   // signs ML-DSA-44 natively at ~0.12ms, where the pure-JS version that was
@@ -105,8 +105,8 @@ const worker = defineWorker({
     triggers.fetch({ pattern: "cal.aadhar.sh/*", zone: "aadhar.sh" }),
     // 17 8 * * 1: the weekly /lens/census sweep into D1 (index.ts switches on
     // event.cron). Odd minute so it doesn't collide with the :00/:30 crawl tick.
-    // (The old 0 4 * * 7 coffee-booking sweep is retired: each pending booking
-    // now carries its own BookingWorkflow expiry timer; see the exports below.)
+    // (The old 0 4 * * 7 coffee-booking sweep is retired: a pending booking reads
+    // as expired once its window passes, with no timer; cal/src/ledger.ts current.)
     triggers.scheduled({ schedule: "17 8 * * 1" }),
     // 41 5 * * * and 53 5 * * *: the two DAILY OUTBOUND ticks, and the only
     // ones that touch somebody else's server. Twelve minutes apart, so the two
@@ -275,10 +275,6 @@ const worker = defineWorker({
     // by transfer, so "homepage-visits" and every coffee-slot claim came with it.
     COUNTER: bindings.durableObject({ worker: "aadhar-counter", exportName: "Counter" }),
 
-    // One durable expiry timer per pending coffee booking (cal/src/workflow.ts,
-    // re-exported from src/worker/index.ts). Replaced the weekly cron sweep.
-    // Must match cal/wrangler.test.toml. (Local dev inherits it: config/dev/.)
-    BOOKING_WORKFLOW: bindings.workflow({ name: "cal-booking-expiry", worker: "aadhar-sh", exportName: "BookingWorkflow" }),
     CENSUS_WORKFLOW: bindings.workflow({ name: "lens-census-host", worker: "aadhar-sh", exportName: "CensusWorkflow" }),
 
     // `dev: { remote: true }` on the next three says these have NO useful
@@ -464,9 +460,8 @@ const worker = defineWorker({
     // durable-object entry reappearing here takes them away again, and
     // contract-the-perf-probe fails by name if one does.
 
-    // The two Workflows, by the account-unique name wrangler.jsonc gave them, so
+    // The Workflow, by the account-unique name wrangler.jsonc gave it, so
     // existing instances keep their identity across the format change.
-    BookingWorkflow: exports.workflow({ name: "cal-booking-expiry" }),
     CensusWorkflow: exports.workflow({ name: "lens-census-host" }),
   },
 });

@@ -34,7 +34,7 @@
 // map's commit. The map comes from `gh run download -n test-inputs`.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { splitTestScript, suiteFiles } from "./lib/test-roots.ts";
@@ -81,8 +81,12 @@ const TREE_ONLY = [/^ls-files\b/, /^rev-parse --(show-toplevel|show-prefix|git-d
 export type Entry = { reads: string[]; lists: string[]; uses: string[]; packages: string[]; tree?: true; always?: string };
 export type InputMap = { commit: string; files: Record<string, Entry> };
 
-/** A path a process touched, or (with `git`) a git call and the directory it ran against. */
-export type Access = { path: string; listed: boolean; missing: boolean; byGit: boolean; git?: string };
+/**
+ * A path a process touched, or (with `git`) a git call and the directory it
+ * ran against. `startup`: the runner listed it before it opened the file under
+ * test, which is `bun test` discovering test files.
+ */
+export type Access = { path: string; listed: boolean; missing: boolean; byGit: boolean; git?: string; startup?: true };
 
 const result = (args: string) => / = (-?\d+)(?:<[^>]*>)?(?: (E[A-Z]+))?(?: \(.*\))?$/.exec(args);
 
@@ -90,9 +94,17 @@ const result = (args: string) => / = (-?\d+)(?:<[^>]*>)?(?: (E[A-Z]+))?(?: \(.*\
  * Every path an strace -f -y log touched. *at calls resolve against their
  * directory fd, and relative paths against the calling process's working
  * directory, followed through fork and chdir from `cwd`.
+ *
+ * With `anchor`, the absolute path of the file under test, a listing the
+ * log's first process makes before it opens that file is marked `startup`.
+ * That is `bun test` walking the repo for test files: traced 2026-12-02, its
+ * main thread listed 200 directories, every one before opening the test
+ * file, and every test shared the same 86. A test's own listings come after.
  */
-export function accesses(log: string, cwd: string): Access[] {
+export function accesses(log: string, cwd: string, anchor?: string): Access[] {
   const out: Access[] = [];
+  let root: string | undefined,
+    starting = anchor !== undefined;
   // A directory per process, shared by the threads that clone with CLONE_FS:
   // libuv's pool threads open what the main thread's chdir pointed at.
   const cwds = new Map<string, { dir: string }>(),
@@ -119,6 +131,7 @@ export function accesses(log: string, cwd: string): Access[] {
     const call = /^(\d+)\s+(\w+)\((.*)$/.exec(line);
     if (!call) continue;
     const [, pid, name, args] = call;
+    root ??= pid;
     // Run now, or when the call resumes: strace -f splits a call another process interrupts.
     const finish = (fn: (ret: string, errno?: string) => void) => {
       if (args.endsWith("<unfinished ...>")) pending.set(pid, fn);
@@ -138,7 +151,11 @@ export function accesses(log: string, cwd: string): Access[] {
     }
     if (name === "getdents64") {
       const dir = /^\d+<([^>]+)>/.exec(args);
-      if (dir) out.push({ path: dir[1], listed: true, missing: false, byGit: gits.has(pid) });
+      if (dir) {
+        const listing: Access = { path: dir[1], listed: true, missing: false, byGit: gits.has(pid) };
+        if (starting && pid === root) listing.startup = true;
+        out.push(listing);
+      }
       continue;
     }
     const strings = [...args.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, "$1"));
@@ -171,7 +188,10 @@ export function accesses(log: string, cwd: string): Access[] {
     }
     const access: Access = { path, listed: false, missing: false, byGit: gits.has(pid) };
     out.push(access);
-    finish((_, errno) => (access.missing = errno === "ENOENT"));
+    finish((ret, errno) => {
+      access.missing = errno === "ENOENT";
+      if (starting && pid === root && path === anchor && name.startsWith("open") && Number(ret) >= 0) starting = false;
+    });
   }
   return out;
 }
@@ -199,7 +219,7 @@ export function entry(found: Access[], tracked: Set<string>, root: string): Entr
     packages = new Set<string>();
   let tree = false;
   let always: string | undefined;
-  for (const { path, listed, missing, byGit, git } of found) {
+  for (const { path, listed, missing, byGit, git, startup } of found) {
     const rel = within(root, path);
     if (git !== undefined) {
       // A git call against a temp repo of the test's own says nothing about this one.
@@ -223,6 +243,10 @@ export function entry(found: Access[], tracked: Set<string>, root: string): Entr
       uses.add(producer[0]);
       continue;
     }
+    // The runner's discovery walk lists the same directories for every test
+    // (gotcha 124). A new test file runs as "not in the map" anyway, so the
+    // walk says nothing about which tests a change reaches.
+    if (listed && startup) continue;
     if (listed) lists.add(rel);
     else if (tracked.has(rel) || missing) reads.add(rel);
     else always ??= `reads untracked ${rel}`;
@@ -286,6 +310,23 @@ export function select(map: InputMap | null, tests: string[], { paths: changed, 
     }
   }
   return { run: tests.filter((t) => why[t]), skip: tests.filter((t) => !why[t]), why };
+}
+
+/**
+ * The map inside a downloaded `test-inputs` artifact at `dir`, or an error
+ * naming what else it holds. Exactly one regular file, test-inputs.json, that
+ * parses as a map: an artifact is written by whoever ran the workflow, and
+ * anything else in it (a .env, a preload) would land in the checkout.
+ */
+export function mapArtifact(dir: string): InputMap {
+  const found = readdirSync(dir).sort();
+  const file = join(dir, "test-inputs.json");
+  if (found.length !== 1 || found[0] !== "test-inputs.json" || !lstatSync(file).isFile())
+    throw new Error(`the artifact holds ${found.join(", ") || "nothing"}, not test-inputs.json alone`);
+  const map: InputMap = JSON.parse(readFileSync(file, "utf8"));
+  if (!/^[0-9a-f]{40}$/.test(String(map.commit)) || !(map.files instanceof Object) || Array.isArray(map.files))
+    throw new Error("the artifact's test-inputs.json is not an input map");
+  return map;
 }
 
 /**
@@ -429,7 +470,9 @@ if (import.meta.main) {
     await pool(testFiles(), Number(arg("--jobs") ?? 4), async (test) => {
       const { code, log } = await traced(["bun", "test", "--preload", "./tools/lib/no-network.ts", "--timeout=60000", test], dir, test);
       files[test] =
-        code === 0 ? entry(accesses(log, ROOT), tracked, ROOT) : { reads: [], lists: [], uses: [], packages: [], always: `failed under strace (exit ${code})` };
+        code === 0
+          ? entry(accesses(log, ROOT, join(ROOT, test)), tracked, ROOT)
+          : { reads: [], lists: [], uses: [], packages: [], always: `failed under strace (exit ${code})` };
     });
     rmSync(dir, { recursive: true, force: true });
     const map: InputMap = { commit: git("rev-parse", "HEAD").trim(), files };
@@ -437,6 +480,31 @@ if (import.meta.main) {
     const always = Object.entries(files).filter(([, e]) => e.always);
     console.log(`traced ${Object.keys(files).length} entries in ${Math.round((Date.now() - started) / 1000)} s; ${always.length} always run:`);
     for (const [name, e] of always) console.log(`  ${name}: ${e.always}`);
+  } else if (mode === "fetch") {
+    // `gh run download -n test-inputs` alone takes the newest artifact of that
+    // name from any run, a fork PR's included, and unpacks whatever it holds
+    // into the checkout. So: main's own trace, by run id, into a temp dir,
+    // and only one regular file that parses as a map moves into place.
+    const out = arg("--out") ?? "test-inputs.json";
+    const runs: { databaseId: number; event: string }[] = JSON.parse(
+      execFileSync(
+        "gh",
+        ["run", "list", "--workflow", "test-inputs.yml", "--branch", "main", "--status", "success", "--limit", "20", "--json", "databaseId,event"],
+        { encoding: "utf8" },
+      ),
+    );
+    const run = runs.find((r) => r.event === "schedule" || r.event === "workflow_dispatch");
+    if (!run) throw new Error("no successful scheduled or dispatched test-inputs run on main");
+    const dir = mkdtempSync(join(tmpdir(), "test-inputs-map-"));
+    try {
+      execFileSync("gh", ["run", "download", String(run.databaseId), "-n", "test-inputs", "-D", dir], { stdio: "inherit" });
+      const map = mapArtifact(dir);
+      copyFileSync(join(dir, "test-inputs.json"), `${out}.partial`);
+      renameSync(`${out}.partial`, out);
+      console.error(`test-inputs: map for ${map.commit.slice(0, 8)} from run ${run.databaseId}, in ${out}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   } else if (mode === "select" || mode === "run") {
     const loaded = loadMap(arg("--map"));
     const tests = testFiles();
@@ -486,7 +554,7 @@ if (import.meta.main) {
     }
   } else {
     console.error(
-      "usage: bun tools/test-inputs.ts trace --out FILE | select --map FILE [--why] [--since-last-run] [--sample N] | run --map FILE [--since-last-run] [--sample N]",
+      "usage: bun tools/test-inputs.ts fetch [--out FILE] | trace --out FILE | select --map FILE [--why] [--since-last-run] [--sample N] | run --map FILE [--since-last-run] [--sample N]",
     );
     process.exit(2);
   }

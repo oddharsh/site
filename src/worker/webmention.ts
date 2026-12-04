@@ -32,8 +32,10 @@
 // A displayed mention should still be TRUE, the same reason /around re-crawls.
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
+import { commentEnd, inertElementEnd } from "./lib/inert-html.ts";
 import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
+import { readPosts } from "./writing.ts";
 import { overBudget, rateLimitedHeaders } from "./lib/ratelimit.ts";
 import { sign, verify } from "./lib/sign.ts";
 import { resendSend } from "../../cal/src/email.ts";
@@ -285,10 +287,38 @@ async function fetchSource(url) {
 // Stripping is the SAFE direction for this check. Removing too much loses a link
 // and refuses a real mention; removing too little credits a fake one. So an
 // unterminated region swallows the rest of the document on purpose.
-const INERT_REGIONS = /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|svg|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+//
+// Each element region ends where the tokenizer ends it; lib/inert-html.ts reads
+// that, and says which forgeries each of its rules closed. It also starts where
+// the tokenizer starts one: <xmp>, <iframe>, <noembed>, <noframes> and <title>
+// hold raw text too, <plaintext> runs to the end, and a name ends only at
+// whitespace, `/` or `>`, so <svg-icon> is an ordinary element (2026-12-04).
+// Any other `<!`, a `<?`, or a `</` without a letter after it opens a bogus
+// comment that runs to the next `>`, so `<![CDATA[<a href=…>` hides its anchor
+// outside foreign content (2026-12-04).
+const INERT_OPEN =
+  /<!--|<[!?]|<\/(?![a-zA-Z])|<(script|style|template|textarea|svg|math|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
 
 export function documentContent(html) {
-  return String(html ?? "").replace(INERT_REGIONS, " ");
+  const s = String(html ?? "");
+  let out = "";
+  let at = 0;
+  INERT_OPEN.lastIndex = 0;
+  for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
+    out += s.slice(at, m.index) + " ";
+    const after = m.index + m[0].length;
+    let end;
+    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase());
+    else if (m[0] === "<!--") end = commentEnd(s, m.index);
+    else {
+      const close = s.indexOf(">", after);
+      end = close === -1 ? -1 : close + 1;
+    }
+    if (end === -1) return out;
+    at = end;
+    INERT_OPEN.lastIndex = end;
+  }
+  return out + s.slice(at);
 }
 
 /** Compare on the parts of a URL that identify a page: scheme, host (which is
@@ -661,14 +691,7 @@ export async function acceptsWebmention(path, env) {
   if (!WEBMENTION_SECTIONS.includes("/writing") || !path.startsWith("/writing/")) return false;
   const slug = path.slice("/writing/".length);
   if (!slug || slug.includes("/") || slug.includes(".")) return false;
-  try {
-    const res = await env.ASSETS.fetch("https://assets.local/writing/posts.json");
-    if (!res.ok) return false;
-    const posts = await res.json();
-    return Array.isArray(posts) && posts.some((p) => p.slug === slug);
-  } catch {
-    return false;
-  }
+  return (await readPosts(env)).some((p) => p.slug === slug);
 }
 
 /** A URL a machine sent, rather than a string a person typed: it carries an
