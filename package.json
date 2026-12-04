@@ -48,6 +48,7 @@
     "act:check": "node tools/check-interactions.ts",
     "browser:check": "node tools/check-browser.ts",
     "tools:check": "bun tools/check-tools.ts",
+    "claims": "bun tools/claims.ts",
     "controls": "bun tools/controls.ts",
     "sim": "bun tools/sim.ts",
     "derive:check": "bun tools/check-derivations.ts",

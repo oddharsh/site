@@ -377,7 +377,7 @@ function dispatchTraced(template: string, kind: string, handle: RouteHandler, re
     async (s) => {
       // DID THE VISITOR HANG UP WHILE WE WERE STILL WORKING? `route.aborted`
       // answers that, and it is what cloudflare.config.ts's `enable_request_signal`
-      // was taken for: nothing on this origin can currently count an abandoned
+      // was taken for: before it, nothing on this origin could count an abandoned
       // request. /lens is the surface that wants the number and needs no
       // attribute of its own, since /lens is an exact ROUTES entry: its dispatch
       // lands here and the rate is a group-by on route.template. A second
