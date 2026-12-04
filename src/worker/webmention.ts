@@ -293,7 +293,11 @@ async function fetchSource(url) {
 // the tokenizer starts one: <xmp>, <iframe>, <noembed>, <noframes> and <title>
 // hold raw text too, <plaintext> runs to the end, and a name ends only at
 // whitespace, `/` or `>`, so <svg-icon> is an ordinary element (2026-12-04).
-const INERT_OPEN = /<!--|<(script|style|template|textarea|svg|math|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
+// Any other `<!`, a `<?`, or a `</` without a letter after it opens a bogus
+// comment that runs to the next `>`, so `<![CDATA[<a href=…>` hides its anchor
+// outside foreign content (2026-12-04).
+const INERT_OPEN =
+  /<!--|<[!?]|<\/(?![a-zA-Z])|<(script|style|template|textarea|svg|math|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
 
 export function documentContent(html) {
   const s = String(html ?? "");
@@ -303,7 +307,13 @@ export function documentContent(html) {
   for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
     out += s.slice(at, m.index) + " ";
     const after = m.index + m[0].length;
-    const end = m[1] ? inertElementEnd(s, after, m[1].toLowerCase()) : commentEnd(s, m.index);
+    let end;
+    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase());
+    else if (m[0] === "<!--") end = commentEnd(s, m.index);
+    else {
+      const close = s.indexOf(">", after);
+      end = close === -1 ? -1 : close + 1;
+    }
     if (end === -1) return out;
     at = end;
     INERT_OPEN.lastIndex = end;
