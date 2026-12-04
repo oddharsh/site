@@ -1194,6 +1194,30 @@ export const CONTROLS: Control[] = [
     expect: /contract-inbox-and-census-are-built-documents\.test\.ts:\n[\s\S]*\(fail\) the two islands carry the marker and their cache policies/,
   },
   {
+    id: "json-script-renumbers-a-literal",
+    plants: "minifyJsonScript serializes through a plain JSON.parse again, with the literal guard gone, so 9007199254740993 ships as 9007199254740992",
+    mutations: [
+      { file: "tools/lib/json-script.ts", find: "JSON.stringify(JSON.parse(body, preserveNumbers))", replace: "JSON.stringify(JSON.parse(body))" },
+      { file: "tools/lib/json-script.ts", find: "if (!isDeepStrictEqual(before, after)) {", replace: "if (before === after) {" },
+    ],
+    run: contract("contract-json-script-keeps-every-literal"),
+    expect: /seed 3460014805, case 13: /,
+  },
+  {
+    id: "min-css-literal-reads-source-as-value",
+    plants: "the /*min*/ splice hands Lightning CSS a template literal's source text instead of its value, so terminal.ts's \\n reaches CSS as an escaped n",
+    mutations: [{ file: "tools/lib/css-literal.ts", find: "    const cooked = cookTemplate(raw);", replace: "    const cooked = raw;" }],
+    run: contract("contract-min-css-literals-round-trip-any-escape"),
+    expect: /seed 3832152806, case 0: the minifier saw /,
+  },
+  {
+    id: "histogram-decoder-reads-absolute-levels",
+    plants: "unpackHistogram reads each wire character as an absolute level, as build.ts's private copy did after the encoder moved to modulo deltas",
+    mutations: [{ file: "tools/photos/build-histogram-index.ts", find: "const level = (previous + wire) % HIST_LEVELS;", replace: "const level = wire;" }],
+    run: contract("contract-histogram-packing-round-trips"),
+    expect: /seed 4107535107, case 0: unpack\(pack\(h\)\) is not h at 64 levels/,
+  },
+  {
     id: "raw-text-close-reads-a-longer-tag-name-as-a-close",
     plants: "closeTagSource loses its lookahead, so </scriptfoo> inside a script body ends the script and the rest of the body reads as prose",
     mutations: [{ file: "tools/lib/html-raw-text.ts", find: "`</${tag}(?=[\\\\t\\\\n\\\\f\\\\r />])[^>]*>`", replace: "`</${tag}[^>]*>`" }],
