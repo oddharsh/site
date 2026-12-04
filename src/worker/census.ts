@@ -559,7 +559,9 @@ export function censusExhibitHtml(grouped) {
       let surf: Partial<Record<"llms" | "md" | "mcp" | "agents" | "jsonld" | "webBotAuth", unknown>> = {};
       try {
         surf = JSON.parse(last.surfaces || "{}");
-      } catch (_e) {}
+      } catch (_e) {
+        // A surfaces column that won't parse renders as no chips.
+      }
       const chips = [
         surf.llms ? "llms.txt" : "",
         surf.md ? "markdown" : "",
@@ -714,7 +716,7 @@ function censusPage(exhibit, extra = {}) {
     route: "/lens/census",
     width: 900,
     description:
-      "A weekly, longitudinal record of how agent-ready 16 representative websites are — spectrum tier, readiness score, and agent doors, tracked over time.",
+      "A weekly, longitudinal record of how agent-ready 16 representative websites are: spectrum tier, readiness score, and agent doors, tracked over time.",
     robots: "index, follow",
     css:
       CENSUS_CSS +

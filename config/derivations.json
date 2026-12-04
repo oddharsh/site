@@ -190,7 +190,7 @@
       },
       "regenerate": "bun tools/photos/gen-desktop-partial.ts",
       "recorded": {
-        "inputs": "cd1332514ec1a56b6d7f8a9420ff1c892c9a9a08c22f69958b5b7e06fe2a11ac",
+        "inputs": "b7820517d8eb7a7b09e06dda724aaa27ebb0a58f700502378c5b4017f4d70317",
         "count": 2
       }
     },
@@ -209,7 +209,7 @@
       },
       "regenerate": "bun tools/gen-llms-api.ts",
       "recorded": {
-        "inputs": "dbb468220c055d057b0829eea93dcf47b06cba00f79d384fd0a582c787fe33bb",
+        "inputs": "5c1351701772c39d9e80b9df5b884dcfaec82fd41409c5fdffa7f17abd835518",
         "count": 2
       }
     },
@@ -230,7 +230,7 @@
       },
       "regenerate": "bun tools/gen-tool-schemas.ts",
       "recorded": {
-        "inputs": "5f3091e32dba11d90640e7d37f60c97aa9ac2622cf491d8bcf6b4aa006e88cda",
+        "inputs": "ee17dbd5060e7c11610ef764dd7c7ce41748cb3365dedf75a6ceb85d16663430",
         "count": 4
       }
     },
@@ -298,16 +298,6 @@
       "regenerate": "f=\"${TMPDIR:-/tmp}/english_quadgrams.txt\" && curl -sfL https://raw.githubusercontent.com/0xdiid/buttcrack/c398ef10b5810f14e3065f9addea871bce028ffe/src/buttcrack/data/english_quadgrams.txt -o \"$f\" && echo \"10970728a2367936eb70532b7013593e214cc195b97026fc38d5ddf9c0707704  $f\" | shasum -a 256 -c && bun tools/photos/gen-quadgram-table.ts \"$f\""
     },
     {
-      "id": "repo/card",
-      "tier": "unverifiable",
-      "why": "The GitHub social preview for this repository, 1280x640, two variants.",
-      "outputs": [
-        ".github"
-      ],
-      "unverifiable": "It drives Chrome against the LIVE homepage, and that page draws a random 12 of 158 photos per request, so the generator's own header says every regeneration ships a different grid. There is no digest to record: the same inputs deliberately do not produce the same bytes. Same class as og/cards.",
-      "regenerate": "bun tools/gen-repo-card.ts"
-    },
-    {
       "id": "cars/reference",
       "tier": "unverifiable",
       "why": "The resto-mod reference photos the car-link tooltips draw, as the dual AVIF and JPG pair those tooltips expect. No EXIF, no R2, no hashed tier: they are illustrations rather than photographs of the library.",
@@ -318,17 +308,6 @@
       "regenerate": "bash tools/photos/add-car-photo.sh <stem> <image>"
     },
     {
-      "id": "garage/pretext-lib",
-      "tier": "unverifiable",
-      "why": "The vendored @chenglou/pretext bundle /garage/pretext imports, and the declaration beside it. 0.0.7 was vendored with no recipe and could not be reproduced, so the 1.0.0 update started from a guess; this entry and the script are what make the next one a command.",
-      "outputs": [
-        "src/client/garage/pretext.lib.js",
-        "src/client/garage/pretext.lib.d.ts"
-      ],
-      "unverifiable": "The input is the npm tarball @chenglou/pretext@1.0.0, sha512-BxKiDMxWJhyzL8asvcgg3T9YnUU7OUFsKO8oRaR2SYAPX4Sh2wM9gqTBjrBaZ4fnl84cEQ8czC0Q1M83z3chsA==, which is not in this repository because derive:check reads no network. The regenerate command fetches it, refuses it unless the sha512 matches, and bundles it with the bun running the script, so the output also depends on the bun pin. Run twice on 2026-10-17 under 1.4.3-canary.20261013.1, it wrote the committed bytes both times. docs/DEPENDENCIES.md has the update steps.",
-      "regenerate": "bun tools/vendor-pretext.ts"
-    },
-    {
       "id": "garage/encoding-samples",
       "tier": "unverifiable",
       "why": "The sample set the /garage/encoding study compares, one file per encoder and quality point, plus the byte counts the page quotes.",
@@ -337,6 +316,16 @@
       ],
       "unverifiable": "The inputs are source images held outside this repository and SEVEN external encoders at whatever version the machine has. config/tools.json records those versions and is the right place to ask whether they moved; a digest here would restate that without adding anything, because the source images can never be hashed from a checkout. The jx-* crops encode nothing: they decode two R2 objects for XT509890, the repack it had until 2026-10-16 (only reencode-hif-archives.ts --backup still holds it) and the HIF-born file R2 serves now.",
       "regenerate": "bash tools/photos/gen-encoding-grids.sh && bash tools/photos/gen-encoding-samples.sh && bun tools/photos/gen-jxl-source-crops.ts <XT509890.HIF> <repack.jxl> <direct.jxl>"
+    },
+    {
+      "id": "dict/measured",
+      "tier": "unverifiable",
+      "why": "The dcb vs dcz measurement every copy quotes: the MEASURED rows in src/worker/dict.ts, the figures table on /garage/compression (written by the same run, between its markers), and that page's prose and quiz, which contract-dict-measured-matches-the-page holds to the record.",
+      "outputs": [
+        "src/worker/dict-measured.json"
+      ],
+      "unverifiable": "Half of it is decode timing on the machine that ran it, through Homebrew's libbrotlidec and libzstd, so no checkout reproduces it. The size half is deterministic over src/dict, but that history grows with every dictionary roll, and a pinned digest would fail validate on each nightly roll that CI can't re-measure. So the record is a dated measurement of what src/dict held on its `measured` date, and contract-dict-measured-matches-the-page makes the page's prose quote that date beside the pair count. Re-measure with the command below when the figures should describe a newer history.",
+      "regenerate": "bun tools/measure-dict-encodings.ts"
     }
   ],
   "writers": {
@@ -370,12 +359,17 @@
       "tools/check-minify-diff.ts": "writes Chrome records into the directory it is handed, plus a seeded Worker entry under .build and the gitignored .wrangler.minify-diff.json. Nothing it writes is committed or served.",
       "tools/user-bytes.ts": "writes only the file --save-traffic names: Workers Logs rows (UAs and network names, never an address) for a later --traffic replay. The caller picks the path, which belongs outside the repo; nothing is committed or served.",
       "tools/paint-diff.ts": "writes only the Markdown report --out names, and copies tools/paint-serve.ts to tools/.paint-serve.ts in each checkout it boots, deleting both copies when it ends. perf-diff.yml posts the report as a PR comment; nothing is committed or served.",
+      "tools/parity-diff.ts": "writes only the JSON readings --out names and the screenshot pairs --shots names, and copies tools/paint-serve.ts to tools/.paint-serve.ts in each checkout it boots (tools/lib/serve-checkout.ts), deleting the copies when it ends. Run by hand; nothing is committed or served.",
+      "tools/twin-bench.ts": "writes only the JSON readings --out names, one file per reading. It serves its twins from memory, built from tools/fixtures/twins/, and writes nothing beside them. Run by hand; nothing is committed or served.",
       "tools/push-gate.ts": "writes only push-gate-passed in the worktree's git dir (git rev-parse --git-path), the tree ids that passed its gates, so a re-push of the same tree skips them. Never inside the tree, never committed or served.",
       "tools/test-inputs.ts": "trace writes the map of which repo paths each contract test file opened (--out, test-inputs.json by default) and per-file strace logs under a mkdtemp it deletes. The nightly workflow saves the map to the Actions cache; nothing is committed or served.",
       "tools/served-pages.ts": "writes only the hash file named by its first argument, one hash per page this checkout's Worker serves. check-browser.ts passes a path beside the mkdtemp base worktree it builds and deletes both after reading it; nothing is committed or served.",
       "tools/build-equivalence.ts": "edits and builds two copies of the tree (copy-on-write clones, or rsync copies under CI=true) inside a mkdtemp it deletes on exit, and compares their .build directories. It never writes the tree it runs from; nothing is committed or served.",
       "tools/controls.ts": "plants each guard's defect in a copy-on-write clone under a mkdtemp it deletes on exit, and writes the tree itself only under CI=true, where the checkout is private and every touched file is restored after its control. Nothing it writes is committed or served.",
       "tools/sim.ts": "writes each shrunk or replayed event list under os.tmpdir()/aadhar-sim, and a run's trace only to the path SIM_TRACE names. Nothing it writes is committed or served.",
+      "tools/check-routes-workerd.ts": "writes .wrangler.workerd.jsonc at the root (gitignored, a projection of cloudflare.config.ts + wrangler.config.ts cut to what workerd serve boots, rewritten every run) and keeps workerd's state and verify-routes.ts's row report under a mkdtemp it deletes before exiting. Nothing it writes is committed or served.",
+      "tools/lib/workerd-serve.ts": "servableKeys() writes a one-key probe config into a mkdtemp it deletes in a finally; nothing else, and nothing in the tree.",
+      "tools/verify-routes.ts": "writes only the row report VERIFY_REPORT names, when it names one (check-routes-workerd.ts passes a path in its mkdtemp). Nothing it writes is committed or served.",
       "tools/test-workerd.ts": "bundles the contract suite and writes bun's JUnit report under a mkdtemp it deletes before exiting, plus the --json report only when handed a path. Nothing it writes lands in the tree, and nothing is committed or served.",
       "tools/lib/controls.ts": "plant() writes the mutations of one control under the root its caller hands it, which tools/controls.ts makes a disposable clone (or the CI checkout, restored after); the contract suite calls it with dryRun, which writes nothing.",
       "tools/photos/og-video/record.ts": "writes recorded frames only under the scratch directory its caller names (bake.ts passes a mkdtemp it deletes after encoding), never into the tree. The shipped clips are bake.ts's job, which og/video declares.",
@@ -388,7 +382,7 @@
       "tools/gen-md-twins.ts": "same, a build step: the twins are generated into .build/ precisely so no committed copy can fall behind",
       "tools/generate-search-index.ts": "same, and for the same reason: it was committed until 2026-08-24 and froze twice, which is why it is build output now",
       "tools/gen-runtime-types.ts": "writes only gitignored files: config/.generated/ (the shared runtime declarations and cf-garage's cache key) and, through `wrangler build --x-new-config --x-cf-build-output` in cf-garage/, cf-garage/.cloudflare/ (its generated Env plus runtime types, and the build output tree that comes with them, keyed on the wrangler version and cloudflare.config.ts). For config/.generated/workers-runtime.d.ts: the Workers runtime declarations, a pure function of the wrangler pin (which pins workerd) and the config bytes, both of which its first line keys on so a stale file regenerates itself. Nothing committed can fall behind it, which is the same argument as the two build steps above, run at typecheck time instead of deploy time",
-      "tools/gen-mcp-cards.ts": "the cards ARE committed, and a contract test deep-equals each one against its server's live tools/list. That is stronger than a digest, and a second check over one artifact is a second thing to keep in agreement",
+      "tools/gen-mcp-cards.ts": "the cards ARE committed, and a contract test deep-equals each one against its server's live tools/list, and each config/mcp-registry/ entry against its card. That is stronger than a digest, and a second check over one artifact is a second thing to keep in agreement",
       "tools/tests/photo-pipeline-fixture.ts": "the photo-pipeline contract tests' fixture: it writes stub encoders, shell copies and photos into a mkdtemp directory it deletes after each test, and nothing under the repository. Test files are outside this census; this module only moved out of contract-photo-pipeline-failures.test.ts so three files can share it.",
       "tools/dev-stage.ts": "writes and refreshes erased browser JavaScript in the ignored .dev-assets directory during local development. The source stays in src/client; contract-browser-typescript.test.ts checks edits and deletions through the watcher.",
       "tools/lib/served-tree.ts": "stages the declared served-tree plan into .build/public or .dev-assets, both ignored. Browser TypeScript is erased there; no committed artifact is generated. contract-served-tree-plan.test.ts checks both adapters and the authored-to-served mapping.",
@@ -411,6 +405,7 @@
       "tools/lib/build-cache.ts": "writes only node_modules/.cache/aadhar-build/, the build's local compression cache: entries keyed by input digest, encoder parameters and Bun.revision, each decoded and checked against its input before use. Nothing is committed or served from it, CI and Workers Builds never enable it, and deleting the directory only costs the next build its warm start. contract-the-build-cache-returns-what-the-encoder-would.test.ts holds the guarantees.",
       "tools/lib/bun-gates.ts": "the gates bump-bun-pin.ts and canary-bun.ts share: it unzips a candidate bun into a work directory, mirrors the manifests to resolve a lockfile with each runtime, and builds twice, parking the pinned `.build/` in `.build.pinned-baseline` while the candidate builds and putting it back in a finally. Nothing it writes is committed",
       "tools/bump-wrangler-pin.ts": "writes an optional canary JSON report to the caller's path and rewrites the wrangler line of the root package.json to a newer pkg.pr.new commit URL and relocks, the same maintenance edit to a hand-authored file that lib/bun-pin.ts makes for packageManager; check-wrangler.ts holds the URL, bun.lock and the installed version together after every move",
+      "tools/bump-compat-date.ts": "with --write, advances compatibilityDate/compatibility_date in the six Worker configs declared in tools/lib/compat-date.ts to match the pinned workerd, plus optional --json and --body files for compat-pin.yml; a maintenance edit to hand-authored configs rather than a derived artifact",
       "tools/canary-bun.ts": "writes the JSON report the canary workflow files an issue from, into a path the caller names; every other write is bun-gates.ts's and is listed there",
       "tools/bump-bun-pin.ts": "writes the JSON report bun-pin.yml files its one issue from, into a path the caller names with --json; the pin itself goes through lib/bun-pin.ts's writePin and every gate's scratch writes are bun-gates.ts's, both listed here",
       "tools/canary-wrangler.ts": "writes into a detached worktree it creates in the temp directory and removes in a finally (the candidate wrangler's install, its dry-run bundle), plus the pinned dry-run's bundle beside it and the JSON report the caller names. Nothing under the repository moves except `.build/`, which the pinned dry-run re-stages with the pinned toolchain exactly as `validate` does",
@@ -427,8 +422,6 @@
       "tools/photos/pipeline-json.ts": "the JSON writer the photo shells drive since 2026-09-15, where jaq was: it writes only what its callers' declarations already cover (src/worker/photo-index.json for add-photos.sh, public/images/metadata.json and the per-stem images/meta/ files for extract-photo-metadata.sh; public/images/hashes.json and public/i/ for hash-thumbnails.sh, whose Python heredoc it replaced on 2026-09-22; src/worker/checkpoints.json for bump-version.sh, the same day and the same way) and mints no artifact of its own, so a declaration here would name the orchestrators' outputs twice",
       "tools/photos/add-photos.sh": "the ORCHESTRATOR rather than a generator: it drives zenc, exif-sooc, hash-thumbnails.sh and gen-alt-text.ts in order, and every artifact that comes out is declared by the script that actually produces it. It also re-bakes the whole library on every run, so it has never been the path that leaves derived data behind",
       "tools/photos/hif-archive.ts": "writes one file, the .jxl path its caller names, into a temporary directory add-photos.sh uploads from and deletes, and commits nothing. Its inputs are a HIF and a JPEG outside the checkout, so there is nothing here for a digest to cover",
-      "tools/photos/reencode-hif-archives.ts": "rewrites `size` in src/worker/photo-index.json after it overwrites an archive in R2, and like migrate-originals.ts that write is an upload RECEIPT rather than a derivation: it records bytes that were read back from the bucket. Its inputs are the bucket and HIF originals outside the checkout, so no digest of committed files could say whether it is stale; contract-photo-jxl-originals.test.ts checks every entry's shape instead",
-      "tools/photos/migrate-originals.ts": "rewrites entries in src/worker/photo-index.json (`full`, `size` and the retired `jpeg` key), and each rewrite is an upload RECEIPT rather than a derivation: it records that a lossless JPEG XL transcode decoded back to the R2 JPEG's exact bytes and is in R2. Its inputs are the bucket and the network, neither of which a checkout holds, so no digest of committed files could say whether it is stale; contract-photo-jxl-originals.test.ts checks every entry's shape instead. Same class as add-photos.sh's index write, which is where new photos get their .jxl",
       "tools/photos/bump-version.sh": "appends one entry to src/worker/checkpoints.json, the deploy-log projection, and writes nothing else. checkpoints:check already diffs that projection against D1 in both directions, which is a stronger claim than a digest of its inputs would be",
       "tools/photos/reencode-thumbnails.sh": "produces public/i/, which is an INPUT to images/histograms, images/fingerprints and images/hashes rather than an output of anything. It is also the exact script whose standalone use caused gotcha 46: it told you to re-run hash-thumbnails.sh and stopped there. derive:check is what now catches a run that re-encodes and skips the re-bake, and the script points at it",
       "tools/photos/av2-tile-probe.ts": "writes 600px tiles, scratch encodes and an optional --json report under the OS temp dir while scoring AV2 or JPEG XL against the shipped AVIF at matched bytes, and commits nothing",

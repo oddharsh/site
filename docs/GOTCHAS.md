@@ -94,8 +94,8 @@ skips it.
     covered documents. Event-handler attributes can't be hashed and fail the
     build. Worker-rendered `lunaPage` output hashes its own. Island fragments
     (`islandResponse`, cal's slot list) send `script-src 'self'` with no
-    hashes, since `innerHTML` never runs their scripts. `bun run csp:sweep` is
-    the browser check; perturb one script as its control.
+    hashes, since `innerHTML` never runs their scripts. `bun run browser:check` is
+    the browser check: it records every `securitypolicyviolation` on every page.
     Checked by: `src/worker/tests/contract-worker-pages-hash-their-inline-scripts.test.ts`.
 
 18. **`scrollbar-color` inherits and disables `::-webkit-scrollbar` rules.**
@@ -164,8 +164,11 @@ skips it.
     Checked by: nothing (judgment).
 
 32. **`bun run pages:check` lints page text and is required.** It bans em
-    dashes, AI filler and "X, not Y" negations, but only in the quiz and
-    editorial fields; lint your own diff for the rest. #1001 folded CI into
+    dashes in the prose of every static page and every document the Worker
+    renders (`tools/lib/prose-dashes.ts` says what counts, since 2026-11-28),
+    and bans AI filler and "X, not Y" negations in the quiz and editorial
+    fields only; lint your own diff for the rest. A tool frame shown only for
+    an inspected target is out of its reach. #1001 folded CI into
     one job on 2026-09-28 and left it out until 2026-10-14; `contract-ci-required-gate` now fails
     if `validate` stops running it.
     Checked by: `tools/check-page-contracts.ts`, `tools/tests/contract-ci-required-gate.test.ts`.
@@ -210,6 +213,14 @@ skips it.
     `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
     (oven-sh/bun#39247). Bun tests that dispatch through the harness wrap
     their body in `underNode()`. Check support per command, never per tool.
+    Wrangler's `createTestHarness()` hits the same bug: under bun it answers
+    every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
+    bun 1.4.4, node 26.13.1). That holds `routes:check`, `routes:check:remote`,
+    `browser:check`, `act:check` and `test:workerd` on node; under bun,
+    `browser:check` reads the 503 as an unstyled page and exits 2 (BLIND).
+    When the `fetch-honours-dispatcher` watch in
+    `tools/lib/upstream-watches.ts` reads landed, rerun those five under bun.
+    `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 
 39. **A dev server on your port may belong to another checkout.** Check the
@@ -868,8 +879,9 @@ skips it.
     all three. Writing 14 more that day found two live ones: gotcha 13's
     source walker had read security.ts's typed inits as Responses since
     #494 (70 days), and no check read the four deploy scripts outside
-    infra.json. Register a guard's control in `tools/lib/controls.ts` with
-    the words the guard prints, and run it before you call a check done. A
+    infra.json. Register a guard's control as its own file in
+    `tools/lib/controls/`, named for its id, with the words the guard
+    prints, and run it before you call a check done. A
     control that plants a new file marks it intent-to-add, the way CI sees
     it, unless it sets `untracked` to prove the local case (gotcha 91).
     Checked by: `tools/tests/contract-controls-still-apply.test.ts`, `tools/controls.ts`.
@@ -1330,3 +1342,119 @@ skips it.
     CLS. Keep the measured parser policy until a replacement preserves that
     early paint. The rejected guard remains a replayable experiment.
     Checked by: `tools/tests/contract-long-pages-pause-below-the-screen.test.ts`.
+119. **A gate's failure detail keeps the end of stdout, not the error.** The
+    canary gates joined stderr, then stdout, and kept the last lines, so a
+    tool that prints a banner to stdout after failing hid its own error.
+    wrangler does: from 2026-11-16 to 2026-11-23 every red wrangler canary,
+    and issue #1718, gave `⛅️ wrangler 4.16x.0 (main)` as the reason, while
+    stderr said `Invalid discriminator value ... at worker.env.ANALYTICS.type`.
+    The pin sat a week behind (#1847). `tools/lib/output-tail.ts` now owns the
+    tail for both canaries: stderr's last visible lines, stdout only when
+    stderr is empty.
+    Checked by: `tools/tests/contract-a-failed-gate-reports-the-error-not-the-banner.test.ts`.
+120. **A dictionary delta needs the full advertised digest, including on a cache miss.**
+    Delta filenames once used only the first 16 hex digits of the SHA-256. Two
+    request headers can share those digits while naming different dictionaries,
+    so the second request selected a frame its browser could not decode. Delta
+    names now use all 64 digits; committed page snapshot names stay at 16. A
+    Brotli fallback also varies on `Available-Dictionary`, and a fallback for
+    an advertised hash sends `CDN-Cache-Control: no-store` so arbitrary hashes
+    do not each store a duplicate response at the edge. Browser cache policy
+    stays unchanged. Empty or already-encoded asset-layer deltas fall back too.
+    Checked by: `src/worker/lib/tests/contract-dictionary-names-agree-between-build-and-worker.test.ts`, `src/worker/lib/tests/contract-dictionary-fallbacks-keep-caches-safe.test.ts`.
+121. **Oxc reads the source type from the filename, and `module: false` does not override it.**
+    oxc-minify 0.160.0 parses a module when `module` is true and otherwise
+    asks the filename, and a name without a JS extension falls back to a
+    module (`napi/minify/src/lib.rs`, `SourceType::default()`). The inline
+    label `public/x.html inline <script>` has none, so from the start of step
+    7b's Oxc pass every inline script parsed as a strict module: block-level
+    functions lost Annex B hoisting, the mangler gave a block function the
+    name of an outer var, and in the browser the hoisted function overwrote
+    it. /lwe/fuse's "flash this build" threw `e.appendChild is not a function`
+    on 2026-11-27. Unread top-level vars were also deleted, since a module's
+    are private. `minifyJavaScript` now ends any other name in `.js`, which
+    Oxc parses as a script unless the source has `import` or `export`.
+    That guess runs the other way for `<script type="module">`, so step 7b
+    passes `module: true` from the tag instead of leaving it to Oxc.
+    act:check missed it: it moved the slider to 0 before pressing flash, and
+    flash returns early below the floor without calling `draw()`.
+    Checked by: `tools/tests/contract-inline-scripts-minify-as-classic-scripts.test.ts`.
+122. **A plant read after another plant can't see what only the first press
+    does.** nav.ts brings a window to the front on any press inside it that
+    isn't already on top, by writing its inline `z-index`. The window carries
+    no `axp-` name, so act:check counted that write as the first pressed
+    control's effect, and a dead first button read alive on every page. The
+    planted inert button never met it, because the planted thrower was
+    pressed before it and took the raise. A button planted first in
+    `/lwe/knots` read alive in 3 of 3 runs, credited with `attr:style` on
+    `div.window`. The observer now skips a window's style change when only
+    its `z-index` moved, and the inert plant is pressed first.
+    Checked by: `tools/check-interactions.ts`.
+123. **A minify differential across two picks needs `--classes` on every record.**
+    Build step 5e mints class names from the shipped scripts, so a changed
+    pick renames classes on every page. A plain `record` keeps the served
+    names, and on 2026-11-28 the nav-run.js re-pick read as 80 of 80 pages
+    differing, each at a renamed class, while `--classes` records read 4 of
+    80, none from the pick. The noise controls can't mask it, since every
+    picks-off record agrees on the old names. `record` now writes
+    `record.meta` (the flag and a digest of `.build/class-names.json`), and
+    `diff` refuses records whose class maps differ unless all used `--classes`.
+    Checked by: `tools/tests/contract-a-minify-diff-refuses-plain-records-across-class-maps.test.ts`.
+124. **`bun test`'s own discovery walk is in every test's trace.** Traced
+    selection records what each test process touched, and before `bun test`
+    opens the file it was given, its main thread lists the repo looking for
+    test files: 200 directory listings on 2026-12-02, the same 86 directories
+    for every one of 338 entries. Gotcha 111 stopped an edit in place from
+    matching a listing, but a file added or removed anywhere in those 86
+    still selected the whole suite, and every dictionary roll adds hashed
+    files under `src/dict`. `accesses()` now marks a listing the
+    first process makes before it opens the test file, and `entry()` drops
+    it. A new test file still runs, as one missing from the map. A test that
+    lists a directory itself does so after that open, and keeps it:
+    `contract-long-pages-fold-below-the-screen` lists `src/pages/garage` and
+    `src/pages/lwe`, both also in the walk, which is why subtracting what
+    every test shares would have been wrong. Replayed over the 242 merges
+    from 2026-11-18 to 12-02 against a trace of each rule: 54,608 of 81,796
+    file runs before (66.8%, median 338 a merge, 146 merges over 300),
+    35,065 after (42.9%, median 70, 68 over 300). The control
+    `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+125. **A page drawn from strangers' text is read empty locally, and unbroken
+    text spills out of a box without moving it.** The local harness starts
+    with empty D1, so `browser:check` read /guestbook's empty state and never
+    opened a Serendipity event page. Seeded with worst-case rows on
+    2026-12-02, all four seeded pages scrolled sideways at 320, 360 and 390px:
+    a 60-character guestbook name in a flex row and a 280-character note
+    (/guestbook 1522px wide in a 288px box), and on every event page a
+    contributor badge, an attendee name and a 136-character event title (up
+    to 1545px). The reading said "no leaf found" for most of them, because a
+    box that can't wrap its text keeps its width and lets the text overflow,
+    so no element's box sticks out. Visitor text now carries
+    `overflow-wrap: anywhere` on its container, `tools/lib/worst-case.ts`
+    seeds the stores before every local sweep (the guestbook through its own
+    POST route), and the reading names an element whose text spills. Two
+    limits: an element that clips on purpose (`.sub`'s ellipsis) is skipped,
+    and a header can't carry non-Latin-1 text, so the user agent stays ASCII.
+    The `guestbook-entry-text-unwrapped` control plants the unwrapped note.
+    Checked by: `tools/check-browser.ts`.
+126. **`bun test` reads its own config in every test's trace.** Before it
+    opens the file it was given, `bun test`'s main thread reads
+    `bunfig.toml`, `package.json` and `tsconfig.json` (traced 2026-12-03),
+    so all 338 entries read all three, and a new `[lint]` rule or a new
+    script selected the whole suite. On main from 2026-10-18 to 12-02,
+    `package.json` moved in 97 of 549 merges and `bunfig.toml` in 22.
+    `accesses()` now marks everything the first process touches before that
+    open as `startup`, and `entry()` drops the startup reads of `RUNNER`.
+    `select()` then runs everything for a `RUNNER` change only when
+    `inertConfig()` can't show the runner is blind to it: in `bunfig.toml`
+    a change outside `[lint*]` and `[fmt]`, in `package.json` the test
+    script or any key besides scripts, comments, the description and
+    dependency specs (whose names join the change's packages), and any
+    `tsconfig.json` change. 93 of those 97 and 18 of those 22 were inert.
+    A test that reads one itself, or a `bun` it spawns, still selects on
+    it: 49 entries read `package.json` after startup. Replayed over the 262
+    merges from 2026-11-18 to 12-03 against a local trace: 39,998 of 88,556
+    file runs before (45.2%, 77 merges over 300), 28,827 after (32.6%, 29
+    over 300). The controls `test-inputs-keeps-the-runner-config-read` and
+    `test-inputs-skips-a-runner-config-change` plant each half.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.

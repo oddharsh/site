@@ -18,9 +18,11 @@
 // merge instead of only after a deploy. A local base drops the rows tagged
 // `remote` (see below); everything else is asserted identically.
 
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { agentRepresentation, agentSurfaces, needsBuiltTwin } from "./lib/agent-representation.ts";
 import { twinOracleRows } from "./lib/client-assets.ts";
+import { pagesLoadingWebmcp } from "./lib/webmcp-pages.ts";
+import { ORIGIN_TRIALS } from "../src/worker/lib/security.ts";
 
 // Every path lookup below is relative to the REPO ROOT, not to this file.
 const ROOT = new URL("../", import.meta.url);
@@ -92,7 +94,9 @@ let HASHED = null;
 try {
   const hashes = JSON.parse(readFileSync(new URL("./public/images/hashes.json", ROOT), "utf8"));
   if (hashes[META] && hashes[META].a) HASHED = `/i/${META}.${hashes[META].a}.avif`;
-} catch {}
+} catch {
+  // No hashes.json in this checkout: HASHED stays null and its route row is skipped.
+}
 
 // status: a number, or an array of acceptable numbers.
 // ct: a content-type prefix the response must start with (skipped for redirects).
@@ -101,6 +105,8 @@ try {
 // marker: a substring that must appear in the body (text routes only).
 // location: the path a redirect's Location must name, query aside (the probe
 //     adds a cache-buster). Status alone passes a redirect to the wrong place.
+// originTrial: true = the Origin-Trial header carries every token in ORIGIN_TRIALS
+//     (src/worker/lib/security.ts); false = the response carries no such header.
 // cors: the exact Access-Control-Allow-Origin the response must carry. For a
 //     document whose spec requires it: a missing header fails no other column.
 // flaky: true = record the result but never fail the run (external/rate-limited).
@@ -381,7 +387,7 @@ const ROUTES = [
     status: 200,
     ct: "application/json",
     headers: { "content-type": "application/json" },
-    marker: "<h1>Horizon",
+    marker: "<h1>Web features wait",
     body: JSON.stringify({ jsonrpc: "2.0", id: "resource", method: "resources/read", params: { uri: base + "/garage/horizon" } }),
   },
   // The music resource is the one listed surface whose HTML representation
@@ -422,14 +428,14 @@ const ROUTES = [
   // used to show, so an old link is told where to go rather than shrugged at.
   { path: "/terminal", status: 410, ct: "text/plain", marker: "POST https://aadhar.sh/mcp" },
   { path: "/terminal/", status: 410, ct: "text/plain", marker: "POST https://aadhar.sh/mcp" },
-  { path: "/finger?plain=1", status: 200, ct: "text/plain", marker: "finger — aadharsh@aadhar.sh" },
+  { path: "/finger?plain=1", status: 200, ct: "text/plain", marker: "finger - aadharsh@aadhar.sh" },
   // Driving. Two keys switch to the writing pane and open its first note, and
   // the frame prints the state that produced it. If the key loop silently stops
   // applying, every other row here still passes — the frame renders fine, it
   // just renders the wrong one.
   { path: "/finger?plain=1&keys=2%3Ccr%3E", status: 200, ct: "text/plain", marker: "pane=writing" },
   { path: "/finger?plain=1&help=1", status: 200, ct: "text/plain", marker: "driving this thing" },
-  { path: "/photos.txt?plain=1", status: 200, ct: "text/plain", marker: "photos — the archive" },
+  { path: "/photos.txt?plain=1", status: 200, ct: "text/plain", marker: "photos - the archive" },
   { path: "/lens.txt?plain=1", status: 200, ct: "text/plain", marker: "the other web" },
   // A refused target must be refused BEFORE anything is fetched, and must come
   // back as a frame rather than a stack trace.
@@ -540,7 +546,7 @@ const ROUTES = [
   { path: "/rn", status: 200, ct: "text/markdown", headers: { accept: "text/markdown" }, marker: "https://aadhar.sh/rn/tracks" },
   // 503 with no playlist set (an empty local KV), 200 with one; the
   // .html fragment below keeps its 200 either way
-  { path: "/rn/tracks", status: [200, 503], ct: "application/json", headers: { accept: "text/html" } },
+  { path: "/rn/tracks", status: [200, 503], ct: "application/json", headers: { accept: "text/html" }, originTrial: false },
   { path: "/rn/tracks.html", status: 200, ct: "text/html", fragment: true },
   { path: "/rn/admin", status: 403 },
   { path: "/bot", status: 200, ct: "text/html" },
@@ -553,7 +559,7 @@ const ROUTES = [
   { path: "/contact", status: 200, ct: "text/html", marker: "coffee@aadhar.sh" },
   { path: "/privacy", status: 200, ct: "text/html", marker: "serendipity-uid" },
   { path: "/developers", status: 200, ct: "text/html", marker: "/openapi.json" },
-  { path: "/developers", status: 200, ct: "text/markdown", headers: { accept: "text/markdown" }, marker: "# Developers" },
+  { path: "/developers", status: 200, ct: "text/markdown", headers: { accept: "text/markdown" }, marker: "# aadhar.sh API documentation" },
   { path: "/privacy.md", status: 200, ct: "text/markdown", marker: "# Privacy" },
   // A local KV has no snapshot, so the island is the not-built-yet panel.
   { path: "/around", status: 200, ct: "text/html", marker: "data-island=/around/snapshot.html", fullPage: true },
@@ -635,8 +641,6 @@ const ROUTES = [
   { path: "/garage/scroll", status: 200, ct: "text/html" },
   { path: "/garage/workers", status: 200, ct: "text/html", marker: "run_worker_first" },
   { path: "/garage/wire", status: 200, ct: "text/html", marker: "x-edge-cache" },
-  { path: "/garage/blueprint", status: 200, ct: "text/html", marker: "run_worker_first" },
-  { path: "/garage/gpt56", status: 200, ct: "text/html", marker: "5.6 Sol" },
   { path: "/garage/enc/z-zc90.jpg", status: 200, ct: "image/jpeg" }, // the JPEG cell /lwe/encoding actually loads
   { path: "/lwe", status: 200, ct: "text/html" },
   { path: "/lwe/", status: 301, location: "/lwe" }, // as /garage/
@@ -678,10 +682,10 @@ const ROUTES = [
   // URL would fail on the marker rather than pass on the encoding.
   { path: "/lwe/ask.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "minified at deploy", encoding: "br" },
   { path: "/lwe/ask.src.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "generated:concepts:start", encoding: "br" },
-  { path: "/garage/pretext.lib.js", status: 200, ct: ["text/javascript", "application/javascript"], encoding: "br" },
   { path: "/garage/horizon.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
   { path: "/index.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
   { path: "/.well-known/mcp/server-card.json", status: 200, ct: "application/json", marker: '"tools"', encoding: "br" },
+  { path: "/.well-known/mcp-registry-auth", status: 200, ct: "text/plain", marker: "v=MCPv1; k=ed25519; p=" },
   { path: "/.well-known/ard.json", status: 200, ct: "application/json", encoding: "br", cors: "*" },
   // "q11 everywhere", 2026-09-26: the favicons and /resume.json got a rule and a
   // twin, and the readable twins under /writing, /lens and /serendipity got a
@@ -729,6 +733,14 @@ const AGENT_ROWS = (() => {
   if (agentSurfaces(surfaces).length < 40) throw new Error("verify-routes: read fewer than 40 agents:true surfaces from site-manifest.json");
   return rows;
 })();
+
+// One row per page that loads nav.js, and so WebMCP, DERIVED from src/pages
+// like AGENT_ROWS is from the registry. Through the real router rather than a
+// synthetic Response handed to withSecurityHeaders, so a route that answers
+// around that function fails here (Chrome then leaves document.modelContext
+// undefined and the page registers no tools).
+const ORIGIN_TRIAL_ROWS = pagesLoadingWebmcp(ROOT).map((path) => ({ path, status: 200, ct: "text/html", originTrial: true, remote: false }));
+if (ORIGIN_TRIAL_ROWS.length < 40) throw new Error("verify-routes: found fewer than 40 pages that load nav.js");
 
 function cacheBust(path) {
   const sep = path.includes("?") ? "&" : "?";
@@ -785,6 +797,9 @@ async function probe(r) {
     const okMarker = !r.marker || body.includes(servedMarker(r.path, r.marker));
     const cors = res.headers.get("access-control-allow-origin");
     const okCors = !r.cors || cors === r.cors;
+    const trial = res.headers.get("origin-trial");
+    const trials = new Set((trial ?? "").split(",").map((token) => token.trim()));
+    const okTrial = r.originTrial === undefined || (r.originTrial ? ORIGIN_TRIALS.every((token) => trials.has(token)) : trial === null);
     const location = res.headers.get("location");
     const okLocation = !r.location || (location !== null && new URL(location, base).pathname === r.location);
     const maxBytes = r.readable ? Math.floor(statSync(new URL(r.readable, ROOT)).size * MINIFIED_MAX_RATIO) : null;
@@ -812,7 +827,7 @@ async function probe(r) {
     const okFullPage =
       !r.fullPage || (/^(?:<!--[\s\S]*?-->\s*)?<!doctype html[\s>]/i.test(body) && /<html\b/i.test(body) && /<head\b/i.test(body) && /<body\b/i.test(body));
     const okFragment = !r.fragment || (!/<(?:!doctype|html|head|body)\b/i.test(body) && (!r.fragmentRoot || body.includes(r.fragmentRoot)));
-    const pass = okStatus && okCt && okEnc && okMarker && okCors && okLocation && okBytes && okFullPage && okFragment;
+    const pass = okStatus && okCt && okEnc && okMarker && okCors && okTrial && okLocation && okBytes && okFullPage && okFragment;
     return {
       path: r.path,
       status: res.status,
@@ -831,6 +846,8 @@ async function probe(r) {
       okEnc,
       okMarker,
       okCors,
+      okTrial,
+      wantTrial: r.originTrial,
       okBytes,
       okFullPage,
       okFragment,
@@ -847,7 +864,7 @@ async function probe(r) {
 }
 
 async function main() {
-  const all = [...ROUTES, ...AGENT_ROWS];
+  const all = [...ROUTES, ...AGENT_ROWS, ...ORIGIN_TRIAL_ROWS];
   const routes = all.filter((r) => !(r.remote && !remoteRows));
   const skipped = all.length - routes.length;
   console.log(
@@ -881,6 +898,11 @@ async function main() {
           r.okEnc === false ? `content-encoding "${r.enc || "none"}" != "${r.wantEnc}" (twin built but not served?)` : "",
           r.okMarker === false ? `missing marker "${r.marker}"` : "",
           r.okCors === false ? `access-control-allow-origin "${r.cors || "none"}" != "${r.wantCors}"` : "",
+          r.okTrial === false
+            ? r.wantTrial
+              ? "origin-trial is missing a token from ORIGIN_TRIALS"
+              : "origin-trial is present on a response that should carry none"
+            : "",
           r.okLocation === false ? `location "${r.location || "none"}" does not name ${r.wantLocation}` : "",
           r.okBytes === false ? `size ${r.bytes}B > ${r.maxBytes}B, ${MINIFIED_MAX_RATIO} of ${r.readable} (unminified? build bypassed?)` : "",
           r.okFullPage === false ? "full-page contract missing document wrapper" : "",
@@ -908,6 +930,11 @@ async function main() {
   // transient by design. A recording of observed production BLESSES whatever
   // production did at capture time, including a downstream outage, which is the
   // opposite of what an assertion does. Add a row to ROUTES instead.
+  // VERIFY_REPORT: a path for the rows as JSON, so a caller that sorts them
+  // (routes:check:workerd, against its declared gaps) never parses the table.
+  if (process.env.VERIFY_REPORT) {
+    writeFileSync(process.env.VERIFY_REPORT, JSON.stringify(results.map((r) => ({ path: r.path, pass: r.pass, flaky: r.flaky }))));
+  }
   console.log("=".repeat(60));
   console.log(`${results.length} routes, ${hardFails} hard failure(s).`);
   process.exit(hardFails ? 1 : 0);

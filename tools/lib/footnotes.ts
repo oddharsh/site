@@ -15,9 +15,11 @@ const MARKER = /<a class="note-ref" href="#([^"]*)">([^<]*)<\/a>/g;
 const LIST = /<ol class="footnotes">([\s\S]*?)<\/ol>/g;
 const ITEM = /<li id="([^"]*)">([\s\S]*?)<\/li>/g;
 
+// A tag with no `>` before the body ends still holds everything to the end:
+// the tokenizer reads `A.<i</li>` as the text "A." and one tag.
 function plainText(html: string) {
   return html
-    .replace(/<[^>]*>/g, "")
+    .replace(/<(?=[a-zA-Z/!?])[^>]*>?/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }

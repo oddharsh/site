@@ -6,6 +6,7 @@ import { buildPhotoSearchIndex, decodePhotoSearchIndex, encodePhotoSearchIndex, 
 import { readFile } from "node:fs/promises";
 import { _resetPhotoCaches, handlePhotoQuery, queryPhotos } from "../photos.ts";
 import { getPublicAvailability } from "../../../cal/src/slots.ts";
+import { memoryCounterNamespace } from "../../../tools/lib/memory-counter.ts";
 import { handleCoffeeAvailability } from "../coffee.ts";
 import { renderRun } from "../run.ts";
 
@@ -370,8 +371,9 @@ function coffeeEnv() {
     MAX_LOOKAHEAD_DAYS: "2",
     DAILY_LIMIT: "3",
     WEEKLY_LIMIT: "5",
-    // listHeld pages KV with list({ prefix: "held:" }), one key per held slot.
-    // An empty first page is the "nothing booked" fixture.
+    // The ledger answers which slots are held; a fresh one is unseeded, so it
+    // reads KV's held: keys, and an empty first page is "nothing booked".
+    COUNTER: memoryCounterNamespace(),
     BOOKINGS: {
       async get(key, typeOrOptions) {
         if (key === "cal:busy" && kvType(typeOrOptions) === "json") return snapshot;

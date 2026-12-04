@@ -1,6 +1,6 @@
 // ── originals in R2 are JPEG XL ─────────────────────────────────────
 // Every full-resolution original is a lossless JPEG XL transcode of the JPEG it
-// replaced (tools/photos/migrate-originals.ts, add-photos.sh for new photos),
+// replaced (the 2026-10 move, `git show 95cf5b06:tools/photos/migrate-originals.ts`; add-photos.sh for new photos),
 // and R2 keeps only the .jxl. These pin the parts a visitor depends on: the
 // index's shape, the 301 that keeps every old .jpg link working, and the
 // route's content type.
@@ -78,7 +78,7 @@ test("a migrated photo's old JPEG URL answers 301 to its JPEG XL from the index,
 });
 
 test("a JPEG deleted before its move deploys falls back to the .jxl beside it", async () => {
-  // Between migrate-originals.ts --delete and the deploy that records the
+  // Between deleting a JPEG from R2 and the deploy that records the
   // move, production's index still names the JPEG, so R2 misses.
   const { res, asked } = await serve("X9.JPG", { head: async (key) => (key === "X9.jxl" ? {} : null) });
   assert.equal(res.status, 301);

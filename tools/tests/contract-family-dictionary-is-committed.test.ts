@@ -11,6 +11,7 @@ import {
   chooseFamilyDictionary,
   familyFileName,
   hash8,
+  parseFamilyReport,
   readCommittedFamily,
   writeCommittedFamily,
 } from "../lib/page-family.ts";
@@ -112,4 +113,13 @@ test("the build, the roll and the nightly workflow all know the directory", () =
 
   const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
   assert.equal(scripts["family:roll"], "bun tools/roll-shell-dictionary.ts --family");
+});
+
+test("the roll reads the build's fresh hash, and refuses a report without one", () => {
+  const report = { shipped: "1a2b3c4d", source: "committed", fresh: "5e6f7a8b", pages: 64 };
+  assert.deepEqual(parseFamilyReport(JSON.stringify(report)), { fresh: "5e6f7a8b" });
+  const { fresh: _fresh, ...stale } = report;
+  assert.throws(() => parseFamilyReport(JSON.stringify(stale)), /no fresh hash8; rebuild/);
+  assert.throws(() => parseFamilyReport(JSON.stringify({ ...report, fresh: 7 })), /no fresh hash8; rebuild/);
+  assert.throws(() => parseFamilyReport("[]"), /no fresh hash8; rebuild/);
 });

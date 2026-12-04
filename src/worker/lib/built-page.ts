@@ -39,7 +39,9 @@ export async function serveBuiltPage(request: Request, env, url: URL, page: Buil
   if (built.status !== 404 || !page.live) return built;
   try {
     await built.body?.cancel();
-  } catch {}
+  } catch {
+    // Cancel only frees a body nobody reads; one already closed has nothing to free.
+  }
   return withPagePolicy(await page.live(), page.headers);
 }
 

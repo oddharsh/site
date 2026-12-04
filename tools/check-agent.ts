@@ -45,6 +45,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright-core";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import { stripRawText } from "./lib/html-raw-text.ts";
 
 import { executionChecks } from "../src/worker/lib/agent-execution.ts";
 
@@ -68,17 +69,14 @@ const log = (m) => {
 /**
  * Words a plain GET yields, with scripts and styles removed and tags stripped.
  *
- * The closers are `<\/tag\b[^>]*>` rather than `<\/tag>` because an end tag may
- * carry attributes: `</script bar>` and `</script >` both close a script element
- * as surely as `</script>` does. Spelling it the short way hands the whole body
- * through, and every word of it lands in the count this feeds. Same fix and same
- * reasoning as #347, which closed this class across the tree; lens.js carries the
- * long version of the argument beside its own strippers.
+ * Scripts and styles end where the tokenizer ends them, through stripRawText:
+ * an end tag may carry attributes (`</script bar>` closes a script), and a
+ * longer name (`</script-x>`) doesn't. The `\b` closers this used until
+ * 2026-12-03 got the first right and the second wrong, so a `</script-x>` inside
+ * a script handed the rest of its body to the count.
  */
 export function httpWords(html) {
-  const text = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ")
+  const text = stripRawText(stripRawText(html, "script"), "style")
     .replace(/<[^>]+>/g, " ")
     .replace(/&[a-z#0-9]+;/gi, " ");
   return text.split(/\s+/).filter(Boolean).length;

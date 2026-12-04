@@ -27,13 +27,11 @@ import { dirname, join, relative } from "node:path";
 
 import { ZSTD_DICTIONARY_PROBE, interpretZstdProbe } from "./bun-pin.ts";
 import { parseJsonc } from "./jsonc.ts";
+import { outputTail } from "./output-tail.ts";
 
 export type Gate = { name: string; ok: boolean; detail: string; notes?: string[] };
 
 const run = (cmd: string, args: string[], opts: Record<string, unknown> = {}) => spawnSync(cmd, args, { encoding: "utf8", ...opts });
-
-const tail = (out: { stdout?: string | null; stderr?: string | null }, lines = 2) =>
-  `${out.stderr || ""}\n${out.stdout || ""}`.trim().split("\n").slice(-lines).join(" ");
 
 /**
  * Fetch a bun binary into `work` and return its path. Two shapes: a GitHub
@@ -45,12 +43,15 @@ const tail = (out: { stdout?: string | null; stderr?: string | null }, lines = 2
 export async function downloadBun(url: string, work: string, integrity?: string): Promise<string> {
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  const isTgz = url.endsWith(".tgz");
-  const archive = join(work, isTgz ? "bun.tgz" : "bun.zip");
-  writeFileSync(archive, await fetchVerified(url, integrity));
-
-  const unpack = isTgz ? run("tar", ["-xzf", archive, "-C", work]) : run("unzip", ["-qo", archive, "-d", work]);
-  if (unpack.status !== 0) throw new Error(`${isTgz ? "tar" : "unzip"} failed: ${(unpack.stderr || "").trim()}`);
+  const bytes = await fetchVerified(url, integrity);
+  // Bun.Archive reads tar and tgz only ("Unrecognized archive format" on a ZIP, bun 1.4.4), so the release ZIP keeps unzip.
+  if (url.endsWith(".tgz")) await new Bun.Archive(bytes).extract(work);
+  else {
+    const archive = join(work, "bun.zip");
+    writeFileSync(archive, bytes);
+    const unpack = run("unzip", ["-qo", archive, "-d", work]);
+    if (unpack.status !== 0) throw new Error(`unzip failed: ${(unpack.stderr || "").trim()}`);
+  }
 
   const findBun = (dir: string): string | null => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -104,7 +105,7 @@ export function zstdGate(exe: string): Gate {
 export function lockfileReadGate(exe: string, root: string): Gate {
   const out = run(exe, ["install", "--frozen-lockfile", "--dry-run"], { cwd: root });
   const ok = out.status === 0;
-  return { name: "reads the committed bun.lock", ok, detail: ok ? "frozen install resolves" : tail(out) };
+  return { name: "reads the committed bun.lock", ok, detail: ok ? "frozen install resolves" : outputTail(out, 2) };
 }
 
 // WRITE. A mirror of the manifests alone, resolved by each runtime back to
@@ -216,7 +217,7 @@ export function byteIdenticalBuildGate(candidate: string, pinned: string, root: 
     const out = run(exe, ["tools/build.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
     const ms = Number(process.hrtime.bigint() - started) / 1e6;
     if (out.status !== 0) {
-      throw new Error(`${label} build failed (exit ${out.status}):\n${tail(out, 6)}`);
+      throw new Error(`${label} build failed (exit ${out.status}):\n${outputTail(out, 6)}`);
     }
     return ms;
   };
@@ -379,10 +380,7 @@ export async function downloadTsc(work: string, version: string = TSC_REFERENCE)
 
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  const archive = join(work, "tsc.tgz");
-  writeFileSync(archive, await fetchVerified(tarball, integrity));
-  const unpack = run("tar", ["-xzf", archive, "-C", work]);
-  if (unpack.status !== 0) throw new Error(`tar failed: ${(unpack.stderr || "").trim()}`);
+  await new Bun.Archive(await fetchVerified(tarball, integrity)).extract(work);
   const exe = join(work, "package", "lib", process.platform === "win32" ? "tsc.exe" : "tsc");
   if (!existsSync(exe)) throw new Error(`no tsc binary inside ${tarball}`);
   chmodSync(exe, 0o755);
@@ -442,7 +440,7 @@ export function checkerAgreementGate(candidate: string, pinned: string, tsc: str
   for (const config of programs) {
     const ref = run(tsc, ["-p", config, "--noEmit", "--pretty", "false"], opts);
     if (ref.error || ref.status === null || ref.status > 1)
-      throw new Error(`tsc ${TSC_REFERENCE} could not check ${config} (exit ${ref.status}): ${tail(ref, 4)}`);
+      throw new Error(`tsc ${TSC_REFERENCE} could not check ${config} (exit ${ref.status}): ${outputTail(ref, 4)}`);
     const reference = diagnosticBlocks(ref.stdout);
     total += reference.length;
     const cand = bunCheck(candidate, config);
@@ -456,7 +454,7 @@ export function checkerAgreementGate(candidate: string, pinned: string, tsc: str
     );
     for (const b of d.onlyReference.slice(0, 3)) notes.push(`  - tsc: ${b.split("\n")[0]}`);
     for (const b of d.onlyCandidate.slice(0, 3)) notes.push(`  + bun: ${b.split("\n")[0]}`);
-    if (cand.status !== 0 && cand.status !== 1) notes.push(`  ${tail(cand, 2)}`);
+    if (cand.status !== 0 && cand.status !== 1) notes.push(`  ${outputTail(cand, 2)}`);
   }
   return {
     name: `bun check agrees with tsc ${TSC_REFERENCE}`,

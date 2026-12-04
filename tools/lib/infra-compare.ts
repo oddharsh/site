@@ -421,6 +421,14 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
 export type EarlyDataResult = { skip: string; accepted?: undefined; attempts?: undefined } | { accepted: boolean; attempts: number; skip?: undefined };
 
+/** A handshake that offered exactly one TLS version: the version it completed
+ *  on, or the alert the edge refused it with. */
+export type TlsHandshakeResult = { negotiated: string; refusal?: undefined } | { refusal: string; negotiated?: undefined };
+
+/** One certificate of the chain the edge served, leaf first. `curve` is the
+ *  NIST name of an EC key (P-256, P-384) and null for any other key type. */
+export type ChainCertificate = { subject: string; isCa: boolean; curve: string | null };
+
 /** What the edge port saw for one declared check. The first two arms are the
  *  failed reads: a target that could not be resolved to a URL, and a request
  *  that never came back. */
@@ -432,6 +440,8 @@ export type EdgeObservation =
   // One request offering the full set a browser sends.
   | { kind: "prefers"; got: string }
   | { kind: "early-data"; result: EarlyDataResult }
+  | { kind: "tls-handshake"; result: TlsHandshakeResult }
+  | { kind: "tls-chain"; certificates: ChainCertificate[] }
   // Header names are lower-cased; `body` is present when the check reads it.
   | { kind: "response"; headers: Record<string, string>; body?: string };
 
@@ -439,6 +449,8 @@ export type EdgeOptions = {
   /** GITHUB_ACTIONS is set: a 0-RTT rejection is an advisory rather than a
    *  drift there, for the measured reason at the early-data arm below. */
   hostedRunner: boolean;
+  /** The clock a dated assertion (caKeyAvoids) is judged against. */
+  now: Date;
 };
 
 export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts: EdgeOptions): Finding[] {
@@ -530,6 +542,32 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
           `edge check ${check.id}: TLS early data rejected on ${r.attempts} spaced resumptions from a hosted runner; not a drift here (three false rejections on record from this network), confirm from a workstation with \`bun run infra:check\``,
         );
       else drift(`${check.id}: TLS early data rejected on ${r.attempts} spaced resumptions — ${check.why.split(".")[0]}`);
+      return out.list;
+    }
+
+    // TLS-layer too, but deterministic: the edge either completes a handshake
+    // capped at the old version or sends protocol_version, so one sample is
+    // the answer and no hosted-runner split is needed.
+    if (want.tlsRefused) {
+      const r = expect("tls-handshake").result;
+      if (r.negotiated) drift(`${check.id}: a handshake offering only ${want.tlsRefused} completed on ${r.negotiated}. ${check.why.split(".")[0]}`);
+      else out.pass(`edge ${check.id}: ${want.tlsRefused} refused (${r.refusal})`);
+      return out.list;
+    }
+
+    // A key the chain must lose by a date: a warning while there is time to
+    // replace the certificate, a drift from failFrom on, so a renewal that
+    // lands on the same CA surfaces weeks before browsers refuse it.
+    if (want.caKeyAvoids) {
+      const { curve, failFrom } = want.caKeyAvoids;
+      const failAt = new Date(failFrom);
+      if (Number.isNaN(failAt.getTime())) throw new Error(`caKeyAvoids.failFrom ${JSON.stringify(failFrom)} is not a date`);
+      const { certificates } = expect("tls-chain");
+      if (!certificates.some((c) => c.isCa)) throw new Error("the served chain carried no CA certificate");
+      const offenders = certificates.filter((c) => c.isCa && c.curve === curve).map((c) => c.subject);
+      if (offenders.length === 0) out.pass(`edge ${check.id}: no ${curve} CA key in the served chain`);
+      else if (opts.now < failAt) out.warn(`edge check ${check.id}: CA ${offenders.join(", ")} has a ${curve} key, a drift from ${failFrom}`);
+      else drift(`${check.id}: CA ${offenders.join(", ")} has a ${curve} key. ${check.why.split(".")[0]}`);
       return out.list;
     }
 

@@ -361,7 +361,7 @@
         { text: "too large", kind: "warn" },
         "Browser Run captured the page, and the full-page PNG came back at " +
           bytes(snapshot.screenshotDropped) +
-          " — past what this endpoint will return inline, so it was dropped. The rest of the snapshot is unaffected.",
+          ", past what this endpoint will return inline, so it was dropped. The rest of the snapshot is unaffected.",
         "",
       );
     out += webmcp(snapshot.webmcp, data);
@@ -440,7 +440,9 @@
           var json: any = null;
           try {
             json = JSON.parse(text);
-          } catch (_e) {}
+          } catch (_e) {
+            // A body that isn't JSON leaves json null, and the branch below reports it.
+          }
           if (!json) {
             throw new Error(
               "the server answered with " +

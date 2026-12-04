@@ -18,8 +18,9 @@ const workflow = JSON.parse(
 );
 
 // The suite step: `bun run test`, narrowed on a pull request to the files its
-// diff can reach (tools/test-inputs.ts), and whole everywhere else.
-const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json";
+// diff can reach (tools/test-inputs.ts) plus 1 in 5 of the rest, and whole
+// everywhere else.
+const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json --sample 5";
 
 test("only a pull request restores the map that narrows the suite, so main runs all of it", () => {
   const { steps } = workflow.jobs.validate;

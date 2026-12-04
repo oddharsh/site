@@ -95,7 +95,7 @@ jobs:
       # inner step and calls it in the next.
       - name: Set up Node.js
         id: node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         background: true
         with:
           node-version-file: .node-version
@@ -256,6 +256,14 @@ jobs:
         run: bun run routes:check --prebuilt .build/.perfbudget
         background: true
 
+      # The same oracle against the same bundle in bare `workerd serve`, with no
+      # Miniflare. Writes only .wrangler.workerd.jsonc and a mkdtemp, binds port
+      # 0, so it overlaps the step above. 0.43 s median on an M-series laptop.
+      - name: Verify route surface against bare workerd
+        id: routes-workerd
+        run: bun run routes:check:workerd --prebuilt .build/.perfbudget
+        background: true
+
       - name: Wait for the runtime types
         wait: types
 
@@ -297,8 +305,11 @@ jobs:
           restore-keys: test-inputs-
 
       # With no map, or a change to how the suite runs, this is `bun run test`.
+      # --sample 5 also runs 1 in 5 of the files it would skip, a slice that
+      # turns with the merge commit, so a read no trace saw still runs every
+      # few pushes (the same shape as browser:check's --sample).
       - name: Run the contract suite
-        run: bun tools/test-inputs.ts run --map test-inputs.json
+        run: bun tools/test-inputs.ts run --map test-inputs.json --sample 5
 
       # Every background step above joins here, and one that failed fails this
       # step by name. Actions would also join them implicitly before post-job
@@ -331,7 +342,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -363,7 +374,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -424,7 +435,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -448,7 +459,7 @@ jobs:
           PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
         run: bun run browser:check -- --viewport ${{ matrix.viewport }} --engine ${{ matrix.engine }} $PICK
 
-  # Operates every control on every page once, at 390px, and reads what each
+  # Operates every control on the pages it reads once, at 390px, and reads what each
   # press caused: a thrown error, nothing at all, a task that blocks past
   # 300 ms under throttle, a page left wider than the phone
   # (tools/check-interactions.ts, gotcha 108). browser:check stops when a page
@@ -462,13 +473,15 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     steps:
+      # Depth 2 for HEAD^1, as in browser-check.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -478,8 +491,14 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Operate every control
-        run: bun run act:check
+      # A pull request operates the pages its diff reaches and 1 in 5 of the
+      # rest, picked as browser-check picks them; a push to main operates
+      # every page. Replayed over 20 merges on 2026-11-28: 1,559 page reads
+      # before, 619 after.
+      - name: Operate the controls
+        env:
+          PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
+        run: bun run act:check -- $PICK
 
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts

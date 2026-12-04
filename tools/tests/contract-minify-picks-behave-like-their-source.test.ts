@@ -11,16 +11,11 @@
 // bugs, where the Chrome page differential (tools/check-minify-diff.ts, run by
 // hand before a pick changes) caught 58%. It runs on every push because it
 // costs about 2 s; the Chrome one takes about 15 minutes.
-//
-// pretext.lib.js is left out: it is vendored, its trace takes about 8 s, and
-// its pick changes only when the vendored file or an engine does, which is when
-// minify:pick and the Chrome differential run.
 import { existsSync, readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
 import { minifiedScripts } from "../lib/client-assets.ts";
-import { dashTokens, freshness, readPicks, replayPick } from "../lib/minify-picks.ts";
+import { dashTokens, enoughFresh, freshness, readPicks, replayPick } from "../lib/minify-picks.ts";
 
-const SLOW = new Set(["garage/pretext.lib.js"]);
 const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(".build/public/nav.src.js") && "needs a build";
 
 test("every client script has a pick, and the picks name no other file", () => {
@@ -30,6 +25,16 @@ test("every client script has a pick, and the picks name no other file", () => {
   assert.deepEqual(Object.keys(readPicks()).sort(), rows);
 });
 
+test("a run is enough when at least half its picks were fresh, and never when none were", () => {
+  assert.equal(enoughFresh(14, 27), true);
+  assert.equal(enoughFresh(13, 27), false);
+  assert.equal(enoughFresh(14, 28), true);
+  assert.equal(enoughFresh(13, 28), false);
+  assert.equal(enoughFresh(1, 1), true);
+  assert.equal(enoughFresh(0, 1), false);
+  assert.equal(enoughFresh(0, 0), false);
+});
+
 test("every fresh pick behaves like its source, and a planted bug does not", { skip: needs }, async () => {
   const { engineVersions } = await import("spokeshave");
   const { compare } = await import("spokeshave/oracle");
@@ -37,8 +42,8 @@ test("every fresh pick behaves like its source, and a planted bug does not", { s
   const picks = readPicks();
   const stale: string[] = [];
   let checked = 0;
-  for (const row of minifiedScripts()) {
-    if (SLOW.has(row.file)) continue;
+  const rows = minifiedScripts();
+  for (const row of rows) {
     const source = readFileSync(`.build/public${row.twin}`, "utf8");
     const state = freshness(picks[row.file], source, versions);
     if (state.kind === "stale") {
@@ -61,12 +66,15 @@ test("every fresh pick behaves like its source, and a planted bug does not", { s
   if (stale.length) console.log(`minify picks: stale, so not checked: ${stale.join(", ")}`);
   // Count what was checked, so a run where every pick went stale fails here
   // rather than passing on nothing.
-  assert.ok(checked >= 20, `only ${checked} picks were fresh enough to check`);
+  assert.ok(enoughFresh(checked, rows.length), `only ${checked} of ${rows.length} picks were fresh enough to check`);
 
   // The control: nav.js's guard flag flipped in its shipped bytes must read as
-  // a different program, or the oracle above is not looking.
+  // a different program, or the oracle above is not looking. A stale nav.js
+  // pick ships oxc with no renames, so the control plants into that instead;
+  // replaying a stale rename map throws before anything is planted.
   const source = readFileSync(".build/public/nav.src.js", "utf8");
-  const pick = picks["nav.js"];
+  const state = freshness(picks["nav.js"], source, versions);
+  const pick = state.kind === "fresh" ? state.pick : { ...picks["nav.js"], pipeline: "oxc", renames: [] };
   const shipped = await replayPick(pick, source, { filename: "nav.js", module: false });
   const planted = shipped.replace(/__axpNav=(!0|true)/, "__axpNav=!1");
   assert.notEqual(planted, shipped, "the control's plant site moved; pick another");

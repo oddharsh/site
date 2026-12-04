@@ -178,7 +178,9 @@
       loading: Promise<{ play: (name: string) => void } | null> | null = null;
     try {
       on = localStorage.getItem("axp-sound") === "on";
-    } catch (e) {}
+    } catch (e) {
+      // Storage throws in private mode and when blocked; sound stays off.
+    }
     function load() {
       if (!loading) {
         loading = import("/nav-sound.js").then(
@@ -197,7 +199,9 @@
         on = !!v;
         try {
           localStorage.setItem("axp-sound", on ? "on" : "off");
-        } catch (e) {}
+        } catch (e) {
+          // Storage throws in private mode and when full; the choice then lasts this visit only.
+        }
       },
       play: (name) => {
         if (!on) return;
@@ -409,7 +413,9 @@
   // is inert, it just wastes a slot in someone's localStorage.
   try {
     localStorage.removeItem("axp-icons-pos");
-  } catch (_) {}
+  } catch (_) {
+    // Storage throws in private mode and when blocked; and there's no old key to remove there.
+  }
 
   // drag desktop icons around the wallpaper (transform-free: left/top).
   // a movement threshold distinguishes a drag from a click so links still open.
@@ -464,7 +470,9 @@
       oy = parseFloat(a.style.top) || 0;
       try {
         a.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        // Capture throws if the pointer lifted before this ran; the drag works without it.
+      }
       D.addEventListener("pointermove", mv);
       D.addEventListener("pointerup", up, { once: true });
       D.addEventListener("pointercancel", up, { once: true });
@@ -800,7 +808,9 @@
       sy = e.clientY;
       try {
         b.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        // Capture throws if the pointer lifted before this ran; the drag works without it.
+      }
       e.preventDefault();
       D.addEventListener("pointermove", move);
       D.addEventListener("pointerup", up, { once: true });
@@ -840,7 +850,9 @@
     var save = () => {
       try {
         sessionStorage.setItem(key, String(sc.scrollTop));
-      } catch (e) {}
+      } catch (e) {
+        // Storage throws in private mode and when blocked; the page then reopens at the top.
+      }
     };
     var nav = performance.getEntriesByType && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined);
     if (nav && nav.type === "reload") {
@@ -873,16 +885,13 @@
 
   // ── resizable windows (bottom-right grip) ─────────────────────────────────────
   function initResize() {
-    // CSS `resize: both` does the actual resizing now (phase C follow-up; the
-    // pointer math lived here). What remains: the decorative XP dotted grip
-    // (pointer-events:none, so the native resizer under it gets the drag) and
-    // one real job the platform can't do — pages clamp windows with their
-    // design max-width/height, which native resize cannot exceed, so a
-    // gesture starting in the corner lifts the clamps first.
+    // CSS `resize: both` does the actual resizing and luna.css draws the dotted
+    // grip via ::after. What remains is the one job the platform can't do:
+    // pages clamp windows with their design max-width/height, which native
+    // resize cannot exceed, so a gesture starting in the corner lifts the
+    // clamps first.
     [].forEach.call(D.querySelectorAll(".window,.np-window"), (f) => {
       if (f.classList.contains("np-folder")) return; // folder hugs its content — not resizable
-      if (f.querySelector(":scope > .axp-resize")) return;
-      f.appendChild(el('<div class="axp-resize" aria-hidden="true"></div>'));
       f.addEventListener("pointerdown", (e) => {
         if (f.classList.contains("axp-max")) return;
         var r = f.getBoundingClientRect();
@@ -1171,7 +1180,9 @@
       if (!t) return;
       try {
         if (!t.matches(":focus-visible")) return;
-      } catch (_) {}
+      } catch (_) {
+        // Engines without :focus-visible throw here, and their focus still gets the tip.
+      }
       pending = { target: t, focus: true };
       load();
     }
@@ -1247,6 +1258,53 @@
     });
     // Alt-Tab away and the keyup lands in another window.
     addEventListener("blur", () => set(false));
+  }
+
+  // ── islands that load as the reader nears them ──────────────────────────────
+  // A page declares a script first paint doesn't need as
+  //   <script type="island" src="/quiz.js" data-near="#luq"></script>
+  // A script element with a non-JavaScript type is a data block, so the parser
+  // never fetches it, and the build's src= rewrite still points it at /a/.
+  // Here it loads once its data-near element comes within a screen and a half
+  // of the scroller's view, or at once on a hover or focus inside that element.
+  // quiz.js and lwe/ask.js were plain defer scripts until 2026-12-02: 6.0 KiB
+  // gzip fetched on every LWE page load for widgets at the bottom of the page.
+  //
+  // Kept outside boot() because an island belongs to the page, not to the
+  // desktop shell. The scroller is luna.css's, found by selector for the reason
+  // quiz.ts gives beside its own observer (WebKit runs deferred scripts before
+  // a non-blocking sheet applies, so computed overflow reads visible).
+  function initIslands() {
+    var tags = D.querySelectorAll('script[type="island"][src]');
+    for (var i = 0; i < tags.length; i++) armIsland(tags[i] as HTMLScriptElement);
+  }
+  function armIsland(tag: HTMLScriptElement) {
+    var near = tag.dataset.near ? D.querySelector(tag.dataset.near) : null;
+    var io: IntersectionObserver | null = null;
+    var loaded = false;
+    var load = () => {
+      if (loaded) return;
+      loaded = true;
+      if (io) io.disconnect();
+      if (near) {
+        near.removeEventListener("pointerover", load);
+        near.removeEventListener("focusin", load);
+      }
+      var script = D.createElement("script");
+      script.src = tag.getAttribute("src") || "";
+      tag.after(script);
+    };
+    // A page whose marker is missing still gets its island, just not lazily.
+    if (!near || !("IntersectionObserver" in window)) return load();
+    near.addEventListener("pointerover", load, { passive: true });
+    near.addEventListener("focusin", load);
+    io = new IntersectionObserver(
+      (entries) => {
+        for (var i = 0; i < entries.length; i++) if (entries[i].isIntersecting) return load();
+      },
+      { root: near.closest(".window > .content") || D.body, rootMargin: "150% 0px" },
+    );
+    io.observe(near);
   }
 
   function boot() {
@@ -1346,4 +1404,6 @@
 
   if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", bootAfterStaticPaint);
   else bootAfterStaticPaint();
+  if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", initIslands);
+  else initIslands();
 })();

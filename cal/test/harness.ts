@@ -3,7 +3,7 @@
 //
 // `createTestHarness` boots cal/wrangler.test.toml in a real workerd and hands
 // back the environment as MAGIC PROXIES: `env.BOOKINGS` is miniflare's KV and
-// `env.BOOKING_WORKFLOW` is the real Workflow binding, both driven from this
+// `env.COUNTER` is the real Durable Object namespace, both driven from this
 // process. The route code itself runs HERE, in bun, imported straight from
 // cal/src (preload.ts is what makes that import possible), so a test can stub
 // `globalThis.fetch` and read what the worker would have sent to Resend. That
@@ -21,7 +21,7 @@
 //
 // The proxies do not use `globalThis.fetch`, measured the same day with the
 // network tripwire armed: the run exits 0 with zero recorded escapes.
-// KVNamespace, Workflow and ExecutionContext are GLOBALS here, from the runtime
+// KVNamespace, DurableObjectNamespace and ExecutionContext are GLOBALS here, from the runtime
 // declarations tools/gen-runtime-types.ts writes out of the pinned workerd. The
 // program in config/tsconfig.cal-test.json includes that file, and its header
 // says why the union with bun's globals is the one this repo accepts.
@@ -36,6 +36,7 @@
 // `bun lint` runs that pass now.
 import { fileURLToPath } from "node:url";
 import { createTestHarness } from "wrangler";
+import { LEDGER_NAME } from "../src/ledger.ts";
 
 // MIRRORS cal/wrangler.test.toml AND NOTHING ELSE. Every var is a string,
 // which is what a Workers var is. The three secrets the suite needs
@@ -45,8 +46,8 @@ import { createTestHarness } from "wrangler";
 export type CalEnv = {
   // [[kv_namespaces]]
   BOOKINGS: KVNamespace;
-  // [[workflows]]
-  BOOKING_WORKFLOW: Workflow;
+  // [[durable_objects.bindings]]: the booking ledger
+  COUNTER: DurableObjectNamespace;
   // [vars]
   HOST_TIMEZONE: string;
   WORKING_HOURS_START: string;
@@ -88,9 +89,12 @@ export async function bootCal(opts: { secrets?: Record<string, string> } = {}) {
     // trip generateSlots' daily and weekly limits, so an assertion like "the
     // slot frees up again" would see it suppressed for an unrelated reason.
     // The suite never writes more than a page of keys, so one list() is whole.
+    // The ledger is wiped through the test-only route in harness-entry.ts, so it starts
+    // unseeded and imports whatever the test put in KV.
     clearBookings: async () => {
       const { keys } = await env.BOOKINGS.list();
       await Promise.all(keys.map((k) => env.BOOKINGS.delete(k.name)));
+      await env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME)).fetch("https://do/__test/clear");
     },
   };
 }

@@ -76,10 +76,10 @@ import { bindings, defineConfig, defineWorker, exports, triggers } from "@cloudf
 // type `env`.
 const worker = defineWorker({
   name: "cf-garage",
-  compatibilityDate: "2026-06-16",
-  // `new_module_registry` is not date-gated; the argument is at the same key in
-  // the root cloudflare.config.ts, and every Worker here carries it.
-  compatibilityFlags: ["nodejs_compat", "new_module_registry"],
+  // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
+  // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
+  compatibilityDate: "2026-11-29",
+  compatibilityFlags: [],
 
   // toml's `main`.
   entrypoint: "./src/index.ts",

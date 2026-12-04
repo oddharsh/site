@@ -60,7 +60,7 @@ jobs:
       # The check imports wrangler's harness even when it reads a deployment,
       # and wrangler runs under node (gotcha 38).
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -113,7 +113,7 @@ jobs:
           set -euo pipefail
 
           title="Production in a browser: a page fails"
-          found=$(grep -E '^(FAIL|STALE) |BLIND' sweep.txt | head -30 || true)
+          found=$(grep -E '^(FAIL|STALE|CSP) |BLIND' sweep.txt | head -30 || true)
           [ -n "$found" ] || found="(no FAIL or BLIND lines; the run failed outside the sweep, see the log)"
           if [ "$VERDICT" = "2" ]; then
             what="The check is **blind** against \`$BASE\`: a defect it planted went unseen, so it read nothing it can vouch for"

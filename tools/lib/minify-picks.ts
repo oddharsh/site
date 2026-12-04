@@ -14,9 +14,15 @@
 // different /a/ bytes from the same commit. A pick is a record of a decision,
 // so it lives in config/minify-picks.json, keyed by the bytes it was made for.
 //
-// A pick is fresh while its source digest and the versions of the engines in
+// A pick is fresh while its code digest and the versions of the engines in
 // its pipeline match. A stale pick ships oxc output (what the site shipped
 // before spokeshave) and the build says so; `bun run minify:pick` re-picks.
+//
+// The code digest (codeDigest, below) hashes the program, so a comment or
+// whitespace edit keeps a pick fresh. It hashed the raw source until
+// 2026-12-01, when comments PR 1988 added to client scripts staled 12 picks
+// and dropped renameable class names from 1,300 to 1,118, although all 5 site
+// pipelines gave byte-identical output on every one of them.
 //
 // Bun is left out of the site's pipelines. It won one file by 5 B, and its
 // output depends on the Bun pin, which the nightly bumper moves, so that pick
@@ -28,6 +34,7 @@
 // own scripts, so a pick stores its result as a rename map and the build
 // replays the map, re-checking equivalence as it does. On 2026-11-22 the
 // renames took another 511 B off the 26 own scripts.
+import { parse } from "acorn";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -40,7 +47,7 @@ export const SITE_PIPELINES: readonly Pipeline[] = [["oxc"], ["swc"], ["terser"]
 
 export type Pick = {
   pipeline: string;
-  source_sha256: string;
+  code_sha256: string;
   engines: Partial<Record<EngineName, string>>;
   // [binding ordinal, name] pairs applied to the pipeline's output. A renamed
   // pick also depends on terser, whose scope analysis numbers the bindings,
@@ -60,6 +67,60 @@ export type Picks = Record<string, Pick>;
 export const readPicks = (path = PICKS_PATH): Picks => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
 
 export const sourceDigest = (source: string): string => createHash("sha256").update(source).digest("hex");
+
+// Comments an engine reads, kept in the digest: `#__PURE__`-style annotations
+// (oxc, SWC and terser drop or inline calls by them), and `/*!` or `@license`
+// ones in case an engine's options ever keep legal comments. Every site engine
+// prints no comments (spokeshave's engines.ts), so the rest can't reach the
+// output.
+const READ_COMMENT = /^!|[@#]/;
+const POSITION = new Set(["start", "end"]);
+
+const program = (source: string, sourceType: "module" | "script") => {
+  const comments: [number, string][] = [];
+  let tokens = 0;
+  const ast = parse(source, {
+    ecmaVersion: "latest",
+    sourceType,
+    allowHashBang: true,
+    // An engine can keep `(function () {})()`'s parens as a parse hint.
+    preserveParens: true,
+    onToken: () => {
+      tokens++;
+    },
+    // Placed by token index, which is what an engine attaches it by.
+    onComment: (block, text) => {
+      if (READ_COMMENT.test(text)) comments.push([tokens, block ? `/*${text}*/` : `//${text}`]);
+    },
+  });
+  return { ast, comments };
+};
+
+// sha256 of the program a source parses to: acorn's tree without positions,
+// with parens and each literal's raw text, plus the comments an engine reads.
+// Line breaks reach it only where they change the parse (ASI after `return`),
+// so wrapping a line or adding a comment line inside `catch {}` keeps it. Tried
+// hashing tokens plus a line-break flag first: 12 of the 13 scripts PR 1988
+// edits still changed it, because a comment line inside an empty catch put a break before
+// `}`. A seeded differential (2,413 comment, whitespace and one-token edits
+// across all 27 scripts, 2026-12-01) found no edit that kept this digest and
+// changed any of SITE_PIPELINES' output.
+export const codeDigest = (source: string): string => {
+  let parsed: ReturnType<typeof program>;
+  try {
+    parsed = program(source, "module");
+  } catch {
+    // A classic script can use HTML comments or `await` as a name; a module
+    // can't, so parse it as what it is. The tree's sourceType keeps the two apart.
+    parsed = program(source, "script");
+  }
+  // A literal's value is derived from its `raw`, and a bigint's or regex's
+  // value doesn't serialize, so the tree keeps only `raw`.
+  const tree = JSON.stringify(parsed, function (this: object, key: string, value: unknown) {
+    return POSITION.has(key) || (key === "value" && "raw" in this) ? undefined : value;
+  });
+  return sourceDigest(tree);
+};
 
 export const pipelineOf = (pick: Pick): Pipeline => pick.pipeline.split(">") as Pipeline;
 
@@ -95,10 +156,17 @@ export type Freshness = { kind: "fresh"; pick: Pick } | { kind: "stale"; reason:
 
 export const freshness = (pick: Pick | undefined, source: string, versions: Record<EngineName, string>): Freshness => {
   if (pick === undefined) return { kind: "stale", reason: "no pick" };
-  if (pick.source_sha256 !== sourceDigest(source)) return { kind: "stale", reason: "the source changed" };
+  if (pick.code_sha256 !== codeDigest(source)) return { kind: "stale", reason: "the code changed" };
   if (pick.renames?.length && pick.renamer !== renamerDigest()) return { kind: "stale", reason: "spokeshave's renamer changed" };
   for (const [name, version] of Object.entries(enginesFor(pipelineOf(pick), versions, pick.renames ?? []))) {
     if (pick.engines[name as EngineName] !== version) return { kind: "stale", reason: `${name} is ${version}, picked on ${pick.engines[name as EngineName]}` };
   }
   return { kind: "fresh", pick };
 };
+
+// Whether a run checked enough fresh picks to mean anything: at least one, and
+// at least half of the scripts that have one. A PR that edits a few scripts
+// leaves their picks stale and still passes; a toolchain bump that stales most
+// of them fails. A fixed count of 20 stopped a 5-PR stack on 2026-11-30 at 19
+// of 27 fresh, and would block every PR once the site has fewer than 21 picks.
+export const enoughFresh = (checked: number, eligible: number): boolean => checked > 0 && checked >= Math.ceil(eligible / 2);

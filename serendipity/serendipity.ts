@@ -41,13 +41,14 @@ function banner(msg) {
 }
 
 // stable initials-avatar (no external images → CSP-clean + light). hue from name.
-function avatar(name, size = 30) {
+// exported for contract-serendipity-avatar-initials.test.ts
+export function avatar(name, size = 30) {
   const initials =
     (name || "?")
       .trim()
       .split(/\s+/)
       .slice(0, 2)
-      .map((w) => w[0] || "")
+      .map((w) => [...w][0] || "")
       .join("")
       .toUpperCase() || "?";
   let h = 0;
@@ -121,7 +122,7 @@ function eventDescription(ev, d: Date | null, going: number): string {
 const EVENT_SCRIPT = '<script src="/serendipity.js" defer></script>';
 
 // influence/seniority proxy, first match wins. Exported as a table so a
-// classifier meant to replace it (tools/serendipity-role-baseline.ts) is
+// classifier meant to replace it (the role baseline, `git show e7b9e2fb:tools/serendipity-role-baseline.ts`) is
 // measured against exactly the regex the roster sorts by.
 //
 // The tiers came from the Next app's attendeeScore, which was written for a
@@ -404,7 +405,7 @@ function shellCss() {
   .pane-body a.current{background:#3a6ea5;color:#fff;font-weight:bold}
   .pane .foot{margin-top:14px;padding-top:8px;border-top:1px solid #a8c0e0;font-size:10px;color:oklch(45% 0.01 250)}
   .content{flex:1;min-width:0;padding:22px 26px}
-  h1.page{font-size:19pt;font-weight:bold;color:oklch(33% 0.10 255);margin:0 0 2px;letter-spacing:-.01em}
+  h1.page{font-size:19pt;font-weight:bold;color:oklch(33% 0.10 255);margin:0 0 2px;letter-spacing:-.01em;overflow-wrap:anywhere}
   .lede{color:oklch(40% 0.01 250);font-size:11px;margin:0 0 16px;max-width:62ch}
   hr.sep{border:0;border-top:1px solid oklch(85% 0.03 250);margin:14px 0}
   .grp{font:bold var(--text-micro) var(--font-caption);text-transform:uppercase;letter-spacing:.06em;color:oklch(45% 0.02 255);margin:18px 0 8px}
@@ -416,7 +417,7 @@ function shellCss() {
   .ev .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
   .count{font-size:11px;color:oklch(42% 0.02 255)}
   .badge{display:inline-block;font:bold 9px var(--font-ui);padding:1px 6px;border:1px solid;border-radius:0;text-transform:uppercase;letter-spacing:.04em}
-  .badge.via{background:oklch(96% 0.02 250);color:oklch(42% 0.03 255);border-color:oklch(80% 0.04 250);font-weight:normal;text-transform:none}
+  .badge.via{background:oklch(96% 0.02 250);color:oklch(42% 0.03 255);border-color:oklch(80% 0.04 250);font-weight:normal;text-transform:none;overflow-wrap:anywhere}
   .badge.past{background:var(--grey-95);color:var(--ink-quiet);border-color:oklch(78% 0 0)}
   .badge.browsed{background:oklch(95% 0.03 75);color:oklch(46% 0.08 60);border-color:oklch(83% 0.06 75);font-weight:normal;text-transform:none}
   .ev.disc{opacity:.5;background:oklch(98.5% 0 0)}
@@ -436,7 +437,7 @@ function shellCss() {
      generated box in layout, so strip its chrome until the browser removes hidden. */
   .evdesc{white-space:pre-wrap;margin:0 0 16px;padding:10px 12px;background:var(--paper-cool);border:1px solid oklch(85% 0.015 250);border-radius:0;font-size:12px;color:oklch(28% 0.01 250);max-width:64ch}
   .evdesc[hidden="until-found"]{margin:0;padding:0;border:0}
-  .att .who{min-width:0;flex:1}
+  .att .who{min-width:0;flex:1;overflow-wrap:anywhere}
   .att .who .n{font-weight:bold;color:oklch(20% 0.02 255)}
   .att .who .sub{font-size:11px;color:oklch(45% 0.01 250);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .att .soc{display:flex;gap:6px;flex:0 0 auto}
@@ -504,7 +505,7 @@ function shellCss() {
 // The pool's own description, for the dashboard and every page that has none
 // of its own. Event pages and the two fixed subpages pass theirs, so a search
 // result for one event does not read the same as a result for any other.
-const POOL_DESCRIPTION = "A public, shared database of events worth going to and who's going — fed by the collective, queryable by humans and agents.";
+const POOL_DESCRIPTION = "A public, shared database of events worth going to and who's going, fed by the collective and queryable by humans and agents.";
 
 function shell(title, currentPath, bodyHtml, head = "", description = POOL_DESCRIPTION) {
   const nav = (href, label) => {
@@ -570,7 +571,7 @@ function eventCard(e, isPast) {
     <div class="nm">${esc(e.name)}</div>
     <div class="meta">${eventTime(d)}${isPast && d ? ` · ${esc(relativeTime(d))}` : ""}${e.location ? " · " + esc(e.location) : ""}</div>
     <div class="row">
-      ${going ? "" : `<span class="badge browsed" title="synced from a browsed feed — not RSVP'd">browsed</span>`}
+      ${going ? "" : `<span class="badge browsed" title="synced from a browsed feed (no RSVP)">browsed</span>`}
       ${counts.length ? `<span class="count">${counts.join(" · ")}</span>` : `<span class="count" style="color:var(--ink-faint)">${going ? "no guest list yet" : "not RSVP&rsquo;d"}</span>`}
       ${contributors
         .slice(0, 3)
@@ -605,7 +606,7 @@ const DASHBOARD_TOOLBAR = `<div class="toolbar">
         </div>
       </div>`;
 
-const DASHBOARD_TAIL = `<p class="empty-filter" id="ev-none">No events match — clear the search or pick a wider range.</p>
+const DASHBOARD_TAIL = `<p class="empty-filter" id="ev-none">No events match. Clear the search or pick a wider range.</p>
       <div id="ev-tip" popover="manual" aria-hidden="true"></div>
       ${EVENT_SCRIPT}`;
 
@@ -842,7 +843,7 @@ export function parseCookies(raw) {
   // the same filter on load.
   cookies = cookies.filter((c) => c.name.startsWith("luma."));
   const auth = cookies.find((c) => c.name === "luma.auth-session-key");
-  if (!auth) throw new Error("Missing luma.auth-session-key — sign in to lu.ma, then export your cookies again");
+  if (!auth) throw new Error("Missing luma.auth-session-key: sign in to lu.ma, then export your cookies again");
   const dot = auth.value.indexOf(".");
   const u = dot === -1 ? auth.value : auth.value.slice(0, dot);
   return { cookiesJson: JSON.stringify({ cookies, capturedAt: new Date().toISOString() }), lumaUserId: u.startsWith("usr-") ? u : null };
@@ -876,7 +877,7 @@ async function handleCookies(request, env, d, uid) {
     .run(uid, parsed.cookiesJson, parsed.lumaUserId, label, label);
   const r = await syncEvents(d, uid, parsed.cookiesJson);
   if (r.error) return back("Saved, but the Luma sync failed: " + r.error);
-  return back(`Synced ${r.synced} events — thanks for contributing!`, true);
+  return back(`Synced ${r.synced} events. Thanks for contributing!`, true);
 }
 
 // /serendipity/mcp-info is BAKED at deploy since 2026-09-25 (build.ts step 5b):
@@ -1651,7 +1652,7 @@ async function handleAddEvent(request, env, d, uid) {
   } catch (e) {
     return back("Add failed: " + (e instanceof Error ? e.message : String(e)));
   }
-  if (!r.added) return back("Couldn't resolve those — make sure they're public Luma event, calendar, or discovery-page links");
+  if (!r.added) return back("Couldn't resolve those. Make sure they're public Luma event, calendar, or discovery-page links");
   let msg = `Added ${r.added} event${r.added === 1 ? "" : "s"} to the pool`;
   const bits = [...r.names.slice(0, 2), ...r.sources.slice(0, 2)];
   if (bits.length) msg += `: ${bits.join(", ")}${r.names.length + r.sources.length > bits.length ? " …" : ""}`;
@@ -3447,6 +3448,7 @@ async function mcpSharedEvents(d, qa, qb) {
 const MCP_TOOL_DEFINITIONS = [
   {
     name: "list_events",
+    annotations: { readOnlyHint: true },
     description:
       'List events in the Serendipity pool, each with a head count of who\'s going, an RSVP tier, and a classified topic and format with confidences (null until an event is tagged; filter with topic/format). The pool mixes events a contributor actually RSVP\'d to or hosts (rsvp:"going" — first-class, the ones with real rosters) with events synced from just browsing a Luma feed (rsvp:"invited"/"pending"/etc — no roster, second-class). By default only the going (RSVP\'d) events are returned, with a discovered_hidden count noting how many browsed events were omitted; pass rsvp:"all" to include them (first-class first) or rsvp:"discovered" for only the browsed ones. Each event carries attending (bool) + rsvp (raw status). Defaults to upcoming, soonest first.',
     inputSchema: {
@@ -3476,6 +3478,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "get_event",
+    annotations: { readOnlyHint: true },
     description:
       "Full detail for one event by id: description, time, location, Luma link, hosts, the guest list (who's going, with role/company/socials when known), and which contributors added it.",
     inputSchema: {
@@ -3486,6 +3489,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "search_people",
+    annotations: { readOnlyHint: true },
     description:
       "Search people across all events by name. Returns who they are (role/company/socials when known), how many events they've turned up at, and their events split into going_to (upcoming) and been_to (past), so you see both trajectory and reach.",
     inputSchema: {
@@ -3499,12 +3503,14 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "list_contributors",
+    annotations: { readOnlyHint: true },
     description:
       "List the contributors feeding the pool (the people who synced a Luma feed): their label, an 8-char id prefix, and how many events each has fed in. Use the label or id prefix with contributor_events.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "contributor_events",
+    annotations: { readOnlyHint: true },
     description:
       "Given a contributor (their cookie id / user_key, an id prefix, or their label), return every event they fed into the pool, split into going_to (upcoming) and been_to (past). This is one contributor's whole event footprint.",
     inputSchema: {
@@ -3515,6 +3521,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "frequent_people",
+    annotations: { readOnlyHint: true },
     description:
       "The people who show up across the most events in the pool (who you're seeing a lot), each with an event count. Optionally restrict the count to upcoming or past.",
     inputSchema: {
@@ -3527,6 +3534,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "co_attendees",
+    annotations: { readOnlyHint: true },
     description:
       'Given a person by name, who they cross paths with most: the people most often at the same events, with a shared-event count and the names of those shared events. Pass your own name to answer "who am I seeing a lot".',
     inputSchema: {
@@ -3540,6 +3548,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "connections",
+    annotations: { readOnlyHint: true },
     description:
       "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges.",
     inputSchema: {
@@ -3552,6 +3561,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "shared_events",
+    annotations: { readOnlyHint: true },
     description: "Given two people by name, the events they both attended (did these two cross paths, and where).",
     inputSchema: {
       type: "object",
@@ -3564,6 +3574,7 @@ const MCP_TOOL_DEFINITIONS = [
   },
   {
     name: "stats",
+    annotations: { readOnlyHint: true },
     description: "Overview of the pool: upcoming/past event counts, distinct people seen, and active contributors.",
     inputSchema: { type: "object", properties: {} },
   },

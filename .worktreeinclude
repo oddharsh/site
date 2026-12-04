@@ -1,0 +1,5 @@
+# Ignored files that new worktrees need, cloned copy-on-write by `git coworktree add`
+# (and copied by Claude Code's built-in worktrees). node_modules/ is left out:
+# bun install clones from its cache, 2.2 s and ~0 MiB in a fresh worktree (2026-12-02).
+.dev.vars
+tools/photos/zenc/target/

@@ -20,6 +20,7 @@
 // Not measured here (needs a real browser): LCP/FCP/INP/CLS, TTFB by field
 // cohort, and the per-viewport photo-transfer delta. A controlled 4G lab run is
 // the repeatable pre-merge signal; no field-RUM outcome source is currently wired.
+// claim: perf-budget-no-field-rum
 //
 // Also not measured here: whether THIS CHANGE moved anything. Every threshold
 // below is an absolute line against a constant somebody typed, and the baseline

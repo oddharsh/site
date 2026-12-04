@@ -39,13 +39,14 @@ byte for byte? Then it's `public/`. The site config is `cloudflare.config.ts` +
 ```bash
 bun run dev                 # cf dev on config/dev + Counter beside it (needs `bun add -g cf`)
 bun run build               # stage .build/ (minify, hash /a/ assets, twins, dictionaries)
-bun run check:fast          # lint + format + typecheck + test, in parallel
+bun run check:fast          # lint + format + typecheck + the tests an edit can reach (`test:map` fetches the map)
 bun run lint                # bun lint (built in), type-aware
 bun run format              # bun fmt; `format:check` is what validate runs
 bun run typecheck
 bun run test                # contract suite under bun; `test:node` runs it under node
 bun run --filter cal-aadhar-sh test
 bun run routes:check        # route oracle against an in-process Worker
+bun run routes:check:workerd # the same oracle in bare `workerd serve`, no Miniflare (after perf-budget)
 bun run derive:check        # derived artifacts still match their inputs (gotcha 46)
 bun run pages:check         # house-voice lint on page text (gotcha 32)
 bun run browser:check       # every page in Chrome: sideways scroll, layout shift, early Intl, errors (gotcha 98)
@@ -78,12 +79,14 @@ probes) is in `package.json` and [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
   format, typecheck, lint, `pages:check` and `derive:check` pass, about 7 s. A test that reads source text must
   tolerate the formatter rewrapping it.
 - `validate` is the one required check: lint, format, typecheck, build under the perf
-  budget, `derive:check`, `pages:check`, `routes:check`, the contract suite,
+  budget, `derive:check`, `pages:check`, `routes:check` (Miniflare and bare
+  workerd), the contract suite,
   cal's tests and photo-metrics' cargo tests.
 - Measure before you claim, and run the control that would show your
   instrument can fail. Most gotchas are an instrument that couldn't. When
-  the instrument is a check, write the control into `tools/lib/controls.ts`
-  so it reruns on every push instead of once in a PR body (gotcha 90).
+  the instrument is a check, write the control as its own file in
+  `tools/lib/controls/` so it reruns on every push instead of once in a PR
+  body (gotcha 90).
 - Comments record what the code can't say: a decision and its measured
   reason, a constraint, what breaks if this changes. Read
   [docs/COMMENTS.md](docs/COMMENTS.md) before writing or cutting them.
@@ -99,8 +102,11 @@ moves no traffic.
 - Roll back with `bun run deploy:promote --rollback`; `--status` shows what's
   serving. Never roll back past `fc50de44`, since older versions bind a
   Durable Object this Worker no longer owns.
-- Secrets: `bun run wrangler:site versions secret put <NAME>`, then promote.
-  Plain `wrangler secret put` is refused because it would deploy.
+- Secrets: `bun run wrangler:site versions secret put <NAME>`. The version it
+  returns copies the newest upload's code, often a branch preview, so promote
+  it only when the serving version was newest; otherwise the next release
+  carries the secret (docs/MAINTENANCE.md, "Rotate Cal's calendar or approval
+  secret"). Plain `wrangler secret put` is refused because it would deploy.
 - No deploy path may create Cloudflare resources: every deploy command passes
   `--x-provision=false --x-auto-create=false`. Resources come from
   `bun run infra:apply`, which is workstation-only.
@@ -154,8 +160,9 @@ waiting on. [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) has the detail.
   default-denies writes there, and `lib/early-data.ts` answers 425 to
   replayable writes. Keep both.
 - **Workers Free.** 50 subrequests per invocation (KV counts), CPU clamps
-  under load, and 200K observability events a day. Cut spans at the surface
-  that emits them; never lower sampling (gotcha 36).
+  under load, and 0.5 GB of observability ingestion a day from 2026-12-01,
+  past which logs and traces stop until 00:00 UTC (`observe:check`'s ingest
+  row). Cut spans at the surface that emits them; never lower sampling (gotcha 36).
 - **Page copy follows the house voice:** no em dashes, no AI filler, no "X,
   not Y". `pages:check` enforces part of it (gotcha 32).
 - **Agent surfaces serve readers who show up.** Check the bot ledger

@@ -150,7 +150,7 @@ export function ringPlot(samples, { height = 17 } = {}) {
 export function radarFrame(samples, { source = "" } = {}) {
   if (!samples.length) {
     return {
-      title: "radar — no signal",
+      title: "radar - no signal",
       body: rows(
         ...wrap(
           "No usable readings in that payload. Each sample needs a name and an rssi in dBm (negative). Nothing is stored here, so send the whole set each time.",
@@ -183,13 +183,13 @@ export function radarFrame(samples, { source = "" } = {}) {
   };
 
   return {
-    title: `radar — ${placed.length} source${placed.length === 1 ? "" : "s"}`,
+    title: `radar - ${placed.length} source${placed.length === 1 ? "" : "s"}`,
     body: rows(
       lines,
       blank(),
       // Stated on the frame, not only in the source. Somebody reading this over
       // a shoulder will otherwise assume the angles point somewhere.
-      [s("  rings are signal strength. ANGLES ARE DECORATIVE — RSSI has no bearing.", "dim")],
+      [s("  rings are signal strength. ANGLES ARE DECORATIVE: RSSI has no bearing.", "dim")],
       blank(),
       rule(INNER, "sources, strongest first"),
       ...placed.map(meter),
@@ -199,7 +199,7 @@ export function radarFrame(samples, { source = "" } = {}) {
     ),
     status: [
       [s("bands ", "label"), s("-45 arm's reach · -60 same table · -72 same room", "dim")],
-      [s("nothing is stored — post the full set each time", "dim")],
+      [s("nothing is stored; post the full set each time", "dim")],
     ],
   };
 }

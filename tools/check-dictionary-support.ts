@@ -178,7 +178,9 @@ const report = (name, ok, detail) => {
   const offered = home.headers.get("link")?.match(/<([^>]+)>;\s*rel="compression-dictionary"/)?.[1] || null;
   try {
     await home.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   const liveHash = parseFamilyDictionary(offered?.split("/").pop() ?? "");
   if (problem) report("family dictionary is committed", false, problem);
   else if (!liveHash) report("family dictionary is committed", false, "production's homepage advertises no rel=compression-dictionary Link");
@@ -199,13 +201,15 @@ const report = (name, ok, detail) => {
 // of the previous release. Both are real Available-Dictionary values a browser can
 // send, and the worker must answer each with dcz when that candidate is present.
 {
-  const page = await fetch("https://aadhar.sh/garage/pretext", { headers: { "accept-encoding": "identity" } });
+  const page = await fetch("https://aadhar.sh/garage/resample", { headers: { "accept-encoding": "identity" } });
   const offered = page.headers.get("link")?.match(/<([^>]+)>;\s*rel="compression-dictionary"/)?.[1];
   try {
     await page.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   if (!offered) {
-    report("page html (pretext)", false, "no rel=compression-dictionary Link on the page — is PAGE_DICTIONARY populated?");
+    report("page html (resample)", false, "no rel=compression-dictionary Link on the page — is PAGE_DICTIONARY populated?");
   } else {
     // The dictionary is served as a q11 .br twin; a worker cannot negotiate that away
     // (gotcha 13). Chrome hashes the DECODED resource, so decode before hashing.
@@ -226,14 +230,14 @@ const report = (name, ok, detail) => {
     }
     const uad = res.headers.get("use-as-dictionary") || "";
     report("page dictionary offered", uad === `match="${PAGE_FAMILY_MATCH}", match-dest=("document")`, `${offered} ${raw.length} B, uad=${uad || "(absent)"}`);
-    const r = await get("https://aadhar.sh/garage/pretext", b64(raw));
+    const r = await get("https://aadhar.sh/garage/resample", b64(raw));
     const ce = r.headers.get("content-encoding");
-    report("page html (pretext)", ce === "dcz", ce === "dcz" ? `ce=dcz vs ${offered}` : `ce=${ce} — the deployed /pd/ deltas may predate this dictionary`);
+    report("page html (resample)", ce === "dcz", ce === "dcz" ? `ce=dcz vs ${offered}` : `ce=${ce} — the deployed /pd/ deltas may predate this dictionary`);
   }
 
-  const candidates = (await readdir("src/dict/p-dict").catch(() => [])).filter((name) => name.startsWith("garage__pretext.") && name.endsWith(".html.br"));
+  const candidates = (await readdir("src/dict/p-dict").catch(() => [])).filter((name) => name.startsWith("garage__resample.") && name.endsWith(".html.br"));
   if (!candidates.length) {
-    report("page html per-page tier", true, "no committed pretext snapshot — family tier is the only candidate");
+    report("page html per-page tier", true, "no committed resample snapshot — family tier is the only candidate");
   } else {
     // Try EVERY committed snapshot and pass if any one earns a delta, rather than
     // picking candidates[0] and hoping. Two states make one-candidate probing wrong:
@@ -244,7 +248,7 @@ const report = (name, ok, detail) => {
     const tried: string[] = [];
     for (const name of candidates) {
       const raw = brotliDecompressSync(await readFile(`src/dict/p-dict/${name}`));
-      const ce = (await get("https://aadhar.sh/garage/pretext", b64(raw))).headers.get("content-encoding");
+      const ce = (await get("https://aadhar.sh/garage/resample", b64(raw))).headers.get("content-encoding");
       tried.push(`${name}=${ce}`);
       if (ce === "dcz") break;
     }
@@ -273,7 +277,7 @@ const report = (name, ok, detail) => {
     // for both: re-roll from the wire.
     const srcs = (html) =>
       new Set([...String(html).matchAll(/<script[^>]+src=["']?([^"'\s>]+)/gi)].map((m) => m[1].replace(/\.[0-9a-f]{8}\.(js|css)$/, ".$1")));
-    const liveDoc = await (await fetch("https://aadhar.sh/garage/pretext", { headers: { "accept-encoding": "identity" } })).text();
+    const liveDoc = await (await fetch("https://aadhar.sh/garage/resample", { headers: { "accept-encoding": "identity" } })).text();
     const held = await Promise.all(candidates.map(async (name) => srcs(brotliDecompressSync(await readFile(`src/dict/p-dict/${name}`)).toString("utf8"))));
     const unheld = [...srcs(liveDoc)].filter((src) => !held.some((set) => set.has(src)));
     report(
@@ -378,12 +382,14 @@ const report = (name, ok, detail) => {
     const stale = /\bmust-revalidate\b/.test(v) ? 0 : secs("stale-while-revalidate");
     return secs("max-age") + stale > 0;
   };
-  const p = await get("https://aadhar.sh/garage/pretext");
+  const p = await get("https://aadhar.sh/garage/resample");
   const puad = p.headers.get("use-as-dictionary");
   const pcc = p.headers.get("cache-control") || "";
   try {
     await p.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   // The offer and the policy have to agree in BOTH directions. Advertising a dictionary
   // no browser will keep is the bug this check was written for; silently dropping the
   // offer on a page whose policy WOULD have kept it is the per-page tier going dark
@@ -463,7 +469,9 @@ const report = (name, ok, detail) => {
   const pce = plain.headers.get("content-encoding");
   try {
     await plain.body?.cancel();
-  } catch {}
+  } catch {
+    // Only the headers matter here; the body is dropped either way.
+  }
   report("no dictionary gets no delta", pce !== "dcz", pce === "dcz" ? "a request with no Available-Dictionary was served dcz — undecodable" : `ce=${pce}`);
 }
 console.log(

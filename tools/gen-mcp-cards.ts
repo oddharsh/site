@@ -29,7 +29,10 @@ function toolCard({ name, title, description, inputSchema, outputSchema, annotat
 const SERVER_CARD_SCHEMA = "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json";
 const SERVER_CARD_DESCRIPTION_MAX = 100;
 
-function card({ cardName, summary, serverInfo, capabilities, description, transport, documentationUrl, tools }) {
+// Each card's icon is the mark its server's own page already wears, served from
+// this origin (the extension asks consumers to prefer same-domain icons). SVG
+// only: the site serves no PNG mark, and the extension lists SVG as SHOULD.
+function card({ cardName, summary, serverInfo, capabilities, description, transport, documentationUrl, iconPath, tools }) {
   if (summary.length > SERVER_CARD_DESCRIPTION_MAX) {
     throw new Error(`${cardName}: description is ${summary.length} characters, over the extension's ${SERVER_CARD_DESCRIPTION_MAX}`);
   }
@@ -39,6 +42,7 @@ function card({ cardName, summary, serverInfo, capabilities, description, transp
     title: serverInfo.title,
     version: serverInfo.version,
     description: summary,
+    icons: [{ src: `${ROOT}${iconPath}`, mimeType: "image/svg+xml", sizes: ["any"] }],
     websiteUrl: documentationUrl,
     remotes: [{ type: "streamable-http", url: transport, supportedProtocolVersions: MCP_SUPPORTED }],
     protocolVersion: MCP_MODERN,
@@ -63,7 +67,8 @@ const siteCard = card({
   description:
     "Bounded public utilities for aadhar.sh: search, music, photos, coffee availability, Change Radar, Lens, ephemeral image inspection/transforms, exact published-photo recipe matching, an HTTP representation vault, and the site's published page resources.",
   transport: `${ROOT}/mcp`,
-  documentationUrl: `${ROOT}/llms.txt`,
+  documentationUrl: `${ROOT}/developers#mcp`,
+  iconPath: "/bimi.svg",
   tools: SITE_TOOLS,
 });
 
@@ -75,13 +80,38 @@ const serendipityCard = card({
   description: "Read-only access to the Serendipity event pool on aadhar.sh: community-curated events worth going to, and who's going. Public data only.",
   transport: `${ROOT}/serendipity/mcp`,
   documentationUrl: `${ROOT}/serendipity/mcp-info`,
+  iconPath: "/section-icons/serendipity.svg",
   tools: SERENDIPITY_TOOLS,
 });
 
+// Each server's official MCP Registry entry, the file `mcp-publisher publish`
+// sends. Every field comes from the card, so a version bump moves both; the
+// registry keeps the last published entry until someone republishes. remotes[]
+// drops supportedProtocolVersions, which the registry's RemoteTransport has no
+// field for (2025-12-11 schema, read 2026-11-26).
+const REGISTRY_SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
+
+function registryEntry({ name, title, description, version, websiteUrl, icons, remotes }) {
+  return {
+    $schema: REGISTRY_SCHEMA,
+    name,
+    title,
+    description,
+    version,
+    websiteUrl,
+    repository: { url: "https://github.com/oddharsh/site", source: "github" },
+    icons,
+    remotes: remotes.map(({ type, url }) => ({ type, url })),
+  };
+}
+
 await mkdir("public/.well-known/mcp", { recursive: true });
-const outputs = new Map([
+await mkdir("config/mcp-registry", { recursive: true });
+const outputs = new Map<string, object>([
   ["public/.well-known/mcp/server-card.json", siteCard],
   ["public/.well-known/mcp/serendipity.json", serendipityCard],
+  ["config/mcp-registry/site.json", registryEntry(siteCard)],
+  ["config/mcp-registry/serendipity.json", registryEntry(serendipityCard)],
 ]);
 for (const [file, value] of outputs) {
   await writeFile(file, `${JSON.stringify(value, null, 2)}\n`);

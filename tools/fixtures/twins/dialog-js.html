@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>dialog-js</title>
+<link rel="stylesheet" href="/luna.css">
+<style>/* About dialog */
+.np-about::backdrop{background:transparent}
+.np-about{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);margin:0;padding:0;color:inherit;width:min(340px,calc(100vw - 24px));background:oklch(100% 0 0);
+border:2px solid var(--luna-44);border-right-color:var(--luna-34);border-bottom-color:var(--luna-34);box-shadow:inset 1px 1px 0 var(--luna-56),inset -1px -1px 0 var(--luna-31),4px 4px 0 oklch(from var(--luna-34) l c h / .35)}
+.np-about-body{padding:12px 14px}.np-about-body p{margin:0 0 9px;line-height:1.45}
+.np-about-btns{display:flex;justify-content:flex-end}</style>
+<style id="c-css"></style>
+</head><body><main class="content prose" style="max-width:760px;margin:20px auto"><!--c--><button type="button" class="xp-button" id="about-btn">About Notepad</button><!--/c--></main><script id="c-js">(function(){
+var D=document;
+function el(h){var t=D.createElement("template");t.innerHTML=h;return t.content.firstElementChild}
+function Dialog(box){
+  box.addEventListener("close",function(){box.remove()},{once:true});
+  var pressedOutside=false;
+  function outside(e){if(e.target!==box)return false;var r=box.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom}
+  box.addEventListener("pointerdown",function(e){pressedOutside=e.button===0&&outside(e)});
+  box.addEventListener("pointercancel",function(){pressedOutside=false});
+  box.addEventListener("click",function(e){if(pressedOutside&&outside(e))box.close();pressedOutside=false});
+  D.body.appendChild(box);box.showModal();
+}
+D.getElementById("about-btn").addEventListener("click",function(){
+  if(D.querySelector(".np-about"))return;
+  Dialog(el('<dialog class="np-about" aria-label="About Notepad"><form method="dialog"><div class="np-titlebar"><span class="np-ico"></span><span class="np-title">About Notepad</span><span class="np-controls"><button type="submit" class="close" aria-label="Close">✕</button></span></div><div class="np-about-body"><p><b>Notepad</b>, a resto-mod of the Windows&nbsp;XP app.</p><p>This is a real text field: edit it however you like. Nothing saves, so a reload restores my canonical version. The writing here is always in flux.</p><div class="np-about-btns"><button type="submit" class="xp-button default" autofocus>OK</button></div></div></form></dialog>'));
+});
+})();</script></body></html>

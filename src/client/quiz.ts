@@ -41,7 +41,9 @@
   var best = 0;
   try {
     best = parseInt(localStorage.getItem(storeKey) || "0", 10) || 0;
-  } catch (e) {}
+  } catch (e) {
+    // Storage throws in private mode and when blocked; the best score starts at 0.
+  }
 
   var CREDIT =
     'understanding check &middot; the idea is <a href="https://www.geoffreylitt.com/2026/07/02/understanding-is-the-new-bottleneck" rel="external">Geoffrey Litt&rsquo;s</a>: ' +
@@ -83,7 +85,9 @@
       best = score;
       try {
         localStorage.setItem(storeKey, String(score));
-      } catch (e) {}
+      } catch (e) {
+        // Storage throws in private mode and when full; the best score then lasts this visit only.
+      }
     }
   }
 
@@ -337,16 +341,16 @@
   // The page never scrolls the viewport: luna.css makes .window > .content (or
   // body, on a windowless page) the scroller, and an implicit-root observer
   // clips the target to that box before rootMargin is applied, so the margin
-  // would buy nothing. Observe against the nearest scroller instead, where the
-  // margin extends the box the reader actually scrolls.
-  var root = null as Element | null;
-  for (var el = sentinel.parentElement; el && el !== D.documentElement; el = el.parentElement) {
-    var oy = getComputedStyle(el).overflowY;
-    if (oy === "auto" || oy === "scroll") {
-      root = el;
-      break;
-    }
-  }
+  // would buy nothing. Observe against that scroller instead, where the margin
+  // extends the box the reader actually scrolls. It's found by luna.css's
+  // selector rather than by computed overflow, because WebKit runs deferred
+  // scripts before a non-blocking stylesheet applies: on a page with no inline
+  // script, .window > .content read overflow-y: visible on 10 of 10 loads
+  // (Playwright WebKit 27.2, 2026-11-28), so a computed walk fell back to the
+  // viewport and the quiz mounted only once the reader reached it. An observer
+  // whose root isn't scrolling yet sees all of the root, so the worst case here
+  // is a quiz that renders early.
+  var root = sentinel.closest(".window > .content") || D.body;
   var io = new IntersectionObserver(
     (entries) => {
       for (var i = 0; i < entries.length; i++) {
@@ -359,5 +363,12 @@
     },
     { root: root, rootMargin: "150% 0px" },
   );
-  io.observe(sentinel);
+  // On a long essay the sentinel sits inside a <section class="fold">, which
+  // prose.css gives content-visibility: auto. WebKit doesn't lay out a skipped
+  // fold's contents, so an observer on the sentinel fired only once the fold
+  // itself neared the screen: 0.27 screens ahead on /garage/compression whatever
+  // the rootMargin, where Chrome got 1.48 (Playwright WebKit 27.2, 1280x900,
+  // 2026-11-28). The fold keeps a box while skipped, so observe that instead;
+  // its top edge reaches the margin no later than the sentinel does.
+  io.observe(sentinel.closest(".fold") || sentinel);
 })();

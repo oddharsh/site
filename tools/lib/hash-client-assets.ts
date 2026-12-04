@@ -20,12 +20,10 @@
 // Layout it assumes under root, each optional except public/: public/ (the
 // served tree), src/worker/, cal/src/, serendipity/serendipity.ts.
 
-import { createHash } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { CLIENT_ASSETS, assetBase, assetExt, hashOrder, loaderNeedles, loaderRewrites, registryProblems, stagedPath } from "./client-assets.ts";
 import type { ClientAsset } from "./client-assets.ts";
-
-const hash8 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
+import { hash8 } from "./page-family.ts";
 
 export type HashedAssets = {
   // asset file ("nav.js", "lwe/ask.js") -> its /a/ URL

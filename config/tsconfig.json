@@ -33,6 +33,9 @@
     // measured 2026-08-27, which is what made it worth setting everywhere
     // rather than here alone.
     "noImplicitReturns": true,
+    // TypeScript 7.0 default: catches typos in side-effect imports (`import "./x.ts"`).
+    // Measured 0 diagnostics across all programs on 2026-11-28.
+    "noUncheckedSideEffectImports": true,
     // Workers globals only. With the DOM lib loaded, its CacheStorage shadows
     // Cloudflare's and every `caches.default` reads as an error.
     "lib": ["esnext"],

@@ -49,7 +49,7 @@
   }
   var CREDIT =
     '<div class="lx-cap lx-wire-credit">Recorded over the Chrome DevTools Protocol in a Cloudflare Browser Run instance, ' +
-    "identified as AadharshBot. One cold load, no extensions, no blocker, no cookies — so this is the page a machine gets " +
+    "identified as AadharshBot. One cold load, no extensions, no blocker, no cookies, so this is the page a machine gets " +
     "on first contact, which is usually worse than the page you get.</div>";
 
   // The headline, and the reason this tab exists. A bare percentage would be a
@@ -253,7 +253,7 @@
       "",
       kvTable({
         "who asked": d.identifiedAs || "an unidentified headless Chrome (the UA override did not apply)",
-        "cache state": "cold — no cookies, no storage, nothing warmed",
+        "cache state": "cold: no cookies, no storage, nothing warmed",
         "consent": "no banner was dismissed, so anything gated behind consent did not load",
         "observation window": (d.navMs || 0) + " ms, ending " + (d.loadFired ? "2.5s after the load event" : "at the navigation timeout"),
         "recorded": d.fromCache ? "from this lens's 6h cache" : "just now",
@@ -311,7 +311,9 @@
           var json: any = null;
           try {
             json = JSON.parse(text);
-          } catch (_e) {}
+          } catch (_e) {
+            // A body that isn't JSON leaves json null, and the branch below reports it.
+          }
           if (!json) {
             return {
               ok: false,

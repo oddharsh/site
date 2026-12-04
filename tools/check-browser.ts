@@ -36,8 +36,10 @@
 // longer needs is reported too, so the file can only shrink.
 //
 // The harness's KV, R2 and D1 come up empty (routes:check's header has the
-// rest), so a data-backed page is measured in its fallback state here. --base
-// reads a deployment with its data, and is the reading to trust for those.
+// rest), so a data-backed page is measured in its fallback state here, except
+// where lib/worst-case.ts seeds the widest text a stranger can hand it: the
+// guestbook and Serendipity's events (gotcha 125). --base reads a deployment
+// with its data, and is the reading to trust for the rest.
 // The runner has Linux's fallback fonts, wider than Tahoma and Verdana, so a
 // scroll pass is the conservative one.
 //
@@ -46,19 +48,17 @@
 // formatted for intl, a thrown error for error, an inline onclick for csp. A reading that misses its
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
-import type { Browser, BrowserContext } from "playwright-core";
-import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import type { Browser, BrowserContext, Response } from "playwright-core";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createTestHarness } from "wrangler";
-import { reach, rereadsEverything } from "./lib/browser-pages.ts";
-import type { Reach } from "./lib/browser-pages.ts";
+import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
-import { overflows } from "./lib/browser-readings.ts";
+import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
+import { inlineScriptsAgainstPolicy, overflows } from "./lib/browser-readings.ts";
 import { writeSiteConfigFile } from "./lib/site-config.ts";
+import { seedWorstCase } from "./lib/worst-case.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({
@@ -133,72 +133,7 @@ const budget: Budget = JSON.parse(readFileSync(`${root}config/browser-budget.jso
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
 const only = values.only?.split(",");
 const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
-const paths = values.changed === undefined ? every : changedPages(values.changed);
-
-/**
- * The pages a diff against `ref` reaches (lib/browser-pages.ts), and with
- * `--sample n` one in n of the rest, so a reach the map can't see is still
- * read every few PRs. The slice turns with HEAD, which in a PR's CI is the
- * merge commit and moves on every push. A push to main reads every page.
- */
-function changedPages(ref: string): string[] {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
-  const n = values.sample === undefined ? 0 : Number(values.sample);
-  if (!Number.isInteger(n) || n < 0) throw new Error(`--sample takes a whole number, got ${values.sample}`);
-  const changed = [...git("diff", "--name-only", ref), ...git("ls-files", "--others", "--exclude-standard")];
-  const sources = new Map(git("ls-files", "--cached", "--others", "--exclude-standard", "src").map((f) => [f, readFileSync(root + f, "utf8")]));
-  let reached = reach(changed, sources);
-  if ("all" in reached) {
-    // The map gave up, so ask what the Worker serves differently. That can't see
-    // a change to the check itself, which moves the reading without moving a byte.
-    const instrument = rereadsEverything(changed);
-    const start = performance.now();
-    const served = instrument === undefined ? servedChange(ref) : { all: instrument };
-    const took = `${((performance.now() - start) / 1000).toFixed(0)} s`;
-    if ("all" in served) {
-      console.log(`browser:check: every page, since ${reached.all} and ${served.all}`);
-      return every;
-    }
-    console.log(`browser:check: ${reached.all}; ${served.pages.length} page(s) serve different bytes than ${ref} (diffed in ${took})`);
-    reached = served;
-  }
-  const turn = n && parseInt(git("rev-parse", "HEAD")[0].slice(0, 8), 16) % n;
-  const others = n ? every.filter((p) => !reached.pages.includes(p)).filter((_, i) => i % n === turn) : [];
-  console.log(
-    `browser:check: ${changed.length} changed file(s) reach ${reached.pages.join(", ") || "no page"}; sampling ${others.length} more${n ? ` (slice ${turn + 1} of ${n})` : ""}`,
-  );
-  return [...every.filter((p) => reached.pages.includes(p)), ...others];
-}
-
-/**
- * The pages whose served bytes differ between `ref` and this checkout
- * (tools/served-pages.ts in each), or why that can't be told. `ref` is built in
- * a throwaway worktree with its own lockfile, so a dependency bump is compared
- * as it would ship; the Bun binary is the one thing both sides share.
- */
-function servedChange(ref: string): Reach {
-  const dir = mkdtempSync(join(tmpdir(), "served-"));
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
-  try {
-    git("worktree", "add", "--detach", dir, ref);
-    cpSync(`${root}tools/served-pages.ts`, `${dir}/tools/served-pages.ts`);
-    execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: dir, stdio: "ignore" });
-    const playwright = (at: string) => JSON.parse(readFileSync(`${at}/node_modules/playwright-core/package.json`, "utf8")).version;
-    if (playwright(dir) !== playwright(root)) return { all: `playwright-core moved from ${playwright(dir)} to ${playwright(root)}` };
-    const hash = (cwd: string): Record<string, string> => {
-      execFileSync("node", ["tools/served-pages.ts", `${dir}.json`, ...every], { cwd, stdio: "ignore" });
-      return JSON.parse(readFileSync(`${dir}.json`, "utf8"));
-    };
-    const [before, after] = [hash(dir), hash(root)];
-    return { pages: every.filter((p) => before[p] !== after[p]) };
-  } catch (e) {
-    return { all: `the served diff failed (${e instanceof Error ? e.message.split("\n")[0] : e})` };
-  } finally {
-    if (existsSync(`${dir}/.git`)) git("worktree", "remove", "--force", dir);
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(`${dir}.json`, { force: true });
-  }
-}
+const paths = values.changed === undefined ? every : changedPages({ root, ref: values.changed, sample: values.sample, every, check: "browser" });
 
 declare global {
   var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[] };
@@ -258,16 +193,13 @@ type Reading = {
   errors: string[];
   scroll: Record<number, string[]>;
   styled: boolean;
+  /** Read only when the load raised a csp violation: what the response carried, for the CSP line. */
+  served: string | null;
 };
 
 /**
- * WebKit over plain http needs one directive taken out of each document's CSP.
- * Every page sends `upgrade-insecure-requests`, and WebKit applies it to
- * http://127.0.0.1 where Chrome exempts loopback: each stylesheet and script
- * was re-requested over https, failed its TLS handshake, and the first WebKit
- * sweep read 77 unstyled pages as 255 sideways scrolls (2026-11-20). Only that
- * directive is removed, only from documents, and only here; a deployment is
- * https and is read untouched. The control that checks /search's taskbar is
+ * WebKit over plain http needs one directive taken out of each document's CSP
+ * (lib/loopback-csp.ts has why). The control that checks /search's taskbar is
  * `position: fixed` is what proves a page was read styled.
  */
 async function prepared(ctx: BrowserContext, base: string): Promise<BrowserContext> {
@@ -282,18 +214,7 @@ async function prepared(ctx: BrowserContext, base: string): Promise<BrowserConte
       document.head.append(style);
     });
   });
-  if (!base.startsWith("http://")) return ctx;
-  await ctx.route(
-    () => true,
-    async (route) => {
-      if (route.request().resourceType() !== "document") return route.fallback();
-      const response = await route.fetch();
-      const headers = { ...response.headers() };
-      const csp = headers["content-security-policy"];
-      if (csp) headers["content-security-policy"] = csp.replace(/;?\s*upgrade-insecure-requests/, "");
-      await route.fulfill({ response, headers });
-    },
-  );
+  await allowLoopbackAssets(ctx, base);
   return ctx;
 }
 
@@ -315,13 +236,22 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
     const taskbar = document.getElementById("axp-taskbar");
     return !!taskbar && getComputedStyle(taskbar).position === "fixed";
   });
+  const served = seen.csp.length && response ? await servedEvidence(response) : null;
   const scroll: Record<number, string[]> = {};
   for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
     scroll[width] = await overflows(page);
   }
   await page.close();
-  return { status: response?.status() ?? 0, ...seen, errors, scroll, styled };
+  return { status: response?.status() ?? 0, ...seen, errors, scroll, styled, served };
+}
+
+/** The cache and encoding headers, and each inline script checked against the policy that came with it. */
+async function servedEvidence(response: Response): Promise<string> {
+  const headers = await response.allHeaders();
+  const scripts = inlineScriptsAgainstPolicy(headers["content-security-policy"] ?? "", await response.text());
+  const pick = ["cf-cache-status", "age", "content-encoding", "cf-ray"].map((h) => `${h}=${headers[h] ?? "-"}`).join(" ");
+  return `${pick}; inline: ${scripts.join(", ") || "none"}`;
 }
 
 /**
@@ -335,7 +265,13 @@ async function confirmed(ctx: BrowserContext, url: string, widths: number[], max
   if (first.shift <= max) return first;
   const second = await load(ctx, url, widths);
   return second.shift < first.shift
-    ? { ...second, errors: [...first.errors, ...second.errors], intl: [...first.intl, ...second.intl], csp: [...first.csp, ...second.csp] }
+    ? {
+        ...second,
+        errors: [...first.errors, ...second.errors],
+        intl: [...first.intl, ...second.intl],
+        csp: [...first.csp, ...second.csp],
+        served: second.served ?? first.served,
+      }
     : first;
 }
 
@@ -387,16 +323,18 @@ async function controls(browser: Browser, base: string) {
   return blind;
 }
 
-async function sweep(browser: Browser, base: string) {
+async function sweep(browser: Browser, base: string, swept: string[], borrows: Map<string, string>) {
   const legs = await Promise.all(viewports.map(async (v) => ({ ...VIEWPORTS[v], ctx: await prepared(await VIEWPORTS[v].open(browser), base) })));
   const failures: string[] = [];
   const stale: string[] = [];
   const notes: string[] = [];
+  const served: string[] = [];
   const suspects: { path: string; leg: (typeof legs)[number]; max: number; under: number }[] = [];
-  const queue = [...paths];
+  const queue = [...swept];
   const worker = async () => {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
-      const max = budget.shift[path]?.max ?? SHIFT_MAX;
+      const key = borrows.get(path) ?? path;
+      const max = budget.shift[key]?.max ?? SHIFT_MAX;
       const readings: { at: string; r: Reading }[] = [];
       for (const leg of legs) readings.push({ at: leg.at, r: await confirmed(leg.ctx, base + path, leg.widths, max) });
       const fail = (kind: string, detail: string) => failures.push(`FAIL  ${kind.padEnd(6)} ${path}  ${detail}`);
@@ -406,9 +344,10 @@ async function sweep(browser: Browser, base: string) {
         if (r.shift > max) suspects.push({ path, leg: legs[i], max, under: r.shift });
       });
       const calls = every((r) => r.intl);
-      if (calls.length && !budget.intl[path]) fail("intl", `${calls.join(", ")} before the reader acts`);
+      if (calls.length && !budget.intl[key]) fail("intl", `${calls.join(", ")} before the reader acts`);
       for (const error of every((r) => r.errors)) fail("error", error);
       for (const violation of every((r) => r.csp)) fail("csp", violation);
+      for (const { at, r } of readings) if (r.served) served.push(`CSP   ${path}  at ${at}: ${r.served}`);
       for (const { r } of readings) for (const [width, lines] of Object.entries(r.scroll)) for (const line of lines) fail("scroll", `${width}px: ${line}`);
       // A budget the page no longer needs. Only a local sweep says so: a
       // deployment's data can make a page quieter than the fallback state.
@@ -422,7 +361,7 @@ async function sweep(browser: Browser, base: string) {
       // call one unneeded: the desktop job alone would retire a budget the
       // phone load still spends. CI's split jobs never judge; a local
       // `bun run browser:check` does.
-      if (!values.base && viewports.length === NAMES.length && engine === ENGINES.chromium) {
+      if (!values.base && viewports.length === NAMES.length && engine === ENGINES.chromium && key === path) {
         const allowed = budget.shift[path];
         const worst = Math.max(...readings.map(({ r }) => r.shift));
         if (allowed && worst <= SHIFT_MAX / 2) stale.push(`${path} holds a shift budget of ${allowed.max} and read ${worst.toFixed(3)}`);
@@ -445,10 +384,11 @@ async function sweep(browser: Browser, base: string) {
     } else notes.push(`${path} read ${under.toFixed(3)} at ${leg.at} beside other loads and ${alone.shift.toFixed(3)} alone`);
   }
   await Promise.all(legs.map((leg) => leg.ctx.close()));
-  return { failures: failures.sort(), stale: stale.sort(), notes: notes.sort() };
+  return { failures: failures.sort(), stale: stale.sort(), notes: notes.sort(), served: served.sort() };
 }
 
-async function run(base: string) {
+async function run(base: string, borrows = new Map<string, string>()) {
+  const swept = [...paths, ...borrows.keys()];
   const browser = await engine.launch();
   try {
     if (values.base) {
@@ -461,13 +401,14 @@ async function run(base: string) {
       for (const line of blind) console.error(`browser:check is BLIND. ${line}`);
       return 2;
     }
-    const { failures, stale, notes } = await sweep(browser, base);
+    const { failures, stale, notes, served } = await sweep(browser, base, swept, borrows);
     for (const line of failures) console.log(line);
+    for (const line of served) console.log(line);
     for (const line of notes) console.log(`NOTE  shift  ${line}`);
     for (const line of stale) console.log(`STALE ${line}: drop it from config/browser-budget.json`);
     const unread = ENGINES.chromium.reads.filter((r) => !reads(r));
     console.log(
-      `browser:check: ${paths.length} pages at ${viewports.join(" and ")} in ${engine.name} against ${values.base ?? "the local build"}, ${failures.length} failure(s), ${stale.length} stale budget(s); every planted control was caught${unread.length ? `. NOT READ in ${engine.name}: ${unread.join(", ")}` : ""}.`,
+      `browser:check: ${swept.length} pages at ${viewports.join(" and ")} in ${engine.name} against ${values.base ?? "the local build"}, ${failures.length} failure(s), ${stale.length} stale budget(s); every planted control was caught${unread.length ? `. NOT READ in ${engine.name}: ${unread.join(", ")}` : ""}.`,
     );
     return failures.length || stale.length ? 1 : 0;
   } finally {
@@ -483,7 +424,12 @@ if (values.base) {
     workers: [{ configPath: "./" + (await writeSiteConfigFile({ localOnly: true })) }, { configPath: `${root}counter/wrangler.jsonc` }],
   });
   try {
-    code = await run(String((await server.listen()).url).replace(/\/$/, ""));
+    const url = String((await server.listen()).url).replace(/\/$/, "");
+    // Seeded before the controls, so no load reads an empty table. Its event
+    // pages join the sweep only when /serendipity itself is in it, and run
+    // the same script, so they hold its budget; only /serendipity judges it stale.
+    const events = await seedWorstCase(server);
+    code = await run(url, new Map(paths.includes("/serendipity") ? events.map((e) => [e, "/serendipity"]) : []));
   } finally {
     // workerd holds the process open; close() before the exit code is reported.
     await server.close();

@@ -44,7 +44,7 @@ test("user-bytes: a dcz offer with Available-Dictionary is a returning Chromium 
   assert.deepEqual(classifyRequest(row({ ae: "gzip, deflate, br, dcb, dcz", dict: HELD }), "strict"), {
     kind: "person",
     chromium: true,
-    tag: "0001020304050607",
+    tag: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
     warm: true,
   });
   // The same header without dcz in the client's Accept-Encoding holds nothing usable.
@@ -103,6 +103,19 @@ test("user-bytes: only the head's sheets and classic scripts block, and <noscrip
   ]);
 });
 
+test("user-bytes: a script or noscript ends at any end-tag shape the tokenizer accepts", () => {
+  // `</script >` closes the script, so the /a/ path in the <p> after it is
+  // prose, and `</noscript\t>` closes a fallback no scripting browser reads.
+  // Ending only at bare end tags read the first as an import and the second
+  // as a blocking sheet.
+  const html = [
+    "<script>1</script ><p>/a/prose.aaaaaaaa.js</p>",
+    "<noscript><link href=/a/fallback.bbbbbbbb.css rel=stylesheet></noscript\t>",
+    "<script>import(`/a/md.cccccccc.js`)</script>",
+  ].join("");
+  assert.deepEqual(pageLoads(html), [{ url: "/a/md.cccccccc.js", blocking: false }]);
+});
+
 test("user-bytes: one byte past the initial window costs one more round trip", () => {
   const link = { mbps: 50, rttMs: 20 }; // 6,250 B per ms; the link fills at 125,000 B in flight
   assert.equal(criticalMs(14_600, 0, link), 22.336); // 20 + 14,600 / 6,250
@@ -113,7 +126,7 @@ test("user-bytes: one byte past the initial window costs one more round trip", (
 
 // ── trees ────────────────────────────────────────────────────────────────────
 
-const sha16 = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const LUNA = "p{color:red}";
 const NAV_A = "console.log('a')";
 const NAV_B = "console.log('b')";
@@ -143,7 +156,7 @@ const A = tree({
   "a/nav.aaaaaaaa.css": "nav{}",
   "a/page-family.cccccccc.dict": FAMILY_A,
   "a/page-family.cccccccc.dict.br": 500,
-  [`pd/index.${sha16(FAMILY_A)}.dcz`]: 100,
+  [`pd/index.${sha256(FAMILY_A)}.dcz`]: 100,
 });
 const B = tree({
   "index.html": PAGE.replace("NAV", "nav.dddddddd.js"),
@@ -152,10 +165,10 @@ const B = tree({
   "a/luna.aaaaaaaa.css.br": 300,
   "a/nav.dddddddd.js": NAV_B,
   "a/nav.dddddddd.js.br": 210,
-  [`ad/nav.dddddddd.${sha16(NAV_A)}.dcz`]: 40,
+  [`ad/nav.dddddddd.${sha256(NAV_A)}.dcz`]: 40,
   "a/page-family.cccccccc.dict": FAMILY_A,
   "a/page-family.cccccccc.dict.br": 500,
-  [`pd/index.${sha16(FAMILY_A)}.dcz`]: 95,
+  [`pd/index.${sha256(FAMILY_A)}.dcz`]: 95,
 });
 const C = tree({
   "index.html": PAGE.replace("NAV", "nav.dddddddd.js"),
@@ -166,7 +179,7 @@ const C = tree({
   "a/nav.dddddddd.js.br": 210,
   "a/page-family.eeeeeeee.dict": FAMILY_C,
   "a/page-family.eeeeeeee.dict.br": 520,
-  [`pd/index.${sha16(FAMILY_C)}.dcz`]: 90,
+  [`pd/index.${sha256(FAMILY_C)}.dcz`]: 90,
 });
 const a = readTree(A, ["/", "/serendipity/event/x"]);
 const b = readTree(B, ["/"]);
@@ -181,6 +194,17 @@ test("user-bytes: a cold Chromium visit pays brotli for every file plus the fami
 
 test("user-bytes: a settled dictionary holder pays the family delta and nothing else", () => {
   assert.deepEqual(priceVisit(holder, a), { html: 100, blocking: 0, deferred: 0, dictionary: 0 });
+});
+
+test("user-bytes: older build snapshots still price their short-named deltas", () => {
+  const legacy = tree({
+    "index.html": "<html><head></head><body>hi",
+    "index.html.br": 1000,
+    "a/page-family.cccccccc.dict": FAMILY_A,
+    "a/page-family.cccccccc.dict.br": 500,
+    [`pd/index.${sha256(FAMILY_A).slice(0, 16)}.dcz`]: 100,
+  });
+  assert.equal(priceVisit(holder, readTree(legacy, ["/"]))?.html, 100);
 });
 
 test("user-bytes: the first visit after a re-mint takes the shell delta against the file the visitor holds", () => {

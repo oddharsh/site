@@ -263,7 +263,7 @@ export async function foreignMcpTools(origin, env, opts: { schemas?: boolean } =
     if (res.status === 401 || res.status === 403) return gatedDoor(res);
 
     let parsed = await read(res);
-    if ("over" in parsed) return { ok: false, unreadable: true, detail: `catalogue over ${CATALOG_CAP / 1024} KB — not read` };
+    if ("over" in parsed) return { ok: false, unreadable: true, detail: `catalogue over ${CATALOG_CAP / 1024} KB, not read` };
 
     // Some servers require the revision as a HEADER as well as in `_meta` and
     // refuse without it (mcp.svelte.dev: -32020 "MCP-Protocol-Version is
@@ -281,7 +281,7 @@ export async function foreignMcpTools(origin, env, opts: { schemas?: boolean } =
       res = sent.response;
       if (res.status === 401 || res.status === 403) return gatedDoor(res);
       parsed = await read(res);
-      if ("over" in parsed) return { ok: false, unreadable: true, detail: `catalogue over ${CATALOG_CAP / 1024} KB — not read` };
+      if ("over" in parsed) return { ok: false, unreadable: true, detail: `catalogue over ${CATALOG_CAP / 1024} KB, not read` };
     }
 
     if (!parsed.ok) return { ok: false, detail: parsed.detail };
@@ -400,7 +400,7 @@ export async function foreignNlwebAsk(origin, env, opts: { query?: string } = {}
     if (/text\/html/.test(contentType)) return { ok: false, detail: "HTML at /ask (a page, not an endpoint)" };
 
     const got = await readResponseCapped(res, ASK_CAP);
-    if (got.truncated) return { ok: false, unreadable: true, detail: `answer over ${ASK_CAP / 1024} KB — not read` };
+    if (got.truncated) return { ok: false, unreadable: true, detail: `answer over ${ASK_CAP / 1024} KB, not read` };
 
     const framing = /event-stream/.test(contentType) || /^[^\S\n\r\u2028\u2029]*(event|data):/m.test(got.text) ? "sse" : "json";
     const parsed = framing === "sse" ? parseAskStream(got.text) : parseAskJson(got.text);

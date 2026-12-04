@@ -112,19 +112,19 @@ export const AGENT_SURFACES = [
     "path": "/cache",
     "title": "Cache",
     "mimeType": "text/plain",
-    "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID — the failure header graders cannot see."
+    "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID: the failure header graders cannot see."
   },
   {
     "path": "/encode",
     "title": "Encode",
     "mimeType": "text/plain",
-    "description": "What did your encoder actually do? Reads a JPEG or AVIF container — quantization tables, scan script, chroma subsampling, bit depth — and says where bytes are being left on the table. No pixels are decoded."
+    "description": "What did your encoder actually do? Reads a JPEG or AVIF container (quantization tables, scan script, chroma subsampling, bit depth) and says where bytes are being left on the table. No pixels are decoded."
   },
   {
     "path": "/agent-ready",
     "title": "Agent Ready",
     "mimeType": "text/plain",
-    "description": "How much of an origin a machine can actually use — the agent doors, counted rather than scored — and, for this origin, what building all of it cost in files and lines."
+    "description": "How much of an origin a machine can actually use (the agent doors, counted rather than scored) and, for this origin, what building all of it cost in files and lines."
   },
   {
     "path": "/dotfiles",
@@ -223,176 +223,134 @@ export const AGENT_SURFACES = [
     "description": "AppleFontSmoothing 0 to 3 measured on macOS 27.2, subpixel versus greyscale antialiasing, ClearType, and why external monitors blur on a Mac."
   },
   {
-    "path": "/garage/blueprint",
-    "title": "Blueprint",
-    "mimeType": "text/html",
-    "description": "The teardown's sequel: Fable 5 read every file in the repo and drew the blueprint it would rebuild from."
-  },
-  {
     "path": "/garage/chunks",
-    "title": "Content-addressed chunking",
+    "title": "FastCDC splits files into content-addressed chunks in the browser",
     "mimeType": "text/html",
     "description": "Live FastCDC content-defined chunking and content-addressing in the browser: pure JS + crypto.subtle."
   },
   {
     "path": "/garage/cloudflare",
-    "title": "Four free Cloudflare features",
+    "title": "Four free Cloudflare Workers features run live here",
     "mimeType": "text/html",
     "description": "Live demos of four free Cloudflare Workers platform features, from Durable Objects to Workers AI."
   },
   {
     "path": "/garage/encoding",
-    "title": "Thumbnail encoding study",
+    "title": "One photo runs through every thumbnail encoding choice",
     "mimeType": "text/html",
     "description": "The same photo through AVIF, WebP, and JPEG (zenc), with real byte counts and quality measurements."
   },
   {
     "path": "/garage/ig-prep",
-    "title": "Pixels Instagram has no reason to resample",
+    "title": "ig-prep downscales a photo before Instagram gets to",
     "mimeType": "text/html",
     "description": "A photo converter that owns the downscale Instagram would otherwise do carelessly, and an MCP mode a model can drive against local files."
   },
   {
     "path": "/garage/resample",
-    "title": "Half the light",
+    "title": "Every resizer averages a checkerboard to 128 where light says 188",
     "mimeType": "text/html",
     "description": "A one pixel checkerboard reduces to sRGB 188 and every resizer says 128. The kernels agree; the colour space is where the quality went."
   },
   {
     "path": "/garage/compression",
-    "title": "Compression teardown",
+    "title": "Rebuilding a Response dropped encodeBody on every page",
     "mimeType": "text/html",
     "description": "Shipping brotli q11 and zstd shared-dictionary deltas: what the edge really does, three platform limits that turned out innocent, and the one-line bug behind all of them."
   },
   {
-    "path": "/garage/gpt56",
-    "title": "5.6 Sol",
-    "mimeType": "text/html",
-    "description": "The performance pass outlined with 5.6 Sol: the bytes, cache boundaries, and first-paint decisions."
-  },
-  {
     "path": "/garage/horizon",
-    "title": "Web-platform horizon",
+    "title": "Web features wait here until a second engine ships them",
     "mimeType": "text/html",
     "description": "Test-driving upcoming web-platform features (text-box-trim, contrast-color, anchor positioning)."
   },
   {
     "path": "/garage/iroh",
-    "title": "iroh",
+    "title": "iroh dials a machine by its public key",
     "mimeType": "text/html",
     "description": "iroh 1.0: dial a machine by its public key, not its IP. A native in-browser NodeId generator."
   },
   {
     "path": "/garage/masonry",
-    "title": "Masonry",
+    "title": "CSS Grid Lanes lays out a ragged-height contact sheet",
     "mimeType": "text/html",
     "description": "A ragged-height contact-sheet photo grid with CSS Grid Lanes, falling back to the fixed-square grid."
   },
   {
     "path": "/garage/dyno",
-    "title": "Dyno",
+    "title": "A nightly job weighs the Worker bundle and every page",
     "mimeType": "text/html",
     "description": "The site on the rollers: worker bundle, pages, and client assets weighed nightly, charted over time."
   },
   {
-    "path": "/garage/octane",
-    "title": "Octane, priced against no framework",
-    "mimeType": "text/html",
-    "description": "Nextane's 60.9% win over Next.js, re-measured on the live demo, then given the row every framework benchmark leaves out: a site that ships no framework at all."
-  },
-  {
-    "path": "/garage/pretext",
-    "title": "DOM-free text measurement",
-    "mimeType": "text/html",
-    "description": "chenglou/pretext measures and lays out multiline text with canvas as ground truth instead of the DOM."
-  },
-  {
     "path": "/garage/pqc",
-    "title": "Post-quantum signatures, priced",
+    "title": "workerd signs the crawler's ML-DSA-44 header in 0.12 ms",
     "mimeType": "text/html",
     "description": "What ML-DSA-44 and the hash-based alternatives cost on the one signature this site controls: its crawler's RFC 9421 request signing, priced in JavaScript and again natively in workerd."
   },
   {
     "path": "/garage/useragent",
-    "title": "What a crawler name is worth",
+    "title": "nytimes.com refuses 4 real crawler tokens and admits 2 fake ones",
     "mimeType": "text/html",
     "description": "Sixteen identities against eleven sites: two invented user-agent strings cleared a wall four documented crawler tokens could not, one site caught the lie, and Reddit served a link-preview bot 1,640 words where a browser got one."
   },
   {
-    "path": "/garage/typed-config",
-    "title": "The config that types itself",
-    "mimeType": "text/html",
-    "description": "Wrangler's TypeScript config, re-measured on wrangler 4.147.0 and cf: a byte-identical upload and a Durable Object type that now threads across Workers."
-  },
-  {
-    "path": "/garage/hidden-flags",
-    "title": "Flags the docs don't list",
-    "mimeType": "text/html",
-    "description": "Nineteen hidden flags in one CLI, and the control that separates an option being accepted from an option doing anything: on a closed schema those are two questions, and the first one is free."
-  },
-  {
     "path": "/garage/htmx",
-    "title": "Break-even at three submits",
+    "title": "htmx 4.0 pays for itself after three form submits",
     "mimeType": "text/html",
     "description": "htmx 4.0 costs 11.46 KiB Brotli and saves 3,968 bytes per submit. Break-even is 2.96 submits per visitor, on a form submitted once."
   },
   {
     "path": "/garage/safari27",
-    "title": "Safari 27",
+    "title": "Safari 27 ships features this site already uses",
     "mimeType": "text/html",
     "description": "What WWDC26's Safari 27 ships that this site already leans on: base-select, anchor-positioning, more."
   },
   {
     "path": "/garage/scroll",
-    "title": "XP scroll chrome",
+    "title": "Scroll-driven animations draw the XP file-copy progress bar",
     "mimeType": "text/html",
     "description": "Scroll-driven animations in a period-correct Windows XP idiom: the Luna file-copy progress bar and more."
   },
   {
-    "path": "/garage/teardown",
-    "title": "Teardown",
-    "mimeType": "text/html",
-    "description": "What Fable 5's multi-agent audit found and fixed across aadhar.sh, from a cache-poisoning hole on down."
-  },
-  {
     "path": "/garage/tooltips",
-    "title": "Tooltip experiments",
+    "title": "Tooltips follow the cursor on two custom-property writes",
     "mimeType": "text/html",
     "description": "Cursor-following tooltip styles for the photo grid and tracklist. Hover the slots and rows to compare."
   },
   {
     "path": "/garage/wire",
-    "title": "Bytes on the wire",
+    "title": "Brotli at q11 earned the site its first build step",
     "mimeType": "text/html",
     "description": "The site's first build step, and the brotli rabbit hole that led there: where Cloudflare compresses."
   },
   {
     "path": "/garage/workers",
-    "title": "Off Pages, onto Workers",
+    "title": "Workers with static assets give the site an atomic deploy",
     "mimeType": "text/html",
     "description": "Why this site moved from Cloudflare Pages advanced mode to Workers with static assets: an atomic deploy."
   },
   {
     "path": "/garage/dictionary",
-    "title": "The dictionary the runtime dropped",
+    "title": "workerd's zstd drops the dictionary 13 pages need",
     "mimeType": "text/html",
     "description": "13 pages here are written per request and ship as plain brotli, because workerd's zstd dropped its dictionary option. What the fix would save, what it costs, and what it cannot reach."
   },
   {
     "path": "/garage/av2",
-    "title": "AV2, before anyone can see it",
+    "title": "AV2 stills tie this site's AVIF at the bytes it ships",
     "mimeType": "text/html",
     "description": "AV2 still images scored against the AVIF this site ships at matched bytes: about even at speed 6, ahead on about 148 of 162 thumbnails once TCQ and the IST/CCTX search are back on, behind on dense detail, and why an AV2 file behind a picture fallback still breaks."
   },
   {
     "path": "/garage/round-trip",
-    "title": "There and back",
+    "title": "Every Markdown twin converts back to its page byte for byte",
     "mimeType": "text/html",
     "description": "Rebuild a page here from its Markdown twin and convert it back. All 46 generated twins survive the trip byte for byte, after it caught five converter bugs that agents had been reading."
   },
   {
     "path": "/garage/ranges",
-    "title": "Ranges, chunk by chunk",
+    "title": "Cloudflare's cache fetches only the chunks a range read touches",
     "mimeType": "text/html",
     "description": "Cloudflare's cache now pulls big files from the origin one chunk at a time. Simulate the chunk arithmetic and ten viewers sharing one fetch, then walk a live photo original 32 bytes at a time to see why this site can't use it."
   },
@@ -401,6 +359,24 @@ export const AGENT_SURFACES = [
     "title": "Guessing the next click",
     "mimeType": "text/html",
     "description": "Five ways to start a page before the click, run over the same 65 cursor paths: how much head start each buys, and what each wrong guess costs."
+  },
+  {
+    "path": "/garage/controls",
+    "title": "Every check here proves it can still fail on each push",
+    "mimeType": "text/html",
+    "description": "A passing check can mean a clean tree or a check that stopped reading it. Three checks here read zero files for up to 60 days while every build went green. Plant each one's defect in the browser and see which go blind."
+  },
+  {
+    "path": "/garage/html-over-js",
+    "title": "Trading page scripts for CSS changes keyboards more than bytes",
+    "mimeType": "text/html",
+    "description": "Five PRs swapped page scripts for HTML and CSS. Measured in three engines for pixels, bytes, work per press, keyboard and the XP look."
+  },
+  {
+    "path": "/garage/coffee-races",
+    "title": "A model checker found six races in the coffee booking flow",
+    "mimeType": "text/html",
+    "description": "A TLA+ model of the /coffee booking flow found six interleavings across three stores that can't commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold."
   },
   {
     "path": "/bot",
@@ -481,27 +457,20 @@ export const WEBMENTION_PATHS = [
   "/lwe/lean",
   "/lwe/fuse",
   "/lwe/smoothing",
-  "/garage/blueprint",
   "/garage/chunks",
   "/garage/cloudflare",
   "/garage/encoding",
   "/garage/ig-prep",
   "/garage/resample",
   "/garage/compression",
-  "/garage/gpt56",
   "/garage/horizon",
   "/garage/iroh",
   "/garage/masonry",
-  "/garage/octane",
-  "/garage/pretext",
   "/garage/pqc",
   "/garage/useragent",
-  "/garage/typed-config",
-  "/garage/hidden-flags",
   "/garage/htmx",
   "/garage/safari27",
   "/garage/scroll",
-  "/garage/teardown",
   "/garage/tooltips",
   "/garage/wire",
   "/garage/workers",
@@ -510,6 +479,9 @@ export const WEBMENTION_PATHS = [
   "/garage/round-trip",
   "/garage/ranges",
   "/garage/speculation",
+  "/garage/controls",
+  "/garage/html-over-js",
+  "/garage/coffee-races",
   "/inbox"
 ];
 export const WEBMENTION_SECTIONS = [

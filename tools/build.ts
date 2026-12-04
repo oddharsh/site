@@ -42,8 +42,7 @@ import { AUTHORED_ROOTS, copyServedTree, planServedTree, ServedTreeCollision } f
 import type { ServedTreePlan } from "./lib/served-tree.ts";
 import { transform as transformCss } from "lightningcss";
 import { minifySync } from "oxc-minify";
-import type { MinifyOptions } from "oxc-minify";
-import { OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
+import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
 import { engineVersions } from "spokeshave";
 import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
 import { readManifest, workerModule, navFenceBody, readFenceBody, runProfilesBody } from "./gen-manifest.ts";
@@ -64,6 +63,7 @@ import {
   shellDeltaName,
 } from "../src/worker/lib/dictionary-names.ts";
 import { chooseFamilyDictionary, FAMILY_DICT_DIR, FAMILY_DICT_SIZE, FAMILY_FRESH, FAMILY_REPORT, hash8, readCommittedFamily } from "./lib/page-family.ts";
+import type { FamilyReport } from "./lib/page-family.ts";
 import { trainFamilyDictionary } from "./lib/family-trainer.ts";
 import { unpackHistogram } from "./photos/build-histogram-index.ts";
 import { clientScriptProblems, minifiedScripts, minifiedStyles, shellRankedFiles } from "./lib/client-assets.ts";
@@ -837,7 +837,7 @@ const clientEdgeMirror = (source, decl) => {
 // EVERY client script is a registry row, or is sw.js: a ~15-line unregister
 // stub since v136, shipped readable and verbatim. clientScriptProblems has the
 // reason a missing row matters. It reads the directory recursively, because
-// rows such as lwe/ask.js and garage/pretext.lib.js live in subdirectories.
+// rows such as lwe/ask.js and garage/md-to-html.js live in subdirectories.
 {
   const problems = clientScriptProblems(await readdir("src/client", { recursive: true }));
   if (problems.length) throw new Error(`client assets: ${problems.join("; ")}`);
@@ -1187,14 +1187,6 @@ phase("1b client edge");
 
 phase("1c minifier setup");
 
-const minifyJavaScript = (filename, sourceText, options: MinifyOptions = OXC_MINIFY_OPTIONS) => {
-  const result = minifySync(filename, sourceText, options);
-  if (result.errors.length) {
-    throw new Error(`${filename}: Oxc parse/minify failed: ${result.errors.map((e) => e.message).join("; ")}`);
-  }
-  return result.code;
-};
-
 // The tolerated-warning family and the pass-through re-proof live in
 // tools/lib/css-parse.ts, shared with check-page-contracts.ts so a stylesheet
 // cannot pass one CSS check and fail the other. See that file for why.
@@ -1304,7 +1296,10 @@ const transformInlineHtmlBlocks = (source, label = "src/pages/index.html") => {
     if (tag === "style") {
       out += cache.memo(INLINE_CSS, [body], () => minifyCss(`${label} inline <style>`, body));
     } else if (tag === "script" && isJavaScriptScript(token)) {
-      out += cache.memo(INLINE_JS, [body], () => minifyJavaScript(`${label} inline <script>`, body));
+      // The tag decides the parse: a module without import, export or top-level
+      // await would otherwise parse as a classic script (gotcha 121).
+      const options = { ...OXC_MINIFY_OPTIONS, module: scriptType(token) === "module" };
+      out += cache.memo(INLINE_JS, [JSON.stringify(options), body], () => minifyJavaScript(`${label} inline <script>`, body, options));
     } else if (tag === "script" && isJsonScriptType(scriptType(token)) && !body.trim() && /\sdata-src=/i.test(token)) {
       // An empty data block that names its payload elsewhere: the luq-data
       // element after step 5d moved the quiz to /a/. Nothing to minify, and an
@@ -2382,7 +2377,6 @@ phase("5d quiz data");
 // never emits a script body either way.
 {
   const { extractQuizData, quizReference } = await import("./lib/quiz-data.ts");
-  const hash8q = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
   await mkdir(`${OUT}/public/a`, { recursive: true });
 
   // Which pages carry a quiz in SOURCE. The staged set is checked against this,
@@ -2404,7 +2398,7 @@ phase("5d quiz data");
   const extracted = new Set<string>();
   for (const rel of staged) {
     const html = await readFile(`${OUT}/public/${rel}`, "utf8");
-    const out = extractQuizData(html, rel, hash8q);
+    const out = extractQuizData(html, rel, hash8);
     if (!out) continue;
     await writeFile(`${OUT}/public${out.file.url}`, out.file.bytes);
     await writeFile(`${OUT}/public/${rel}`, out.html);
@@ -2509,7 +2503,6 @@ phase("6 hash shell assets");
 // (nav.js carries its own /luna.css fallback string, which must stay plain and must
 // not desync the hash we just computed). Owner-approved 2026-07-21.
 {
-  const hash8 = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 8);
   // Which assets, in which order, rewritten by which patterns and witnessed by
   // which files: all of it is the registry's (tools/lib/client-assets.ts) and
   // the hasher's (tools/lib/hash-client-assets.ts), which takes the staged root.
@@ -3222,7 +3215,7 @@ phase("8 page q11 + deltas");
         drift: family.drift,
         threshold: family.threshold,
         pages: compressedPages.length,
-      },
+      } satisfies FamilyReport,
       null,
       2,
     ) + "\n",
@@ -3397,7 +3390,7 @@ phase("text twins");
 {
   const TWINNED = [
     // section prefixes, worker-first for the pages. Text, data, the section's own
-    // scripts (/lwe/ask.js, the vendored /garage/pretext.lib.js) and the readable
+    // scripts (/lwe/ask.js, /garage/md-to-html.js) and the readable
     // .src.html twins, all through serveStaticPage's extension branch (hasStaticTwin).
     /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.(?:md|txt|xml|json|js|css|wasm)$/,
     /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.src\.html$/, // dotfiles joined 2026-10-01: served:check found its twin 307ing
