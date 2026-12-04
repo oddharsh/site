@@ -8,6 +8,8 @@
 //   4. a breakout tag (<p>, <font color>, </p>) pops back out of svg
 //   5. rule 1 again, for a comment outside any region
 //   8. <math> is a region too, so its <style> holds markup
+//   9. any other <!, a <?, or </ without a letter opens a bogus comment
+//      (a parse5 differential found this one on 2026-12-04, after the review)
 // (6 and 7, the openers, are in contract-webmention-a-link-is-only-a-rendered-link.)
 // The generated test composes the same shapes; its truth comes from how each
 // shape was built.
@@ -71,6 +73,19 @@ test("8: math is a region, and its <style> holds markup", () => {
   assert.equal(credits(`<math><style><!--</style>${link("fake")}--></style></math>`), false, "8: <style> in math read as raw text");
   assert.equal(credits(`<math><mi>x</mi></math><p>${link("real")}</p>`), true, "8: a closed math swallowed what follows");
   assert.equal(credits(`<math/>${link("real")}`), true, "8: <math/> didn't end itself");
+});
+
+test("9: a bogus comment outside any region hides what's in it", () => {
+  // Outside foreign content, any `<!` that isn't `<!--`, a `<?`, and a `</`
+  // without a letter after it open a bogus comment that ends at the next `>`.
+  assert.equal(credits(`<p><![CDATA[${link("fake")}`), false, "9: a top-level <![CDATA[ didn't open a bogus comment");
+  assert.equal(credits(`<p><!x ${link("fake")}`), false, "9: <!x didn't open a bogus comment");
+  assert.equal(credits(`<p><!DOCTYPE x ${link("fake")}`), false, "9: a stray <!DOCTYPE didn't end at its >");
+  assert.equal(credits(`<p><?php ${link("fake")}`), false, "9: <? didn't open a bogus comment");
+  assert.equal(credits(`<p></3 ${link("fake")}`), false, "9: </ without a letter didn't open a bogus comment");
+  assert.equal(credits(`<p><![CDATA[ x ]]>${link("real")}`), true, "9: a bogus comment ran past its >");
+  assert.equal(credits(`<p><?x?></>${link("real")}`), true, "9: <?x?> or </> swallowed what follows");
+  assert.equal(credits(`<p>a < b, a <! b</p>${link("real")}`), true, "9: <! in prose ran past its >");
 });
 
 test("an unmatched end tag inside svg that could close an outer element ends the read late, never early", () => {
