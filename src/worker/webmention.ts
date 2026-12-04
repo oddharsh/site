@@ -32,7 +32,7 @@
 // A displayed mention should still be TRUE, the same reason /around re-crawls.
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
-import { inertElementEnd } from "./lib/inert-html.ts";
+import { commentEnd, inertElementEnd } from "./lib/inert-html.ts";
 import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
 import { readPosts } from "./writing.ts";
@@ -293,7 +293,7 @@ async function fetchSource(url) {
 // the tokenizer starts one: <xmp>, <iframe>, <noembed>, <noframes> and <title>
 // hold raw text too, <plaintext> runs to the end, and a name ends only at
 // whitespace, `/` or `>`, so <svg-icon> is an ordinary element (2026-12-04).
-const INERT_OPEN = /<!--|<(script|style|template|textarea|svg|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
+const INERT_OPEN = /<!--|<(script|style|template|textarea|svg|math|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
 
 export function documentContent(html) {
   const s = String(html ?? "");
@@ -303,17 +303,12 @@ export function documentContent(html) {
   for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
     out += s.slice(at, m.index) + " ";
     const after = m.index + m[0].length;
-    const end = m[1] ? inertElementEnd(s, after, m[1].toLowerCase()) : commentEnd(s, after);
+    const end = m[1] ? inertElementEnd(s, after, m[1].toLowerCase()) : commentEnd(s, m.index);
     if (end === -1) return out;
     at = end;
     INERT_OPEN.lastIndex = end;
   }
   return out + s.slice(at);
-}
-
-function commentEnd(s: string, from: number) {
-  const close = s.indexOf("-->", from);
-  return close === -1 ? -1 : close + 3;
 }
 
 /** Compare on the parts of a URL that identify a page: scheme, host (which is

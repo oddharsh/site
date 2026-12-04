@@ -54,7 +54,8 @@ function anchor(r: Rng, href: string) {
 // a scan that missed it (Codex review on #2005).
 function decoy(r: Rng, tag: string) {
   const any = [`</${tag}\u00a0bar>`, `</${tag}x>`];
-  const markup = [`<!-- </${tag} bar> -->`, `<i title="</${tag}>">`, `<!x </${tag}>`, `<${tag}></${tag}>`];
+  // <g>, since <i> breaks out of an svg and renders what follows (parse5, 2026-12-04).
+  const markup = [`<!-- </${tag} bar> -->`, `<g title="</${tag}>">`, `<!x </${tag}>`, `<${tag}></${tag}>`];
   const pool =
     tag === "template"
       ? [...any, ...markup, "<script></template></script>"]
