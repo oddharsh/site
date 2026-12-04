@@ -22,8 +22,6 @@ make it a check; [docs/GOTCHAS.md](docs/GOTCHAS.md) says how.
   [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) says why.
 - Agent surfaces serve readers who show up. Check `/ledger.json` before adding
   a protocol, and never add one to pass a readiness audit.
-- New photos come from `/Users/aadharsh/Downloads/to post (from ssd)/` and
-  nowhere else.
 - The owner decides on a new build step, `deploy:direct`, and promoting a
   secret version. The release path and its traps are in
   [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
