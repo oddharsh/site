@@ -1,15 +1,16 @@
 #!/usr/bin/env bun
 // check-routes-workerd.ts — the route oracle against bare workerd, no Miniflare.
 //
-//   bun run perf-budget && bun run routes:check:workerd
+//   bun run perf-budget && bun run routes:check
 //
-// routes:check boots the Worker through wrangler's createTestHarness, which is
+// It hands the wrangler dry-run bundle (.build/.perfbudget/index.js, which
+// perf-budget writes) to `workerd serve`, the binary the pinned wrangler
+// resolves, and runs verify-routes.ts against it. Until 2026-12-04 routes:check
+// booted the Worker through wrangler's createTestHarness instead, which is
 // Miniflare: a Node process that writes workerd's config, shims bindings and
-// routes static assets before workerd sees a request. This arm hands the same
-// dry-run bundle (.build/.perfbudget/index.js, which perf-budget writes) to
-// `workerd serve`, the same binary, and runs verify-routes.ts against it. A row
-// that passes there and fails here is something Miniflare does that production
-// workerd may not, or a gap in serve; either way nothing else would show it.
+// routes static assets before workerd sees a request. Both ran in CI from #2042
+// and agreed on every run; routes:check:remote (check-routes-harness.ts) still
+// boots Miniflare, because only its proxy reaches production bindings.
 //
 // What it cannot see: serve boots one Worker and a fixed set of config keys
 // (lib/workerd-serve.ts drops the rest and prints them), so a route that needs a
@@ -52,7 +53,7 @@ const OWNER_CONFIGS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "
 const { values } = parseArgs({ options: { prebuilt: { type: "string", default: ".build/.perfbudget" } } });
 const bundle = `${values.prebuilt}/index.js`;
 if (!existsSync(join(root, bundle))) {
-  console.error(`routes:check:workerd: no ${bundle}. Run \`bun run perf-budget\` first; it writes the dry-run bundle this serves.`);
+  console.error(`routes:check: no ${bundle}. Run \`bun run perf-budget\` first; it writes the dry-run bundle this serves.`);
   process.exit(2);
 }
 
@@ -94,7 +95,7 @@ try {
       `${GAPS.size - unreached.length} of ${GAPS.size} gap(s) pass with their owning Workers beside the site.`,
   );
   for (const path of known) console.log(`  gap    ${path}   <- ${GAPS.get(path)?.why}`);
-  for (const row of fresh) console.log(`  NEW    ${row.path}   <- fails under workerd serve; Miniflare's routes:check is the control`);
+  for (const row of fresh) console.log(`  NEW    ${row.path}   <- fails under workerd serve`);
   for (const path of stale) console.log(`  STALE  ${path}   <- declared a gap but did not fail; delete it from GAPS`);
   for (const path of unreached) console.log(`  FAIL   ${path}   <- fails with its owning Workers beside the site, so the gap hides a real failure`);
   code = fresh.length === 0 && stale.length === 0 && unreached.length === 0 ? 0 : 1;
@@ -124,12 +125,12 @@ async function writeCrossScript(dir: string): Promise<string> {
   const owners: Owner[] = [];
   for (const ownerName of new Set(bindings.map((b) => b.owner))) {
     const configFile = OWNER_CONFIGS.get(ownerName);
-    if (configFile === undefined) throw new Error(`routes:check:workerd: a script_name binding to ${ownerName}, which OWNER_CONFIGS does not name`);
+    if (configFile === undefined) throw new Error(`routes:check: a script_name binding to ${ownerName}, which OWNER_CONFIGS does not name`);
     const owner = asRecord(Bun.JSONC.parse(readFileSync(join(root, configFile), "utf8")));
     const main = join(root, configFile, "..", asText(owner?.main, "src/index.ts"));
     const module = `${ownerName}.js`;
     const built = await Bun.build({ entrypoints: [main], target: "browser", format: "esm", external: ["cloudflare:*"] });
-    if (!built.success) throw new Error(`routes:check:workerd: bundling ${main} failed: ${built.logs.map((log) => log.message).join("\n")}`);
+    if (!built.success) throw new Error(`routes:check: bundling ${main} failed: ${built.logs.map((log) => log.message).join("\n")}`);
     writeFileSync(join(dir, module), await built.outputs[0].text());
     mkdirSync(join(data, ownerName), { recursive: true });
     const exportsDecl = asRecord(owner?.exports) ?? {};

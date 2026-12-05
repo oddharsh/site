@@ -1,4 +1,4 @@
-// routes:check:workerd boots the site in bare `workerd serve`, which takes fewer
+// routes:check boots the site in bare `workerd serve`, which takes fewer
 // config keys than wrangler. Two things keep that arm honest: every key, export
 // and binding it cuts is printed by name (so a silently missing binding can't
 // pass as agreement), and its declared gaps fail the arm both ways, a new

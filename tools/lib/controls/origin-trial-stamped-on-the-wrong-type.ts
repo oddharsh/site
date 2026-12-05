@@ -15,7 +15,7 @@ export const control: ControlFile = ({ contract }) => ({
       replace: '  if (ct.startsWith("application/json")) {\n    const served = (headers.get("origin-trial")',
     },
   ],
-  run: ["bun", "run", "routes:check"],
+  run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
   expect:
     /\/rn\/tracks +<- origin-trial is present on a response that should carry none[\s\S]*\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS|\/garage\/horizon +<- origin-trial is missing a token from ORIGIN_TRIALS[\s\S]*\/rn\/tracks +<- origin-trial is present/,
 });

@@ -62,7 +62,7 @@ its arguments changes the validation used to propose runtime pins.
 | `bun run perf-budget` | Check built size budgets |
 | `bun run derive:check` | Verify generated artifacts against their declared sources |
 | `bun run pages:check` | Check page content contracts and house voice |
-| `bun run routes:check` | Exercise the route oracle against a local Worker |
+| `bun run routes:check` | Exercise the route oracle against the perf-budget bundle in bare workerd |
 | `bun run --filter cal-aadhar-sh test` | Run coffee's Worker harness tests |
 | `bun run check-wrangler` | Check declarations, installed provenance, and shared resolution |
 
