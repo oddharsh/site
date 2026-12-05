@@ -119,7 +119,10 @@ export function accesses(log: string, cwd: string, anchor?: string): Access[] {
   // libuv's pool threads open what the main thread's chdir pointed at.
   const cwds = new Map<string, { dir: string }>(),
     gits = new Set<string>(),
-    pending = new Map<string, (ret: string, errno?: string) => void>();
+    pending = new Map<string, (ret: string, errno?: string) => void>(),
+    // git calls whose directory waits for the kernel: their `-C` arguments,
+    // resolved against the next AT_FDCWD<dir> the same process prints.
+    unplaced = new Map<string, { access: Access; moves: string[] }[]>();
   const cwdOf = (pid: string) => {
     let box = cwds.get(pid);
     if (!box) cwds.set(pid, (box = { dir: cwd }));
@@ -175,20 +178,38 @@ export function accesses(log: string, cwd: string, anchor?: string): Access[] {
     // vfork child's call can print before its parent's clone returns, while
     // the map still gives the child the starting directory.
     const dirfd = /^(?:\d+|AT_FDCWD)<([^>]+)>,/.exec(args);
+    if (dirfd && args.startsWith("AT_FDCWD<")) {
+      cwdOf(pid).dir = dirfd[1];
+      for (const { access, moves } of unplaced.get(pid) ?? []) access.path = moves.reduce((at, move) => resolve(at, move), dirfd[1]);
+      unplaced.delete(pid);
+    }
     const path = isAbsolute(raw) ? raw : join(dirfd ? dirfd[1] : cwdOf(pid).dir, raw);
     if (name === "execve" && path.endsWith("/git")) {
       // argv after argv[0]; `-C dir` moves where it runs, `-c k=v` doesn't.
-      const argv = strings.slice(2);
-      let at = cwdOf(pid).dir;
+      const argv = strings.slice(2),
+        moves: string[] = [];
       while (argv[0]?.startsWith("-")) {
         const flag = argv.shift();
-        if (flag === "-C" && argv[0]) at = resolve(at, argv.shift() ?? "");
+        if (flag === "-C" && argv[0]) moves.push(argv.shift() ?? "");
         else if (flag === "-c") argv.shift();
       }
+      // execve prints no directory, and the map can't know this one yet when
+      // the child execs before its parent's clone returns: traced 2026-12-04,
+      // 6 of 8 runs of contract-remote-photo-workflow under load put a fixture
+      // repo's git in this one. The loader's first open, before git's own
+      // `-C` chdir, prints where it really runs (gotcha 127).
       finish((ret) => {
         if (ret !== "0") return;
         gits.add(pid);
-        out.push({ path: at, listed: false, missing: false, byGit: true, git: argv.join(" ") });
+        const access: Access = {
+          path: moves.reduce((at, move) => resolve(at, move), cwdOf(pid).dir),
+          listed: false,
+          missing: false,
+          byGit: true,
+          git: argv.join(" "),
+        };
+        out.push(access);
+        unplaced.set(pid, [...(unplaced.get(pid) ?? []), { access, moves }]);
       });
       continue;
     }
