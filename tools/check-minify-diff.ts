@@ -4,6 +4,7 @@
 //   node tools/check-minify-diff.ts record <dir>      # sweep the current .build into <dir>
 //   node tools/check-minify-diff.ts record <dir> --mutate nav:3   # same, with planted bug 3 in /a/nav.*.js
 //   node tools/check-minify-diff.ts diff <dirA> <dirB> [<dirA2> ...]   # each dirA2: another record of A, a noise control
+//   node tools/check-minify-diff.ts diff <dirA> <dirB> <dirA2> --again <dirB2>   # dirB2: another record of B, its noise control
 //   node tools/check-minify-diff.ts catch serendipity:3 --only /serendipity --build   # must see that planted bug
 //   node tools/check-minify-diff.ts outbound           # re-record the Worker fetches the walk replays
 //
@@ -77,7 +78,13 @@ import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { only: { type: "string" }, mutate: { type: "string" }, build: { type: "boolean" }, classes: { type: "boolean" } },
+  options: {
+    only: { type: "string" },
+    mutate: { type: "string" },
+    build: { type: "boolean" },
+    classes: { type: "boolean" },
+    again: { type: "string", multiple: true },
+  },
 });
 const [verb, dirA, dirB] = positionals;
 
@@ -567,8 +574,12 @@ const read = (dir: string, f: string): Record | null => {
 // build), a token or field where a and the control already disagree is noise
 // (a measured timing, a server timestamp, fresh crypto keys, an animation
 // frame) and is left out; everything the control reproduced has to match.
-function diff(a: string, b: string, controls: string[]): number {
-  const trap = classTrap([a, b, ...controls].map((dir) => ({ dir, meta: readMeta(dir) })));
+// A repeat (a second record of b's build) does the same for b: a reading b's
+// own records disagree on is left out, so one stray reading in b alone never
+// counts as a difference. `catch` needs it, because there a false difference
+// claims the walk can see a bug it can't.
+function diff(a: string, b: string, controls: string[], repeats: string[] = []): number {
+  const trap = classTrap([a, b, ...controls, ...repeats].map((dir) => ({ dir, meta: readMeta(dir) })));
   if (trap !== null) throw new Error(`diff: ${trap}`);
   let dirty = 0;
   let compared = 0;
@@ -581,12 +592,15 @@ function diff(a: string, b: string, controls: string[]): number {
     const rb = read(b, f)!;
     const ra = read(a, f);
     const rcs = controls.map((c) => read(c, f));
-    if (ra === null || rcs.includes(null)) {
-      console.log(`${rb.path}: missing from ${ra === null ? a : controls[rcs.indexOf(null)]}`);
+    const rrs = repeats.map((r) => read(r, f));
+    if (ra === null || rcs.includes(null) || rrs.includes(null)) {
+      const absent = ra === null ? a : rcs.includes(null) ? controls[rcs.indexOf(null)] : repeats[rrs.indexOf(null)];
+      console.log(`${rb.path}: missing from ${absent}`);
       dirty++;
       continue;
     }
     const others = rcs as Record[];
+    const again = rrs as Record[];
     const problems: string[] = [];
     const steps = Math.max(ra.steps.length, rb.steps.length);
     for (let i = 0; i < steps; i++) {
@@ -603,8 +617,18 @@ function diff(a: string, b: string, controls: string[]): number {
         skipped++;
         continue;
       }
+      if (again.some((rr) => rr.steps[i]?.step !== sb?.step)) {
+        skipped++;
+        continue;
+      }
+      const trs = again.map((rr) => tokens(steady(rr.steps[i]?.dom ?? "")));
+      if (trs.some((tr) => tr.length !== tb.length)) {
+        skipped++;
+        continue;
+      }
       const noise = new Set<number>();
       for (const tc of tcs) for (let j = 0; j < ta.length; j++) if (tc[j] !== ta[j]) noise.add(j);
+      for (const tr of trs) for (let j = 0; j < tb.length; j++) if (tr[j] !== tb[j]) noise.add(j);
       masked += noise.size;
       compared++;
       let at = -1;
@@ -631,7 +655,7 @@ function diff(a: string, b: string, controls: string[]): number {
       // Chrome retried lens's aborted example.com frame 5 or 6 times.
       const once = (list: string[]) => list.filter((x, i) => !/^\w+ https?:/.test(x) || list.indexOf(x) === i);
       const norm = (r: Record) => JSON.stringify((key === "requests" ? once([...r[key]].sort()) : r[key]).map(steady));
-      if (others.some((rc) => norm(rc) !== norm(ra))) {
+      if (others.some((rc) => norm(rc) !== norm(ra)) || again.some((rr) => norm(rr) !== norm(rb))) {
         skipped++;
         continue;
       }
@@ -652,16 +676,32 @@ function diff(a: string, b: string, controls: string[]): number {
   return dirty;
 }
 
-// The differential's own control: three clean records and one with `mutant`
-// planted, on the --only pages, and the mutant must differ.
+// The differential's own control: three clean records and two with `mutant`
+// planted, on the --only pages, and the mutant must differ the same way in
+// both. With one mutant record recorded last, a reading that strayed in it
+// alone counted as a catch, and controls.ts's
+// minify-diff-walks-an-empty-event-pool read BLIND on 2 CI runs (2026-12-04)
+// whose PRs touched nothing it walks.
 async function catchMutant(mutant: string) {
   if (!values.only) throw new Error("catch: name the page with --only");
   if (values.build) execFileSync("bun", ["tools/build.ts"], { stdio: "ignore", env: { ...process.env, MINIFY_PICKS: "off" } });
   const scratch = mkdtempSync(join(tmpdir(), "minify-diff-catch-"));
   try {
-    for (const run of ["a1", "a2", "a3"]) await record(join(scratch, run), undefined);
-    await record(join(scratch, "m"), mutant);
-    const caught = diff(join(scratch, "a1"), join(scratch, "m"), [join(scratch, "a2"), join(scratch, "a3")]) > 0;
+    // Interleaved, so load that comes and goes lands on both sides. Recorded
+    // a1 a2 a3 then the mutant, a runner that got busy late slowed only the
+    // mutant: a click timed out and a debounced search never posted, in both
+    // mutant records, on 2026-12-04 with load started at the first of them.
+    for (const run of ["a1", "m1", "a2", "m2", "a3"]) await record(join(scratch, run), run.startsWith("m") ? mutant : undefined);
+    const caught = diff(join(scratch, "a1"), join(scratch, "m1"), [join(scratch, "a2"), join(scratch, "a3")], [join(scratch, "m2")]) > 0;
+    // Two walks that never loaded agree with each other, so the repeat can't
+    // mask them: on 4 loaded efficiency cores every mutant page.goto timed out
+    // at 20 s, and an empty page differs from every loaded one.
+    const failed = (run: string) =>
+      readdirSync(join(scratch, run))
+        .filter((f) => f.endsWith(".json"))
+        .flatMap((f) => read(join(scratch, run), f)?.errors.filter((e) => e.startsWith("walk: ")) ?? []);
+    const broken = failed("m1").filter((e) => failed("m2").includes(e));
+    if (caught && broken.length) throw new Error(`catch: no verdict on ${mutant}, because both mutant walks failed: ${broken[0]}`);
     console.log(`catch: ${caught ? "caught" : "missed"} ${mutant} on ${values.only}`);
     return caught;
   } finally {
@@ -670,9 +710,11 @@ async function catchMutant(mutant: string) {
 }
 
 if (verb === "record" && dirA) await record(dirA);
-else if (verb === "diff" && dirA && dirB) process.exit(diff(dirA, dirB, positionals.slice(3)) ? 1 : 0);
+else if (verb === "diff" && dirA && dirB) process.exit(diff(dirA, dirB, positionals.slice(3), values.again) ? 1 : 0);
 else if (verb === "catch" && dirA) process.exit((await catchMutant(dirA)) ? 0 : 1);
 else if (verb === "outbound") await captureOutbound();
 else
-  throw new Error("usage: record <dir> [--only a,b] [--mutate stem:k] | diff <dirA> <dirB> [<dirA2> ...] | catch <stem:k> --only <page> [--build] | outbound");
+  throw new Error(
+    "usage: record <dir> [--only a,b] [--mutate stem:k] | diff <dirA> <dirB> [<dirA2> ...] [--again <dirB2>] | catch <stem:k> --only <page> [--build] | outbound",
+  );
 process.exit(0);
