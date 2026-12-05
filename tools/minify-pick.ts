@@ -10,10 +10,10 @@
 // the deploy build replays the result instead (tools/lib/minify-picks.ts says
 // why). Before committing a changed pick, run the Chrome differential:
 //
-//   MINIFY_PICKS=off bun run build && node tools/check-minify-diff.ts record /tmp/A1 --classes
-//   node tools/check-minify-diff.ts record /tmp/A2 --classes && node tools/check-minify-diff.ts record /tmp/A3 --classes
-//   bun run build && node tools/check-minify-diff.ts record /tmp/B --classes
-//   node tools/check-minify-diff.ts diff /tmp/A1 /tmp/B /tmp/A2 /tmp/A3
+//   MINIFY_PICKS=off bun run build && bun tools/check-minify-diff.ts record /tmp/A1 --classes
+//   bun tools/check-minify-diff.ts record /tmp/A2 --classes && bun tools/check-minify-diff.ts record /tmp/A3 --classes
+//   bun run build && bun tools/check-minify-diff.ts record /tmp/B --classes
+//   bun tools/check-minify-diff.ts diff /tmp/A1 /tmp/B /tmp/A2 /tmp/A3
 //
 // Every record takes --classes because build step 5e mints class names from
 // the shipped scripts, so a changed pick renames classes on every page.
