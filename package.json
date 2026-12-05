@@ -38,7 +38,7 @@
     "wrangler:site": "bun tools/wrangler-site.ts",
     "cf": "bun tools/cf.ts",
     "routes:check": "bun tools/check-routes-workerd.ts",
-    "routes:check:remote": "node tools/check-routes-harness.ts --remote",
+    "routes:check:remote": "bun tools/check-routes-preview.ts",
     "infra:check": "bun tools/check-infra.ts",
     "infra:apply": "bun tools/apply-infra.ts",
     "observe:check": "bun tools/observe-check.ts",

@@ -13,10 +13,11 @@
 //
 // Cache-busted per request so we measure the deployment, not the edge cache.
 //
-// tools/check-routes-harness.ts points this same file at a Worker booted
-// in-process by wrangler's test harness, which is how the oracle runs BEFORE a
-// merge instead of only after a deploy. A local base drops the rows tagged
-// `remote` (see below); everything else is asserted identically.
+// tools/check-routes-workerd.ts points this same file at a Worker booted in
+// bare workerd, which is how the oracle runs BEFORE a merge instead of only
+// after a deploy. A local base drops the rows tagged `remote` (see below);
+// everything else is asserted identically. tools/check-routes-preview.ts runs
+// only those rows, against a branch's preview URL.
 
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { agentRepresentation, agentSurfaces, needsBuiltTwin } from "./lib/agent-representation.ts";
@@ -71,14 +72,18 @@ const CLASS_NAMES: Record<string, string> = (() => {
 })();
 const servedMarker = (path: string, marker: string): string => (path.includes(".src.") ? marker : (CLASS_NAMES[marker] ?? marker));
 
-// VERIFY_REMOTE=1 keeps the `remote` rows on a LOCAL base. Same shape as
-// VERIFY_BUILT above and for the same reason: the rows are skipped locally
-// because a local Worker has empty KV/R2 and no Browser Run, and remote bindings
-// (tools/gen-remote-config.ts) remove exactly that limitation. Set only by
-// `bun run routes:check:remote`, which boots the harness on a generated config
-// whose KV/R2/Browser bindings reach production. Never set in CI, because remote
-// bindings need a token that can write and CI holds a read-only one.
-const remoteRows = isProd || process.env.VERIFY_REMOTE === "1";
+// The `remote` rows run against any non-local base, a preview URL included,
+// since a preview version runs production's bindings and secrets.
+// VERIFY_REMOTE_ONLY=1 runs those rows and nothing else; `bun run
+// routes:check:remote` sets it, because routes:check already asserts every
+// other row before the merge, and on a preview the write guard
+// (src/worker/lib/preview.ts) answers 403 to the rows that write.
+const remoteRows = isProd;
+const remoteOnly = process.env.VERIFY_REMOTE_ONLY === "1";
+if (remoteOnly && !remoteRows) {
+  console.error("verify-routes: VERIFY_REMOTE_ONLY needs a deployed base; a local Worker has no production bindings.");
+  process.exit(2);
+}
 
 // Real identifiers that exist in the repo (see src/content/writing/posts.json +
 // public/images/).
@@ -868,12 +873,14 @@ async function main() {
   // VERIFY_ONLY: comma-separated paths, the only rows to probe. check-routes-workerd.ts
   // reruns its declared gaps this way on a second boot.
   const only = process.env.VERIFY_ONLY ? new Set(process.env.VERIFY_ONLY.split(",")) : null;
-  const routes = all.filter((r) => !(r.remote && !remoteRows) && (only === null || only.has(r.path)));
+  const routes = all.filter((r) => !(r.remote && !remoteRows) && (!remoteOnly || r.remote) && (only === null || only.has(r.path)));
+  // A filter that matched nothing would sweep nothing and pass.
+  if (routes.length === 0) throw new Error("verify-routes: no rows left to probe");
   const skipped = all.filter((r) => r.remote && !remoteRows).length;
   console.log(
     `\nRoute oracle vs ${base}` +
       (skipped ? `  (${skipped} remote-only route(s) skipped)` : "") +
-      (isLocal && remoteRows ? "  (remote bindings: production KV/R2/Browser)" : "") +
+      (remoteOnly ? "  (remote rows only)" : "") +
       "\n" +
       "=".repeat(60),
   );
