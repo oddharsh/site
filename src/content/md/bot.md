@@ -41,7 +41,7 @@ signature as unverified. A User-Agent string alone does not prove who sent a req
 
 Browser rendering, webmention delivery and verification, and ancillary service
 calls can also use this User-Agent but do not currently carry Web Bot Auth
-signatures. They are outside the signed identity described here.
+signatures. They are outside the signed identity described here. <!-- claim: bot-ancillary-calls-unsigned -->
 
 ## The second signature
 
