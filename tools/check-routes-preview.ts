@@ -1,0 +1,71 @@
+#!/usr/bin/env bun
+// check-routes-preview.ts — the route oracle's `remote` rows against a preview URL.
+//
+//   bun run routes:check:remote            # HEAD, once Workers Builds has uploaded it
+//   bun run routes:check:remote <sha>      # any pushed commit
+//
+// The rows verify-routes.ts tags `remote` assert what a local Worker cannot
+// have: production R2 and KV content, Browser Run, the AadharshBot signing
+// secret. Every branch push already runs `versions upload`, which mints a
+// preview URL running production's bindings and secrets, so this reads that
+// commit's URL from its Workers Builds check run and probes the rows there.
+// src/worker/lib/preview.ts refuses writes on a preview, so nothing here can
+// write production state.
+//
+// Until 2026-12-05 this was check-routes-harness.ts --remote: Miniflare with a
+// remote-binding proxy, which needed a token that can write and could not
+// reach secrets. Same commit (203a187f), both runs: Miniflare passed 4 of the
+// 6 remote rows, failing the signing directory (503) and /lens/fetch (502) for
+// want of the secret; the preview passed all 6. It needs only a GitHub read,
+// no Cloudflare credential.
+//
+// What it cannot see: a commit that is not pushed, or whose build failed. It
+// says so and exits 2 rather than probing some other version.
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+// The check run Workers Builds posts for the site Worker (cloudflare.config.ts, `name`).
+const CHECK_NAME = "Workers Builds: aadhar-sh";
+
+const { positionals } = parseArgs({ allowPositionals: true });
+if (positionals.length > 1) {
+  console.error("usage: routes:check:remote [sha]");
+  process.exit(2);
+}
+
+function run(cmd: string, args: string[]): string {
+  const out = spawnSync(cmd, args, { cwd: root, encoding: "utf8" });
+  if (out.status !== 0) {
+    console.error(`routes:check:remote: ${cmd} ${args.join(" ")} failed:\n${out.stderr}`);
+    process.exit(2);
+  }
+  return out.stdout.trim();
+}
+
+const sha = run("git", ["rev-parse", "--verify", `${positionals[0] ?? "HEAD"}^{commit}`]);
+// A rerun adds a second check run; any successful one names a version built
+// from this commit. jq selects them, so what comes back is plain summary text.
+const summaries = run("gh", [
+  "api",
+  `repos/{owner}/{repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(CHECK_NAME)}`,
+  "--jq",
+  '.check_runs[] | select(.status == "completed" and .conclusion == "success") | .output.summary',
+]);
+const previewUrl = summaries.match(/^Preview URL: (https:\/\/\S+)$/m)?.[1];
+if (previewUrl === undefined) {
+  console.error(
+    `routes:check:remote: no successful "${CHECK_NAME}" check run names a preview URL for ${sha.slice(0, 8)}.\n` +
+      "Push the commit and wait for Workers Builds to finish.",
+  );
+  process.exit(2);
+}
+
+console.log(`routes:check:remote: ${sha.slice(0, 8)} is ${previewUrl}`);
+const oracle = spawnSync(process.execPath, ["tools/verify-routes.ts", previewUrl], {
+  cwd: root,
+  stdio: "inherit",
+  env: { ...process.env, VERIFY_REMOTE_ONLY: "1" },
+});
+process.exit(oracle.status ?? 1);
