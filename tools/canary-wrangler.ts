@@ -352,12 +352,12 @@ try {
     type Reading = { landed: boolean | null; detail: string };
     const runners: Record<string, (tree: string, entry: string) => Reading> = {
       "workerd-honours-zstd-dictionary": (tree) => {
-        const out = run(NODE, ["tools/workerd-zstd-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
+        const out = run(BUN, ["tools/workerd-zstd-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
         const read = interpretZstdProbe(out.stdout);
         return read.parsed ? { landed: read.honoured, detail: read.detail } : { landed: null, detail: `did not run: ${outputTail(out, 1).slice(0, 120)}` };
       },
       "workerd-exposes-temporal": (tree) => {
-        const out = run(NODE, ["tools/workerd-temporal-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
+        const out = run(BUN, ["tools/workerd-temporal-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
         const read = interpretTemporalProbe(out.stdout);
         return read.landed === null ? { landed: null, detail: `did not run: ${outputTail(out, 1).slice(0, 120)}` } : read;
       },
