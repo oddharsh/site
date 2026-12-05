@@ -495,6 +495,50 @@ jobs:
           PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
         run: bun run act:check -- $PICK
 
+  # The route oracle's `remote` rows (production R2 and KV content, Browser
+  # Run, the signing secret) against the preview URL Workers Builds mints for
+  # the pull request's head (tools/check-routes-preview.ts). It needs a
+  # GitHub read and no Cloudflare credential; the preview refuses writes
+  # (src/worker/lib/preview.ts). Pull requests from this repository only,
+  # since Workers Builds builds no forks, and never on a push: a push to main
+  # would make promote-production.yml, which waits for this workflow, wait on
+  # the build too. HEAD^2 of the merge checkout is the head, the commit the
+  # preview runs; the rows come from the merge, as every other job tests it.
+  # continue-on-error because production content drifting under a row is a
+  # finding, never a reason to hold up a release.
+  routes-remote:
+    name: routes remote
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      # Depth 2 for HEAD^2, the pull request's head.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Probe the remote rows on the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run routes:check:remote -- HEAD^2 --wait 600
+
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts
   # verifies it with `gh attestation verify --signer-workflow` before trusting
