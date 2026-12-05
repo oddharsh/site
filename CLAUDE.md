@@ -45,8 +45,7 @@ bun run format              # bun fmt; `format:check` is what validate runs
 bun run typecheck
 bun run test                # contract suite under bun; `test:node` runs it under node
 bun run --filter cal-aadhar-sh test
-bun run routes:check        # route oracle against an in-process Worker
-bun run routes:check:workerd # the same oracle in bare `workerd serve`, no Miniflare (after perf-budget)
+bun run routes:check        # route oracle in bare `workerd serve`, no Miniflare (after perf-budget)
 bun run derive:check        # derived artifacts still match their inputs (gotcha 46)
 bun run pages:check         # house-voice lint on page text (gotcha 32)
 bun run browser:check       # every page in Chrome: sideways scroll, layout shift, early Intl, errors (gotcha 98)
@@ -79,8 +78,8 @@ probes) is in `package.json` and [docs/MAINTENANCE.md](docs/MAINTENANCE.md).
   format, typecheck, lint, `pages:check` and `derive:check` pass, about 7 s. A test that reads source text must
   tolerate the formatter rewrapping it.
 - `validate` is the one required check: lint, format, typecheck, build under the perf
-  budget, `derive:check`, `pages:check`, `routes:check` (Miniflare and bare
-  workerd), the contract suite,
+  budget, `derive:check`, `pages:check`, `routes:check` (bare workerd), the
+  contract suite,
   cal's tests and photo-metrics' cargo tests.
 - Measure before you claim, and run the control that would show your
   instrument can fail. Most gotchas are an instrument that couldn't. When

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // parity-diff.ts: `bun run parity:diff <base-checkout>`. Whether a page still
 // looks and behaves the same as it did in another checkout, read in Chromium,
 // Firefox and WebKit.
@@ -48,7 +48,7 @@
 // control that misses exits 2 ("blind").
 //
 // Both checkouts must be installed and built (`bun install --frozen-lockfile
-// && bun run build`); lib/serve-checkout.ts boots each one's own Worker.
+// && bun run build`); lib/workerd-boot.ts boots each one's own Worker in bare workerd.
 import { chromium, firefox, webkit } from "playwright-core";
 import type { Browser, BrowserContext, BrowserType, Page } from "playwright-core";
 import { PNG } from "playwright-core/lib/utilsBundle";
@@ -61,7 +61,7 @@ import { comparePages } from "./lib/changed-pages.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { changedPixels, median } from "./lib/parity-diff.ts";
 import type { PixelDiff } from "./lib/parity-diff.ts";
-import { serveCheckout } from "./lib/serve-checkout.ts";
+import { bootSite } from "./lib/workerd-boot.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values, positionals } = parseArgs({
@@ -382,7 +382,7 @@ async function controls(browser: Browser, engine: string, head: string): Promise
   return blind;
 }
 
-const [base, head] = await Promise.all([serveCheckout(baseDir), serveCheckout(headDir)]);
+const [base, head] = await Promise.all([bootSite({ root: baseDir, seed: false }), bootSite({ root: headDir, seed: false })]);
 const readings: Reading[] = [];
 let code = 0;
 try {

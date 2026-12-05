@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // check-interactions.ts: `bun run act:check`. Every control on every page,
 // operated once.
 //
-//   bun run act:check                       # build, boot the Worker in-process, operate everything
+//   bun run act:check                       # build, boot the site in bare workerd, operate everything
 //   bun run act:check -- --only /lwe/dac    # some pages
 //   bun run act:check -- --list             # count the controls and operate nothing
 //   bun run act:check -- --changed origin/main --sample 5   # pages the diff reaches, and 1 in 5 of the rest
@@ -50,11 +50,10 @@ import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core"
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { createTestHarness } from "wrangler";
 import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { overflows } from "./lib/browser-readings.ts";
-import { writeSiteConfigFile } from "./lib/site-config.ts";
+import { bootSite } from "./lib/workerd-boot.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({
@@ -85,7 +84,7 @@ const budget: Budget = JSON.parse(readFileSync(`${root}config/interaction-budget
 // A control's key names its first class as the page serves it, and build step
 // 5e serves short names (gotcha 113). The budget is written in authored names,
 // so a key is read back through the map the build wrote beside the tree. Read
-// on first use, not at load: in CI the harness builds .build after this module
+// on first use, not at load: in CI the boot's wrangler dry run builds .build after this module
 // loads, and a map read before it was empty.
 let authoredClass: Map<string, string> | undefined;
 const authoredKey = (key: string) => {
@@ -663,12 +662,10 @@ async function sweep(ctx: BrowserContext, base: string) {
   return { failures: failures.sort(), stale: stale.sort(), notes: notes.sort(), operated };
 }
 
-const server = createTestHarness({
-  workers: [{ configPath: "./" + (await writeSiteConfigFile({ localOnly: true })) }, { configPath: `${root}counter/wrangler.jsonc` }],
-});
+const site = await bootSite({ seed: false });
 let code = 1;
 try {
-  const base = String((await server.listen()).url).replace(/\/$/, "");
+  const base = site.url;
   const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
   try {
     const ctx = await context(browser);
@@ -690,8 +687,7 @@ try {
     await browser.close();
   }
 } finally {
-  // workerd holds the process open; close() before the exit code is reported.
-  await server.close();
+  site.stop();
 }
 
 process.exit(code);

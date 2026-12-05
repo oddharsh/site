@@ -9,12 +9,13 @@
 // fails to wrap; WORST says which.
 //
 // Serendipity has no public write route, so its rows go into D1 directly,
-// after its own migrations. The guestbook does, so its entries are signed
+// through the boot's seeder socket (lib/workerd-boot.ts), after its own migrations. The guestbook does, so its entries are signed
 // through POST /guestbook, and the page shows what the sanitizer let through.
 import { readdirSync, readFileSync } from "node:fs";
 import { unstable_splitSqlQuery } from "wrangler";
-import type { TestHarness } from "wrangler";
 import { LIMITS } from "../../src/worker/guestbook.ts";
+import { d1Seeder } from "./workerd-boot.ts";
+import type { SiteBoot } from "./workerd-boot.ts";
 
 const root = new URL("../../", import.meta.url);
 
@@ -35,17 +36,12 @@ export const WORST = {
 /** Upcoming and past both render, in separate groups, so one of each. */
 const DAY_MS = 86_400_000;
 
-/** The two D1 calls the seed makes. The tools program has no Workers types (D1Database). */
-type Statement = { bind(...values: unknown[]): Statement };
-type D1 = { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown> };
-
 /**
  * Seeds Serendipity's D1 with three events and their guests, and returns the
  * event pages to sweep beside the manifest's /serendipity.
  */
-async function seedSerendipity(server: TestHarness): Promise<string[]> {
-  const env = await server.getWorker<{ SERENDIPITY_DB: D1 }>().getEnv();
-  const db = env.SERENDIPITY_DB;
+async function seedSerendipity(seed: string): Promise<string[]> {
+  const db = d1Seeder(seed, "SERENDIPITY_DB");
   const dir = new URL("serendipity/migrations/", root);
   for (const file of readdirSync(dir).sort()) {
     const statements = unstable_splitSqlQuery(readFileSync(new URL(file, dir), "utf8"));
@@ -91,7 +87,7 @@ async function seedSerendipity(server: TestHarness): Promise<string[]> {
  * Three signatures, the most GUESTBOOK_RL lets one address make in a minute.
  * A header is a ByteString, so no user agent carries the mixed-script string.
  */
-async function signGuestbook(server: TestHarness) {
+async function signGuestbook(base: string) {
   const fill = (s: string, max: number) => s.repeat(Math.ceil(max / s.length)).slice(0, max);
   const signers = [
     {
@@ -110,7 +106,7 @@ async function signGuestbook(server: TestHarness) {
     { ua: WORST.short, body: { name: WORST.short, purpose: WORST.short } },
   ];
   for (const { ua, body } of signers) {
-    const response = await server.fetch("/guestbook", {
+    const response = await fetch(`${base}/guestbook`, {
       method: "POST",
       headers: { "content-type": "application/json", "user-agent": ua, "cf-connecting-ip": "198.51.100.7" },
       body: JSON.stringify(body),
@@ -120,7 +116,8 @@ async function signGuestbook(server: TestHarness) {
 }
 
 /** Seeds every store the sweep reads, and returns the pages it adds to the sweep. */
-export async function seedWorstCase(server: TestHarness): Promise<string[]> {
-  await signGuestbook(server);
-  return seedSerendipity(server);
+export async function seedWorstCase(site: SiteBoot): Promise<string[]> {
+  if (site.seed === null) throw new Error("worst-case: the site was booted without its seeder socket");
+  await signGuestbook(site.url);
+  return seedSerendipity(site.seed);
 }
