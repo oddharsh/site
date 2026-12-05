@@ -76,7 +76,6 @@
     "tools/tests/contract-d1-exec-takes-one-line-statements.test.ts": 30,
     "src/worker/tests/contract-data-tables-declare-their-headers.test.ts": 30,
     "tools/tests/contract-a-cloned-stage-is-the-planned-stage.test.ts": 28,
-    "tools/tests/contract-wrangler-gate-runs-the-harness-tests.test.ts": 28,
     "tools/tests/contract-form-fields-have-names.test.ts": 27,
     "src/worker/tests/contract-worker-timeouts-are-abortsignal-timeout.test.ts": 27,
     "src/worker/tests/contract-lens-wire-the-request-waterfall.test.ts": 26,

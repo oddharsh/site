@@ -6,8 +6,10 @@ import { wranglerPin } from "../../../tools/lib/wrangler-provenance.ts";
 // a regex written against an error nobody had seen: until wrangler/miniflare
 // 15799d4 (workers-sdk#14847, in this repo's pin since #913) the LOCAL binding
 // accepted a repeated id, so the error could not be produced off production.
-// It can now, so this file boots a Worker on the pinned workerd through
-// wrangler's createTestHarness (the contract-encodebody precedent) and asks.
+// It can now, so this file boots a Worker on the pinned workerd and asks. Since
+// 2026-12-05 that boot is bare workerd (tools/lib/workerd-boot.ts), the
+// Workflows binding wired as `workerd serve` wires it; it was wrangler's
+// createTestHarness (Miniflare) until then.
 //
 // Recorded 2026-09-26 on the wrangler pin 3572193, from inside the Worker:
 //
@@ -17,8 +19,13 @@ import { wranglerPin } from "../../../tools/lib/wrangler-provenance.ts";
 //     Workflow instance has invalid id
 //
 // Both arrive as a plain Error, name "Error". Through the harness's env PROXY
-// the first one reads `WorkflowError: (instance.already_exists) ...` instead,
-// which is why the capture happens in the Worker, where cronCensus runs.
+// the first one read `WorkflowError: (instance.already_exists) ...` instead,
+// which is why the capture happens in the Worker, where cronCensus runs. Bare
+// workerd's binding (1.20261201.1, recorded 2026-12-05) puts that prefix on
+// both inside the Worker too:
+//
+//   WorkflowError: (instance.already_exists) Workflow instance with id "<id>" already exists
+//   WorkflowError: Workflow instance has invalid id
 //
 // THE FIRST RUN OF THIS FOUND THE REAL BUG, and it was not the regex. The
 // regex matched. What failed was the id: censusInstanceId kept `.` in its
@@ -38,9 +45,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createTestHarness } from "wrangler";
 import { parseJsonc } from "../../../tools/lib/jsonc.ts";
-import { underNode } from "../../../tools/lib/harness-dispatch.ts";
+import { bootWorker } from "../../../tools/lib/workerd-boot.ts";
 import { STALE_INSTALL_REMEDY, installedSha, pinnedSha } from "../../../tools/lib/wrangler-provenance.ts";
 import { CENSUS_ROSTER, isDuplicateInstance } from "../census.ts";
 import { ROOT, assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
@@ -136,104 +142,95 @@ type Attempt = { threw: boolean; id?: string; name?: string; message?: string; d
  * */
 type Sweep = { ok: boolean; created: number; duplicate: number; failed: number; ymd: string };
 
-// Dispatches through the harness, so it runs under node: tools/lib/harness-dispatch.ts.
-const DISPATCH = "a same-day census re-run counts every host as a duplicate, measured on the pinned workerd";
-test(
-  DISPATCH,
-  underNode(import.meta.url, DISPATCH, async () => {
-    // Production's flags, for the reason the encodeBody probe gives: a binding
-    // measured under different flags is a measurement of a different runtime.
-    const site = parseJsonc(await configText("cloudflare.config.ts"));
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "census-dup-")));
-    writeFileSync(join(dir, "worker.js"), workerSource(fileURLToPath(new URL("src/worker/census.ts", ROOT))));
-    writeFileSync(
-      join(dir, "wrangler.jsonc"),
-      JSON.stringify({
-        name: "census-duplicate-probe",
-        main: "worker.js",
-        compatibility_date: site.compatibility_date,
-        compatibility_flags: site.compatibility_flags,
-        workflows: [{ name: "census-duplicate-probe", binding: "CENSUS_WORKFLOW", class_name: "NoopCensus" }],
-        d1_databases: [{ binding: "RESTORE_DB", database_name: "census-duplicate-probe", database_id: "00000000-0000-4000-8000-000000000000" }],
-      }),
+test("a same-day census re-run counts every host as a duplicate, measured on the pinned workerd", async () => {
+  // Production's flags, for the reason the encodeBody probe gives: a binding
+  // measured under different flags is a measurement of a different runtime.
+  const site = parseJsonc(await configText("cloudflare.config.ts"));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "census-dup-")));
+  writeFileSync(join(dir, "worker.js"), workerSource(fileURLToPath(new URL("src/worker/census.ts", ROOT))));
+  const worker = await bootWorker({
+    config: {
+      name: "census-duplicate-probe",
+      main: join(dir, "worker.js"),
+      compatibility_date: site.compatibility_date,
+      compatibility_flags: site.compatibility_flags,
+      workflows: [{ name: "census-duplicate-probe", binding: "CENSUS_WORKFLOW", class_name: "NoopCensus" }],
+      d1_databases: [{ binding: "RESTORE_DB", database_name: "census-duplicate-probe", database_id: "00000000-0000-4000-8000-000000000000" }],
+    },
+    trigger: false,
+  });
+  try {
+    const call = async (path) => {
+      const response = await worker.fetch(path);
+      assert.equal(response.status, 200, `${path} answered ${response.status}`);
+      return response.json();
+    };
+
+    // THE CONTROL, first. The instrument can only see a duplicate if the
+    // binding enforces uniqueness at all, so a second create that returns
+    // quietly fails here by name rather than letting every row below pass for
+    // a binding that never refuses anything.
+    const raw = (await call("/create-twice")) as { id: string; first: Attempt; second: Attempt; invalid: Attempt };
+    assert.equal(raw.first.threw, false, `the first create of ${raw.id} was refused (${raw.first.message}), so this probe cannot reach a duplicate`);
+    assert.equal(raw.second.threw, true, `a second create with the same id returned quietly: ${raw.second.threw ? "" : wranglerProvenance()}`);
+
+    // The real classifier, on the real error object, inside workerd.
+    assert.match(
+      String(raw.second.message),
+      /instance\.already_exists|already exists/,
+      `the duplicate error changed shape: ${JSON.stringify(raw.second.message)}`,
+    );
+    assert.equal(raw.second.duplicate, true, `isDuplicateInstance did not recognise the binding's duplicate error: ${JSON.stringify(raw.second.message)}`);
+
+    // And the other refusal the binding makes, which must stay a failure: an
+    // invalid id counted as a duplicate would be a sweep that did nothing and
+    // reported sixteen harmless skips.
+    assert.equal(raw.invalid.threw, true, "the binding accepted an id with a dot in it");
+    assert.equal(raw.invalid.duplicate, false, `isDuplicateInstance classified an invalid-id refusal as a duplicate: ${JSON.stringify(raw.invalid.message)}`);
+
+    // The dispatch itself, twice, through cronCensus. The first sweep is the row
+    // that fails if an id ever turns illegal again, whichever host it is.
+    const firstSweep = (await call("/sweep")) as Sweep;
+    assert.deepEqual(
+      { created: firstSweep.created, duplicate: firstSweep.duplicate, failed: firstSweep.failed },
+      { created: CENSUS_ROSTER.length, duplicate: 0, failed: 0 },
+      `the first sweep of the day should create one instance per host: ${JSON.stringify(firstSweep)}`,
     );
 
-    const server = createTestHarness({ workers: [{ configPath: join(dir, "wrangler.jsonc") }] });
-    try {
-      await server.listen();
-      const worker = server.getWorker();
-      const call = async (path) => {
-        const response = await worker.fetch(`http://census.test${path}`);
-        assert.equal(response.status, 200, `${path} answered ${response.status}`);
-        return response.json();
-      };
+    // The record, in real SQLite: one `dispatched` row per host.
+    const dispatched = (await call("/runs")) as { ymd: string; host: string; stage: string; outcome: string; detail: string | null }[];
+    assert.deepEqual(
+      dispatched.map((r) => [r.ymd, r.stage, r.outcome]),
+      CENSUS_ROSTER.map(() => [firstSweep.ymd, "dispatch", "dispatched"]),
+      `the first sweep's record is wrong: ${JSON.stringify(dispatched)}`,
+    );
 
-      // THE CONTROL, first. The instrument can only see a duplicate if the
-      // binding enforces uniqueness at all, so a second create that returns
-      // quietly fails here by name rather than letting every row below pass for
-      // a binding that never refuses anything.
-      const raw = (await call("/create-twice")) as { id: string; first: Attempt; second: Attempt; invalid: Attempt };
-      assert.equal(raw.first.threw, false, `the first create of ${raw.id} was refused (${raw.first.message}), so this probe cannot reach a duplicate`);
-      assert.equal(raw.second.threw, true, `a second create with the same id returned quietly: ${raw.second.threw ? "" : wranglerProvenance()}`);
-
-      // The real classifier, on the real error object, inside workerd.
-      assert.match(
-        String(raw.second.message),
-        /instance\.already_exists|already exists/,
-        `the duplicate error changed shape: ${JSON.stringify(raw.second.message)}`,
-      );
-      assert.equal(raw.second.duplicate, true, `isDuplicateInstance did not recognise the binding's duplicate error: ${JSON.stringify(raw.second.message)}`);
-
-      // And the other refusal the binding makes, which must stay a failure: an
-      // invalid id counted as a duplicate would be a sweep that did nothing and
-      // reported sixteen harmless skips.
-      assert.equal(raw.invalid.threw, true, "the binding accepted an id with a dot in it");
-      assert.equal(raw.invalid.duplicate, false, `isDuplicateInstance classified an invalid-id refusal as a duplicate: ${JSON.stringify(raw.invalid.message)}`);
-
-      // The dispatch itself, twice, through cronCensus. The first sweep is the row
-      // that fails if an id ever turns illegal again, whichever host it is.
-      const firstSweep = (await call("/sweep")) as Sweep;
-      assert.deepEqual(
-        { created: firstSweep.created, duplicate: firstSweep.duplicate, failed: firstSweep.failed },
-        { created: CENSUS_ROSTER.length, duplicate: 0, failed: 0 },
-        `the first sweep of the day should create one instance per host: ${JSON.stringify(firstSweep)}`,
-      );
-
-      // The record, in real SQLite: one `dispatched` row per host.
-      const dispatched = (await call("/runs")) as { ymd: string; host: string; stage: string; outcome: string; detail: string | null }[];
-      assert.deepEqual(
-        dispatched.map((r) => [r.ymd, r.stage, r.outcome]),
-        CENSUS_ROSTER.map(() => [firstSweep.ymd, "dispatch", "dispatched"]),
-        `the first sweep's record is wrong: ${JSON.stringify(dispatched)}`,
-      );
-
-      // One host's instance finishes before the re-run. Its `written` has to
-      // survive the re-run's dispatch rows, which is the WHERE clause on
-      // CENSUS_RUN_UPSERT_DISPATCH, checked where SQLite actually parses it.
-      await call(`/scan-written?ymd=${firstSweep.ymd}`);
-      const secondSweep = (await call("/sweep")) as Sweep;
-      assert.equal(secondSweep.ymd, firstSweep.ymd, "the two sweeps straddled midnight UTC, so the second one is not a same-day re-run; run it again");
-      assert.deepEqual(
-        { created: secondSweep.created, duplicate: secondSweep.duplicate, failed: secondSweep.failed },
-        { created: 0, duplicate: CENSUS_ROSTER.length, failed: 0 },
-        `a same-day re-run should count every host as a duplicate: ${JSON.stringify(secondSweep)}`,
-      );
-      const after = (await call("/runs")) as { host: string; stage: string; outcome: string }[];
-      const byHost = new Map(after.map((r) => [r.host, r]));
-      assert.equal(
-        byHost.get(CENSUS_ROSTER[0].label)?.outcome,
-        "written",
-        "a dispatch row overwrote a finished scan, so a written host would read as unfinished",
-      );
-      for (const s of CENSUS_ROSTER.slice(1)) {
-        assert.equal(byHost.get(s.label)?.outcome, "duplicate", `${s.label} after the re-run`);
-      }
-    } finally {
-      await server.close();
-      rmSync(dir, { recursive: true, force: true });
+    // One host's instance finishes before the re-run. Its `written` has to
+    // survive the re-run's dispatch rows, which is the WHERE clause on
+    // CENSUS_RUN_UPSERT_DISPATCH, checked where SQLite actually parses it.
+    await call(`/scan-written?ymd=${firstSweep.ymd}`);
+    const secondSweep = (await call("/sweep")) as Sweep;
+    assert.equal(secondSweep.ymd, firstSweep.ymd, "the two sweeps straddled midnight UTC, so the second one is not a same-day re-run; run it again");
+    assert.deepEqual(
+      { created: secondSweep.created, duplicate: secondSweep.duplicate, failed: secondSweep.failed },
+      { created: 0, duplicate: CENSUS_ROSTER.length, failed: 0 },
+      `a same-day re-run should count every host as a duplicate: ${JSON.stringify(secondSweep)}`,
+    );
+    const after = (await call("/runs")) as { host: string; stage: string; outcome: string }[];
+    const byHost = new Map(after.map((r) => [r.host, r]));
+    assert.equal(
+      byHost.get(CENSUS_ROSTER[0].label)?.outcome,
+      "written",
+      "a dispatch row overwrote a finished scan, so a written host would read as unfinished",
+    );
+    for (const s of CENSUS_ROSTER.slice(1)) {
+      assert.equal(byHost.get(s.label)?.outcome, "duplicate", `${s.label} after the re-run`);
     }
-  }),
-);
+  } finally {
+    worker.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("isDuplicateInstance refuses errors that are not a duplicate id", () => {
   // Host-side, for the shapes the Worker above cannot easily produce. The
