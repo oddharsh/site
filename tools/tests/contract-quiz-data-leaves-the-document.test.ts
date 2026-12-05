@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { assert, test } from "./contract-shared.ts";
 import { extractQuizData, quizBase, quizReference } from "../lib/quiz-data.ts";
 import { minifyJsonScript } from "../lib/json-script.ts";
+import { CSS_QUIZ_PAGES } from "../lib/quiz-html.ts";
 
 const hash8 = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
 
@@ -87,7 +88,9 @@ test("the staged tree serves no inline answer key, and every reference resolves"
     const bytes = readFileSync(`.build/public${ref.src}`);
     assert.equal(ref.src.split(".").at(-2), hash8(bytes), `${rel}: ${ref.src} does not name its own bytes`);
     const data = JSON.parse(bytes.toString("utf8"));
-    assert.ok(data.questions?.length, `${rel}: ${ref.src} carries no questions`);
+    // A CSS_QUIZ_PAGES page ships its quiz rendered; every other page ships the data.
+    if (CSS_QUIZ_PAGES.has(rel)) assert.match(data.html, /^<form class="[\w ]+">/, `${rel}: ${ref.src} carries no rendered quiz`);
+    else assert.ok(data.questions?.length, `${rel}: ${ref.src} carries no questions`);
     assert.ok(existsSync(`.build/public${ref.src}.br`), `${rel}: ${ref.src} has no q11 twin`);
     checked++;
   }
