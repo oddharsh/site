@@ -153,8 +153,9 @@ test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", as
 // drives Playwright in three engines the way browser:check does.
 //
 // THE TWELFTH, taken 2026-12-01: `minify:diff` (tools/check-minify-diff.ts),
-// the Chrome differential minify-repick.yml runs. It boots createTestHarness
-// for every page it records, so the 2026-09-16 measurement above is its reason too.
+// the Chrome differential minify-repick.yml runs, booted createTestHarness for
+// every record. It was given back on 2026-12-05, when its boot moved to
+// wrangler's dry run of its seeded entry served by tools/lib/workerd-boot.ts.
 // Browser erasure is another module-level Node boundary: Bun does not export
 // node:module.stripTypeScriptTypes. browser-source.ts batches the browser
 // programs through browser-source-node.ts; contract-browser-typescript.test.ts
@@ -167,7 +168,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, ["cpu:sweep", "minify:diff", "routes:check:remote", "test:node", "test:workerd", "twin:bench"]);
+  assert.deepEqual(nodeScripts, ["cpu:sweep", "routes:check:remote", "test:node", "test:workerd", "twin:bench"]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {
