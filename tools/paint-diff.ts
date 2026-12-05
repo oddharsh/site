@@ -16,7 +16,7 @@
 // Both checkouts boot their own Worker in bare workerd (lib/workerd-boot.ts,
 // HEAD's boot code reading each checkout's own config and toolchain), and the pages read are the ones whose
 // served document differs. An /a/ URL names its bytes, so a changed stylesheet
-// or script changes every document that links it (served-pages.ts has the
+// or script changes every document that links it (lib/changed-pages.ts has the
 // replay). Each page loads --runs times from each side, base and HEAD back to
 // back, in a fresh context with a cold cache, at 390px under 4x CPU throttle
 // and a 50 Mbps / 40 ms link. lib/paint-diff.ts turns the pairs into a verdict.

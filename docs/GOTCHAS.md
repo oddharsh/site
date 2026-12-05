@@ -219,6 +219,9 @@ skips it.
     node. `routes:check`, `browser:check` and `act:check` left on 2026-12-04
     for the bare workerd boot (tools/lib/workerd-boot.ts); under bun, the
     harness had made `browser:check` read the 503 as an unstyled page and exit 2 (BLIND).
+    Their served diff, `tools/served-pages.ts` run in a node child per
+    checkout, left on 2026-12-05 for two in-process workerd boots
+    (`servedChange` in tools/lib/browser-pages.ts).
     When the `fetch-honours-dispatcher` watch in
     `tools/lib/upstream-watches.ts` reads landed, rerun those two under bun.
     `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.

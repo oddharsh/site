@@ -43,7 +43,7 @@ test("browser:check: a change to the check itself rereads every page, whatever t
   assert.equal(rereadsEverything(["src/worker/home.ts", "config/browser-budget.json"], "browser"), "config/browser-budget.json changes how pages are read");
   assert.equal(rereadsEverything(["config/bun-pin.json"], "browser"), "config/bun-pin.json changes how pages are read");
   assert.equal(rereadsEverything(["tools/lib/browser-channel.ts"], "browser"), "tools/lib/browser-channel.ts changes how pages are read");
-  assert.equal(rereadsEverything(["src/worker/home.ts", "src/dict/p-dict/about.dict", "bun.lock", "tools/served-pages.ts"], "browser"), undefined);
+  assert.equal(rereadsEverything(["src/worker/home.ts", "src/dict/p-dict/about.dict", "bun.lock", "tools/lib/changed-pages.ts"], "browser"), undefined);
 });
 
 test("act:check: its own script and budget reread every page, and the other check's do not", () => {
