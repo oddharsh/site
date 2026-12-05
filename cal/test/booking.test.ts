@@ -104,3 +104,23 @@ describe("a reply that is not the ledger's", () => {
     expect(await listHeld(env)).toEqual([]);
   });
 });
+
+describe("the harness between tests", () => {
+  // KV's list() answers at most 1000 keys a page, so a pool of 1001 needs a
+  // second page. Each test starts from what clearBookings leaves.
+  it("clearBookings empties a pool that spans two list pages", async () => {
+    const names = Array.from({ length: 1001 }, (_, i) => `booking:${String(i).padStart(4, "0")}`);
+    for (let i = 0; i < names.length; i += 50) {
+      await Promise.all(names.slice(i, i + 50).map((name) => env.BOOKINGS.put(name, "{}")));
+    }
+    const first = await env.BOOKINGS.list();
+    expect(first.keys.length).toBe(1000);
+    expect(first.list_complete).toBe(false);
+
+    await cal.clearBookings();
+
+    const after = await env.BOOKINGS.list();
+    expect(after.keys).toEqual([]);
+    expect(after.list_complete).toBe(true);
+  });
+});

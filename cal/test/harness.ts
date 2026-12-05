@@ -68,6 +68,9 @@ export interface LedgerDoor {
 
 export type CalEnv = Record<(typeof VAR_NAMES)[number], string> & { BOOKINGS: KvDoor; COUNTER: LedgerDoor };
 
+// clearBookings bounds: 20 pages is 20,000 keys, past anything a test writes.
+const CLEAR_PAGES_MAX = 20;
+const CLEAR_DELETES_AT_ONCE = 50;
 const CONFIG = fileURLToPath(new URL("../wrangler.test.toml", import.meta.url).href);
 
 // What `workerd serve` boots: the TOML's bindings and date, its `main` bundled
@@ -158,12 +161,24 @@ export async function bootCal() {
     // file, and a stale pending booking from a prior test would hold a slot or
     // trip generateSlots' daily and weekly limits, so an assertion like "the
     // slot frees up again" would see it suppressed for an unrelated reason.
-    // The suite never writes more than a page of keys, so one list() is whole.
-    // The ledger is wiped through the test-only route in harness-entry.ts, so it starts
-    // unseeded and imports whatever the test put in KV.
+    // list() answers at most 1000 keys a page, so it follows the cursor, and
+    // deletes go 50 at a time: 1000 at once reset the door socket (measured
+    // 2026-12-05, ECONNRESET). The ledger is wiped through the test-only route
+    // in harness-entry.ts, so it starts unseeded and imports whatever the test
+    // put in KV.
     clearBookings: async () => {
-      const { keys } = await env.BOOKINGS.list();
-      await Promise.all(keys.map((k) => env.BOOKINGS.delete(k.name)));
+      const names: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; ; page++) {
+        if (page === CLEAR_PAGES_MAX) throw new Error(`cal harness: BOOKINGS still listing after ${CLEAR_PAGES_MAX} pages`);
+        const listed = await env.BOOKINGS.list(cursor === undefined ? {} : { cursor });
+        names.push(...listed.keys.map((k) => k.name));
+        if (listed.list_complete) break;
+        cursor = listed.cursor;
+      }
+      for (let i = 0; i < names.length; i += CLEAR_DELETES_AT_ONCE) {
+        await Promise.all(names.slice(i, i + CLEAR_DELETES_AT_ONCE).map((name) => env.BOOKINGS.delete(name)));
+      }
       await env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME)).fetch("https://do/__test/clear");
     },
   };
