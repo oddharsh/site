@@ -3,8 +3,8 @@
 //
 // Wrangler's MAIN, or any commit or pull request of it, run through the four
 // gates this repository already holds a wrangler release to: the dry-run
-// bundle, the route oracle, cal's suite on wrangler's own test harness, and
-// the contract tests that boot that harness (lib/harness-tests.ts). The
+// bundle, the route oracle, cal's suite on the workerd wrangler resolves, and
+// the contract tests that boot wrangler's test harness (lib/harness-tests.ts). The
 // fourth joined on 2026-09-30, after ddaa558 cleared the first three and
 // failed `validate` on the fourth's three files.
 //
@@ -280,7 +280,9 @@ try {
   }
 
   // ------------------------------------------------------------------------
-  // 3. cal's suite, which boots that harness under bun
+  // 3. cal's suite, under bun. Since 2026-12-05 it boots bare `workerd serve`
+  // on the workerd the candidate resolves (cal/test/harness.ts) rather than
+  // createTestHarness, so this gate checks that binary and no longer Miniflare.
   // ------------------------------------------------------------------------
   {
     const out = run(BUN, ["run", "--filter", "cal-aadhar-sh", "test"], { cwd: wt, timeout: 5 * 60_000 });

@@ -429,9 +429,10 @@ does not make a failed write safe to ignore.
   `wrangler-pin.yml` advances it. `bun run check-wrangler` holds the URL, the
   lockfile's sha512 and the installed version together. It is still the ONE
   root pin shared by all Worker projects, and
-  since 2026-09-02 it is also cal's test harness: `cal/test` runs on bun:test
-  against `createTestHarness`, so the tree carries exactly one Wrangler, one
-  Miniflare and one Workerd by construction. Until that day `cal` declared
+  from 2026-09-02 it was also cal's test harness: `cal/test` ran on bun:test
+  against `createTestHarness` until 2026-12-05, and boots the workerd this
+  pin resolves since, so the tree carries exactly one Wrangler, one
+  Miniflare and one Workerd by construction. Until 2026-09-02 `cal` declared
   @cloudflare/vitest-pool-workers to reach the same stack, and keeping its
   floor aligned with the root pin was measured on 2026-08-15 (five warm-store
   clean installs) to cut median install time from 4.62 s to 3.03 s and
@@ -829,8 +830,9 @@ the reason, rather than written here with the caret quietly dropped.
   tiers of 52 photos, resize, encode, all byte-identical the first time).
 
 - **`cal/`** declares no package dependencies, since 2026-09-02. Its suite
-  runs on bun:test against the root's wrangler (`createTestHarness`, see
-  `cal/test/harness.ts`) with the root's types, so it cannot carry a second
+  runs on bun:test against bindings in the workerd the root's wrangler
+  resolves (bare `workerd serve` since 2026-12-05, see `cal/test/harness.ts`)
+  with the root's types, so it cannot carry a second
   Cloudflare toolchain. Until that day it carried `vitest` and
   `@cloudflare/vitest-pool-workers`, the chain that pulled Vite 8, Rolldown,
   postcss, the `nanoid` override and a second esbuild: 68 lockfile entries for
