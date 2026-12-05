@@ -1,13 +1,13 @@
 # Test-only Workers runtime configuration. Production deployment belongs to the
 # root aadhar-sh Worker (`../cloudflare.config.ts`); this file exists only because
-# cal/test/harness.ts boots the Cal module through wrangler's createTestHarness,
-# which needs a small config to emulate its KV, Durable Object and vars.
+# cal/test/harness.ts boots it in bare workerd (`workerd serve`) for the KV and
+# Durable Object the suite's route code reaches, and reads its vars into env.
 name = "cal-aadhar-sh-tests"
 # Resolved literally, by the harness and by any wrangler command, so a wrong path
 # fails cal's suite. It said `src/index.js` from the TypeScript conversion until
 # 2026-08-23 while the old Vitest pool, which mapped `.js` onto `.ts`, stayed
 # green; tools/tests/contract-every-wrangler-entry-point-exists.test.ts now checks it.
-main = "test/harness-entry.ts" # cal's routes plus the Counter class, see that file
+main = "test/harness-entry.ts" # the Counter class plus the harness's door, see that file
 compatibility_date = "2026-11-29"
 # 2026-11-27 enables `new_module_registry` and `enable_request_signal` by default,
 # matching the root cloudflare.config.ts.

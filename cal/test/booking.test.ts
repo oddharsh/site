@@ -1,6 +1,6 @@
 // cal's side of the booking store (src/booking.ts), against the real ledger: the
 // Counter Durable Object that wrangler.test.toml binds, running in the
-// harness's workerd, beside a real (miniflare) KV. What these cover is what
+// harness's workerd, beside that Worker's real KV. What these cover is what
 // booking.ts adds to ledger.ts: the one-time import from the pre-ledger KV
 // keys, reads that answer from KV until then, and refusing anything that is
 // not the ledger's reply.
