@@ -39,14 +39,16 @@ export async function comparePages(base: string, head: string, manifestPath: str
 
 /**
  * Everything a checkout's paint-serve boot reads to answer a request, relative
- * to the checkout, once its build has run: the staged Worker and assets (no
- * staged import leaves .build/, checked 2026-12-06), the generated config, the
+ * to the checkout, once its build has run: the Worker bundle wrangler uploads
+ * unbundled, the sources it was built from and the assets (no staged import
+ * leaves .build/, checked 2026-12-06), the generated config, the
  * Counter Worker beside it, and the lockfile that picks wrangler and workerd.
  * .build/phases.json is left out: it records the build's own timings. Add a
  * path here when paint-serve.ts starts reading one, or the skip in
- * paint-diff.ts will call a served change identical (gotcha 128).
+ * paint-diff.ts will call a served change identical (gotcha 129).
  */
 export const SERVED = [
+  ".build/worker",
   ".build/public",
   ".build/src",
   ".build/cal",

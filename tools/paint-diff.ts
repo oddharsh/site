@@ -29,12 +29,12 @@
 // for the pooled FCP test to flag.
 //
 // When the two checkouts serve the same bytes everywhere (lib/changed-pages.ts
-// SERVED: the staged Worker, the assets, the config, the Counter, the lockfile),
+// SERVED: the Worker bundle and its sources, the assets, the config, the Counter, the lockfile),
 // nothing here can read a change: the documents match, and so does everything
 // the placebo pages exist to catch. Then Chrome never launches and the report
 // says so. In the 60 runs before 2026-12-06, 54 found no changed document and
 // still spent a median 258 s in this step, boots included, on controls and
-// placebos (gotcha 128). --only always reads.
+// placebos (gotcha 129). --only always reads.
 //
 // THE CONTROLS RUN EVERY TIME CHROME DOES, before the sweep, on a blocking-CSS fixture from HEAD on
 // both sides: unplanted, nothing may move (the noise floor); with every

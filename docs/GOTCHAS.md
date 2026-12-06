@@ -1475,17 +1475,32 @@ skips it.
     kernel's placement.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
 
-128. **Identical documents don't mean identical serving.** paint:diff read
+128. **A Worker wrangler doesn't bundle keeps its source map only if the
+    file names it.** Since 2026-12-06 the build bundles the Worker itself
+    (Bun.build, then oxc) and wrangler uploads `.build/worker/index.js`
+    with `noBundle`. On that path the pinned wrangler's `loadSourceMaps`
+    has no bundle metadata, so `scanSourceMaps` reads the module's last
+    `//# sourceMappingURL=` comment and uploads nothing without it, with no
+    warning: the deploy is green and every Workers Logs frame points at
+    minified code. `--metafile` is ignored the same way, which is why
+    perf-budget and perf-snapshot read the build's own
+    `.build/worker/bundle-meta.json`. Two maps also have to become one:
+    Bun's maps the bundle to the modules and oxc's maps the minified file
+    to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
+    joins them, and a token it can't place is dropped rather than guessed.
+    Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
+
+129. **Identical documents don't mean identical serving.** paint:diff read
     no changed page in 54 of its 60 runs before 2026-12-06 and still spent
     a median 258 s in Chrome on its controls and placebo pages. The
     placebos are there because a document hash can't see Worker time, Early
     Hints or what a page fetches after load, so skipping on "no document
     changed" would blind them. The skip in `tools/paint-diff.ts` instead
     hashes everything the boot reads (`SERVED` in
-    `tools/lib/changed-pages.ts`): the staged Worker and assets under
-    `.build/`, the generated config, the Counter and `bun.lock`. No staged
+    `tools/lib/changed-pages.ts`): the Worker bundle, its staged sources and the assets
+    under `.build/`, the generated config, the Counter and `bun.lock`. No staged
     import leaves `.build/`, and the build stamps no commit or time into it.
     If paint-serve starts reading another path, add it to `SERVED`. The
-    control `paint-diff-hashes-the-staged-worker` drops `.build/src` from
-    the hash.
+    control `paint-diff-hashes-the-staged-worker` drops `.build/worker`, the
+    bundle wrangler uploads, from the hash.
     Checked by: `tools/tests/contract-paint-diff-skips-only-identical-served-bytes.test.ts`.

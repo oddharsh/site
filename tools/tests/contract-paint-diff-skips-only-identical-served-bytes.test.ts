@@ -1,4 +1,4 @@
-// ── paint:diff skips only when every served byte matches (gotcha 128) ────────
+// ── paint:diff skips only when every served byte matches (gotcha 129) ────────
 // tools/paint-diff.ts doesn't launch Chrome when servedHash() agrees between the
 // two checkouts. The placebo pages exist to catch what a document hash can't
 // see (Worker time, Early Hints, post-load fetches), so the hash has to cover
@@ -23,8 +23,9 @@ function checkout(): string {
   return dir;
 }
 
-test("SERVED names the staged Worker, its assets, its config, the Counter and the lockfile", () => {
+test("SERVED names the Worker bundle, its sources, its assets, its config, the Counter and the lockfile", () => {
   assert.deepEqual(SERVED, [
+    ".build/worker",
     ".build/public",
     ".build/src",
     ".build/cal",

@@ -39,6 +39,7 @@ export const DOC_ALIASES = [
   { prose: "playwright-core", pkg: "playwright-core" },
   { prose: "everystate", pkg: "everystate" },
   { prose: "acorn", pkg: "acorn" },
+  { prose: "@jridgewell/sourcemap-codec", pkg: "@jridgewell/sourcemap-codec" },
 ];
 
 // Documented on purpose WITHOUT a version, each for a stated reason. An entry

@@ -536,7 +536,13 @@ test("production minifies the Worker without obscuring deployed stack traces", a
   const production = parseJsonc(await configText("cloudflare.config.ts"));
   const development = parseJsonc(await configText("config/dev"));
 
-  assert.equal(production.minify, true, "production should upload the smaller minified Worker bundle");
+  // The build minifies the Worker itself (tools/build.ts step 9) and wrangler
+  // uploads that file as it is, so wrangler's own `minify` is absent.
+  const { WORKER_OXC_OPTIONS } = await import("../../../../tools/lib/worker-bundle.ts");
+  assert.equal(production.no_bundle, true, "production uploads the build's bundle rather than re-bundling it");
+  assert.equal(production.minify, undefined, "wrangler's minify does nothing to a file it does not bundle");
+  assert.equal(WORKER_OXC_OPTIONS.mangle.toplevel, true, "production should upload the smaller minified Worker bundle");
+  assert.ok(WORKER_OXC_OPTIONS.compress && WORKER_OXC_OPTIONS.sourcemap, "the build compresses and keeps a map to compose");
   assert.equal(production.upload_source_maps, true, "production minification must keep original stack locations available to Workers Logs");
   assert.ok(!development.minify, "local development should keep readable code and its faster edit/reload loop");
   assert.ok(!development.upload_source_maps, "local source locations need no separately uploaded map");
