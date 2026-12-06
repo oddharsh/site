@@ -191,7 +191,7 @@ The study's model and its test left the tree on 2026-10-24. Restore them with
 bun run build
 bun tools/measure-dictionary-preference.ts
 bun test tools/tests/contract-dictionary-preference-model.test.ts
-node tools/workerd-zstd-probe.ts
+bun tools/workerd-zstd-probe.ts
 bun run dcz:check
 ```
 
