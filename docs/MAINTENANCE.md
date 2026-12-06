@@ -555,8 +555,11 @@ and wait for that build. A preview runs production's bindings and secrets, so
 all four can pass, and it needs only `gh`, no Cloudflare credential. It skips
 `/lens/fetch` and `/lens/shot` (`writesOnGet`): on a cache miss their GET
 writes the lens KV cache production reads, and the write guard above lets a GET
-through. The post-deploy sweep against production still asserts both. Plain
-`bun run routes:check` stays the CI gate and stays honest about what it skips.
+through. The post-deploy sweep against production still asserts both. CI's
+`routes remote` job runs it on every pull request from this repository with
+`--wait 600`, polling for the build; it can fail its job, never the run. Plain
+`bun run routes:check` stays the required gate and stays honest about what it
+skips.
 
 Three things the generator does on purpose:
 
