@@ -427,7 +427,7 @@ if (values.base) {
     const events = await seedWorstCase(site);
     code = await run(site.url, new Map(paths.includes("/serendipity") ? events.map((e) => [e, "/serendipity"]) : []));
   } finally {
-    site.stop();
+    await site.stop();
   }
 }
 
