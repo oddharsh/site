@@ -2,8 +2,8 @@
 //
 // The suite runs on the HOST: the route handlers, the booking store and the
 // email builders execute in bun's process, and only the bindings (KV, the
-// ledger's Durable Object) live in a workerd that wrangler's createTestHarness
-// boots. That is what lets a test stub `globalThis.fetch` and watch the
+// ledger's Durable Object) live in a workerd that cal/test/harness.ts boots.
+// That is what lets a test stub `globalThis.fetch` and watch the
 // worker's own outbound calls, the same shape the old in-isolate Vitest suite
 // had, without a Vite chain to get there. One Worker global is missing on a
 // host, and it is supplied here rather than in the source, because the source
@@ -28,3 +28,10 @@ const alwaysMiss = {
   default: alwaysMiss,
   open: async () => alwaysMiss,
 };
+
+// Bun's own fetch, kept for cal/test/harness.ts before tools/lib/no-network.ts
+// (the next preload in bunfig.toml) replaces the global with its tripwire. The
+// harness reaches its workerd on 127.0.0.1 with it, the only thing it is for.
+// `??=` so a second evaluation of this file can't capture the tripwire instead.
+export const DOOR_FETCH = Symbol.for("aadhar.sh/cal-harness-door-fetch");
+(globalThis as Record<symbol, unknown>)[DOOR_FETCH] ??= globalThis.fetch;
