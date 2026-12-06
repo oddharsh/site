@@ -419,6 +419,6 @@ try {
   }
   if (values.out) writeFileSync(values.out, `${JSON.stringify(readings, null, 2)}\n`);
 } finally {
-  for (const side of [base, head]) side.stop();
+  await Promise.all([base, head].map((side) => side.stop()));
 }
 process.exit(code);
