@@ -74,10 +74,9 @@ const servedMarker = (path: string, marker: string): string => (path.includes(".
 
 // The `remote` rows run against any non-local base, a preview URL included,
 // since a preview version runs production's bindings and secrets.
-// VERIFY_REMOTE_ONLY=1 runs those rows and nothing else; `bun run
-// routes:check:remote` sets it, because routes:check already asserts every
-// other row before the merge, and on a preview the write guard
-// (src/worker/lib/preview.ts) answers 403 to the rows that write.
+// VERIFY_REMOTE_ONLY=1 runs those rows and nothing else, less the writesOnGet
+// ones; `bun run routes:check:remote` sets it for a preview URL, because
+// routes:check already asserts every other row before the merge.
 const remoteRows = isProd;
 const remoteOnly = process.env.VERIFY_REMOTE_ONLY === "1";
 if (remoteOnly && !remoteRows) {
@@ -120,6 +119,10 @@ try {
 //     have: production R2/KV/D1 CONTENT, a secret, or a third-party host. A row
 //     that merely serves a fallback locally is NOT remote — that fallback is
 //     worth asserting, and losing the row would be losing coverage.
+// writesOnGet: true = a GET here writes production state or spends a production
+//     budget (the lens KV cache, Browser Run minutes). The remote-only run
+//     targets a preview of an unmerged commit, which shares production's
+//     bindings, so it skips these rows: preview.ts guards only listed paths.
 const ROUTES = [
   // A signed directory requires the production secret. Local contract tests
   // exercise GET/HEAD proofs, key mismatch, and the missing-key 503 with fixtures.
@@ -364,8 +367,10 @@ const ROUTES = [
   // party as AadharshBot, so both need RN_SIGNING_KEY_JWK. Locally that secret is
   // absent and /lens/fetch answers its own 502 with "AadharshBot signing key is
   // unavailable": honest, but not this assertion.
-  { path: "/lens/fetch?url=https://example.com", status: 200, ct: "application/json", headers: { accept: "text/html" }, remote: true },
-  { path: "/lens/shot?url=https://example.com", status: [200, 503], flaky: true, remote: true },
+  // On a cache miss both store their result in RN_KV under a key with no
+  // version in it (lens-pipeline.ts), and /lens/shot opens a browser.
+  { path: "/lens/fetch?url=https://example.com", status: 200, ct: "application/json", headers: { accept: "text/html" }, remote: true, writesOnGet: true },
+  { path: "/lens/shot?url=https://example.com", status: [200, 503], flaky: true, remote: true, writesOnGet: true },
   { path: "/lens/browser?url=javascript%3Aalert(1)", status: 400, ct: "application/json", headers: { accept: "text/html" } },
   // Both need no Browser Run and no secret, so they assert locally: the recipe
   // allowlist refuses an unknown id rather than serving a plain render the
@@ -873,7 +878,9 @@ async function main() {
   // VERIFY_ONLY: comma-separated paths, the only rows to probe. check-routes-workerd.ts
   // reruns its declared gaps this way on a second boot.
   const only = process.env.VERIFY_ONLY ? new Set(process.env.VERIFY_ONLY.split(",")) : null;
-  const routes = all.filter((r) => !(r.remote && !remoteRows) && (!remoteOnly || r.remote) && (only === null || only.has(r.path)));
+  const routes = all.filter(
+    (r) => !(r.remote && !remoteRows) && (!remoteOnly || (r.remote && !("writesOnGet" in r && r.writesOnGet))) && (only === null || only.has(r.path)),
+  );
   // A filter that matched nothing would sweep nothing and pass.
   if (routes.length === 0) throw new Error("verify-routes: no rows left to probe");
   const skipped = all.filter((r) => r.remote && !remoteRows).length;
