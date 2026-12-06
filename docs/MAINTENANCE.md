@@ -547,15 +547,17 @@ bun run routes:check:remote [sha]   # the remote rows, on that commit's preview 
 commits it (`.wrangler.remote.jsonc`, gitignored). Your Worker code still runs
 locally; the binding calls hop to the real resource.
 
-`routes:check:remote` runs only the six rows `verify-routes.ts` marks `remote`
-(the signing directory, `/lens/fetch`, `/lens/shot`, `/around/json`, `/photos`,
-`/images/full/<key>`), whose assertions depend on content a local Worker
-structurally cannot have. It reads the commit's preview URL from its Workers
-Builds check run, so push first and wait for that build. A preview runs
-production's bindings and secrets behind the write guard above, so all six can
-pass, and it needs only `gh`, no Cloudflare credential. CI's `routes remote`
-job runs it on every pull request from this repository with `--wait 600`,
-polling for the build; it can fail its job, never the run. Plain
+`routes:check:remote` runs the rows `verify-routes.ts` marks `remote`, whose
+assertions depend on content a local Worker structurally cannot have: the
+signing directory, `/around/json`, `/photos` and `/images/full/<key>`. It
+reads the commit's preview URL from its Workers Builds check run, so push first
+and wait for that build. A preview runs production's bindings and secrets, so
+all four can pass, and it needs only `gh`, no Cloudflare credential. It skips
+`/lens/fetch` and `/lens/shot` (`writesOnGet`): on a cache miss their GET
+writes the lens KV cache production reads, and the write guard above lets a GET
+through. The post-deploy sweep against production still asserts both. CI's
+`routes remote` job runs it on every pull request from this repository with
+`--wait 600`, polling for the build; it can fail its job, never the run. Plain
 `bun run routes:check` stays the required gate and stays honest about what it
 skips.
 

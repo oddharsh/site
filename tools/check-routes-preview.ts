@@ -10,15 +10,17 @@
 // secret. Every branch push already runs `versions upload`, which mints a
 // preview URL running production's bindings and secrets, so this reads that
 // commit's URL from its Workers Builds check run and probes the rows there.
-// src/worker/lib/preview.ts refuses writes on a preview, so nothing here can
-// write production state.
+// A preview shares production's stores, and src/worker/lib/preview.ts refuses
+// only non-GET methods and a listed set of paths. So the rows whose GET writes
+// (`writesOnGet`: /lens/fetch and /lens/shot fill the lens KV cache) stay out.
 //
 // Until 2026-12-05 this was check-routes-harness.ts --remote: Miniflare with a
 // remote-binding proxy, which needed a token that can write and could not
 // reach secrets. Same commit (203a187f), both runs: Miniflare passed 4 of the
 // 6 remote rows, failing the signing directory (503) and /lens/fetch (502) for
-// want of the secret; the preview passed all 6. It needs only a GitHub read,
-// no Cloudflare credential.
+// want of the secret; the preview passed all 6. Since then the 2 lens rows are
+// skipped here, so it runs 4. It needs only a GitHub read, no Cloudflare
+// credential.
 //
 // What it cannot see: a commit that is not pushed, or whose build failed. It
 // says so and exits 2 rather than probing some other version. CI's

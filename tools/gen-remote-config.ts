@@ -2,7 +2,6 @@
 // gen-remote-config.ts — derive a remote-bindings twin of a wrangler config.
 //
 //   bun tools/gen-remote-config.ts .wrangler.dev.jsonc           # local dev (bun run dev:remote)
-//   bun tools/gen-remote-config.ts .wrangler.site.jsonc --out x.jsonc  # oracle twin (a JSONC config; not the .ts)
 //   bun tools/gen-remote-config.ts .wrangler.dev.jsonc --d1      # opt into D1
 //
 // WHAT A REMOTE BINDING IS. Your Worker code still runs locally in workerd; the
@@ -26,8 +25,8 @@
 // gap, not the credential gap.
 //
 // WHY D1 IS OFF BY DEFAULT, AND THIS IS THE PART TO READ BEFORE PASSING --d1.
-// The route oracle's remote-only rows need KV (the /around snapshot), R2 (the
-// photo originals), and Browser Run (/lens/shot). Not one of them needs D1. Meanwhile the D1 bindings are the write-heaviest things
+// What dev:remote is for reads KV (the /around snapshot), R2 (the photo
+// originals), and Browser Run (/lens/shot). Not one of them needs D1. Meanwhile the D1 bindings are the write-heaviest things
 // on this Worker: SERENDIPITY_DB takes the Luma sync, SOCIAL_DB takes moderated
 // third-party webmentions, RESTORE_DB is the append-only deploy log that both
 // /restore and /updates read. A dev session pointed at those is one stray handler
@@ -94,8 +93,8 @@ for (const [key, label] of Object.entries(REMOTABLE)) {
 }
 // Browser Run is a single object rather than an array, and the local-dev config
 // already marks it remote (production declares `dev: { remote: true }`; Quick
-// Actions have no local simulation at all). Setting it here too makes the derived config self-sufficient, so the
-// oracle twin derived from cloudflare.config.ts gets it without a second edit.
+// Actions have no local simulation at all). Setting it here too makes the derived config self-sufficient, so a
+// twin derived from any other config gets it without a second edit.
 if (config.browser && !config.browser.remote) {
   config.browser.remote = true;
   marked.push(`Browser ${config.browser.binding}`);
