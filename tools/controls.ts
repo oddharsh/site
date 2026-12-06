@@ -185,6 +185,11 @@ const checks = [...new Map(selected.map((c) => [c.run.join(" "), c.run])).values
 // limit, and nav-pipes parity passed validate but failed both loaded CI runs.
 const baselines = new Map(await pool(checks, async (argv, w) => [argv.join(" "), await isolate(null, (root, env) => exec(argv, root, env), w)] as const, 1));
 let failed = 0;
+// Every baseline's time, slowest first: they run one at a time, so their sum
+// is the floor under this job's wall clock.
+const serial = [...baselines.values()].reduce((s, r) => s + r.ms, 0);
+console.log(`baselines: ${baselines.size} checks, ${secs(serial)} serial`);
+for (const [cmd, r] of [...baselines].sort((a, b) => b[1].ms - a[1].ms)) console.log(`baseline ${secs(r.ms).padStart(7)}  ${cmd}`);
 for (const [cmd, r] of baselines) {
   if (r.code === 0) continue;
   failed++;
