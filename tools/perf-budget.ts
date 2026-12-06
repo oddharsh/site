@@ -224,9 +224,7 @@ try {
   // the upload-format worker.bundle for `check startup`. They are different
   // formats; the profiler cannot consume the plain JavaScript entrypoint.
   dryOut = execFileSync(
-    ...wranglerCommand(
-      await siteWranglerArgs(["deploy", "--dry-run", "--outdir", ".build/.perfbudget", "--outfile", ".build/.perfbudget/worker.bundle", "--metafile"]),
-    ),
+    ...wranglerCommand(await siteWranglerArgs(["deploy", "--dry-run", "--outdir", ".build/.perfbudget", "--outfile", ".build/.perfbudget/worker.bundle"])),
     { encoding: "utf8" },
   );
 } catch (e) {
@@ -303,13 +301,18 @@ try {
   warn(`\`wrangler check startup\` did not run (${(e.message || "").split("\n")[0]}); skipping the startup check`);
 }
 
-// 2b) bundle attribution, from esbuild's metafile (--metafile, above) ---------
+// 2b) bundle attribution, from the build's metafile ---------------------------
 // The gzip number above says the bundle grew; it cannot say WHAT grew. The
 // metafile carries per-input bytes, so the advisory can name the modules
 // instead of leaving a number for someone to bisect by hand. Attribution only
 // prints when the advisory fires: on a green run it is noise.
+//
+// Build step 9 writes it (Bun.build's, in esbuild's shape) beside the bundle,
+// since wrangler, uploading a file it did not bundle, ignores --metafile. Its
+// `bytesInOutput` is measured BEFORE oxc minifies the joined file, so it ranks
+// modules correctly and overstates each one's shipped bytes by about 40%.
 try {
-  const meta = JSON.parse(await readFile(".build/.perfbudget/bundle-meta.json", "utf8"));
+  const meta = JSON.parse(await readFile(".build/worker/bundle-meta.json", "utf8"));
   const entry = Object.entries<{ inputs?: Record<string, { bytesInOutput?: number }> }>(meta.outputs).find(
     ([name]) => name.endsWith(".js") && !name.endsWith(".map"),
   );
@@ -323,8 +326,8 @@ try {
   } else ok(`bundle attribution available (${inputs.length} modules, largest ${inputs[0][0]} at ${fmt(kib(inputs[0][1]))})`);
 
   // 2c) the same bundle in SOURCE bytes, which no transform can shrink ---------
-  // `bytesInOutput` above is post-minify and moves when the pipeline changes.
-  // `meta.inputs[path].bytes` is the file esbuild read, so this total answers
+  // `bytesInOutput` above moves when the pipeline changes.
+  // `meta.inputs[path].bytes` is the file the bundler read, so this total answers
   // "how much code is in here" independently of how it is emitted. Both the
   // 2026-08-16 minify drop and any future compression change leave it alone.
   //

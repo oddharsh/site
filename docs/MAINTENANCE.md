@@ -10,7 +10,7 @@ One site Worker, with three source islands:
 - **serendipity/** (event dashboard module): **LIVE** at `aadhar.sh/serendipity`, dispatched by the same `aadhar-sh` Worker. Its D1, secrets, route-specific CSP, and dashboard cache policy remain isolated in the module and shared root bindings.
 
 [`wrangler.config.ts`](../wrangler.config.ts) runs `bun tools/build.ts` before uploading
-`.build/src/worker/index.ts` and `.build/public`. Local development uses
+`.build/worker/index.js` (the Worker, bundled and minified by the build's step 9) and `.build/public`. Local development uses
 [`config/dev/`](../config/dev/cloudflare.config.ts), which spreads the production
 config and overrides only the entrypoint, the assets directory, the build and
 the cache, so a binding, route or cron added to `cloudflare.config.ts` reaches
@@ -922,9 +922,10 @@ before treating a breach as a regression; two of the three moves were legitimate
 growth, and it also records why the dry-run number and the `check startup` number
 are not interchangeable.
 
-That growth alert now names its cause. The dry-run passes `--metafile`, so
-esbuild writes per-input byte attribution to `.build/.perfbudget/bundle-meta.json`
-and the script reads it back. A green run prints one line (module count plus the
+That growth alert now names its cause. Build step 9 writes Bun.build's
+per-input byte attribution to `.build/worker/bundle-meta.json` beside the
+Worker bundle, and the script reads it back. Its bytes are measured before oxc
+minifies, so they rank modules rather than price them (gotcha 128). A green run prints one line (module count plus the
 largest single module); a run over the advisory threshold prints the top 5 with
 sizes, so "the bundle grew" arrives with the modules that grew it instead of a
 number to bisect by hand.

@@ -1475,6 +1475,21 @@ skips it.
     kernel's placement.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
 
+128. **A Worker wrangler doesn't bundle keeps its source map only if the
+    file names it.** Since 2026-12-06 the build bundles the Worker itself
+    (Bun.build, then oxc) and wrangler uploads `.build/worker/index.js`
+    with `noBundle`. On that path the pinned wrangler's `loadSourceMaps`
+    has no bundle metadata, so `scanSourceMaps` reads the module's last
+    `//# sourceMappingURL=` comment and uploads nothing without it, with no
+    warning: the deploy is green and every Workers Logs frame points at
+    minified code. `--metafile` is ignored the same way, which is why
+    perf-budget and perf-snapshot read the build's own
+    `.build/worker/bundle-meta.json`. Two maps also have to become one:
+    Bun's maps the bundle to the modules and oxc's maps the minified file
+    to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
+    joins them, and a token it can't place is dropped rather than guessed.
+    Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
+
 130. **A baseline validate already ran is a second run of the same proof.**
     `bun run controls` ran every distinct check once, serially, before
     planting anything: 324 s of the job's 624 s on PR 2080 (2026-12-06).
