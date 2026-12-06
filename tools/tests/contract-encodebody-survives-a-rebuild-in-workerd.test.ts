@@ -104,20 +104,22 @@ test("encodeBody survives every rebuild shape the walker allows, measured in the
   // flags would be a measurement of a different runtime.
   const site = parseJsonc(await configText("cloudflare.config.ts"));
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "encodebody-")));
-  writeFileSync(
-    join(dir, "worker.js"),
-    workerSource(fileURLToPath(new URL("src/worker/lib/security.ts", ROOT)), fileURLToPath(new URL("src/worker/lib/assets.ts", ROOT))),
-  );
-  const worker = await bootWorker({
-    config: {
-      name: "encodebody-probe",
-      main: join(dir, "worker.js"),
-      compatibility_date: site.compatibility_date,
-      compatibility_flags: site.compatibility_flags,
-    },
-    trigger: false,
-  });
+  let stop: (() => Promise<void>) | undefined;
   try {
+    writeFileSync(
+      join(dir, "worker.js"),
+      workerSource(fileURLToPath(new URL("src/worker/lib/security.ts", ROOT)), fileURLToPath(new URL("src/worker/lib/assets.ts", ROOT))),
+    );
+    const worker = await bootWorker({
+      config: {
+        name: "encodebody-probe",
+        main: join(dir, "worker.js"),
+        compatibility_date: site.compatibility_date,
+        compatibility_flags: site.compatibility_flags,
+      },
+      trigger: false,
+    });
+    stop = worker.stop;
     const send = (path) =>
       worker.fetch(path, {
         method: "POST",
@@ -175,7 +177,7 @@ test("encodeBody survives every rebuild shape the walker allows, measured in the
       "the noindex rebuild double-encoded a body that then took the image bail: " + "its init must carry encodeBody, since no later rebuild sets it again",
     );
   } finally {
-    worker.stop();
+    await stop?.();
     rmSync(dir, { recursive: true, force: true });
   }
 });

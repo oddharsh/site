@@ -184,6 +184,9 @@ export function siteCapnp(
     (w) =>
       `(name = ${q(w.binding)}, wrapped = (moduleName = "cloudflare-internal:workflows-api", innerBindings = [(name = "fetcher", service = ${workflowApi(w.name)})]))`,
   );
+  // workflowsEngine is wrangler.rs's wiring for the workerd this repo pins.
+  // paint:diff and parity:diff serve HEAD's capnp on the base checkout's
+  // workerd, so a pin that predates the field would refuse this config there.
   const engine =
     workflows.length === 0
       ? ""

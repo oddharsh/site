@@ -147,19 +147,21 @@ test("a same-day census re-run counts every host as a duplicate, measured on the
   // measured under different flags is a measurement of a different runtime.
   const site = parseJsonc(await configText("cloudflare.config.ts"));
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "census-dup-")));
-  writeFileSync(join(dir, "worker.js"), workerSource(fileURLToPath(new URL("src/worker/census.ts", ROOT))));
-  const worker = await bootWorker({
-    config: {
-      name: "census-duplicate-probe",
-      main: join(dir, "worker.js"),
-      compatibility_date: site.compatibility_date,
-      compatibility_flags: site.compatibility_flags,
-      workflows: [{ name: "census-duplicate-probe", binding: "CENSUS_WORKFLOW", class_name: "NoopCensus" }],
-      d1_databases: [{ binding: "RESTORE_DB", database_name: "census-duplicate-probe", database_id: "00000000-0000-4000-8000-000000000000" }],
-    },
-    trigger: false,
-  });
+  let stop: (() => Promise<void>) | undefined;
   try {
+    writeFileSync(join(dir, "worker.js"), workerSource(fileURLToPath(new URL("src/worker/census.ts", ROOT))));
+    const worker = await bootWorker({
+      config: {
+        name: "census-duplicate-probe",
+        main: join(dir, "worker.js"),
+        compatibility_date: site.compatibility_date,
+        compatibility_flags: site.compatibility_flags,
+        workflows: [{ name: "census-duplicate-probe", binding: "CENSUS_WORKFLOW", class_name: "NoopCensus" }],
+        d1_databases: [{ binding: "RESTORE_DB", database_name: "census-duplicate-probe", database_id: "00000000-0000-4000-8000-000000000000" }],
+      },
+      trigger: false,
+    });
+    stop = worker.stop;
     const call = async (path) => {
       const response = await worker.fetch(path);
       assert.equal(response.status, 200, `${path} answered ${response.status}`);
@@ -227,7 +229,7 @@ test("a same-day census re-run counts every host as a duplicate, measured on the
       assert.equal(byHost.get(s.label)?.outcome, "duplicate", `${s.label} after the re-run`);
     }
   } finally {
-    worker.stop();
+    await stop?.();
     rmSync(dir, { recursive: true, force: true });
   }
 });

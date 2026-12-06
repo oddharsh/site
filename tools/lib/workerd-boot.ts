@@ -32,6 +32,10 @@ import type * as WranglerBin from "./wrangler-bin.ts";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const LISTEN_MS = 30_000;
 const EXIT_MS = 10_000;
+// bootWorker's whole boot, dry run and listen together. It sits under the suite's
+// --timeout=30000 so a slow boot fails here and kills its child, rather than
+// bun abandoning the test with workerd still running.
+const WORKER_BOOT_MS = 20_000;
 
 // The config of each Worker the site binds a class in, by its name.
 const OWNER_CONFIGS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "counter/wrangler.jsonc"]]);
@@ -73,7 +77,7 @@ export type WorkerBoot = {
   fetch(path: string, init?: { method?: string; body?: Uint8Array | string; headers?: Record<string, string> }): Promise<Response>;
   /** Runs scheduled() once for `cron`, over the trigger socket. */
   scheduled(cron: string): Promise<{ outcome: string; noRetry: boolean }>;
-  stop(): void;
+  stop: () => Promise<void>;
 };
 
 /**
@@ -88,19 +92,22 @@ export type WorkerBoot = {
  */
 export async function bootWorker(opts: { config: Record<string, unknown>; trigger: boolean }): Promise<WorkerBoot> {
   const scratch = mkdtempSync(join(tmpdir(), "workerd-worker-"));
+  const deadline = Date.now() + WORKER_BOOT_MS;
+  // At least 1 ms: spawnSync reads a timeout of 0 as none at all.
+  const left = () => Math.max(1, deadline - Date.now());
   try {
     const configPath = join(scratch, "wrangler.json");
     writeFileSync(configPath, JSON.stringify(opts.config));
     const main = asText(opts.config.main, "?");
     const out = join(scratch, "dry-run");
     const entry = `${basename(main, extname(main))}.js`;
-    await dryRun(ROOT, ["deploy", "--dry-run", "--outdir", out, "--config", configPath], out, entry);
+    await dryRun(ROOT, ["deploy", "--dry-run", "--outdir", out, "--config", configPath], out, entry, left());
     const capnp = await writeConfig(scratch, ROOT, opts.config, join(out, entry), { seed: false, trigger: opts.trigger });
     const sockets = opts.trigger ? ["http", "trigger"] : ["http"];
-    const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets);
+    const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(), left());
     const at = (socket: string) => `http://127.0.0.1:${workerd.ports.get(socket)}`;
-    const stop = () => {
-      workerd.stop();
+    const stop = async () => {
+      await workerd.stop();
       rmSync(scratch, { recursive: true, force: true });
     };
     return {
@@ -161,12 +168,13 @@ export function d1Seeder(seed: string, binding: string) {
 
 // wrangler's dry run, the bytes a deploy uploads; the site config's build
 // command restages .build/public first.
-async function dryRun(root: string, args: string[], outdir: string, entry: string): Promise<string> {
+async function dryRun(root: string, args: string[], outdir: string, entry: string, timeoutMs?: number): Promise<string> {
   const wrangler: typeof WranglerBin = await import(join(root, "tools/lib/wrangler-bin.ts"));
   const [cmd, argv] = wrangler.wranglerCommand(args);
-  const run = spawnSync(cmd, argv, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+  const run = spawnSync(cmd, argv, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, timeout: timeoutMs });
   if (run.status !== 0 || !existsSync(join(outdir, entry))) {
-    throw new Error(`workerd-boot: wrangler's dry run exited ${run.status}: ${(run.stderr || run.stdout).slice(-2000)}`);
+    const why = run.error ? run.error.message : `exited ${run.status}`;
+    throw new Error(`workerd-boot: wrangler's dry run ${why}: ${(run.stderr || run.stdout).slice(-2000)}`);
   }
   return outdir;
 }
@@ -223,10 +231,11 @@ export async function startWorkerd(
   cwd: string,
   sockets: string[],
   bin: string = workerdBin(),
+  listenMs: number = LISTEN_MS,
 ): Promise<{ ports: Map<string, number>; stop(): Promise<void> }> {
   const child = spawn(bin, [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", "ignore", "inherit", "pipe"] });
   try {
-    return { ports: await listenPorts(child, sockets), stop: () => exited(child) };
+    return { ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
   } catch (error) {
     await exited(child);
     throw error;
@@ -251,12 +260,12 @@ function exited(child: ReturnType<typeof spawn>): Promise<void> {
 
 // fd 3 is --control-fd: workerd writes {"event":"listen","socket":<name>,"port":N}
 // once each socket is bound, so port 0 can't collide with another session.
-function listenPorts(child: ReturnType<typeof spawn>, sockets: string[]): Promise<Map<string, number>> {
+function listenPorts(child: ReturnType<typeof spawn>, sockets: string[], listenMs: number): Promise<Map<string, number>> {
   const control = child.stdio[3];
   if (!control) throw new Error("workerd-boot: workerd has no control fd");
   return new Promise((resolve, reject) => {
     const ports = new Map<string, number>();
-    const timer = setTimeout(() => reject(new Error(`workerd-boot: workerd did not listen within ${LISTEN_MS} ms`)), LISTEN_MS);
+    const timer = setTimeout(() => reject(new Error(`workerd-boot: workerd did not listen within ${listenMs} ms`)), listenMs);
     child.once("exit", (status) => reject(new Error(`workerd-boot: workerd exited ${status} before listening`)));
     let buffered = "";
     control.on("data", (chunk: Buffer) => {

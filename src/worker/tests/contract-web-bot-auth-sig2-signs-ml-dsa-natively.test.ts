@@ -268,9 +268,11 @@ test("workerd signs sig2 from a bare-seed secret under production's flags, and r
   const botauth = fileURLToPath(new URL("src/worker/lib/botauth.ts", ROOT));
   const run = async (flags) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "sig2-")));
-    writeFileSync(
-      join(dir, "worker.js"),
-      `
+    let stop: (() => Promise<void>) | undefined;
+    try {
+      writeFileSync(
+        join(dir, "worker.js"),
+        `
       import { botHeaders } from ${JSON.stringify(botauth)};
       export default { async fetch(_request, env) {
         const errors = [];
@@ -281,25 +283,25 @@ test("workerd signs sig2 from a bare-seed secret under production's flags, and r
           return Response.json({ input: h.get("signature-input"), signature: h.get("signature"), errors });
         } finally { console.error = original; }
       } };`,
-    );
-    const worker = await bootWorker({
-      config: {
-        name: "sig2-probe",
-        main: join(dir, "worker.js"),
-        compatibility_date: site.compatibility_date,
-        compatibility_flags: flags,
-        // `alg: "EdDSA"`, the spelling production's key and directory carry. bun
-        // exports "Ed25519" (RFC 9864's fully-specified name), and workerd refuses
-        // that spelling with or without webcrypto_modern_algorithms (measured
-        // 2026-10-01), so a fixture passed through unchanged fails on sig1.
-        vars: { RN_SIGNING_KEY_JWK: JSON.stringify({ ...ed.priv, alg: "EdDSA" }), RN_SIGNING_KEY_MLDSA_JWK: JSON.stringify(seedOnly) },
-      },
-      trigger: false,
-    });
-    try {
+      );
+      const worker = await bootWorker({
+        config: {
+          name: "sig2-probe",
+          main: join(dir, "worker.js"),
+          compatibility_date: site.compatibility_date,
+          compatibility_flags: flags,
+          // `alg: "EdDSA"`, the spelling production's key and directory carry. bun
+          // exports "Ed25519" (RFC 9864's fully-specified name), and workerd refuses
+          // that spelling with or without webcrypto_modern_algorithms (measured
+          // 2026-10-01), so a fixture passed through unchanged fails on sig1.
+          vars: { RN_SIGNING_KEY_JWK: JSON.stringify({ ...ed.priv, alg: "EdDSA" }), RN_SIGNING_KEY_MLDSA_JWK: JSON.stringify(seedOnly) },
+        },
+        trigger: false,
+      });
+      stop = worker.stop;
       return (await (await worker.fetch("/")).json()) as { input: string; signature: string; errors: string[] };
     } finally {
-      worker.stop();
+      await stop?.();
       rmSync(dir, { recursive: true, force: true });
     }
   };

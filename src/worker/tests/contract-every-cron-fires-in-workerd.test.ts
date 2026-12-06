@@ -419,47 +419,48 @@ test("every configured cron reaches its job, completes, and makes no request no 
   assert.ok(crons.length >= 4, `read ${crons.length} crons from cloudflare.config.ts; the reader has stopped matching`);
 
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "crons-")));
-  // The served tree for SELF_FETCH, which is how the webmention sender reads
-  // this site's pages. A handful of symlinks rather than dev-stage's farm,
-  // because that one writes .dev-assets into the repository a dev server may be
-  // serving from.
-  // The farm comes from served-tree's own adapter, so a directory both roots
-  // provide (garage/, since /garage/round-trip's Markdown authors in
-  // src/content) is made for real and merged rather than linked twice.
-  const assets = join(dir, "assets");
-  await linkServedTree(await planServedTree({ cwd: at("."), roots: ["src/pages", "src/content"] }), assets, { cwd: at(".") });
-  symlinkSync(at("public/images"), join(assets, "images"));
-
-  writeFileSync(join(dir, "worker.js"), workerSource(at("src/worker/index.ts"), at("src/worker/lib/trace.ts"), at("src/worker/census.ts")));
-
-  // workerd refuses the `alg: "Ed25519"` a current WebCrypto exports ("does not
-  // match requested Ed25519 curve"), and the signer hands the JWK straight to
-  // importKey, so the member goes. Without a usable key every signed read throws
-  // before it reaches fetch, which reads as a crawl that ran and found nothing.
-  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
-  const { alg: _alg, ...jwk } = await crypto.subtle.exportKey("jwk", pair.privateKey);
-
-  const config = {
-    ...site,
-    main: join(dir, "worker.js"),
-    minify: false,
-    assets: { ...site.assets, directory: assets },
-    // Secrets are text bindings, as vars are. SYNC_SECRET gates the serendipity
-    // self-dispatches on both ends: the cron only sends one with it set, and
-    // the handler checks the header.
-    vars: { ...site.vars, RN_SIGNING_KEY_JWK: JSON.stringify(jwk), SYNC_SECRET: "cron-test-sync" },
-  };
-  delete config.build;
-  delete config.secrets;
-  // CI holds no Cloudflare credential, and the Workers AI and Analytics SQL
-  // bindings cannot boot without one (REMOTE_ONLY_KEYS in
-  // tools/lib/site-config.ts has the measurements).
-  for (const key of REMOTE_ONLY_KEYS) delete config[key];
-
-  // aadhar-counter boots beside the site, since COUNTER binds it
-  // (counter/wrangler.jsonc) and workerd refuses a binding to an undefined service.
-  const worker = await bootWorker({ config, trigger: true });
+  let stop: (() => Promise<void>) | undefined;
   try {
+    // The served tree for SELF_FETCH, which is how the webmention sender reads
+    // this site's pages. A handful of symlinks rather than dev-stage's farm,
+    // because that one writes .dev-assets into the repository a dev server may be
+    // serving from.
+    // The farm comes from served-tree's own adapter, so a directory both roots
+    // provide (garage/, since /garage/round-trip's Markdown authors in
+    // src/content) is made for real and merged rather than linked twice.
+    const assets = join(dir, "assets");
+    await linkServedTree(await planServedTree({ cwd: at("."), roots: ["src/pages", "src/content"] }), assets, { cwd: at(".") });
+    symlinkSync(at("public/images"), join(assets, "images"));
+
+    writeFileSync(join(dir, "worker.js"), workerSource(at("src/worker/index.ts"), at("src/worker/lib/trace.ts"), at("src/worker/census.ts")));
+
+    // workerd refuses the `alg: "Ed25519"` a current WebCrypto exports ("does not
+    // match requested Ed25519 curve"), and the signer hands the JWK straight to
+    // importKey, so the member goes. Without a usable key every signed read throws
+    // before it reaches fetch, which reads as a crawl that ran and found nothing.
+    const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+    const { alg: _alg, ...jwk } = await crypto.subtle.exportKey("jwk", pair.privateKey);
+
+    const config = {
+      ...site,
+      main: join(dir, "worker.js"),
+      minify: false,
+      assets: { ...site.assets, directory: assets },
+      // Secrets are text bindings, as vars are. SYNC_SECRET gates the serendipity
+      // self-dispatches on both ends: the cron only sends one with it set, and
+      // the handler checks the header.
+      vars: { ...site.vars, RN_SIGNING_KEY_JWK: JSON.stringify(jwk), SYNC_SECRET: "cron-test-sync" },
+    };
+    delete config.build;
+    delete config.secrets;
+    // CI holds no Cloudflare credential, and the Workers AI and Analytics SQL
+    // bindings cannot boot without one (REMOTE_ONLY_KEYS in
+    // tools/lib/site-config.ts has the measurements).
+    for (const key of REMOTE_ONLY_KEYS) delete config[key];
+
+    // aadhar-counter boots beside the site, since COUNTER binds it
+    // (counter/wrangler.jsonc) and workerd refuses a binding to an undefined service.
+    const worker = await bootWorker({ config, trigger: true });
     const post = async (path, body) => {
       const response = await worker.fetch(`${RECORD_PATH}${path}`, { method: "POST", body: JSON.stringify(body) });
       assert.ok(response.ok, `${path} answered ${response.status}: ${await response.clone().text()}`);
@@ -493,6 +494,7 @@ test("every configured cron reaches its job, completes, and makes no request no 
       params: ["cron-test", JSON.stringify({ cookies: [{ name: "luma.auth-session-key", value: "cron-test" }] }), "cron-test"],
       mode: "run",
     });
+    stop = worker.stop;
 
     const reached = new Set();
     for (const cron of crons) {
@@ -542,7 +544,7 @@ test("every configured cron reaches its job, completes, and makes no request no 
       "the configured crons did not reach exactly the jobs this test knows",
     );
   } finally {
-    worker.stop();
+    await stop?.();
     rmSync(dir, { recursive: true, force: true });
   }
 });
