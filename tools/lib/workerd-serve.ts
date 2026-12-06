@@ -1,10 +1,10 @@
 // workerd-serve.ts — boot the site Worker in bare workerd, with no Miniflare.
 //
 // workerd 1.20261129.1, the build the wrangler pin carries, ships `workerd serve
-// <wrangler.json>`. tools/check-routes-workerd.ts boots the dry-run bundle
-// through it and runs the route oracle routes:check runs through Miniflare, so a
-// row the two disagree on is either a Miniflare shim or a workerd gap. First run
-// 2026-12-03 at 7e4e2d89: 419 of 421 rows agreed (oddharsh/site#2041).
+// <wrangler.json>`. tools/check-routes-workerd.ts (routes:check) boots the
+// dry-run bundle through it and runs the route oracle. First run 2026-12-03 at
+// 7e4e2d89, beside the Miniflare run routes:check was then: 419 of 421 rows
+// agreed (oddharsh/site#2041), and the other 2 needed aadhar-counter.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,10 +15,10 @@ import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
-// Resolved through wrangler and its Miniflare, so this is the binary routes:check
-// boots under Miniflare and the one compat-date.ts reads. A second workerd pin
-// would break deps-plan.ts's one-workerd rule and make the two arms differ in
-// the runtime as well as the shim, which is the one variable this arm isolates.
+// Resolved through wrangler and its Miniflare, so this is the binary
+// routes:check:remote boots under Miniflare and the one compat-date.ts reads. A
+// second workerd pin would break deps-plan.ts's one-workerd rule and let the
+// route oracle run on a workerd production's wrangler never ships.
 // realpath first: node_modules/wrangler is a symlink into bun's isolated store,
 // and node's createRequire resolves from the link's directory, where miniflare
 // isn't, while bun follows the link.
@@ -125,61 +125,144 @@ export function crossScriptBindings(site: Record<string, unknown>): { name: stri
   });
 }
 
+/** Text of the assets directory's control files, read by the caller, null when absent. */
+export type AssetsFiles = { path: string; headers: string | null; redirects: string | null; ignore: string | null };
+
 /**
- * The capnp config for the rows serve refuses: the site Worker beside each Worker
- * whose class it binds by `script_name`, in one process, so the binding is the
- * cross-Worker one production makes (`serviceName`). It carries only what those
- * rows read: vars, KV and the Cache API, wired the way serve wires them
- * (workerd's src/workerd/server/cli/wrangler.rs, kv_services and cache_service,
- * checked at v1.20261202.1). Every other binding stays with the serve arm. Paths
- * in `embed` resolve against the capnp file's directory; disks live under `data`.
+ * The site as one capnp config, for what `workerd serve` cannot boot: a class
+ * bound in another Worker (`script_name`, which loads each owner beside the site
+ * and binds across them as production does) and a way to write seed rows into
+ * D1 (`seed`, a Worker on its own socket sharing the site's D1). Everything else
+ * is wired the way serve wires it, copied from workerd's
+ * src/workerd/server/cli/wrangler.rs (checked at v1.20261202.1 and at
+ * 2026-11-27 source, which agree): vars, KV, R2, D1, rate limits, the Cache API
+ * and assets. Workflows and cron triggers are left out, because no page or
+ * route reads them; routes:check runs every row on this config, so a copy that
+ * drifts from serve fails there. Paths in `embed` resolve against the capnp
+ * file's directory; disks live under `data`.
  */
-export function crossScriptCapnp(site: Record<string, unknown>, siteModule: string, owners: readonly Owner[], data: string): string {
+export function siteCapnp(
+  site: Record<string, unknown>,
+  boot: { siteModule: string; owners: readonly Owner[]; data: string; assets: AssetsFiles | null; seed: boolean },
+): string {
   const q = (s: string) => JSON.stringify(s);
+  const json = (value: unknown) => q(JSON.stringify(value));
   const name = asText(site.name, "main");
+  const { data } = boot;
+  const list = (key: string) => (Array.isArray(site[key]) ? site[key] : []).map((value) => asRecord(value) ?? {});
   const flags = Array.isArray(site.compatibility_flags) ? site.compatibility_flags.map((f) => q(String(f))) : [];
   const vars = Object.entries(asRecord(site.vars) ?? {}).map(([key, value]) =>
     // A non-string var (or an empty one) goes as JSON, which a string survives too.
-    asText(value) === null ? `(name = ${q(key)}, json = ${q(JSON.stringify(value))})` : `(name = ${q(key)}, text = ${q(asText(value, ""))})`,
+    asText(value) === null ? `(name = ${q(key)}, json = ${json(value)})` : `(name = ${q(key)}, text = ${q(asText(value, ""))})`,
   );
-  const kv = (Array.isArray(site.kv_namespaces) ? site.kv_namespaces : []).map((value) => {
-    const binding = asText(asRecord(value)?.binding, "?");
-    const namespace = asText(asRecord(value)?.id, binding);
-    return `(name = ${q(binding)}, kvNamespace = (name = ${q(`${name}-kv`)}, props = (json = ${q(JSON.stringify({ namespace }))})))`;
+  const kv = list("kv_namespaces").map((k) => {
+    const binding = asText(k.binding, "?");
+    return `(name = ${q(binding)}, kvNamespace = (name = ${q(`${name}-kv`)}, props = (json = ${json({ namespace: asText(k.id, binding) })})))`;
+  });
+  const r2 = list("r2_buckets").map((r) => {
+    const binding = asText(r.binding, "?");
+    return `(name = ${q(binding)}, r2Bucket = (name = ${q(`${name}-r2`)}, props = (json = ${json({ bucket: asText(r.bucket_name, binding) })})))`;
+  });
+  const d1 = list("d1_databases").map((d) => {
+    const binding = asText(d.binding, "?");
+    const database = asText(d.preview_database_id) ?? asText(d.database_id, binding);
+    return `(name = ${q(binding)}, wrapped = (moduleName = "cloudflare-internal:d1-api", innerBindings = [(name = "fetcher", service = (name = ${q(`${name}-d1`)}, props = (json = ${json({ database })})))]))`;
+  });
+  const limits = list("ratelimits").map((r) => {
+    const simple = asRecord(r.simple) ?? {};
+    const props = { namespace: asText(r.namespace_id, "?"), limit: simple.limit, period: simple.period };
+    return `(name = ${q(asText(r.name, "?"))}, service = (name = ${q(`${name}-ratelimit`)}, entrypoint = "RateLimit", props = (json = ${json(props)})))`;
   });
   const objects = crossScriptBindings(site).map(
     (b) => `(name = ${q(b.name)}, durableObjectNamespace = (className = ${q(b.className)}, serviceName = ${q(b.owner)}))`,
   );
-  const disk = (service: string, path: string) => `(name = ${q(service)}, disk = (path = ${q(`${data}/${path}`)}, writable = true))`;
+  const assets = asRecord(site.assets);
+  const assetsBinding = asText(assets?.binding);
+  const assetsService = `${name}-assets`;
+  const toAssets = assetsBinding === null ? [] : [`(name = ${q(assetsBinding)}, service = (name = ${q(assetsService)}, entrypoint = "AssetWorker"))`];
+  const disk = (service: string, path: string) => `(name = ${q(service)}, disk = (path = ${q(path === "" ? data : `${data}/${path}`)}, writable = true))`;
+  // A bundled Worker as serve builds one: one module, its own date, and a disk
+  // for any Durable Objects it holds.
+  const bundled = (service: string, module: string, extra: string) =>
+    `(name = ${q(service)}, worker = (modules = [(name = ${q(module)}, bundled = ${q(`/workerd/${module}`)})], compatibilityDate = "2026-01-01"${extra}))`;
   const services = [
     `(name = ${q(name)}, worker = (
-      modules = [(name = ${q(siteModule)}, esModule = embed ${q(siteModule)})],
+      modules = [(name = ${q(boot.siteModule)}, esModule = embed ${q(boot.siteModule)})],
       compatibilityDate = ${q(asText(site.compatibility_date, "?"))},
       compatibilityFlags = [${flags.join(", ")}],
       cacheApiOutbound = ${q(`${name}-cache`)},
-      bindings = [${[...vars, ...kv, ...objects].join(", ")}]))`,
+      bindings = [${[...vars, ...objects, ...kv, ...r2, ...d1, ...limits, ...toAssets].join(",\n        ")}]))`,
     `(name = ${q(`${name}-cache`)}, cache = (path = ${q(`${data}/cache`)}))`,
-    `(name = ${q(`${name}-kv`)}, worker = (
-      modules = [(name = "kv.js", bundled = "/workerd/kv.js")],
-      compatibilityDate = "2026-01-01",
-      durableObjectNamespaces = [(className = "KVNamespace", uniqueKey = "KVNamespace", enableSql = true)],
-      durableObjectStorage = (localDisk = ${q(`${name}-kv-storage`)}),
-      bindings = [(name = "SHARD", durableObjectNamespace = (className = "KVNamespace")), (name = "BLOBS", service = ${q(`${name}-kv-blobs`)})]))`,
-    disk(`${name}-kv-storage`, "kv"),
-    disk(`${name}-kv-blobs`, "kv/blobs"),
-    ...owners.flatMap((owner) => [
+  ];
+  if (kv.length > 0) {
+    services.push(
+      bundled(
+        `${name}-kv`,
+        "kv.js",
+        `, durableObjectNamespaces = [(className = "KVNamespace", uniqueKey = "KVNamespace", enableSql = true)], durableObjectStorage = (localDisk = ${q(`${name}-kv-storage`)}), bindings = [(name = "SHARD", durableObjectNamespace = (className = "KVNamespace")), (name = "BLOBS", service = ${q(`${name}-kv-blobs`)})]`,
+      ),
+      disk(`${name}-kv-storage`, "kv"),
+      disk(`${name}-kv-blobs`, "kv/blobs"),
+    );
+  }
+  if (r2.length > 0) {
+    services.push(
+      bundled(
+        `${name}-r2`,
+        "r2.js",
+        `, durableObjectStorage = (localDisk = ${q(`${name}-r2-storage`)}), bindings = [(name = "BLOBS", service = ${q(`${name}-r2-blobs`)})]`,
+      ),
+      disk(`${name}-r2-storage`, ""),
+      `(name = ${q(`${name}-r2-blobs`)}, bucket = (path = "r2", localDisk = ${q(`${name}-r2-storage`)}))`,
+    );
+  }
+  if (d1.length > 0) {
+    services.push(
+      bundled(
+        `${name}-d1`,
+        "d1.js",
+        `, durableObjectNamespaces = [(className = "D1Database", uniqueKey = "D1Database", enableSql = true)], durableObjectStorage = (localDisk = ${q(`${name}-d1-storage`)}), bindings = [(name = "DATABASE", durableObjectNamespace = (className = "D1Database"))]`,
+      ),
+      disk(`${name}-d1-storage`, "d1"),
+    );
+  }
+  if (limits.length > 0) services.push(bundled(`${name}-ratelimit`, "ratelimit.js", ""));
+  if (assets && boot.assets) {
+    const config = {
+      html_handling: assets.html_handling,
+      not_found_handling: assets.not_found_handling,
+      base_path: assets.base_path,
+      run_worker_first: assets.run_worker_first,
+      headers: boot.assets.headers,
+      redirects: boot.assets.redirects,
+      ignore: boot.assets.ignore,
+    };
+    services.push(`(name = ${q(assetsService)}, assets = (path = ${q(boot.assets.path)}, config = ${json(config)}, userWorker = (name = ${q(name)})))`);
+  }
+  for (const owner of boot.owners) {
+    services.push(
       `(name = ${q(owner.name)}, worker = (
       modules = [(name = ${q(owner.module)}, esModule = embed ${q(owner.module)})],
       compatibilityDate = ${q(owner.compatibilityDate)},
       durableObjectNamespaces = [${owner.classes.map((c) => `(className = ${q(c.className)}, uniqueKey = ${q(`${owner.name}-${c.className}`)}, enableSql = ${c.sql})`).join(", ")}],
       durableObjectStorage = (localDisk = ${q(`${owner.name}-do-storage`)})))`,
       disk(`${owner.name}-do-storage`, owner.name),
-    ]),
-  ];
+    );
+  }
+  const sockets = [`(name = "http", address = "127.0.0.1:0", http = (), service = ${q(assets && boot.assets ? assetsService : name)})`];
+  if (boot.seed) {
+    // POST {binding, statements: [{sql, params}]} runs one D1 batch. Only this
+    // config has it, on its own socket, so the site Worker gains no write route.
+    const seeder = `export default { async fetch(request, env) { const { binding, statements } = await request.json(); const db = env[binding]; await db.batch(statements.map((s) => db.prepare(s.sql).bind(...s.params))); return new Response(null, { status: 204 }); } };`;
+    services.push(
+      `(name = "seed", worker = (modules = [(name = "seed.js", esModule = ${q(seeder)})], compatibilityDate = ${q(asText(site.compatibility_date, "?"))}, bindings = [${d1.join(", ")}]))`,
+    );
+    sockets.push(`(name = "seed", address = "127.0.0.1:0", http = (), service = "seed")`);
+  }
   return `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     ${services.join(",\n    ")}],
-  sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = ${q(name)})]);
+  sockets = [${sockets.join(", ")}]);
 `;
 }

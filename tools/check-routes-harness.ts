@@ -7,8 +7,13 @@
 // boots this repo's Worker in-process on a real loopback port, so the same table
 // can gate a PR instead of only auditing a deployment.
 //
-//   bun run routes:check                 # boot .build/public, sweep, exit non-zero on failure
-//   bun run perf-budget && bun run routes:check --prebuilt .build/.perfbudget
+//   bun run routes:check:remote          # with production bindings, workstation only
+//   node tools/check-routes-harness.ts   # boot .build/public, sweep (canary-wrangler.ts runs this)
+//
+// Since 2026-12-04 the CI gate, routes:check, runs the same table in bare
+// workerd (check-routes-workerd.ts). This Miniflare boot stays for the two runs
+// that need what only it has: the remote-binding proxy, and the candidate
+// wrangler's own harness in the canary.
 //
 // It points at cloudflare.config.ts, NOT the local-dev config (config/dev/), deliberately: that config
 // carries `build.command`, so the harness runs build.ts itself and serves the
@@ -59,8 +64,8 @@ if (positionals.length > 1 || values.prebuilt === "") {
 // Workstation-only, and CI must never pass it. Remote bindings stand up a proxy
 // Worker in the account, which takes a token that can write; the read-only token
 // CI holds cannot do it, and widening that token is the one thing this repo's
-// release design will not trade away. `bun run routes:check` stays the CI gate
-// and stays honest about what it does not see.
+// release design will not trade away. `bun run routes:check` (bare workerd)
+// stays the CI gate and stays honest about what it does not see.
 const remote = values.remote;
 const [positional] = positionals;
 

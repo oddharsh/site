@@ -934,7 +934,7 @@ async function main() {
   // production did at capture time, including a downstream outage, which is the
   // opposite of what an assertion does. Add a row to ROUTES instead.
   // VERIFY_REPORT: a path for the rows as JSON, so a caller that sorts them
-  // (routes:check:workerd, against its declared gaps) never parses the table.
+  // (routes:check, against its declared gaps) never parses the table.
   if (process.env.VERIFY_REPORT) {
     writeFileSync(process.env.VERIFY_REPORT, JSON.stringify(results.map((r) => ({ path: r.path, pass: r.pass, flaky: r.flaky }))));
   }

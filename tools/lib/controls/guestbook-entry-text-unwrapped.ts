@@ -11,6 +11,6 @@ export const control: ControlFile = (_kit) => ({
       replace: "border-bottom: 1px solid var(--rule); }",
     },
   ],
-  run: ["node", "tools/check-browser.ts", "--only", "/guestbook", "--viewport", "phone"],
+  run: ["bun", "tools/check-browser.ts", "--only", "/guestbook", "--viewport", "phone"],
   expect: /FAIL {2}scroll \/guestbook {2}320px: main#main\.content is \d+px in a 288px box: .*blockquote\.\S+ text \+\d+px/,
 });
