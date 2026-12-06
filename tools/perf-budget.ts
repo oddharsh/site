@@ -35,15 +35,16 @@
 // it), and the diff is the signal (what moved, by how much, in this PR). A slow
 // 500-bytes-per-PR drift is invisible to everything here and obvious there.
 
-import { execFileSync } from "node:child_process";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { transform as transformCss } from "lightningcss";
 import { HTML_MARKERS } from "./lib/html-markers.ts";
 import { dictionaryTag, zstdDictionaryFrame } from "./lib/dcz.ts";
 import { DCZ_HEADER_BYTES, pageDeltaName, pageSlug, parseFamilyDictionary } from "../src/worker/lib/dictionary-names.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
-import { siteWranglerArgs } from "./lib/site-config.ts";
+import { asNumber, asRecord } from "../src/worker/lib/parse.ts";
+import { installedCfCommand } from "./lib/cf.ts";
+import { writeBuildOutput } from "./lib/build-output.ts";
 import { budgetedAssets, readableTwins, unbudgetedAssets } from "./lib/client-assets.ts";
 
 // Wire-size envelopes, not raw-source ceilings. These start from the current
@@ -216,21 +217,27 @@ try {
   bad(`luna.css: could not read/parse (${e.message})`);
 }
 
-// 2) worker bundle gzip via wrangler dry-run (self-builds .build/public) -----
+// 2) worker bundle gzip via cf's upload dry-run -------------------------------
+// tools/build.ts stages .build/, tools/lib/build-output.ts bundles the Worker
+// with Bun into the Build Output tree cf uploads, and `cf workers versions
+// create --prebuilt --dry-run` validates that tree and prints the upload's
+// gzip size, as wrangler's `deploy --dry-run` did until 2026-12-06. BUILD_CACHE=0
+// because that is the build every publish runs (package.json deploy:*).
+// The metafile lands in .build/.perfbudget for 2b and for a human to open.
 let dryOut = "";
 let dryRunFailed = false;
 try {
-  // One dry-run writes index.js for the route harness's prebuiltWorkerDir and
-  // the upload-format worker.bundle for `check startup`. They are different
-  // formats; the profiler cannot consume the plain JavaScript entrypoint.
-  dryOut = execFileSync(
-    ...wranglerCommand(
-      await siteWranglerArgs(["deploy", "--dry-run", "--outdir", ".build/.perfbudget", "--outfile", ".build/.perfbudget/worker.bundle", "--metafile"]),
-    ),
-    { encoding: "utf8" },
-  );
+  execFileSync(process.execPath, ["tools/build.ts"], { stdio: "inherit", env: { ...process.env, BUILD_CACHE: "0" } });
+  const { metafile } = await writeBuildOutput();
+  await mkdir(".build/.perfbudget", { recursive: true });
+  await writeFile(".build/.perfbudget/bundle-meta.json", JSON.stringify(metafile));
+  // cf prints its upload table, gzip line included, on STDERR, so both streams
+  // are read: stdout alone parsed as "could not read bundle gzip" and passed.
+  const dry = spawnSync(...installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"]), { encoding: "utf8" });
+  dryOut = `${dry.stdout}\n${dry.stderr}`;
+  if (dry.status !== 0) throw new Error(`cf dry-run exited ${dry.status}`);
 } catch (e) {
-  dryOut = (e.stdout || "") + "\n" + (e.stderr || "");
+  dryOut = (e.stdout || "") + "\n" + (e.stderr || "") + "\n" + (e.message || "");
   dryRunFailed = true;
 }
 
@@ -244,7 +251,9 @@ try {
 // measuring one byte. Its sibling perf-snapshot had the identical bug and
 // reported "No change, 0 files" for a full run.
 if (dryRunFailed) {
-  bad(`wrangler dry-run failed, so NO budget below was measured. Its output ended:\n        ${dryOut.trim().split("\n").slice(-6).join("\n        ")}`);
+  bad(
+    `build, bundle or cf dry-run failed, so NO budget below was measured. Its output ended:\n        ${dryOut.trim().split("\n").slice(-6).join("\n        ")}`,
+  );
 }
 const gz = dryOut.match(/gzip:\s*([\d.]+)\s*KiB/);
 let overBudget = false;
@@ -258,52 +267,42 @@ if (gz) {
     );
   else ok(`worker bundle ${kib.toFixed(2)} KiB gzip (advisory alert at ${alertAt.toFixed(2)} KiB)`);
 } else {
-  warn("could not read bundle gzip from wrangler dry-run (offline/unauth?); skipping bundle-size check");
+  warn("could not read bundle gzip from cf's dry-run; skipping bundle-size check");
 }
 
-// 2a) startup CPU, from `wrangler check startup` ------------------------------
+// 2a) startup CPU, from `cf workers check` ------------------------------------
 // The check above measures how BIG the Worker is; this one measures what that
 // size costs at cold start, which is the constraint the size was ever a proxy
-// for. Available since 2026-07-30 and it needs no credential.
+// for. It needs no credential.
 //
 // The repo's standing conclusion is that cold start here is not eval-bound
 // (measured 2026-07-28, when lazy route imports were tried and bought nothing
 // but +27KB of wrappers). That was reasoned from bundle structure; this
 // measures it directly, and it agrees: ~8ms of active startup CPU against a
 // 400ms platform limit, on a Worker whose bundle grew 57% in the interim.
+// It read 17.65 ms on 2026-12-06 (median of 20), for esbuild's bundle and
+// Bun's alike, when this moved from `wrangler check startup`.
 //
-// Runs on the prebuilt bundle from the dry-run above, so it adds no build.
+// Profiles the Build Output tree from step 2, so it adds no build.
 try {
-  const startOut = execFileSync(
-    ...wranglerCommand(
-      await siteWranglerArgs([
-        "check",
-        "startup",
-        "--workerBundle",
-        ".build/.perfbudget/worker.bundle",
-        "--outfile",
-        ".build/.perfbudget/worker-startup.cpuprofile",
-      ]),
-    ),
-    { encoding: "utf8" },
-  );
-  // "│   Active: 9.6 ms (including 0.0 ms garbage collection)"
-  const active = startOut.match(/Active:\s*([\d.]+)\s*ms/);
-  if (active) {
-    const ms = parseFloat(active[1]);
+  const startOut = execFileSync(...installedCfCommand(["workers", "check", "--prebuilt", "--outfile", ".build/.perfbudget/worker-startup.cpuprofile"]), {
+    encoding: "utf8",
+  });
+  const ms = asNumber(asRecord(asRecord(JSON.parse(startOut))?.startup)?.activeTimeMs);
+  if (ms !== null) {
     ms > WORKER_STARTUP_ALERT_MS
       ? warn(
           `worker startup ${ms.toFixed(1)} ms active CPU > ${WORKER_STARTUP_ALERT_MS} ms advisory alert — open .build/.perfbudget/worker-startup.cpuprofile in Chrome DevTools for the flamegraph`,
         )
       : ok(`worker startup ${ms.toFixed(1)} ms active CPU (advisory alert at ${WORKER_STARTUP_ALERT_MS} ms, platform limit 400 ms)`);
   } else {
-    warn("could not read active CPU from `wrangler check startup`; skipping the startup check");
+    warn("could not read startup.activeTimeMs from `cf workers check`; skipping the startup check");
   }
 } catch (e) {
-  warn(`\`wrangler check startup\` did not run (${(e.message || "").split("\n")[0]}); skipping the startup check`);
+  warn(`\`cf workers check\` did not run (${(e.message || "").split("\n")[0]}); skipping the startup check`);
 }
 
-// 2b) bundle attribution, from esbuild's metafile (--metafile, above) ---------
+// 2b) bundle attribution, from Bun's metafile (step 2, esbuild's shape) -------
 // The gzip number above says the bundle grew; it cannot say WHAT grew. The
 // metafile carries per-input bytes, so the advisory can name the modules
 // instead of leaving a number for someone to bisect by hand. Attribution only

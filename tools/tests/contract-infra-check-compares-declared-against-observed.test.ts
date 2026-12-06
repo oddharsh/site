@@ -281,12 +281,19 @@ test("tree tier: a declared deploy command that lost a provisioning pin fails, f
 // deploy-direct-loses-provision-pin control dropped --x-provision=false from
 // deploy:direct and the whole suite stayed green.
 const PUBLISHES = /\b(?:wrangler(?:\.js)?|deploy-wrangler\.sh)\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
+// cf publishes with `deploy` or `workers versions create`, and the second has
+// no switch for provisioning (gotcha 50). So a cf publish must upload a tree
+// that tools/lib/build-output.ts wrote in the same command, since that is where
+// assertNothingToProvision runs, and `cf deploy` also turns provisioning off.
+const CF_PUBLISHES = /\bcf\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
+const pinsFor = (cmd: string) =>
+  CF_PUBLISHES.test(cmd) ? ["tools/lib/build-output.ts", "--prebuilt", ...(/\bcf\s+deploy\b/.test(cmd) ? ["--provision=false"] : [])] : PROVISIONING_PINS;
 test("tree tier: every committed command that publishes a Worker pins provisioning off", () => {
   const commands: [string, string][] = [];
   const manifests = repoFiles(["package.json", "*/package.json"]);
   for (const file of manifests) {
     for (const [name, cmd] of Object.entries<string>(JSON.parse(readFileSync(new URL(file, ROOT), "utf8")).scripts ?? {})) {
-      if (PUBLISHES.test(cmd) && !cmd.includes("--dry-run")) commands.push([`${file} scripts.${name}`, cmd]);
+      if ((PUBLISHES.test(cmd) || CF_PUBLISHES.test(cmd)) && !cmd.includes("--dry-run")) commands.push([`${file} scripts.${name}`, cmd]);
     }
   }
   const aux = readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").match(/^const DEPLOY = "([^"]+)";$/m)?.[1];
@@ -295,7 +302,11 @@ test("tree tier: every committed command that publishes a Worker pins provisioni
 
   // 5 on 2026-10-29: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds
   assert.ok(commands.length >= 5, `found ${commands.length} publishing commands; the scan has stopped matching`);
-  const missing = commands.flatMap(([where, cmd]) => PROVISIONING_PINS.filter((f) => !cmd.includes(f)).map((f) => `${where} publishes without ${f}: ${cmd}`));
+  const missing = commands.flatMap(([where, cmd]) =>
+    pinsFor(cmd)
+      .filter((f) => !cmd.includes(f))
+      .map((f) => `${where} publishes without ${f}: ${cmd}`),
+  );
   assert.deepEqual(missing, [], "a deploy path may never create Cloudflare resources; resources come from bun run infra:apply");
 });
 
