@@ -379,6 +379,6 @@ try {
     await browser.close();
   }
 } finally {
-  for (const side of [base, head]) side.stop();
+  await Promise.all([base, head].map((side) => side.stop()));
 }
 process.exit(code);
