@@ -687,7 +687,7 @@ try {
     await browser.close();
   }
 } finally {
-  site.stop();
+  await site.stop();
 }
 
 process.exit(code);
