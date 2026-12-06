@@ -1,6 +1,6 @@
 // ── browser:check --changed reads the pages a diff reaches, or all of them ───
 import { assert, test } from "./contract-shared.ts";
-import { pageOf, reach, rereadsEverything } from "../lib/browser-pages.ts";
+import { pageOf, reach, rereadsEverything, seededPages } from "../lib/browser-pages.ts";
 
 const sources = new Map([
   ["src/pages/lwe/dac.html", '<link href="/luna.css"><script src="/lwe/ask.js"></script><script src="/nav.js"></script>'],
@@ -56,4 +56,20 @@ test("act:check: its own script and budget reread every page, and the other chec
   assert.deepEqual(reach(["tools/check-interactions.ts", "tools/check-browser.ts", "config/interaction-budget.json", "config/browser-budget.json"], sources), {
     pages: [],
   });
+});
+
+test("both checks: a change to how workerd boots the site rereads every page, since both sides of the served diff boot through it", () => {
+  for (const check of ["browser", "act"] as const) {
+    assert.equal(rereadsEverything(["tools/lib/workerd-serve.ts"], check), "tools/lib/workerd-serve.ts changes how pages are read");
+    assert.equal(rereadsEverything(["tools/lib/workerd-boot.ts"], check), "tools/lib/workerd-boot.ts changes how pages are read");
+    assert.equal(rereadsEverything(["tools/lib/workerd-lane.ts"], check), undefined);
+  }
+});
+
+test("browser:check: a change to how seeded rows render reaches the pages that draw them, and act:check seeds none", () => {
+  assert.deepEqual(seededPages(["tools/lib/worst-case.ts"], "browser"), ["/guestbook", "/serendipity"]);
+  assert.deepEqual(seededPages(["serendipity/companies.ts", "src/worker/home.ts"], "browser"), ["/serendipity"]);
+  assert.deepEqual(seededPages(["src/worker/guestbook.ts", "serendipity/serendipity.ts"], "browser"), ["/guestbook", "/serendipity"]);
+  assert.deepEqual(seededPages(["src/worker/home.ts", "tools/lib/changed-pages.ts"], "browser"), []);
+  assert.deepEqual(seededPages(["tools/lib/worst-case.ts", "serendipity/serendipity.ts"], "act"), []);
 });

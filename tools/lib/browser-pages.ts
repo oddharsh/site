@@ -61,7 +61,31 @@ const SHARED = [
   /^config\/bun-pin\.json$/,
   // The flags the check runs with.
   /^\.github\/workflows\/ci\.yml$/,
+  // Both sides of the served diff boot through this checkout's copies, so a
+  // change to how workerd serves the site moves both sides alike.
+  /^tools\/lib\/workerd-(boot|serve)\.ts$/,
 ];
+
+/**
+ * Sources that move only what the rows browser:check seeds (lib/worst-case.ts)
+ * render, and the pages that draw those rows. The served diff boots both
+ * sides with empty D1, where such a change moves no byte (gotcha 97).
+ * act:check seeds nothing, so it has none.
+ */
+const SEEDED: Record<Check, [RegExp, string[]][]> = {
+  browser: [
+    [/^tools\/lib\/worst-case\.ts$/, ["/guestbook", "/serendipity"]],
+    [/^serendipity\//, ["/serendipity"]],
+    [/^src\/worker\/guestbook\.ts$/, ["/guestbook"]],
+  ],
+  act: [],
+};
+
+/** The pages whose seeded rows `changed` can redraw. */
+export function seededPages(changed: string[], check: Check): string[] {
+  const pages = SEEDED[check].flatMap(([re, reached]) => (changed.some((f) => re.test(f)) ? reached : []));
+  return [...new Set(pages)].sort();
+}
 
 /** /lwe/dac for src/pages/lwe/dac.html, /lwe for src/pages/lwe/index.html. */
 export function pageOf(file: string): string {
@@ -141,7 +165,9 @@ export async function changedPages(options: { root: string; ref: string; sample:
     console.log(`${name}: ${reached.all}; ${served.pages.length} page(s) serve different bytes than ${ref} (diffed in ${took})`);
     reached = served;
   }
-  const pages = reached.pages;
+  const seeded = seededPages(changed, check).filter((p) => every.includes(p) && !reached.pages.includes(p));
+  if (seeded.length) console.log(`${name}: ${seeded.join(", ")} draw seeded rows the change can move`);
+  const pages = [...reached.pages, ...seeded];
   const turn = n && parseInt(git("rev-parse", "HEAD")[0].slice(0, 8), 16) % n;
   const others = n ? every.filter((p) => !pages.includes(p)).filter((_, i) => i % n === turn) : [];
   console.log(
@@ -170,15 +196,13 @@ async function servedChange(root: string, ref: string, every: string[]): Promise
     // allSettled: a side that failed to boot must not leave the other's workerd
     // running under the check that carries on reading every page.
     const [base, head] = await Promise.allSettled([bootSite({ root: dir, seed: false }), bootSite({ root, seed: false })]);
-    const stopBooted = () => {
-      for (const boot of [base, head]) if (boot.status === "fulfilled") boot.value.stop();
-    };
+    const stopBooted = () => Promise.all([base, head].flatMap((boot) => (boot.status === "fulfilled" ? [boot.value.stop()] : [])));
     if (base.status === "rejected") {
-      stopBooted();
+      await stopBooted();
       throw base.reason;
     }
     if (head.status === "rejected") {
-      stopBooted();
+      await stopBooted();
       throw head.reason;
     }
     const [before, after] = [base.value, head.value];
@@ -187,8 +211,7 @@ async function servedChange(root: string, ref: string, every: string[]): Promise
       for (const path of every) if (!(await servesSameDocument(before.url, after.url, path))) pages.push(path);
       return { pages };
     } finally {
-      before.stop();
-      after.stop();
+      await Promise.all([before.stop(), after.stop()]);
     }
   } catch (e) {
     return { all: `the served diff failed (${e instanceof Error ? e.message.split("\n")[0] : e})` };
