@@ -113,6 +113,8 @@ function varsOf(toml: Record<string, unknown>): Record<(typeof VAR_NAMES)[number
 export async function bootCal() {
   const toml = asRecord(Bun.TOML.parse(readFileSync(CONFIG, "utf8"))) ?? {};
   const vars = varsOf(toml);
+  const doorFetch: typeof fetch = (globalThis as Record<symbol, any>)[DOOR_FETCH];
+  if (typeof doorFetch !== "function") throw new Error("cal harness: preload.ts did not capture bun's fetch; run the suite from cal/");
   const scratch = mkdtempSync(join(tmpdir(), "cal-workerd-"));
   let workerd: Awaited<ReturnType<typeof startWorkerd>>;
   try {
@@ -124,8 +126,6 @@ export async function bootCal() {
     throw error;
   }
   const door = `http://127.0.0.1:${workerd.ports.get("http")}`;
-  const doorFetch: typeof fetch = (globalThis as Record<symbol, any>)[DOOR_FETCH];
-  if (typeof doorFetch !== "function") throw new Error("cal harness: preload.ts did not capture bun's fetch; run the suite from cal/");
 
   const kv = async (method: string, args: unknown[]) => {
     const response = await doorFetch(`${door}/kv/${method}`, { method: "POST", body: JSON.stringify(args) });
@@ -153,8 +153,10 @@ export async function bootCal() {
   const env: CalEnv = { ...vars, BOOKINGS, COUNTER };
   return {
     env,
-    close: () => {
-      workerd.stop();
+    // stop() resolves on workerd's exit, after it flushes data/; deleting
+    // scratch any sooner let the flush recreate it (gotcha in workerd-boot.ts).
+    close: async () => {
+      await workerd.stop();
       rmSync(scratch, { recursive: true, force: true });
     },
     // Start a test with an empty pool. Storage is shared across the tests in a

@@ -24,8 +24,8 @@
 //
 // WHY A DETACHED WORKTREE. The candidate has to be INSTALLED to be tested: the
 // route oracle imports `createTestHarness` from "wrangler" and cal's suite
-// boots the same harness, so pointing an env var at another entry file would
-// test the bundler and skip the two gates that matter. `bun add` in a
+// boots the workerd binary the install resolves, so pointing an env var at
+// another entry file would test the bundler and skip the two gates that matter. `bun add` in a
 // throwaway checkout of HEAD is the honest install, and a detached worktree in
 // the temp directory is the shape gotcha 44 prescribes for exactly this: it
 // resolves nothing from this tree's node_modules. It is removed in `finally`.
