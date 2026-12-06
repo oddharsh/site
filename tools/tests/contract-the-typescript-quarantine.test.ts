@@ -133,24 +133,21 @@ test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", as
 // very costs the report would otherwise be reading off a different engine. It
 // also stubs `cloudflare:workers` through node's module.registerHooks.
 //
-// THE SIXTH, taken 2026-11-10: `browser:check` (tools/check-browser.ts). It
-// boots the same createTestHarness the route oracle does, so the 2026-09-16
-// measurement above is its reason too.
-//
+// THE SIXTH, taken 2026-11-10: `browser:check` (tools/check-browser.ts), and
 // THE SEVENTH, taken 2026-11-20: `act:check` (tools/check-interactions.ts),
-// which boots the same harness for the same reason.
+// booted createTestHarness. Both were given back on 2026-12-04, when they moved
+// to the bare workerd boot in tools/lib/workerd-boot.ts and to bun; Playwright
+// launched Chrome (with CDP) and WebKit under bun that day.
 //
 // THE EIGHTH, taken 2026-11-21: `test:workerd` (tools/test-workerd.ts). It
 // drives miniflare's dispatchFetch, so the 2026-09-16 measurement above is its
 // reason too (tools/lib/harness-dispatch.ts has the table).
 //
-// THE NINTH, taken 2026-11-23: `paint:diff` (tools/paint-diff.ts). It boots a
-// harness for the base and one for HEAD through tools/paint-serve.ts, spawned
-// as node children from the module, so the 2026-09-16 measurement above is its
-// reason too and the scan below sees only the package script.
-//
-// THE TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), which
-// boots its two checkouts the same way, through tools/lib/serve-checkout.ts.
+// THE NINTH, taken 2026-11-23: `paint:diff` (tools/paint-diff.ts), and THE
+// TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), booted a
+// harness for the base and one for HEAD through node children. Both were given
+// back on 2026-12-04, when each side moved to the bare workerd boot
+// (tools/lib/workerd-boot.ts, its `root` option).
 //
 // THE ELEVENTH, taken 2026-11-28: `twin:bench` (tools/twin-bench.ts), which
 // drives Playwright in three engines the way browser:check does.
@@ -170,19 +167,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, [
-    "act:check",
-    "browser:check",
-    "cpu:sweep",
-    "minify:diff",
-    "paint:diff",
-    "parity:diff",
-    "routes:check",
-    "routes:check:remote",
-    "test:node",
-    "test:workerd",
-    "twin:bench",
-  ]);
+  assert.deepEqual(nodeScripts, ["cpu:sweep", "minify:diff", "routes:check:remote", "test:node", "test:workerd", "twin:bench"]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {

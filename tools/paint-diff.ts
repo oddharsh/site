@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // paint-diff.ts: `bun run paint:diff <base-checkout>`. What a PR does to first
 // contentful paint, layout shift and time to first byte, page by page, against
 // the merge base.
@@ -13,8 +13,8 @@
 // a new stylesheet blocks it. perf-diff.yml posts it beside the wire-size diff,
 // and like that diff it fails on nothing.
 //
-// Both checkouts boot their own Worker (tools/paint-serve.ts, copied into the
-// base so the boot is the same code), and the pages read are the ones whose
+// Both checkouts boot their own Worker in bare workerd (lib/workerd-boot.ts,
+// HEAD's boot code reading each checkout's own config and toolchain), and the pages read are the ones whose
 // served document differs. An /a/ URL names its bytes, so a changed stylesheet
 // or script changes every document that links it (served-pages.ts has the
 // replay). Each page loads --runs times from each side, base and HEAD back to
@@ -46,7 +46,7 @@ import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { comparePages } from "./lib/changed-pages.ts";
 import { FLOOR, METRICS, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
-import { serveCheckout } from "./lib/serve-checkout.ts";
+import { bootSite } from "./lib/workerd-boot.ts";
 import type { Metric, Pairs, Verdict } from "./lib/paint-diff.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -327,7 +327,7 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
     "",
     `<details><summary>How a change is called moved, and the controls (${Math.round(seconds)} s)</summary>`,
     "",
-    `Each change is the median of HEAD minus base over the ${runs} pairs. It is **moved** when a sign test puts the split under p ${P_MAX} and the median is at least ${FLOOR.fcp} ms of FCP, ${FLOOR.cls} of CLS or ${FLOOR.ttfb} ms of TTFB (tools/lib/paint-diff.ts). TTFB is how long the Worker takes to send a document's headers, timed from Node before each load, since Chrome's emulated latency hides anything under it. Advisory: nothing here fails the PR.`,
+    `Each change is the median of HEAD minus base over the ${runs} pairs. It is **moved** when a sign test puts the split under p ${P_MAX} and the median is at least ${FLOOR.fcp} ms of FCP, ${FLOOR.cls} of CLS or ${FLOOR.ttfb} ms of TTFB (tools/lib/paint-diff.ts). TTFB is how long the Worker takes to send a document's headers, timed from the runner process before each load, since Chrome's emulated latency hides anything under it. Advisory: nothing here fails the PR.`,
     "",
     "The same-document pages are a slice of the unchanged ones, turned by the HEAD commit so each push reads different ones. Identical bytes make them a placebo: a move there is the runner or the serving path, never the document.",
     "",
@@ -342,7 +342,7 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
 }
 
 const started = performance.now();
-const [base, head] = await Promise.all([serveCheckout(baseDir), serveCheckout(root)]);
+const [base, head] = await Promise.all([bootSite({ root: baseDir, seed: false }), bootSite({ seed: false })]);
 let code = 0;
 try {
   const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
@@ -379,6 +379,6 @@ try {
     await browser.close();
   }
 } finally {
-  for (const side of [base, head]) side.stop();
+  await Promise.all([base, head].map((side) => side.stop()));
 }
 process.exit(code);
