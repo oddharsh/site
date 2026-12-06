@@ -488,7 +488,7 @@ async function withSite<T>(mode: "replay" | "capture", use: (base: string) => Pr
       await seedSerendipity(site);
       return await use(site.url);
     } finally {
-      site.stop();
+      await site.stop();
     }
   } finally {
     rmSync(bundle, { recursive: true, force: true });
