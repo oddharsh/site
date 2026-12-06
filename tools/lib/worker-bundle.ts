@@ -87,6 +87,17 @@ export function composeSourceMaps(outer: RawMap, inner: RawMap): RawMap {
   return { version: 3, sources: inner.sources, sourcesContent: inner.sourcesContent, names, mappings: encode(lines) };
 }
 
+// Bun.build lists a metafile's inputs in the order its parser threads finish,
+// so two builds of one tree wrote the same entries in different orders
+// (build:equivalence, seed 1, 2026-12-06) while the bundle stayed identical.
+// Sorted by path, the file is a function of the tree like the rest of .build.
+type Metafile = { inputs: Record<string, unknown>; outputs: Record<string, { inputs: Record<string, unknown>; [field: string]: unknown }> };
+const byKey = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+export const sortedMetafile = (meta: Metafile): Metafile => ({
+  inputs: byKey(meta.inputs),
+  outputs: byKey(Object.fromEntries(Object.entries(meta.outputs).map(([name, out]) => [name, { ...out, inputs: byKey(out.inputs) }]))),
+});
+
 // Writes outFile, outFile.map and bundle-meta.json (Bun's metafile, which has
 // esbuild's shape) beside it. Map sources are relative to outFile's directory,
 // as wrangler's were (`../src/worker/index.ts` from .build/worker/).
@@ -126,7 +137,7 @@ export async function bundleWorker(entry: string, outFile: string): Promise<{ by
   await Promise.all([
     writeFile(outFile, code),
     writeFile(`${outFile}.map`, JSON.stringify(composed)),
-    writeFile(`${outDir}/bundle-meta.json`, JSON.stringify(built.metafile)),
+    writeFile(`${outDir}/bundle-meta.json`, JSON.stringify(sortedMetafile(built.metafile))),
   ]);
   return { bytes: Buffer.byteLength(code), modules: Object.keys(built.metafile.inputs).length };
 }

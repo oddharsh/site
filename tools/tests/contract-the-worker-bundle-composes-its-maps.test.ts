@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decode, encode } from "@jridgewell/sourcemap-codec";
 import { assert, test } from "./contract-shared.ts";
-import { bundleWorker, composeSourceMaps } from "../lib/worker-bundle.ts";
+import { bundleWorker, composeSourceMaps, sortedMetafile } from "../lib/worker-bundle.ts";
 
 test("composition looks each segment up in the inner map, and drops what it cannot place", () => {
   const inner = {
@@ -79,3 +79,8 @@ test(
     assert.equal(map.names[call?.[4] ?? -1], "shout");
   },
 );
+
+test("the metafile is written in path order, whatever order Bun's parser threads finished in", () => {
+  const sorted = sortedMetafile({ inputs: { "b.ts": 2, "a.ts": 1 }, outputs: { "./index.js": { bytes: 9, inputs: { "b.ts": 2, "a.ts": 1 } } } });
+  assert.equal(JSON.stringify(sorted), '{"inputs":{"a.ts":1,"b.ts":2},"outputs":{"./index.js":{"bytes":9,"inputs":{"a.ts":1,"b.ts":2}}}}');
+});
