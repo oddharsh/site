@@ -57,19 +57,20 @@ function run(cmd: string, args: string[]): string {
 const sha = run("git", ["rev-parse", "--verify", `${positionals[0] ?? "HEAD"}^{commit}`]);
 const checkRuns = `repos/{owner}/{repo}/commits/${sha}/check-runs?check_name=${encodeURIComponent(CHECK_NAME)}`;
 
-// Wait for a completed run of any conclusion (on bd32561a it appeared already
-// complete, 67 s after the commit); a failed build then falls through to the
-// "no successful run" exit below.
-const POLL_MS = 15_000;
-const deadline = Date.now() + waitSeconds * 1000;
-while (run("gh", ["api", checkRuns, "--jq", '.check_runs[] | select(.status == "completed") | .conclusion']) === "") {
-  if (Date.now() >= deadline) break;
-  console.log(`routes:check:remote: waiting for "${CHECK_NAME}" on ${sha.slice(0, 8)}`);
-  await sleep(POLL_MS);
-}
 // A rerun adds a second check run; any successful one names a version built
 // from this commit. jq selects them, so what comes back is plain summary text.
-const summaries = run("gh", ["api", checkRuns, "--jq", '.check_runs[] | select(.status == "completed" and .conclusion == "success") | .output.summary']);
+// Poll until one succeeds or the deadline passes (on bd32561a the run appeared
+// already complete, 67 s after the commit). A failed run is no reason to stop
+// early, since a rerun of it may still be in progress.
+const successes = '.check_runs[] | select(.status == "completed" and .conclusion == "success") | .output.summary';
+const POLL_MS = 15_000;
+const deadline = Date.now() + waitSeconds * 1000;
+let summaries = run("gh", ["api", checkRuns, "--jq", successes]);
+while (summaries === "" && Date.now() < deadline) {
+  console.log(`routes:check:remote: waiting for "${CHECK_NAME}" on ${sha.slice(0, 8)}`);
+  await sleep(POLL_MS);
+  summaries = run("gh", ["api", checkRuns, "--jq", successes]);
+}
 const previewUrl = summaries.match(/^Preview URL: (https:\/\/\S+)$/m)?.[1];
 if (previewUrl === undefined) {
   console.error(
