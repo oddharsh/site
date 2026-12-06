@@ -9,8 +9,8 @@
 // booted the Worker through wrangler's createTestHarness instead, which is
 // Miniflare: a Node process that writes workerd's config, shims bindings and
 // routes static assets before workerd sees a request. Both ran in CI from #2042
-// and agreed on every run; routes:check:remote (check-routes-harness.ts) still
-// boots Miniflare, because only its proxy reaches production bindings.
+// and agreed on every run. routes:check:remote runs the rows this cannot see
+// against a preview URL (check-routes-preview.ts).
 //
 // What it cannot see: serve boots one Worker and a fixed set of config keys
 // (lib/workerd-serve.ts drops the rest and prints them), so a route that needs a

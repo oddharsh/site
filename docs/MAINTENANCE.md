@@ -539,19 +539,24 @@ answer is Cloudflare Access on the hostname, not deleting the guard.
 ### Local dev and the route oracle against production data
 
 ```bash
-bun run dev:remote            # wrangler dev, KV/R2/Browser bindings remote
-bun run routes:check:remote   # the oracle, with those bindings
+bun run dev:remote                  # wrangler dev, KV/R2/Browser bindings remote
+bun run routes:check:remote [sha]   # the remote rows, on that commit's preview URL
 ```
 
-Both derive a config with `tools/gen-remote-config.ts` and never commit it
-(`.wrangler.remote.jsonc`, gitignored). Your Worker code still runs locally; the
-binding calls hop to the real resource.
+`dev:remote` derives a config with `tools/gen-remote-config.ts` and never
+commits it (`.wrangler.remote.jsonc`, gitignored). Your Worker code still runs
+locally; the binding calls hop to the real resource.
 
-`routes:check:remote` un-skips the six rows `verify-routes.ts` marks `remote`
-(`/lens/fetch`, `/lens/shot`, `/around/json`, `/photos`, `/images/full/<key>`),
-whose assertions depend on content a local Worker structurally cannot have.
-Plain `bun run routes:check` stays the CI gate and stays honest about what it
-skips.
+`routes:check:remote` runs the rows `verify-routes.ts` marks `remote`, whose
+assertions depend on content a local Worker structurally cannot have: the
+signing directory, `/around/json`, `/photos` and `/images/full/<key>`. It
+reads the commit's preview URL from its Workers Builds check run, so push first
+and wait for that build. A preview runs production's bindings and secrets, so
+all four can pass, and it needs only `gh`, no Cloudflare credential. It skips
+`/lens/fetch` and `/lens/shot` (`writesOnGet`): on a cache miss their GET
+writes the lens KV cache production reads, and the write guard above lets a GET
+through. The post-deploy sweep against production still asserts both. Plain
+`bun run routes:check` stays the CI gate and stays honest about what it skips.
 
 Three things the generator does on purpose:
 
@@ -1561,11 +1566,11 @@ empty local KV/R2/D1 means a passing `/images/manifest.json` says the manifest
 builder works, not that the photos are there. The production sweep is still the
 one that sees real content.
 
-`bun run routes:check:remote` closes **part** of that gap on the workstation: it
-boots Wrangler's `createTestHarness()` (Miniflare) on a config whose KV/R2/Browser bindings reach production,
-sets `VERIFY_REMOTE=1`, and includes the remote rows. It cannot run in CI (remote
-bindings need a write-capable token) so `bun run routes:check` remains the merge
-gate. See "Local dev and the route oracle against production data" above.
+`bun run routes:check:remote` closes that gap before the merge: it runs the
+remote rows against the branch's preview URL, which carries production's
+bindings and secrets. See "Local dev and the route oracle against production
+data" above. Until 2026-12-05 it ran them in Miniflare with remote bindings,
+which closed only part of it, and `dev:remote` still has that limit:
 
 **Part, and the boundary matters.** Remote bindings cover KV, R2, D1, and Browser
 Run. They explicitly do NOT cover secrets, vars, Durable Objects, Workflows,
@@ -1580,9 +1585,10 @@ static assets, version metadata, or Analytics Engine. So of the five rows:
 | `/lens/fetch` | the AadharshBot signing secret | no |
 
 The two `/lens` rows want `RN_SIGNING_KEY_JWK`, and a secret cannot be made
-remote by any flag. Getting those green locally means a `.dev.vars` file, which
-is gitignored and stays that way. The production sweep remains the only pass that
-sees everything.
+remote by any flag. Getting those green under `dev:remote` means a `.dev.vars`
+file, which is gitignored and stays that way. The preview run sees the secret,
+so it passes them; the production sweep remains the only pass that sees
+production's own version.
 
 ---
 
