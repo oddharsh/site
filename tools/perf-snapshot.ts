@@ -46,6 +46,7 @@
 // worse than no diff, because it looks like a finding.
 
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { wranglerCommand } from "./lib/wrangler-bin.ts";
@@ -97,10 +98,14 @@ async function walk(dir, filter) {
 
 async function record(outPath, label) {
   // One dry-run gives three things at once: the built tree (via build.command),
-  // the bundle's gzip total, and per-module attribution from the metafile build
-  // step 9 writes beside the bundle (wrangler ignores --metafile for a file it
-  // did not bundle). Its bytes are measured before oxc minifies, so compare a
-  // module against itself across commits, not against the gzip total.
+  // the bundle's gzip total, and per-module attribution from a metafile. Build
+  // step 9 writes one beside the bundle, and wrangler ignores --metafile for a
+  // file it did not bundle. A commit from before step 9 (2026-12-06) has no
+  // such file and wrangler bundles it, so --metafile stays: perf-diff measures
+  // the merge base with this script too, and without it the base reads 0
+  // modules and fails. The two metafiles count bytes before and after
+  // minifying respectively, so a module compares with itself only within one
+  // pipeline.
   // perf-budget.ts runs the same command; they are separate processes because
   // one gates the deploy and the other reports on it, and coupling them would
   // mean a snapshot failure could redden a PR.
@@ -117,7 +122,7 @@ async function record(outPath, label) {
   // builds two commits that can disagree about which manager exists.
   let dryOut = "";
   try {
-    dryOut = execFileSync(...wranglerCommand(await siteWranglerArgs(["deploy", "--dry-run", "--outdir", DRYRUN_OUT])), { encoding: "utf8" });
+    dryOut = execFileSync(...wranglerCommand(await siteWranglerArgs(["deploy", "--dry-run", "--outdir", DRYRUN_OUT, "--metafile"])), { encoding: "utf8" });
   } catch (e) {
     dryOut = `${e.stdout || ""}\n${e.stderr || ""}`;
   }
@@ -154,7 +159,8 @@ async function record(outPath, label) {
   // Per-module bytes. This is the deterministic answer to "what grew", which the
   // gzip total alone can only pose as a question.
   try {
-    const meta = JSON.parse(await readFile(".build/worker/bundle-meta.json", "utf8"));
+    const built = ".build/worker/bundle-meta.json";
+    const meta = JSON.parse(await readFile(existsSync(built) ? built : `${DRYRUN_OUT}/bundle-meta.json`, "utf8"));
     const entry = Object.entries<{ inputs?: Record<string, { bytesInOutput?: number }> }>(meta.outputs).find(([n]) => n.endsWith(".js") && !n.endsWith(".map"));
     for (const [name, v] of Object.entries(entry?.[1]?.inputs ?? {})) {
       snapshot.worker.modules[name] = v.bytesInOutput ?? 0;
