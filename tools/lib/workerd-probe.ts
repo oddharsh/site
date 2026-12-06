@@ -31,12 +31,12 @@ const config :Workerd.Config = (
     );
     const workerd = await startWorkerd(["serve", join(dir, "config.capnp")], dir, ["http"], workerdBin());
     try {
-      const res = await fetch(`http://127.0.0.1:${workerd.ports.get("http")}/`);
+      const res = await fetch(`http://127.0.0.1:${workerd.ports.get("http")}/`, { signal: AbortSignal.timeout(60_000) });
       const body = await res.text();
       if (!res.ok) throw new Error(`probe worker answered ${res.status}: ${body.slice(0, 200)}`);
       return body.trim();
     } finally {
-      workerd.stop();
+      await workerd.stop();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
