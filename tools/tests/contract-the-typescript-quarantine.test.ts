@@ -123,8 +123,9 @@ test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", as
 // pin ddaa558, getWorker().fetch() reaches workerd only through an undici
 // Dispatcher that bun's fetch ignores, so the three contract tests that dispatch
 // through the harness re-run themselves in a node child when bun collects them.
-// It spawns from a module rather than a script, so the scan below cannot see it;
-// this paragraph and the module's header are its record.
+// It spawned from a module rather than a script, so the scan below could not
+// see it. It was given back on 2026-12-05, when those tests (four by then) moved
+// to the bare workerd boot (tools/lib/workerd-boot.ts, bootWorker) and to bun.
 //
 // THE FIFTH, taken 2026-10-08: `cpu:sweep` (tools/cpu-sweep.ts, which absorbed
 // tools/route-cpu.ts on 2026-10-09). It measures
@@ -141,7 +142,7 @@ test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", as
 //
 // THE EIGHTH, taken 2026-11-21: `test:workerd` (tools/test-workerd.ts). It
 // drives miniflare's dispatchFetch, so the 2026-09-16 measurement above is its
-// reason too (tools/lib/harness-dispatch.ts has the table).
+// reason too (gotcha 38 has the measurement).
 //
 // THE NINTH, taken 2026-11-23: `paint:diff` (tools/paint-diff.ts), and THE
 // TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), booted a

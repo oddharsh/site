@@ -211,8 +211,10 @@ skips it.
 38. **Bun is the toolchain; node stays for wrangler and the route oracle.**
     Wrangler refuses some subcommands under bun, and miniflare's
     `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
-    (oven-sh/bun#39247). Bun tests that dispatch through the harness wrap
-    their body in `underNode()`. Check support per command, never per tool.
+    (oven-sh/bun#39247). The contract tests that dispatched through the
+    harness wrapped their body in `underNode()` until 2026-12-05, when they
+    moved to bare workerd (`bootWorker`) and to bun. Check support per
+    command, never per tool.
     Wrangler's `createTestHarness()` hits the same bug: under bun it answers
     every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
     bun 1.4.4, node 26.13.1). That holds `routes:check:remote` and `test:workerd` on

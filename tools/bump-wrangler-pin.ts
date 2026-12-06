@@ -14,8 +14,7 @@
 //
 // THE GATES ARE THE CANARY LEG'S. canary-wrangler.ts already installs a
 // pkg.pr.new ref into a detached worktree and runs the dry-run bundle, the
-// route oracle, cal's suite and the harness-booting contract tests against
-// it, so this spawns that script with the resolved sha and reads its JSON. A
+// route oracle and cal's suite against it, so this spawns that script with the resolved sha and reads its JSON. A
 // `changed` verdict (the bundle moved while every gate passed) is still
 // proposable, and the PR body says by how many bytes; a `red` is not.
 //
