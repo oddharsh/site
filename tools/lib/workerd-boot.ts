@@ -25,11 +25,12 @@ import type * as WranglerBin from "./wrangler-bin.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const LISTEN_MS = 30_000;
+const EXIT_MS = 10_000;
 
 // The config of each Worker the site binds a class in, by its name.
 const OWNER_CONFIGS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "counter/wrangler.jsonc"]]);
 
-export type SiteBoot = { url: string; seed: string | null; stop(): void };
+export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void> };
 
 /**
  * Boots the site, or with `bundle` the dry-run directory already built (perf-budget's
@@ -46,8 +47,8 @@ export async function bootSite(opts: { root?: string; bundle?: string; seed: boo
     const sockets = opts.seed ? ["http", "seed"] : ["http"];
     const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(root));
     const at = (socket: string) => `http://127.0.0.1:${workerd.ports.get(socket)}`;
-    const stop = () => {
-      workerd.stop();
+    const stop = async () => {
+      await workerd.stop();
       rmSync(scratch, { recursive: true, force: true });
     };
     return { url: at("http"), seed: opts.seed ? at("seed") : null, stop };
@@ -129,14 +130,30 @@ export async function startWorkerd(
   cwd: string,
   sockets: string[],
   bin: string = workerdBin(),
-): Promise<{ ports: Map<string, number>; stop(): void }> {
+): Promise<{ ports: Map<string, number>; stop(): Promise<void> }> {
   const child = spawn(bin, [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", "ignore", "inherit", "pipe"] });
   try {
-    return { ports: await listenPorts(child, sockets), stop: () => child.kill() };
+    return { ports: await listenPorts(child, sockets), stop: () => exited(child) };
   } catch (error) {
-    child.kill();
+    await exited(child);
     throw error;
   }
+}
+
+// Resolves once the child has exited. SIGTERM is a request: workerd flushes its
+// data dir on the way out, so a caller that deletes that dir before the exit
+// event finds it recreated (data/ alone, measured 2026-12-06: 1 of 4 boots that
+// touched storage left one in $TMPDIR). SIGKILL after EXIT_MS bounds the wait.
+function exited(child: ReturnType<typeof spawn>): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => child.kill("SIGKILL"), EXIT_MS);
+    child.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill();
+  });
 }
 
 // fd 3 is --control-fd: workerd writes {"event":"listen","socket":<name>,"port":N}
