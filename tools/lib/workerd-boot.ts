@@ -15,7 +15,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { crossScriptBindings, siteCapnp, workerdBin } from "./workerd-serve.ts";
@@ -34,15 +34,18 @@ export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void>
 
 /**
  * Boots the site, or with `bundle` the dry-run directory already built (perf-budget's
- * .build/.perfbudget). `seed` adds the D1 seeder socket that d1Seeder() talks to.
+ * .build/.perfbudget, or an absolute path). `seed` adds the D1 seeder socket that
+ * d1Seeder() talks to. `secrets` binds as text beside the config's vars, the way
+ * production binds a secret.
  */
-export async function bootSite(opts: { root?: string; bundle?: string; seed: boolean }): Promise<SiteBoot> {
+export async function bootSite(opts: { root?: string; bundle?: string; seed: boolean; secrets?: Record<string, string> }): Promise<SiteBoot> {
   const root = opts.root ?? ROOT;
   const scratch = mkdtempSync(join(tmpdir(), "workerd-site-"));
   try {
     const config: typeof SiteConfig = await import(join(root, "tools/lib/site-config.ts"));
-    const bundleDir = opts.bundle === undefined ? await dryRun(root, config, join(scratch, "dry-run")) : join(root, opts.bundle);
-    const site = config.withoutRemoteOnly(await config.siteConfig());
+    const bundleDir = opts.bundle === undefined ? await dryRun(root, config, join(scratch, "dry-run")) : resolve(root, opts.bundle);
+    const configured = config.withoutRemoteOnly(await config.siteConfig());
+    const site = opts.secrets === undefined ? configured : { ...configured, vars: { ...asRecord(configured.vars), ...opts.secrets } };
     const capnp = await writeConfig(scratch, root, site, join(bundleDir, "index.js"), opts.seed);
     const sockets = opts.seed ? ["http", "seed"] : ["http"];
     const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(root));
