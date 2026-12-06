@@ -65,21 +65,21 @@ const scratch = mkdtempSync(join(tmpdir(), "routes-workerd-"));
 let code = 1;
 try {
   const served = await startWorkerd(["serve", configPath, "--experimental", "-s", "http=127.0.0.1:0", "--data-dir", join(scratch, "data")], root, ["http"]);
-  const rows = (() => {
+  const rows = await (async () => {
     try {
       return verify(`http://127.0.0.1:${served.ports.get("http")}`, "rows.json");
     } finally {
-      served.stop();
+      await served.stop();
     }
   })();
   const { known, fresh, stale } = sortRows(rows, GAPS);
 
   const whole = await bootSite({ bundle: values.prebuilt, seed: false });
-  const wholeRows = (() => {
+  const wholeRows = await (async () => {
     try {
       return verify(whole.url, "whole.json");
     } finally {
-      whole.stop();
+      await whole.stop();
     }
   })();
   const broken = wholeRows.filter((row) => !row.pass && !row.flaky);
