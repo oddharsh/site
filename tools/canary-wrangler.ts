@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 // bun run canary:wrangler [--ref main|<sha>|<pr>] [--json <path>] [--keep]
 //
-// Wrangler's MAIN, or any commit or pull request of it, run through the four
+// Wrangler's MAIN, or any commit or pull request of it, run through the three
 // gates this repository already holds a wrangler release to: the dry-run
-// bundle, the route oracle, cal's suite on the workerd wrangler resolves, and
-// the contract tests that boot wrangler's test harness (lib/harness-tests.ts). The
-// fourth joined on 2026-09-30, after ddaa558 cleared the first three and
-// failed `validate` on the fourth's three files.
+// bundle, the route oracle, and cal's suite on the workerd wrangler resolves. A
+// fourth gate ran the contract tests that booted wrangler's test harness from
+// 2026-09-30, after ddaa558 cleared the first three and failed `validate` on
+// those files.
+// It came out on 2026-12-05, when the last of them moved to bare workerd
+// (lib/workerd-boot.ts) and no contract test opened the harness any more.
 //
 // WHERE THE BUILD COMES FROM. cloudflare/workers-sdk publishes every commit
 // and every PR to pkg.pr.new (their CONTRIBUTING.md, "PR Previews"), so
@@ -62,7 +64,6 @@ import { fileURLToPath } from "node:url";
 import { suiteCounts, suiteCountsText } from "./lib/bun-gates.ts";
 import { interpretZstdProbe } from "./lib/bun-pin.ts";
 import { outputTail } from "./lib/output-tail.ts";
-import { HARNESS_TEST_FLOOR, harnessTests, testArgv } from "./lib/harness-tests.ts";
 import { WRANGLER_WATCHES, interpretTemporalProbe, watchMoved, watchRow, watchSignature } from "./lib/upstream-watches.ts";
 import type { WatchResult } from "./lib/upstream-watches.ts";
 import { wranglerPin } from "./lib/wrangler-provenance.ts";
@@ -280,9 +281,7 @@ try {
   }
 
   // ------------------------------------------------------------------------
-  // 3. cal's suite, under bun. Since 2026-12-05 it boots bare `workerd serve`
-  // on the workerd the candidate resolves (cal/test/harness.ts) rather than
-  // createTestHarness, so this gate checks that binary and no longer Miniflare.
+  // 3. cal's suite, which boots that harness under bun
   // ------------------------------------------------------------------------
   {
     const out = run(BUN, ["run", "--filter", "cal-aadhar-sh", "test"], { cwd: wt, timeout: 5 * 60_000 });
@@ -304,62 +303,18 @@ try {
   }
 
   // ------------------------------------------------------------------------
-  // 4. the contract tests that boot that harness, run the way validate does
-  // ------------------------------------------------------------------------
-  // lib/harness-tests.ts says why: ddaa558 cleared gates 1 to 3 and broke all
-  // three of these, because they dispatch through worker.fetch(), a door the
-  // route oracle (node, over the socket) and cal (handlers called directly)
-  // never open. Discovered in the worktree, since that is the tree they run in.
-  {
-    const files = harnessTests(wt);
-    if (files.length < HARNESS_TEST_FLOOR) {
-      console.error(`found ${files.length} harness-booting contract tests, below the floor of ${HARNESS_TEST_FLOOR}; the collector has stopped matching`);
-      emit("instrument", subject, "the harness-test collector found too few files to gate on");
-      process.exit(2);
-    }
-    const script = String(JSON.parse(readFileSync(join(wt, "package.json"), "utf8")).scripts?.test ?? "");
-    const out = run(BUN, testArgv(script, files), { cwd: wt, timeout: 5 * 60_000 });
-    const text = `${out.stdout}\n${out.stderr}`;
-    const counts = suiteCounts(text);
-    const { pass, fail } = counts;
-    const timedOut = out.signal === "SIGTERM";
-    // Each failure prints its error up to ~25 lines above its "(fail)" row (the
-    // stack sits between), and bun repeats every "(fail)" row in a summary at
-    // the end, so the FIRST occurrence is the one with its error above it. The
-    // error is the useful half: "ENOTFOUND census.test" names the door.
-    const lines = text.split("\n");
-    const seen = new Set<string>();
-    const notes = lines.flatMap((l, i) => {
-      if (!l.includes("(fail)") || seen.has(l.trim())) return [];
-      seen.add(l.trim());
-      const cause = lines
-        .slice(Math.max(0, i - 30), i)
-        .reverse()
-        .find((c) => /^\s*(\w*Error|error)\b/.test(c));
-      return [l.trim(), ...(cause ? [`  ${cause.trim().slice(0, 200)}`] : [])];
-    });
-    step({
-      name: "harness contract tests pass on the candidate harness",
-      ok: !timedOut && out.status === 0 && fail === 0 && pass >= files.length,
-      hard: true,
-      detail: timedOut ? "hung past 5 minutes" : `${suiteCountsText(counts)} across ${files.length} files`,
-      notes: notes.slice(0, 12),
-    });
-  }
-
-  // ------------------------------------------------------------------------
-  // 5. the watches, read on the pinned tree and on the candidate
+  // 4. the watches, read on the pinned tree and on the candidate
   // ------------------------------------------------------------------------
   {
     type Reading = { landed: boolean | null; detail: string };
     const runners: Record<string, (tree: string, entry: string) => Reading> = {
       "workerd-honours-zstd-dictionary": (tree) => {
-        const out = run(NODE, ["tools/workerd-zstd-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
+        const out = run(BUN, ["tools/workerd-zstd-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
         const read = interpretZstdProbe(out.stdout);
         return read.parsed ? { landed: read.honoured, detail: read.detail } : { landed: null, detail: `did not run: ${outputTail(out, 1).slice(0, 120)}` };
       },
       "workerd-exposes-temporal": (tree) => {
-        const out = run(NODE, ["tools/workerd-temporal-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
+        const out = run(BUN, ["tools/workerd-temporal-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
         const read = interpretTemporalProbe(out.stdout);
         return read.landed === null ? { landed: null, detail: `did not run: ${outputTail(out, 1).slice(0, 120)}` } : read;
       },

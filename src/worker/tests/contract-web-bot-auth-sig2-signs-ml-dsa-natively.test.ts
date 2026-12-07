@@ -11,7 +11,7 @@
 //
 // The keys here are FULL JWKs (pub and priv), because bun and node refuse a
 // priv-only AKP JWK while workerd accepts one. The production secret's bare-
-// seed shape is exercised in workerd itself, in the harness test at the end.
+// seed shape is exercised in workerd itself, in the bare workerd test near the end.
 import { assert, labels, ROOT, readFile, test } from "../../../tools/tests/contract-shared.ts";
 import { handleSignatureDirectory, jwkThumbprint, botHeaders } from "../lib/botauth.ts";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -19,9 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
-import { createTestHarness } from "wrangler";
 import { parseJsonc } from "../../../tools/lib/jsonc.ts";
-import { underNode } from "../../../tools/lib/harness-dispatch.ts";
+import { bootWorker } from "../../../tools/lib/workerd-boot.ts";
 import { configText } from "../../../tools/tests/contract-config.ts";
 
 const MLDSA = { name: "ML-DSA-44" };
@@ -258,21 +257,19 @@ test("production carries webcrypto_modern_algorithms, without which sig2 silentl
   assert.ok(flags.includes("webcrypto_modern_algorithms"), `${name} must enable native ML-DSA`);
 });
 
-// Dispatches through the harness, so it runs under node: tools/lib/harness-dispatch.ts.
-const WORKERD = "workerd signs sig2 from a bare-seed secret under production's flags, and refuses ML-DSA without the flag";
-test(
-  WORKERD,
-  underNode(import.meta.url, WORKERD, async () => {
-    const ed = await edKey(),
-      pq = await pqKey();
-    // The production secret is a bare 32-byte seed with no `pub`. bun and node
-    // refuse that shape, workerd accepts it, and this is the only place the
-    // shape that actually ships is signed with.
-    const seedOnly = { kty: "AKP", alg: "ML-DSA-44", kid: "seed-only", use: "sig", priv: pq.priv.priv };
-    const site = parseJsonc(await configText("cloudflare.config.ts"));
-    const botauth = fileURLToPath(new URL("src/worker/lib/botauth.ts", ROOT));
-    const run = async (flags) => {
-      const dir = realpathSync(mkdtempSync(join(tmpdir(), "sig2-")));
+test("workerd signs sig2 from a bare-seed secret under production's flags, and refuses ML-DSA without the flag", async () => {
+  const ed = await edKey(),
+    pq = await pqKey();
+  // The production secret is a bare 32-byte seed with no `pub`. bun and node
+  // refuse that shape, workerd accepts it, and this is the only place the
+  // shape that actually ships is signed with.
+  const seedOnly = { kty: "AKP", alg: "ML-DSA-44", kid: "seed-only", use: "sig", priv: pq.priv.priv };
+  const site = parseJsonc(await configText("cloudflare.config.ts"));
+  const botauth = fileURLToPath(new URL("src/worker/lib/botauth.ts", ROOT));
+  const run = async (flags) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "sig2-")));
+    let stop: (() => Promise<void>) | undefined;
+    try {
       writeFileSync(
         join(dir, "worker.js"),
         `
@@ -287,11 +284,10 @@ test(
         } finally { console.error = original; }
       } };`,
       );
-      writeFileSync(
-        join(dir, "wrangler.jsonc"),
-        JSON.stringify({
+      const worker = await bootWorker({
+        config: {
           name: "sig2-probe",
-          main: "worker.js",
+          main: join(dir, "worker.js"),
           compatibility_date: site.compatibility_date,
           compatibility_flags: flags,
           // `alg: "EdDSA"`, the spelling production's key and directory carry. bun
@@ -299,37 +295,35 @@ test(
           // that spelling with or without webcrypto_modern_algorithms (measured
           // 2026-10-01), so a fixture passed through unchanged fails on sig1.
           vars: { RN_SIGNING_KEY_JWK: JSON.stringify({ ...ed.priv, alg: "EdDSA" }), RN_SIGNING_KEY_MLDSA_JWK: JSON.stringify(seedOnly) },
-        }),
-      );
-      const server = createTestHarness({ workers: [{ configPath: join(dir, "wrangler.jsonc") }] });
-      try {
-        await server.listen();
-        return (await (await server.getWorker().fetch("http://sig2.test/")).json()) as { input: string; signature: string; errors: string[] };
-      } finally {
-        await server.close();
-        rmSync(dir, { recursive: true, force: true });
-      }
-    };
+        },
+        trigger: false,
+      });
+      stop = worker.stop;
+      return (await (await worker.fetch("/")).json()) as { input: string; signature: string; errors: string[] };
+    } finally {
+      await stop?.();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
 
-    const live = await run(site.compatibility_flags);
-    const input = members(live.input),
-      sig = members(live.signature);
-    assert.deepEqual(Object.keys(input), ["sig1", "sig2"], "production's flags must sign sig2 from the seed-only secret");
-    assert.match(input.sig2, new RegExp(`;keyid="${pq.pub.kid}";alg="ml-dsa-44";`), "keyid comes from the DERIVED public key");
-    assert.equal(
-      await crypto.subtle.verify(MLDSA, pq.pair.publicKey, sigBytes(sig.sig2), requestBase("example.com", input.sig2)),
-      true,
-      "a signature workerd made must verify in another implementation",
-    );
+  const live = await run(site.compatibility_flags);
+  const input = members(live.input),
+    sig = members(live.signature);
+  assert.deepEqual(Object.keys(input), ["sig1", "sig2"], "production's flags must sign sig2 from the seed-only secret");
+  assert.match(input.sig2, new RegExp(`;keyid="${pq.pub.kid}";alg="ml-dsa-44";`), "keyid comes from the DERIVED public key");
+  assert.equal(
+    await crypto.subtle.verify(MLDSA, pq.pair.publicKey, sigBytes(sig.sig2), requestBase("example.com", input.sig2)),
+    true,
+    "a signature workerd made must verify in another implementation",
+  );
 
-    // Control: the same Worker without the flag. The runtime refuses ML-DSA by
-    // name, sig2 drops, sig1 survives, and the refusal is logged once.
-    const bare = await run(site.compatibility_flags.filter((f) => f !== "webcrypto_modern_algorithms"));
-    assert.deepEqual(Object.keys(members(bare.input)), ["sig1"], "without the flag, sig2 must drop rather than fail the request");
-    assert.equal(bare.errors.length, 1);
-    assert.match(bare.errors[0], /sig2 disabled.*NotSupportedError/);
-  }),
-);
+  // Control: the same Worker without the flag. The runtime refuses ML-DSA by
+  // name, sig2 drops, sig1 survives, and the refusal is logged once.
+  const bare = await run(site.compatibility_flags.filter((f) => f !== "webcrypto_modern_algorithms"));
+  assert.deepEqual(Object.keys(members(bare.input)), ["sig1"], "without the flag, sig2 must drop rather than fail the request");
+  assert.equal(bare.errors.length, 1);
+  assert.match(bare.errors[0], /sig2 disabled.*NotSupportedError/);
+});
 
 // Measured in production on 2026-10-01 with sig2 on EVERY request: a /lens
 // scan's CPU median went from 22ms to 32ms, ~0.33ms a signature, 3x the laptop

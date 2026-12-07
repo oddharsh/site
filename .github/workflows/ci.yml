@@ -306,6 +306,16 @@ jobs:
       - name: Run the contract suite
         run: bun tools/test-inputs.ts run --map test-inputs.json --sample 5
 
+      # The contract tests of shipped code, again inside `workerd test`, sorted
+      # against config/workerd-gaps.json; a new difference or a stale gap fails
+      # it. Reads .build/ and writes only a mkdtemp. It ran only locally until
+      # 2026-12-04 and rotted twice (#2053). 19 to 24 s on an M-series laptop.
+      # After the suite rather than beside it: three of its tests hold wall-clock
+      # budgets (lens-element-scans, webmention, lazy-tag-scans), and at load
+      # average 200+ on 14 cores they failed in 2 of 5 runs (#2061).
+      - name: Run shipped code's contract tests in workerd
+        run: bun run test:workerd
+
       # Every background step above joins here, and one that failed fails this
       # step by name. Actions would also join them implicitly before post-job
       # cleanup; the explicit step makes the failure read as a check.
@@ -358,12 +368,19 @@ jobs:
   # tree; this proves they can still fail. Its own runner because it plants in
   # place (CI=true; the checkout is private) and validate's background steps
   # read the same tree, and continue-on-error because a blind guard is a
-  # finding about the checks, never a reason to hold up a release.
+  # finding about the checks, never a reason to hold up a release. A push
+  # splits it across two runners, because promote-production waits for the
+  # whole run and this was its longest job (460 s on 2026-12-07); a pull
+  # request keeps one runner, since nothing required waits on it there.
   controls:
-    name: controls
+    name: controls${{ matrix.shard != '1/1' && format(' ({0})', matrix.shard) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'push' && '["1/2", "2/2"]' || '["1/1"]') }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -393,7 +410,7 @@ jobs:
       - name: Plant each guard's defect
         env:
           CONTROLS_JOBS: 4
-        run: bun run controls
+        run: bun run controls -- --shard=${{ matrix.shard }}
 
   # Opens every manifest page in Chrome and reads what a visitor's browser
   # would: sideways scroll at phone widths, layout shift after paint, Intl
