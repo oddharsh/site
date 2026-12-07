@@ -1574,3 +1574,17 @@ skips it.
     (`check-minify-diff.ts`); a stopped clock would hang /garage/horizon's
     `while (performance.now() < end)` loop.
     Checked by: `tools/lib/controls/minify-diff-reads-a-running-page-clock.ts`.
+
+134. **The format hook read a nested worktree against the wrong root.**
+    Sessions in `.claude/worktrees/<name>/` edit that worktree's files, while
+    `CLAUDE_PROJECT_DIR` names the checkout that holds it. The hook ran
+    `bun fmt` from there, and Bun reads `ignorePatterns` relative to the
+    directory it runs in, so the file was
+    `.claude/worktrees/<name>/src/pages/garage/horizon.html` and
+    `src/pages/**` never matched. On 2026-12-07 an 8-line edit through the
+    Edit tool came back as an 18,101-line diff. `tools/format-hook.ts` now
+    runs from the nearest `bunfig.toml` at or above the edited file. The
+    hook command runs `$CLAUDE_PROJECT_DIR/tools/format-hook.ts`, the main
+    checkout's copy, so a session gets the fix once that checkout pulls it.
+    Until then, restore the file and apply the edit from the shell.
+    Checked by: `tools/tests/contract-bun-fmt-keeps-out-of-what-it-would-break.test.ts`.
