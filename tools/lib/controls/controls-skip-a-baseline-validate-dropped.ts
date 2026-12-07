@@ -6,10 +6,10 @@ export const control: ControlFile = ({ contract }) => ({
   mutations: [
     {
       file: ".github/workflows/ci.yml",
-      find: "        run: bun run routes:check --prebuilt .build/.perfbudget",
+      find: "        run: bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle",
       replace: "        run: echo route oracle off",
     },
   ],
   run: contract("contract-controls-skip-only-what-validate-runs"),
-  expect: /validate no longer runs `bun run routes:check --prebuilt \.build\/\.perfbudget`/,
+  expect: /validate no longer runs `bun run routes:check --prebuilt \.cloudflare\/output\/v1\/workers\/default\/bundle`/,
 });
