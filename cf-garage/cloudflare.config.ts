@@ -53,7 +53,7 @@
 // The helpers live in `cf/config` since workers-sdk#15914, which left
 // `wrangler/experimental-config` with only `defineWranglerConfig`. The old
 // import fails with "does not provide an export named 'bindings'", and because
-// gen-runtime-types builds this Worker first, it reds lint, typecheck and
+// gen-runtime-types loads this config first, it reds lint, typecheck and
 // lens-reader with it (measured 2026-09-28 on 3bdcd0d).
 //
 // `cf/config` is one line, `export * from "@cloudflare/config/public"`, so this

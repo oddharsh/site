@@ -430,9 +430,10 @@ skips it.
     clones clean and never saw it. All three call sites skip the guard under
     `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
     with no credential instead: refused with the tree, and past the guard to
-    the API-token error without it. The script now deletes the tree on every
-    run.
-    Checked by: `tools/gen-runtime-types.ts`.
+    the API-token error without it. Since 2026-12-07 the script writes cf-garage's
+    types with `cf workers types`, which writes no tree, and nothing here
+    builds cf-garage with wrangler; its deploy moves to cf in #2122.
+    Checked by: nothing (judgment).
 
 60. **An edge check that asserts an absence passes on any page that isn't
     production.** `infra:check`'s edge tier never asked who answered. On
