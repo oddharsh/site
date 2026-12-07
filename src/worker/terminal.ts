@@ -48,7 +48,7 @@ import { CANONICAL_HOST } from "./lib/const.ts";
 import { cappedRequestBody, esc } from "./lib/http.ts";
 import { AGENT_SURFACES } from "./lib/site-manifest.ts";
 import { COLS, blank, emit, fit, keys as keyHints, kv, meter, rows, rule, s, table, plainFrame, wrap } from "./lib/tui.ts";
-import { photoFacets, queryPhotos } from "./photos.ts";
+import { photoCount, photoFacets, queryPhotos } from "./photos.ts";
 import { currentPlaylistId, getTracksSWR } from "./rn.ts";
 import { getCuriusCached } from "./reading.ts";
 import { searchSite } from "./search.ts";
@@ -189,8 +189,8 @@ const PANES = {
     // Every source here is a bundled file or an asset read, deliberately: the
     // first frame of the flagship app should not wait on Spotify, Curius, or a
     // calendar. Those load on the pane that shows them, and nowhere else.
-    const [posts, photos, checkpoints] = await Promise.all([readPosts(env), queryPhotos(env, { limit: 1 }), readCheckpoints(env)]);
-    return { posts, photos, checkpoints, list: [] };
+    const [posts, total, checkpoints] = await Promise.all([readPosts(env), photoCount(env), readCheckpoints(env)]);
+    return { posts, photos: { total }, checkpoints, list: [] };
   },
   async writing(env) {
     const posts = await readPosts(env);

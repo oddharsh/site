@@ -318,6 +318,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # paint-diff launches the chromium-headless-shell playwright-core pins
+      # (diffChannel in tools/lib/browser-channel.ts), not the runner's Chrome.
+      - name: Install the headless shell
+        run: bun x playwright-core install chromium-headless-shell
+
       - name: Check out and install the merge base
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -327,7 +332,7 @@ jobs:
           cd "$RUNNER_TEMP/paint-base"
           bun install --frozen-lockfile
 
-      - name: Read both in Chrome
+      - name: Read both in the headless shell
         run: bun run paint:diff "$RUNNER_TEMP/paint-base" --out "$RUNNER_TEMP/paint.md"
 
       - name: Summarize
