@@ -4,6 +4,7 @@
 //   bun run controls                 every control in tools/lib/controls.ts
 //   bun run controls -- floor fonts  only ids containing "floor" or "fonts"
 //   bun run controls -- --list       print the registry and stop
+//   bun run controls -- --shard=1/2  the first of two halves, split by check
 //
 // Each control runs in its own copy-on-write clone of this tree (one
 // clonefile(2), ~130 ms for the whole worktree on 2026-10-29), so a planted
@@ -31,13 +32,20 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { cloneTree } from "./lib/clone-tree.ts";
-import { CONTROLS, PROVEN_BY_VALIDATE, plant } from "./lib/controls.ts";
+import { CONTROLS, PROVEN_BY_VALIDATE, plant, shard } from "./lib/controls.ts";
 import type { Control } from "./lib/controls.ts";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const args = process.argv.slice(2);
 const filters = args.filter((a) => !a.startsWith("--"));
-const selected = CONTROLS.filter((c) => !filters.length || filters.some((f) => c.id.includes(f)));
+const matched = CONTROLS.filter((c) => !filters.length || filters.some((f) => c.id.includes(f)));
+const shardArg = args.find((a) => a.startsWith("--shard="));
+const part = shardArg?.match(/^--shard=([1-9]\d*)\/([1-9]\d*)$/);
+if (shardArg && (!part || Number(part[1]) > Number(part[2]))) {
+  console.error(`controls: ${shardArg} is not --shard=<i>/<n> with 1 <= i <= n`);
+  process.exit(2);
+}
+const selected = part ? shard(matched, Number(part[1]), Number(part[2])) : matched;
 
 if (args.includes("--list")) {
   for (const c of CONTROLS) console.log(`${c.id.padEnd(36)} ${c.gotcha ? `gotcha ${c.gotcha}`.padEnd(11) : "".padEnd(11)} ${c.plants}`);
@@ -242,6 +250,6 @@ for (const { c, verdict, detail, r } of results) {
 const caught = results.filter((x) => x.verdict === "CAUGHT").length;
 const gotchas = [...new Set(selected.map((c) => c.gotcha).filter(Boolean))].sort((a, b) => a! - b!);
 console.log(
-  `controls: ${caught}/${selected.length} caught across ${checks.length} checks in ${secs(performance.now() - t0)} (${cloning ? "clones" : "in place, CI"}, ${JOBS} at a time); gotchas covered: ${gotchas.join(", ") || "none"}`,
+  `controls: ${caught}/${selected.length} caught across ${checks.length} checks${part ? ` (shard ${part[1]}/${part[2]})` : ""} in ${secs(performance.now() - t0)} (${cloning ? "clones" : "in place, CI"}, ${JOBS} at a time); gotchas covered: ${gotchas.join(", ") || "none"}`,
 );
 process.exit(failed ? 1 : 0);

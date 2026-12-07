@@ -363,12 +363,19 @@ jobs:
   # tree; this proves they can still fail. Its own runner because it plants in
   # place (CI=true; the checkout is private) and validate's background steps
   # read the same tree, and continue-on-error because a blind guard is a
-  # finding about the checks, never a reason to hold up a release.
+  # finding about the checks, never a reason to hold up a release. A push
+  # splits it across two runners, because promote-production waits for the
+  # whole run and this was its longest job (460 s on 2026-12-07); a pull
+  # request keeps one runner, since nothing required waits on it there.
   controls:
-    name: controls
+    name: controls${{ matrix.shard != '1/1' && format(' ({0})', matrix.shard) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'push' && '["1/2", "2/2"]' || '["1/1"]') }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -398,7 +405,7 @@ jobs:
       - name: Plant each guard's defect
         env:
           CONTROLS_JOBS: 4
-        run: bun run controls
+        run: bun run controls -- --shard=${{ matrix.shard }}
 
   # Opens every manifest page in Chrome and reads what a visitor's browser
   # would: sideways scroll at phone widths, layout shift after paint, Intl

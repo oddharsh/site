@@ -149,3 +149,17 @@ const filed = await Promise.all(
 // Sorted by id, which is the file name. Groups that shared a note when they
 // sat side by side in one array keep it in their first file; the others point there.
 export const CONTROLS: Control[] = filed;
+
+/**
+ * Shard `of` of `count`: every count-th distinct check, sorted by command,
+ * with all of its controls. A check never splits, so no baseline runs twice
+ * across runners. On the push run of 2026-12-07 (460 s for 146 controls),
+ * that split simulated to 223 s and 228 s; anything heavier than a stable
+ * sort would need timings this file doesn't have. Each shard logs its own
+ * time, so a lopsided split shows up there first.
+ */
+export function shard(controls: readonly Control[], of: number, count: number): Control[] {
+  const checks = [...new Set(controls.map((c) => c.run.join(" ")))].sort();
+  const mine = new Set(checks.filter((_, i) => i % count === of - 1));
+  return controls.filter((c) => mine.has(c.run.join(" ")));
+}
