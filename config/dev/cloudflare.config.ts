@@ -35,19 +35,11 @@
 //   - BROWSER, IMAGES and AI are remote: production declares them with
 //     `dev: { remote: true }`, which only local development reads.
 import { defineConfig, exports } from "@cloudflare/config/public";
-import prod from "../../cloudflare.config.ts";
+import prod, { WORKER_SOURCE } from "../../cloudflare.config.ts";
 
-// Dev runs the READABLE Worker source. Production names its build-staged copy,
-// and build.ts stages the Worker at a path that mirrors its source (CLAUDE.md's
-// layout table calls that mirroring load-bearing), so dropping the `.build/`
-// prefix IS the source path. Derived rather than typed, so a moved entrypoint
-// moves both configs at once; refused rather than guessed if production ever
-// stops naming a staged copy.
-const STAGED = ".build/";
-const prodEntry = prod.worker.entrypoint;
-if (!prodEntry?.startsWith(STAGED)) {
-  throw new Error(`config/dev: production's entrypoint ${JSON.stringify(prodEntry)} is not under ${STAGED}, so the source path cannot be derived from it`);
-}
+// Dev runs the READABLE Worker source, the file production's build bundles
+// from. Read from production's one declaration, so a moved source entry moves
+// both configs at once.
 
 // Workers Cache is OFF on every entrypoint in dev, so edit->reload never
 // observes a stale cached response. Production enables it for CachedPages.
@@ -64,7 +56,7 @@ export default defineConfig({
   ...prod,
   worker: {
     ...prod.worker,
-    entrypoint: `../../${prodEntry.slice(STAGED.length)}`,
+    entrypoint: `../../${WORKER_SOURCE}`,
     cache: { ...prod.worker.cache, enabled: false },
     exports: devExports,
   },
