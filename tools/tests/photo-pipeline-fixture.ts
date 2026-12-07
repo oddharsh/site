@@ -33,6 +33,7 @@ export async function fixture(run) {
         ...process.env,
         PATH: `${root}/bin:/usr/bin:/bin`,
         FIXTURE_ROOT: root,
+        PHOTO_SOURCE_DIR: root,
         PHOTO_METRICS_BIN: `${root}/bin/photo-metrics`,
         JIXEL_ENC_BIN: `${root}/bin/jixel-enc`,
         TRACE: `${root}/trace`,

@@ -18,6 +18,49 @@ test("photo selection pairs a requested HEIF with its camera JPEG without overri
   });
 });
 
+test("new photos come from the source folder and nowhere else", async () => {
+  await fixture(async ({ root, put }) => {
+    await put("source/frame.HIF", "HEIF original");
+    await put("source-old/stray.jpg", "stray");
+    await put("other/second photo.jpeg", "second original");
+    const sourceRoot = path.join(root, "source");
+    const inside = path.join(root, "source/frame.HIF");
+    assert.deepEqual(await photoInputs([inside], { sourceRoot }), [
+      { stem: "frame", source: inside, original: path.join(root, "source/frame.jpg"), full: "frame.jpg" },
+    ]);
+    assert.deepEqual(
+      (await photoInputs([sourceRoot], { sourceRoot })).map((p) => p.stem),
+      ["frame"],
+    );
+    // A sibling whose name starts with the source folder's name is still outside it.
+    await assert.rejects(
+      photoInputs([path.join(root, "source-old/stray.jpg")], { sourceRoot }),
+      /source-old\/stray\.jpg is outside the photo source folder .*\/source;/,
+    );
+    await assert.rejects(
+      photoInputs([inside, path.join(root, "other/second photo.jpeg")], { sourceRoot }),
+      /other\/second photo\.jpeg is outside the photo source folder/,
+    );
+  });
+});
+
+test("add-photos.sh refuses a photo outside the source folder before it encodes or uploads anything", async () => {
+  await uploadFixture(async ({ root, put, read, ingest, uploads }) => {
+    await put("other/second photo.jpeg", "second original");
+    await put("trace", "");
+    const refused = ingest(["other/second photo.jpeg"], { PHOTO_SOURCE_DIR: path.join(root, "source") });
+    assert.equal(refused.status, 1, refused.stderr + refused.stdout);
+    assert.match(refused.stderr, /other\/second photo\.jpeg is outside the photo source folder/);
+    assert.deepEqual(await uploads(), []);
+    // The tool preconditions run first and trace their own lines; no encoder or
+    // metadata tool may have been handed the photo.
+    assert.doesNotMatch(await read("trace"), /second photo/);
+    // Remote ingest re-renders what R2 already holds, from a download folder.
+    const remote = ingest(["other/second photo.jpeg"], { PHOTO_SOURCE_DIR: path.join(root, "source"), REMOTE_RENDER_ONLY: "1" });
+    assert.doesNotMatch(remote.stderr, /outside the photo source folder/);
+  });
+});
+
 test("ingest and rerender both use one HEIF pixel source and one JPEG click object", async () => {
   await uploadFixture(async ({ root, put, read, ingest, shell, uploads }) => {
     await put("source/frame.hIf", "HEIF original");

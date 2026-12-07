@@ -362,6 +362,7 @@ test(
       d1_databases: site.d1_databases.map((d) => (d.binding === "SERENDIPITY_DB" ? { ...d, migrations_dir: at("serendipity/migrations") } : d)),
     };
     delete config.build;
+    delete config.no_bundle; // worker.js imports the TypeScript source, which wrangler must bundle
     delete config.secrets;
     // CI holds no Cloudflare credential, and the Workers AI and Analytics SQL
     // bindings cannot boot without one (REMOTE_ONLY_KEYS in

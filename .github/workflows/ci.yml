@@ -256,7 +256,7 @@ jobs:
       # it; they agreed on all 8 CI runs that had both.
       - name: Verify route surface against bare workerd
         id: routes
-        run: bun run routes:check --prebuilt .build/.perfbudget
+        run: bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle
         background: true
 
       - name: Wait for the runtime types
