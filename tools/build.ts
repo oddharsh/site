@@ -2049,7 +2049,7 @@ for (const { file, twin: srcPath, marker, module } of minifiedScripts()) {
   // An ES module parses as one (a script parse refuses `export`), and its
   // top-level names are module-scoped rather than globals, so mangling them is
   // safe and is where most of such a file's saving comes from.
-  const state = picks === null ? null : freshness(picks[file], src, pickVersions);
+  const state = picks === null ? null : freshness(picks[file], src, pickVersions, module);
   let code: string;
   if (state?.kind === "fresh") {
     code = await replayPick(state.pick, src, { filename: file, module });

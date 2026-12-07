@@ -23,8 +23,8 @@ bump(1);
 `;
 
 const versions = { oxc: "1", bun: "1", swc: "1", terser: "1" };
-const pick: Pick = { pipeline: "oxc", code_sha256: codeDigest(BASE), engines: { oxc: "1" }, renames: [], brotli_oxc: 0, brotli_pick: 0 };
-const kindOf = (source: string) => freshness(pick, source, versions).kind;
+const pick: Pick = { pipeline: "oxc", code_sha256: codeDigest(BASE), engines: { oxc: "1" }, renames: [], module: false, brotli_oxc: 0, brotli_pick: 0 };
+const kindOf = (source: string) => freshness(pick, source, versions, false).kind;
 
 test("a comment or whitespace edit keeps a pick fresh", () => {
   assert.equal(kindOf(BASE), "fresh");
@@ -39,14 +39,20 @@ test("a comment or whitespace edit keeps a pick fresh", () => {
 
 test("a code edit, a semicolon-moving line break, or a comment an engine reads stales it", () => {
   const stale = { kind: "stale", reason: "the code changed" };
-  assert.deepEqual(freshness(pick, BASE.replace("count + 1", "count + 2"), versions), stale);
+  assert.deepEqual(freshness(pick, BASE.replace("count + 1", "count + 2"), versions, false), stale);
   // ASI: `return` followed by a line break returns undefined.
-  assert.deepEqual(freshness(pick, BASE.replace("return count", "return\n    count"), versions), stale);
+  assert.deepEqual(freshness(pick, BASE.replace("return count", "return\n    count"), versions, false), stale);
   // All 5 site pipelines drop this call once it is marked pure (checked 2026-12-01).
-  assert.deepEqual(freshness(pick, BASE.replace("bump(1);", "/* @__PURE__ */ bump(1);"), versions), stale, "a @__PURE__ annotation kept the pick fresh");
-  assert.deepEqual(freshness(pick, `/*! MIT */\n${BASE}`, versions), stale);
+  assert.deepEqual(freshness(pick, BASE.replace("bump(1);", "/* @__PURE__ */ bump(1);"), versions, false), stale, "a @__PURE__ annotation kept the pick fresh");
+  assert.deepEqual(freshness(pick, `/*! MIT */\n${BASE}`, versions, false), stale);
   // A classic script's HTML comment would be a syntax error in a module, so it parses as a script.
-  assert.deepEqual(freshness(pick, `<!-- legacy\n${BASE}`, versions), stale);
+  assert.deepEqual(freshness(pick, `<!-- legacy\n${BASE}`, versions, false), stale);
+});
+
+test("a pick made as a script is stale once its row becomes a module, and the reverse", () => {
+  assert.deepEqual(freshness(pick, BASE, versions, true), { kind: "stale", reason: "picked as a script" });
+  assert.deepEqual(freshness({ ...pick, module: true }, BASE, versions, false), { kind: "stale", reason: "picked as a module" });
+  assert.equal(freshness({ ...pick, module: true }, BASE, versions, true).kind, "fresh");
 });
 
 const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(".build/public/nav.src.js") && "needs a build";
