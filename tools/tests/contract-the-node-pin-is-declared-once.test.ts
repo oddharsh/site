@@ -88,9 +88,10 @@ test("every workflow reads .node-version rather than naming a version", async ()
   assert.ok(checked >= 5, `expected several setup-node steps, matched ${checked}`);
 });
 
-// The commands whose run includes the contract suite. Harness tests in it (4
-// files on 2026-10-16) re-run under node through underNode() (tools/lib/harness-dispatch.ts), so the
-// SUITE needs the pinned node even in a job that otherwise never touches it.
+// The commands whose run includes the contract suite. The suite spawns node
+// for browser erasure (tools/lib/browser-source-node.ts), and until 2026-12-05
+// re-ran its harness tests under node too, so the SUITE needs the pinned node
+// even in a job that otherwise never touches it.
 const RUNS_THE_SUITE = /\bbun run (?:test|bun:pin|canary:bun|canary:wrangler|wrangler:pin)(?![\w:-])/;
 
 function workflowJobs(body) {

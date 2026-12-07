@@ -17,13 +17,21 @@ const genericMatch = (g: { file: string; text: string }, file: string, context: 
   g.file === file && context.toLowerCase().includes(g.text.toLowerCase());
 const isGeneric = (file: string, context: string) => REGISTRY.generic.some((g) => genericMatch(g, file, context));
 const tree = scanTree(ROOT, isGeneric);
-// /bot renders from a template in bot.ts, so its copy is read as served.
-const bot = scanHtml("src/worker/bot.ts (rendered /bot)", await renderBotPage().text());
-const hits = [...tree.hits, ...bot.hits];
-const marks = [...tree.marks, ...bot.marks];
+// /bot renders from a template in bot.ts, so its copy is read as served. The
+// render waits for a test, because workerd refuses to read a Response body at
+// module scope and this file also runs in test:workerd.
+let scanned: Promise<{ hits: typeof tree.hits; marks: typeof tree.marks }> | undefined;
+const scan = () =>
+  (scanned ??= renderBotPage()
+    .text()
+    .then((html) => {
+      const bot = scanHtml("src/worker/bot.ts (rendered /bot)", html);
+      return { hits: [...tree.hits, ...bot.hits], marks: [...tree.marks, ...bot.marks] };
+    }));
 const where = (h: { file: string; line: number }) => `${h.file}:${h.line}`;
 
-test("the scan reads pages, Markdown and code", () => {
+test("the scan reads pages, Markdown and code", async () => {
+  const { hits } = await scan();
   const files = claimFiles(ROOT);
   // Floors set 2026-11-30, when the scan read 46 pages.
   assert.ok(files.html.length > 40, `read ${files.html.length} pages`);
@@ -32,7 +40,8 @@ test("the scan reads pages, Markdown and code", () => {
   assert.ok(hits.length > 40, `found ${hits.length} claim words; the scanner is reading the wrong place`);
 });
 
-test("every claim word is marked by a record or listed as generic", () => {
+test("every claim word is marked by a record or listed as generic", async () => {
+  const { hits } = await scan();
   const open = hits.filter((h) => !h.marked && !isGeneric(h.file, h.context));
   const lines = open.map((h) => `  ${where(h)}: "${h.word}" in "${h.context}"`);
   assert.equal(
@@ -43,7 +52,8 @@ test("every claim word is marked by a record or listed as generic", () => {
   );
 });
 
-test("every mark names a record, and a page mark carries the record's title", () => {
+test("every mark names a record, and a page mark carries the record's title", async () => {
+  const { marks } = await scan();
   assert.ok(marks.some((m) => m.title !== null) && marks.some((m) => m.title === null), "expected both page spans and claim: tags");
   for (const m of marks) {
     const c = CLAIMS.get(m.id);
@@ -52,7 +62,8 @@ test("every mark names a record, and a page mark carries the record's title", ()
   }
 });
 
-test("every record is marked somewhere, and every generic entry still matches", () => {
+test("every record is marked somewhere, and every generic entry still matches", async () => {
+  const { hits, marks } = await scan();
   const used = new Set(marks.map((m) => m.id));
   for (const c of REGISTRY.claims) assert.ok(used.has(c.id), `${c.id} is in claims.json but marks nothing`);
   for (const g of REGISTRY.generic) {

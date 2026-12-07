@@ -1,5 +1,5 @@
-#!/usr/bin/env node
-// node tools/workerd-temporal-probe.ts
+#!/usr/bin/env bun
+// bun tools/workerd-temporal-probe.ts
 //
 // Does the workerd that THIS tree's wrangler ships expose a Temporal whose
 // clock agrees with Date.now(), under production's compatibility date and
@@ -19,17 +19,13 @@
 // on exactly the build #6907 describes, which is the one build this repository
 // most needs to hear about as NOT landed.
 //
-// It boots the Worker through wrangler's own `createTestHarness`, the door
-// workerd-zstd-probe.ts and the route oracle use, so the workerd under test is
-// whichever one the `wrangler` this file resolves to depends on: the pinned
-// tree's from the repository root, the candidate's from the detached worktree
-// the canary leg installs into. Nothing is written outside a temp directory it
-// removes. Under node, never bun, for the reason that probe gives (gotcha 38).
+// It boots the Worker in bare workerd (lib/workerd-probe.ts), as
+// workerd-zstd-probe.ts does, on the binary `workerdBin()` resolves for the tree
+// this file sits in: the pinned tree's from the repository root, the
+// candidate's from the detached worktree the canary leg installs into. Nothing
+// is written outside a temp directory it removes.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createTestHarness } from "wrangler";
+import { askWorkerd } from "./lib/workerd-probe.ts";
 import { siteConfig } from "./lib/site-config.ts";
 
 const WORKER = `
@@ -49,28 +45,5 @@ export default {
 // question is what the SITE's Worker would see rather than what the newest
 // compatibility date allows.
 const site = await siteConfig();
-const dir = mkdtempSync(join(tmpdir(), "workerd-temporal-probe-"));
-try {
-  writeFileSync(join(dir, "worker.mjs"), WORKER);
-  writeFileSync(
-    join(dir, "wrangler.jsonc"),
-    JSON.stringify({
-      name: "workerd-temporal-probe",
-      main: "./worker.mjs",
-      compatibility_date: site.compatibility_date,
-      compatibility_flags: site.compatibility_flags,
-    }),
-  );
-  const server = createTestHarness({ workers: [{ configPath: join(dir, "wrangler.jsonc") }] });
-  try {
-    await server.listen();
-    const res = await server.fetch("/");
-    const body = await res.text();
-    if (!res.ok) throw new Error(`probe worker answered ${res.status}: ${body.slice(0, 200)}`);
-    console.log(JSON.stringify({ ...JSON.parse(body), date: site.compatibility_date }));
-  } finally {
-    await server.close();
-  }
-} finally {
-  rmSync(dir, { recursive: true, force: true });
-}
+const body = await askWorkerd(WORKER, { date: site.compatibility_date, flags: site.compatibility_flags });
+console.log(JSON.stringify({ ...JSON.parse(body), date: site.compatibility_date }));

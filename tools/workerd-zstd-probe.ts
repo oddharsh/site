@@ -1,5 +1,5 @@
-#!/usr/bin/env node
-// node tools/workerd-zstd-probe.ts
+#!/usr/bin/env bun
+// bun tools/workerd-zstd-probe.ts
 //
 // Does the workerd that THIS tree's wrangler ships honour `zstdCompressSync`'s
 // `dictionary` option? It prints one JSON line, `{ none, good, wrong }`, the
@@ -17,19 +17,12 @@
 // compressed without the dictionary still decodes against it, so nothing
 // throws and the only signal is a byte count that never shrank.
 //
-// It boots the Worker through wrangler's own `createTestHarness`, the door the
-// route oracle already uses, so the workerd under test is whichever one the
-// `wrangler` this file resolves to depends on: the pinned tree's from the
-// repository root, the candidate's from the detached worktree the canary leg
+// It boots the Worker in bare workerd (lib/workerd-probe.ts), on the binary
+// `workerdBin()` resolves for the tree this file sits in: the pinned tree's from
+// the repository root, the candidate's from the detached worktree the canary leg
 // installs into. Nothing is written outside a temp directory it removes.
-//
-// Under node, never bun: wrangler refuses bun per command (gotcha 38), and a
-// harness that hung would read as the probe failing rather than as its answer.
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createTestHarness } from "wrangler";
+import { askWorkerd } from "./lib/workerd-probe.ts";
 
 const WORKER = `
 import { zstdCompressSync } from "node:zlib";
@@ -46,28 +39,4 @@ export default {
 };
 `;
 
-const dir = mkdtempSync(join(tmpdir(), "workerd-zstd-probe-"));
-try {
-  writeFileSync(join(dir, "worker.mjs"), WORKER);
-  writeFileSync(
-    join(dir, "wrangler.jsonc"),
-    JSON.stringify({
-      name: "workerd-zstd-probe",
-      main: "./worker.mjs",
-      compatibility_date: "2026-09-01",
-      compatibility_flags: ["nodejs_compat"],
-    }),
-  );
-  const server = createTestHarness({ workers: [{ configPath: join(dir, "wrangler.jsonc") }] });
-  try {
-    await server.listen();
-    const res = await server.fetch("/");
-    const body = await res.text();
-    if (!res.ok) throw new Error(`probe worker answered ${res.status}: ${body.slice(0, 200)}`);
-    console.log(body.trim());
-  } finally {
-    await server.close();
-  }
-} finally {
-  rmSync(dir, { recursive: true, force: true });
-}
+console.log(await askWorkerd(WORKER, { date: "2026-09-01", flags: [] }));
