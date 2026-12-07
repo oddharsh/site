@@ -416,6 +416,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # The paint-diff and minify-diff controls launch the chromium-headless-shell
+      # playwright-core pins (diffChannel in tools/lib/browser-channel.ts).
+      - name: Install the headless shell
+        run: bun x playwright-core install chromium-headless-shell
+
       # The route-handler controls run the suite narrowed the way validate
       # does on a pull request, so they need the same map (gotcha 111).
       - name: Restore the test input map for the controls
