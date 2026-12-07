@@ -8,13 +8,16 @@
 //
 // Deployed by its own Workers Builds trigger on `production` since 2026-10-05
 // (docs/MAINTENANCE.md, "Auxiliary Workers deploy themselves"), and always with
-// `wrangler deploy`: a Durable Object lifecycle change is refused by `versions
-// upload` (error 10211). The trigger runs .github/deploy-wrangler.sh with
-// WRANGLER_CWD=counter, which adds `--x-new-config` because this file exists.
-// The loader refuses `-c` and reads the working directory (gotcha 41), so the
-// workstation equivalent runs from here:
+// a full deploy: a Durable Object lifecycle change is refused by a version
+// upload (error 10211). Since 2026-12-07 the trigger runs .github/deploy-cf.sh
+// with WORKER_DIR=counter: tools/lib/build-output.ts bundles src/index.ts and
+// writes .cloudflare/output/v1/ here, and `cf deploy --prebuilt` uploads it.
+// The workstation equivalent, from the repository root:
 //
-//   cd counter && node ../node_modules/wrangler/bin/wrangler.js deploy --x-new-config --x-provision=false --x-auto-create=false
+//   bun tools/lib/build-output.ts counter && (cd counter && node ../node_modules/cf/bin/cf deploy --prebuilt --provision=false)
+//
+// wrangler refuses to deploy from a directory holding that tree, so delete
+// counter/.cloudflare before any `wrangler deploy` here.
 //
 // Counter was transferred here from aadhar-sh on 2026-09-29, in five
 // alternating deploys: the site declared Counter in exports (#1004), this

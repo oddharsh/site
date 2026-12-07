@@ -8,11 +8,11 @@
 #   bash .github/deploy-cf.sh workers versions create   # branch builds
 #   bash .github/deploy-cf.sh deploy --provision=false  # production
 #
-# cf-garage and lwe-ask use it too (2026-12-07), naming their directory in
-# WORKER_DIR: build-output.ts bundles the Worker with the site's bundler and
-# writes its tree there, and cf publishes that with --prebuilt, so cf never hands
-# the build to wrangler. deploy-wrangler.sh stays for lens-reader and
-# aadhar-counter (WRANGLER_CWD), and for the site until both dashboard strings
+# cf-garage, lwe-ask and aadhar-counter use it too (2026-12-07), naming their
+# directory in WORKER_DIR: build-output.ts bundles the Worker with the site's
+# bundler and writes its tree there, and cf publishes that with --prebuilt, so
+# cf never hands the build to wrangler. deploy-wrangler.sh stays for
+# lens-reader (WRANGLER_CWD), and for the site until both dashboard strings
 # move, branch trigger first (infra.json release, $comment_npx).
 #
 # The toolchain half below is deploy-wrangler.sh's, for its reasons: the image

@@ -20,10 +20,9 @@ import { cf } from "./lib/cf.ts";
 const APPLY = process.argv.includes("--apply");
 
 // Each wrapper reads the Worker's directory from its own build variable.
-// cf-garage and lwe-ask moved to cf on 2026-12-07, bundled in this repo by
-// tools/lib/build-output.ts. lens-reader and aadhar-counter haven't moved:
-// lens-reader's dependencies live behind its own lockfile, and counter waits on
-// a cf dry run proving its code_update_strategy reaches the upload.
+// cf-garage, lwe-ask and aadhar-counter moved to cf on 2026-12-07, bundled in
+// this repo by tools/lib/build-output.ts. lens-reader hasn't moved: its
+// dependencies live behind its own lockfile.
 const DEPLOY_CF = "bash .github/deploy-cf.sh deploy --provision=false";
 const DEPLOY_WRANGLER = "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false";
 const VIA = {
@@ -35,7 +34,7 @@ const WORKERS = [
   { name: "cf-garage", dir: "cf-garage", via: VIA.cf, paths: ["cf-garage/*", ...SHARED] },
   { name: "lwe-ask", dir: "lwe-ask", via: VIA.cf, paths: ["lwe-ask/*", ...SHARED] },
   { name: "lens-reader", dir: "lens-reader", via: VIA.wrangler, paths: ["lens-reader/*", ...SHARED] },
-  { name: "aadhar-counter", dir: "counter", via: VIA.wrangler, paths: ["counter/*", "cal/src/ledger.ts", ...SHARED] },
+  { name: "aadhar-counter", dir: "counter", via: VIA.cf, paths: ["counter/*", "cal/src/ledger.ts", ...SHARED] },
 ];
 
 async function tagOf(name: string): Promise<string> {

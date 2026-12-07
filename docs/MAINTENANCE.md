@@ -293,17 +293,18 @@ uses the same settings except the variable and the watch paths:
 | cf-garage | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
 | lwe-ask | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
 | lens-reader | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` | `WRANGLER_CWD=lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
-| aadhar-counter | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` | `WRANGLER_CWD=counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
+| aadhar-counter | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
 
-cf-garage and lwe-ask deploy through cf since 2026-12-07, built in this repo:
-`tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
+cf-garage, lwe-ask and aadhar-counter deploy through cf since 2026-12-07,
+built in this repo: `tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
 (`tools/lib/worker-bundle.ts`), writes `<dir>/.cloudflare/output/v1/`, and
 `deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`, so cf
 never hands the build to wrangler. With `WORKER_DIR` set, the wrapper refuses
-anything else. lens-reader and aadhar-counter haven't moved yet: lens-reader's
-dependencies sit behind its own lockfile, and counter waits on a cf dry run
-proving its `code_update_strategy` reaches the upload. `deploy-wrangler.sh` goes
-when they move. `aux-builds.ts` reports a live deploy command that differs from
+anything else. The counter's `unsafe.metadata.code_update_strategy` rides in
+`worker.config.json`, and cf sends it in the upload's metadata exactly as
+wrangler did (key order aside, 2026-12-07). lens-reader hasn't moved yet: its
+dependencies sit behind its own lockfile. `deploy-wrangler.sh` goes when it
+moves. `aux-builds.ts` reports a live deploy command that differs from
 this table and leaves it for the dashboard.
 
 The watch paths are each Worker's own directory plus everything outside it
