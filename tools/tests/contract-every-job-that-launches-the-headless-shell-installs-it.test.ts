@@ -58,19 +58,35 @@ const LAUNCHERS = TOOLS.filter((path) => path !== "tools/lib/browser-channel.ts"
 const importsOf = (path: string, source: string) =>
   [...source.matchAll(/^import (?!type\b)[^;]*?from "(\.{1,2}\/[^"]+)"|import\("(\.{1,2}\/[^"]+)"\)/gm)].map((m) => resolve(path, m[1] ?? m[2]));
 
-// A registry: a folder of modules loaded at run time, written as one URL
-// constant that feeds both readdirSync and import(), as tools/lib/controls.ts
-// does with FILED_DIR. A folder named any other way (join(), a string path,
-// Bun.Glob, fs/promises) is not recognised, and its modules' reach is lost.
-const REGISTRIES = TOOLS.flatMap((path) =>
-  [...(SOURCE.get(path) ?? "").matchAll(/const (\w+) = new URL\("(\.{1,2}\/[^"]*\/)", import\.meta\.url\)/g)]
-    .filter(
-      ([, name]) =>
-        new RegExp(`readdirSync\\(\\s*${name}\\b`).test(SOURCE.get(path) ?? "") &&
-        new RegExp(`import\\(new URL\\([^)]*,\\s*${name}\\)`).test(SOURCE.get(path) ?? ""),
-    )
-    .map(([, , dir]) => ({ loader: path, dir: resolve(path, dir) })),
+// A registry: a folder of modules loaded at run time. It is recognised when a
+// constant names the folder relative to the file, that constant feeds a
+// listing, and the same constant appears inside an import() call:
+//   folder:  new URL("./d/", import.meta.url), optionally in fileURLToPath(),
+//            or join()/resolve() of import.meta.dir, import.meta.dirname or
+//            __dirname with string-literal segments;
+//   listing: readdirSync(X) or readdir(X), or a Bun.Glob's scan or scanSync
+//            given X or { cwd: X }.
+// tools/lib/controls.ts is one (FILED_DIR). A folder written inline in the
+// listing call, or built from anything but literals, is not recognised, and
+// its modules' reach is lost.
+const FOLDER = new RegExp(
+  [
+    String.raw`const (\w+) = (?:fileURLToPath\()?new URL\("(\.{1,2}\/[^"]*)", import\.meta\.url\)`,
+    String.raw`const (\w+) = (?:\w+\.)?(?:join|resolve)\(\s*(?:import\.meta\.dirname|import\.meta\.dir|__dirname)\s*((?:,\s*"[^"]*"\s*)+)\)`,
+  ].join("|"),
+  "g",
 );
+const registriesOf = (path: string, source: string) =>
+  [...source.matchAll(FOLDER)].flatMap((m) => {
+    const name = m[1] ?? m[3];
+    const listed = new RegExp(String.raw`\breaddir(?:Sync)?\(\s*${name}\b|\.scan(?:Sync)?\(\s*(?:\{[^}]*\bcwd:\s*)?${name}\b`).test(source);
+    // X may sit one level of parentheses deep: import(new URL(n, X).href), import(join(X, n)).
+    const imported = new RegExp(String.raw`\bimport\((?:[^()]|\([^()]*\))*?(?:\([^()]*)?\b${name}\b`).test(source);
+    if (!listed || !imported) return [];
+    const relative = m[2] ?? [...m[4].matchAll(/"([^"]*)"/g)].map((segment) => segment[1]).join("/");
+    return [{ loader: path, dir: `${resolve(path, relative).replace(/\/$/, "")}/` }];
+  });
+const REGISTRIES = TOOLS.flatMap((path) => registriesOf(path, SOURCE.get(path) ?? ""));
 
 // Every tool that can end in a launch: a launcher, or a tool that names a
 // reaching tool's path in its code, imports one, or loads a registry holding
@@ -140,6 +156,32 @@ test("each job that can launch the shell installs it first, and no other job doe
   for (const job of jobs.filter((job) => job.reach === -1)) {
     assert.equal(job.install, -1, `${job.name} downloads the headless shell but nothing in it launches one`);
   }
+});
+
+test("a registry is recognised in each folder and listing form, and only when it imports what it lists", () => {
+  const at = "tools/lib/x.ts";
+  assert.deepEqual(registriesOf(at, 'const D = new URL("./plugins/", import.meta.url);\nfor (const n of readdirSync(D)) await import(new URL(n, D).href);'), [
+    { loader: at, dir: "tools/lib/plugins/" },
+  ]);
+  assert.deepEqual(
+    registriesOf(at, 'const D = fileURLToPath(new URL("../steps", import.meta.url));\nfor (const n of await readdir(D)) await import(join(D, n));'),
+    [{ loader: at, dir: "tools/steps/" }],
+  );
+  assert.deepEqual(registriesOf(at, 'const D = join(import.meta.dir, "a", "b");\nfor (const n of readdirSync(D)) await import(`${D}/${n}`);'), [
+    { loader: at, dir: "tools/lib/a/b/" },
+  ]);
+  assert.deepEqual(
+    registriesOf(at, 'const D = path.resolve(__dirname, "hooks");\nfor (const n of new Bun.Glob("*.ts").scanSync({ cwd: D })) await import(join(D, n));'),
+    [{ loader: at, dir: "tools/lib/hooks/" }],
+  );
+  assert.deepEqual(
+    registriesOf(at, 'const D = join(import.meta.dirname, "hooks");\nfor await (const n of new Bun.Glob("*.ts").scan(D)) await import(join(D, n));'),
+    [{ loader: at, dir: "tools/lib/hooks/" }],
+  );
+  // Listing a folder without importing from it reads data, not modules.
+  assert.deepEqual(registriesOf(at, 'const D = join(import.meta.dir, "fixtures");\nfor (const n of readdirSync(D)) readFileSync(join(D, n));'), []);
+  // A folder built from a variable can't be resolved, so it isn't claimed.
+  assert.deepEqual(registriesOf(at, "const D = join(import.meta.dir, name);\nfor (const n of readdirSync(D)) await import(join(D, n));"), []);
 });
 
 test("a step reaches the shell by naming a launcher or a script that runs one", () => {
