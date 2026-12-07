@@ -1644,7 +1644,8 @@ photo-metrics reads PNG and PNM only. libjxl's own `ssimulacra2` and
 `photo-metrics-parity.ts` measures against. `hif-archive.ts` encodes with
 **jixel-enc**, the in-tree crate at `tools/photos/jixel-enc` (jixel with
 progressive DC), built on first use the same way; cjxl still makes the lossless
-repacks.
+repacks. Metadata comes from `exif-sooc`, and `cjpeg` (mozjpeg) draws the
+`/garage/encoding` grids.
 
 Run `bun run tools:check` before a pipeline session on a fresh machine. It
 checks the [declared executables](../config/tools.json) and reports missing tools

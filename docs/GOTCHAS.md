@@ -1499,3 +1499,17 @@ skips it.
     to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
     joins them, and a token it can't place is dropped rather than guessed.
     Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
+
+130. **A baseline validate already ran is a second run of the same proof.**
+    `bun run controls` ran every distinct check once, serially, before
+    planting anything: 324 s of the job's 624 s on PR 2080 (2026-12-06).
+    Five of those checks are commands validate runs on the same commit:
+    the narrowed suite, `routes:check`, perf-budget with the workerd route
+    oracle, the build and typecheck, 116 s between them. A baseline exists so
+    a red check's controls don't read as caught, and a red validate already
+    blocks the merge and the promotion, so in GitHub Actions those five
+    skip (`PROVEN_BY_VALIDATE` in `tools/lib/controls.ts`). The skip is
+    only sound while validate runs each line ungated; the control
+    `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
+    validate.
+    Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
