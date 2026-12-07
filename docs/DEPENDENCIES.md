@@ -439,6 +439,15 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
+- workerd 1.20261202.1 is the exact root pin the bare-workerd lane boots
+  (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
+  (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
+  wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
+  without naming it. The pin started at the version wrangler@83eeeca's
+  Miniflare resolves, so nothing moved that day. It bumps through `deps:pin`
+  in the cloudflare-toolchain group, apart from the wrangler pin, and
+  `contract-workerd-resolves-from-the-root-pin` fails if either resolver goes
+  back through wrangler.
 - @cloudflare/config 1.0.0-rc.7 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
