@@ -41,6 +41,13 @@ export const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const SITE_CONFIG_JSON = ".wrangler.site.jsonc";
 export const SITE_CONFIG_LOCAL_JSON = ".wrangler.site.local.jsonc";
 
+// The tree the site Worker serves as static assets, relative to the root.
+// tools/build.ts writes it, tools/lib/build-output.ts uploads it, and the
+// projection below hands it to `workerd serve` and the route oracle.
+// wrangler.config.ts repeats it for wrangler until that file goes, and
+// contract-the-assets-directory-has-one-owner holds the copy to this one.
+export const ASSETS_DIRECTORY = ".build/public";
+
 // LOCAL DEV is the same Worker with a second tooling value and a small worker
 // overlay, authored as a native-shaped pair in config/dev/ (its header has the
 // why). Wrangler's TS loader resolves paths against the files' own directory,
@@ -108,7 +115,7 @@ async function loadPair(dir: string) {
 // it when this was a file: plain data, typed the way JSON.parse types it.
 export async function siteConfig() {
   const { top, tooling } = await loadPair(".");
-  return JSON.parse(JSON.stringify(project(top, tooling)));
+  return JSON.parse(JSON.stringify(project(top, tooling, { assetsDirectory: ASSETS_DIRECTORY })));
 }
 
 /** The local-dev config: config/dev's pair, projected with root-relative paths. */
@@ -128,6 +135,9 @@ type ProjectOptions = {
   // oracle's harness, which holds no credential, and a remote binding there
   // would need one.
   dev?: boolean;
+  // The served tree, when the caller owns it as a constant rather than reading
+  // it from the pair's tooling file. siteConfig() passes ASSETS_DIRECTORY.
+  assetsDirectory?: string;
 };
 
 export function project(top: Record<string, unknown>, tooling: Record<string, unknown>, opts: ProjectOptions = {}): Record<string, unknown> {
@@ -293,7 +303,8 @@ export function project(top: Record<string, unknown>, tooling: Record<string, un
   // aadhar-counter serves no assets and records no traces, so both blocks are
   // projected only when the pair declares them.
   if (tooling.assetsDirectory !== undefined || worker.assets !== undefined) {
-    const assetsOut: Record<string, unknown> = { directory: rebase(text(tooling.assetsDirectory, "wrangler.config.ts assetsDirectory")) };
+    const directory = opts.assetsDirectory ?? rebase(text(tooling.assetsDirectory, "wrangler.config.ts assetsDirectory"));
+    const assetsOut: Record<string, unknown> = { directory };
     if (assetsBinding) assetsOut.binding = assetsBinding;
     assetsOut.html_handling = assets.htmlHandling;
     assetsOut.run_worker_first = asList(assets.runWorkerFirst);
