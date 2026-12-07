@@ -11,7 +11,6 @@ import { createHash } from "node:crypto";
 import { assert, test } from "./contract-shared.ts";
 import { extractQuizData, quizBase, quizReference } from "../lib/quiz-data.ts";
 import { minifyJsonScript } from "../lib/json-script.ts";
-import { CSS_QUIZ_PAGES } from "../lib/quiz-html.ts";
 
 const hash8 = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
 
@@ -78,7 +77,8 @@ test("the staged tree serves no inline answer key, and every reference resolves"
   const pages = readdirSync(".build/public", { recursive: true })
     .map(String)
     .filter((rel) => rel.endsWith(".html") && !rel.endsWith(".src.html") && !rel.startsWith("a/"));
-  let checked = 0;
+  let checked = 0,
+    rendered = 0;
   for (const rel of pages) {
     const html = readFileSync(`.build/public/${rel}`, "utf8");
     const ref = quizReference(html);
@@ -88,13 +88,23 @@ test("the staged tree serves no inline answer key, and every reference resolves"
     const bytes = readFileSync(`.build/public${ref.src}`);
     assert.equal(ref.src.split(".").at(-2), hash8(bytes), `${rel}: ${ref.src} does not name its own bytes`);
     const data = JSON.parse(bytes.toString("utf8"));
-    // A CSS_QUIZ_PAGES page ships its quiz rendered; every other page ships the data.
-    if (CSS_QUIZ_PAGES.has(rel)) assert.match(data.html, /^<form class="[\w ]+">/, `${rel}: ${ref.src} carries no rendered quiz`);
-    else assert.ok(data.questions?.length, `${rel}: ${ref.src} carries no questions`);
+    // A garage quiz ships rendered (lib/quiz-html.ts); an LWE quiz ships its data.
+    if (data.html !== undefined) {
+      assert.match(data.html, /^<form class="[\w ]+">/, `${rel}: ${ref.src} carries no rendered quiz`);
+      rendered++;
+    } else {
+      assert.equal(data.skin, "lwe", `${rel}: ${ref.src} ships garage data unrendered`);
+      assert.ok(data.questions?.length, `${rel}: ${ref.src} carries no questions`);
+    }
+    // The readable twin keeps its inline JSON and points at the same file, which quiz.js prefers.
+    const twin = quizReference(readFileSync(`.build/public/${rel.replace(/\.html$/, ".src.html")}`, "utf8"));
+    assert.equal(twin?.src, ref.src, `${rel}: the .src.html twin does not point at ${ref.src}`);
+    assert.ok(twin?.inline.trim(), `${rel}: the .src.html twin lost its readable quiz JSON`);
     assert.ok(existsSync(`.build/public${ref.src}.br`), `${rel}: ${ref.src} has no q11 twin`);
     checked++;
   }
   // Count what was checked, so a reader that stopped matching fails here rather
   // than passing over nothing.
+  assert.ok(rendered >= 20 && checked - rendered >= 10, `${rendered} rendered and ${checked - rendered} LWE quizzes; expected both kinds`);
   assert.ok(checked >= 30, `only ${checked} quiz references checked; the reader probably stopped matching`);
 });

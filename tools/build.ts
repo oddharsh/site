@@ -2377,7 +2377,7 @@ phase("5d quiz data");
 // never emits a script body either way.
 {
   const { extractQuizData, quizBase, quizReference } = await import("./lib/quiz-data.ts");
-  const { CSS_QUIZ_PAGES, renderQuizHtml } = await import("./lib/quiz-html.ts");
+  const { renderQuizHtml } = await import("./lib/quiz-html.ts");
   await mkdir(`${OUT}/public/a`, { recursive: true });
 
   // Which pages carry a quiz in SOURCE. The staged set is checked against this,
@@ -2401,10 +2401,11 @@ phase("5d quiz data");
     const html = await readFile(`${OUT}/public/${rel}`, "utf8");
     const out = extractQuizData(html, rel, hash8);
     if (!out) continue;
-    // A CSS_QUIZ_PAGES page ships its quiz as markup in the same slot, so the
-    // fetch and the /a/ plumbing stay the same (lib/quiz-html.ts).
-    if (CSS_QUIZ_PAGES.has(rel)) {
-      const bytes = Buffer.from(JSON.stringify({ html: renderQuizHtml(JSON.parse(out.file.bytes.toString("utf8")), servedClass) }));
+    // A garage-skin quiz ships as markup in the same slot, so the fetch and the
+    // /a/ plumbing stay the same (lib/quiz-html.ts). The LWE skin ships its data.
+    const data = JSON.parse(out.file.bytes.toString("utf8"));
+    if (data.skin !== "lwe") {
+      const bytes = Buffer.from(JSON.stringify({ html: renderQuizHtml(data, servedClass) }));
       const name = `${quizBase(rel)}.${hash8(bytes)}.json`;
       out.html = out.html.replace(`data-src="${out.file.url}"`, () => `data-src="/a/${name}"`);
       out.file = { url: `/a/${name}`, name, bytes };
@@ -2871,6 +2872,14 @@ phase("7b minify pages");
       // The sheet carries served class names. Match the same served markup for
       // both representations, even while the readable twin keeps authored names.
       if (swappedPages.has(rel) && nonBlocking(rel, twin)) twin = await toNonBlocking(repauseAfterFirstFold(twin), "axp-tasks", staged);
+      // The twin keeps its readable inline quiz JSON and gains the served page's
+      // reference, which quiz.js prefers: a garage quiz renders only from the
+      // markup 5d built, so a twin without it would show no quiz at all.
+      if (authored && !quizReference(twin)?.src) {
+        const withRef = twin.replace('id="luq-data"', () => `id="luq-data" data-src="${authored.src}"`);
+        if (quizReference(withRef)?.src !== authored.src) throw new Error(`${twinRel}: could not point the twin's quiz at ${authored.src}`);
+        twin = withRef;
+      }
       await writeFile(`${OUT}/public/${twinRel}`, twin);
       await writeFile(`${OUT}/public/${rel}`, min);
       before += staged.length;

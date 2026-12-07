@@ -1,9 +1,10 @@
 // The garage understanding check, rendered to markup at build so the page's
 // CSS can run most of it.
 //
-// Prototype (2026-11-28), opted in per page by CSS_QUIZ_PAGES. quiz.js still
-// owns WHEN the quiz arrives (it fetches /a/quiz-<page>.<hash8>.json as the
-// reader nears the end) and the LWE skin. What moves here is the rendering and
+// Build step 5d renders every garage-skin quiz with this; LWE pages ship their
+// data. quiz.js still owns WHEN the quiz arrives (it fetches
+// /a/quiz-<page>.<hash8>.json as the reader nears the end) and the LWE skin.
+// What moves here is the rendering and
 // the interaction: each question is a fieldset of radios, and quiz.css reveals
 // the picked option's explanation, marks the right one, opens the next question
 // and counts the score with a CSS counter. Retake is the form's own reset.
@@ -13,9 +14,6 @@
 // `.luq-step:disabled`. Holding that fact, it also keeps the best score and
 // says "nearly clean" for exactly one miss. The right radio carries data-ok,
 // so the script counts the score without reading a class the build renames.
-
-// The pages that ship the CSS quiz instead of quiz.js's garage skin.
-export const CSS_QUIZ_PAGES: ReadonlySet<string> = new Set(["garage/scroll.html"]);
 
 // quiz.css reveals the explanation for option N with one rule per position, so
 // a question may carry at most this many options.
