@@ -99,6 +99,26 @@ const contract = (name: string) => {
 // luck, 1 push in 5, and hide a selector that missed it.
 const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
+/**
+ * Checks whose baseline validate already proves on the same commit, each with
+ * the `run:` lines in validate's job that prove it. A baseline exists so a red
+ * check's controls don't read as caught; when validate is red the PR can't
+ * merge and production doesn't promote, so these verdicts don't matter then.
+ * On PR 2080's run (2026-12-06) these five were 116 s of the 324 s serial
+ * baseline phase. Only in GitHub Actions: a local run has no
+ * validate beside it. perf-budget's dry-run deploy runs tools/build.ts, and
+ * --prebuilt boots that same bundle; validate's suite is NARROWED plus
+ * --sample 5, a superset. contract-controls-skip-only-what-validate-runs
+ * fails when validate drops one of these lines (gotcha 130).
+ */
+export const PROVEN_BY_VALIDATE: ReadonlyMap<string, readonly string[]> = new Map([
+  [NARROWED.join(" "), ["bun tools/test-inputs.ts run --map test-inputs.json --sample 5"]],
+  ["bun run routes:check", ["bun run routes:check --prebuilt .build/.perfbudget"]],
+  ["sh -c bun run perf-budget && bun run routes:check:workerd", ["bun run perf-budget", "bun run routes:check:workerd --prebuilt .build/.perfbudget"]],
+  [BUILD.join(" "), ["bun run perf-budget"]],
+  ["bun run typecheck", ["bun run typecheck"]],
+]);
+
 /** What a control file gets handed, so it imports only types from this module:
  *  a runtime import back here would be a cycle through the top-level await below. */
 export interface ControlKit {

@@ -92,18 +92,18 @@ test("wranglerCommand runs the pinned wrangler under node", async () => {
 // pin: the series never saw the runtime. A snapshot recorded under node and one
 // under bun differ in exactly one field name, `gzip`, across 70 leaves, and the
 // nightly ROW built from each is byte-identical, because the row's only gzip
-// figure is the Worker bundle's, which wrangler reports and wrangler runs under
-// node whoever spawns it. perf-budget's own gzip readings moved by 0.1 KiB on
+// figure is the Worker bundle's, which the publishing CLI reports and runs under
+// node whoever spawns it (wrangler until 2026-12-06, cf since). perf-budget's own gzip readings moved by 0.1 KiB on
 // two assets against 12 KiB envelopes. So the claim to hold is structural: the
 // row must never take a gzip figure from the runtime's zlib.
-test("the nightly row's gzip figure is wrangler's, never the runtime's zlib", async () => {
+test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zlib", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("tools/perf-snapshot.ts", ROOT).pathname, "utf8");
   const row = src.slice(src.indexOf("const line = {"), src.indexOf('source: "nightly"'));
   assert.ok(row.length > 100, "the row builder moved; re-anchor this test");
-  assert.match(row, /worker_gzip: snap\.worker\.gzipBytes/, "worker_gzip must be the figure the wrangler dry-run printed");
+  assert.match(row, /worker_gzip: snap\.worker\.gzipBytes/, "worker_gzip must be the figure the cf dry-run printed");
   assert.doesNotMatch(row, /\.gzip\b/, "no row field may read a per-asset gzip, which is the runtime's zlib");
-  // and the figure it does take is parsed off wrangler's output, not computed
+  // and the figure it does take is parsed off cf's output, not computed
   // The assignment itself, since the match alone stayed true with gzipBytes
   // recomputed from gzipSync on the next line.
   assert.match(src, /dryOut\.match\(\/gzip:/, "gzipBytes must be read from the dry-run's own line");
@@ -195,6 +195,8 @@ test("script-level node commands stay declared alongside the module-level harnes
   assert.deepEqual(
     spawns,
     [
+      // the cf publishing wrapper: rc.7's bin is a node script that declares engines.node
+      '.github/deploy-cf.sh: node "$',
       // the bridge Workers Builds runs, which is the whole reason node is pinned
       '.github/deploy-wrangler.sh: node "$',
       // the CPU sweep (the fifth, above)

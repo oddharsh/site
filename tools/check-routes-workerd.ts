@@ -6,7 +6,8 @@
 // routes:check boots the Worker through wrangler's createTestHarness, which is
 // Miniflare: a Node process that writes workerd's config, shims bindings and
 // routes static assets before workerd sees a request. This arm hands the same
-// dry-run bundle (.build/.perfbudget/index.js, which perf-budget writes) to
+// bundle (.cloudflare/output/v1/workers/default/bundle/index.js, which
+// perf-budget writes through tools/lib/build-output.ts) to
 // `workerd serve`, the same binary, and runs verify-routes.ts against it. A row
 // that passes there and fails here is something Miniflare does that production
 // workerd may not, or a gap in serve; either way nothing else would show it.
@@ -49,7 +50,7 @@ const GAPS: ReadonlyMap<string, Gap> = new Map([
 // The config of each Worker the site binds a class in, by its name.
 const OWNER_CONFIGS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "counter/wrangler.jsonc"]]);
 
-const { values } = parseArgs({ options: { prebuilt: { type: "string", default: ".build/.perfbudget" } } });
+const { values } = parseArgs({ options: { prebuilt: { type: "string", default: ".cloudflare/output/v1/workers/default/bundle" } } });
 const bundle = `${values.prebuilt}/index.js`;
 if (!existsSync(join(root, bundle))) {
   console.error(`routes:check:workerd: no ${bundle}. Run \`bun run perf-budget\` first; it writes the dry-run bundle this serves.`);
