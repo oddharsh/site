@@ -11,8 +11,13 @@
 // worker.config.json and the asset tree are identical, and `cf workers
 // versions create --prebuilt --dry-run` accepts the result.
 //
-// Reads tools/build.ts's output and never runs it, so a caller that already
-// built pays for one build.
+// For the site it reads tools/build.ts's output and never runs it, so a caller
+// that already built pays for one build. For an auxiliary Worker (cf-garage,
+// lwe-ask) it bundles the Worker itself, with the bundler step 9 uses, since no
+// other step builds one; cf never hands that build to wrangler.
+//
+//   bun tools/lib/build-output.ts              the site
+//   bun tools/lib/build-output.ts cf-garage    <dir>/.cloudflare/output/v1/
 import type { ConfigContext } from "@cloudflare/config";
 import { BuildOutputWorkerConfigSchema, resolveAndParseConfig } from "@cloudflare/config";
 import { cleanBuildOutputDir, getWorkerBundleDir, getWorkerConfigPath, writeAssets, writeRootConfig, writeWorkerConfig } from "@cloudflare/build-output-utils";
@@ -21,6 +26,7 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { ASSETS_DIRECTORY, REPO } from "./site-config.ts";
+import { bundleWorker } from "./worker-bundle.ts";
 
 // What cf uploads: the mainModule and its map, the map being how wrangler's
 // `uploadSourceMaps: true` kept original stack frames in Workers Logs. A
@@ -38,23 +44,21 @@ const MANIFEST = {
 // default, and wrangler wrote the tree this one is byte-compared against.
 const BUILD_CONTEXT = { isPreview: false, mode: undefined } satisfies ConfigContext;
 
-async function siteWorker() {
-  const { default: authored } = await import(join(REPO, "cloudflare.config.ts"));
+/** The Worker that `root`/cloudflare.config.ts declares, and the settings beside it. */
+async function loadWorker(root: string) {
+  const { default: authored } = await import(join(root, "cloudflare.config.ts"));
   const parsed = await resolveAndParseConfig(authored, BUILD_CONTEXT);
-  if (!parsed.success) throw new Error(`build-output: cloudflare.config.ts did not parse: ${JSON.stringify(parsed.error)}`);
+  if (!parsed.success) throw new Error(`build-output: ${root}/cloudflare.config.ts did not parse: ${JSON.stringify(parsed.error)}`);
   const { worker, ...settings } = parsed.data;
-  if (!worker) throw new Error("build-output: cloudflare.config.ts declares no `worker`");
+  if (!worker) throw new Error(`build-output: ${root}/cloudflare.config.ts declares no \`worker\``);
   return { worker, settings };
 }
 
-/** Copy step 9's bundle and its map into `outdir`, under the names the manifest uploads. */
-async function copyWorkerBundle(outdir: string, entrypoint: string | undefined): Promise<void> {
-  if (!entrypoint) throw new Error("build-output: cloudflare.config.ts names no worker.entrypoint to upload");
+/** Copy a bundle and its map into `outdir`, under the names the manifest uploads. */
+async function copyWorkerBundle(outdir: string, source: string): Promise<void> {
   // The bundle ends in `//# sourceMappingURL=<its own name>.map`, so a rename
   // here would orphan the map in Workers Logs.
-  if (basename(entrypoint) !== MAIN_MODULE) throw new Error(`build-output: ${entrypoint} is not named ${MAIN_MODULE}, so its sourceMappingURL would miss`);
-  const source = join(REPO, entrypoint);
-  if (!existsSync(source)) throw new Error(`build-output: no ${entrypoint}. Run \`bun tools/build.ts\` first; step 9 bundles the Worker there.`);
+  if (basename(source) !== MAIN_MODULE) throw new Error(`build-output: ${source} is not named ${MAIN_MODULE}, so its sourceMappingURL would miss`);
   await mkdir(outdir, { recursive: true });
   await copyFile(source, join(outdir, MAIN_MODULE));
   await copyFile(`${source}.map`, join(outdir, `${MAIN_MODULE}.map`));
@@ -62,13 +66,16 @@ async function copyWorkerBundle(outdir: string, entrypoint: string | undefined):
 
 /** Write .cloudflare/output/v1/ for the site Worker: its config, step 9's bundle, and the asset tree. */
 export async function writeBuildOutput(): Promise<{ bundleDir: string }> {
-  const { worker, settings } = await siteWorker();
+  const { worker, settings } = await loadWorker(REPO);
   assertNothingToProvision(worker.env ?? {}, declaredBuckets());
-  const { entrypoint: _entrypoint, ...workerConfig } = worker;
+  const { entrypoint, ...workerConfig } = worker;
+  if (!entrypoint) throw new Error("build-output: cloudflare.config.ts names no worker.entrypoint to upload");
+  const source = join(REPO, entrypoint);
+  if (!existsSync(source)) throw new Error(`build-output: no ${entrypoint}. Run \`bun tools/build.ts\` first; step 9 bundles the Worker there.`);
 
   await cleanBuildOutputDir(REPO);
   const bundleDir = getWorkerBundleDir(REPO);
-  await copyWorkerBundle(bundleDir, worker.entrypoint);
+  await copyWorkerBundle(bundleDir, source);
   await writeRootConfig({ root: REPO, settings, buildContext: BUILD_CONTEXT, producer: { name: "aadhar-sh tools/lib/build-output.ts", version: Bun.version } });
   await writeWorkerConfig({ root: REPO, config: workerConfig, manifest: MANIFEST });
   const assetsDirectory = join(REPO, ASSETS_DIRECTORY);
@@ -76,6 +83,34 @@ export async function writeBuildOutput(): Promise<{ bundleDir: string }> {
 
   const written = JSON.parse(readFileSync(getWorkerConfigPath(REPO), "utf8"));
   if (!BuildOutputWorkerConfigSchema.safeParse(written).success) throw new Error("build-output: wrote a worker.config.json its own schema rejects");
+  return { bundleDir };
+}
+
+/**
+ * Bundle the auxiliary Worker in `dir` from its TypeScript entry and write its
+ * tree under `dir`/.cloudflare/output/v1/. It has no assets: a config that
+ * declares some fails, since nothing here copies them.
+ */
+export async function writeAuxBuildOutput(dir: string): Promise<{ bundleDir: string }> {
+  const root = join(REPO, dir);
+  const { worker, settings } = await loadWorker(root);
+  assertNothingToProvision(worker.env ?? {}, declaredBuckets());
+  const { entrypoint, ...workerConfig } = worker;
+  if (!entrypoint) throw new Error(`build-output: ${dir}/cloudflare.config.ts names no worker.entrypoint to bundle`);
+  if ("assets" in workerConfig && workerConfig.assets !== undefined) throw new Error(`build-output: ${dir} declares assets, which this writer does not copy`);
+
+  // Bundled beside the tree rather than into it: bundleWorker also writes
+  // bundle-meta.json, which has no business in what cf uploads.
+  const staged = join(root, ".cloudflare/bundle", MAIN_MODULE);
+  await bundleWorker(join(root, entrypoint), staged);
+  await cleanBuildOutputDir(root);
+  const bundleDir = getWorkerBundleDir(root);
+  await copyWorkerBundle(bundleDir, staged);
+  await writeRootConfig({ root, settings, buildContext: BUILD_CONTEXT, producer: { name: "aadhar-sh tools/lib/build-output.ts", version: Bun.version } });
+  await writeWorkerConfig({ root, config: workerConfig, manifest: MANIFEST });
+
+  const written = JSON.parse(readFileSync(getWorkerConfigPath(root), "utf8"));
+  if (!BuildOutputWorkerConfigSchema.safeParse(written).success) throw new Error(`build-output: wrote a ${dir} worker.config.json its own schema rejects`);
   return { bundleDir };
 }
 
@@ -99,6 +134,10 @@ const NEVER_PROVISIONED = new Set([
   "rate-limit",
   "secret",
   "text",
+  // cf's provisioner creates kv, d1, r2, ai_search_namespace, agent_memory,
+  // queue and flagship (its resource table, read in rc.7's dist 2026-12-07); a
+  // Vectorize index is never among them.
+  "vectorize",
   "version-metadata",
   "workflow",
 ]);
@@ -143,6 +182,7 @@ function assetsFilter(assetsDirectory: string): (relativePath: string) => boolea
 }
 
 if (import.meta.main) {
-  const { bundleDir } = await writeBuildOutput();
+  const dir = process.argv[2];
+  const { bundleDir } = dir ? await writeAuxBuildOutput(dir) : await writeBuildOutput();
   console.log(`build-output: ${MAIN_MODULE} -> ${bundleDir} (${statSync(join(bundleDir, MAIN_MODULE)).size} bytes)`);
 }

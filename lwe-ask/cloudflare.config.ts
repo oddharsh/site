@@ -20,9 +20,11 @@
 // refuses `-c`. That retires the old `-c wrangler.toml` trap on its own: the
 // loader never walks up to the root cloudflare.config.ts. `cf build` and `cf dev`
 // work here too, since package.json names the root's wrangler (the `cf` CLI
-// reads a project's OWN manifest for its dev server). Deploys stay on wrangler,
-// because `cf deploy` provisions resources with no switch to stop it (gotcha
-// 50); Workers Builds runs .github/deploy-wrangler.sh with WRANGLER_CWD=lwe-ask.
+// reads a project's OWN manifest for its dev server). Deploys go through cf
+// since 2026-12-07: tools/lib/build-output.ts bundles this Worker in the repo,
+// and `cf deploy --prebuilt --provision=false` publishes the tree (gotcha 50 on
+// why that flag matters). Workers Builds runs .github/deploy-cf.sh with
+// WORKER_DIR=lwe-ask.
 //
 // The upload is byte-identical to the toml's: same index.js and source map
 // sha256, measured on the migration commit with `deploy --dry-run --outdir`.

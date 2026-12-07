@@ -310,11 +310,18 @@ test("tree tier: every committed command that publishes a Worker pins provisioni
       if ((PUBLISHES_WRANGLER.test(cmd) || PUBLISHES_CF.test(cmd)) && !cmd.includes("--dry-run")) commands.push([`${file} scripts.${name}`, cmd]);
     }
   }
-  const aux = readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").match(/^const DEPLOY = "([^"]+)";$/m)?.[1];
-  assert.ok(aux && PUBLISHES_WRANGLER.test(aux), 'tools/aux-builds.ts no longer declares `const DEPLOY = "..."`, so its Workers Builds command went unread');
-  commands.push(["tools/aux-builds.ts DEPLOY", aux]);
+  const aux = [...readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").matchAll(/^const (DEPLOY_\w+) = "([^"]+)";$/gm)];
+  assert.deepEqual(
+    aux.map(([, name, cmd]) => [name, PUBLISHES_WRANGLER.test(cmd) || PUBLISHES_CF.test(cmd)]),
+    [
+      ["DEPLOY_CF", true],
+      ["DEPLOY_WRANGLER", true],
+    ],
+    "tools/aux-builds.ts no longer declares `const DEPLOY_CF` and `DEPLOY_WRANGLER`, so its Workers Builds commands went unread",
+  );
+  for (const [, name, cmd] of aux) commands.push([`tools/aux-builds.ts ${name}`, cmd]);
 
-  // 5 on 2026-10-29: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds
+  // 6 on 2026-12-07: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds x2
   assert.ok(commands.length >= 5, `found ${commands.length} publishing commands; the scan has stopped matching`);
   const missing = commands.flatMap(([where, cmd]) =>
     provisioningPinsFor(cmd)
