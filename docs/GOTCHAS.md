@@ -215,13 +215,14 @@ skips it.
     their body in `underNode()`. Check support per command, never per tool.
     Wrangler's `createTestHarness()` hits the same bug: under bun it answers
     every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
-    bun 1.4.4, node 26.13.1). That holds `routes:check:remote` and `test:workerd` on
-    node. `routes:check`, `browser:check` and `act:check` left on 2026-12-04
-    for the bare workerd boot (tools/lib/workerd-boot.ts), and the zstd and
-    Temporal probes followed on 2026-12-05 (tools/lib/workerd-probe.ts); under bun, the
-    harness had made `browser:check` read the 503 as an unstyled page and exit 2 (BLIND).
+    bun 1.4.4, node 26.13.1). That holds `routes:check:remote` on node.
+    `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
+    bare workerd boot (tools/lib/workerd-boot.ts), `test:workerd` for
+    `workerd test`, and the zstd and Temporal probes on 2026-12-05
+    (tools/lib/workerd-probe.ts); under bun, the harness had made `browser:check` read the 503
+    as an unstyled page and exit 2 (BLIND).
     When the `fetch-honours-dispatcher` watch in
-    `tools/lib/upstream-watches.ts` reads landed, rerun those two under bun.
+    `tools/lib/upstream-watches.ts` reads landed, rerun it under bun.
     `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 
@@ -284,24 +285,31 @@ skips it.
     count with no `(fail)` row beside it is the tell.
     Checked by: `tools/tests/contract-the-bun-pin-is-declared-once.test.ts`.
 
-50. **`cf` can't replace wrangler here yet; it runs wrangler underneath.**
-    Audited on cf 1.0.0-beta.12 (2026-10-05). `cf build` and `cf dev` print
-    "Delegating to Wrangler" and spawn the project's own wrangler, so the pin
-    stays either way. `cf deploy` and `cf workers versions create` hardcode
-    `resourcesProvision: true` and `experimentalAutoCreate: true` (in cf's
-    `deploy-input` chunk) with no flag to turn them off, which breaks the
-    rule that no deploy path creates resources. The tests, `routes:check` and
-    `gen-runtime-types` use wrangler as a library (`createTestHarness`,
-    `wrangler types`), which cf has no stand-in for. And cf's CLI half pins its
-    own miniflare (5.20260930.0-alpha), a second workerd in the tree. Account
-    work goes through `cf` via `tools/lib/cf.ts` (deploy:promote, D1 reads,
-    KV seeding, Browser Run, Workers Builds), with two exceptions. The photo
+50. **`cf workers versions create` provisions, and no flag turns it off.**
+    Audited on cf 1.0.0-beta.12 (2026-10-05), re-audited on the tree pin
+    1.0.0-rc.7 (2026-12-06). The site publishes through cf since 2026-12-06:
+    `tools/build.ts` step 9 bundles the Worker, `tools/lib/build-output.ts`
+    lays it out as the Build Output tree, and `cf ... --prebuilt` uploads it, so cf never
+    delegates to wrangler on that path. `cf deploy` takes
+    `--provision=false`. `cf workers versions create` still hardcodes
+    `resourcesProvision: true` and `experimentalAutoCreate: true` and exits 1
+    on that flag, so a branch build would create any kv, d1, r2, queue or other
+    provisionable binding it can't find. `build-output.ts` refuses to write a
+    tree that leaves cf anything to create: kv and d1 need an id, r2 must name a
+    bucket `config/infra.json` declares, and a binding type it has no rule for
+    fails. What it can't see: an r2 bucket declared in infra.json but deleted
+    from the account gets re-created by a branch upload.
+    `cf build` and `cf dev` still delegate to wrangler, and the tests,
+    `routes:check` and `gen-runtime-types` still use wrangler as a library,
+    so the wrangler pin stays. Account work goes through `tools/lib/cf.ts` on
+    beta.12 (rc.7 dropped 5 subcommands it calls), with two exceptions. The photo
     upload stays on `wrangler r2 object put`, because `cf r2 objects put
     --dry-run` shows `/` in a key sent as `%2F`, and R2's API says slashes
     must go literally.
     The Workers AI evals keep `wrangler auth token`, because cf has no command
-    that prints its token. Re-audit when cf ships a no-provision switch.
-    Checked by: nothing (judgment).
+    that prints its token. Re-audit when `versions create` ships a
+    no-provision switch.
+    Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`.
 
 51. **A Rust compiler bump can fail strict Clippy on unchanged source.**
     Rust 1.99 adds `chunks_exact_to_as_chunks`; fixed-size pixel loops use
@@ -1476,3 +1484,47 @@ skips it.
     clone. The control `test-inputs-places-git-by-the-cwd-map` drops the
     kernel's placement.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+
+128. **A Worker wrangler doesn't bundle keeps its source map only if the
+    file names it.** Since 2026-12-06 the build bundles the Worker itself
+    (Bun.build, then oxc) and wrangler uploads `.build/worker/index.js`
+    with `noBundle`. On that path the pinned wrangler's `loadSourceMaps`
+    has no bundle metadata, so `scanSourceMaps` reads the module's last
+    `//# sourceMappingURL=` comment and uploads nothing without it, with no
+    warning: the deploy is green and every Workers Logs frame points at
+    minified code. `--metafile` is ignored the same way, which is why
+    perf-budget and perf-snapshot read the build's own
+    `.build/worker/bundle-meta.json`. Two maps also have to become one:
+    Bun's maps the bundle to the modules and oxc's maps the minified file
+    to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
+    joins them, and a token it can't place is dropped rather than guessed.
+    Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
+
+129. **Identical documents don't mean identical serving.** paint:diff read
+    no changed page in 54 of its 60 runs before 2026-12-06 and still spent
+    a median 258 s in Chrome on its controls and placebo pages. The
+    placebos are there because a document hash can't see Worker time, Early
+    Hints or what a page fetches after load, so skipping on "no document
+    changed" would blind them. The skip in `tools/paint-diff.ts` instead
+    hashes everything the boot reads (`SERVED` in
+    `tools/lib/changed-pages.ts`): the Worker bundle, its staged sources and the assets
+    under `.build/`, the generated config, the Counter and `bun.lock`. No staged
+    import leaves `.build/`, and the build stamps no commit or time into it.
+    If paint-serve starts reading another path, add it to `SERVED`. The
+    control `paint-diff-hashes-the-staged-worker` drops `.build/worker`, the
+    bundle wrangler uploads, from the hash.
+    Checked by: `tools/tests/contract-paint-diff-skips-only-identical-served-bytes.test.ts`.
+
+130. **A baseline validate already ran is a second run of the same proof.**
+    `bun run controls` ran every distinct check once, serially, before
+    planting anything: 324 s of the job's 624 s on PR 2080 (2026-12-06).
+    Five of those checks are commands validate runs on the same commit:
+    the narrowed suite, `routes:check`, perf-budget with the workerd route
+    oracle, the build and typecheck, 116 s between them. A baseline exists so
+    a red check's controls don't read as caught, and a red validate already
+    blocks the merge and the promotion, so in GitHub Actions those five
+    skip (`PROVEN_BY_VALIDATE` in `tools/lib/controls.ts`). The skip is
+    only sound while validate runs each line ungated; the control
+    `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
+    validate.
+    Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
