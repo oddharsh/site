@@ -134,7 +134,7 @@ test("background steps keep the three ordering edges and all join before the job
   const cut = steps.findIndex((step) => String(step.run ?? "").startsWith("bun run served:manifest"));
   assert.ok(cut >= 0 && built(cut), "the manifest is cut from a finished build");
   assert.ok(built(at(SUITE)), "the suite must start after the build it reads");
-  assert.ok(built(at("bun run routes:check --prebuilt .build/.perfbudget")), "the route oracle loads the build's bundle");
+  assert.ok(built(at("bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle")), "the route oracle loads the build's bundle");
 
   // lint and typecheck both open with the generator; it finishes, once, first.
   const gen = at("bun tools/gen-runtime-types.ts");
