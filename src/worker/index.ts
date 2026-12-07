@@ -52,6 +52,7 @@ import {
 import type { ExactPath, PrefixLabel } from "./routes.ts";
 import { handleReading, handleReadingList } from "./reading.ts";
 import { handleGithubJson } from "./github.ts";
+import { handleClaimsJson } from "./claims.ts";
 import { cronEnrichReadingHn } from "./reading-hn.ts";
 import { handleRun } from "./run.ts";
 import { cronEnrichTracks, handleRn, handleRnAdmin, handleRnArt, handleRnMarkdown, handleRnSet, handleRnTracks, handleRnTracksHtml } from "./rn.ts";
@@ -239,6 +240,7 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
   "/reading": handleReading,
   [READING_LIST_URL]: handleReadingList,
   "/github.json": handleGithubJson,
+  "/claims.json": handleClaimsJson,
   "/updates": routeUpdates,
   "/updates.json": handleUpdatesJson,
   "/restore": routeRestore,

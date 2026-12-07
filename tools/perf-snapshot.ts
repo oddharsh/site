@@ -36,23 +36,22 @@
 // answered on the day it mattered, and commonwarexyz/benchmarks is 89 MB of
 // exactly the retention problem worth not having.
 //
-// `record` runs `wrangler deploy --dry-run`, which self-builds `.build/public`
-// through wrangler.config.ts's build.command, so it needs no prior `bun run build`.
+// `record` runs tools/build.ts itself, then bundles the Worker and runs cf's
+// upload dry-run, so it needs no prior `bun run build`.
 //
 // Everything measured here is DETERMINISTIC: identical source bytes produce an
 // identical snapshot, so an unchanged asset contributes no row. Sampled numbers
-// (`wrangler check startup`, which wandered 9.6/7.6/6.4 ms across three
+// (startup CPU from `wrangler check startup`, which wandered 9.6/7.6/6.4 ms across three
 // identical runs) are deliberately NOT recorded — a diff of two noise draws is
 // worse than no diff, because it looks like a finding.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
-import { siteWranglerArgs } from "./lib/site-config.ts";
+import { installedCfCommand } from "./lib/cf.ts";
+import { writeBuildOutput } from "./lib/build-output.ts";
 
 const BUILD = ".build/public";
-const DRYRUN_OUT = ".build/.perfsnap";
 
 const SCHEMA = 1;
 
@@ -96,12 +95,15 @@ async function walk(dir, filter) {
 }
 
 async function record(outPath, label) {
-  // One dry-run gives three things at once: the built tree (via build.command),
-  // the bundle's gzip total, and per-module attribution from esbuild's metafile.
-  // perf-budget.ts runs the same command; they are separate processes because
+  // The same steps perf-budget.ts runs: tools/build.ts stages the tree and
+  // bundles the Worker (step 9, which writes the metafile the per-module
+  // attribution reads), lib/build-output.ts lays out the tree cf uploads, and
+  // cf's upload dry-run prints the gzip total in the format wrangler's did
+  // until 2026-12-06, so perf-history's worker_gzip stays one series.
+  // perf-budget.ts runs the same steps; they are separate processes because
   // one gates the deploy and the other reports on it, and coupling them would
   // mean a snapshot failure could redden a PR.
-  // WRANGLER'S ENTRY DIRECTLY, through whatever node is running this file, so
+  // The CLI'S ENTRY DIRECTLY (lib/cf.ts, installedCfCommand), so
   // the invocation does not name a package manager at all. It used to spawn
   // "pnpm" as a quoted argument, which is invisible to any sweep looking for
   // `pnpm exec` as a phrase (gotcha 29's blind spot), so it survived the swap
@@ -114,9 +116,13 @@ async function record(outPath, label) {
   // builds two commits that can disagree about which manager exists.
   let dryOut = "";
   try {
-    dryOut = execFileSync(...wranglerCommand(await siteWranglerArgs(["deploy", "--dry-run", "--outdir", DRYRUN_OUT, "--metafile"])), { encoding: "utf8" });
+    execFileSync(process.execPath, ["tools/build.ts"], { stdio: "inherit", env: { ...process.env, BUILD_CACHE: "0" } });
+    await writeBuildOutput();
+    // cf prints its upload table, the gzip line included, on stderr.
+    const dry = spawnSync(...installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"]), { encoding: "utf8" });
+    dryOut = `${dry.stdout}\n${dry.stderr}`;
   } catch (e) {
-    dryOut = `${e.stdout || ""}\n${e.stderr || ""}`;
+    dryOut = `${e.stdout || ""}\n${e.stderr || ""}\n${e.message || ""}`;
   }
 
   // Each measured file records its raw and compressed sizes; assets/pages/wire
@@ -151,7 +157,7 @@ async function record(outPath, label) {
   // Per-module bytes. This is the deterministic answer to "what grew", which the
   // gzip total alone can only pose as a question.
   try {
-    const meta = JSON.parse(await readFile(`${DRYRUN_OUT}/bundle-meta.json`, "utf8"));
+    const meta = JSON.parse(await readFile(".build/worker/bundle-meta.json", "utf8"));
     const entry = Object.entries<{ inputs?: Record<string, { bytesInOutput?: number }> }>(meta.outputs).find(([n]) => n.endsWith(".js") && !n.endsWith(".map"));
     for (const [name, v] of Object.entries(entry?.[1]?.inputs ?? {})) {
       snapshot.worker.modules[name] = v.bytesInOutput ?? 0;
@@ -362,7 +368,7 @@ async function compare(basePath, headPath, outPath) {
   parts.push(section("Client assets", diffRows(baseAssets, headAssets, self), baseAssets, headAssets, self));
   parts.push(section("Pages", diffRows(base.pages, head.pages, brotli), base.pages, head.pages, brotli, { floor: PAGE_NOISE_FLOOR }));
 
-  // Worker bundle. Gzip because that is the unit wrangler reports and the unit
+  // Worker bundle. Gzip because that is the unit cf's dry-run reports (wrangler's did too) and the unit
   // perf-budget's advisory is denominated in; switching units between the two
   // checks would make them impossible to read together.
   const bg = base.worker.gzipBytes;

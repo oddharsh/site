@@ -18,6 +18,7 @@ const DISCOVERY_BYTE_CAP = 256 * 1024;
 // Under the subrequest budget below it cannot currently bind — 40 subrequests buy
 // at most ~12 sends — so it is the ceiling that takes over if that budget is ever
 // raised, which is what moving off Workers Free would do.
+// claim: webmention-send-cap-cannot-bind
 // Kept rather than deleted because the two bounds answer different questions and
 // only one of them is about being a good citizen.
 const MAX_SENDS_PER_RUN = 25;

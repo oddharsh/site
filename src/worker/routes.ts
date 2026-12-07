@@ -116,6 +116,8 @@ export const EXACT_ROUTES = [
   { path: READING_LIST_URL, claim: ["/reading*"] },
   // the GitHub shortcut infotip reads this (github.ts); one row of its own
   { path: "/github.json" },
+  // the claim infotip reads this (claims.ts): each claim's verified date
+  { path: "/claims.json" },
   // FOLDED 2026-10-13, two rows to one each, to make room for the trust pages
   // below. Nothing static lives under /updates* or /perf*, the same reason
   // /security* folds.

@@ -109,3 +109,77 @@ export function sortRows(rows: readonly Row[], gaps: ReadonlyMap<string, Gap>): 
   const stale = [...gaps.keys()].filter((path) => !known.includes(path));
   return { known, fresh, stale };
 }
+
+/** A Worker that owns a class the site binds by `script_name`, bundled to one module. */
+export type Owner = { name: string; module: string; compatibilityDate: string; classes: { className: string; sql: boolean }[] };
+
+/** The site's Durable Object bindings to another Worker's class: [binding, class, owning Worker]. */
+export function crossScriptBindings(site: Record<string, unknown>): { name: string; className: string; owner: string }[] {
+  const bindings = asRecord(site.durable_objects)?.bindings;
+  if (!Array.isArray(bindings)) return [];
+  return bindings.flatMap((value) => {
+    const binding = asRecord(value);
+    const owner = asText(binding?.script_name);
+    if (owner === null) return [];
+    return [{ name: asText(binding?.name, "?"), className: asText(binding?.class_name, "?"), owner }];
+  });
+}
+
+/**
+ * The capnp config for the rows serve refuses: the site Worker beside each Worker
+ * whose class it binds by `script_name`, in one process, so the binding is the
+ * cross-Worker one production makes (`serviceName`). It carries only what those
+ * rows read: vars, KV and the Cache API, wired the way serve wires them
+ * (workerd's src/workerd/server/cli/wrangler.rs, kv_services and cache_service,
+ * checked at v1.20261202.1). Every other binding stays with the serve arm. Paths
+ * in `embed` resolve against the capnp file's directory; disks live under `data`.
+ */
+export function crossScriptCapnp(site: Record<string, unknown>, siteModule: string, owners: readonly Owner[], data: string): string {
+  const q = (s: string) => JSON.stringify(s);
+  const name = asText(site.name, "main");
+  const flags = Array.isArray(site.compatibility_flags) ? site.compatibility_flags.map((f) => q(String(f))) : [];
+  const vars = Object.entries(asRecord(site.vars) ?? {}).map(([key, value]) =>
+    // A non-string var (or an empty one) goes as JSON, which a string survives too.
+    asText(value) === null ? `(name = ${q(key)}, json = ${q(JSON.stringify(value))})` : `(name = ${q(key)}, text = ${q(asText(value, ""))})`,
+  );
+  const kv = (Array.isArray(site.kv_namespaces) ? site.kv_namespaces : []).map((value) => {
+    const binding = asText(asRecord(value)?.binding, "?");
+    const namespace = asText(asRecord(value)?.id, binding);
+    return `(name = ${q(binding)}, kvNamespace = (name = ${q(`${name}-kv`)}, props = (json = ${q(JSON.stringify({ namespace }))})))`;
+  });
+  const objects = crossScriptBindings(site).map(
+    (b) => `(name = ${q(b.name)}, durableObjectNamespace = (className = ${q(b.className)}, serviceName = ${q(b.owner)}))`,
+  );
+  const disk = (service: string, path: string) => `(name = ${q(service)}, disk = (path = ${q(`${data}/${path}`)}, writable = true))`;
+  const services = [
+    `(name = ${q(name)}, worker = (
+      modules = [(name = ${q(siteModule)}, esModule = embed ${q(siteModule)})],
+      compatibilityDate = ${q(asText(site.compatibility_date, "?"))},
+      compatibilityFlags = [${flags.join(", ")}],
+      cacheApiOutbound = ${q(`${name}-cache`)},
+      bindings = [${[...vars, ...kv, ...objects].join(", ")}]))`,
+    `(name = ${q(`${name}-cache`)}, cache = (path = ${q(`${data}/cache`)}))`,
+    `(name = ${q(`${name}-kv`)}, worker = (
+      modules = [(name = "kv.js", bundled = "/workerd/kv.js")],
+      compatibilityDate = "2026-01-01",
+      durableObjectNamespaces = [(className = "KVNamespace", uniqueKey = "KVNamespace", enableSql = true)],
+      durableObjectStorage = (localDisk = ${q(`${name}-kv-storage`)}),
+      bindings = [(name = "SHARD", durableObjectNamespace = (className = "KVNamespace")), (name = "BLOBS", service = ${q(`${name}-kv-blobs`)})]))`,
+    disk(`${name}-kv-storage`, "kv"),
+    disk(`${name}-kv-blobs`, "kv/blobs"),
+    ...owners.flatMap((owner) => [
+      `(name = ${q(owner.name)}, worker = (
+      modules = [(name = ${q(owner.module)}, esModule = embed ${q(owner.module)})],
+      compatibilityDate = ${q(owner.compatibilityDate)},
+      durableObjectNamespaces = [${owner.classes.map((c) => `(className = ${q(c.className)}, uniqueKey = ${q(`${owner.name}-${c.className}`)}, enableSql = ${c.sql})`).join(", ")}],
+      durableObjectStorage = (localDisk = ${q(`${owner.name}-do-storage`)})))`,
+      disk(`${owner.name}-do-storage`, owner.name),
+    ]),
+  ];
+  return `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [
+    ${services.join(",\n    ")}],
+  sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = ${q(name)})]);
+`;
+}
