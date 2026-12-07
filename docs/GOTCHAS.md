@@ -277,7 +277,7 @@ skips it.
     Checked by: `tools/tests/contract-derived-artifacts-name-what-they-were-made-from.test.ts`.
 
 48. **The site config is TypeScript, and most wrangler commands can't read
-    it.** `cloudflare.config.ts` + `wrangler.config.ts` are projected by
+    it.** `cloudflare.config.ts` is projected by
     `tools/lib/site-config.ts` to a gitignored `.wrangler.site.jsonc`. Use
     `bun run wrangler:site <command>`; tools use `siteWranglerArgs()`. Local
     dev is `config/dev/`, an overlay `tools/dev.ts` boots in bare workerd.
