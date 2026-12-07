@@ -185,9 +185,7 @@ test("script-level node commands stay declared alongside the module-level harnes
   assert.deepEqual(
     spawns,
     [
-      // the cf publishing wrapper: rc.7's bin is a node script that declares engines.node,
-      // run once for an auxiliary Worker (CF_CWD) and once for the site
-      '.github/deploy-cf.sh: node "$',
+      // the cf publishing wrapper: rc.7's bin is a node script that declares engines.node
       '.github/deploy-cf.sh: node "$',
       // the bridge Workers Builds runs, which is the whole reason node is pinned
       '.github/deploy-wrangler.sh: node "$',

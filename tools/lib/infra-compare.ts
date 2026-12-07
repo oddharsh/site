@@ -241,7 +241,7 @@ const CF_DEPLOYS = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?deploy\b/;
 //   cf workers versions create: no flag exists (gotcha 50), so the command
 //     must upload a tree tools/lib/build-output.ts wrote, whose guard refuses
 //     to leave cf anything to create. deploy-cf.sh writes that tree on every
-//     site run, and refuses `versions create` for an auxiliary Worker.
+//     run.
 export function provisioningPinsFor(cmd: string): string[] {
   if (!PUBLISHES_CF.test(cmd)) return PROVISIONING_PINS;
   if (CF_DEPLOYS.test(cmd)) return ["--provision=false"];

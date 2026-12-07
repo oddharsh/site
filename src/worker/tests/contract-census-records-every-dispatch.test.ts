@@ -215,6 +215,6 @@ test("the pinned cf registers Workflows on deploy, in the wrangler deploy code i
   const dist = join(dirname(createRequire(import.meta.url).resolve("cf/package.json")), "dist");
   const hits = readdirSync(dist)
     .filter((f) => f.endsWith(".mjs"))
-    .filter((f) => /\/workflows\/\$\{e\.name\}`,\{method:`PUT`/.test(readFileSync(join(dist, f), "utf8")));
+    .filter((f) => /\/workflows\/\$\{\w+\.name\}`,\{method:`PUT`/.test(readFileSync(join(dist, f), "utf8")));
   assert.equal(hits.length, 1, `cf's dist PUTs a Workflow in ${hits.length} chunks; re-read where cf deploy registers Workflows`);
 });

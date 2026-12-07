@@ -11,10 +11,9 @@
 // loader reads cloudflare.config.ts from the working directory (gotcha 41). The
 // flag was `hidden: true` in wrangler 4.124.0, and `@cloudflare/config`'s README
 // calls the format not yet stable for external use, so expect the shape to
-// move. Workers Builds deploys this Worker through .github/deploy-cf.sh with
-// CF_CWD=cf-garage (docs/MAINTENANCE.md, "Auxiliary Workers deploy
-// themselves"): cf builds it by delegating to wrangler and deploys with
-// --provision=false. By hand, with wrangler:
+// move. Workers Builds deploys this Worker through .github/deploy-wrangler.sh
+// with WRANGLER_CWD=cf-garage, which adds the flag (docs/MAINTENANCE.md,
+// "Auxiliary Workers deploy themselves"). By hand:
 //
 //     cd cf-garage && bun x --no-install wrangler deploy --x-new-config
 //

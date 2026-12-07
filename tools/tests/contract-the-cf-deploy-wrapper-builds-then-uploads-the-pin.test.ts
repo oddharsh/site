@@ -1,7 +1,7 @@
 // ── .github/deploy-cf.sh builds, bundles, then runs the pinned cf ───────────
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -18,20 +18,16 @@ function fixture(withEntry: boolean) {
   symlinkSync(execFileSync("bash", ["-c", "command -v bash"], { encoding: "utf8" }).trim(), join(stub, "bash"));
   const log = join(root, "calls.log");
   for (const name of ["node", "bun", "npx", "bunx"]) {
-    // node also records where it ran, which is how an auxiliary Worker's cd shows.
-    const where = name === "node" ? `pwd > "${join(root, "node.pwd")}"\n` : "";
-    writeFileSync(join(stub, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n${where}`);
+    writeFileSync(join(stub, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n`);
     chmodSync(join(stub, name), 0o755);
   }
   if (withEntry) {
     mkdirSync(join(root, "node_modules/cf/bin"), { recursive: true });
     writeFileSync(join(root, "node_modules/cf/bin/cf"), "");
   }
-  const run = (args: string[], env: Record<string, string> = {}) =>
-    spawnSync("bash", [SCRIPT, ...args], { cwd: root, encoding: "utf8", env: { PATH: stub, HOME: root, ...env } });
-  const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
-  const nodeRanIn = () => readFileSync(join(root, "node.pwd"), "utf8").trim();
-  return { root, run, calls, nodeRanIn };
+  const run = (args: string[]) => spawnSync("bash", [SCRIPT, ...args], { cwd: root, encoding: "utf8", env: { PATH: stub, HOME: root } });
+  const calls = () => readFileSync(log, "utf8").trim().split("\n");
+  return { run, calls };
 }
 
 test("a branch build stages, bundles, then uploads with the pinned cf and --prebuilt", () => {
@@ -50,26 +46,6 @@ test("production passes its own arguments through, provisioning off included", (
   const { run, calls } = fixture(true);
   assert.equal(run(["deploy", "--provision=false"]).status, 0);
   assert.equal(calls().at(-1), "node node_modules/cf/bin/cf deploy --provision=false --prebuilt");
-});
-
-test("an auxiliary Worker deploys from its own directory with the root's cf, and builds nothing of the site's", () => {
-  const { root, run, calls, nodeRanIn } = fixture(true);
-  mkdirSync(join(root, "lwe-ask"));
-  const result = run(["deploy", "--provision=false"], { CF_CWD: "lwe-ask" });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(calls(), ["node --version", `node ${root}/node_modules/cf/bin/cf deploy --provision=false`]);
-  assert.equal(nodeRanIn(), join(root, "lwe-ask"));
-});
-
-test("an auxiliary Worker refuses anything but deploy --provision=false, before installing or running anything", () => {
-  for (const args of [["workers", "versions", "create"], ["deploy"], ["deploy", "--provision"]]) {
-    const { root, run, calls } = fixture(true);
-    mkdirSync(join(root, "lwe-ask"));
-    const result = run(args, { CF_CWD: "lwe-ask", SKIP_DEPENDENCY_INSTALL: "true" });
-    assert.equal(result.status, 2, args.join(" "));
-    assert.equal(result.stderr, `deploy-cf.sh: CF_CWD=lwe-ask runs only \`deploy --provision=false\`; got: ${args.join(" ")}\n`);
-    assert.deepEqual(calls(), [], args.join(" "));
-  }
 });
 
 test("a tree without the pinned cf fails before building, and no arguments fails before anything", () => {
