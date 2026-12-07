@@ -281,19 +281,29 @@ uses the same settings except the variable and the watch paths:
 
 | setting | value |
 |---|---|
-| Root directory | `.` (the install has to run at the root, where the pinned wrangler is) |
+| Root directory | `.` (the install has to run at the root, where the pinned cf and wrangler are) |
 | Production branch | `production`, so a Worker redeploys only after a merged, CI-green commit is promoted |
 | Non-production branch builds | off |
 | Build command | blank |
-| Deploy command | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` |
-| Build variables | `SKIP_DEPENDENCY_INSTALL=true`, `WRANGLER_CWD=<the Worker's directory>` |
+| Deploy command | the Worker's wrapper, below |
+| Build variables | `SKIP_DEPENDENCY_INSTALL=true`, and the wrapper's directory variable set to the Worker's directory |
 
-| Worker | `WRANGLER_CWD` | build watch paths (include) |
-|---|---|---|
-| cf-garage | `cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
-| lwe-ask | `lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
-| lens-reader | `lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
-| aadhar-counter | `counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
+| Worker | Deploy command | directory variable | build watch paths (include) |
+|---|---|---|---|
+| cf-garage | `bash .github/deploy-cf.sh deploy --provision=false` | `CF_CWD=cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
+| lwe-ask | `bash .github/deploy-cf.sh deploy --provision=false` | `CF_CWD=lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
+| lens-reader | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` | `WRANGLER_CWD=lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
+| aadhar-counter | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` | `WRANGLER_CWD=counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
+
+cf-garage and lwe-ask deploy through cf since 2026-12-07: `deploy-cf.sh` runs the
+root's pinned cf from `CF_CWD`, and cf builds the Worker by delegating to the
+wrangler that directory's `package.json` declares. The wrapper refuses anything
+but `deploy --provision=false` there, since `cf deploy` is the cf command whose
+provisioning can be turned off (gotcha 50). lens-reader and aadhar-counter stay
+on wrangler until cf can build them: lens-reader's own lockfile keeps wrangler
+out of its manifest, and counter's `wrangler.jsonc` needs `cf migrate` first.
+`deploy-wrangler.sh` goes when they move. `aux-builds.ts` reports a live deploy
+command that differs from this table and leaves it for the dashboard.
 
 The watch paths are each Worker's own directory plus everything outside it
 that it imports. If a Worker gains an import from somewhere else, add that
@@ -305,8 +315,8 @@ redeploy all four with unchanged code. The counter's deploy must stay
 `deploy` (never `versions upload`), because it owns a Durable Object.
 
 Stage each one the way the site's commands were staged: connect it, then
-confirm the first build's log shows `running /…/node_modules/wrangler/…` from
-the Worker's directory before relying on it.
+confirm the first build's log shows the wrapper's `running /…/node_modules/…`
+line naming the Worker's directory before relying on it.
 
 To run CI manually, select the desired branch in Actions, or run
 `gh workflow run ci.yml --ref <branch>`. All validation jobs check out the
@@ -317,16 +327,17 @@ group so they can recover from a stuck PR run.
 
 Workers Builds uses the settings declared under `release` in
 [`config/infra.json`](../config/infra.json): branch `production`, repository root
-`.`, an empty Build command, and this Deploy command:
+`.`, an empty Build command, and these two Deploy commands:
 
 ```sh
-bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false
+bash .github/deploy-cf.sh deploy --provision=false   # production
+bash .github/deploy-cf.sh workers versions create   # non-production branches
 ```
 
-The wrapper invokes the installed Wrangler entrypoint under Node. Wrangler owns
-the build step; keep the dashboard Build command empty to avoid building twice.
-For the auxiliary `cf-garage/` Worker, commands run from its directory with
-`--x-new-config`; its TypeScript config does not accept `-c`.
+The wrapper builds (`tools/build.ts`), lays out the Build Output tree
+(`tools/lib/build-output.ts`, which refuses a tree that leaves cf anything to
+create), and runs the pinned cf entrypoint under Node with `--prebuilt`. Keep the
+dashboard Build command empty to avoid building twice.
 
 Site validation runs lint and typechecks before its build. Native photo
 validation runs independently and caches Cargo dependencies and artifacts with

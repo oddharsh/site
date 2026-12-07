@@ -10,9 +10,9 @@
 //
 // EVERY WRANGLER COMMAND THAT READS THIS FILE PASSES `--x-new-config` and runs
 // from the repository root, because the loader reads the working directory and
-// refuses `-c`. The release path needs no dashboard change for that: Workers
-// Builds calls `.github/deploy-wrangler.sh`, which adds the flag itself whenever
-// this file exists, so the switch lands atomically with the merge that adds it.
+// refuses `-c`. The release path doesn't read it through wrangler: Workers Builds
+// calls `.github/deploy-cf.sh`, and tools/lib/build-output.ts loads it with
+// @cloudflare/config.
 //
 // Migrated from the Pages project of the same name. run_worker_first is an
 // allowlist that mirrors src/worker/index.ts: static is the default, and compute

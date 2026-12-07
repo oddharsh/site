@@ -21,7 +21,7 @@
 //      the refusal, which failed on origin/main (it wrote no record at all);
 //   2. the production deploy command stays one that registers Workflows.
 // contract-census-duplicate-id-in-workerd runs the same SQL against real D1.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 // A namespace import, so the control against origin/main fails on BEHAVIOUR:
@@ -153,19 +153,20 @@ test("summarizeCensusRuns reads the latest day and names where each host stopped
   );
 });
 
-/** Does this wrangler argument list register the Workflows a config exports?
- *  Only the two commands that call triggersDeploy() do. */
+/** Does this wrangler or cf argument list register the Workflows a config
+ *  exports? Only the commands that call triggersDeploy() do; cf's `deploy`
+ *  runs the same code, bundled (pinned below). */
 function registersWorkflows(args) {
   if (args[0] === "deploy") return true;
   return args[0] === "triggers" && args[1] === "deploy";
 }
 
-/** The wrangler arguments a declared Workers Builds command passes, i.e.
+/** The CLI arguments a declared Workers Builds command passes, i.e.
  *  everything after the wrapper script. */
 function wranglerArgs(command) {
   const words = command.trim().split(/\s+/);
-  const at = words.findIndex((w) => w.endsWith("deploy-wrangler.sh"));
-  assert.ok(at >= 0, `the command no longer runs through deploy-wrangler.sh: ${command}`);
+  const at = words.findIndex((w) => w.endsWith("deploy-wrangler.sh") || w.endsWith("deploy-cf.sh"));
+  assert.ok(at >= 0, `the command no longer runs through deploy-wrangler.sh or deploy-cf.sh: ${command}`);
   return words.slice(at + 1);
 }
 
@@ -189,8 +190,9 @@ test("the production deploy command registers the Workflows the site exports", (
   assert.equal(
     registersWorkflows(wranglerArgs(release.non_production_deploy_command)),
     false,
-    "versions upload registers nothing, so the matcher that calls it registering is broken",
+    "a branch upload registers nothing, so the matcher that calls it registering is broken",
   );
+  assert.equal(registersWorkflows(["workers", "versions", "create"]), false);
   assert.equal(registersWorkflows(["versions", "deploy", "abc@100"]), false);
 });
 
@@ -205,4 +207,14 @@ test("the pinned wrangler still registers Workflows in triggersDeploy", () => {
   const body = cli.slice(start, cli.indexOf("\nasync function ", start + 1));
   assert.match(body, /\/workflows\/\$\{workflow\.name\}`/, "triggersDeploy() no longer PUTs a Workflow");
   assert.match(body, /method: "PUT"/);
+});
+
+test("the pinned cf registers Workflows on deploy, in the wrangler deploy code it bundles", () => {
+  // cf 1.0.0-rc.7 ships wrangler's deploy minified into one of its dist
+  // chunks, so the match is on the request itself rather than a function name.
+  const dist = join(dirname(createRequire(import.meta.url).resolve("cf/package.json")), "dist");
+  const hits = readdirSync(dist)
+    .filter((f) => f.endsWith(".mjs"))
+    .filter((f) => /\/workflows\/\$\{e\.name\}`,\{method:`PUT`/.test(readFileSync(join(dist, f), "utf8")));
+  assert.equal(hits.length, 1, `cf's dist PUTs a Workflow in ${hits.length} chunks; re-read where cf deploy registers Workflows`);
 });
