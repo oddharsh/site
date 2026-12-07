@@ -452,6 +452,7 @@ test("every configured cron reaches its job, completes, and makes no request no 
       vars: { ...site.vars, RN_SIGNING_KEY_JWK: JSON.stringify(jwk), SYNC_SECRET: "cron-test-sync" },
     };
     delete config.build;
+    delete config.no_bundle; // worker.js imports the TypeScript source, which wrangler must bundle
     delete config.secrets;
     // CI holds no Cloudflare credential, and the Workers AI and Analytics SQL
     // bindings cannot boot without one (REMOTE_ONLY_KEYS in

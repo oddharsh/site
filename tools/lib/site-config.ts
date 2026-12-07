@@ -272,6 +272,7 @@ export function project(top: Record<string, unknown>, tooling: Record<string, un
   if (build?.command) out.build = { command: text(build.command, "build.command") };
   out.compatibility_date = text(worker.compatibilityDate, "worker.compatibilityDate");
   out.compatibility_flags = asList(worker.compatibilityFlags);
+  if (tooling.noBundle !== undefined) out.no_bundle = tooling.noBundle;
   if (tooling.minify !== undefined) out.minify = tooling.minify;
   if (tooling.uploadSourceMaps !== undefined) out.upload_source_maps = tooling.uploadSourceMaps;
   if (tooling.keepNames !== undefined) out.keep_names = tooling.keepNames;

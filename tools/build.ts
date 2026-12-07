@@ -14,7 +14,7 @@
 // commented line, and the line says where it came from.
 //
 //   bun run build                                         # stage .build/
-//   bun run deploy:direct                                 # wrangler deploy, which runs this build first
+//   bun run deploy:version                                # this build, the Build Output tree, then cf uploads
 //
 // THIS BUILD REQUIRES BUN. `lib/link-integrity.ts` parses each document with
 // HTMLRewriter, which bun and workerd have and node does not, so `node
@@ -77,6 +77,8 @@ import { minifyHtml } from "./lib/html-minify.ts";
 import { patchStaticShell, renderDesktopArtifacts, staticShellPages } from "../tools/photos/gen-desktop-partial.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
 import { cloneTree } from "./lib/clone-tree.ts";
+import { bundleWorker } from "./lib/worker-bundle.ts";
+import site, { WORKER_SOURCE } from "../cloudflare.config.ts";
 import { browserJavaScripts } from "./lib/browser-source.ts";
 import { repoPathTokens } from "./lib/repo-path-tokens.ts";
 import { buildCache, buildCacheEnabled, sourceDigest } from "./lib/build-cache.ts";
@@ -3445,6 +3447,17 @@ phase("text twins");
 // reports a staged tree, so nothing it built is deployed.
 phase("5e class-name proof");
 await classNamesProven;
+
+// 9) bundle the Worker. Last, because steps 1 to 8 rewrite the staged modules
+// in place (twins.ts, build-info.ts, shell-assets.ts, csp-hashes.ts and the
+// class-name and custom-property renames), and wrangler uploads this file
+// without bundling it (noBundle in wrangler.config.ts). lib/worker-bundle.ts
+// says why Bun and oxc rather than wrangler's esbuild.
+phase("9 worker bundle");
+{
+  const { bytes, modules } = await bundleWorker(`${OUT}/${WORKER_SOURCE}`, site.worker.entrypoint);
+  console.log(`worker-bundle: ${modules} modules -> ${site.worker.entrypoint}, ${(bytes / 1024).toFixed(1)}KB`);
+}
 phase("sweep old build");
 await sweep;
 phase("cache prune");
@@ -3460,4 +3473,4 @@ const pruned = await cache.prune();
   await writeFile(`${OUT}/phases.json`, JSON.stringify(rows, null, 2) + "\n");
   console.log(phaseSummary(rows));
 }
-console.log(`staged ${OUT}/ - deploy with: wrangler deploy (self-builds via build.command) or bun run deploy:direct`);
+console.log(`staged ${OUT}/ - upload with: bun run deploy:version (bundles with Bun, uploads with cf)`);
