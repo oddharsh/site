@@ -123,8 +123,7 @@ test("tools:check still refuses missing or contradictory minimum-version guards"
     const declaration = JSON.parse(await readFile(new URL("../../config/tools.json", import.meta.url), "utf8"));
     for (const tool of declaration.tools) tool.path = `absent/${tool.bin}`;
     await put("config/tools.json", JSON.stringify(declaration));
-    await put("CLAUDE.md", declaration.tools.map((t) => t.bin).join("\n"));
-    await put("docs/MAINTENANCE.md", "fixture");
+    await put("docs/MAINTENANCE.md", declaration.tools.map((t) => t.bin).join("\n"));
     await put("tools/check-tools.ts", await readFile(new URL("../check-tools.ts", import.meta.url), "utf8"));
     await put("tools/lib/repo-files.ts", await readFile(new URL("../lib/repo-files.ts", import.meta.url), "utf8"));
     execFileSync("git", ["init", "-q"], { cwd: root, stdio: "pipe" });

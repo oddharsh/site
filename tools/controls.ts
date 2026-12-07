@@ -15,6 +15,8 @@
 //
 // Before any control, each distinct check runs once on an unplanted clone and
 // must pass. A check that is already red proves nothing by going red again.
+// In GitHub Actions the ones validate runs on the same commit are skipped
+// (PROVEN_BY_VALIDATE in lib/controls.ts, gotcha 130).
 //
 // Verdicts: CAUGHT (red, and it said `expect`), BLIND (passed with the defect
 // in place: the thing this exists to find), WRONG REASON (red, but not with
@@ -29,7 +31,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { cloneTree } from "./lib/clone-tree.ts";
-import { CONTROLS, plant } from "./lib/controls.ts";
+import { CONTROLS, PROVEN_BY_VALIDATE, plant } from "./lib/controls.ts";
 import type { Control } from "./lib/controls.ts";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -183,8 +185,21 @@ const checks = [...new Map(selected.map((c) => [c.run.join(" "), c.run])).values
 // Each baseline may spawn its own parallel build or test workers. Keep these
 // measurements free of competing checks: the minifier oracle has a 500 ms VM
 // limit, and nav-pipes parity passed validate but failed both loaded CI runs.
-const baselines = new Map(await pool(checks, async (argv, w) => [argv.join(" "), await isolate(null, (root, env) => exec(argv, root, env), w)] as const, 1));
+const proven = process.env.GITHUB_ACTIONS === "true" ? PROVEN_BY_VALIDATE : new Map<string, readonly string[]>();
+for (const argv of checks.filter((a) => proven.has(a.join(" ")))) console.log(`baseline proven by validate  ${argv.join(" ")}`);
+const baselines = new Map(
+  await pool(
+    checks.filter((a) => !proven.has(a.join(" "))),
+    async (argv, w) => [argv.join(" "), await isolate(null, (root, env) => exec(argv, root, env), w)] as const,
+    1,
+  ),
+);
 let failed = 0;
+// Every baseline's time, slowest first: they run one at a time, so their sum
+// is the floor under this job's wall clock.
+const serial = [...baselines.values()].reduce((s, r) => s + r.ms, 0);
+console.log(`baselines: ${baselines.size} checks, ${secs(serial)} serial`);
+for (const [cmd, r] of [...baselines].sort((a, b) => b[1].ms - a[1].ms)) console.log(`baseline ${secs(r.ms).padStart(7)}  ${cmd}`);
 for (const [cmd, r] of baselines) {
   if (r.code === 0) continue;
   failed++;
@@ -193,7 +208,7 @@ for (const [cmd, r] of baselines) {
 }
 
 // 2. Controls, each against a check whose baseline passed.
-const runnable = selected.filter((c) => baselines.get(c.run.join(" "))?.code === 0);
+const runnable = selected.filter((c) => proven.has(c.run.join(" ")) || baselines.get(c.run.join(" "))?.code === 0);
 const results = await pool(runnable, (c, w) =>
   isolate(
     c,
