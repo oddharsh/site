@@ -433,8 +433,8 @@ does not make a failed write safe to ignore.
   against `createTestHarness` until 2026-12-05, and boots the workerd this
   pin resolves since, so the tree carried exactly one Wrangler, one
   Miniflare and one Workerd by construction until 2026-12-06, when the `cf`
-  pin below added a second Miniflare and Workerd for publishing only (the
-  Workerd went again on 2026-12-07, below). Until 2026-09-02 `cal` declared
+  pin below added a second Miniflare and Workerd for publishing only (both
+  went again on 2026-12-07, below). Until 2026-09-02 `cal` declared
   @cloudflare/vitest-pool-workers to reach the same stack, and keeping its
   floor aligned with the root pin was measured on 2026-08-15 (five warm-store
   clean installs) to cut median install time from 4.62 s to 3.03 s and
@@ -898,8 +898,12 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` lines, and 148 MiB for the darwin-arm64 workerd binary plus 12 MiB
   for Miniflare, measured that day. That breaks the one-Miniflare,
   one-Workerd property the Wrangler line above rests on, and the trade was
-  made knowingly to get publishing off wrangler. The workerd override restored
-  one Workerd on 2026-12-07; the second Miniflare stays. Nothing on that path boots the
+  made knowingly to get publishing off wrangler. Two overrides restored the
+  property on 2026-12-07: `$workerd` puts cf on the root's Workerd, and
+  `"miniflare": "catalog:"` puts it on wrangler's Miniflare, pinned in the
+  catalog at the wrangler pin's commit and moved with it by `wrangler:pin`.
+  `cf workers types` (through `types:gen`) and `cf workers check --prebuilt`,
+  the two cf paths that load Miniflare, both ran on it that day. Nothing on that path boots the
   second Workerd: `--prebuilt` uploads bytes, and the startup check
   (`cf workers check`) is the one cf command that runs it. cf's bin is a node
   script, so the wrapper runs it under node. The account work in
