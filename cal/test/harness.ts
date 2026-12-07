@@ -1,99 +1,186 @@
-// cal/test/harness.ts — the bindings half of cal's suite, on wrangler's own
-// test harness rather than a second Cloudflare toolchain.
+// cal/test/harness.ts — the bindings half of cal's suite, on bare workerd.
 //
-// `createTestHarness` boots cal/wrangler.test.toml in a real workerd and hands
-// back the environment as MAGIC PROXIES: `env.BOOKINGS` is miniflare's KV and
-// `env.COUNTER` is the real Durable Object namespace, both driven from this
-// process. The route code itself runs HERE, in bun, imported straight from
-// cal/src (preload.ts is what makes that import possible), so a test can stub
-// `globalThis.fetch` and read what the worker would have sent to Resend. That
-// split, bindings in workerd and code on the host, is what the Vitest pool
-// could not offer without running everything inside the isolate, and it is why
-// this suite no longer needs vitest, vite, rollup or postcss at all.
+// bootCal() boots cal/wrangler.test.toml through `workerd serve`, on the
+// workerd binary the pinned wrangler resolves (tools/lib/workerd-serve.ts), and
+// hands back an env whose BOOKINGS and COUNTER are thin HTTP clients for that
+// Worker's real KV and real Counter Durable Object. The route code itself runs
+// HERE, in bun, imported straight from cal/src (preload.ts is what makes that
+// import possible), so a test can stub `globalThis.fetch` and read what the
+// worker would have sent to Resend. Bindings in workerd and code on the host is
+// the split this suite has had since 2026-09-02.
 //
-// Measured under bun 1.4.0 on 2026-09-02 before a line of this was written:
-// boot 1.4s, KV put/get/list round-trip, a Workflow created THROUGH THE PROXY
-// ran to completion, `introspectWorkflow().modifyAll(mockEvent)` ended it early
-// and `introspectWorkflowInstance().modify(forceEventTimeout)` expired a pending
-// booking through the real run() body. package.json's node-pinned-scripts note
-// records that in-process dispatch works under bun while the harness's
-// LISTENING SOCKET does not; nothing here goes over that socket.
+// Until 2026-12-05 the bindings came from wrangler's createTestHarness, whose
+// Miniflare hands back MAGIC PROXIES for them. Miniflare is a node layer
+// between the tests and workerd that production doesn't have (gotcha 38). Bare
+// workerd has no proxy, so harness-entry.ts carries a door of its own: POST
+// /kv/<method> for the 4 KV calls cal makes, and /do for the ledger's fetch.
+// Running the routes inside workerd instead was the other design; it would
+// move every fetch stub in index.test.ts behind a capnp outbound service, and
+// the door is the smaller change for the same bindings.
 //
-// The proxies do not use `globalThis.fetch`, measured the same day with the
-// network tripwire armed: the run exits 0 with zero recorded escapes.
-// KVNamespace, DurableObjectNamespace and ExecutionContext are GLOBALS here, from the runtime
-// declarations tools/gen-runtime-types.ts writes out of the pinned workerd. The
-// program in config/tsconfig.cal-test.json includes that file, and its header
-// says why the union with bun's globals is the one this repo accepts.
-//
-// The context type below is an interface EXTENDING the global rather than an
-// intersection with it. The two spell the same type; the interface is for the
-// type-aware lint, a SECOND checker with its own program. Until #1365
-// (2026-10-16) that was oxlint's tsgolint, which found no tsconfig.json above
-// this file and built a default program with no includes, where those three
-// names are error types. An error type acts as `any`, so `ExecutionContext &
-// {...}` tripped no-redundant-type-constituents there while tsc was happy.
-// `bun lint` runs that pass now.
+// The door's requests go out on bun's own fetch, captured by preload.ts before
+// tools/lib/no-network.ts arms its tripwire, so they reach only the 127.0.0.1
+// port workerd reports and are never a test's stub or a recorded escape.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createTestHarness } from "wrangler";
+import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
+import { startWorkerd } from "../../tools/lib/workerd-boot.ts";
 import { LEDGER_NAME } from "../src/ledger.ts";
+import { DOOR_FETCH } from "./preload.ts";
 
-// MIRRORS cal/wrangler.test.toml AND NOTHING ELSE. Every var is a string,
-// which is what a Workers var is. The three secrets the suite needs
-// (SIGNING_SECRET, ICAL_URL, RESEND_API_KEY) are deliberately absent from the
-// TOML, so a test that needs them passes values explicitly, either through
-// `bootCal({ secrets })` or by spreading them over `env`.
-export type CalEnv = {
-  // [[kv_namespaces]]
-  BOOKINGS: KVNamespace;
-  // [[durable_objects.bindings]]: the booking ledger
-  COUNTER: DurableObjectNamespace;
-  // [vars]
-  HOST_TIMEZONE: string;
-  WORKING_HOURS_START: string;
-  WORKING_HOURS_END: string;
-  WORKING_DAYS: string;
-  SLOT_MINUTES: string;
-  BUFFER_MINUTES: string;
-  MIN_NOTICE_HOURS: string;
-  MAX_LOOKAHEAD_DAYS: string;
-  DAILY_LIMIT: string;
-  WEEKLY_LIMIT: string;
-  HOST_NAME: string;
-  HOST_EMAIL: string;
-  HOST_PUBLIC_URL: string;
-  EVENT_TITLE: string;
-  PENDING_TTL_DAYS: string;
-};
+// The [vars] wrangler.test.toml must declare, every one a string, which is
+// what a Workers var is. The three secrets the suite needs (SIGNING_SECRET,
+// ICAL_URL, RESEND_API_KEY) are deliberately absent from the TOML, so a test
+// that needs them spreads them over `env`.
+const VAR_NAMES = [
+  "HOST_TIMEZONE",
+  "WORKING_HOURS_START",
+  "WORKING_HOURS_END",
+  "WORKING_DAYS",
+  "SLOT_MINUTES",
+  "BUFFER_MINUTES",
+  "MIN_NOTICE_HOURS",
+  "MAX_LOOKAHEAD_DAYS",
+  "DAILY_LIMIT",
+  "WEEKLY_LIMIT",
+  "HOST_NAME",
+  "HOST_EMAIL",
+  "HOST_PUBLIC_URL",
+  "EVENT_TITLE",
+  "PENDING_TTL_DAYS",
+] as const;
 
-// `.href` rather than the URL object: this program holds bun's `URL` and the
-// generated runtime's `URL`, and node:url's fileURLToPath wants the former
-// while `new URL` here resolves to the latter. A string satisfies both, and it
-// is the one place the union tsconfig.cal-test.json accepts actually shows.
+/** The KV calls cal/src and this suite make, and no others. */
+export interface KvDoor {
+  get(key: string, type?: "text" | "json"): Promise<any>;
+  put(key: string, value: string): Promise<void>;
+  list(options?: { prefix?: string; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
+  delete(key: string): Promise<void>;
+}
+
+/** The ledger's one call shape: a named object, and fetch on its stub. */
+export interface LedgerDoor {
+  idFromName(name: string): string;
+  get(id: string): { fetch(url: string, init?: RequestInit): Promise<Response> };
+}
+
+export type CalEnv = Record<(typeof VAR_NAMES)[number], string> & { BOOKINGS: KvDoor; COUNTER: LedgerDoor };
+
+// clearBookings bounds: 20 pages is 20,000 keys, past anything a test writes.
+const CLEAR_PAGES_MAX = 20;
+const CLEAR_DELETES_AT_ONCE = 50;
 const CONFIG = fileURLToPath(new URL("../wrangler.test.toml", import.meta.url).href);
 
-export async function bootCal(opts: { secrets?: Record<string, string> } = {}) {
-  const server = createTestHarness({
-    workers: [{ configPath: CONFIG, secrets: opts.secrets }],
-  });
-  await server.listen();
-  const worker = server.getWorker<CalEnv>();
-  const env = await worker.getEnv();
+// What `workerd serve` boots: the TOML's bindings and date, its `main` bundled
+// to one module, and each SQLite migration class declared the way serve takes
+// a Durable Object class (forWorkerdServe in tools/lib/workerd-serve.ts).
+async function serveConfig(toml: Record<string, unknown>, dir: string): Promise<string> {
+  const main = join(CONFIG, "..", asText(toml.main, "?"));
+  const built = await Bun.build({ entrypoints: [main], target: "browser", format: "esm", external: ["cloudflare:*"] });
+  if (!built.success) throw new Error(`cal harness: bundling ${main} failed: ${built.logs.map((log) => log.message).join("\n")}`);
+  writeFileSync(join(dir, "index.js"), await built.outputs[0].text());
+  const classes = asList(toml.migrations).flatMap((m) => asList(asRecord(m)?.new_sqlite_classes).map((c) => asText(c, "?")));
+  const config = {
+    name: toml.name,
+    main: "index.js",
+    no_bundle: true,
+    compatibility_date: toml.compatibility_date,
+    compatibility_flags: toml.compatibility_flags,
+    kv_namespaces: toml.kv_namespaces,
+    durable_objects: toml.durable_objects,
+    exports: Object.fromEntries(classes.map((c) => [c, { type: "durable-object", storage: "sqlite" }])),
+  };
+  const path = join(dir, "wrangler.json");
+  writeFileSync(path, JSON.stringify(config));
+  return path;
+}
+
+function varsOf(toml: Record<string, unknown>): Record<(typeof VAR_NAMES)[number], string> {
+  const declared = asRecord(toml.vars) ?? {};
+  const extra = Object.keys(declared).filter((name) => !(VAR_NAMES as readonly string[]).includes(name));
+  if (extra.length > 0) throw new Error(`cal harness: wrangler.test.toml declares vars VAR_NAMES does not: ${extra.join(", ")}`);
+  const vars = {} as Record<(typeof VAR_NAMES)[number], string>;
+  for (const name of VAR_NAMES) {
+    const value = asText(declared[name]);
+    if (value === null) throw new Error(`cal harness: wrangler.test.toml has no string var ${name}`);
+    vars[name] = value;
+  }
+  return vars;
+}
+
+export async function bootCal() {
+  const toml = asRecord(Bun.TOML.parse(readFileSync(CONFIG, "utf8"))) ?? {};
+  const vars = varsOf(toml);
+  const doorFetch: typeof fetch = (globalThis as Record<symbol, any>)[DOOR_FETCH];
+  if (typeof doorFetch !== "function") throw new Error("cal harness: preload.ts did not capture bun's fetch; run the suite from cal/");
+  const scratch = mkdtempSync(join(tmpdir(), "cal-workerd-"));
+  let workerd: Awaited<ReturnType<typeof startWorkerd>>;
+  try {
+    const config = await serveConfig(toml, scratch);
+    const args = ["serve", config, "--experimental", "-s", "http=127.0.0.1:0", "--data-dir", join(scratch, "data")];
+    workerd = await startWorkerd(args, scratch, ["http"]);
+  } catch (error) {
+    rmSync(scratch, { recursive: true, force: true });
+    throw error;
+  }
+  const door = `http://127.0.0.1:${workerd.ports.get("http")}`;
+
+  const kv = async (method: string, args: unknown[]) => {
+    const response = await doorFetch(`${door}/kv/${method}`, { method: "POST", body: JSON.stringify(args) });
+    if (!response.ok) throw new Error(`cal harness: KV ${method} answered ${response.status}: ${await response.text()}`);
+    const { value } = await response.json<{ value: any }>();
+    return value;
+  };
+  const BOOKINGS: KvDoor = {
+    get: (key, type) => kv("get", type === undefined ? [key] : [key, type]),
+    put: (key, value) => kv("put", [key, value]),
+    list: (options) => kv("list", options === undefined ? [] : [options]),
+    delete: (key) => kv("delete", [key]),
+  };
+  const COUNTER: LedgerDoor = {
+    idFromName: (name) => name,
+    get: (name) => ({
+      fetch: (url, init = {}) => {
+        const headers = new Headers(init.headers);
+        headers.set("x-door-object", name);
+        headers.set("x-door-url", url);
+        return doorFetch(`${door}/do`, { ...init, headers });
+      },
+    }),
+  };
+  const env: CalEnv = { ...vars, BOOKINGS, COUNTER };
   return {
-    server,
-    worker,
     env,
-    close: () => server.close(),
+    // stop() resolves on workerd's exit, after it flushes data/; deleting
+    // scratch any sooner let the flush recreate it (gotcha in workerd-boot.ts).
+    close: async () => {
+      await workerd.stop();
+      rmSync(scratch, { recursive: true, force: true });
+    },
     // Start a test with an empty pool. Storage is shared across the tests in a
     // file, and a stale pending booking from a prior test would hold a slot or
     // trip generateSlots' daily and weekly limits, so an assertion like "the
     // slot frees up again" would see it suppressed for an unrelated reason.
-    // The suite never writes more than a page of keys, so one list() is whole.
-    // The ledger is wiped through the test-only route in harness-entry.ts, so it starts
-    // unseeded and imports whatever the test put in KV.
+    // list() answers at most 1000 keys a page, so it follows the cursor, and
+    // deletes go 50 at a time: 1000 at once reset the door socket (measured
+    // 2026-12-05, ECONNRESET). The ledger is wiped through the test-only route
+    // in harness-entry.ts, so it starts unseeded and imports whatever the test
+    // put in KV.
     clearBookings: async () => {
-      const { keys } = await env.BOOKINGS.list();
-      await Promise.all(keys.map((k) => env.BOOKINGS.delete(k.name)));
+      const names: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; ; page++) {
+        if (page === CLEAR_PAGES_MAX) throw new Error(`cal harness: BOOKINGS still listing after ${CLEAR_PAGES_MAX} pages`);
+        const listed = await env.BOOKINGS.list(cursor === undefined ? {} : { cursor });
+        names.push(...listed.keys.map((k) => k.name));
+        if (listed.list_complete) break;
+        cursor = listed.cursor;
+      }
+      for (let i = 0; i < names.length; i += CLEAR_DELETES_AT_ONCE) {
+        await Promise.all(names.slice(i, i + CLEAR_DELETES_AT_ONCE).map((name) => env.BOOKINGS.delete(name)));
+      }
       await env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME)).fetch("https://do/__test/clear");
     },
   };

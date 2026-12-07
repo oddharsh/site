@@ -15,8 +15,8 @@ import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
-// Resolved through wrangler and its Miniflare, so this is the binary
-// routes:check:remote boots under Miniflare and the one compat-date.ts reads. A
+// Resolved through wrangler and its Miniflare, so this is the binary the
+// canary's harness boots under Miniflare and the one compat-date.ts reads. A
 // second workerd pin would break deps-plan.ts's one-workerd rule and let the
 // route oracle run on a workerd production's wrangler never ships.
 // realpath first: node_modules/wrangler is a symlink into bun's isolated store,

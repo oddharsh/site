@@ -1,6 +1,6 @@
 // cal's side of the booking store (src/booking.ts), against the real ledger: the
 // Counter Durable Object that wrangler.test.toml binds, running in the
-// harness's workerd, beside a real (miniflare) KV. What these cover is what
+// harness's workerd, beside that Worker's real KV. What these cover is what
 // booking.ts adds to ledger.ts: the one-time import from the pre-ledger KV
 // keys, reads that answer from KV until then, and refusing anything that is
 // not the ledger's reply.
@@ -102,5 +102,25 @@ describe("a reply that is not the ledger's", () => {
   it("is LedgerUnavailable when nothing is bound", async () => {
     await expect(listHeld({ ...env, COUNTER: undefined })).rejects.toThrow("no COUNTER binding");
     expect(await listHeld(env)).toEqual([]);
+  });
+});
+
+describe("the harness between tests", () => {
+  // KV's list() answers at most 1000 keys a page, so a pool of 1001 needs a
+  // second page. Each test starts from what clearBookings leaves.
+  it("clearBookings empties a pool that spans two list pages", async () => {
+    const names = Array.from({ length: 1001 }, (_, i) => `booking:${String(i).padStart(4, "0")}`);
+    for (let i = 0; i < names.length; i += 50) {
+      await Promise.all(names.slice(i, i + 50).map((name) => env.BOOKINGS.put(name, "{}")));
+    }
+    const first = await env.BOOKINGS.list();
+    expect(first.keys.length).toBe(1000);
+    expect(first.list_complete).toBe(false);
+
+    await cal.clearBookings();
+
+    const after = await env.BOOKINGS.list();
+    expect(after.keys).toEqual([]);
+    expect(after.list_complete).toBe(true);
   });
 });

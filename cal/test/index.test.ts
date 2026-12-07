@@ -17,7 +17,7 @@ const SECRET = "integration-signing-secret";
 let cal: Awaited<ReturnType<typeof bootCal>>;
 
 let env: CalEnv & { SIGNING_SECRET: string; RESEND_API_KEY: string; ICAL_URL: string };
-// Booting miniflare took over 5 s, bun's default, on a loaded CI runner on 2026-10-18.
+// Booting the harness took over 5 s, bun's default, on a loaded CI runner on 2026-10-18.
 beforeAll(async () => {
   cal = await bootCal();
   env = {

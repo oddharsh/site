@@ -169,15 +169,28 @@ export function reached(controls: readonly Control[], changed: readonly string[]
 }
 
 /**
- * Shard `of` of `count`: every count-th distinct check, sorted by command,
- * with all of its controls. A check never splits, so no baseline runs twice
- * across runners. On the push run of 2026-12-07 (460 s for 146 controls),
- * that split simulated to 223 s and 228 s; anything heavier than a stable
- * sort would need timings this file doesn't have. Each shard logs its own
- * time, so a lopsided split shows up there first.
+ * Shard `of` of `count`: whole checks, each with all of its controls, so no
+ * baseline runs twice across runners. Checks go heaviest first to the
+ * lightest shard. A check that runs a tool rather than a test file weighs 60
+ * per control, plus 30 when validate doesn't prove its baseline (those run
+ * serially before any control); a test file weighs 2 per control. Sorting by
+ * command alone put all four slow tool baselines in one shard on the push run
+ * of 2026-12-07 (312 s against 131 s); this weighting simulates 245 s and
+ * 157 s on that run's timings. Each shard logs its own time.
  */
 export function shard(controls: readonly Control[], of: number, count: number): Control[] {
-  const checks = [...new Set(controls.map((c) => c.run.join(" ")))].sort();
-  const mine = new Set(checks.filter((_, i) => i % count === of - 1));
-  return controls.filter((c) => mine.has(c.run.join(" ")));
+  const cost = new Map<string, number>();
+  for (const c of controls) {
+    const check = c.run.join(" ");
+    const tool = !check.includes(" test ");
+    cost.set(check, (cost.get(check) ?? (tool && !PROVEN_BY_VALIDATE.has(check) ? 30 : 0)) + (tool ? 60 : 2));
+  }
+  const loads = new Array<number>(count).fill(0);
+  const owner = new Map<string, number>();
+  for (const [check, w] of [...cost].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    const i = loads.indexOf(Math.min(...loads));
+    loads[i] += w;
+    owner.set(check, i + 1);
+  }
+  return controls.filter((c) => owner.get(c.run.join(" ")) === of);
 }

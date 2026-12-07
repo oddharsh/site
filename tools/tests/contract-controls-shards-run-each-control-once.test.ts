@@ -10,21 +10,28 @@ import { test } from "node:test";
 import { CONTROLS, shard } from "../lib/controls.ts";
 import type { Control } from "../lib/controls.ts";
 
-const fixture = (id: string, check: string): Control => ({ id, plants: id, mutations: [], run: [check], expect: /x/ });
+const fixture = (id: string, run: string[]): Control => ({ id, plants: id, mutations: [], run, expect: /x/ });
 
-test("a shard takes every n-th check in sorted order, with all of its controls", () => {
-  const controls = [fixture("a", "x"), fixture("b", "y"), fixture("c", "x"), fixture("d", "z")];
+test("checks go heaviest first to the lightest shard, each with all of its controls", () => {
+  // tools/y.ts: 30 + 2 x 60 = 150; tools/x.ts: 30 + 60 = 90; each test file: 2.
+  const controls = [
+    fixture("a", ["bun", "tools/x.ts"]),
+    fixture("b", ["bun", "tools/y.ts"]),
+    fixture("c", ["bun", "tools/y.ts"]),
+    fixture("d", ["bun", "test", "p"]),
+    fixture("e", ["bun", "test", "q"]),
+  ];
   assert.deepEqual(
     shard(controls, 1, 2).map((c) => c.id),
-    ["a", "c", "d"],
+    ["b", "c"],
   );
   assert.deepEqual(
     shard(controls, 2, 2).map((c) => c.id),
-    ["b"],
+    ["a", "d", "e"],
   );
   assert.deepEqual(
     shard(controls, 1, 1).map((c) => c.id),
-    ["a", "b", "c", "d"],
+    ["a", "b", "c", "d", "e"],
   );
 });
 
