@@ -133,12 +133,11 @@ test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zl
 // very costs the report would otherwise be reading off a different engine. It
 // also stubs `cloudflare:workers` through node's module.registerHooks.
 //
-// THE SIXTH, taken 2026-11-10: `browser:check` (tools/check-browser.ts). It
-// boots the same createTestHarness the route oracle does, so the 2026-09-16
-// measurement above is its reason too.
-//
+// THE SIXTH, taken 2026-11-10: `browser:check` (tools/check-browser.ts), and
 // THE SEVENTH, taken 2026-11-20: `act:check` (tools/check-interactions.ts),
-// which boots the same harness for the same reason.
+// booted createTestHarness. Both were given back on 2026-12-04, when they moved
+// to the bare workerd boot in tools/lib/workerd-boot.ts and to bun; Playwright
+// launched Chrome (with CDP) and WebKit under bun that day.
 //
 // THE EIGHTH, taken 2026-11-21 and given back 2026-12-04: `test:workerd`
 // (tools/test-workerd.ts) drove miniflare's dispatchFetch until it moved to
@@ -170,17 +169,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, [
-    "act:check",
-    "browser:check",
-    "cpu:sweep",
-    "minify:diff",
-    "paint:diff",
-    "parity:diff",
-    "routes:check:remote",
-    "test:node",
-    "twin:bench",
-  ]);
+  assert.deepEqual(nodeScripts, ["cpu:sweep", "minify:diff", "paint:diff", "parity:diff", "routes:check:remote", "test:node", "twin:bench"]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {
