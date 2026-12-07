@@ -132,18 +132,19 @@ export type AssetsFiles = { path: string; headers: string | null; redirects: str
  * The site as one capnp config, for what `workerd serve` cannot boot: a class
  * bound in another Worker (`script_name`, which loads each owner beside the site
  * and binds across them as production does) and a way to write seed rows into
- * D1 (`seed`, a Worker on its own socket sharing the site's D1). Everything else
- * is wired the way serve wires it, copied from workerd's
- * src/workerd/server/cli/wrangler.rs (checked at v1.20261202.1 and at
- * 2026-11-27 source, which agree): vars, KV, R2, D1, rate limits, the Cache API
- * and assets. Workflows and cron triggers are left out, because no page or
- * route reads them; routes:check runs every row on this config, so a copy that
- * drifts from serve fails there. Paths in `embed` resolve against the capnp
- * file's directory; disks live under `data`.
+ * D1 (`seed`, a Worker on its own socket sharing the site's D1), and a way to
+ * fire one cron on demand (`trigger`, below). Everything else is wired the way
+ * serve wires it, copied from workerd's src/workerd/server/cli/wrangler.rs
+ * (checked at v1.20261202.1 and at 2026-11-27 source, which agree): vars, KV,
+ * R2, D1, Workflows, rate limits, the Cache API and assets. Cron schedules are
+ * left out: serve's cron Worker fires them by the wall clock, and nothing here
+ * should run on its own. routes:check runs every row on this config, so a copy
+ * that drifts from serve fails there. Paths in `embed` resolve against the
+ * capnp file's directory; disks live under `data`.
  */
 export function siteCapnp(
   site: Record<string, unknown>,
-  boot: { siteModule: string; owners: readonly Owner[]; data: string; assets: AssetsFiles | null; seed: boolean },
+  boot: { siteModule: string; owners: readonly Owner[]; data: string; assets: AssetsFiles | null; seed: boolean; trigger?: boolean },
 ): string {
   const q = (s: string) => JSON.stringify(s);
   const json = (value: unknown) => q(JSON.stringify(value));
@@ -173,6 +174,24 @@ export function siteCapnp(
     const props = { namespace: asText(r.namespace_id, "?"), limit: simple.limit, period: simple.period };
     return `(name = ${q(asText(r.name, "?"))}, service = (name = ${q(`${name}-ratelimit`)}, entrypoint = "RateLimit", props = (json = ${json(props)})))`;
   });
+  // A Workflow binding is the API over serve's Workflows Worker, whose engine
+  // runs the class in this Worker (wrangler.rs, set_bindings and
+  // set_workflows_engine).
+  const workflows = list("workflows").map((w) => ({ name: asText(w.name, "?"), binding: asText(w.binding, "?"), className: asText(w.class_name, "?") }));
+  const workflowsService = `${name}-workflows`;
+  const workflowApi = (workflow: string) => `(name = ${q(workflowsService)}, entrypoint = "WorkflowBinding", props = (json = ${json({ workflow })}))`;
+  const toWorkflows = workflows.map(
+    (w) =>
+      `(name = ${q(w.binding)}, wrapped = (moduleName = "cloudflare-internal:workflows-api", innerBindings = [(name = "fetcher", service = ${workflowApi(w.name)})]))`,
+  );
+  // workflowsEngine is wrangler.rs's wiring for the workerd this repo pins.
+  // paint:diff and parity:diff serve HEAD's capnp on the base checkout's
+  // workerd, so a pin that predates the field would refuse this config there.
+  const engine =
+    workflows.length === 0
+      ? ""
+      : `,
+      workflowsEngine = (actorClass = (name = ${q(workflowsService)}, entrypoint = "Engine"), workflows = [${workflows.map((w) => `(className = ${q(w.className)}, name = ${q(w.name)}, bindingService = ${workflowApi(w.name)})`).join(", ")}])`;
   const objects = crossScriptBindings(site).map(
     (b) => `(name = ${q(b.name)}, durableObjectNamespace = (className = ${q(b.className)}, serviceName = ${q(b.owner)}))`,
   );
@@ -191,7 +210,7 @@ export function siteCapnp(
       compatibilityDate = ${q(asText(site.compatibility_date, "?"))},
       compatibilityFlags = [${flags.join(", ")}],
       cacheApiOutbound = ${q(`${name}-cache`)},
-      bindings = [${[...vars, ...objects, ...kv, ...r2, ...d1, ...limits, ...toAssets].join(",\n        ")}]))`,
+      bindings = [${[...vars, ...objects, ...kv, ...r2, ...toWorkflows, ...d1, ...limits, ...toAssets].join(",\n        ")}]${engine}))`,
     `(name = ${q(`${name}-cache`)}, cache = (path = ${q(`${data}/cache`)}))`,
   ];
   if (kv.length > 0) {
@@ -226,6 +245,26 @@ export function siteCapnp(
       disk(`${name}-d1-storage`, "d1"),
     );
   }
+  if (workflows.length > 0) {
+    // The engine reports a step's NonRetryableError as the Worker's flags ask
+    // (wrangler.rs, workflows_services).
+    const keep = "workflows_preserve_non_retryable_error_message";
+    const date = asText(site.compatibility_date, "?");
+    const preserve = flags.includes(q(keep)) || (date >= "2026-05-14" && !flags.includes(q("workflows_replace_non_retryable_error_message")));
+    const settings = Object.fromEntries(workflows.map((w) => [w.name, {}]));
+    // workflow_namespace_key in workerd's cluster/compose.rs.
+    const namespaces = workflows.map(
+      (w) => `(name = ${q(`workflow:${w.name}`)}, durableObjectNamespace = (className = ${q(`miniflare-workflows-${w.name}`)}, serviceName = ${q(name)}))`,
+    );
+    services.push(
+      bundled(
+        workflowsService,
+        "workflows.js",
+        `, compatibilityFlags = [${preserve ? q(keep) : ""}], durableObjectStorage = (localDisk = ${q(`${workflowsService}-storage`)}), bindings = [${[...namespaces, `(name = "WORKFLOWS", json = ${json(settings)})`].join(", ")}]`,
+      ),
+      disk(`${workflowsService}-storage`, "workflows"),
+    );
+  }
   if (limits.length > 0) services.push(bundled(`${name}-ratelimit`, "ratelimit.js", ""));
   if (assets && boot.assets) {
     const config = {
@@ -258,6 +297,16 @@ export function siteCapnp(
       `(name = "seed", worker = (modules = [(name = "seed.js", esModule = ${q(seeder)})], compatibilityDate = ${q(asText(site.compatibility_date, "?"))}, bindings = [${d1.join(", ")}]))`,
     );
     sockets.push(`(name = "seed", address = "127.0.0.1:0", http = (), service = "seed")`);
+  }
+  if (boot.trigger) {
+    // POST {cron} runs the site's scheduled() once and answers its outcome. It
+    // calls the handler over a service binding, as serve's own cron Worker does
+    // (workerd's server/cron/cron.js, under service_binding_extra_handlers).
+    const trigger = `export default { async fetch(request, env) { const { cron } = await request.json(); return Response.json(await env.SITE.scheduled({ cron, scheduledTime: new Date() })); } };`;
+    services.push(
+      `(name = "trigger", worker = (modules = [(name = "trigger.js", esModule = ${q(trigger)})], compatibilityDate = "2026-01-01", compatibilityFlags = ["service_binding_extra_handlers"], bindings = [(name = "SITE", service = ${q(name)})]))`,
+    );
+    sockets.push(`(name = "trigger", address = "127.0.0.1:0", http = (), service = "trigger")`);
   }
   return `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (

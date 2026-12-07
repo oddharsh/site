@@ -49,9 +49,8 @@ a 30-second timeout, and a network tripwire. Bare `bun test` discovers the same
 suite through `bunfig.toml`, using Bun's default execution settings. `bun run
 test:node` runs the contracts under Node as a second runtime check.
 
-The Wrangler canary discovers harness tests in this same directory and uses
-the test script's flags. The Bun pin updater also reads that script, so changing
-its arguments changes the validation used to propose runtime pins.
+The Bun pin updater reads that script, so changing its arguments changes the
+validation used to propose runtime pins.
 
 ## Checks
 
