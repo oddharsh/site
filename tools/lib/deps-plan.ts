@@ -79,7 +79,9 @@ export const GROUPS: Group[] = [
   // stack in two. wrangler itself is a pkg.pr.new commit URL today, owned by
   // wrangler-pin.yml and skipped here as a non-exact pin; the pattern stays for
   // the day it returns to a release number.
-  { name: "cloudflare-toolchain", patterns: ["wrangler", "@cloudflare/*"] },
+  // workerd joined on 2026-12-07 as the root's own exact pin: the bare-workerd
+  // lane and compat:pin read it, so it moves here, apart from the wrangler pin.
+  { name: "cloudflare-toolchain", patterns: ["wrangler", "workerd", "@cloudflare/*"] },
   // The packages that REWRITE BUILT BYTES, in their own lane so a
   // content-hash re-mint is always one identifiable PR. Measured 2026-08-19 on
   // oxc-minify 0.144.0 -> 0.145.0: 10 hashed /a/ assets re-minted for 22 B of
