@@ -191,7 +191,8 @@ function buildSite(root: string, site: Record<string, unknown>, outdir: string):
   return outdir;
 }
 
-async function writeConfig(
+// tools/dev.ts calls this with a `dir` it keeps, so dev state outlives a restart.
+export async function writeConfig(
   dir: string,
   root: string,
   site: Record<string, unknown>,
@@ -248,15 +249,19 @@ async function writeConfig(
   return path;
 }
 
-/** Runs workerd with `args` in `cwd` and resolves once every socket in `sockets` listens. */
+/**
+ * Runs workerd with `args` in `cwd` and resolves once every socket in `sockets` listens.
+ * The Worker's console.log goes to workerd's stdout, dropped unless `stdout` is "inherit" (tools/dev.ts).
+ */
 export async function startWorkerd(
   args: string[],
   cwd: string,
   sockets: string[],
   bin: string = workerdBin(),
   listenMs: number = LISTEN_MS,
+  stdout: "ignore" | "inherit" = "ignore",
 ): Promise<{ ports: Map<string, number>; stop(): Promise<void> }> {
-  const child = spawn(bin, [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", "ignore", "inherit", "pipe"] });
+  const child = spawn(bin, [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", stdout, "inherit", "pipe"] });
   try {
     return { ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
   } catch (error) {

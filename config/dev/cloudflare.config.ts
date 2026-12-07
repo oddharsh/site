@@ -11,14 +11,10 @@
 // "41 5 * * *" cron was missing for two weeks, and #876 shipped "/dotfiles"
 // without the twin. A spread cannot drift, so all four went with it.
 //
-// WHO READS THIS TODAY. `bun run dev` runs `cf dev` in this directory, which
-// reads the pair natively (tools/dev.ts; package.json here names the root's
-// wrangler so cf can find its dev server). COUNTER binds a class in another
-// Worker, which neither cf nor a TypeScript config will boot in-process (both
-// refuse `-c`), so tools/dev.ts runs aadhar-counter as a second dev process on
-// one shared registry, and the binding connects across them. Since 2026-10-05.
-// `bun run dev:remote` still reads the projection tools/lib/site-config.ts
-// writes to .wrangler.dev.jsonc.
+// WHO READS THIS TODAY. `bun run dev` (tools/dev.ts) projects the pair with
+// devSiteConfig() and boots it in bare workerd, with aadhar-counter loaded in
+// the same process so COUNTER binds across them. Since 2026-12-07; `cf dev`
+// ran it here from 2026-10-05.
 //
 // Paths here are relative to THIS directory, because that is how wrangler's
 // loader resolves them. The projection rebases them to the repository root.
@@ -26,14 +22,15 @@
 // WHAT THE INHERITED BINDINGS DO LOCALLY, since nothing below restates them:
 //   - D1, KV and R2 are LOCAL simulations under .wrangler/state, keyed by
 //     name, so /inbox and the webmention endpoint work end to end without
-//     touching the remote databases. `bun run dev:remote` is the door to the
-//     real ones (tools/gen-remote-config.ts; D1 stays local without --d1).
+//     touching the remote databases. Nothing in local dev reaches the real
+//     ones; routes:check:remote runs against a branch preview instead.
 //   - The rate limiters count locally, so a dev session exercising /lens never
 //     spends the production limiter, and overLensBudget fails open anyway.
 //   - Spans open and record nothing (span.isTraced is false; there is no trace
 //     backend locally), which is the property lib/trace.ts is built around.
-//   - BROWSER, IMAGES and AI are remote: production declares them with
-//     `dev: { remote: true }`, which only local development reads.
+//   - BROWSER, IMAGES and AI are declared `dev: { remote: true }` in
+//     production. Bare workerd has no remote proxy, so tools/dev.ts leaves
+//     them unbound.
 import { defineConfig, exports } from "@cloudflare/config/public";
 import prod, { WORKER_SOURCE } from "../../cloudflare.config.ts";
 

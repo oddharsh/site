@@ -19,7 +19,7 @@
 // So this module is the ONE translation, and `writeSiteConfigFile()` puts its
 // output at .wrangler.site.jsonc, gitignored and regenerated, never edited.
 // Local dev is the same translation of a second pair, config/dev/, which
-// `writeDevConfigFile()` puts at .wrangler.dev.jsonc for `bun run dev`. It
+// devSiteConfig() returns for tools/dev.ts to boot in bare workerd. It
 // was proven against the deleted wrangler.jsonc before that file went: the
 // projection deep-equalled the parsed jsonc on every key except the no-op
 // `dependencies_instrumentation` (see the note at `project`).
@@ -54,7 +54,6 @@ export const ASSETS_DIRECTORY = ".build/public";
 // so the projection rebases `main` and `assets.directory` back to the root,
 // where the generated file sits beside the others.
 export const DEV_CONFIG_DIR = "config/dev";
-export const DEV_CONFIG_JSON = ".wrangler.dev.jsonc";
 export const COUNTER_CONFIG_DIR = "counter";
 export const COUNTER_CONFIG_JSON = ".wrangler.counter.jsonc";
 
@@ -373,21 +372,14 @@ export async function writeSiteConfigFile(opts: { localOnly?: boolean } = {}): P
   );
 }
 
-// Writes .wrangler.dev.jsonc, the config `bun run dev` boots with `-c`.
-// tools/dev-stage.ts calls this, so every dev start reads the current configs.
-export async function writeDevConfigFile(): Promise<string> {
-  return writeIfChanged(DEV_CONFIG_JSON, `${DEV_CONFIG_DIR}/ (production + the dev overlay)`, await devSiteConfig());
-}
-
 /** aadhar-counter's pair (counter/), projected with root-relative paths. */
 export async function counterConfig() {
   const { top, tooling } = await loadPair(COUNTER_CONFIG_DIR);
   return JSON.parse(JSON.stringify(project(top, tooling, { baseDir: COUNTER_CONFIG_DIR })));
 }
 
-// Writes .wrangler.counter.jsonc, for the two callers that boot the counter
-// beside the site and take only a legacy config: `dev:remote` (a second `-c`)
-// and the route oracle's harness (a configPath).
+// Writes .wrangler.counter.jsonc for the route oracle's harness, which boots
+// the counter beside the site and takes only a legacy config (a configPath).
 export async function writeCounterConfigFile(): Promise<string> {
   return writeIfChanged(COUNTER_CONFIG_JSON, `${COUNTER_CONFIG_DIR}/cloudflare.config.ts + wrangler.config.ts`, await counterConfig());
 }
@@ -418,11 +410,4 @@ export async function siteWranglerArgs(args: string[]): Promise<string[]> {
   return [...args, "-c", join(REPO, await writeSiteConfigFile())];
 }
 
-if (import.meta.main)
-  console.log(
-    process.argv.includes("--dev")
-      ? await writeDevConfigFile()
-      : process.argv.includes("--counter")
-        ? await writeCounterConfigFile()
-        : await writeSiteConfigFile(),
-  );
+if (import.meta.main) console.log(await writeSiteConfigFile());
