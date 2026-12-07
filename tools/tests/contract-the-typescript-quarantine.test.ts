@@ -177,7 +177,6 @@ test("script-level node commands stay declared alongside the module-level harnes
     "minify:diff",
     "paint:diff",
     "parity:diff",
-    "routes:check",
     "routes:check:remote",
     "test:node",
     "twin:bench",

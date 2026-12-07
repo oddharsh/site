@@ -113,10 +113,9 @@ const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.js
  */
 export const PROVEN_BY_VALIDATE: ReadonlyMap<string, readonly string[]> = new Map([
   [NARROWED.join(" "), ["bun tools/test-inputs.ts run --map test-inputs.json --sample 5"]],
-  ["bun run routes:check", ["bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle"]],
   [
-    "sh -c bun run perf-budget && bun run routes:check:workerd",
-    ["bun run perf-budget", "bun run routes:check:workerd --prebuilt .cloudflare/output/v1/workers/default/bundle"],
+    "sh -c bun run perf-budget && bun run routes:check",
+    ["bun run perf-budget", "bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle"],
   ],
   [BUILD.join(" "), ["bun run perf-budget"]],
   ["bun run typecheck", ["bun run typecheck"]],

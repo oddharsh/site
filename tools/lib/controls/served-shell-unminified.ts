@@ -9,6 +9,6 @@ export const control: ControlFile = (_kit) => ({
   // 2026-10-17). Planted on nav.js, the build failed first: the CSS mangler
   // reads a comment in the unminified source as a runtime-built property name.
   mutations: [{ file: "tools/build.ts", find: "  const min = banner + code;", replace: '  const min = banner + (file === "nav-tips.js" ? src : code);' }],
-  run: ["bun", "run", "routes:check"],
+  run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
   expect: /\/nav-tips\.js +<- size \d+B > \d+B, 0\.8 of src\/client\/nav-tips\.ts/,
 });

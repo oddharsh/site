@@ -3,7 +3,7 @@ import type { ControlFile } from "../controls.ts";
 // One of a group; encodebody-dropped-in-workerd.ts says what the group covers.
 export const control: ControlFile = (_kit) => ({
   id: "workerd-serve-gap-undeclared",
-  plants: "routes:check:workerd loses its /coffee/pick gap, so a row that fails under bare workerd is no longer expected to",
+  plants: "routes:check loses its /coffee/pick gap, so a row that fails under bare workerd is no longer expected to",
   // The arm's only job is to fail on a row nobody declared; this shows it does
   // on the real oracle run. perf-budget first, since the arm serves its bundle.
   mutations: [
@@ -13,6 +13,6 @@ export const control: ControlFile = (_kit) => ({
       replace: "",
     },
   ],
-  run: ["sh", "-c", "bun run perf-budget && bun run routes:check:workerd"],
+  run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
   expect: /NEW +\/coffee\/pick +<- fails under workerd serve/,
 });

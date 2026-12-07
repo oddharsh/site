@@ -11,6 +11,6 @@ export const control: ControlFile = (_kit) => ({
       replace: 'bindings = [${[...vars, ...kv].join(", ")}]))',
     },
   ],
-  run: ["sh", "-c", "bun run perf-budget && bun run routes:check:workerd"],
+  run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],
   expect: /FAIL +\/coffee\/pick +<- fails with its owning Workers beside the site/,
 });

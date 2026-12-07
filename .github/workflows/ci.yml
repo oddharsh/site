@@ -249,19 +249,14 @@ jobs:
           path: served-manifest.json
           if-no-files-found: error
 
-      # Reads the Build Output bundle perf-budget wrote and writes only .wrangler.site.local.jsonc,
-      # which nothing in the suite touches, so the two overlap.
-      - name: Verify route surface against a local Worker
+      # The route oracle against the perf-budget bundle in bare `workerd serve`,
+      # with no Miniflare (tools/check-routes-workerd.ts). Writes only
+      # .wrangler.workerd.jsonc and a mkdtemp and binds port 0, so it overlaps
+      # the suite. Until 2026-12-04 a Miniflare run of the same oracle sat beside
+      # it; they agreed on all 8 CI runs that had both.
+      - name: Verify route surface against bare workerd
         id: routes
         run: bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle
-        background: true
-
-      # The same oracle against the same bundle in bare `workerd serve`, with no
-      # Miniflare. Writes only .wrangler.workerd.jsonc and a mkdtemp, binds port
-      # 0, so it overlaps the step above. 0.43 s median on an M-series laptop.
-      - name: Verify route surface against bare workerd
-        id: routes-workerd
-        run: bun run routes:check:workerd --prebuilt .cloudflare/output/v1/workers/default/bundle
         background: true
 
       - name: Wait for the runtime types

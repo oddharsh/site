@@ -347,8 +347,8 @@ CI builds the site once through `bun run perf-budget`. It runs `tools/build.ts`
 --prebuilt .cloudflare/output/v1/workers/default/bundle` and `cf workers check`
 both read that one tree. The
 prebuilt directory is for output created in the current job; it is not a
-cross-run cache. A missing bundle fails the route check.
-Standalone `bun run routes:check` continues to build from source.
+cross-run cache. A missing bundle fails the route check, so a standalone run is
+`bun run perf-budget && bun run routes:check`.
 
 The network job runs infrastructure, vulnerability, ramp, pin-queue and D1
 checks alongside the code checks. Deployed-state drift cannot prevent code
@@ -1551,8 +1551,10 @@ asserts their status, content type, and selected markers. Run
 "0 hard failure(s)" means the asserted cases passed; inspect skips and advisory
 rows separately.
 
-Before a merge, `bun run routes:check` builds the site, boots it with Wrangler's
-`createTestHarness()`, and runs the same oracle over HTTP. CI runs this on every
+Before a merge, `bun run routes:check` boots the perf-budget bundle in bare
+`workerd serve` (no Miniflare since 2026-12-04) and runs the same oracle over
+HTTP. Rows that need a class in another Worker rerun on a capnp config that
+loads that Worker beside the site (tools/check-routes-workerd.ts). CI runs this on every
 PR. Five rows carry `remote: true` and sit out the local pass,
 because a local Worker structurally cannot have what they assert: production R2
 objects (`/images/full/…`, `/photos`), the cron's KV snapshot (`/around/json`),
@@ -1563,7 +1565,7 @@ builder works, not that the photos are there. The production sweep is still the
 one that sees real content.
 
 `bun run routes:check:remote` closes **part** of that gap on the workstation: it
-boots the same harness on a config whose KV/R2/Browser bindings reach production,
+boots Wrangler's `createTestHarness()` (Miniflare) on a config whose KV/R2/Browser bindings reach production,
 sets `VERIFY_REMOTE=1`, and includes the remote rows. It cannot run in CI (remote
 bindings need a write-capable token) so `bun run routes:check` remains the merge
 gate. See "Local dev and the route oracle against production data" above.
