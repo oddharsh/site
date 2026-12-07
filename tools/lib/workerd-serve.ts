@@ -26,7 +26,7 @@ export function workerdBin(root: string = REPO): string {
 // The top-level keys `workerd serve` accepts, read from the binary instead of
 // listed here, so the list moves with the workerd pin. serve refuses any other
 // key, and its error names the whole accepted set ("unknown field `__probe`,
-// expected one of `$schema`, `name`, ..."). 19 keys on 1.20261129.1.
+// expected one of `$schema`, `name`, ..."). 19 keys on 1.20261129.1, 27 on 1.20261203.1.
 export function servableKeys(bin: string): string[] {
   const dir = mkdtempSync(join(tmpdir(), "workerd-keys-"));
   try {

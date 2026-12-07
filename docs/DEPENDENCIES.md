@@ -433,13 +433,14 @@ does not make a failed write safe to ignore.
   against `createTestHarness` until 2026-12-05, and boots the workerd this
   pin resolves since, so the tree carried exactly one Wrangler, one
   Miniflare and one Workerd by construction until 2026-12-06, when the `cf`
-  pin below added a second Miniflare and Workerd for publishing only. Until 2026-09-02 `cal` declared
+  pin below added a second Miniflare and Workerd for publishing only (both
+  went again on 2026-12-07, below). Until 2026-09-02 `cal` declared
   @cloudflare/vitest-pool-workers to reach the same stack, and keeping its
   floor aligned with the root pin was measured on 2026-08-15 (five warm-store
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- workerd 1.20261202.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261203.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
@@ -447,7 +448,14 @@ does not make a failed write safe to ignore.
   Miniflare resolves, so nothing moved that day. It bumps through `deps:pin`
   in the cloudflare-toolchain group, apart from the wrangler pin, and
   `contract-workerd-resolves-from-the-root-pin` fails if either resolver goes
-  back through wrangler.
+  back through wrangler. Since 2026-12-07 an `overrides` entry
+  (`"workerd": "$workerd"`) puts every dependent on this pin too, so wrangler,
+  its Miniflare, and cf's @cloudflare/runtime-types run the same binary the
+  lane boots. That dropped two of three workerd copies (each a ~147 MB
+  darwin-arm64 binary): three interleaved cold installs with an empty cache,
+  same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
+  585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
+  if `bun.lock` resolves a second workerd version.
 - @cloudflare/config 1.0.0-rc.7 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
@@ -890,7 +898,12 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` lines, and 148 MiB for the darwin-arm64 workerd binary plus 12 MiB
   for Miniflare, measured that day. That breaks the one-Miniflare,
   one-Workerd property the Wrangler line above rests on, and the trade was
-  made knowingly to get publishing off wrangler. Nothing on that path boots the
+  made knowingly to get publishing off wrangler. Two overrides restored the
+  property on 2026-12-07: `$workerd` puts cf on the root's Workerd, and
+  `"miniflare": "catalog:"` puts it on wrangler's Miniflare, pinned in the
+  catalog at the wrangler pin's commit and moved with it by `wrangler:pin`.
+  `cf workers types` (through `types:gen`) and `cf workers check --prebuilt`,
+  the two cf paths that load Miniflare, both ran on it that day. Nothing on that path boots the
   second Workerd: `--prebuilt` uploads bytes, and the startup check
   (`cf workers check`) is the one cf command that runs it. cf's bin is a node
   script, so the wrapper runs it under node. The account work in

@@ -117,7 +117,7 @@
     "playwright-core": "1.65.2",
     "spokeshave": "github:oddharsh/spokeshave#0e3cbeffa7149f20907df1552a73092ad878f96c",
     "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
-    "workerd": "1.20261202.1",
+    "workerd": "1.20261203.1",
     "wrangler": "catalog:"
   },
   "engines": {
@@ -135,7 +135,12 @@
     "sharp",
     "workerd"
   ],
+  "overrides": {
+    "miniflare": "catalog:",
+    "workerd": "$workerd"
+  },
   "catalog": {
+    "miniflare": "https://pkg.pr.new/cloudflare/workers-sdk/miniflare@a75bf21",
     "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@a75bf21"
   },
   "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
