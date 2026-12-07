@@ -38,12 +38,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DECODE, beats, searchDistance, stripJpegExif, stripPng } from "./hif-archive.ts";
 import type { Score } from "./hif-archive.ts";
+import { PHOTO_SOURCE_DIR } from "./photo-inputs.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ZENC = path.join(HERE, "zenc/target/release/zenc");
 const METRICS = path.join(HERE, "photo-metrics");
 const JIXEL = path.join(HERE, "jixel-enc");
-const SRC = "/Users/aadharsh/Downloads/to post (from ssd)";
+const SRC = PHOTO_SOURCE_DIR;
 const argv = process.argv.slice(2);
 const arg = (name: string) => {
   const i = argv.indexOf(`--${name}`);
