@@ -9,7 +9,7 @@
     "src/client/nav-run.ts": 8,
     "src/client/nav-tray.ts": 5,
     "src/client/nav.ts": 8,
-    "src/client/quiz.ts": 10,
+    "src/client/quiz.ts": 3,
     "src/worker/agent-ready.ts": 1,
     "src/worker/around.ts": 3,
     "src/worker/counter.ts": 1,
