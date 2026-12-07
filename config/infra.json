@@ -30,10 +30,8 @@
       "dev:remote and routes:check:remote, none of which had changed.",
       "",
       "The site config pins `account_id` now and checkTree fails if it drifts",
-      "from this id. Local dev needs the pin for the same reason the deploy",
-      "config does (dev:remote reaches production bindings), and it INHERITS",
-      "it: config/dev/ spreads cloudflare.config.ts, so since 2026-10-01 the",
-      "dev config holds no copy of its own to check.",
+      "from this id. config/dev/ INHERITS it: it spreads cloudflare.config.ts,",
+      "so since 2026-10-01 the dev config holds no copy of its own to check.",
       "",
       "The id ships SIX times, and checkTree reads all six. The site config",
       "carries it as the deploy-time `account_id` pin and",
@@ -83,7 +81,7 @@
       "cf-garage/cloudflare.config.ts accountId",
       "lwe-ask/cloudflare.config.ts accountId",
       "lens-reader/cloudflare.config.ts accountId",
-      "counter/wrangler.jsonc account_id"
+      "counter/cloudflare.config.ts accountId"
     ]
   },
   "zone": {
@@ -788,14 +786,23 @@
       "deploy shell can run these commands at all, and the proof is a branch build",
       "publishing on it. If a future change to these commands touches something",
       "the image supplies, stage it the same way: branch trigger first, since it",
-      "is the only trigger whose failure costs no release."
+      "is the only trigger whose failure costs no release.",
+      "",
+      "On 2026-12-07 both moved to .github/deploy-cf.sh, which builds, lays out",
+      "the Build Output tree and runs the pinned cf with --prebuilt. The two",
+      "wrangler flags have no cf twin on both commands: `cf deploy` takes",
+      "--provision=false, while `workers versions create` has no switch (gotcha",
+      "50), so on the branch trigger the guard is build-output.ts, which the",
+      "wrapper runs every time and which refuses a tree that leaves cf anything",
+      "to create. provisioningPinsFor() in tools/lib/infra-compare.ts holds that",
+      "rule for both tiers."
     ],
-    "deploy_command": "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false",
-    "non_production_deploy_command": "bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false",
+    "deploy_command": "bash .github/deploy-cf.sh deploy --provision=false",
+    "non_production_deploy_command": "bash .github/deploy-cf.sh workers versions create",
     "$comment_build_variables": [
       "SKIP_DEPENDENCY_INSTALL turns the build image's own bootstrap off: it stops",
       "installing a bun from packageManager and stops running the install, and",
-      ".github/deploy-wrangler.sh does both instead, through the same",
+      ".github/deploy-cf.sh does both instead, through the same",
       "install-bun.sh the setup-bun action uses. It exists because the image",
       "cannot resolve a canary packageManager (measured 2026-09-15, two reversal",
       "probes), while this repo wants the compiler on the canary channel.",

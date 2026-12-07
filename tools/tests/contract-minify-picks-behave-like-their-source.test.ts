@@ -45,7 +45,7 @@ test("every fresh pick behaves like its source, and a planted bug does not", { s
   const rows = minifiedScripts();
   for (const row of rows) {
     const source = readFileSync(`.build/public${row.twin}`, "utf8");
-    const state = freshness(picks[row.file], source, versions);
+    const state = freshness(picks[row.file], source, versions, row.module);
     if (state.kind === "stale") {
       // The build shipped oxc for this one; minify:pick re-picks it.
       stale.push(`${row.file} (${state.reason})`);
@@ -73,7 +73,7 @@ test("every fresh pick behaves like its source, and a planted bug does not", { s
   // pick ships oxc with no renames, so the control plants into that instead;
   // replaying a stale rename map throws before anything is planted.
   const source = readFileSync(".build/public/nav.src.js", "utf8");
-  const state = freshness(picks["nav.js"], source, versions);
+  const state = freshness(picks["nav.js"], source, versions, false);
   const pick = state.kind === "fresh" ? state.pick : { ...picks["nav.js"], pipeline: "oxc", renames: [] };
   const shipped = await replayPick(pick, source, { filename: "nav.js", module: false });
   const planted = shipped.replace(/__axpNav=(!0|true)/, "__axpNav=!1");

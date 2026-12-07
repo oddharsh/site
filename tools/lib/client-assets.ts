@@ -146,7 +146,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // through import(), tooltip.js through a static `from`.
   {
     file: "hoist.js",
-    kind: "script",
+    kind: "module",
     marker: "createHoist",
     scope: "shell",
     budget: { role: "shared hover engine", gzipKiB: 2, brotliKiB: 1.5 },
@@ -158,7 +158,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // the edge's q4 with no twin (2,436 B against 2,098 at q11).
   {
     file: "webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "registerSiteTools",
     scope: "shell",
     budget: "unbudgeted",
@@ -167,7 +167,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-run.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-run",
     scope: "shell",
     budget: { role: "first-open Run island", gzipKiB: 12, brotliKiB: 10 },
@@ -176,7 +176,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-tray.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-balloon",
     scope: "shell",
     budget: { role: "first-click tray island", gzipKiB: 5, brotliKiB: 4 },
@@ -185,7 +185,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-pipes.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-pipes",
     scope: "shell",
     budget: { role: "idle screen-saver island", gzipKiB: 6, brotliKiB: 5 },
@@ -195,7 +195,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // Tip of the Day, once a day. Its stylesheet is nav-tray.css.
   {
     file: "nav-tips.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-tips",
     scope: "shell",
     budget: { role: "once-a-day tips island", gzipKiB: 3, brotliKiB: 2.5 },
@@ -276,7 +276,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The WebMCP-capable idle shell loads only this registrar.
   {
     file: "lens-webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "LensWebMcp",
     scope: "shell",
     budget: { role: "idle WebMCP registrar", gzipKiB: 5, brotliKiB: 4 },
@@ -287,7 +287,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // immutable URL covers the complete lazy chain.
   {
     file: "lens.js",
-    kind: "script",
+    kind: "module",
     marker: "replaceState",
     scope: "shell",
     budget: { role: "post-intent Lens application", gzipKiB: 24, brotliKiB: 21 },
@@ -296,7 +296,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "tooltip.js",
-    kind: "script",
+    kind: "module",
     marker: "function start",
     scope: "shell",
     budget: { role: "optional hover island", gzipKiB: 6, brotliKiB: 5 },
@@ -304,7 +304,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     loadedBy: ["public/index.html"],
   },
   // The shell's own tooltips, imported by nav.js on the first hover with a tip.
-  { file: "infotip.js", kind: "script", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
+  { file: "infotip.js", kind: "module", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
   // Page-scoped since 2026-09-30: each was a plain URL every visit revalidated.
   // /garage/round-trip's parser: the inverse of tools/lib/html-to-md.ts. The
   // page imports it RELATIVELY, and the contract suite imports the source to

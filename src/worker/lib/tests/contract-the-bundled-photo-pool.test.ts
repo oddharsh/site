@@ -498,7 +498,7 @@ test("browser RUM and its ledger proxy stay fully removed", async () => {
 // plan from tools/lib/served-tree.ts, and contract-served-tree-plan.test.ts
 // runs both adapters against it. What stays here is the wiring around the farm:
 // the dev config serves it, the dev scripts stage it, and git ignores it.
-test("local dev serves the staged farm, and stages it before wrangler boots", async () => {
+test("local dev serves the staged farm, and stages it before the dev server boots", async () => {
   const { parseJsonc } = await import("../../../../tools/lib/jsonc.ts");
   const { ASSET_ROOTS, FARM } = await import("../../../../tools/dev-stage.ts");
   const { STAGED_ROOTS } = await import("../../../../tools/lib/served-tree.ts");
@@ -519,11 +519,10 @@ test("local dev serves the staged farm, and stages it before wrangler boots", as
   // The RUNNER is not the point of these assertions; staging before a dev
   // server boots is. Pinning it to one interpreter is what made a toolchain
   // swap fail a test about dev-server ordering.
-  assert.match(pkg.scripts["dev:remote"], /(node|bun) tools\/dev-stage\.ts/, "dev:remote must stage the farm before booting wrangler");
   assert.match(pkg.scripts.dev, /(node|bun) tools\/dev\.ts/, "dev runs through tools/dev.ts");
   const launcher = await readFile(new URL("tools/dev.ts", ROOT), "utf8");
   const staged = launcher.indexOf("await stage()");
-  assert.ok(staged > 0 && staged < launcher.indexOf("spawn("), "tools/dev.ts must stage the farm before it spawns either dev server");
+  assert.ok(staged > 0 && staged < launcher.indexOf("startWorkerd("), "tools/dev.ts must stage the farm before it boots workerd");
 
   // It must never be committed: it is a tree of symlinks into the source, so a
   // checkout that carried it would go stale silently rather than break.

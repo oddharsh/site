@@ -8,7 +8,6 @@
     "build": "bun tools/build.ts",
     "build:equivalence": "bun tools/build-equivalence.ts",
     "dev": "bun tools/dev.ts",
-    "dev:remote": "bun tools/lib/site-config.ts --dev && bun tools/gen-remote-config.ts .wrangler.dev.jsonc && bun tools/dev-stage.ts --watch -- node node_modules/wrangler/bin/wrangler.js dev -c .wrangler.remote.jsonc -c counter/wrangler.jsonc",
     "deploy:direct": "BUILD_CACHE=0 bun tools/build.ts && bun tools/lib/build-output.ts && cf deploy --prebuilt --provision=false",
     "deploy:version": "BUILD_CACHE=0 bun tools/build.ts && bun tools/lib/build-output.ts && cf workers versions create --prebuilt",
     "bundle:worker": "bun tools/lib/build-output.ts",
@@ -111,6 +110,7 @@
     "acorn": "8.19.0",
     "av2-tone": "github:oddharsh/av2-tone#462f9ca175a5e4f9c1640ed6d8a47266e2590418",
     "cf": "1.0.0-rc.7",
+    "esbuild": "0.28.2",
     "everystate": "0.4.6",
     "lightningcss": "1.33.0",
     "oxc-minify": "0.161.0",
@@ -136,7 +136,7 @@
     "workerd"
   ],
   "catalog": {
-    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@da14a8d"
+    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@a75bf21"
   },
   "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
 }

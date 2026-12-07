@@ -34,7 +34,9 @@ import {
   compareZoneSetting,
   dnsKey,
   dnsQueries,
-  PROVISIONING_PINS,
+  PUBLISHES_CF,
+  PUBLISHES_WRANGLER,
+  provisioningPinsFor,
   SHARED_DICTIONARY_SECTION,
   ZERO_RTT_SECTION,
 } from "../lib/infra-compare.ts";
@@ -261,17 +263,37 @@ test("CodeQL default setup switched on beside the committed workflow fails", () 
 
 const siteConfigFor = (release) => ({ name: release.worker, build: { command: "bun tools/build.ts" }, preview_urls: release.preview_urls });
 
-test("tree tier: a declared deploy command that lost a provisioning pin fails, for either command and either flag", () => {
+test("tree tier: a declared deploy command that lost a provisioning pin fails, for either CLI's flags", () => {
   assert.deepEqual(fails(compareReleaseDeclaration(infra.release, siteConfigFor(infra.release))), [], "control: the committed release block is clean");
 
+  const cfDeploy = { ...infra.release, deploy_command: "bash .github/deploy-cf.sh deploy" };
+  assert.deepEqual(fails(compareReleaseDeclaration(cfDeploy, siteConfigFor(cfDeploy))), [
+    `infra.json's release.deploy_command must pin --provision=false (it defaults to TRUE and would let a publish create resources); got "bash .github/deploy-cf.sh deploy"`,
+  ]);
+  // deploy-wrangler.sh, until the last Worker leaves it: each flag on each command.
+  const wrangler = {
+    ...infra.release,
+    deploy_command: "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false",
+    non_production_deploy_command: "bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false",
+  };
+  assert.deepEqual(fails(compareReleaseDeclaration(wrangler, siteConfigFor(wrangler))), [], "control: the wrangler pair is clean");
   for (const field of ["deploy_command", "non_production_deploy_command"]) {
     for (const flag of ["--x-provision=false", "--x-auto-create=false"]) {
-      const release = { ...infra.release, [field]: infra.release[field].replace(` ${flag}`, "") };
+      const release = { ...wrangler, [field]: wrangler[field].replace(` ${flag}`, "") };
       const failed = fails(compareReleaseDeclaration(release, siteConfigFor(release)));
       assert.equal(failed.length, 1, `${field} without ${flag}`);
       assert.ok(failed[0].startsWith(`infra.json's release.${field} must pin ${flag} `), failed[0]);
     }
   }
+});
+
+test("provisioningPinsFor: what each publishing command must carry", () => {
+  assert.deepEqual(provisioningPinsFor("bash .github/deploy-cf.sh deploy --provision=false"), ["--provision=false"]);
+  assert.deepEqual(provisioningPinsFor("bash .github/deploy-cf.sh workers versions create"), []);
+  assert.deepEqual(provisioningPinsFor("cf workers versions create --prebuilt"), ["tools/lib/build-output.ts", "--prebuilt"]);
+  assert.deepEqual(provisioningPinsFor("node ../node_modules/cf/bin/cf deploy --provision=false"), ["--provision=false"]);
+  assert.deepEqual(provisioningPinsFor("bash .github/deploy-wrangler.sh deploy"), ["--x-provision=false", "--x-auto-create=false"]);
+  assert.ok(!PUBLISHES_CF.test("bun run cf auth login") && !PUBLISHES_WRANGLER.test("wrangler tail lwe-ask"), "control: non-publishing commands");
 });
 
 // infra.json's two commands are not the only ones that publish. package.json
@@ -280,30 +302,29 @@ test("tree tier: a declared deploy command that lost a provisioning pin fails, f
 // deploy command those Workers' builds run. Nothing read any of them until the
 // deploy-direct-loses-provision-pin control dropped --x-provision=false from
 // deploy:direct and the whole suite stayed green.
-const PUBLISHES = /\b(?:wrangler(?:\.js)?|deploy-wrangler\.sh)\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
-// cf publishes with `deploy` or `workers versions create`, and the second has
-// no switch for provisioning (gotcha 50). So a cf publish must upload a tree
-// that tools/lib/build-output.ts wrote in the same command, since that is where
-// assertNothingToProvision runs, and `cf deploy` also turns provisioning off.
-const CF_PUBLISHES = /\bcf\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
-const pinsFor = (cmd: string) =>
-  CF_PUBLISHES.test(cmd) ? ["tools/lib/build-output.ts", "--prebuilt", ...(/\bcf\s+deploy\b/.test(cmd) ? ["--provision=false"] : [])] : PROVISIONING_PINS;
 test("tree tier: every committed command that publishes a Worker pins provisioning off", () => {
   const commands: [string, string][] = [];
   const manifests = repoFiles(["package.json", "*/package.json"]);
   for (const file of manifests) {
     for (const [name, cmd] of Object.entries<string>(JSON.parse(readFileSync(new URL(file, ROOT), "utf8")).scripts ?? {})) {
-      if ((PUBLISHES.test(cmd) || CF_PUBLISHES.test(cmd)) && !cmd.includes("--dry-run")) commands.push([`${file} scripts.${name}`, cmd]);
+      if ((PUBLISHES_WRANGLER.test(cmd) || PUBLISHES_CF.test(cmd)) && !cmd.includes("--dry-run")) commands.push([`${file} scripts.${name}`, cmd]);
     }
   }
-  const aux = readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").match(/^const DEPLOY = "([^"]+)";$/m)?.[1];
-  assert.ok(aux && PUBLISHES.test(aux), 'tools/aux-builds.ts no longer declares `const DEPLOY = "..."`, so its Workers Builds command went unread');
-  commands.push(["tools/aux-builds.ts DEPLOY", aux]);
+  const aux = [...readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").matchAll(/^const (DEPLOY_\w+) = "([^"]+)";$/gm)];
+  assert.deepEqual(
+    aux.map(([, name, cmd]) => [name, PUBLISHES_WRANGLER.test(cmd) || PUBLISHES_CF.test(cmd)]),
+    [
+      ["DEPLOY_CF", true],
+      ["DEPLOY_WRANGLER", true],
+    ],
+    "tools/aux-builds.ts no longer declares `const DEPLOY_CF` and `DEPLOY_WRANGLER`, so its Workers Builds commands went unread",
+  );
+  for (const [, name, cmd] of aux) commands.push([`tools/aux-builds.ts ${name}`, cmd]);
 
-  // 5 on 2026-10-29: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds
+  // 6 on 2026-12-07: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds x2
   assert.ok(commands.length >= 5, `found ${commands.length} publishing commands; the scan has stopped matching`);
   const missing = commands.flatMap(([where, cmd]) =>
-    pinsFor(cmd)
+    provisioningPinsFor(cmd)
       .filter((f) => !cmd.includes(f))
       .map((f) => `${where} publishes without ${f}: ${cmd}`),
   );
@@ -312,27 +333,34 @@ test("tree tier: every committed command that publishes a Worker pins provisioni
 
 test("tree tier: a branch build that deploys, and a production command that only uploads, each fail", () => {
   const deploys = { ...infra.release, non_production_deploy_command: infra.release.deploy_command };
-  assert.ok(fails(compareReleaseDeclaration(deploys, siteConfigFor(deploys)))[0].includes("must be a `versions upload`"));
+  assert.ok(fails(compareReleaseDeclaration(deploys, siteConfigFor(deploys)))[0].includes("must upload only"));
   const uploads = { ...infra.release, deploy_command: infra.release.non_production_deploy_command };
   assert.ok(fails(compareReleaseDeclaration(uploads, siteConfigFor(uploads)))[0].includes("should be a `deploy`"));
 });
 
-test("API tier: a live deploy command that lost --x-provision=false fails, on both triggers", () => {
+test("API tier: a live deploy command that lost its provisioning pin fails, on both triggers", () => {
   const clean = compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: matchingTriggers() }));
   assert.deepEqual(fails(clean), [], "control: matching triggers are clean");
   assert.equal(passes(clean).length, 4);
 
   const prod = matchingTriggers();
-  prod[0].deploy_command = prod[0].deploy_command.replace(" --x-provision=false", "");
+  prod[0].deploy_command = prod[0].deploy_command.replace(" --provision=false", "");
   const prodFailed = fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: prod })));
   assert.equal(prodFailed.length, 1);
   assert.ok(prodFailed[0].startsWith("Workers Builds deploy_command is "));
 
+  // The branch trigger's cf command has no flag to lose (gotcha 50). A live one
+  // that went back to a bare wrangler upload is named for the pins it lacks,
+  // and one that deploys is named for taking traffic.
   const branch = matchingTriggers();
-  branch[1].deploy_command = branch[1].deploy_command.replace(" --x-provision=false", "");
+  branch[1].deploy_command = "bash .github/deploy-wrangler.sh versions upload --x-auto-create=false";
   const branchFailed = fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: branch })));
   assert.equal(branchFailed.length, 1);
-  assert.ok(branchFailed[0].includes("it is missing --x-provision=false, so a push to ANY branch publishes with resource creation ON"));
+  assert.ok(branchFailed[0].includes("it is missing --x-provision=false, so a push to ANY branch publishes with resource creation ON"), branchFailed[0]);
+  branch[1].deploy_command = "bash .github/deploy-cf.sh deploy --provision=false";
+  assert.ok(
+    fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: branch })))[0].includes("so a branch build would take production traffic on push"),
+  );
 
   // The wrapped envelope reads the same as the bare list.
   assert.deepEqual(fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: { triggers: matchingTriggers() } }))), []);

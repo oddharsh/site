@@ -57,6 +57,10 @@ export type Pick = {
   // sha256 of spokeshave's src/rename.ts when the map was searched; set when
   // `renames` is not empty.
   renamer?: string;
+  // Whether the portfolio ran it as an ES module (top level mangled, strict
+  // parse). The same source minifies differently as a script, so a pick made
+  // under the other kind is stale.
+  module: boolean;
   // For the reader of the file; the build ignores them.
   brotli_oxc: number;
   brotli_pick: number;
@@ -154,8 +158,9 @@ export const replayPick = async (pick: Pick, source: string, script: { filename:
 
 export type Freshness = { kind: "fresh"; pick: Pick } | { kind: "stale"; reason: string };
 
-export const freshness = (pick: Pick | undefined, source: string, versions: Record<EngineName, string>): Freshness => {
+export const freshness = (pick: Pick | undefined, source: string, versions: Record<EngineName, string>, module: boolean): Freshness => {
   if (pick === undefined) return { kind: "stale", reason: "no pick" };
+  if (pick.module !== module) return { kind: "stale", reason: `picked as a ${pick.module ? "module" : "script"}` };
   if (pick.code_sha256 !== codeDigest(source)) return { kind: "stale", reason: "the code changed" };
   if (pick.renames?.length && pick.renamer !== renamerDigest()) return { kind: "stale", reason: "spokeshave's renamer changed" };
   for (const [name, version] of Object.entries(enginesFor(pipelineOf(pick), versions, pick.renames ?? []))) {

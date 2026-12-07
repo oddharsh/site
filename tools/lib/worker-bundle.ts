@@ -101,7 +101,9 @@ export const sortedMetafile = (meta: Metafile): Metafile => ({
 // Writes outFile, outFile.map and bundle-meta.json (Bun's metafile, which has
 // esbuild's shape) beside it. Map sources are relative to outFile's directory,
 // as wrangler's were (`../src/worker/index.ts` from .build/worker/).
-export async function bundleWorker(entry: string, outFile: string): Promise<{ bytes: number; modules: number }> {
+// `minify: false` writes Bun's readable output as is, for `bun run dev`
+// (tools/dev.ts), so stack traces and the inspector show source lines.
+export async function bundleWorker(entry: string, outFile: string, opts: { minify: boolean } = { minify: true }): Promise<{ bytes: number; modules: number }> {
   const outDir = dirname(outFile);
   const name = basename(outFile);
   // Bun realpaths each source but takes the relative path against outdir as
@@ -130,6 +132,11 @@ export async function bundleWorker(entry: string, outFile: string): Promise<{ by
   const map = built.outputs.find((o) => o.kind === "sourcemap");
   if (!js || !map || !built.metafile) throw new Error("worker-bundle: Bun.build returned no entry point, source map or metafile");
 
+  if (!opts.minify) {
+    const code = `${await js.text()}\n//# sourceMappingURL=${name}.map\n`;
+    await Promise.all([writeFile(outFile, code), writeFile(`${outFile}.map`, await map.text())]);
+    return { bytes: Buffer.byteLength(code), modules: Object.keys(built.metafile.inputs).length };
+  }
   const minified = minifySync(name, await js.text(), WORKER_OXC_OPTIONS);
   if (minified.errors.length) throw new Error(`worker-bundle: oxc failed: ${minified.errors.map((e) => e.message).join("; ")}`);
   if (!minified.map) throw new Error("worker-bundle: oxc returned no source map");

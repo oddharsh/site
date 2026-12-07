@@ -280,8 +280,7 @@ skips it.
     it.** `cloudflare.config.ts` + `wrangler.config.ts` are projected by
     `tools/lib/site-config.ts` to a gitignored `.wrangler.site.jsonc`. Use
     `bun run wrangler:site <command>`; tools use `siteWranglerArgs()`. Local
-    dev is `config/dev/`, an overlay `cf dev` reads natively (`tools/dev.ts`);
-    only `dev:remote` still projects it to `.wrangler.dev.jsonc`.
+    dev is `config/dev/`, an overlay `tools/dev.ts` boots in bare workerd.
     Checked by: nothing (fails loudly).
 
 49. **Read bun test's counts from its summary rows, never from anywhere in the
@@ -431,9 +430,10 @@ skips it.
     clones clean and never saw it. All three call sites skip the guard under
     `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
     with no credential instead: refused with the tree, and past the guard to
-    the API-token error without it. The script now deletes the tree on every
-    run.
-    Checked by: `tools/gen-runtime-types.ts`.
+    the API-token error without it. Since 2026-12-07 the script writes cf-garage's
+    types with `cf workers types`, which writes no tree, and nothing here
+    builds cf-garage with wrangler; its deploy moves to cf in #2122.
+    Checked by: nothing (judgment).
 
 60. **An edge check that asserts an absence passes on any page that isn't
     production.** `infra:check`'s edge tier never asked who answered. On
@@ -1588,3 +1588,16 @@ skips it.
     checkout's copy, so a session gets the fix once that checkout pulls it.
     Until then, restore the file and apply the edit from the shell.
     Checked by: `tools/tests/contract-bun-fmt-keeps-out-of-what-it-would-break.test.ts`.
+
+135. **A BEM modifier's `--` read as a custom property.** Step 5c found
+    property names with `--[a-z0-9][a-z0-9-]*` and no left boundary, so
+    `.tab--active:hover` read as a definition of `--active`. `planNames` gave
+    it a short name and `applyMangle` rewrote the class to `.tab--b`, which no
+    `class="tab--active"` in the markup matches. A real `--active` would have
+    done the same to the class through the unbounded token. The Rust port's
+    literal cases found it on 2026-12-07; none of the 192 names in the real
+    map was glued that day. TOKEN and DEFINITION in
+    `tools/lib/mangle-custom-properties.ts` now refuse a `--` that follows
+    `[a-z0-9-]`, the boundary `pruneUnread` already used. The spokeshave port
+    (`crates/shave_names`) mirrors these regexes and has to follow.
+    Checked by: `tools/tests/contract-mangle-skips-bem-modifiers.test.ts`.

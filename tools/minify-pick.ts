@@ -34,7 +34,7 @@ const picks: Picks = {};
 let changed = 0;
 for (const row of minifiedScripts()) {
   const source = readFileSync(`.build/public${row.twin}`, "utf8");
-  const state = freshness(old[row.file], source, versions);
+  const state = freshness(old[row.file], source, versions, row.module);
   if (state.kind === "fresh" && !values.all) {
     picks[row.file] = state.pick;
     continue;
@@ -56,6 +56,7 @@ for (const row of minifiedScripts()) {
   picks[row.file] = {
     pipeline: result.pipeline,
     code_sha256: codeDigest(source),
+    module: row.module,
     engines: enginesFor(pipeline, versions, renamed.map),
     renames: renamed.map,
     // undefined, so JSON leaves the key out, when there is no map to tie it to.

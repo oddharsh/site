@@ -5,7 +5,7 @@ with the exact command and the gotcha that bit me last time. Deep design notes
 and the full conventions list live in [CLAUDE.md](../CLAUDE.md); this is the ops sheet.
 
 One site Worker, with three source islands:
-- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` + `wrangler.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28; docs/GOTCHAS.md gotcha 48): it points `main` + `assets.directory` at `.build/public` and runs `build.ts` via its `build.command`, so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, projected to a gitignored `.wrangler.dev.jsonc` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
+- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` + `wrangler.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28; docs/GOTCHAS.md gotcha 48): it points `main` + `assets.directory` at `.build/public` and runs `build.ts` via its `build.command`, so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, booted in bare workerd by `bun run dev` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
 - **cal/** (coffee booking module): **LIVE** at `aadhar.sh/coffee`, dispatched by the same `aadhar-sh` Worker. Availability still serves from an SWR calendar snapshot (KV `cal:busy`, 4s upstream deadline, stale fallback); the GET page edge-caches 30s; booking fails closed if the calendar can't be vouched for. See [cal/README.md](../cal/README.md). `cal/wrangler.test.toml` is test-only; it is not a deployment target.
 - **serendipity/** (event dashboard module): **LIVE** at `aadhar.sh/serendipity`, dispatched by the same `aadhar-sh` Worker. Its D1, secrets, route-specific CSP, and dashboard cache policy remain isolated in the module and shared root bindings.
 
@@ -15,13 +15,26 @@ One site Worker, with three source islands:
 config and overrides only the entrypoint, the assets directory, the build and
 the cache, so a binding, route or cron added to `cloudflare.config.ts` reaches
 dev with no second edit. `bun run dev` (`tools/dev.ts`) assembles
-`.dev-assets`, starts aadhar-counter in its own `wrangler dev`, then runs
-`cf dev` in `config/dev/`, which reads that pair natively; both share one dev
-registry under `.wrangler/dev-registry`, so COUNTER reads `[connected]`. It
-needs the `cf` CLI once per machine (`bun add -g cf`), and arguments after
-`--` go to `cf dev`, which accepts only `--port`, `--host`, `--mode` and
-`--local`. `bun run dev:remote` still boots the JSON projection
-(`.wrangler.dev.jsonc`), since its remote overrides are written against it.
+`.dev-assets`, bundles the readable Worker source, and boots it in one bare
+workerd process with aadhar-counter beside it, through the capnp config the
+test lane boots (`tools/lib/workerd-boot.ts`). It serves on
+`127.0.0.1:8787` with the inspector on `9229` (`-- --port N --inspector-port
+N`), keeps D1, KV, R2 and Durable Object state in `.wrangler/workerd-dev/data`
+(delete it to reset), binds `.dev.vars` as secrets, and on a Worker or counter
+edit rebundles and restarts workerd, about 225 ms from save to the new
+response (`tools/dev.ts` has the measurement against `--watch`). Assets are
+read through the farm per request, so they need no rebuild. BROWSER, IMAGES,
+AI and the Analytics Engine datasets have no local simulation and stay
+unbound.
+
+There is no remote-bindings dev mode. `bun run dev:remote` ran `wrangler dev`
+with KV, R2 and Browser remote until 2026-12-07, and `routes:check:remote`
+covers the rows that need production data. Bare workerd can run the client half of a remote
+binding (Miniflare's `remote-proxy-client.worker.js`, a plain Worker fed a
+connection string), but the connection string comes from a proxy Worker that
+wrangler's `startRemoteProxySession` uploads to the account as a preview.
+A workerd version means uploading that proxy ourselves over the REST
+API and wiring one client service per remote binding into the capnp config.
 
 A merge passes through CI, branch promotion, version upload, and a traffic ramp.
 Follow the [release path](#cicd-release-path) below; an uploaded version alone
@@ -281,19 +294,31 @@ uses the same settings except the variable and the watch paths:
 
 | setting | value |
 |---|---|
-| Root directory | `.` (the install has to run at the root, where the pinned wrangler is) |
+| Root directory | `.` (the install has to run at the root, where the pinned cf and wrangler are) |
 | Production branch | `production`, so a Worker redeploys only after a merged, CI-green commit is promoted |
 | Non-production branch builds | off |
 | Build command | blank |
-| Deploy command | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` |
-| Build variables | `SKIP_DEPENDENCY_INSTALL=true`, `WRANGLER_CWD=<the Worker's directory>` |
+| Deploy command | the Worker's wrapper, below |
+| Build variables | `SKIP_DEPENDENCY_INSTALL=true`, and the wrapper's directory variable set to the Worker's directory |
 
-| Worker | `WRANGLER_CWD` | build watch paths (include) |
-|---|---|---|
-| cf-garage | `cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
-| lwe-ask | `lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
-| lens-reader | `lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
-| aadhar-counter | `counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
+| Worker | Deploy command | directory variable | build watch paths (include) |
+|---|---|---|---|
+| cf-garage | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
+| lwe-ask | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
+| lens-reader | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` | `WRANGLER_CWD=lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
+| aadhar-counter | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
+
+cf-garage, lwe-ask and aadhar-counter deploy through cf since 2026-12-07,
+built in this repo: `tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
+(`tools/lib/worker-bundle.ts`), writes `<dir>/.cloudflare/output/v1/`, and
+`deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`, so cf
+never hands the build to wrangler. With `WORKER_DIR` set, the wrapper refuses
+anything else. The counter's `unsafe.metadata.code_update_strategy` rides in
+`worker.config.json`, and cf sends it in the upload's metadata exactly as
+wrangler did (key order aside, 2026-12-07). lens-reader hasn't moved yet: its
+dependencies sit behind its own lockfile. `deploy-wrangler.sh` goes when it
+moves. `aux-builds.ts` reports a live deploy command that differs from
+this table and leaves it for the dashboard.
 
 The watch paths are each Worker's own directory plus everything outside it
 that it imports. If a Worker gains an import from somewhere else, add that
@@ -305,8 +330,8 @@ redeploy all four with unchanged code. The counter's deploy must stay
 `deploy` (never `versions upload`), because it owns a Durable Object.
 
 Stage each one the way the site's commands were staged: connect it, then
-confirm the first build's log shows `running /…/node_modules/wrangler/…` from
-the Worker's directory before relying on it.
+confirm the first build's log shows the wrapper's `running /…/node_modules/…`
+line naming the Worker's directory before relying on it.
 
 To run CI manually, select the desired branch in Actions, or run
 `gh workflow run ci.yml --ref <branch>`. All validation jobs check out the
@@ -317,14 +342,17 @@ group so they can recover from a stuck PR run.
 
 Workers Builds uses the settings declared under `release` in
 [`config/infra.json`](../config/infra.json): branch `production`, repository root
-`.`, an empty Build command, and this Deploy command:
+`.`, an empty Build command, and these two Deploy commands:
 
 ```sh
-bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false
+bash .github/deploy-cf.sh deploy --provision=false   # production
+bash .github/deploy-cf.sh workers versions create   # non-production branches
 ```
 
-The wrapper invokes the installed Wrangler entrypoint under Node. Wrangler owns
-the build step; keep the dashboard Build command empty to avoid building twice.
+The wrapper builds (`tools/build.ts`), lays out the Build Output tree
+(`tools/lib/build-output.ts`, which refuses a tree that leaves cf anything to
+create), and runs the pinned cf entrypoint under Node with `--prebuilt`. Keep the
+dashboard Build command empty to avoid building twice.
 For the auxiliary `cf-garage/` Worker, commands run from its directory with
 `--x-new-config`; its TypeScript config does not accept `-c`.
 
@@ -541,13 +569,8 @@ answer is Cloudflare Access on the hostname, not deleting the guard.
 ### Local dev and the route oracle against production data
 
 ```bash
-bun run dev:remote                  # wrangler dev, KV/R2/Browser bindings remote
 bun run routes:check:remote [sha]   # the remote rows, on that commit's preview URL
 ```
-
-`dev:remote` derives a config with `tools/gen-remote-config.ts` and never
-commits it (`.wrangler.remote.jsonc`, gitignored). Your Worker code still runs
-locally; the binding calls hop to the real resource.
 
 `routes:check:remote` runs the rows `verify-routes.ts` marks `remote`, whose
 assertions depend on content a local Worker structurally cannot have: the
@@ -562,18 +585,6 @@ through. The post-deploy sweep against production still asserts both. CI's
 `--wait 600`, polling for the build; it can fail its job, never the run. Plain
 `bun run routes:check` stays the required gate and stays honest about what it
 skips.
-
-Three things the generator does on purpose:
-
-- **D1 stays local** unless you pass `--d1`. Nothing in the remote rows needs it,
-  and the D1 bindings are the write-heaviest on the Worker: `SERENDIPITY_DB`
-  takes the Luma sync, `SOCIAL_DB` takes moderated third-party webmentions,
-  `RESTORE_DB` is the append-only deploy log both `/restore` and `/updates` read.
-- **Crons are stripped.** A local tick must not fire the real `/around` crawl or
-  the Luma sync into the production KV it is now holding.
-- **It refuses to run in CI.** Remote bindings stand up a proxy Worker in the
-  account, which needs a token that can write. CI holds a read-only one and
-  keeps holding only that.
 
 ### Infrastructure declaration
 
@@ -1576,7 +1587,7 @@ one that sees real content.
 remote rows against the branch's preview URL, which carries production's
 bindings and secrets. See "Local dev and the route oracle against production
 data" above. Until 2026-12-05 it ran them in Miniflare with remote bindings,
-which closed only part of it, and `dev:remote` still has that limit:
+which closed only part of it:
 
 **Part, and the boundary matters.** Remote bindings cover KV, R2, D1, and Browser
 Run. They explicitly do NOT cover secrets, vars, Durable Objects, Workflows,
@@ -1591,8 +1602,8 @@ static assets, version metadata, or Analytics Engine. So of the five rows:
 | `/lens/fetch` | the AadharshBot signing secret | no |
 
 The two `/lens` rows want `RN_SIGNING_KEY_JWK`, and a secret cannot be made
-remote by any flag. Getting those green under `dev:remote` means a `.dev.vars`
-file, which is gitignored and stays that way. The preview run sees the secret,
+remote by any flag. Getting those green under remote bindings meant a
+`.dev.vars` file, which is gitignored and stays that way. The preview run sees the secret,
 so it passes them; the production sweep remains the only pass that sees
 production's own version.
 
@@ -2008,11 +2019,12 @@ ceiling. Read case 1 first: if the synchronous marker does not survive the
 capture, nothing here works. Case 3 against case 4 is the async verdict.
 
 The one case that script cannot run is the Workers binding, which only exists
-inside a Worker:
+inside a Worker. `bun run dev:remote` ran it locally until 2026-12-07; bare
+workerd has no BROWSER binding, so it needs a deployed Worker now (a branch
+preview, or production):
 
 ```bash
-bun run dev:remote
-curl -s 'http://localhost:8787/lens/browser?url=https://example.com&do=expand' | jaq '.interaction, .engine'
+curl -s "$URL/lens/browser?url=https://example.com&do=expand" | jaq '.interaction, .engine'
 ```
 
 A binding that refuses `addScriptTag` surfaces as the existing `upstream_not_ok`

@@ -5,14 +5,18 @@
 // WHY. `@cloudflare/workers-types` was 12 of the 29 Dependabot PRs in the
 // thirty days to 2026-09-02, each a date-stamped release describing a runtime
 // this repo does not yet run on, and each needing the hand relock commit
-// (bun run deps:relock, retired 2026-10-06). Wrangler ships the same declarations itself:
-// `wrangler types --include-runtime` boots the pinned workerd's own types
-// worker (workerd/worker.mjs, no network) and asks it for the surface at a
-// given compatibility date and flag set. Wrangler's own migration notice says
-// the command "supersedes @cloudflare/workers-types" and to uninstall it. So
-// the types move when wrangler moves, which is a lane this repo already
-// reviews, and they describe the workerd that actually runs the dry-runs, the
-// route oracle and the cal harness instead of a newer one.
+// (bun run deps:relock, retired 2026-10-06). workerd ships the same
+// declarations itself: its package's worker.mjs is a types worker that answers
+// `GET /<date>+<flags>` with the surface at that compatibility date and flag
+// set, offline. `wrangler types` booted it through Miniflare until 2026-12-07;
+// this script now serves it on the root workerd pin directly, so the types
+// describe the workerd that runs the route oracle, the cal harness and dev.
+//
+// Measured the day it moved off wrangler, 2026-12-07: all three files came out
+// byte-identical below the header line, which changed only in the workerd it
+// names (wrangler's 1.20261203.1 against the root pin's 1.20261202.1). The run
+// went from 4.5 to 5.0 s on wrangler to 1.4 to 1.7 s, 3 forced runs each on one
+// laptop that day; a cached run is 0.05 s.
 //
 // Measured before switching, 2026-09-02, wrangler 4.127.1 / workerd
 // 1.20260828.1: all four Worker programs (site, cf-garage, lwe-ask,
@@ -32,19 +36,15 @@
 // two diverge, because that is the day the programs need a file each and a
 // silent divergence would type one Worker against another's runtime.
 //
-// CF-GARAGE GETS ITS OWN FILE, FROM ITS OWN CONFIG, since 2026-09-26. It is the
-// one Worker on wrangler's experimental cloudflare.config.ts (gotcha 41), and
-// `wrangler types` still refuses `--x-new-config`. What changed is a second
-// door: workers-sdk#15778 made wrangler write `.cloudflare/types/index.d.ts`
-// itself whenever it reads that config for `dev` or for the build-output
-// `build`. The file carries an `Env` INFERRED from the config's `env` block
-// (so a binding renamed there and not in the source is a type error without
-// any regeneration) plus the runtime surface at cf-garage's own compatibility
-// date and flags. So this script runs the cheapest command that reaches the
-// door, below, and tsconfig.cf-garage.json includes what it writes in place of
+// CF-GARAGE GETS ITS OWN FILE, FROM ITS OWN CONFIG, since 2026-09-26. The file
+// carries an `Env` INFERRED from cloudflare.config.ts's `env` block (so a
+// binding renamed there and not in the source is a type error without any
+// regeneration) plus the runtime surface at cf-garage's own compatibility date
+// and flags. `cf workers types` writes the Env half, and this script appends
+// the runtime half; tsconfig.cf-garage.json includes the result in place of
 // the site's file.
 //
-// Measured the day it moved (wrangler 3572193, workerd 1.20260925.1): the
+// Measured 2026-09-26 (wrangler 3572193, workerd 1.20260925.1): the
 // runtime section at 2026-06-16 + nodejs_compat,new_module_registry is
 // BYTE-IDENTICAL to the site's at 2026-06-01 + enable_request_signal,
 // new_module_registry (604,981 B each). nodejs_compat adds nothing to the
@@ -53,41 +53,36 @@
 // different runtime, and it will start buying the runtime the day cf-garage's
 // date or flags move somewhere the site's do not.
 //
-// RUNTIME ONLY. `--include-env=false`, because the Env half wrangler would
-// write types COUNTER and the two Workflows by importing `.build/src/worker/
-// index`, which is build output that does not exist in a fresh checkout;
-// src/worker/lib/env.ts's header has the long version of why the site's Env is
-// hand-written and checked against cloudflare.config.ts instead.
+// RUNTIME ONLY for the other three. Their Env would type COUNTER and the two
+// Workflows by importing `.build/src/worker/index`, which is build output that
+// does not exist in a fresh checkout; src/worker/lib/env.ts's header has the
+// long version of why the site's Env is hand-written and checked against
+// cloudflare.config.ts instead.
 //
-// The output is NOT COMMITTED. It is a pure function of the wrangler pin and
+// The output is NOT COMMITTED. It is a pure function of the workerd pin and
 // the config, the same argument the Markdown twins and the search index won,
 // so `bun run typecheck` runs this first and config/.generated/ is ignored.
 // Running tsc on one of these programs without it fails on the missing include
 // rather than silently checking against nothing.
 //
-// IT IS CACHED ON ITS INPUTS, because three `wrangler types` runs cost 5.3s of
-// wrangler startup (3.1s for one, measured 2026-09-02) on a typecheck that
-// took 2.6s before this step existed. The first line of the output names a
-// key over everything the surface can depend on: wrangler's version (which
-// pins workerd) and the bytes of the three configs (which carry the dates and
-// flags). A matching key skips the whole run; anything else regenerates. Note
-// what the key does NOT cover, on purpose: a config edit that leaves the file
-// byte-identical cannot change the output, and a workerd that moved without
-// wrangler moving cannot happen under an exact pin.
-//
-// On Wrangler 4.129.0, `types --include-env=false` also resolves the entrypoint
-// and runs its custom build. The temporary runtime-only configs below removed
-// that extra build: 6.15s -> 3.03s in a 2026-09-08 workstation comparison,
-// with byte-identical declarations and no writes to the staged site.
-import { execFileSync, spawnSync } from "node:child_process";
+// IT IS CACHED ON ITS INPUTS, because typecheck runs it every time. The first
+// line of the output names a key over everything the surface can depend on:
+// the workerd version and the bytes of the three configs (which carry the
+// dates and flags); cf-garage's key adds the cf version, which writes its Env.
+// A matching key skips the run; anything else regenerates. Note what the key
+// does NOT cover, on purpose: a config edit that leaves the file byte-identical
+// cannot change the output, and a workerd that moved without its version
+// moving cannot happen under an exact pin.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
+import { installedCfCommand } from "./lib/cf.ts";
 import { parseJsonc } from "./lib/jsonc.ts";
+import { startWorkerd } from "./lib/workerd-boot.ts";
+import { workerdBin } from "./lib/workerd-serve.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -108,143 +103,163 @@ const CONFIGS = [
   { name: "lwe-ask", config: "lwe-ask/cloudflare.config.ts" },
   { name: "lens-reader", config: "lens-reader/cloudflare.config.ts" },
 ];
+const CF_GARAGE_CONFIG = "cf-garage/cloudflare.config.ts";
 
 const MARKER = "// Begin runtime types";
+const FORCE = process.argv.includes("--force");
+
+const packageVersion = (name: string): string => JSON.parse(readFileSync(join(REPO, "node_modules", name, "package.json"), "utf8")).version;
+const WORKERD_VERSION = packageVersion("workerd");
 
 const inputsKey = () => {
   const h = createHash("sha256");
-  h.update(wranglerVersion());
+  h.update(WORKERD_VERSION);
   for (const c of CONFIGS) h.update("\0" + c.config + "\0").update(readFileSync(join(REPO, c.config)));
   return h.digest("hex").slice(0, 16);
 };
 
-const FORCE = process.argv.includes("--force");
-const wranglerVersion = () => JSON.parse(readFileSync(join(REPO, "node_modules", "wrangler", "package.json"), "utf8")).version;
-
-// ── cf-garage: wrangler writes this one, from cloudflare.config.ts ─────────
+// ── cf-garage: cf writes the Env, this script appends the runtime ──────────
 //
-// The path is wrangler's constant (NEW_CONFIG_TYPES_OUTPUT_PATH), resolved
-// against the working directory, which is why the spawn runs in cf-garage/.
-// Both `.cloudflare/` trees are gitignored by the root rule.
+// The path is cf's (and was wrangler's) constant, resolved against the working
+// directory, which is why the spawn runs in cf-garage/. `.cloudflare/` is
+// gitignored by the root rule.
 export const CF_GARAGE_OUT = join(REPO, "cf-garage", ".cloudflare", "types", "index.d.ts");
 // Kept beside this script's other output rather than inside the file, because
-// wrangler owns that file and rewrites it whenever its content differs, which a
-// key line of ours would guarantee on every `wrangler dev`.
+// cf owns that file and rewrites it whenever it reads the config.
 const CF_GARAGE_KEY = join(REPO, "config", ".generated", "cf-garage-types.key");
-// Gotcha 59. The build below also writes a Build Output tree nothing here reads, and
-// since 4d90f32 (workers-sdk#16128, #1271) its root config makes `wrangler
-// deploy`, `versions upload` and `preview` REFUSE to run from cf-garage/
-// ("builds for the Cloudflare CLI"). Measured 2026-10-11 on the pin c09832d
-// with no credential: refused with the tree present, and past the guard to the
-// API-token error with it gone. `--dry-run` skips the guard, so a dry run
-// cannot show this. Workers Builds clones clean and never sees the tree; a
-// workstation deploy after any typecheck or lint did. So the tree goes on
-// EVERY run, the cached path included, which also clears one an older run
-// left behind.
-export const CF_GARAGE_BUILD_OUTPUT = join(REPO, "cf-garage", ".cloudflare", "output");
 
-function generateCfGarage() {
-  const h = createHash("sha256").update(wranglerVersion()).update("\0");
-  h.update(readFileSync(join(REPO, "cf-garage", "cloudflare.config.ts")));
-  const cfKey = h.digest("hex").slice(0, 16);
-  if (!FORCE && existsSync(CF_GARAGE_OUT) && existsSync(CF_GARAGE_KEY) && readFileSync(CF_GARAGE_KEY, "utf8").trim() === cfKey) {
-    rmSync(CF_GARAGE_BUILD_OUTPUT, { recursive: true, force: true });
-    console.log(`gen-runtime-types: cf-garage/.cloudflare/types/index.d.ts is current (key ${cfKey})`);
-    return;
-  }
-  // Removed first, because wrangler SWALLOWS a type-generation failure: the
-  // generator logs the error and returns, and the build carries on to exit 0.
-  // A stale file left in place would then read as a fresh one.
+const cfGarageKey = () =>
+  createHash("sha256")
+    .update(WORKERD_VERSION + "\0" + packageVersion("cf") + "\0")
+    .update(readFileSync(join(REPO, CF_GARAGE_CONFIG)))
+    .digest("hex")
+    .slice(0, 16);
+
+// The Env half only: `cf workers types --include-runtime=false`, 0.66 s, no
+// credential, no network, and it writes no build tree. Its runtime half would
+// come from the workerd that cf's @cloudflare/runtime-types pins
+// (1.20261127.1 under cf 1.0.0-rc.7), a third workerd beside the root pin and
+// wrangler's, so the runtime half comes from the root pin below instead.
+// Measured 2026-12-07: the Env half matches what `wrangler build --x-new-config
+// --x-cf-build-output` wrote, byte for byte, both "Generated by @cloudflare/config".
+function cfGarageEnv(): string {
   rmSync(CF_GARAGE_OUT, { force: true });
-  // `build --x-new-config --x-cf-build-output` rather than the three commands
-  // that look cheaper, each measured 2026-09-26 on wrangler 3572193:
-  //   - `types --x-new-config` is refused ("Unknown arguments").
-  //   - `deploy --dry-run --x-new-config` bundles and prints the bindings but
-  //     never reaches the generator.
-  //   - `build --x-new-config` WITHOUT the output flag is that same dry run with
-  //     `--outdir=dist`, so it writes an unignored cf-garage/dist/ and no types.
-  // This one reads the config, writes the types, then bundles into the ignored
-  // .cloudflare/output/ tree (deleted right after, see CF_GARAGE_BUILD_OUTPUT):
-  // 1.3 s, no credential, no network. It also spawns
-  // `docker` to tidy container image tags even with no container configured,
-  // which prints a daemon error on a machine without one and changes nothing.
-  // WRANGLER_SEND_METRICS=false keeps the telemetry POST off the wire.
-  const out = spawnSync(...wranglerCommand(["build", "--x-new-config", "--x-cf-build-output"]), {
-    cwd: join(REPO, "cf-garage"),
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-    encoding: "utf8",
-  });
-  rmSync(CF_GARAGE_BUILD_OUTPUT, { recursive: true, force: true });
+  const [cmd, argv] = installedCfCommand(["workers", "types", "--include-runtime=false"]);
+  const out = spawnSync(cmd, argv, { cwd: join(REPO, "cf-garage"), encoding: "utf8" });
   const text = existsSync(CF_GARAGE_OUT) ? readFileSync(CF_GARAGE_OUT, "utf8") : "";
-  const at = text.indexOf(MARKER);
-  if (out.status !== 0 || at < 0 || !text.includes("InferEnv<") || text.length - at < 400_000) {
+  if (out.status !== 0 || !text.includes("InferEnv<")) {
     process.stderr.write(`${out.stdout ?? ""}${out.stderr ?? ""}`);
-    throw new Error(
-      `gen-runtime-types: \`wrangler build --x-new-config --x-cf-build-output\` in cf-garage/ exited ${out.status} ` +
-        `and left ${text ? `${text.length} bytes without a full Env + runtime surface` : "no file"} at cf-garage/.cloudflare/types/index.d.ts`,
-    );
+    throw new Error(`gen-runtime-types: \`cf workers types --include-runtime=false\` in cf-garage/ exited ${out.status} and left no inferred Env`);
   }
-  mkdirSync(dirname(CF_GARAGE_KEY), { recursive: true });
-  writeFileSync(CF_GARAGE_KEY, cfKey + "\n");
-  const header = text.split("\n").find((l) => l.startsWith("// Runtime types generated with")) ?? "";
-  console.log(`gen-runtime-types: ${text.length - at} bytes + inferred Env -> cf-garage/.cloudflare/types/index.d.ts (${header.replace("// ", "")})`);
+  return text;
 }
 
-generateCfGarage();
-
-const key = inputsKey();
-const current = (file: string) => existsSync(file) && readFileSync(file, "utf8").startsWith(KEY_PREFIX + key + "\n");
-if (!FORCE && current(OUT) && current(AUX_OUT)) {
-  console.log(`gen-runtime-types: config/.generated/workers-runtime{,-aux}.d.ts are current (key ${key}); pass --force to regenerate`);
-  process.exit(0);
-}
-
-// The two auxiliary configs are cloudflare.config.ts since 2026-09-28 (`cf
-// migrate`), a program rather than data, so the runtime fields are read by
-// IMPORTING it: this script runs under bun, which runs TypeScript, and
-// `defineConfig` returns the object it was given. A regex over the source would
-// be a second parser of a format that is explicitly allowed to be a function.
-async function runtimeFields(config: string) {
-  const source = readFileSync(join(REPO, config), "utf8");
+// The configs are cloudflare.config.ts, a program rather than data, so the
+// runtime fields are read by IMPORTING it: this script runs under bun, which
+// runs TypeScript, and `defineConfig` returns the object it was given. A regex
+// over the source would be a second parser of a format that is explicitly
+// allowed to be a function.
+type Surface = { compatibilityDate: string; compatibilityFlags: string[] };
+async function runtimeFields(config: string): Promise<Surface> {
+  let date: string | null;
+  let flags: unknown[];
   if (config.endsWith(".ts")) {
     const worker = asRecord(asRecord((await import(join(REPO, config))).default)?.worker);
     if (!worker) throw new Error(`gen-runtime-types: ${config} does not default-export a config object with a \`worker\``);
-    return { compatibility_date: asText(worker.compatibilityDate), compatibility_flags: asList(worker.compatibilityFlags) };
+    date = asText(worker.compatibilityDate);
+    flags = asList(worker.compatibilityFlags);
+  } else {
+    const source = readFileSync(join(REPO, config), "utf8");
+    const parsed = config.endsWith(".toml") ? Bun.TOML.parse(source) : parseJsonc(source);
+    date = asText(parsed.compatibility_date);
+    flags = asList(parsed.compatibility_flags);
   }
-  const parsed = config.endsWith(".toml") ? Bun.TOML.parse(source) : parseJsonc(source);
-  return { compatibility_date: parsed.compatibility_date, compatibility_flags: parsed.compatibility_flags ?? [] };
+  if (!date) throw new Error(`gen-runtime-types: no compatibility date read from ${config}`);
+  return { compatibilityDate: date, compatibilityFlags: flags.map((flag) => String(flag)) };
 }
 
-// Resolved before the loop so generate() stays synchronous: an import is the
-// only async step, and the configs are few.
-const FIELDS = new Map();
-for (const c of CONFIGS) FIELDS.set(c.config, await runtimeFields(c.config));
-
-function generate(config: string, out: string) {
-  // Runtime declarations depend only on these two fields (Wrangler's
-  // generateRuntimeTypes), but `types` still resolves `main` and runs its custom
-  // build with --include-env=false. Projecting the runtime inputs avoids a full
-  // site build and makes cold lint/typecheck safe alongside the contract suite.
-  // The projection is disposable; the original configs still own every value
-  // and the cache key above covers their complete bytes.
-  const runtimeConfig = out.replace(/\.d\.ts$/, ".json");
-  const fields = FIELDS.get(config);
-  if (!fields.compatibility_date) throw new Error(`gen-runtime-types: no compatibility date read from ${config}`);
-  writeFileSync(runtimeConfig, JSON.stringify(fields));
-  execFileSync(...wranglerCommand(["types", "-c", runtimeConfig, "--include-env=false", out]), {
-    cwd: REPO,
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  const text = readFileSync(out, "utf8");
-  const at = text.indexOf(MARKER);
-  if (at < 0) throw new Error(`gen-runtime-types: no "${MARKER}" in the output for ${config}`);
-  return { text, body: text.slice(at) };
+// ── the runtime half, from workerd's own types worker ──────────────────────
+//
+// What `wrangler types` and @cloudflare/runtime-types 0.1.36 do, without
+// Miniflare: serve the pinned workerd's worker.mjs and GET
+// `/<date>+<flag>+<flag>`. Two rules come from runtime-types'
+// generateRuntimeTypes and are copied, since that package resolves its own
+// workerd: `nodejs_compat*` flags are dropped (the types worker cannot
+// generate `node:*`, which @types/node covers), and from 2026-08-04, the date
+// workerd turns Node.js compatibility on by default, `no_nodejs_compat` and
+// `no_nodejs_compat_v2` are added to keep it off. The header line keeps their
+// format, flags sorted, so tooling that reads it still parses it.
+function typesPath(surface: Surface): string {
+  const flags = surface.compatibilityFlags.filter((flag) => !flag.includes("nodejs_compat"));
+  if (surface.compatibilityDate >= "2026-08-04") flags.push("no_nodejs_compat", "no_nodejs_compat_v2");
+  return `/${surface.compatibilityDate}${flags.length > 0 ? `+${flags.join("+")}` : ""}`;
 }
 
-const scratch = mkdtempSync(join(tmpdir(), "workers-runtime-"));
-try {
-  const results = CONFIGS.map((c) => ({ ...c, ...generate(c.config, join(scratch, `${c.name}.d.ts`)) }));
-  const [site, aux, ...others] = results;
+function runtimeHeader(surface: Surface): string {
+  const flags = [...surface.compatibilityFlags].sort();
+  return `// Runtime types generated with workerd@${WORKERD_VERSION} ${surface.compatibilityDate}${flags.length > 0 ? ` ${flags.join(",")}` : ""}\n${MARKER}\n`;
+}
+
+// The types worker's own settings, the ones runtime-types boots it with.
+const TYPES_CAPNP = `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [(name = "types", worker = (modules = [(name = "worker.mjs", esModule = embed "worker.mjs")], compatibilityDate = "2024-01-01", compatibilityFlags = ["nodejs_compat", "rtti_api"]))],
+  sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = "types")]);
+`;
+
+/** One workerd boot for every surface asked for; returns each runtime half (header, marker, declarations) in order. */
+async function runtimeTypes(surfaces: Surface[]): Promise<string[]> {
+  const dir = mkdtempSync(join(tmpdir(), "workers-runtime-"));
+  try {
+    copyFileSync(join(REPO, "node_modules", "workerd", "worker.mjs"), join(dir, "worker.mjs"));
+    writeFileSync(join(dir, "config.capnp"), TYPES_CAPNP);
+    const workerd = await startWorkerd(["serve", "config.capnp", "--experimental"], dir, ["http"], workerdBin(REPO));
+    try {
+      const origin = `http://127.0.0.1:${workerd.ports.get("http")}`;
+      const halves: string[] = [];
+      for (const surface of surfaces) {
+        const response = await fetch(origin + typesPath(surface));
+        const body = await response.text();
+        if (!response.ok)
+          throw new Error(`gen-runtime-types: workerd's types worker answered ${response.status} for ${typesPath(surface)}: ${body.slice(0, 500)}`);
+        halves.push(runtimeHeader(surface) + body);
+      }
+      return halves;
+    } finally {
+      await workerd.stop();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── what is stale ──────────────────────────────────────────────────────────
+
+const key = inputsKey();
+const current = (file: string) => existsSync(file) && readFileSync(file, "utf8").startsWith(KEY_PREFIX + key + "\n");
+const sharedStale = FORCE || !current(OUT) || !current(AUX_OUT);
+const garageKey = cfGarageKey();
+const garageStale = FORCE || !existsSync(CF_GARAGE_OUT) || !existsSync(CF_GARAGE_KEY) || readFileSync(CF_GARAGE_KEY, "utf8").trim() !== garageKey;
+
+if (!garageStale) console.log(`gen-runtime-types: cf-garage/.cloudflare/types/index.d.ts is current (key ${garageKey})`);
+if (!sharedStale) console.log(`gen-runtime-types: config/.generated/workers-runtime{,-aux}.d.ts are current (key ${key}); pass --force to regenerate`);
+if (!garageStale && !sharedStale) process.exit(0);
+
+const wanted = [...(sharedStale ? CONFIGS.map((c) => c.config) : []), ...(garageStale ? [CF_GARAGE_CONFIG] : [])];
+const surfaces = await Promise.all(wanted.map(runtimeFields));
+const garageEnv = garageStale ? cfGarageEnv() : "";
+const halves = await runtimeTypes(surfaces);
+const bodies = halves.map((half) => half.slice(half.indexOf(MARKER)));
+
+// A floor on each, because a generator that writes an empty file passes every include.
+halves.forEach((half, i) => {
+  if (bodies[i].length < 400_000) throw new Error(`gen-runtime-types: ${wanted[i]} runtime surface is only ${bodies[i].length} bytes; expected ~650 KB`);
+});
+
+mkdirSync(dirname(OUT), { recursive: true });
+
+if (sharedStale) {
+  const [site, aux, ...others] = CONFIGS.map((c, i) => ({ ...c, text: "/* eslint-disable */\n" + halves[i], body: bodies[i] }));
   for (const other of others) {
     if (other.body !== aux.body) {
       throw new Error(
@@ -254,17 +269,18 @@ try {
       );
     }
   }
-  // A floor on each, because a generator that writes an empty file passes every include.
-  for (const r of [site, aux]) {
-    if (r.body.length < 400_000) throw new Error(`gen-runtime-types: ${r.config} runtime surface is only ${r.body.length} bytes; expected ~620 KB`);
-  }
-  mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(OUT, KEY_PREFIX + key + "\n" + site.text);
   writeFileSync(AUX_OUT, KEY_PREFIX + key + "\n" + aux.text);
-  const header = site.text.split("\n").find((l) => l.startsWith("// Runtime types generated with")) ?? "";
   console.log(
-    `gen-runtime-types: ${site.body.length} bytes -> workers-runtime.d.ts, ${aux.body.length} bytes -> workers-runtime-aux.d.ts (${header.replace("// ", "")}; ${others.length + 1} auxiliary configs agree)`,
+    `gen-runtime-types: ${site.body.length} bytes -> workers-runtime.d.ts, ${aux.body.length} bytes -> workers-runtime-aux.d.ts (workerd@${WORKERD_VERSION}; ${others.length + 1} auxiliary configs agree)`,
   );
-} finally {
-  rmSync(scratch, { recursive: true, force: true });
+}
+
+if (garageStale) {
+  const half = halves[halves.length - 1];
+  writeFileSync(CF_GARAGE_OUT, garageEnv + "\n" + half);
+  writeFileSync(CF_GARAGE_KEY, garageKey + "\n");
+  console.log(
+    `gen-runtime-types: ${bodies[bodies.length - 1].length} bytes + inferred Env -> cf-garage/.cloudflare/types/index.d.ts (workerd@${WORKERD_VERSION})`,
+  );
 }
