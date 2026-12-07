@@ -34,7 +34,7 @@ export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void>
 
 /**
  * Boots the site, or with `bundle` the dry-run directory already built (perf-budget's
- * .build/.perfbudget). `seed` adds the D1 seeder socket that d1Seeder() talks to.
+ * Build Output bundle, .cloudflare/output/v1/workers/default/bundle). `seed` adds the D1 seeder socket that d1Seeder() talks to.
  */
 export async function bootSite(opts: { root?: string; bundle?: string; seed: boolean }): Promise<SiteBoot> {
   const root = opts.root ?? ROOT;
