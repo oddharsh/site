@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { servesSameDocument } from "./changed-pages.ts";
+import { servedHash, servesSameDocument } from "./changed-pages.ts";
 import { bootSite } from "./workerd-boot.ts";
 
 /** Paths whose change can't move a page the local harness serves. */
@@ -32,6 +32,8 @@ const INERT = [
 ];
 
 export type Reach = { all: string } | { pages: string[] };
+/** The served diff's answer: why it can't tell, or the pages that differ and whether every served byte matched (lib/changed-pages.ts SERVED). */
+type Served = { all: string } | { pages: string[]; identical: boolean };
 /** The two checks that read pages in Chrome: browser:check (load) and act:check (operate). */
 export type Check = "browser" | "act";
 
@@ -153,6 +155,7 @@ export async function changedPages(options: { root: string; ref: string; sample:
   }
   const sources = new Map(git("ls-files", "--cached", "--others", "--exclude-standard", "src").map((f) => [f, readFileSync(root + f, "utf8")]));
   let reached = reach(changed, sources);
+  let identical = false;
   if ("all" in reached) {
     // The map gave up, so ask what the Worker serves differently.
     const start = performance.now();
@@ -162,18 +165,36 @@ export async function changedPages(options: { root: string; ref: string; sample:
       console.log(`${name}: every page, since ${reached.all} and ${served.all}`);
       return every;
     }
-    console.log(`${name}: ${reached.all}; ${served.pages.length} page(s) serve different bytes than ${ref} (diffed in ${took})`);
-    reached = served;
+    console.log(
+      `${name}: ${reached.all}; ${served.pages.length} page(s) serve different bytes than ${ref}${served.identical ? ", and every served byte matches" : ""} (diffed in ${took})`,
+    );
+    reached = { pages: served.pages };
+    identical = served.identical;
   }
   const seeded = seededPages(changed, check).filter((p) => every.includes(p) && !reached.pages.includes(p));
   if (seeded.length) console.log(`${name}: ${seeded.join(", ")} draw seeded rows the change can move`);
   const pages = [...reached.pages, ...seeded];
   const turn = n && parseInt(git("rev-parse", "HEAD")[0].slice(0, 8), 16) % n;
-  const others = n ? every.filter((p) => !pages.includes(p)).filter((_, i) => i % n === turn) : [];
+  const others = sampled({ every, pages, n, turn, identical });
   console.log(
-    `${name}: ${changed.length} changed file(s) reach ${pages.join(", ") || "no page"}; sampling ${others.length} more${n ? ` (slice ${turn + 1} of ${n})` : ""}`,
+    `${name}: ${changed.length} changed file(s) reach ${pages.join(", ") || "no page"}; sampling ${others.length} more${identical ? `, since ${ref} serves the same bytes` : n ? ` (slice ${turn + 1} of ${n})` : ""}`,
   );
   return [...every.filter((p) => pages.includes(p)), ...others];
+}
+
+/**
+ * The 1-in-n slice of the pages no change reaches. It exists for a reach the
+ * map and the per-page diff can't see, such as a Worker route a page fetches
+ * after load. When every served byte matches the base (`identical`), there is
+ * no such reach: each page reads as it does on main, whose push run reads them
+ * all. 66 of 109 PRs before 2026-12-07 served identical assets, pages and
+ * Worker, and paid about 50 s per leg for the slice (gotcha 132). Identical
+ * bytes alone, and never "no page changed": a Worker change behind a fetch
+ * changes no document.
+ */
+export function sampled(o: { every: string[]; pages: string[]; n: number; turn: number; identical: boolean }): string[] {
+  if (!o.n || o.identical) return [];
+  return o.every.filter((p) => !o.pages.includes(p)).filter((_, i) => i % o.n === o.turn);
 }
 
 /**
@@ -185,7 +206,7 @@ export async function changedPages(options: { root: string; ref: string; sample:
  * pinned workerd, as paint:diff boots its base; the Bun binary is the one thing
  * both sides share.
  */
-async function servedChange(root: string, ref: string, every: string[]): Promise<Reach> {
+async function servedChange(root: string, ref: string, every: string[]): Promise<Served> {
   const dir = mkdtempSync(join(tmpdir(), "served-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   try {
@@ -209,7 +230,8 @@ async function servedChange(root: string, ref: string, every: string[]): Promise
     try {
       const pages: string[] = [];
       for (const path of every) if (!(await servesSameDocument(before.url, after.url, path))) pages.push(path);
-      return { pages };
+      // bootSite's dry run built each checkout's .build/, so the whole tree can be compared too.
+      return { pages, identical: servedHash(dir) === servedHash(root) };
     } finally {
       await Promise.all([before.stop(), after.stop()]);
     }

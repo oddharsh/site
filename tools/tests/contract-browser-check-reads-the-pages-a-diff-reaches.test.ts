@@ -1,6 +1,6 @@
 // ── browser:check --changed reads the pages a diff reaches, or all of them ───
 import { assert, test } from "./contract-shared.ts";
-import { pageOf, reach, rereadsEverything, seededPages } from "../lib/browser-pages.ts";
+import { pageOf, reach, rereadsEverything, sampled, seededPages } from "../lib/browser-pages.ts";
 
 const sources = new Map([
   ["src/pages/lwe/dac.html", '<link href="/luna.css"><script src="/lwe/ask.js"></script><script src="/nav.js"></script>'],
@@ -72,4 +72,23 @@ test("browser:check: a change to how seeded rows render reaches the pages that d
   assert.deepEqual(seededPages(["src/worker/guestbook.ts", "serendipity/serendipity.ts"], "browser"), ["/guestbook", "/serendipity"]);
   assert.deepEqual(seededPages(["src/worker/home.ts", "tools/lib/changed-pages.ts"], "browser"), []);
   assert.deepEqual(seededPages(["tools/lib/worst-case.ts", "serendipity/serendipity.ts"], "act"), []);
+});
+
+// The 1-in-n sample is dropped only when every served byte matches the base
+// (gotcha 132). "No page changed" isn't enough: a Worker route a page fetches
+// after load changes no document.
+const EVERY = ["/", "/a", "/b", "/c", "/d", "/e"];
+
+test("browser:check: identical served bytes sample nothing", () => {
+  assert.deepEqual(sampled({ every: EVERY, pages: [], n: 5, turn: 0, identical: true }), []);
+});
+
+test("browser:check: no changed page but different served bytes still samples its slice", () => {
+  assert.deepEqual(sampled({ every: EVERY, pages: [], n: 5, turn: 0, identical: false }), ["/", "/e"]);
+  assert.deepEqual(sampled({ every: EVERY, pages: [], n: 5, turn: 1, identical: false }), ["/a"]);
+});
+
+test("browser:check: the slice skips the pages the change already reads, and n = 0 samples nothing", () => {
+  assert.deepEqual(sampled({ every: EVERY, pages: ["/"], n: 5, turn: 0, identical: false }), ["/a"]);
+  assert.deepEqual(sampled({ every: EVERY, pages: [], n: 0, turn: 0, identical: false }), []);
 });
