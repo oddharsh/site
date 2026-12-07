@@ -39,9 +39,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { bracketed } from "./codec-knob-probe.ts";
 import { AVIF_ARGS, bestCrop, butter, decodeFmt, loadSource, ssim2 } from "./gen-pixel-peeper.ts";
+import { PHOTO_SOURCE_DIR } from "./photo-inputs.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const SRC_DIR = "/Users/aadharsh/Downloads/to post (from ssd)";
+const SRC_DIR = PHOTO_SOURCE_DIR;
 const ZENC = path.join(REPO, "tools", "photos", "zenc", "target", "release", "zenc");
 const HASHES = JSON.parse(fs.readFileSync(path.join(REPO, "public", "images", "hashes.json"), "utf8")) as Record<string, { a: string; s: string; x: string }>;
 // size, the /i/ filename suffix, and the hashes.json key

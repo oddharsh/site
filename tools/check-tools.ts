@@ -165,11 +165,11 @@ if (brewHints < FLOOR_BREW_HINTS) {
 //
 // The whole reason this file exists is that a prerequisite can be real and
 // undocumented. Asserting the docs mention it is what keeps that from recurring.
-const DOCS = ["CLAUDE.md", "docs/MAINTENANCE.md"];
+const DOCS = ["docs/MAINTENANCE.md"];
 const docText = (await Promise.all(DOCS.map((d) => readFile(path.join(ROOT, d), "utf8")))).join("\n");
 for (const tool of tools) {
   if (!docText.includes(tool.bin)) {
-    errors.push(`neither ${DOCS.join(" nor ")} mentions \`${tool.bin}\`; an undocumented prerequisite is the bug this check exists for`);
+    errors.push(`${DOCS.join(" and ")} never mentions \`${tool.bin}\`; an undocumented prerequisite is the bug this check exists for`);
   }
 }
 
