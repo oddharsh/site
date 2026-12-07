@@ -41,6 +41,13 @@ export const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const SITE_CONFIG_JSON = ".wrangler.site.jsonc";
 export const SITE_CONFIG_LOCAL_JSON = ".wrangler.site.local.jsonc";
 
+// The tree the site Worker serves as static assets, relative to the root.
+// tools/build.ts writes it, tools/lib/build-output.ts uploads it, and the
+// projection below hands it to `workerd serve` and the route oracle.
+// wrangler.config.ts repeats it for wrangler until that file goes, and
+// contract-the-assets-directory-has-one-owner holds the copy to this one.
+export const ASSETS_DIRECTORY = ".build/public";
+
 // LOCAL DEV is the same Worker with a second tooling value and a small worker
 // overlay, authored as a native-shaped pair in config/dev/ (its header has the
 // why). Wrangler's TS loader resolves paths against the files' own directory,
@@ -285,7 +292,9 @@ export function project(top: Record<string, unknown>, tooling: Record<string, un
   out.workers_dev = worker.workersDev;
   out.preview_urls = worker.previewUrls;
   out.routes = triggers.filter((t) => t.type === "fetch").map((t) => ({ pattern: t.pattern, zone_name: t.zone }));
-  const assetsOut: Record<string, unknown> = { directory: rebase(text(tooling.assetsDirectory, "wrangler.config.ts assetsDirectory")) };
+  // Dev serves its own farm, named by config/dev's tooling file.
+  const assetsDirectory = opts.dev ? rebase(text(tooling.assetsDirectory, "config/dev/wrangler.config.ts assetsDirectory")) : ASSETS_DIRECTORY;
+  const assetsOut: Record<string, unknown> = { directory: assetsDirectory };
   if (assetsBinding) assetsOut.binding = assetsBinding;
   assetsOut.html_handling = assets.htmlHandling;
   assetsOut.run_worker_first = asList(assets.runWorkerFirst);
