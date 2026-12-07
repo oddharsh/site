@@ -7,7 +7,7 @@ export const control: ControlFile = ({ contract }) => ({
   mutations: [
     {
       file: "tools/lib/changed-pages.ts",
-      find: "  const own = changed.find((f) => PROBE.includes(f));",
+      find: "  const own = changed.find((f) => PROBE.has(f));",
       replace: "  const own = changed.find(() => false);",
     },
   ],

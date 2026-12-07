@@ -98,7 +98,7 @@ export function servedHash(dir: string): string {
 }
 
 /** The remote rows themselves and the job that probes them: a change here moves the probe, not a served byte. */
-const PROBE = ["tools/verify-routes.ts", "tools/check-routes-preview.ts", ".github/workflows/ci.yml"];
+const PROBE = new Set(["tools/verify-routes.ts", "tools/check-routes-preview.ts", ".github/workflows/ci.yml"]);
 
 /**
  * Why routes:check:remote must probe a pull request's preview, or null when it
@@ -108,7 +108,7 @@ const PROBE = ["tools/verify-routes.ts", "tools/check-routes-preview.ts", ".gith
  * the Workers Builds check before probing.
  */
 export function probeReason(changed: readonly string[], identical: boolean): string | null {
-  const own = changed.find((f) => PROBE.includes(f));
+  const own = changed.find((f) => PROBE.has(f));
   if (own) return `${own} changed, which moves the probe itself`;
   return identical ? null : "the merge serves bytes its base doesn't";
 }
