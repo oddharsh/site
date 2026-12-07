@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# The SITE Worker's Workers Builds wrapper once its dashboard commands move off
-# wrangler (2026-12-06): stage the build (step 9 bundles the Worker), lay it out
-# as the Build Output tree, then run the PINNED cf on that tree with --prebuilt. The
-# arguments are cf's and stay in the dashboard string, which config/infra.json
-# records for tools/check-infra.ts:
+# The Workers Builds wrapper for the SITE Worker (2026-12-06) and for the
+# auxiliary Workers that set CF_CWD (2026-12-07). For the site it stages the
+# build (step 9 bundles the Worker), lays it out as the Build Output tree, then
+# runs the PINNED cf on that tree with --prebuilt. The arguments are cf's and
+# stay in the dashboard string, which config/infra.json records for
+# tools/check-infra.ts:
 #
 #   bash .github/deploy-cf.sh workers versions create   # branch builds
 #   bash .github/deploy-cf.sh deploy --provision=false  # production
 #
-# deploy-wrangler.sh stays for the auxiliary Workers (WRANGLER_CWD) and for the
-# site until both dashboard strings move, branch trigger first (infra.json
-# release, $comment_npx). The toolchain half below is that script's, for its
-# reasons: the image cannot bootstrap a canary bun, so with
-# SKIP_DEPENDENCY_INSTALL set this installs the pinned one through the shared
-# installer and lays out node_modules itself.
+# deploy-wrangler.sh stays for lens-reader and aadhar-counter (WRANGLER_CWD),
+# which cf cannot build yet (docs/MAINTENANCE.md, "Auxiliary Workers deploy
+# themselves"). The toolchain half below is that script's, for its reasons: the
+# image cannot bootstrap a canary bun, so with SKIP_DEPENDENCY_INSTALL set this
+# installs the pinned one through the shared installer and lays out
+# node_modules itself.
 #
 # Nothing creates a Cloudflare resource on this path, though `cf workers
 # versions create` cannot be told so (gotcha 50): tools/lib/build-output.ts
@@ -22,6 +23,14 @@ set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
   echo "deploy-cf.sh: refusing to run cf with no arguments" >&2
+  exit 2
+fi
+
+# An auxiliary Worker's trigger only deploys, and `cf deploy` is the cf
+# command whose provisioning can be turned off (gotcha 50). So with CF_CWD set,
+# anything but `deploy ... --provision=false` fails here, before the install.
+if [ -n "${CF_CWD:-}" ] && { [ "$1" != deploy ] || [[ " $* " != *" --provision=false "* ]]; }; then
+  echo "deploy-cf.sh: CF_CWD=$CF_CWD runs only \`deploy --provision=false\`; got: $*" >&2
   exit 2
 fi
 
@@ -49,6 +58,18 @@ entry=node_modules/cf/bin/cf
 if [ ! -f "$entry" ]; then
   echo "deploy-cf.sh: $entry is missing; the install step did not complete" >&2
   exit 1
+fi
+
+# AN AUXILIARY WORKER (cf-garage, lwe-ask) names its directory in CF_CWD, a
+# build variable on its own trigger. The install above ran at the root, where
+# the one pinned cf lives; cf then runs from the Worker's directory, reads that
+# cloudflare.config.ts, and builds by delegating to the wrangler the directory's
+# package.json declares. None of the site's build below applies to it.
+if [ -n "${CF_CWD:-}" ]; then
+  entry="$PWD/$entry"
+  cd "$CF_CWD"
+  echo "deploy-cf.sh: running $entry in $CF_CWD under $(node --version)"
+  exec node "$entry" "$@"
 fi
 
 # BUILD_CACHE=0: anything this publishes is built cold, as wrangler.config.ts's
