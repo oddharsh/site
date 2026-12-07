@@ -9,7 +9,8 @@
 // before its first step that can launch it, and no other job pays the
 // 100.8 MiB download.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT, assert, test } from "./contract-shared.ts";
 
@@ -37,23 +38,67 @@ const walk = (dir: string): string[] =>
     return entry.isDirectory() ? walk(`${path}/`) : path.endsWith(".ts") ? [path] : [];
   });
 
+// Code only: a comment that names a tool doesn't run it (minify-pick.ts
+// documents check-minify-diff.ts in its header and never launches it).
+const code = (path: string) =>
+  read(path)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("//"))
+    .join("\n");
+
+const TOOLS = walk("tools/");
+const SOURCE = new Map(TOOLS.map((path) => [path, code(path)]));
+const resolve = (from: string, relative: string) => posix.normalize(posix.join(posix.dirname(from), relative));
+
 // The tools that launch the shell: every caller of diffChannel().
-const LAUNCHERS = walk("tools/").filter((path) => path !== "tools/lib/browser-channel.ts" && read(path).includes("diffChannel("));
+const LAUNCHERS = TOOLS.filter((path) => path !== "tools/lib/browser-channel.ts" && SOURCE.get(path)?.includes("diffChannel("));
 
-// Scripts that load a directory of modules at run time, which a search of
-// their own source can't follow: `bun run controls` imports every file in
-// tools/lib/controls/, and a control that names a launcher runs it.
-const REGISTRIES = [{ script: "controls", dir: "tools/lib/controls/" }];
+// Value imports (`import type` loads nothing at run time), static or by literal path.
+const importsOf = (path: string, source: string) =>
+  [...source.matchAll(/^import (?!type\b)[^;]*?from "(\.{1,2}\/[^"]+)"|import\("(\.{1,2}\/[^"]+)"\)/gm)].map((m) => resolve(path, m[1] ?? m[2]));
 
-const scripts: Record<string, string> = JSON.parse(read("package.json")).scripts;
-const namesLauncher = (text: string) => LAUNCHERS.some((path) => text.includes(path));
-const REACHING_SCRIPTS = new Set(Object.keys(scripts).filter((name) => namesLauncher(scripts[name])));
-for (const { script, dir } of REGISTRIES) {
-  if (readdirSync(`${root}${dir}`).some((name) => name.endsWith(".ts") && namesLauncher(read(`${dir}${name}`)))) REACHING_SCRIPTS.add(script);
+// A registry: a folder of modules loaded at run time, written as one URL
+// constant that feeds both readdirSync and import(), as tools/lib/controls.ts
+// does with FILED_DIR. A folder named any other way (join(), a string path,
+// Bun.Glob, fs/promises) is not recognised, and its modules' reach is lost.
+const REGISTRIES = TOOLS.flatMap((path) =>
+  [...(SOURCE.get(path) ?? "").matchAll(/const (\w+) = new URL\("(\.{1,2}\/[^"]*\/)", import\.meta\.url\)/g)]
+    .filter(
+      ([, name]) =>
+        new RegExp(`readdirSync\\(\\s*${name}\\b`).test(SOURCE.get(path) ?? "") &&
+        new RegExp(`import\\(new URL\\([^)]*,\\s*${name}\\)`).test(SOURCE.get(path) ?? ""),
+    )
+    .map(([, , dir]) => ({ loader: path, dir: resolve(path, dir) })),
+);
+
+// Every tool that can end in a launch: a launcher, or a tool that names a
+// reaching tool's path in its code, imports one, or loads a registry holding
+// one. Grown to a fixed point; each round adds a tool or stops, so it ends
+// within one round per tool.
+const REACHING = new Set(LAUNCHERS);
+for (let round = 0; round <= TOOLS.length; round++) {
+  const before = REACHING.size;
+  for (const path of TOOLS) {
+    if (REACHING.has(path)) continue;
+    const source = SOURCE.get(path) ?? "";
+    const named = [...REACHING].some((other) => source.includes(other));
+    const imported = importsOf(path, source).some((target) => REACHING.has(target));
+    const loaded = REGISTRIES.some(
+      ({ loader, dir }) => loader === path && TOOLS.some((other) => REACHING.has(other) && posix.dirname(other) === dir.replace(/\/$/, "")),
+    );
+    if (named || imported || loaded) REACHING.add(path);
+  }
+  if (REACHING.size === before) break;
+  assert.ok(round < TOOLS.length, "the reach closure did not settle");
 }
 
+const scripts: Record<string, string> = JSON.parse(read("package.json")).scripts;
+const namesReaching = (text: string) => [...REACHING].some((path) => text.includes(path));
+const REACHING_SCRIPTS = new Set(Object.keys(scripts).filter((name) => namesReaching(scripts[name])));
+
 const reaches = (text: string) =>
-  namesLauncher(text) ||
+  namesReaching(text) ||
   [...REACHING_SCRIPTS].some((name) => new RegExp(`\\bbun (?:run )?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:-])`).test(text));
 
 // A step's shell text, with a local composite action's run steps inlined.
@@ -76,13 +121,13 @@ const jobs = readdirSync(`${root}.github/workflows`)
     }),
   );
 
-test("the launchers and the scripts that reach them are the ones diffChannel() serves", () => {
+test("the launchers, the registry and the scripts that reach them are derived from the code", () => {
   assert.deepEqual(LAUNCHERS.toSorted(), ["tools/check-minify-diff.ts", "tools/paint-diff.ts", "tools/parity-diff.ts"]);
+  assert.deepEqual(REGISTRIES, [{ loader: "tools/lib/controls.ts", dir: "tools/lib/controls/" }]);
+  assert.ok(REACHING.has("tools/lib/controls.ts"), "the controls registry holds controls that run a launcher");
+  assert.ok(REACHING.has("tools/controls.ts"), "tools/controls.ts imports the registry");
+  assert.ok(!REACHING.has("tools/minify-pick.ts"), "minify-pick names check-minify-diff.ts only in comments");
   assert.deepEqual([...REACHING_SCRIPTS].toSorted(), ["controls", "minify:diff", "paint:diff", "parity:diff"]);
-  for (const { script, dir } of REGISTRIES) {
-    assert.ok(scripts[script], `package.json has no "${script}" script`);
-    assert.ok(existsSync(`${root}${dir}`), `${dir} is gone`);
-  }
 });
 
 test("each job that can launch the shell installs it first, and no other job does", () => {
