@@ -15,13 +15,24 @@ One site Worker, with three source islands:
 config and overrides only the entrypoint, the assets directory, the build and
 the cache, so a binding, route or cron added to `cloudflare.config.ts` reaches
 dev with no second edit. `bun run dev` (`tools/dev.ts`) assembles
-`.dev-assets`, starts aadhar-counter in its own `wrangler dev`, then runs
-`cf dev` in `config/dev/`, which reads that pair natively; both share one dev
-registry under `.wrangler/dev-registry`, so COUNTER reads `[connected]`. It
-needs the `cf` CLI once per machine (`bun add -g cf`), and arguments after
-`--` go to `cf dev`, which accepts only `--port`, `--host`, `--mode` and
-`--local`. `bun run dev:remote` still boots the JSON projection
-(`.wrangler.dev.jsonc`), since its remote overrides are written against it.
+`.dev-assets`, bundles the readable Worker source, and boots it in one bare
+workerd process with aadhar-counter beside it, through the capnp config the
+test lane boots (`tools/lib/workerd-boot.ts`). It serves on
+`127.0.0.1:8787` with the inspector on `9229` (`-- --port N --inspector-port
+N`), keeps D1, KV, R2 and Durable Object state in `.wrangler/workerd-dev/data`
+(delete it to reset), binds `.dev.vars` as secrets, and rebuilds in about 40 ms
+on a Worker or counter edit while `workerd serve --watch` reloads. Assets are
+read through the farm per request, so they need no rebuild. BROWSER, IMAGES,
+AI and the Analytics Engine datasets have no local simulation and stay
+unbound.
+
+`bun run dev:remote` still runs `wrangler dev` on the JSON projection
+(`.wrangler.dev.jsonc`). Bare workerd can run the client half of a remote
+binding (Miniflare's `remote-proxy-client.worker.js`, a plain Worker fed a
+connection string), but the connection string comes from a proxy Worker that
+wrangler's `startRemoteProxySession` uploads to the account as a preview.
+Dropping wrangler there means uploading that proxy ourselves over the REST
+API and wiring one client service per remote binding into the capnp config.
 
 A merge passes through CI, branch promotion, version upload, and a traffic ramp.
 Follow the [release path](#cicd-release-path) below; an uploaded version alone

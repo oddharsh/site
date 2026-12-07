@@ -1,118 +1,110 @@
-// dev.ts: `bun run dev`. Local dev on the TypeScript config, through `cf dev`.
+// dev.ts: `bun run dev`. Local dev in one bare workerd process: the site Worker
+// and aadhar-counter, with no wrangler and no `cf dev`.
 //
-//   bun run dev                 # stage the farm, boot Counter, then cf dev
-//   bun run dev -- --port 8790  # anything after -- goes to cf dev
+//   bun run dev                                   # http://127.0.0.1:8787, inspector 9229
+//   bun run dev -- --port 8790 --inspector-port 9230
 //
-// TWO PROCESSES, ONE REGISTRY. The site Worker binds COUNTER to a class in
-// ANOTHER Worker (aadhar-counter), so dev has to run that Worker too. Wrangler
-// did it in one process with `-c .wrangler.dev.jsonc -c counter/wrangler.jsonc`,
-// which needed config/dev/ projected to JSON first, because a TypeScript config
-// refuses `-c`. `cf dev` refuses it as well: its delegate (wrangler's
-// cf-wrangler.js) parses only --mode, --host, --port and --local, and runs with
-// MULTIWORKER off. What both DO support is the dev registry: a Worker in one
-// `wrangler dev` process binds a Durable Object served by another, and the
-// binding table reads `[connected]`. Measured 2026-10-05 (cf 1.0.0-beta.5,
-// wrangler f025bbf): COUNTER connected and /hit?peek=1 answered digits.
+// It boots the capnp config the test lane boots (lib/workerd-boot.ts writeConfig,
+// lib/workerd-serve.ts siteCapnp) with three differences, each one what dev
+// needs and a check does not:
+//   - The config is config/dev's (devSiteConfig): readable Worker source over
+//     the .dev-assets symlink farm (dev-stage.ts), Workers Cache off.
+//   - State lives in .wrangler/workerd-dev/data and survives a restart, where
+//     the test lane deletes its scratch dir on stop. Delete the dir to reset.
+//   - A source edit rebundles the Worker (lib/worker-bundle.ts, unminified) and
+//     rewrites the config, and `workerd serve --watch` reloads on its own.
 //
-// THE REGISTRY IS PINNED HERE, for two reasons. cf points its delegate at the
-// XDG config dir (CLOUDFLARE_REGISTRY_PATH; ~/Library/Preferences/.wrangler on
-// macOS), while plain `wrangler dev` prefers a legacy ~/.wrangler whenever one
-// exists. On any machine old enough to have it, the two never meet and COUNTER
-// stays `[not connected]` (reproduced on cf beta.5 and beta.12; filed as
-// cloudflare/cf#204). The per-checkout registry stays useful after a fix. And a shared registry would let another checkout's dev
-// server answer for aadhar-counter. One directory under this checkout's
-// .wrangler/ (gitignored) fixes both.
+// COUNTER binds a class in aadhar-counter. writeConfig loads that Worker beside
+// the site in the same process and binds across them as production does, so
+// there is no dev registry to share any more (cf#204 no longer applies here).
 //
-// cf is a GLOBAL tool here (`bun add -g cf`), never a tree dependency:
-// docs/DEPENDENCIES.md has why (it pins a second workerd). It finds the dev
-// server through config/dev/package.json, which names the root's exact wrangler
-// so check-wrangler holds the two byte for byte.
-import { spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { createServer } from "node:net";
-import { join, resolve } from "node:path";
+// Bindings with no local simulation in workerd stay unbound: BROWSER, IMAGES
+// and AI (remote in production's dev overlay) and the Analytics Engine
+// datasets. Routes that need them answer as they do under routes:check. `bun
+// run dev:remote` still runs wrangler for those; docs/MAINTENANCE.md (Local
+// dev) says why.
+//
+// Secrets come from .dev.vars at the repo root when it exists, bound as text
+// beside the vars, as wrangler dev bound them.
+import { existsSync, readFileSync, rmSync, watch } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs, parseEnv } from "node:util";
 
+import { WORKER_SOURCE } from "../cloudflare.config.ts";
 import { FARM, stage, watchClientSources } from "./dev-stage.ts";
+import { devSiteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
+import { bundleWorker } from "./lib/worker-bundle.ts";
+import { startWorkerd, writeConfig } from "./lib/workerd-boot.ts";
+import { workerdBin } from "./lib/workerd-serve.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const REGISTRY = resolve(ROOT, ".wrangler", "dev-registry");
-const WRANGLER = join(ROOT, "node_modules", "wrangler", "bin", "wrangler.js");
-const READY_MS = 90_000;
+const DIR = resolve(ROOT, ".wrangler", "workerd-dev");
+const BUNDLE = join(DIR, "bundle", "index.js");
+// Edits arrive as bursts (a save writes, renames and touches), so one rebuild
+// waits this long after the last event.
+const SETTLE_MS = 100;
 
-const cf = spawnSync("cf", ["--version"], { encoding: "utf8" });
-if (cf.error || cf.status !== 0) {
-  console.error("dev: `cf` is not on PATH. Install it once with `bun add -g cf`; docs/MAINTENANCE.md (Local dev) has the rest.");
-  process.exit(2);
-}
-
-const freePort = () =>
-  new Promise<number>((done, fail) => {
-    const s = createServer();
-    s.once("error", fail);
-    s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address() as { port: number };
-      s.close(() => done(port));
-    });
-  });
+const { values: flags } = parseArgs({
+  args: process.argv.slice(2),
+  options: { port: { type: "string", default: "8787" }, "inspector-port": { type: "string", default: "9229" } },
+});
 
 const { links, dirs, skipped } = await stage();
 console.log(`dev: ${FARM}/ ready, ${links} links across ${dirs} merged director${dirs === 1 ? "y" : "ies"}`);
 for (const path of skipped) console.warn(`dev: left out ${path} (the build derives it; this copy is a local leftover)`);
-const clientWatcher = watchClientSources();
-mkdirSync(REGISTRY, { recursive: true });
 
-// Counter first, so the site boots with COUNTER already [connected]. Its own
-// ports are free ones, since the site takes wrangler's defaults (gotcha 39:
-// another checkout's dev server can own the port you meant).
-const [port, inspector] = [await freePort(), await freePort()];
-const counter = spawn(
-  process.execPath,
-  [WRANGLER, "dev", "-c", "counter/wrangler.jsonc", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector)],
-  { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_REGISTRY_PATH: REGISTRY } },
-);
+const devVars = join(ROOT, ".dev.vars");
+const secrets = existsSync(devVars) ? parseEnv(readFileSync(devVars, "utf8")) : {};
+const configured = withoutRemoteOnly(await devSiteConfig());
+const site = { ...configured, vars: { ...(configured.vars as Record<string, unknown>), ...secrets } };
 
-let site: ChildProcess | null = null;
-const stopAll = (code: number) => {
-  clientWatcher.close();
-  counter.kill("SIGTERM");
-  site?.kill("SIGTERM");
-  process.exit(code);
-};
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => stopAll(130));
-
-const ready = await new Promise<boolean>((done) => {
-  const timer = setTimeout(() => done(false), READY_MS);
-  const relay = (chunk: Buffer) => {
-    for (const line of chunk.toString().split("\n")) {
-      if (!line.trim()) continue;
-      console.log(`[counter] ${line}`);
-      if (line.includes("Ready on")) {
-        clearTimeout(timer);
-        done(true);
-      }
-    }
-  };
-  counter.stdout?.on("data", relay);
-  counter.stderr?.on("data", relay);
-  counter.once("exit", () => {
-    clearTimeout(timer);
-    done(false);
-  });
-});
-if (!ready) {
-  console.error(`dev: aadhar-counter did not come up within ${READY_MS / 1000}s; the site would boot with COUNTER [not connected]`);
-  stopAll(1);
+// Bundles the Worker and rewrites the config (which rebundles the counter).
+// writeConfig links the bundle to DIR/index.js, so the old link goes first.
+async function build(): Promise<string> {
+  const started = performance.now();
+  await bundleWorker(join(ROOT, WORKER_SOURCE), BUNDLE, { minify: false });
+  rmSync(join(DIR, "index.js"), { force: true });
+  const capnp = await writeConfig(DIR, ROOT, site, BUNDLE, { seed: false });
+  console.log(`dev: built in ${Math.round(performance.now() - started)} ms`);
+  return capnp;
 }
 
-site = spawn("cf", ["dev", ...process.argv.slice(2)], {
-  cwd: join(ROOT, "config", "dev"),
-  stdio: "inherit",
-  env: { ...process.env, CLOUDFLARE_REGISTRY_PATH: REGISTRY },
-});
-site.once("exit", (code) => stopAll(code ?? 1));
-counter.once("exit", (code) => {
-  console.error(`dev: aadhar-counter exited (${code}); COUNTER is no longer connected, stopping`);
-  stopAll(code ?? 1);
-});
+const capnp = await build();
+const workerd = await startWorkerd(
+  ["serve", capnp, "--experimental", "--watch", "--socket-addr", `http=127.0.0.1:${flags.port}`, "--inspector-addr", `127.0.0.1:${flags["inspector-port"]}`],
+  DIR,
+  ["http"],
+  workerdBin(),
+  undefined,
+  "inherit",
+);
+console.log(`dev: http://127.0.0.1:${workerd.ports.get("http")}  (inspector 127.0.0.1:${flags["inspector-port"]}, state in ${relative(ROOT, DIR)}/data)`);
+
+const clientWatcher = watchClientSources();
+let timer: ReturnType<typeof setTimeout> | undefined;
+let pending = Promise.resolve();
+const sourceWatchers = ["src", "counter/src"].map((dir) =>
+  watch(resolve(ROOT, dir), { recursive: true }, (_event, filename) => {
+    if (!filename || !/\.(ts|json)$/.test(filename) || filename.startsWith("client/")) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      pending = pending
+        .then(build)
+        .then(() => undefined)
+        .catch((error: unknown) =>
+          console.error(
+            `dev: rebuild failed, still serving the last good build: ${error instanceof AggregateError ? error.errors.map(String).join("\n") : String(error)}`,
+          ),
+        );
+    }, SETTLE_MS);
+  }),
+);
+
+const stop = async (code: number) => {
+  clientWatcher.close();
+  for (const watcher of sourceWatchers) watcher.close();
+  await workerd.stop();
+  process.exit(code);
+};
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => void stop(130));

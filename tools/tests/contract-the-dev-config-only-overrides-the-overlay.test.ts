@@ -136,7 +136,7 @@ test("the dev pair is native-shaped, so TS-native dev is a file move rather than
   assert.ok(existsSync(fromDev), `config/dev's entrypoint ${raw.worker.entrypoint} does not resolve from config/dev`);
 });
 
-test("`bun run dev` reads config/dev natively through cf, and only dev:remote boots the generated config", async () => {
+test("`bun run dev` boots config/dev in bare workerd, and only dev:remote boots the generated config", async () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   assert.match(pkg.scripts["dev:remote"], /site-config\.ts --dev/, "dev:remote must write the projection it boots");
   assert.match(pkg.scripts["dev:remote"], /\.wrangler\.dev\.jsonc/, "dev:remote must boot the generated dev config");
@@ -151,13 +151,11 @@ test("`bun run dev` reads config/dev natively through cf, and only dev:remote bo
   const devPkg = JSON.parse(readFileSync(new URL("../../config/dev/package.json", import.meta.url), "utf8"));
   assert.equal(devPkg.devDependencies?.wrangler, pkg.devDependencies.wrangler);
 
-  // THE REGISTRY PAIR. cf sends its delegate to CLOUDFLARE_REGISTRY_PATH and
-  // plain wrangler dev to WRANGLER_REGISTRY_PATH; by default they differ, and
-  // then COUNTER reads [not connected] (measured 2026-10-05). Both must be set,
-  // to the same value, on the two processes dev.ts starts.
+  // ONE WORKERD, NO DEV SERVER. Since 2026-12-07 dev.ts boots config/dev's
+  // projection in bare workerd with aadhar-counter in the same process, through
+  // the capnp config the test lane writes, so COUNTER binds with no registry.
   const launcher = readFileSync(new URL("../dev.ts", import.meta.url), "utf8");
-  assert.match(launcher, /spawn\("cf", \["dev"/, "dev.ts must run cf dev");
-  assert.match(launcher, /cwd: join\(ROOT, "config", "dev"\)/, "cf dev must run in config/dev/");
-  assert.match(launcher, /WRANGLER_REGISTRY_PATH: REGISTRY/, "Counter must register in the pinned registry");
-  assert.match(launcher, /CLOUDFLARE_REGISTRY_PATH: REGISTRY/, "cf dev must read the same registry Counter writes");
+  assert.match(launcher, /devSiteConfig\(\)/, "dev.ts must boot config/dev's projection");
+  assert.match(launcher, /writeConfig\(DIR, ROOT, site/, "dev.ts must write the test lane's capnp config, which loads aadhar-counter beside the site");
+  assert.doesNotMatch(launcher, /wrangler\.js|spawn\(\s*"cf"/, "dev.ts runs neither wrangler dev nor cf dev");
 });

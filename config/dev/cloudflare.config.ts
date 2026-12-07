@@ -11,12 +11,10 @@
 // "41 5 * * *" cron was missing for two weeks, and #876 shipped "/dotfiles"
 // without the twin. A spread cannot drift, so all four went with it.
 //
-// WHO READS THIS TODAY. `bun run dev` runs `cf dev` in this directory, which
-// reads the pair natively (tools/dev.ts; package.json here names the root's
-// wrangler so cf can find its dev server). COUNTER binds a class in another
-// Worker, which neither cf nor a TypeScript config will boot in-process (both
-// refuse `-c`), so tools/dev.ts runs aadhar-counter as a second dev process on
-// one shared registry, and the binding connects across them. Since 2026-10-05.
+// WHO READS THIS TODAY. `bun run dev` (tools/dev.ts) projects the pair with
+// devSiteConfig() and boots it in bare workerd, with aadhar-counter loaded in
+// the same process so COUNTER binds across them. Since 2026-12-07; `cf dev`
+// ran it here from 2026-10-05.
 // `bun run dev:remote` still reads the projection tools/lib/site-config.ts
 // writes to .wrangler.dev.jsonc.
 //

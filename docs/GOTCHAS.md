@@ -280,7 +280,7 @@ skips it.
     it.** `cloudflare.config.ts` + `wrangler.config.ts` are projected by
     `tools/lib/site-config.ts` to a gitignored `.wrangler.site.jsonc`. Use
     `bun run wrangler:site <command>`; tools use `siteWranglerArgs()`. Local
-    dev is `config/dev/`, an overlay `cf dev` reads natively (`tools/dev.ts`);
+    dev is `config/dev/`, an overlay `tools/dev.ts` boots in bare workerd;
     only `dev:remote` still projects it to `.wrangler.dev.jsonc`.
     Checked by: nothing (fails loudly).
 
