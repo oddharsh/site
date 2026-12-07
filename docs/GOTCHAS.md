@@ -211,14 +211,17 @@ skips it.
 38. **Bun is the toolchain; node stays for wrangler and the route oracle.**
     Wrangler refuses some subcommands under bun, and miniflare's
     `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
-    (oven-sh/bun#39247). Bun tests that dispatch through the harness wrap
-    their body in `underNode()`. Check support per command, never per tool.
+    (oven-sh/bun#39247). The contract tests that dispatched through the
+    harness wrapped their body in `underNode()` until 2026-12-05, when they
+    moved to bare workerd (`bootWorker`) and to bun. Check support per
+    command, never per tool.
     Wrangler's `createTestHarness()` hits the same bug: under bun it answers
     every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
     bun 1.4.4, node 26.13.1). `canary-wrangler.ts` still runs it on node.
     `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
     bare workerd boot (tools/lib/workerd-boot.ts), `routes:check:remote` on
-    2026-12-05 for a preview URL, and `test:workerd` for `workerd test`; under
+    2026-12-05 for a preview URL, `test:workerd` for `workerd test`, and the
+    zstd and Temporal probes on 2026-12-05 (tools/lib/workerd-probe.ts); under
     bun, the harness had made `browser:check` read the 503 as an unstyled page
     and exit 2 (BLIND).
     When the `fetch-honours-dispatcher` watch in
@@ -1540,3 +1543,18 @@ skips it.
     shipped plain oxc for 3 stale picks. Wrap the command in `set +e` /
     `set -e`, as the other workflows do, or write `cmd || status=$?`.
     Checked by: `tools/tests/contract-a-workflow-step-reads-an-exit-code-only-past-set-e.test.ts`.
+
+132. **A sample of identical bytes reads main again.** On a pull request,
+    browser:check and act:check read the pages a diff reaches and 1 in 5 of
+    the rest, so a reach the map and the per-page served diff can't see (a
+    Worker route a page fetches after load) still gets read every few PRs.
+    When every served byte matches the base (`servedHash` from gotcha 129,
+    compared after both boots in `servedChange`), no such reach exists: each
+    page reads as it does on main, whose push run reads every page. 66 of
+    109 PRs before 2026-12-07 showed no wire-size change in assets, pages or
+    Worker, and each of their four legs spent about 50 s on the slice.
+    `sampled()` in `tools/lib/browser-pages.ts` drops it only on identical
+    bytes, never on "no page changed"; the control
+    `browser-sample-skips-on-no-changed-page` plants that shortcut. A change
+    to a check itself still reads every page (`rereadsEverything`).
+    Checked by: `tools/tests/contract-browser-check-reads-the-pages-a-diff-reaches.test.ts`.
