@@ -149,6 +149,25 @@ const filed = await Promise.all(
 // sat side by side in one array keep it in their first file; the others point there.
 export const CONTROLS: Control[] = filed;
 
+/** The runner itself: a change here can move every verdict. */
+const RUNNER = ["tools/controls.ts", "tools/lib/controls.ts", "tools/lib/clone-tree.ts"];
+
+/**
+ * The controls a diff can move: every one when it touches the runner, else
+ * each whose own file, check file (a path in its `run`) or planted file it
+ * touches. A pull request plants only these (`--changed=<ref>`); a push plants
+ * all of them. Over the 42 PRs from 2026-12-04 to 12-07, this kept 15% of the
+ * PR controls work and planted nothing on 9. A check named by a package
+ * script (`bun run routes:check`) is reached only through what it plants.
+ */
+export function reached(controls: readonly Control[], changed: readonly string[]): Control[] {
+  const files = new Set(changed);
+  if (RUNNER.some((f) => files.has(f))) return [...controls];
+  return controls.filter(
+    (c) => files.has(`tools/lib/controls/${c.id}.ts`) || c.run.some((arg) => files.has(arg.replace(/^\.\//, ""))) || c.mutations.some((m) => files.has(m.file)),
+  );
+}
+
 /**
  * Shard `of` of `count`: whole checks, each with all of its controls, so no
  * baseline runs twice across runners. Checks go heaviest first to the

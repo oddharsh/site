@@ -370,8 +370,10 @@ jobs:
   # read the same tree, and continue-on-error because a blind guard is a
   # finding about the checks, never a reason to hold up a release. A push
   # splits it across two runners, because promote-production waits for the
-  # whole run and this was its longest job (460 s on 2026-12-07); a pull
-  # request keeps one runner, since nothing required waits on it there.
+  # whole run and this was its longest job (460 s on 2026-12-07). A pull
+  # request keeps one runner and plants only the controls its diff reaches
+  # (reached() in tools/lib/controls.ts), since nothing required waits on it
+  # and the push after merge plants every one.
   controls:
     name: controls${{ matrix.shard != '1/1' && format(' ({0})', matrix.shard) || '' }}
     runs-on: ubuntu-latest
@@ -382,8 +384,12 @@ jobs:
       matrix:
         shard: ${{ fromJSON(github.event_name == 'push' && '["1/2", "2/2"]' || '["1/1"]') }}
     steps:
+      # Depth 2: a pull request checks out its merge commit, whose first
+      # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -410,7 +416,8 @@ jobs:
       - name: Plant each guard's defect
         env:
           CONTROLS_JOBS: 4
-        run: bun run controls -- --shard=${{ matrix.shard }}
+          PICK: ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+        run: bun run controls -- --shard=${{ matrix.shard }} $PICK
 
   # Opens every manifest page in Chrome and reads what a visitor's browser
   # would: sideways scroll at phone widths, layout shift after paint, Intl

@@ -69,5 +69,5 @@ test("ci.yml's push matrix names every shard of its count", () => {
     Array.from({ length: count }, (_, i) => `${i + 1}/${count}`),
     "the push matrix must list each shard 1..n of n once",
   );
-  assert.match(ci, /\n {8}run: bun run controls -- --shard=\$\{\{ matrix\.shard \}\}\n/);
+  assert.match(ci, /\n {8}run: bun run controls -- --shard=\$\{\{ matrix\.shard \}\} \$PICK\n/);
 });
