@@ -103,3 +103,39 @@ export function verdict(input: { key: string; workerd: WorkerdResult; bun: Statu
 export function staleGaps(gaps: Map<string, Gap>, stillDiffering: Set<string>): Gap[] {
   return [...gaps.values()].filter((g) => !stillDiffering.has(g.test));
 }
+
+/**
+ * The lane's own machinery: a change to any of these can move every lane
+ * verdict, though no test reads it under bun, so test-inputs' map can't see it.
+ */
+export const MACHINERY = [
+  "tools/test-workerd.ts",
+  "tools/lib/workerd-lane.ts",
+  "tools/lib/workerd-node-test.ts",
+  "tools/lib/workerd-serve.ts",
+  "tools/lib/site-config.ts",
+  "tools/lib/no-network.ts",
+  "config/workerd-gaps.json",
+  "cloudflare.config.ts",
+  "wrangler.config.ts",
+];
+
+/**
+ * Which test files the lane may run. `picked` is the suite's own selection
+ * (`test-inputs.ts select`) on a pull request, null on a push; `moved` is the
+ * diff. A pick narrows the lane unless the diff moved its machinery. Added
+ * 2026-12-07: the lane ran after the suite in validate, a median 21 s on the
+ * critical path of every pull request, mostly on diffs it can't reach.
+ */
+export function lanePick(picked: readonly string[] | null, moved: readonly string[]): { pick: Set<string> | null; why: string } {
+  if (picked === null) return { pick: null, why: "no pick, so every lane test runs" };
+  const machinery = moved.filter((f) => MACHINERY.includes(f));
+  if (machinery.length) return { pick: null, why: `${machinery.join(", ")} changed, so every lane test runs` };
+  return { pick: new Set(picked), why: `the suite picked ${picked.length} test file(s)` };
+}
+
+/** The gaps a narrowed run can judge: those whose test file it ran. */
+export function gapsRun(gaps: Map<string, Gap>, ran: readonly string[]): Map<string, Gap> {
+  const files = new Set(ran);
+  return new Map([...gaps].filter(([key]) => files.has(key.slice(0, key.indexOf(" :: ")))));
+}

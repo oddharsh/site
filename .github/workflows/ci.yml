@@ -86,8 +86,13 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      # Depth 2: a pull request checks out its merge commit, whose first
+      # parent is the base tip, so the workerd lane's `--since=HEAD^1` diffs
+      # exactly what the PR changes.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       # wrangler and the route oracle run under node (gotcha 38). It overlaps
       # bun's install; its PATH change lands at the wait below. Bun stays in
@@ -312,9 +317,18 @@ jobs:
       # 2026-12-04 and rotted twice (#2053). 19 to 24 s on an M-series laptop.
       # After the suite rather than beside it: three of its tests hold wall-clock
       # budgets (lens-element-scans, webmention, lazy-tag-scans), and at load
-      # average 200+ on 14 cores they failed in 2 of 5 runs (#2061).
+      # average 200+ on 14 cores they failed in 2 of 5 runs (#2061). So a pull
+      # request runs only the lane tests the suite picked above, or all of them
+      # when the lane's own machinery moved (lanePick in tools/lib/workerd-lane.ts);
+      # a push, with no map, picks every file. 21 s median on the critical path
+      # of PR validate on 2026-12-07, after #2061.
       - name: Run shipped code's contract tests in workerd
-        run: bun run test:workerd
+        env:
+          LANE_PICK: ${{ runner.temp }}/lane-pick.txt
+          PICK: ${{ github.event_name == 'pull_request' && format('--pick={0}/lane-pick.txt --since=HEAD^1', runner.temp) || '' }}
+        run: |
+          if [ -n "$PICK" ]; then bun tools/test-inputs.ts select --map test-inputs.json --sample 5 > "$LANE_PICK"; fi
+          bun run test:workerd -- $PICK
 
       # Every background step above joins here, and one that failed fails this
       # step by name. Actions would also join them implicitly before post-job
