@@ -140,9 +140,9 @@ test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zl
 // THE SEVENTH, taken 2026-11-20: `act:check` (tools/check-interactions.ts),
 // which boots the same harness for the same reason.
 //
-// THE EIGHTH, taken 2026-11-21: `test:workerd` (tools/test-workerd.ts). It
-// drives miniflare's dispatchFetch, so the 2026-09-16 measurement above is its
-// reason too (tools/lib/harness-dispatch.ts has the table).
+// THE EIGHTH, taken 2026-11-21 and given back 2026-12-04: `test:workerd`
+// (tools/test-workerd.ts) drove miniflare's dispatchFetch until it moved to
+// `workerd test`, which needs no harness, so it runs under bun again.
 //
 // THE NINTH, taken 2026-11-23: `paint:diff` (tools/paint-diff.ts). It boots a
 // harness for the base and one for HEAD through tools/paint-serve.ts, spawned
@@ -179,7 +179,6 @@ test("script-level node commands stay declared alongside the module-level harnes
     "parity:diff",
     "routes:check:remote",
     "test:node",
-    "test:workerd",
     "twin:bench",
   ]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
