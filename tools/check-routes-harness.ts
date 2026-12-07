@@ -8,7 +8,7 @@
 // can gate a PR instead of only auditing a deployment.
 //
 //   bun run routes:check                 # boot .build/public, sweep, exit non-zero on failure
-//   bun run perf-budget && bun run routes:check --prebuilt .build/.perfbudget
+//   bun run perf-budget && bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle
 //
 // It points at cloudflare.config.ts, NOT the local-dev config (config/dev/), deliberately: that config
 // carries `build.command`, so the harness runs build.ts itself and serves the

@@ -97,6 +97,34 @@ test("test-inputs: a vfork child's relative open resolves to the parent's chdir,
   ]);
 });
 
+// strace can print a child's execve before its parent's clone returns, and
+// execve prints no directory, so the map had placed a fixture repo's git in
+// this one: contract-remote-photo-workflow read as always-run in 6 of 8
+// traces under load (2026-12-04). The loader's first AT_FDCWD<dir> places it
+// (gotcha 127).
+test("test-inputs: a git child that execs before its parent's clone returns runs where the kernel says", () => {
+  // The child's whole execve can print first, or only its start (traced: 2 of
+  // the 8 runs had the whole call ahead of the clone's return).
+  const raced = (argv: string[], split = false) => {
+    const exec = `601 execve("/usr/bin/git", [${["git", ...argv].map((a) => JSON.stringify(a)).join(", ")}], 0x7ffd /* 30 vars */`;
+    return [
+      `600 chdir("/tmp/fixture") = 0`,
+      `600 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>`,
+      split ? `${exec} <unfinished ...>` : `${exec}) = 0`,
+      `600 <... clone resumed>, child_tidptr=0x7f) = 601`,
+      ...(split ? [`601 <... execve resumed>) = 0`] : []),
+      `601 openat(AT_FDCWD</tmp/fixture>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache>`,
+    ].join("\n");
+  };
+  const placed = (argv: string[]) => accesses(raced(argv), ROOT).find((a) => a.git !== undefined)?.path;
+  assert.equal(placed(["add", "--", "public/images"]), "/tmp/fixture", "a fixture repo's git was placed in this one");
+  assert.equal(placed(["-C", "sub", "status"]), "/tmp/fixture/sub", "-C resolves against the kernel's directory");
+  assert.equal(accesses(raced(["status"], true), ROOT).find((a) => a.git !== undefined)?.path, "/tmp/fixture", "and when the execve is split");
+  assert.equal(entry(accesses(raced(["add", "--", "public/images"]), ROOT), TRACKED, ROOT).always, undefined);
+  const home = raced(["log"]).replaceAll("/tmp/fixture", "/repo");
+  assert.equal(entry(accesses(home, ROOT), TRACKED, ROOT).always, "runs git log", "a git that runs here still always runs");
+});
+
 test("test-inputs: git is judged by the call and the repo it ran in", () => {
   const git = (cwd: string, ...argv: string[]) =>
     [

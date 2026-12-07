@@ -865,8 +865,11 @@ async function probe(r) {
 
 async function main() {
   const all = [...ROUTES, ...AGENT_ROWS, ...ORIGIN_TRIAL_ROWS];
-  const routes = all.filter((r) => !(r.remote && !remoteRows));
-  const skipped = all.length - routes.length;
+  // VERIFY_ONLY: comma-separated paths, the only rows to probe. check-routes-workerd.ts
+  // reruns its declared gaps this way on a second boot.
+  const only = process.env.VERIFY_ONLY ? new Set(process.env.VERIFY_ONLY.split(",")) : null;
+  const routes = all.filter((r) => !(r.remote && !remoteRows) && (only === null || only.has(r.path)));
+  const skipped = all.filter((r) => r.remote && !remoteRows).length;
   console.log(
     `\nRoute oracle vs ${base}` +
       (skipped ? `  (${skipped} remote-only route(s) skipped)` : "") +
