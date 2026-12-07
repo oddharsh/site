@@ -28,7 +28,15 @@
 // pool: on PR 1906's CI a 60 ms Worker delay moved FCP by 0 to 32 ms, too little
 // for the pooled FCP test to flag.
 //
-// THE CONTROLS RUN EVERY TIME, before the sweep, on a blocking-CSS fixture from HEAD on
+// When the two checkouts serve the same bytes everywhere (lib/changed-pages.ts
+// SERVED: the Worker bundle and its sources, the assets, the config, the Counter, the lockfile),
+// nothing here can read a change: the documents match, and so does everything
+// the placebo pages exist to catch. Then Chrome never launches and the report
+// says so. In the 60 runs before 2026-12-06, 54 found no changed document and
+// still spent a median 258 s in this step, boots included, on controls and
+// placebos (gotcha 129). --only always reads.
+//
+// THE CONTROLS RUN EVERY TIME CHROME DOES, before the sweep, on a blocking-CSS fixture from HEAD on
 // both sides: unplanted, nothing may move (the noise floor); with every
 // stylesheet held 150 ms, FCP must move; with a 300px block pushed in above the
 // content, and every document timed through a proxy that holds it 60 ms, CLS
@@ -44,7 +52,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromeChannel } from "./lib/browser-channel.ts";
-import { comparePages } from "./lib/changed-pages.ts";
+import { comparePages, servedHash } from "./lib/changed-pages.ts";
 import { FLOOR, METRICS, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
 import { serveCheckout } from "./lib/serve-checkout.ts";
 import type { Metric, Pairs, Verdict } from "./lib/paint-diff.ts";
@@ -345,38 +353,51 @@ const started = performance.now();
 const [base, head] = await Promise.all([serveCheckout(baseDir), serveCheckout(root)]);
 let code = 0;
 try {
-  const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
-  try {
-    const { blind, lines } = await controls(browser, head.url);
-    for (const line of lines) console.log(`control  ${line}`);
-    if (blind.length) {
-      for (const line of blind) console.error(`paint:diff is BLIND. ${line}`);
-      code = 2;
-    } else {
-      const { read, changed, left, same } = await pagesToRead(base.url, head.url);
-      console.log(`paint:diff: ${values.only ? "reading" : `${changed} page(s) serve a different document; reading`} ${read.join(", ") || "none"}`);
-      if (same.length) console.log(`paint:diff: and ${same.join(", ")}, which serve the same document on both sides`);
-      const readOne = async (path: string): Promise<Reading> => {
-        const at = performance.now();
-        const r = await compare(browser, { url: base.url }, { url: head.url }, path);
-        const took = `${((performance.now() - at) / 1000).toFixed(0)} s`;
-        console.log(
-          "skipped" in r
-            ? `${path}  skipped: ${r.skipped}`
-            : `${path}  ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))} p=${r[m].p.toFixed(3)}`).join("  ")}  (${took})`,
-        );
-        return r;
-      };
-      const readings: Reading[] = [];
-      for (const path of read) readings.push(await readOne(path));
-      const placebos: Reading[] = [];
-      for (const path of same) placebos.push(await readOne(path));
-      const markdown = report(readings, placebos, changed, left, lines, (performance.now() - started) / 1000);
-      if (values.out) writeFileSync(values.out, markdown);
-      else console.log(`\n${markdown}`);
+  if (!values.only && servedHash(baseDir) === servedHash(root)) {
+    const markdown = [
+      "<!-- paint-diff -->",
+      "### First paint, layout shift and first byte vs merge base",
+      "",
+      "Both checkouts serve identical bytes: the built Worker and assets, the Worker config, the Counter and the lockfile. Nothing here could move, so Chrome was not launched.",
+      "",
+    ].join("\n");
+    console.log("paint:diff: base and HEAD serve identical bytes; not reading");
+    if (values.out) writeFileSync(values.out, markdown);
+    else console.log(`\n${markdown}`);
+  } else {
+    const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
+    try {
+      const { blind, lines } = await controls(browser, head.url);
+      for (const line of lines) console.log(`control  ${line}`);
+      if (blind.length) {
+        for (const line of blind) console.error(`paint:diff is BLIND. ${line}`);
+        code = 2;
+      } else {
+        const { read, changed, left, same } = await pagesToRead(base.url, head.url);
+        console.log(`paint:diff: ${values.only ? "reading" : `${changed} page(s) serve a different document; reading`} ${read.join(", ") || "none"}`);
+        if (same.length) console.log(`paint:diff: and ${same.join(", ")}, which serve the same document on both sides`);
+        const readOne = async (path: string): Promise<Reading> => {
+          const at = performance.now();
+          const r = await compare(browser, { url: base.url }, { url: head.url }, path);
+          const took = `${((performance.now() - at) / 1000).toFixed(0)} s`;
+          console.log(
+            "skipped" in r
+              ? `${path}  skipped: ${r.skipped}`
+              : `${path}  ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))} p=${r[m].p.toFixed(3)}`).join("  ")}  (${took})`,
+          );
+          return r;
+        };
+        const readings: Reading[] = [];
+        for (const path of read) readings.push(await readOne(path));
+        const placebos: Reading[] = [];
+        for (const path of same) placebos.push(await readOne(path));
+        const markdown = report(readings, placebos, changed, left, lines, (performance.now() - started) / 1000);
+        if (values.out) writeFileSync(values.out, markdown);
+        else console.log(`\n${markdown}`);
+      }
+    } finally {
+      await browser.close();
     }
-  } finally {
-    await browser.close();
   }
 } finally {
   for (const side of [base, head]) side.stop();
