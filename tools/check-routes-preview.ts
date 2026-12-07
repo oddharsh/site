@@ -4,6 +4,7 @@
 //   bun run routes:check:remote            # HEAD, once Workers Builds has uploaded it
 //   bun run routes:check:remote <sha>      # any pushed commit
 //   bun run routes:check:remote --wait 600 # poll up to 600 s for the build (CI)
+//   bun run routes:check:remote HEAD^2 --unless-serving HEAD^1  # skip when the merge serves its base's bytes
 //
 // The rows verify-routes.ts tags `remote` assert what a local Worker cannot
 // have: production R2 and KV content, Browser Run, the AadharshBot signing
@@ -26,22 +27,26 @@
 // says so and exits 2 rather than probing some other version. CI's
 // `routes remote` job (ci.yml) runs it on each pull request with --wait, since
 // Workers Builds posts its check run about a minute after the push.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { probeReason, servedHash } from "./lib/changed-pages.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 // The check run Workers Builds posts for the site Worker (cloudflare.config.ts, `name`).
 const CHECK_NAME = "Workers Builds: aadhar-sh";
 
 const { values, positionals } = parseArgs({
-  options: { wait: { type: "string", default: "0" } },
+  options: { wait: { type: "string", default: "0" }, "unless-serving": { type: "string" } },
   allowPositionals: true,
 });
 const waitSeconds = Number(values.wait);
 if (positionals.length > 1 || !Number.isInteger(waitSeconds) || waitSeconds < 0) {
-  console.error("usage: routes:check:remote [sha] [--wait <seconds>]");
+  console.error("usage: routes:check:remote [sha] [--wait <seconds>] [--unless-serving <ref>]");
   process.exit(2);
 }
 
@@ -52,6 +57,21 @@ function run(cmd: string, args: string[]): string {
     process.exit(2);
   }
   return out.stdout.trim();
+}
+
+// A preview whose bytes match production's has nothing for these rows to
+// find, and building both sides (perf-budget, about 30 s each, side by side)
+// costs less than the wait for Workers Builds it replaces.
+const base = values["unless-serving"];
+if (base !== undefined) {
+  const changed = run("git", ["diff", "--name-only", base, "HEAD"]).split("\n").filter(Boolean);
+  const own = probeReason(changed, true);
+  const reason = own ?? probeReason(changed, await servesLike(base));
+  if (reason === null) {
+    console.log(`routes:check:remote: HEAD serves every byte ${base} does and leaves the rows alone, so the preview has nothing to probe`);
+    process.exit(0);
+  }
+  console.log(`routes:check:remote: probing, because ${reason}`);
 }
 
 const sha = run("git", ["rev-parse", "--verify", `${positionals[0] ?? "HEAD"}^{commit}`]);
@@ -87,3 +107,33 @@ const oracle = spawnSync(process.execPath, ["tools/verify-routes.ts", previewUrl
   env: { ...process.env, VERIFY_REMOTE_ONLY: "1" },
 });
 process.exit(oracle.status ?? 1);
+
+// Build `ref` in a worktree beside HEAD, both with perf-budget (the build and
+// the generated wrangler config servedHash reads), and compare what each serves.
+async function servesLike(ref: string): Promise<boolean> {
+  const dir = mkdtempSync(join(tmpdir(), "routes-remote-base-"));
+  try {
+    run("git", ["worktree", "add", "--detach", dir, ref]);
+    const build = (cwd: string, steps: string[][]) =>
+      new Promise<void>((resolve, reject) => {
+        const next = (i: number) => {
+          if (i === steps.length) return resolve();
+          const child = spawn(steps[i][0], steps[i].slice(1), { cwd, stdio: ["ignore", "ignore", "inherit"] });
+          child.on("error", reject);
+          child.on("exit", (code) => (code === 0 ? next(i + 1) : reject(new Error(`${steps[i].join(" ")} exited ${code} in ${cwd}`))));
+        };
+        next(0);
+      });
+    await Promise.all([
+      build(dir, [
+        ["bun", "install", "--frozen-lockfile"],
+        ["bun", "run", "perf-budget"],
+      ]),
+      build(root, [["bun", "run", "perf-budget"]]),
+    ]);
+    return servedHash(dir) === servedHash(root);
+  } finally {
+    if (existsSync(join(dir, ".git"))) spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: root });
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

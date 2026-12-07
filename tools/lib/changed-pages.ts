@@ -96,3 +96,19 @@ export function servedHash(dir: string): string {
   }
   return hash.digest("hex");
 }
+
+/** The remote rows themselves and the job that probes them: a change here moves the probe, not a served byte. */
+const PROBE = ["tools/verify-routes.ts", "tools/check-routes-preview.ts", ".github/workflows/ci.yml"];
+
+/**
+ * Why routes:check:remote must probe a pull request's preview, or null when it
+ * has nothing to read there: every served byte matches the merge base, so the
+ * preview runs what production runs, and the diff leaves the rows alone. Added
+ * 2026-12-07, when the job's first three runs spent 47 to 387 s polling for
+ * the Workers Builds check before probing.
+ */
+export function probeReason(changed: readonly string[], identical: boolean): string | null {
+  const own = changed.find((f) => PROBE.includes(f));
+  if (own) return `${own} changed, which moves the probe itself`;
+  return identical ? null : "the merge serves bytes its base doesn't";
+}

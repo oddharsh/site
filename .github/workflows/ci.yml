@@ -524,7 +524,11 @@ jobs:
   # the build too. HEAD^2 of the merge checkout is the head, the commit the
   # preview runs; the rows come from the merge, as every other job tests it.
   # continue-on-error because production content drifting under a row is a
-  # finding, never a reason to hold up a release.
+  # finding, never a reason to hold up a release. --unless-serving builds the
+  # base beside the merge and stops when every served byte matches and the
+  # rows didn't move (probeReason in tools/lib/changed-pages.ts): that preview
+  # runs what production runs, and the build costs less than the 47 to 387 s
+  # its first three runs spent waiting for Workers Builds.
   routes-remote:
     name: routes remote
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -556,7 +560,7 @@ jobs:
       - name: Probe the remote rows on the preview
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun run routes:check:remote -- HEAD^2 --wait 600
+        run: bun run routes:check:remote -- HEAD^2 --wait 600 --unless-serving HEAD^1
 
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts
