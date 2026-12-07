@@ -58,6 +58,51 @@ test("act:check: its own script and budget reread every page, and the other chec
   });
 });
 
+// A ci.yml cut to what sameReading compares: the top level and three jobs.
+const ci = (top: string, browser: string, act: string, other: string) =>
+  [
+    "name: ci",
+    `env: { FLAG: ${top} }`,
+    "jobs:",
+    "  browser-check:",
+    `    run: browser ${browser}`,
+    "",
+    "  # A comment above the next job belongs to no job.",
+    "  act-check:",
+    `    run: act ${act}`,
+    "  routes-remote:",
+    `    run: routes ${other}`,
+    "",
+  ].join("\n");
+const workflow = (base: string, head: string) => ({ base, head });
+const CI = ".github/workflows/ci.yml";
+
+test("both checks: an edit to another ci.yml job, or a comment, rereads no page", () => {
+  const base = ci("a", "b", "c", "d");
+  for (const check of ["browser", "act"] as const) {
+    assert.equal(rereadsEverything([CI], check, workflow(base, ci("a", "b", "c", "e"))), undefined);
+    assert.equal(rereadsEverything([CI], check, workflow(base, base.replace("belongs to no job", "says anything"))), undefined);
+  }
+});
+
+test("both checks: an edit to the check's own job, or to the workflow's top level, rereads every page", () => {
+  const base = ci("a", "b", "c", "d");
+  assert.equal(rereadsEverything([CI], "browser", workflow(base, ci("a", "B", "c", "d"))), `${CI} changes how pages are read`);
+  assert.equal(rereadsEverything([CI], "act", workflow(base, ci("a", "B", "c", "d"))), undefined);
+  assert.equal(rereadsEverything([CI], "act", workflow(base, ci("a", "b", "C", "d"))), `${CI} changes how pages are read`);
+  assert.equal(rereadsEverything([CI], "browser", workflow(base, ci("a", "b", "C", "d"))), undefined);
+  for (const check of ["browser", "act"] as const) {
+    assert.equal(rereadsEverything([CI], check, workflow(base, ci("A", "b", "c", "d"))), `${CI} changes how pages are read`);
+  }
+});
+
+test("both checks: a ci.yml without the check's job, or with no texts to compare, rereads every page", () => {
+  const base = ci("a", "b", "c", "d");
+  const gone = base.replace("  act-check:", "  act-later:");
+  assert.equal(rereadsEverything([CI], "act", workflow(gone, gone)), `${CI} changes how pages are read`);
+  assert.equal(rereadsEverything([CI], "act"), `${CI} changes how pages are read`);
+});
+
 test("both checks: a change to how workerd boots the site rereads every page, since both sides of the served diff boot through it", () => {
   for (const check of ["browser", "act"] as const) {
     assert.equal(rereadsEverything(["tools/lib/workerd-serve.ts"], check), "tools/lib/workerd-serve.ts changes how pages are read");
