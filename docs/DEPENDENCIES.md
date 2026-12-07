@@ -430,8 +430,9 @@ does not make a failed write safe to ignore.
   lockfile's sha512 and the installed version together. It is still the ONE
   root pin shared by all Worker projects, and
   since 2026-09-02 it is also cal's test harness: `cal/test` runs on bun:test
-  against `createTestHarness`, so the tree carries exactly one Wrangler, one
-  Miniflare and one Workerd by construction. Until that day `cal` declared
+  against `createTestHarness`, so the tree carried exactly one Wrangler, one
+  Miniflare and one Workerd by construction until 2026-12-06, when the `cf`
+  pin below added a second Miniflare and Workerd for publishing only. Until 2026-09-02 `cal` declared
   @cloudflare/vitest-pool-workers to reach the same stack, and keeping its
   floor aligned with the root pin was measured on 2026-08-15 (five warm-store
   clean installs) to cut median install time from 4.62 s to 3.03 s and
@@ -446,10 +447,9 @@ does not make a failed write safe to ignore.
   `bindings.analyticsSql()`; 0.32.1 emitted `analytics`, and every nightly
   wrangler candidate from 4.164.0 to 4.167.0 failed the dry-run on it. workers-sdk#15914 moved them
   out of `wrangler/experimental-config` and into the `cf` CLI as `cf/config`,
-  which is a one-line re-export of `@cloudflare/config/public`. Depending on
-  `cf` instead would break the one-Miniflare, one-Workerd property above: it
-  pins its own for the CLI half, measured at about 580 MB of `node_modules`
-  (two extra workerd binaries) on 2026-09-28. The generated types still name
+  which is a one-line re-export of `@cloudflare/config/public`. The
+  config files keep importing this package rather than `cf/config`, because the
+  `cf` pin carries its own @cloudflare/config (rc.5 at cf rc.7) for the CLI half. The generated types still name
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
@@ -463,7 +463,9 @@ does not make a failed write safe to ignore.
   is the version the model's results were recorded with. 0.4.2 to 0.4.6 exist,
   and a bump is its own PR, checked against `check.ts --full`.
 - Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
-  deploy-time JavaScript and CSS minifiers. Their platform-specific optional
+  deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
+  minifies the site Worker after Bun.build joins its modules (build step 9,
+  `tools/lib/worker-bundle.ts`). Their platform-specific optional
   packages run only in the build environment; they add no browser or Worker
   runtime dependency. A bump PR's review should read their release notes for output,
   target-browser, and native-install changes.
@@ -494,6 +496,13 @@ does not make a failed write safe to ignore.
   the tree it builds stales every pick once, and `minify:pick` re-picks them;
   it can't keep a pick fresh that should have gone stale unless two different
   programs come to parse to the same tree.
+- @jridgewell/sourcemap-codec 1.6.0 is an exact root pin, since 2026-12-06,
+  for the VLQ decode and encode behind `composeSourceMaps`, which folds Bun's
+  and Oxc's source maps for the Worker into the one wrangler uploads. It was
+  already in the lockfile as terser's dependency and has none of its own. A
+  bump that changed how it decodes would show in
+  `contract-the-worker-bundle-composes-its-maps.test.ts`, which pins exact
+  segments.
 - **The linter is Bun's, as of 2026-10-15.** `bun run lint`, a required step
   in `validate`, runs `bun lint --type-aware`, which read `.oxlintrc.json` as
   it stood and runs the type-aware rules against the same programs Bun's
@@ -852,13 +861,23 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` itself is NOT a dependency here, and that is deliberate.** Installed
-  into the tree it pins its own Miniflare and Workerd for its CLI half
-  (`5.20260923.0-alpha` and `1.20260923.1` at beta.1, measured the same day),
-  which breaks the one-Miniflare, one-Workerd property the Wrangler line above
-  rests on. It is a workstation global instead, `bun add -g cf`, the bun form
-  of Cloudflare's `npm i -g cf`. cf-garage deploys by hand and CI stays on
-  wrangler, so nothing that gates a merge ever runs it.
+  **`cf` 1.0.0-rc.7 is an exact root pin since 2026-12-06,** with
+  @cloudflare/build-output-utils 1.0.0-rc.6, for one job: publishing the site.
+  `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
+  and `.github/deploy-cf.sh` and `deploy:direct` upload it with
+  `cf ... --prebuilt`, so the path that ships production resolves cf from
+  `bun.lock` with its integrity hash. It costs a second Miniflare
+  (`5.20261127.1-beta`) and Workerd (`1.20261127.1`) beside wrangler's: 44
+  `bun.lock` lines, and 148 MiB for the darwin-arm64 workerd binary plus 12 MiB
+  for Miniflare, measured that day. That breaks the one-Miniflare,
+  one-Workerd property the Wrangler line above rests on, and the trade was
+  made knowingly to get publishing off wrangler. Nothing on that path boots the
+  second Workerd: `--prebuilt` uploads bytes, and the startup check
+  (`cf workers check`) is the one cf command that runs it. cf's bin is a node
+  script, so the wrapper runs it under node. The account work in
+  `tools/lib/cf.ts` still runs its own `CF_VERSION` (a beta) through `bun x` until its
+  callers move to rc.7's renamed subcommands. cf-garage deploys by hand with a
+  workstation `cf`.
 
 
 <a id="evaluated-and-declined-dmmulroyanti-slop"></a>

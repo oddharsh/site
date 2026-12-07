@@ -168,7 +168,8 @@ test("the channel is the pin's own shape, and the npm tarball names the platform
     readFile(new URL(".github/install-bun.sh", ROOT), "utf8"),
     readFile(new URL(".github/actions/setup-bun/action.yml", ROOT), "utf8"),
     readFile(new URL(".github/deploy-wrangler.sh", ROOT), "utf8"),
-  ]).then(([installer, action, wrapper]) => {
+    readFile(new URL(".github/deploy-cf.sh", ROOT), "utf8"),
+  ]).then(([installer, action, wrapper, cfWrapper]) => {
     assert.match(installer, /config\/bun-pin\.json/, "the installer must read the pin from config/bun-pin.json");
     assert.doesNotMatch(
       installer.replace(/^\s*#.*$/gm, ""),
@@ -182,15 +183,18 @@ test("the channel is the pin's own shape, and the npm tarball names the platform
     for (const [name, body] of [
       ["setup-bun", action],
       ["deploy-wrangler.sh", wrapper],
+      ["deploy-cf.sh", cfWrapper],
     ]) {
       assert.match(body, /bash \.github\/install-bun\.sh /, `${name} must install through the shared installer`);
       assert.doesNotMatch(body, /registry\.npmjs\.org|releases\/download/, `${name} must not carry its own download path`);
     }
-    assert.match(
-      wrapper,
-      /bun install --frozen-lockfile/,
-      "the wrapper must lay out node_modules itself, since SKIP_DEPENDENCY_INSTALL turns the image's install off",
-    );
+    for (const body of [wrapper, cfWrapper]) {
+      assert.match(
+        body,
+        /bun install --frozen-lockfile/,
+        "the wrapper must lay out node_modules itself, since SKIP_DEPENDENCY_INSTALL turns the image's install off",
+      );
+    }
   });
 });
 
