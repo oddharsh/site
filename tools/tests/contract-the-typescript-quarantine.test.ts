@@ -138,7 +138,10 @@ test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zl
 // THE SEVENTH, taken 2026-11-20: `act:check` (tools/check-interactions.ts),
 // booted createTestHarness. Both were given back on 2026-12-04, when they moved
 // to the bare workerd boot in tools/lib/workerd-boot.ts and to bun; Playwright
-// launched Chrome (with CDP) and WebKit under bun that day.
+// launched Chrome (with CDP) and WebKit under bun that day. The served diff
+// both run under --changed kept a node child per checkout (tools/served-pages.ts,
+// spawned from a .ts file, so the scan below never saw it) until 2026-12-05,
+// when it moved in-process onto the same boot.
 //
 // THE EIGHTH, taken 2026-11-21 and given back 2026-12-04: `test:workerd`
 // (tools/test-workerd.ts) drove miniflare's dispatchFetch until it moved to

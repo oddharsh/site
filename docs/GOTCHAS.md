@@ -223,7 +223,10 @@ skips it.
     2026-12-05 for a preview URL, `test:workerd` for `workerd test`, and the
     zstd and Temporal probes on 2026-12-05 (tools/lib/workerd-probe.ts); under
     bun, the harness had made `browser:check` read the 503 as an unstyled page
-    and exit 2 (BLIND).
+    and exit 2 (BLIND). The served diff `browser:check` and `act:check` run
+    under --changed, `tools/served-pages.ts` in a node child per checkout, left
+    on 2026-12-05 for two in-process workerd boots (`servedChange` in
+    tools/lib/browser-pages.ts).
     When the `fetch-honours-dispatcher` watch in
     `tools/lib/upstream-watches.ts` reads landed, rerun the canary harness under bun.
     `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.

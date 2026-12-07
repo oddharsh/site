@@ -8,10 +8,11 @@
 // (src/worker/, the build, the pipelines) can reach any page.
 
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { servedHash } from "./changed-pages.ts";
+import { servedHash, servesSameDocument } from "./changed-pages.ts";
+import { bootSite } from "./workerd-boot.ts";
 
 /** Paths whose change can't move a page the local harness serves. */
 const INERT = [
@@ -38,7 +39,7 @@ export type Check = "browser" | "act";
 
 /**
  * Why a change needs every page read by `check` even when no served byte
- * moved, or undefined. The served diff (tools/served-pages.ts) compares what
+ * moved, or undefined. The served diff (servedChange, below) compares what
  * the Worker sends; a change to how a check reads a page moves the reading and
  * leaves every byte alone. playwright-core's version is compared separately,
  * from each side's node_modules.
@@ -62,7 +63,31 @@ const SHARED = [
   /^config\/bun-pin\.json$/,
   // The flags the check runs with.
   /^\.github\/workflows\/ci\.yml$/,
+  // Both sides of the served diff boot through this checkout's copies, so a
+  // change to how workerd serves the site moves both sides alike.
+  /^tools\/lib\/workerd-(boot|serve)\.ts$/,
 ];
+
+/**
+ * Sources that move only what the rows browser:check seeds (lib/worst-case.ts)
+ * render, and the pages that draw those rows. The served diff boots both
+ * sides with empty D1, where such a change moves no byte (gotcha 97).
+ * act:check seeds nothing, so it has none.
+ */
+const SEEDED: Record<Check, [RegExp, string[]][]> = {
+  browser: [
+    [/^tools\/lib\/worst-case\.ts$/, ["/guestbook", "/serendipity"]],
+    [/^serendipity\//, ["/serendipity"]],
+    [/^src\/worker\/guestbook\.ts$/, ["/guestbook"]],
+  ],
+  act: [],
+};
+
+/** The pages whose seeded rows `changed` can redraw. */
+export function seededPages(changed: string[], check: Check): string[] {
+  const pages = SEEDED[check].flatMap(([re, reached]) => (changed.some((f) => re.test(f)) ? reached : []));
+  return [...new Set(pages)].sort();
+}
 
 /** /lwe/dac for src/pages/lwe/dac.html, /lwe for src/pages/lwe/index.html. */
 export function pageOf(file: string): string {
@@ -114,7 +139,7 @@ export function reach(changed: string[], sources: Map<string, string>): Reach {
  * The slice turns with HEAD, which in a PR's CI is the merge commit and moves
  * on every push. A push to main passes no `--changed` and reads every page.
  */
-export function changedPages(options: { root: string; ref: string; sample: string | undefined; every: string[]; check: Check }): string[] {
+export async function changedPages(options: { root: string; ref: string; sample: string | undefined; every: string[]; check: Check }): Promise<string[]> {
   const { root, ref, every, check } = options;
   const name = `${check}:check`;
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
@@ -134,7 +159,7 @@ export function changedPages(options: { root: string; ref: string; sample: strin
   if ("all" in reached) {
     // The map gave up, so ask what the Worker serves differently.
     const start = performance.now();
-    const served = servedChange(root, ref, every);
+    const served = await servedChange(root, ref, every);
     const took = `${((performance.now() - start) / 1000).toFixed(0)} s`;
     if ("all" in served) {
       console.log(`${name}: every page, since ${reached.all} and ${served.all}`);
@@ -146,7 +171,9 @@ export function changedPages(options: { root: string; ref: string; sample: strin
     reached = { pages: served.pages };
     identical = served.identical;
   }
-  const pages = reached.pages;
+  const seeded = seededPages(changed, check).filter((p) => every.includes(p) && !reached.pages.includes(p));
+  if (seeded.length) console.log(`${name}: ${seeded.join(", ")} draw seeded rows the change can move`);
+  const pages = [...reached.pages, ...seeded];
   const turn = n && parseInt(git("rev-parse", "HEAD")[0].slice(0, 8), 16) % n;
   const others = sampled({ every, pages, n, turn, identical });
   console.log(
@@ -171,32 +198,47 @@ export function sampled(o: { every: string[]; pages: string[]; n: number; turn: 
 }
 
 /**
- * The pages whose served bytes differ between `ref` and this checkout
- * (tools/served-pages.ts in each), or why that can't be told. `ref` is built in
- * a throwaway worktree with its own lockfile, so a dependency bump is compared
- * as it would ship; the Bun binary is the one thing both sides share.
+ * The pages whose served document differs between `ref` and this checkout
+ * (lib/changed-pages.ts), or why that can't be told. `ref` is built in a
+ * throwaway worktree with its own lockfile, so a dependency bump is compared as
+ * it would ship. Both sides boot in bare workerd through this checkout's
+ * lib/workerd-boot.ts, which reads each checkout's own config, wrangler and
+ * pinned workerd, as paint:diff boots its base; the Bun binary is the one thing
+ * both sides share.
  */
-function servedChange(root: string, ref: string, every: string[]): Served {
+async function servedChange(root: string, ref: string, every: string[]): Promise<Served> {
   const dir = mkdtempSync(join(tmpdir(), "served-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   try {
     git("worktree", "add", "--detach", dir, ref);
-    cpSync(`${root}tools/served-pages.ts`, `${dir}/tools/served-pages.ts`);
     execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: dir, stdio: "ignore" });
     const playwright = (at: string) => JSON.parse(readFileSync(`${at}/node_modules/playwright-core/package.json`, "utf8")).version;
     if (playwright(dir) !== playwright(root)) return { all: `playwright-core moved from ${playwright(dir)} to ${playwright(root)}` };
-    const hash = (cwd: string): Record<string, string> => {
-      execFileSync("node", ["tools/served-pages.ts", `${dir}.json`, ...every], { cwd, stdio: "ignore" });
-      return JSON.parse(readFileSync(`${dir}.json`, "utf8"));
-    };
-    const [before, after] = [hash(dir), hash(root)];
-    // Both boots above built .build/, so the whole tree can be compared too.
-    return { pages: every.filter((p) => before[p] !== after[p]), identical: servedHash(dir) === servedHash(root) };
+    // allSettled: a side that failed to boot must not leave the other's workerd
+    // running under the check that carries on reading every page.
+    const [base, head] = await Promise.allSettled([bootSite({ root: dir, seed: false }), bootSite({ root, seed: false })]);
+    const stopBooted = () => Promise.all([base, head].flatMap((boot) => (boot.status === "fulfilled" ? [boot.value.stop()] : [])));
+    if (base.status === "rejected") {
+      await stopBooted();
+      throw base.reason;
+    }
+    if (head.status === "rejected") {
+      await stopBooted();
+      throw head.reason;
+    }
+    const [before, after] = [base.value, head.value];
+    try {
+      const pages: string[] = [];
+      for (const path of every) if (!(await servesSameDocument(before.url, after.url, path))) pages.push(path);
+      // bootSite's dry run built each checkout's .build/, so the whole tree can be compared too.
+      return { pages, identical: servedHash(dir) === servedHash(root) };
+    } finally {
+      await Promise.all([before.stop(), after.stop()]);
+    }
   } catch (e) {
     return { all: `the served diff failed (${e instanceof Error ? e.message.split("\n")[0] : e})` };
   } finally {
     if (existsSync(`${dir}/.git`)) git("worktree", "remove", "--force", dir);
     rmSync(dir, { recursive: true, force: true });
-    rmSync(`${dir}.json`, { force: true });
   }
 }

@@ -132,7 +132,7 @@ const budget: Budget = JSON.parse(readFileSync(`${root}config/browser-budget.jso
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
 const only = values.only?.split(",");
 const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
-const paths = values.changed === undefined ? every : changedPages({ root, ref: values.changed, sample: values.sample, every, check: "browser" });
+const paths = values.changed === undefined ? every : await changedPages({ root, ref: values.changed, sample: values.sample, every, check: "browser" });
 
 declare global {
   var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[] };
