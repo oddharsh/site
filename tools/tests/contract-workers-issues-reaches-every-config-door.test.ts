@@ -9,7 +9,7 @@
 // else. And a later edit to the observability block can drop `issues` the way
 // #961 did on purpose, which reads in a diff as tidying.
 import { assert, test } from "./contract-shared.ts";
-import { project, REPO } from "../lib/site-config.ts";
+import { ASSETS_DIRECTORY, project, REPO, SITE_TOOLING } from "../lib/site-config.ts";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { configText } from "./contract-config.ts";
@@ -17,7 +17,7 @@ import { configText } from "./contract-config.ts";
 const raw = async (file) => (await import(pathToFileURL(join(REPO, file)).href)).default;
 const withObservability = (top, observability) => ({ ...top, worker: { ...top.worker, observability } });
 // Round-tripped the way siteConfig() hands it to every caller: plain JSON data.
-const projected = (top, tooling) => JSON.parse(JSON.stringify(project(top, tooling)));
+const projected = (top) => JSON.parse(JSON.stringify(project(top, SITE_TOOLING, { assetsDirectory: ASSETS_DIRECTORY })));
 
 test("production turns Issues on, and the legacy projection says so too", async () => {
   const top = await raw("cloudflare.config.ts");
@@ -33,10 +33,9 @@ test("the projection carries issues as authored and never invents it", async () 
   // The control: a projection that hard-coded `issues: { enabled: true }` would
   // pass the test above, so both other states have to come back as written.
   const top = await raw("cloudflare.config.ts");
-  const tooling = await raw("wrangler.config.ts");
   const traces = { enabled: true, headSamplingRate: 1 };
-  const off = projected(withObservability(top, { enabled: true, traces, issues: { enabled: false } }), tooling);
+  const off = projected(withObservability(top, { enabled: true, traces, issues: { enabled: false } }));
   assert.deepEqual(off.observability.issues, { enabled: false });
-  const absent = projected(withObservability(top, { enabled: true, traces }), tooling);
+  const absent = projected(withObservability(top, { enabled: true, traces }));
   assert.ok(!("issues" in absent.observability), "the projection added an issues block nobody declared");
 });

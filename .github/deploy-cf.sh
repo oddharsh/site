@@ -76,8 +76,8 @@ if [ -n "${WORKER_DIR:-}" ]; then
   exec node "$entry" "$@" --prebuilt
 fi
 
-# BUILD_CACHE=0: anything this publishes is built cold, as wrangler.config.ts's
-# build.command did for the wrangler path.
+# BUILD_COMMAND in tools/lib/site-config.ts; BUILD_CACHE=0 means anything this
+# publishes is built cold. contract-the-build-cache-returns-what-the-encoder-would checks the two match.
 BUILD_CACHE=0 bun tools/build.ts
 bun tools/lib/build-output.ts
 echo "deploy-cf.sh: running $entry under $(node --version)"

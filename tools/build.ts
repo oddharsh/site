@@ -21,8 +21,8 @@
 // tools/build.ts` dies with `ReferenceError: HTMLRewriter is not defined`
 // before anything is written. That line read `node tools/build.ts` until
 // 2026-08-24 and had been wrong since 2026-08-20; copying it took the nightly
-// dictionary roll down for three nights. wrangler.config.ts's build command is
-// `bun tools/build.ts`, so the pinned bun is what compiles production too.
+// dictionary roll down for three nights. BUILD_COMMAND (tools/lib/site-config.ts)
+// is `bun tools/build.ts`, so the pinned bun is what compiles production too.
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -246,7 +246,7 @@ const siteConfigText = async (): Promise<string> => JSON.stringify(await siteCon
 // ── deploy-time invariant tripwires (explore-unknowns, phase A) ──────────────
 // Silent-failure classes this codebase has hit or is one careless edit from
 // hitting. They live here because build.ts runs before every upload and deploy
-// (wrangler.config.ts), so no release path can skip them. The deterministic
+// (BUILD_COMMAND), so no release path can skip them. The deterministic
 // checks HARD-BLOCK the build; the ones that compare derived or duplicated text
 // or make a taste call only WARN (exit 0), because a false positive on the
 // release path would get the whole guard commented out.
@@ -471,7 +471,7 @@ async function checkInvariants() {
   // restoration recreates the exact failure this check now guards against: a
   // browser loading a beacon whose collector route 404s.
   try {
-    const runtimeFiles = ["src/pages/index.html", "src/worker/index.ts", "cloudflare.config.ts", "wrangler.config.ts", "config/dev/cloudflare.config.ts"];
+    const runtimeFiles = ["src/pages/index.html", "src/worker/index.ts", "cloudflare.config.ts", "config/dev/cloudflare.config.ts"];
     const forbidden = ["/ledger/rum", "data-cf-beacon", "cloudflareinsights.com"];
     for (const name of runtimeFiles) {
       const source = await read(name);
@@ -884,9 +884,9 @@ await mkdir(OUT, { recursive: true });
 
 phase("1 stage");
 // 1) stage the served tree (.assetsignore rides along). No wrangler config is
-// copied into .build: cloudflare.config.ts points its entrypoint and assets at
-// .build, and wrangler.config.ts runs THIS script as its build command, so the
-// build output never needs its own config. (Local dev uses config/dev/.)
+// copied into .build: cloudflare.config.ts points its entrypoint at .build,
+// and every deploy runs THIS script first (BUILD_COMMAND), so the build output
+// never needs its own config. (Local dev uses config/dev/.)
 //
 // The served tree is COMPOSED from five source directories, and its shape
 // under .build/public is unchanged, so every public URL is where it was. What
@@ -3443,8 +3443,8 @@ await classNamesProven;
 
 // 9) bundle the Worker. Last, because steps 1 to 8 rewrite the staged modules
 // in place (twins.ts, build-info.ts, shell-assets.ts, csp-hashes.ts and the
-// class-name and custom-property renames), and wrangler uploads this file
-// without bundling it (noBundle in wrangler.config.ts). lib/worker-bundle.ts
+// class-name and custom-property renames), and cf uploads this file as it is
+// (tools/lib/build-output.ts). lib/worker-bundle.ts
 // says why Bun and oxc rather than wrangler's esbuild.
 phase("9 worker bundle");
 {
