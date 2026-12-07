@@ -8,10 +8,13 @@ const stemOf = (file: string) => path.basename(file, path.extname(file));
 
 export type PhotoInput = { stem: string; source: string; original: string | null; full: string };
 
+/** New photos come from this folder and nowhere else on disk. */
+export const PHOTO_SOURCE_DIR = "/Users/aadharsh/Downloads/to post (from ssd)";
+
 /** Resolve each published stem once, before encoders or uploads can write it. */
 export async function photoInputs(
   inputs: string[],
-  { remote = false, published }: { remote?: boolean; published?: ReadonlySet<string> } = {},
+  { remote = false, published, sourceRoot }: { remote?: boolean; published?: ReadonlySet<string>; sourceRoot?: string } = {},
 ): Promise<PhotoInput[]> {
   const files = new Set<string>();
   const eligible = (file: string) => JPEG.has(extension(file)) || HEIF.has(extension(file)) || (published !== undefined && extension(file) === ".png");
@@ -41,6 +44,18 @@ export async function photoInputs(
     for (const entry of await readdir(path.dirname(file), { withFileTypes: true })) {
       if (entry.isFile() && stemOf(entry.name) === stemOf(file) && JPEG.has(extension(entry.name))) {
         await include(path.join(path.dirname(file), entry.name));
+      }
+    }
+  }
+
+  // Checked after the companion walk, so a companion JPEG is held to it too.
+  // Both sides are realpaths: include() resolved each file's folder.
+  if (sourceRoot !== undefined) {
+    const root = await realpath(sourceRoot);
+    for (const file of files) {
+      const relative = path.relative(root, file);
+      if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error(`${file} is outside the photo source folder ${root}; new photos come from there and nowhere else`);
       }
     }
   }
@@ -120,7 +135,10 @@ async function main() {
   const [mode, ...inputs] = process.argv.slice(2);
   let plan: PhotoInput[];
   if (mode === "ingest" && inputs.length > 0) {
-    plan = await photoInputs(inputs, { remote: process.env.REMOTE_RENDER_ONLY === "1" });
+    // Remote ingest re-renders photos already in R2 from a download folder, so
+    // only local ingest, which brings new photos in, is held to the source folder.
+    const remote = process.env.REMOTE_RENDER_ONLY === "1";
+    plan = await photoInputs(inputs, { remote, sourceRoot: remote ? undefined : (process.env.PHOTO_SOURCE_DIR ?? PHOTO_SOURCE_DIR) });
   } else if (mode === "rerender" && inputs.length === 2) {
     const [source, tiles] = inputs;
     const published = new Set((await readdir(tiles)).filter((file) => file.endsWith(".jpg")).map((file) => stemOf(stemOf(file))));
