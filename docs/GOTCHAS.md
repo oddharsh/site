@@ -215,13 +215,14 @@ skips it.
     their body in `underNode()`. Check support per command, never per tool.
     Wrangler's `createTestHarness()` hits the same bug: under bun it answers
     every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
-    bun 1.4.4, node 26.13.1). That holds `test:workerd` on node.
-    `routes:check`, `browser:check` and `act:check` left on 2026-12-04
-    for the bare workerd boot (tools/lib/workerd-boot.ts), and
-    `routes:check:remote` on 2026-12-05 for a preview URL; under bun, the
-    harness had made `browser:check` read the 503 as an unstyled page and exit 2 (BLIND).
+    bun 1.4.4, node 26.13.1). `canary-wrangler.ts` still runs it on node.
+    `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
+    bare workerd boot (tools/lib/workerd-boot.ts), `routes:check:remote` on
+    2026-12-05 for a preview URL, and `test:workerd` for `workerd test`; under
+    bun, the harness had made `browser:check` read the 503 as an unstyled page
+    and exit 2 (BLIND).
     When the `fetch-honours-dispatcher` watch in
-    `tools/lib/upstream-watches.ts` reads landed, rerun `test:workerd` under bun.
+    `tools/lib/upstream-watches.ts` reads landed, rerun the canary harness under bun.
     `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 
@@ -1498,6 +1499,21 @@ skips it.
     to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
     joins them, and a token it can't place is dropped rather than guessed.
     Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
+
+129. **Identical documents don't mean identical serving.** paint:diff read
+    no changed page in 54 of its 60 runs before 2026-12-06 and still spent
+    a median 258 s in Chrome on its controls and placebo pages. The
+    placebos are there because a document hash can't see Worker time, Early
+    Hints or what a page fetches after load, so skipping on "no document
+    changed" would blind them. The skip in `tools/paint-diff.ts` instead
+    hashes everything the boot reads (`SERVED` in
+    `tools/lib/changed-pages.ts`): the Worker bundle, its staged sources and the assets
+    under `.build/`, the generated config, the Counter and `bun.lock`. No staged
+    import leaves `.build/`, and the build stamps no commit or time into it.
+    If paint-serve starts reading another path, add it to `SERVED`. The
+    control `paint-diff-hashes-the-staged-worker` drops `.build/worker`, the
+    bundle wrangler uploads, from the hash.
+    Checked by: `tools/tests/contract-paint-diff-skips-only-identical-served-bytes.test.ts`.
 
 130. **A baseline validate already ran is a second run of the same proof.**
     `bun run controls` ran every distinct check once, serially, before
