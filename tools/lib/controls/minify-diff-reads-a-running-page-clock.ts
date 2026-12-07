@@ -5,8 +5,8 @@ import type { ControlFile } from "../controls.ts";
 // stepped clock every click reads 100%; on Chrome's own clock the two events
 // share a tick on most clicks and the bar reads 0%. Eight records on one
 // build of 2026-12-07 read 0% on 74 of 88 clicks without the stepped clock,
-// and no record read 100% on all 11 (gotcha 133). About a minute: a build
-// and one page.
+// and no record read 100% on all 11; the CI-mode run caught it at 4 of 11
+// (gotcha 133). About a minute: a build and one page.
 const CHECK = [
   "const page = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'));",
   'const widths = page.steps.flatMap((s) => [...s.dom.matchAll(/moderate \\(today\\)<\\/span><span class="sp-bar" style="width: ([0-9.]+)%;/g)].map((m) => m[1]));',
@@ -17,6 +17,7 @@ const CHECK = [
 
 export const control: ControlFile = (kit) => ({
   id: "minify-diff-reads-a-running-page-clock",
+  gotcha: 133,
   plants:
     "the page differential leaves performance.now on Chrome's clock again, so a timing demo reads differently in each record and a re-pick PR blames the minifier",
   mutations: [
