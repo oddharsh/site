@@ -5,6 +5,7 @@
 //   bun run controls -- floor fonts  only ids containing "floor" or "fonts"
 //   bun run controls -- --list       print the registry and stop
 //   bun run controls -- --shard=1/2  the first of two halves, split by check
+//   bun run controls -- --changed=HEAD^1  only what the diff since HEAD^1 reaches
 //
 // Each control runs in its own copy-on-write clone of this tree (one
 // clonefile(2), ~130 ms for the whole worktree on 2026-10-29), so a planted
@@ -32,7 +33,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { cloneTree } from "./lib/clone-tree.ts";
-import { CONTROLS, PROVEN_BY_VALIDATE, plant, shard } from "./lib/controls.ts";
+import { CONTROLS, PROVEN_BY_VALIDATE, plant, reached, shard } from "./lib/controls.ts";
 import type { Control } from "./lib/controls.ts";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -45,7 +46,14 @@ if (shardArg && (!part || Number(part[1]) > Number(part[2]))) {
   console.error(`controls: ${shardArg} is not --shard=<i>/<n> with 1 <= i <= n`);
   process.exit(2);
 }
-const selected = part ? shard(matched, Number(part[1]), Number(part[2])) : matched;
+const since = args.find((a) => a.startsWith("--changed="))?.slice("--changed=".length);
+const diff = since ? execFileSync("git", ["diff", "--name-only", since, "HEAD"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean) : null;
+const inReach = diff ? reached(matched, diff) : matched;
+if (since && !inReach.length) {
+  console.log(`controls: nothing since ${since} touches a control, its check, what it plants or the runner; a push plants every one`);
+  process.exit(0);
+}
+const selected = part ? shard(inReach, Number(part[1]), Number(part[2])) : inReach;
 
 if (args.includes("--list")) {
   for (const c of CONTROLS) console.log(`${c.id.padEnd(36)} ${c.gotcha ? `gotcha ${c.gotcha}`.padEnd(11) : "".padEnd(11)} ${c.plants}`);
