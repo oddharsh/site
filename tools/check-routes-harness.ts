@@ -36,7 +36,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createTestHarness } from "wrangler";
-import { writeSiteConfigFile } from "./lib/site-config.ts";
+import { writeCounterConfigFile, writeSiteConfigFile } from "./lib/site-config.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values, positionals } = parseArgs({
@@ -61,7 +61,7 @@ const config = positional || "./" + (await writeSiteConfigFile({ localOnly: true
 // binding names a service nobody defined. So the counter boots beside the site:
 // the site stays first, which is the one the harness URL serves.
 const server = createTestHarness({
-  workers: [{ configPath: config, prebuiltWorkerDir: values.prebuilt }, { configPath: `${root}counter/wrangler.jsonc` }],
+  workers: [{ configPath: config, prebuiltWorkerDir: values.prebuilt }, { configPath: `${root}${await writeCounterConfigFile()}` }],
 });
 
 let code = 1;

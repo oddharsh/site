@@ -35,6 +35,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { FARM, stage, watchClientSources } from "./dev-stage.ts";
+import { writeCounterConfigFile } from "./lib/site-config.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const REGISTRY = resolve(ROOT, ".wrangler", "dev-registry");
@@ -69,7 +70,7 @@ mkdirSync(REGISTRY, { recursive: true });
 const [port, inspector] = [await freePort(), await freePort()];
 const counter = spawn(
   process.execPath,
-  [WRANGLER, "dev", "-c", "counter/wrangler.jsonc", "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector)],
+  [WRANGLER, "dev", "-c", await writeCounterConfigFile(), "--ip", "127.0.0.1", "--port", String(port), "--inspector-port", String(inspector)],
   { cwd: ROOT, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_REGISTRY_PATH: REGISTRY } },
 );
 

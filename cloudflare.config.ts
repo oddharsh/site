@@ -275,7 +275,7 @@ const worker = defineWorker({
     SOCIAL_DB: bindings.d1({ name: "aadhar-social", id: "b3ab51c4-da04-40ec-9b36-c7e06611f4ab" }),
 
     // The Counter Durable Object lives in the aadhar-counter Worker (counter/)
-    // since the 2026-09-29 transfer (counter/wrangler.jsonc): this Worker binds it
+    // since the 2026-09-29 transfer (counter/cloudflare.config.ts): this Worker binds it
     // there and no longer implements it, which is what lets it have preview
     // URLs. Same class name, same instances, same storage: the namespace moved
     // by transfer, so "homepage-visits" and every coffee-slot claim came with it.

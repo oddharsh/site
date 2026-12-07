@@ -85,7 +85,7 @@ jobs:
           BRANCH="chore/compat-date"
           TITLE="chore(workers): bump compatibility date to $TARGET"
           git checkout -B "$BRANCH"
-          git add -u -- cloudflare.config.ts counter/wrangler.jsonc cal/wrangler.test.toml cf-garage/cloudflare.config.ts lwe-ask/cloudflare.config.ts lens-reader/cloudflare.config.ts
+          git add -u -- cloudflare.config.ts counter/cloudflare.config.ts cal/wrangler.test.toml cf-garage/cloudflare.config.ts lwe-ask/cloudflare.config.ts lens-reader/cloudflare.config.ts
           git -c core.hooksPath=/dev/null commit -m "$TITLE" -m "Opened by .github/workflows/compat-pin.yml."
           git -c core.hooksPath=/dev/null push --force origin "$BRANCH"
 
