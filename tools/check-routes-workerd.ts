@@ -3,8 +3,8 @@
 //
 //   bun run perf-budget && bun run routes:check
 //
-// It hands the wrangler dry-run bundle (.build/.perfbudget/index.js, which
-// perf-budget writes) to `workerd serve`, the binary the pinned wrangler
+// It hands the Build Output bundle (.cloudflare/output/v1/workers/default/bundle/index.js,
+// which perf-budget writes) to `workerd serve`, the binary the pinned wrangler
 // resolves, and runs verify-routes.ts against it. Until 2026-12-04 routes:check
 // booted the Worker through wrangler's createTestHarness instead, which is
 // Miniflare: a Node process that writes workerd's config, shims bindings and
@@ -47,7 +47,7 @@ const GAPS: ReadonlyMap<string, Gap> = new Map([
   ["/coffee/pick", { why: "COUNTER binds a class in aadhar-counter (script_name), which serve refuses", link: "https://github.com/oddharsh/site/issues/2041" }],
 ]);
 
-const { values } = parseArgs({ options: { prebuilt: { type: "string", default: ".build/.perfbudget" } } });
+const { values } = parseArgs({ options: { prebuilt: { type: "string", default: ".cloudflare/output/v1/workers/default/bundle" } } });
 if (!existsSync(join(root, values.prebuilt, "index.js"))) {
   console.error(`routes:check: no ${values.prebuilt}/index.js. Run \`bun run perf-budget\` first; it writes the dry-run bundle this serves.`);
   process.exit(2);
@@ -65,21 +65,21 @@ const scratch = mkdtempSync(join(tmpdir(), "routes-workerd-"));
 let code = 1;
 try {
   const served = await startWorkerd(["serve", configPath, "--experimental", "-s", "http=127.0.0.1:0", "--data-dir", join(scratch, "data")], root, ["http"]);
-  const rows = (() => {
+  const rows = await (async () => {
     try {
       return verify(`http://127.0.0.1:${served.ports.get("http")}`, "rows.json");
     } finally {
-      served.stop();
+      await served.stop();
     }
   })();
   const { known, fresh, stale } = sortRows(rows, GAPS);
 
   const whole = await bootSite({ bundle: values.prebuilt, seed: false });
-  const wholeRows = (() => {
+  const wholeRows = await (async () => {
     try {
       return verify(whole.url, "whole.json");
     } finally {
-      whole.stop();
+      await whole.stop();
     }
   })();
   const broken = wholeRows.filter((row) => !row.pass && !row.flaky);

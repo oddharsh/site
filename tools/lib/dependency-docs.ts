@@ -29,6 +29,8 @@ export const DOC_ALIASES = [
   { prose: "Lightning CSS", pkg: "lightningcss" },
   { prose: "@types/bun", pkg: "@types/bun" },
   { prose: "@cloudflare/config", pkg: "@cloudflare/config" },
+  { prose: "@cloudflare/build-output-utils", pkg: "@cloudflare/build-output-utils" },
+  { prose: "cf", pkg: "cf" },
   // playwright-core left VERSIONLESS on 2026-09-10. Its exemption rested on two
   // claims and one had gone stale: "only gen-og-cards.ts uses it, no CI job and
   // no deploy path touches it" was true when written and had grown to nine
@@ -39,6 +41,7 @@ export const DOC_ALIASES = [
   { prose: "playwright-core", pkg: "playwright-core" },
   { prose: "everystate", pkg: "everystate" },
   { prose: "acorn", pkg: "acorn" },
+  { prose: "@jridgewell/sourcemap-codec", pkg: "@jridgewell/sourcemap-codec" },
 ];
 
 // Documented on purpose WITHOUT a version, each for a stated reason. An entry
