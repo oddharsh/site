@@ -25,7 +25,7 @@ const repo = fileURLToPath(ROOT);
 
 const STATIC = /^\s*import\s+(type\s+)?([^'"]*?)\s*from\s*["'](\.[^"']+)["']|^\s*import\s*["'](\.[^"']+)["']/gm;
 // No quote ahead of import( on its line, so this file's own fixtures, which
-// quote that shape, aren't read as imports (harness-tests.ts does the same).
+// quote that shape, aren't read as imports.
 const DYNAMIC = /^[^'"`\n]*\bimport\(\s*["'](\.[^"']+)["']\s*\)/gm;
 
 const TYPE_SPECIFIER = /^type\s+[\w$]+(?:\s+as\s+[\w$]+)?$/;

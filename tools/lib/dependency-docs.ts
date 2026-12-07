@@ -29,6 +29,10 @@ export const DOC_ALIASES = [
   { prose: "Lightning CSS", pkg: "lightningcss" },
   { prose: "@types/bun", pkg: "@types/bun" },
   { prose: "@cloudflare/config", pkg: "@cloudflare/config" },
+  { prose: "@cloudflare/build-output-utils", pkg: "@cloudflare/build-output-utils" },
+  { prose: "cf", pkg: "cf" },
+  { prose: "workerd", pkg: "workerd" },
+  { prose: "esbuild", pkg: "esbuild" },
   // playwright-core left VERSIONLESS on 2026-09-10. Its exemption rested on two
   // claims and one had gone stale: "only gen-og-cards.ts uses it, no CI job and
   // no deploy path touches it" was true when written and had grown to nine
@@ -37,6 +41,9 @@ export const DOC_ALIASES = [
   // an argument about the BROWSER rather than about the library, and the library
   // is the half a lockfile can hold still.
   { prose: "playwright-core", pkg: "playwright-core" },
+  { prose: "everystate", pkg: "everystate" },
+  { prose: "acorn", pkg: "acorn" },
+  { prose: "@jridgewell/sourcemap-codec", pkg: "@jridgewell/sourcemap-codec" },
 ];
 
 // Documented on purpose WITHOUT a version, each for a stated reason. An entry
@@ -45,6 +52,10 @@ export const VERSIONLESS = new Map<string, string>([
   [
     "av2-tone",
     "a git dependency pinned to a full commit sha of github.com/oddharsh/av2-tone since 2026-10-14: the AV2 tooling that moved out of tools/photos (the pinned libavif + AVM build, the tuned encoder patches, the WebAssembly decoder, GDF on Metal), unpublished on npm (its package.json is private), so the sha in package.json is the identity and bun.lock records the tarball's sha512. It is version 0.0.0 by design until the Rust decoder publishes to crates.io, and the prose names the shape rather than a number",
+  ],
+  [
+    "spokeshave",
+    "a git dependency pinned to a full commit sha of github.com/oddharsh/spokeshave since 2026-11-21: the minifier portfolio (Oxc, SWC, terser and two chains, judged by brotli bytes and an effect-trace oracle) whose picks config/minify-picks.json records. Unpublished on npm (its package.json is private), so the sha in package.json is the identity and bun.lock records the tarball's sha512. It is version 0.0.0, and the prose names the shape and the engine pins it carries rather than its own number",
   ],
   [
     "timbrado",

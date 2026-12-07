@@ -86,8 +86,13 @@ jobs:
     timeout-minutes: 30
 
     steps:
+      # Depth 2: a pull request checks out its merge commit, whose first
+      # parent is the base tip, so the workerd lane's `--since=HEAD^1` diffs
+      # exactly what the PR changes.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       # wrangler and the route oracle run under node (gotcha 38). It overlaps
       # bun's install; its PATH change lands at the wait below. Bun stays in
@@ -95,7 +100,7 @@ jobs:
       # inner step and calls it in the next.
       - name: Set up Node.js
         id: node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         background: true
         with:
           node-version-file: .node-version
@@ -249,11 +254,14 @@ jobs:
           path: served-manifest.json
           if-no-files-found: error
 
-      # Reads .build/.perfbudget and writes only .wrangler.site.local.jsonc,
-      # which nothing in the suite touches, so the two overlap.
-      - name: Verify route surface against a local Worker
+      # The route oracle against the perf-budget bundle in bare `workerd serve`,
+      # with no Miniflare (tools/check-routes-workerd.ts). Writes only
+      # .wrangler.workerd.jsonc and a mkdtemp and binds port 0, so it overlaps
+      # the suite. Until 2026-12-04 a Miniflare run of the same oracle sat beside
+      # it; they agreed on all 8 CI runs that had both.
+      - name: Verify route surface against bare workerd
         id: routes
-        run: bun run routes:check --prebuilt .build/.perfbudget
+        run: bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle
         background: true
 
       - name: Wait for the runtime types
@@ -283,9 +291,11 @@ jobs:
       # A pull request runs the test files its diff can reach, from the map
       # test-inputs.yml traces nightly on main (a PR's cache scope falls back to
       # main). Only a pull request restores one, so a push to main, the commit
-      # promote-production ships, runs the whole suite. Replayed over 40 merged
-      # PRs on 2026-10-31: 7,383 of 10,600 file runs; docs and design PRs ran
-      # 14 to 52 of 265 files, worker changes all of them.
+      # promote-production ships, runs the whole suite. Replayed over the 40
+      # merges to 39715522 on 2026-11-22: 7,742 of 12,280 file runs, where it
+      # had crept to 11,949 of 12,240; an edit to one route handler runs 45 to
+      # 158 of 307 files, and a PR that adds or removes a file still runs all
+      # of them (gotcha 111).
       - name: Restore the test input map
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -295,8 +305,30 @@ jobs:
           restore-keys: test-inputs-
 
       # With no map, or a change to how the suite runs, this is `bun run test`.
+      # --sample 5 also runs 1 in 5 of the files it would skip, a slice that
+      # turns with the merge commit, so a read no trace saw still runs every
+      # few pushes (the same shape as browser:check's --sample).
       - name: Run the contract suite
-        run: bun tools/test-inputs.ts run --map test-inputs.json
+        run: bun tools/test-inputs.ts run --map test-inputs.json --sample 5
+
+      # The contract tests of shipped code, again inside `workerd test`, sorted
+      # against config/workerd-gaps.json; a new difference or a stale gap fails
+      # it. Reads .build/ and writes only a mkdtemp. It ran only locally until
+      # 2026-12-04 and rotted twice (#2053). 19 to 24 s on an M-series laptop.
+      # After the suite rather than beside it: three of its tests hold wall-clock
+      # budgets (lens-element-scans, webmention, lazy-tag-scans), and at load
+      # average 200+ on 14 cores they failed in 2 of 5 runs (#2061). So a pull
+      # request runs only the lane tests the suite picked above, or all of them
+      # when the lane's own machinery moved (lanePick in tools/lib/workerd-lane.ts);
+      # a push, with no map, picks every file. 21 s median on the critical path
+      # of PR validate on 2026-12-07, after #2061.
+      - name: Run shipped code's contract tests in workerd
+        env:
+          LANE_PICK: ${{ runner.temp }}/lane-pick.txt
+          PICK: ${{ github.event_name == 'pull_request' && format('--pick={0}/lane-pick.txt --since=HEAD^1', runner.temp) || '' }}
+        run: |
+          if [ -n "$PICK" ]; then bun tools/test-inputs.ts select --map test-inputs.json --sample 5 > "$LANE_PICK"; fi
+          bun run test:workerd -- $PICK
 
       # Every background step above joins here, and one that failed fails this
       # step by name. Actions would also join them implicitly before post-job
@@ -329,7 +361,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -350,18 +382,31 @@ jobs:
   # tree; this proves they can still fail. Its own runner because it plants in
   # place (CI=true; the checkout is private) and validate's background steps
   # read the same tree, and continue-on-error because a blind guard is a
-  # finding about the checks, never a reason to hold up a release.
+  # finding about the checks, never a reason to hold up a release. A push
+  # splits it across two runners, because promote-production waits for the
+  # whole run and this was its longest job (460 s on 2026-12-07). A pull
+  # request keeps one runner and plants only the controls its diff reaches
+  # (reached() in tools/lib/controls.ts), since nothing required waits on it
+  # and the push after merge plants every one.
   controls:
-    name: controls
+    name: controls${{ matrix.shard != '1/1' && format(' ({0})', matrix.shard) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'push' && '["1/2", "2/2"]' || '["1/1"]') }}
     steps:
+      # Depth 2: a pull request checks out its merge commit, whose first
+      # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -371,8 +416,27 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # The paint-diff and minify-diff controls launch the chromium-headless-shell
+      # playwright-core pins (diffChannel in tools/lib/browser-channel.ts).
+      - name: Install the headless shell
+        run: bun x playwright-core install chromium-headless-shell
+
+      # The route-handler controls run the suite narrowed the way validate
+      # does on a pull request, so they need the same map (gotcha 111).
+      - name: Restore the test input map for the controls
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-inputs.json
+          key: test-inputs-${{ github.sha }}
+          restore-keys: test-inputs-
+
+      # One worker per vCPU; tools/controls.ts gives each its own tree.
       - name: Plant each guard's defect
-        run: bun run controls
+        env:
+          CONTROLS_JOBS: 4
+          PICK: ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+        run: bun run controls -- --shard=${{ matrix.shard }} $PICK
 
   # Opens every manifest page in Chrome and reads what a visitor's browser
   # would: sideways scroll at phone widths, layout shift after paint, Intl
@@ -382,16 +446,23 @@ jobs:
   # Worker, about two minutes on top of the install, and continue-on-error
   # because a page that shifts is a finding to fix, never a reason to hold up a
   # release. One job per viewport: the two load each page apart, so splitting
-  # halves the sweep and a failure names phone or desktop.
+  # halves the sweep and a failure names phone or desktop. A third leg reads
+  # the phone widths in WebKit, the engine every browser on an iPhone runs: it
+  # draws text and selects wider than Chrome does, and 15 pages that passed in
+  # Chrome scrolled sideways in it at 320px (gotcha 109). WebKit comes from the
+  # pinned playwright-core, so its build moves only when that pin does.
   browser-check:
-    name: browser check (${{ matrix.viewport }})
+    name: browser check (${{ matrix.viewport }}${{ matrix.engine == 'webkit' && ', WebKit' || '' }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        viewport: [phone, desktop]
+        include:
+          - { viewport: phone, engine: chromium }
+          - { viewport: desktop, engine: chromium }
+          - { viewport: phone, engine: webkit }
     steps:
       # Depth 2: a pull request checks out its merge commit, whose first
       # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
@@ -402,7 +473,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -417,10 +488,105 @@ jobs:
       # the file map can't place a change, the base is built beside HEAD and
       # only pages served differently are read. Replayed over 60 merges on
       # 2026-11-17: 3,320 page reads by the map alone, 626 with the diff.
+      - name: Install WebKit
+        if: matrix.engine == 'webkit'
+        run: bun node_modules/playwright-core/cli.js install --with-deps webkit
+
       - name: Read the pages in a browser
         env:
           PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
-        run: bun run browser:check -- --viewport ${{ matrix.viewport }} $PICK
+        run: bun run browser:check -- --viewport ${{ matrix.viewport }} --engine ${{ matrix.engine }} $PICK
+
+  # Operates every control on the pages it reads once, at 390px, and reads what each
+  # press caused: a thrown error, nothing at all, a task that blocks past
+  # 300 ms under throttle, a page left wider than the phone
+  # (tools/check-interactions.ts, gotcha 108). browser:check stops when a page
+  # has loaded; this is everything after. Its own runner for the same reason
+  # (it builds and boots its own Worker, about three minutes on top of the
+  # install) and continue-on-error on the same terms: a dead button is a
+  # finding to fix, never a reason to hold up a release.
+  act-check:
+    name: act check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      # Depth 2 for HEAD^1, as in browser-check.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # A pull request operates the pages its diff reaches and 1 in 5 of the
+      # rest, picked as browser-check picks them; a push to main operates
+      # every page. Replayed over 20 merges on 2026-11-28: 1,559 page reads
+      # before, 619 after.
+      - name: Operate the controls
+        env:
+          PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
+        run: bun run act:check -- $PICK
+
+  # The route oracle's `remote` rows (production R2 and KV content, the
+  # signing secret) against the preview URL Workers Builds mints for the pull
+  # request's head (tools/check-routes-preview.ts). It needs a GitHub read and
+  # no Cloudflare credential. The preview shares production's stores and its
+  # guard (src/worker/lib/preview.ts) lets a GET through, so the rows whose GET
+  # writes (/lens/fetch and /lens/shot, `writesOnGet` in verify-routes.ts)
+  # stay out of this run. Pull requests from this repository only,
+  # since Workers Builds builds no forks, and never on a push: a push to main
+  # would make promote-production.yml, which waits for this workflow, wait on
+  # the build too. HEAD^2 of the merge checkout is the head, the commit the
+  # preview runs; the rows come from the merge, as every other job tests it.
+  # continue-on-error because production content drifting under a row is a
+  # finding, never a reason to hold up a release. --unless-serving builds the
+  # base beside the merge and stops when every served byte matches and the
+  # rows didn't move (probeReason in tools/lib/changed-pages.ts): that preview
+  # runs what production runs, and the build costs less than the 47 to 387 s
+  # its first three runs spent waiting for Workers Builds.
+  routes-remote:
+    name: routes remote
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      # Depth 2 for HEAD^2, the pull request's head.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Probe the remote rows on the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run routes:check:remote -- HEAD^2 --wait 600 --unless-serving HEAD^1
 
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts

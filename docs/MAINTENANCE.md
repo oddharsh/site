@@ -5,23 +5,36 @@ with the exact command and the gotcha that bit me last time. Deep design notes
 and the full conventions list live in [CLAUDE.md](../CLAUDE.md); this is the ops sheet.
 
 One site Worker, with three source islands:
-- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` + `wrangler.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28; docs/GOTCHAS.md gotcha 48): it points `main` + `assets.directory` at `.build/public` and runs `build.ts` via its `build.command`, so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, projected to a gitignored `.wrangler.dev.jsonc` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
-- **cal/** (coffee booking module): **LIVE** at `aadhar.sh/coffee`, dispatched by the same `aadhar-sh` Worker. Availability still serves from an SWR calendar snapshot (KV `cal:busy`, 2s upstream deadline, stale fallback); the GET page edge-caches 30s; booking fails closed if the calendar can't be vouched for. See [cal/README.md](../cal/README.md). `cal/wrangler.test.toml` is test-only; it is not a deployment target.
+- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` + `wrangler.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28; docs/GOTCHAS.md gotcha 48): it points `main` + `assets.directory` at `.build/public` and runs `build.ts` via its `build.command`, so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, booted in bare workerd by `bun run dev` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
+- **cal/** (coffee booking module): **LIVE** at `aadhar.sh/coffee`, dispatched by the same `aadhar-sh` Worker. Availability still serves from an SWR calendar snapshot (KV `cal:busy`, 4s upstream deadline, stale fallback); the GET page edge-caches 30s; booking fails closed if the calendar can't be vouched for. See [cal/README.md](../cal/README.md). `cal/wrangler.test.toml` is test-only; it is not a deployment target.
 - **serendipity/** (event dashboard module): **LIVE** at `aadhar.sh/serendipity`, dispatched by the same `aadhar-sh` Worker. Its D1, secrets, route-specific CSP, and dashboard cache policy remain isolated in the module and shared root bindings.
 
 [`wrangler.config.ts`](../wrangler.config.ts) runs `bun tools/build.ts` before uploading
-`.build/src/worker/index.ts` and `.build/public`. Local development uses
+`.build/worker/index.js` (the Worker, bundled and minified by the build's step 9) and `.build/public`. Local development uses
 [`config/dev/`](../config/dev/cloudflare.config.ts), which spreads the production
 config and overrides only the entrypoint, the assets directory, the build and
 the cache, so a binding, route or cron added to `cloudflare.config.ts` reaches
 dev with no second edit. `bun run dev` (`tools/dev.ts`) assembles
-`.dev-assets`, starts aadhar-counter in its own `wrangler dev`, then runs
-`cf dev` in `config/dev/`, which reads that pair natively; both share one dev
-registry under `.wrangler/dev-registry`, so COUNTER reads `[connected]`. It
-needs the `cf` CLI once per machine (`bun add -g cf`), and arguments after
-`--` go to `cf dev`, which accepts only `--port`, `--host`, `--mode` and
-`--local`. `bun run dev:remote` still boots the JSON projection
-(`.wrangler.dev.jsonc`), since its remote overrides are written against it.
+`.dev-assets`, bundles the readable Worker source, and boots it in one bare
+workerd process with aadhar-counter beside it, through the capnp config the
+test lane boots (`tools/lib/workerd-boot.ts`). It serves on
+`127.0.0.1:8787` with the inspector on `9229` (`-- --port N --inspector-port
+N`), keeps D1, KV, R2 and Durable Object state in `.wrangler/workerd-dev/data`
+(delete it to reset), binds `.dev.vars` as secrets, and on a Worker or counter
+edit rebundles and restarts workerd, about 225 ms from save to the new
+response (`tools/dev.ts` has the measurement against `--watch`). Assets are
+read through the farm per request, so they need no rebuild. BROWSER, IMAGES,
+AI and the Analytics Engine datasets have no local simulation and stay
+unbound.
+
+There is no remote-bindings dev mode. `bun run dev:remote` ran `wrangler dev`
+with KV, R2 and Browser remote until 2026-12-07, and `routes:check:remote`
+covers the rows that need production data. Bare workerd can run the client half of a remote
+binding (Miniflare's `remote-proxy-client.worker.js`, a plain Worker fed a
+connection string), but the connection string comes from a proxy Worker that
+wrangler's `startRemoteProxySession` uploads to the account as a preview.
+A workerd version means uploading that proxy ourselves over the REST
+API and wiring one client service per remote binding into the capnp config.
 
 A merge passes through CI, branch promotion, version upload, and a traffic ramp.
 Follow the [release path](#cicd-release-path) below; an uploaded version alone
@@ -115,18 +128,34 @@ Run these from the repository root. `wrangler versions secret put` creates a
 new Worker version with the updated secret; production keeps its current version
 until you deploy the new one. See [Cloudflare's secrets documentation](https://developers.cloudflare.com/workers/configuration/secrets/).
 
-The command copies the latest uploaded version, which may be a branch preview.
-Before rotating, inspect that version's source and bindings. After the final
-secret update, inspect the returned version ID and promote that exact version:
+The command copies the code of the newest uploaded version, and every branch
+push uploads one, so the newest is often an unmerged PR. Before setting a
+secret, compare what serves with what is newest:
 
 ```bash
-bun run wrangler:site versions view <version-id>
+bun run wrangler:site deployments status
+bun run wrangler:site versions list
+```
+
+If the newest version is the one serving 100%, the version the last
+`secret put` returns is production's code plus the new secrets. Promote that
+exact version:
+
+```bash
 bun run deploy:promote --version <version-id> --steps 100 --dry-run
 bun run deploy:promote --version <version-id> --steps 100
 ```
 
 The 100% step avoids serving two signing secrets during the transition.
-Review the dry-run target before moving traffic. Secret values stay out of Git.
+Review the dry-run target before moving traffic.
+
+If a branch preview is newest, don't promote: that ships its unmerged code.
+Leave the returned version unserved. Each new version copies the newest one's
+secrets, so they go live with the next production deploy. On 2026-11-28 the
+newest version was PR 1933's branch preview while production served
+`ab7189f9`; the version a `secret put` built from that preview still listed
+`WORK_CALENDAR_SLUG`, set long before the preview existed. Secret values stay
+out of Git.
 
 ### Change the availability calendar (`ICAL_URL`)
 
@@ -163,8 +192,10 @@ bun run wrangler:site versions secret put WORK_CALENDAR_URL
 bun run wrangler:site versions secret put WORK_CALENDAR_SLUG
 ```
 
-Deploy the version returned by the second command; it carries both changes.
-Verify the new path without following the redirect and confirm that the old
+The second command returns a version that carries both changes. Promote it
+only if the check [above](#rotate-cals-calendar-or-approval-secret) found the
+serving version newest; otherwise both go live with the next release. Verify
+the new path without following the redirect and confirm that the old
 path no longer matches:
 
 ```bash
@@ -176,6 +207,18 @@ The response should be `302` with the expected Google Calendar `Location` for
 the new path, and the old path should be `404`. Do not put either value in
 GitHub or in a public page.
 
+A second unlisted link lives beside it in `CALENDAR_LINK_SLUG` and
+`CALENDAR_LINK_URL`. Its destination is the full
+`https://calendar.google.com/calendar/.../appointments/schedules/...` URL,
+since there is no short link to resolve. Both are optional: while either is
+unset the path 404s and the work-calendar slug keeps working. Set them the
+same way, URL first:
+
+```bash
+bun run wrangler:site versions secret put CALENDAR_LINK_URL
+bun run wrangler:site versions secret put CALENDAR_LINK_SLUG
+```
+
 ### Rotate the Cal approval/decline signing secret (`SIGNING_SECRET`)
 
 Generate a new value and replace the Worker secret:
@@ -184,7 +227,8 @@ Generate a new value and replace the Worker secret:
 openssl rand -hex 32 | bun run wrangler:site versions secret put SIGNING_SECRET
 ```
 
-Deploy the returned version to 100% as above. Once it serves all traffic,
+Deploy the returned version to 100% as above, or let the next release carry it
+when a branch preview was newest. Once it serves all traffic,
 outstanding approve, decline, and location links signed with the previous secret
 are invalid. Bookings remain; handle pending requests manually or let them expire
 after `PENDING_TTL_DAYS`.
@@ -192,6 +236,27 @@ after `PENDING_TTL_DAYS`.
 For a routine rotation, send one throwaway booking after the change and verify
 that the new approval link works. For an emergency rotation, prioritize the
 rotation and treat all previously emailed links as compromised.
+
+### Rotate or extend AadharshBot's signing keys
+
+Each key in `public/.well-known/http-message-signatures-directory` carries `nbf`
+and `exp` in seconds, with `exp` at most a year out.
+`contract-web-bot-auth-keys-expire-60-days-out` fails every PR from 60 days
+before the soonest `exp`. Either answer clears it:
+
+- **Extend.** Move that key's `exp` forward, under a year out, and deploy.
+- **Rotate.** Put the new secret in with
+  `bun run wrangler:site versions secret put RN_SIGNING_KEY_JWK` (or
+  `RN_SIGNING_KEY_MLDSA_JWK` for sig2), and in the same change replace the
+  public key in the directory, with `kid` set to its RFC 7638 thumbprint, `nbf`
+  set to the deploy time and a new `exp`. The handler 503s whenever a secret
+  and its published key disagree, so both land in one version: set the secret
+  while that PR waits, then merge it next, so its release is the next
+  production deploy. Promoting the `secret put` version instead would pair the
+  new secret with whatever code was newest, and any other release in between
+  pairs it with the old public key.
+  The handler also allows exactly one Ed25519 key, so this is a hard cut rather
+  than the draft's overlap of old and new keys.
 
 ## CI/CD release path
 
@@ -220,39 +285,53 @@ rotation and treat all previously emailed links as compromised.
 
 cf-garage, lwe-ask, lens-reader and aadhar-counter each get their own Workers
 Builds trigger, connected to this repository. `bun tools/aux-builds.ts` prints
-the plan and `--apply` creates them through Cloudflare's `cf` CLI; it skips a
-Worker that already has a trigger. Run it from a workstation logged in with
-`bun run cf auth login`, because nothing in CI can do this: its token is read-only
-by design. The dashboard path (Workers & Pages > the Worker > Settings > Builds)
-works too. Every trigger uses the same settings except the variable and the
-watch paths:
+the plan and `--apply` creates them through Cloudflare's `cf` CLI. For a Worker
+that already has a trigger, it changes only the watch paths, to match the file.
+Run it from a workstation logged in with `bun run cf auth login`, because
+nothing in CI can do this: its token is read-only by design. The dashboard path
+(Workers & Pages > the Worker > Settings > Builds) works too. Every trigger
+uses the same settings except the variable and the watch paths:
 
 | setting | value |
 |---|---|
-| Root directory | `.` (the install has to run at the root, where the pinned wrangler is) |
+| Root directory | `.` (the install has to run at the root, where the pinned cf and wrangler are) |
 | Production branch | `production`, so a Worker redeploys only after a merged, CI-green commit is promoted |
 | Non-production branch builds | off |
 | Build command | blank |
-| Deploy command | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` |
-| Build variables | `SKIP_DEPENDENCY_INSTALL=true`, `WRANGLER_CWD=<the Worker's directory>` |
+| Deploy command | the Worker's wrapper, below |
+| Build variables | `SKIP_DEPENDENCY_INSTALL=true`, and the wrapper's directory variable set to the Worker's directory |
 
-| Worker | `WRANGLER_CWD` | build watch paths (include) |
-|---|---|---|
-| cf-garage | `cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
-| lwe-ask | `lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
-| lens-reader | `lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
-| aadhar-counter | `counter` | `counter/*`, `cal/src/reservation.ts`, `src/worker/lib/*` |
+| Worker | Deploy command | directory variable | build watch paths (include) |
+|---|---|---|---|
+| cf-garage | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
+| lwe-ask | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
+| lens-reader | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` | `WRANGLER_CWD=lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
+| aadhar-counter | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
+
+cf-garage, lwe-ask and aadhar-counter deploy through cf since 2026-12-07,
+built in this repo: `tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
+(`tools/lib/worker-bundle.ts`), writes `<dir>/.cloudflare/output/v1/`, and
+`deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`, so cf
+never hands the build to wrangler. With `WORKER_DIR` set, the wrapper refuses
+anything else. The counter's `unsafe.metadata.code_update_strategy` rides in
+`worker.config.json`, and cf sends it in the upload's metadata exactly as
+wrangler did (key order aside, 2026-12-07). lens-reader hasn't moved yet: its
+dependencies sit behind its own lockfile. `deploy-wrangler.sh` goes when it
+moves. `aux-builds.ts` reports a live deploy command that differs from
+this table and leaves it for the dashboard.
 
 The watch paths are each Worker's own directory plus everything outside it
 that it imports. If a Worker gains an import from somewhere else, add that
-path here, in `tools/aux-builds.ts` and on the live trigger, or a change there won't redeploy it.
+path here and in `tools/aux-builds.ts`, then run
+`bun tools/aux-builds.ts --apply`, which brings the live trigger's watch
+paths in line. Until then, a change there won't redeploy it.
 `bun.lock` is left out on purpose: the nightly wrangler bump would otherwise
 redeploy all four with unchanged code. The counter's deploy must stay
 `deploy` (never `versions upload`), because it owns a Durable Object.
 
 Stage each one the way the site's commands were staged: connect it, then
-confirm the first build's log shows `running /…/node_modules/wrangler/…` from
-the Worker's directory before relying on it.
+confirm the first build's log shows the wrapper's `running /…/node_modules/…`
+line naming the Worker's directory before relying on it.
 
 To run CI manually, select the desired branch in Actions, or run
 `gh workflow run ci.yml --ref <branch>`. All validation jobs check out the
@@ -263,14 +342,17 @@ group so they can recover from a stuck PR run.
 
 Workers Builds uses the settings declared under `release` in
 [`config/infra.json`](../config/infra.json): branch `production`, repository root
-`.`, an empty Build command, and this Deploy command:
+`.`, an empty Build command, and these two Deploy commands:
 
 ```sh
-bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false
+bash .github/deploy-cf.sh deploy --provision=false   # production
+bash .github/deploy-cf.sh workers versions create   # non-production branches
 ```
 
-The wrapper invokes the installed Wrangler entrypoint under Node. Wrangler owns
-the build step; keep the dashboard Build command empty to avoid building twice.
+The wrapper builds (`tools/build.ts`), lays out the Build Output tree
+(`tools/lib/build-output.ts`, which refuses a tree that leaves cf anything to
+create), and runs the pinned cf entrypoint under Node with `--prebuilt`. Keep the
+dashboard Build command empty to avoid building twice.
 For the auxiliary `cf-garage/` Worker, commands run from its directory with
 `--x-new-config`; its TypeScript config does not accept `-c`.
 
@@ -286,13 +368,15 @@ tree, preserving hidden assets and symlinks. Every cell runs the full suite;
 `fail-fast: false` lets all four report. The required join includes the matrix,
 so any failed or skipped cell blocks validation. Artifacts expire after one day.
 
-CI builds the site once through `bun run perf-budget`, whose Wrangler dry-run
-also validates the Worker config. It writes `.build/.perfbudget/index.js` for
-`bun run routes:check --prebuilt .build/.perfbudget` and the upload-format
-`worker.bundle` for startup profiling. Both come from that one dry-run. The
+CI builds the site once through `bun run perf-budget`. It runs `tools/build.ts`
+(step 9 bundles the Worker), lays the bundle out as the Build Output tree
+(`tools/lib/build-output.ts`, the tree `cf ... --prebuilt` uploads), and runs `cf workers versions create
+--prebuilt --dry-run`, which validates the Worker config. `bun run routes:check
+--prebuilt .cloudflare/output/v1/workers/default/bundle` and `cf workers check`
+both read that one tree. The
 prebuilt directory is for output created in the current job; it is not a
-cross-run cache. A missing bundle fails the route check.
-Standalone `bun run routes:check` continues to build from source.
+cross-run cache. A missing bundle fails the route check, so a standalone run is
+`bun run perf-budget && bun run routes:check`.
 
 The network job runs infrastructure, vulnerability, ramp, pin-queue and D1
 checks alongside the code checks. Deployed-state drift cannot prevent code
@@ -485,31 +569,22 @@ answer is Cloudflare Access on the hostname, not deleting the guard.
 ### Local dev and the route oracle against production data
 
 ```bash
-bun run dev:remote            # wrangler dev, KV/R2/Browser bindings remote
-bun run routes:check:remote   # the oracle, with those bindings
+bun run routes:check:remote [sha]   # the remote rows, on that commit's preview URL
 ```
 
-Both derive a config with `tools/gen-remote-config.ts` and never commit it
-(`.wrangler.remote.jsonc`, gitignored). Your Worker code still runs locally; the
-binding calls hop to the real resource.
-
-`routes:check:remote` un-skips the six rows `verify-routes.ts` marks `remote`
-(`/lens/fetch`, `/lens/shot`, `/around/json`, `/photos`, `/images/full/<key>`),
-whose assertions depend on content a local Worker structurally cannot have.
-Plain `bun run routes:check` stays the CI gate and stays honest about what it
+`routes:check:remote` runs the rows `verify-routes.ts` marks `remote`, whose
+assertions depend on content a local Worker structurally cannot have: the
+signing directory, `/around/json`, `/photos` and `/images/full/<key>`. It
+reads the commit's preview URL from its Workers Builds check run, so push first
+and wait for that build. A preview runs production's bindings and secrets, so
+all four can pass, and it needs only `gh`, no Cloudflare credential. It skips
+`/lens/fetch` and `/lens/shot` (`writesOnGet`): on a cache miss their GET
+writes the lens KV cache production reads, and the write guard above lets a GET
+through. The post-deploy sweep against production still asserts both. CI's
+`routes remote` job runs it on every pull request from this repository with
+`--wait 600`, polling for the build; it can fail its job, never the run. Plain
+`bun run routes:check` stays the required gate and stays honest about what it
 skips.
-
-Three things the generator does on purpose:
-
-- **D1 stays local** unless you pass `--d1`. Nothing in the remote rows needs it,
-  and the D1 bindings are the write-heaviest on the Worker: `SERENDIPITY_DB`
-  takes the Luma sync, `SOCIAL_DB` takes moderated third-party webmentions,
-  `RESTORE_DB` is the append-only deploy log both `/restore` and `/updates` read.
-- **Crons are stripped.** A local tick must not fire the real `/around` crawl or
-  the Luma sync into the production KV it is now holding.
-- **It refuses to run in CI.** Remote bindings stand up a proxy Worker in the
-  account, which needs a token that can write. CI holds a read-only one and
-  keeps holding only that.
 
 ### Infrastructure declaration
 
@@ -829,11 +904,11 @@ Worker gzip number is a growth alert, not a user-experience ceiling: Worker code
 is server-side, so it must earn a hard limit through measured TTFB or CPU impact.
 
 **That CPU impact is measured on EVERY RUN now, rather than by hand when someone
-remembers.** `wrangler check startup` (available 2026-07-30, no credential
-needed) profiles the Worker's initialization and reports active startup CPU;
-perf-budget runs it on the prebuilt bundle the dry-run already produced, so it
-adds no second build. Reading on 2026-08-04: **~8 ms active against a 400 ms
-platform limit**.
+remembers.** `cf workers check --prebuilt` (no credential needed; it replaced
+`wrangler check startup` on 2026-12-06) profiles the Worker's initialization and
+reports active startup CPU. perf-budget runs it on the Build Output tree it just
+wrote, so it adds no second build. Readings: **~8 ms active on 2026-08-04, 17.65 ms
+(median of 20) on 2026-12-06, against a 400 ms platform limit**.
 
 Read it for what it is. The baseline comment in `perf-budget.ts` already
 established by hand that bundle bytes are two orders of magnitude away from being
@@ -868,9 +943,10 @@ before treating a breach as a regression; two of the three moves were legitimate
 growth, and it also records why the dry-run number and the `check startup` number
 are not interchangeable.
 
-That growth alert now names its cause. The dry-run passes `--metafile`, so
-esbuild writes per-input byte attribution to `.build/.perfbudget/bundle-meta.json`
-and the script reads it back. A green run prints one line (module count plus the
+That growth alert now names its cause. Build step 9 writes Bun.build's
+per-input byte attribution to `.build/worker/bundle-meta.json` beside the
+Worker bundle, and the script reads it back. Its bytes are measured before oxc
+minifies, so they rank modules rather than price them (gotcha 128). A green run prints one line (module count plus the
 largest single module); a run over the advisory threshold prints the top 5 with
 sizes, so "the bundle grew" arrives with the modules that grew it instead of a
 number to bisect by hand.
@@ -881,7 +957,7 @@ Workers Free allows 10 ms of CPU per request. `tools/cpu-sweep.ts` times every
 manifest page and the query routes on the bundle `perf-budget` builds, each in a
 fresh node process (V8, workerd's engine) as that isolate's first request, and
 prints the routes over 4 ms against a `/robots.txt` control. Run `perf-budget`
-first; the sweep reads `.build/.perfbudget/index.js`. Each sample warms ICU in
+first; the sweep reads `.cloudflare/output/v1/workers/default/bundle/index.js`. Each sample warms ICU in
 a throwaway isolate first (`tools/lib/warm-icu.ts`), because workerd's shared
 processes already have it loaded; `--cold-icu` skips that, as the control. The
 island fragments are in its route list too, since no manifest entry names them.
@@ -903,13 +979,14 @@ annotation on the run. The job has `continue-on-error`, so the run stays green:
 never hold up a release. It isn't a required check; making it one is a ruleset
 change in `config/infra.json`, applied with `infra:apply`. On a model with no
 factor, a run whose `/robots.txt` control spread over 1 ms, or a run whose
-control's median, scaled, reads more than 20% off `control.ms`, it judges
-nothing and leaves a warning annotation. That last case is a runner slower or
-faster all over than its model's factor says (gotcha 57).
+heavy routes, scaled, read more than 15% off `reference.routes` at their
+median ratio, it judges nothing and leaves a warning annotation. That last
+case is a runner slower or faster all over than its model's factor says (gotcha 57).
 
 **When the warning says a runner is off its model:** rerun the job. One such
-run is a slow host. If every run says it, on every model, the dispatcher's own
-cost moved: set `control.ms` to the median control of a few EPYC 7763 runs.
+run is a slow host. If every run says it, on every model, the routes' own
+cost moved: refit `reference.routes` to each route's median over 20 or more
+calibrated CI runs.
 
 **When a route gets cheaper:** the sweep prints its entry as stale once it reads
 under 4 ms, half the gate. Delete the entry.
@@ -935,9 +1012,12 @@ after it and record them in the row's `measured`.
 
 **When the warning names a CPU model with no factor:** collect two runs on it
 (rerun the job until it lands there twice; the units line names the model) and
-two or more on an EPYC 7763. Take each route confirmed in all of them (5
-samples), divide its 7763 median by its median on the new model, and record the
-median of those ratios with the run count. On one model a typical route moves
+two or more on an EPYC 7763. Take each route that reads over 8 ms on the 7763
+and appears in every run, divide its 7763 median by its median on the new
+model, and record the median of those ratios with the run count. Use the
+screening samples: a model with no factor reads raw, so few of its routes reach
+the 75% of a ceiling that confirms them, and on 2026-11-20 no route was
+confirmed in every run of any Intel model. On one model a typical route moves
 ±6% between runs and the worst ±17%, so a factor from one run can be off by that
 much; that's why a model waits for its second.
 
@@ -1165,7 +1245,7 @@ without writing a pin, issue or PR. No cached test result is reused.
 | leg | target | gates | script |
 |---|---|---|---|
 | bun | the rolling `canary` release (oven-sh/bun) | zstd honours `dictionary`, lockfile read and format, byte-identical build against the pinned bun, contract suite, cal suite on wrangler's harness | `canary-bun.ts` |
-| wrangler | workers-sdk `main` from pkg.pr.new, installed into a detached worktree | `deploy --dry-run` bundles, bundle byte-identical to the pinned wrangler's (a DIFF, never a failure), route oracle on the candidate's own `createTestHarness`, cal suite, the contract tests that boot that harness (`lib/harness-tests.ts`) | `canary-wrangler.ts` |
+| wrangler | workers-sdk `main` from pkg.pr.new, installed into a detached worktree | `deploy --dry-run` bundles, bundle byte-identical to the pinned wrangler's (a DIFF, never a failure), route oracle on the candidate's own `createTestHarness`, cal suite | `canary-wrangler.ts` |
 | browsers | `/garage/horizon`'s probes in bundled chromium, firefox and webkit, with Chrome Beta diffed against chromium and Edge Dev against Edge (the prerelease channels the pinned playwright can install on Linux), plus two live probes (a JXL data-URI decode, and the `Available-Dictionary` exchange with production) | every honest probe answers the same in stable and prerelease; every card marked shipped is true in two stable engines | `canary-browsers.ts` |
 
 **Every leg also runs the WATCHES, since 2026-09-15.** A watch is a gate
@@ -1291,8 +1371,41 @@ release path; this workflow is advisory by construction and holds only a
 GITHUB token with `issues: write`.
 
 `CHROME_CHANNEL` is the one knob shared with every other Playwright probe here
-(`csp:sweep`, `lens-seed`, the OG cards, ...):
-`CHROME_CHANNEL=chrome-canary bun run csp:sweep` drives Canary, and unset means the stable Chrome it always meant.
+(`lens-seed`, the OG cards, ...):
+`CHROME_CHANNEL=chrome-canary bun tools/lens-seed.ts` drives Canary, and unset means the stable Chrome it always meant.
+
+## Re-pick a client script's minifier (`bun run minify:pick`)
+
+Each client script ships the pipeline `config/minify-picks.json` names for its
+exact bytes: oxc, SWC or terser alone, or oxc then terser, or SWC then oxc,
+whichever spokeshave found smallest in brotli that still behaves like the
+source, followed by the renames its compression-aware renamer found
+(`tools/lib/minify-picks.ts` has the reasoning). The build replays the renames
+from their recorded map and re-proves them alpha-equivalent, so a map that
+stops fitting fails the build rather than shipping a different program. A pick goes stale when
+its script's source changes, or when spokeshave bumps an engine the pick runs.
+The build then ships oxc output for that script and prints
+`minify picks: N script(s) shipped oxc output`, and the contract suite skips it.
+Nothing fails, so a client edit never waits on a re-pick.
+
+To re-pick, after a build:
+
+```bash
+bun run minify:pick          # stale picks only; --all re-picks every script
+```
+
+Until 2026-11-30 that took about 30 s, mostly the vendored pretext bundle,
+which retired with its page. A changed pick re-mints that
+script's `/a/` URL, so the PR takes the `hashed-asset` label. Before merging a
+changed pick, run the Chrome page differential that `tools/minify-pick.ts`'s
+header spells out: 3 records of the `MINIFY_PICKS=off` build, 1 of the pick
+build, then `diff`. Every record takes `--classes`, since build step 5e renames
+classes from the shipped scripts and a changed pick moves them on every page. Expect about 1 timing false alarm in 77 pages per sweep;
+re-record that page alone with `--only` before believing it.
+
+Engine upgrades arrive through spokeshave's pins (github.com/oddharsh/spokeshave).
+Bump the spokeshave commit in package.json, rebuild, and `minify:pick --all`:
+every file is re-judged against the new engines.
 
 ## Re-run the user-agent survey (`/garage/useragent`)
 
@@ -1361,6 +1474,29 @@ OG/Twitter card once the page is live with `bun run og-cards` (see below).
 
 ---
 
+## Republish to the MCP Registry
+
+Both MCP servers are listed in the official MCP Registry as `sh.aadhar/site`
+and `sh.aadhar/serendipity` (first published 2026-11-24). The registry keeps
+the last version it was sent, so after a server's version, title, description,
+icon or URL changes, run `bun run gen:mcp-cards`, merge, and republish from a
+workstation. The contract suite holds each `config/mcp-registry/*.json` equal
+to its server card, but nothing compares it with the live registry.
+
+The registry checks ownership of `sh.aadhar` against the public key served at
+`/.well-known/mcp-registry-auth` (#1855). The Ed25519 private key stays
+outside the repository; set `MCP_PRIVATE_KEY` to its hex form, then:
+
+```bash
+mcp-publisher login http --domain aadhar.sh
+mcp-publisher publish config/mcp-registry/site.json
+mcp-publisher publish config/mcp-registry/serendipity.json
+```
+
+Each publish needs a version the registry hasn't seen for that name.
+
+---
+
 ## Route map (where each URL's code lives)
 
 Start with [`src/worker/routes.ts`](../src/worker/routes.ts), the one route
@@ -1401,8 +1537,9 @@ them as detritus. Both have real consumers. Leave them, and re-run the checks
 below whenever they look unreferenced again:
 
 - **`public/bimi.svg`** is the BIMI logo (SVG Tiny-PS, square and full-bleed
-  because inboxes circle-crop it). Its consumer is a Cloudflare DNS record, so
-  deleting the file breaks mail rather than the site.
+  because inboxes circle-crop it). Its consumers are a Cloudflare DNS record and
+  the site MCP server card's `icons[]`, so deleting the file breaks mail and
+  the card's icon rather than a page.
 
   **This one now goes red.** The BIMI record in [`infra.json`](../config/infra.json)
   carries a `consumer` field naming this path, and `bun run infra:check` fails
@@ -1433,8 +1570,10 @@ asserts their status, content type, and selected markers. Run
 "0 hard failure(s)" means the asserted cases passed; inspect skips and advisory
 rows separately.
 
-Before a merge, `bun run routes:check` builds the site, boots it with Wrangler's
-`createTestHarness()`, and runs the same oracle over HTTP. CI runs this on every
+Before a merge, `bun run routes:check` boots the perf-budget bundle in bare
+`workerd serve` (no Miniflare since 2026-12-04) and runs the same oracle over
+HTTP. Rows that need a class in another Worker rerun on a capnp config that
+loads that Worker beside the site (tools/check-routes-workerd.ts). CI runs this on every
 PR. Five rows carry `remote: true` and sit out the local pass,
 because a local Worker structurally cannot have what they assert: production R2
 objects (`/images/full/…`, `/photos`), the cron's KV snapshot (`/around/json`),
@@ -1444,11 +1583,11 @@ empty local KV/R2/D1 means a passing `/images/manifest.json` says the manifest
 builder works, not that the photos are there. The production sweep is still the
 one that sees real content.
 
-`bun run routes:check:remote` closes **part** of that gap on the workstation: it
-boots the same harness on a config whose KV/R2/Browser bindings reach production,
-sets `VERIFY_REMOTE=1`, and includes the remote rows. It cannot run in CI (remote
-bindings need a write-capable token) so `bun run routes:check` remains the merge
-gate. See "Local dev and the route oracle against production data" above.
+`bun run routes:check:remote` closes that gap before the merge: it runs the
+remote rows against the branch's preview URL, which carries production's
+bindings and secrets. See "Local dev and the route oracle against production
+data" above. Until 2026-12-05 it ran them in Miniflare with remote bindings,
+which closed only part of it:
 
 **Part, and the boundary matters.** Remote bindings cover KV, R2, D1, and Browser
 Run. They explicitly do NOT cover secrets, vars, Durable Objects, Workflows,
@@ -1463,9 +1602,10 @@ static assets, version metadata, or Analytics Engine. So of the five rows:
 | `/lens/fetch` | the AadharshBot signing secret | no |
 
 The two `/lens` rows want `RN_SIGNING_KEY_JWK`, and a secret cannot be made
-remote by any flag. Getting those green locally means a `.dev.vars` file, which
-is gitignored and stays that way. The production sweep remains the only pass that
-sees everything.
+remote by any flag. Getting those green under remote bindings meant a
+`.dev.vars` file, which is gitignored and stays that way. The preview run sees the secret,
+so it passes them; the production sweep remains the only pass that sees
+production's own version.
 
 ---
 
@@ -1524,7 +1664,8 @@ photo-metrics reads PNG and PNM only. libjxl's own `ssimulacra2` and
 `photo-metrics-parity.ts` measures against. `hif-archive.ts` encodes with
 **jixel-enc**, the in-tree crate at `tools/photos/jixel-enc` (jixel with
 progressive DC), built on first use the same way; cjxl still makes the lossless
-repacks.
+repacks. Metadata comes from `exif-sooc`, and `cjpeg` (mozjpeg) draws the
+`/garage/encoding` grids.
 
 Run `bun run tools:check` before a pipeline session on a fresh machine. It
 checks the [declared executables](../config/tools.json) and reports missing tools
@@ -1878,11 +2019,12 @@ ceiling. Read case 1 first: if the synchronous marker does not survive the
 capture, nothing here works. Case 3 against case 4 is the async verdict.
 
 The one case that script cannot run is the Workers binding, which only exists
-inside a Worker:
+inside a Worker. `bun run dev:remote` ran it locally until 2026-12-07; bare
+workerd has no BROWSER binding, so it needs a deployed Worker now (a branch
+preview, or production):
 
 ```bash
-bun run dev:remote
-curl -s 'http://localhost:8787/lens/browser?url=https://example.com&do=expand' | jaq '.interaction, .engine'
+curl -s "$URL/lens/browser?url=https://example.com&do=expand" | jaq '.interaction, .engine'
 ```
 
 A binding that refuses `addScriptTag` surfaces as the existing `upstream_not_ok`
@@ -2045,11 +2187,9 @@ Separate generator, separate size, separate destination. GitHub's social preview
 is **1280x640** and it is uploaded through the repository settings, not served by
 this site, so it lives in `.github/` rather than `public/og/` and no page links it.
 
-```bash
-bun run repo-card                        # both variants, into .github/
-bun run repo-card desktop                # just one (desktop | card)
-bun run repo-card --out /tmp/preview     # somewhere throwaway
-```
+The generator, `tools/gen-repo-card.ts`, was deleted on 2026-12-02 because it
+had not run since 2026-08. The committed card in `.github/` stays; restore the
+generator with `git show e7b9e2fb:tools/gen-repo-card.ts`.
 
 Two variants ship because the card has two honest jobs:
 
@@ -2061,8 +2201,8 @@ Two variants ship because the card has two honest jobs:
   at all: desktop icons, the window, the taskbar, real photos. It is generated on
   demand and **deliberately not committed**: the homepage draws a random 12 of
   158 photos per request, so every run would land a different PNG in the diff,
-  the same non-determinism that keeps `og-cards.yml` dispatch-only. Run
-  `bun run repo-card desktop` when you want one for a talk or a post.
+  the same non-determinism that keeps `og-cards.yml` dispatch-only. Restore
+  the generator when you want one for a talk or a post.
 
 The chips are COUNTED from `config/site-manifest.json` and
 `public/images/hashes.json` rather than typed, because a card outlives most of what
@@ -2192,8 +2332,12 @@ when the tab first hides. A view that loaded in a background tab has no LCP
 row. Each metric is
 its own row in `aadhar_vitals`: `blob1` is the metric, `blob2` the path, `blob3`
 the Worker version, `double1` the value (milliseconds for LCP and INP, unitless
-for CLS). A view with no interaction has no INP row. The p75 per metric over
-the last 28 days, the window Chrome's field data uses:
+for CLS). A view with no interaction has no INP row. `bun run vitals:report` prints the p75 per page and metric over the last 28
+days beside Core Web Vitals' own lines (LCP 2.5 s, INP 200 ms, CLS 0.1) and
+exits 1 when a page with at least 20 views is past one; `--versions` splits it
+by release and `--days N` moves the window. It needs a token with Account
+Analytics: Read (`CLOUDFLARE_API_TOKEN`, else wrangler's login). The query it
+runs, for when you want it by hand:
 ```bash
 curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/analytics_engine/sql" \
   -H "Authorization: Bearer $ANALYTICS_READ_TOKEN" \
@@ -2307,9 +2451,12 @@ usefully named was to deploy it and open the dashboard.
 
 ### Read the observability event budget
 
-Each span and log line is one observability event against **200,000/day on
-Workers Free**. Read events/day on the Observability dashboard (Workers &
-Pages, Observability). Don't answer a tight number by lowering
+From 2026-12-01, Workers Free allows **0.5 GB a day of observability
+ingestion** per account, counted in uncompressed bytes across Logs, Traces and
+Issues; at the cap ingestion stops until 00:00 UTC. `bun run observe:check`
+prints the busiest day of the last 7 as its `ingest budget` row and reads
+BROKEN at half the cap (121.6 MB, 24%, on 2026-11-28). Billable Usage on the
+dashboard shows the same total. Don't answer a tight number by lowering
 `head_sampling_rate`: it thins the rare expensive events at the same rate as
 the cheap ones. Cut spans on the surface that emits them.
 
@@ -2398,23 +2545,28 @@ Two parts can't be declared in a file, checked 2026-11-03:
 
 Webhooks themselves work on every plan
 (`cf alerting destinations eligible get` answers `eligible: true`). The
-earlier note here that they need a Pro zone was wrong. Once the dashboard has
-made the destination, read its shape with `bun run cf alerting destinations
-webhooks list` and `bun run cf alerting policies list`; if it is a webhook on
-the fire URL, the automations and policy can move into code.
+earlier note here that they need a Pro zone was wrong. The dashboard's
+destination, read back on 2026-11-28, is a webhook of `type: "claude_code"`
+with `configuration.routine_id` and a masked URL, and each automation names its
+policy as `ansPolicyId`. `cf alerting destinations webhooks create` takes no
+type, so the route stays dashboard state.
 
 Scanner Issues fire the routine too. 12 of the 15 active Issues on 2026-10-30
 were `security` type, and the automation takes no type filter, so the prompt
 stops on `Potential vulnerability scan` titles without investigating.
 
-1. At claude.ai/code/routines, open the Workers issue triage routine, then
-   **Edit**. Paste in everything below the line of the prompt file, since this
-   PR changed it. In the **Trigger** row's API panel, select **Generate
-   token** (or **Regenerate** if nobody saved the first one) and copy it.
-   Note the routine id (`trig_…`) from the fire URL.
-2. Under the routine's **Connectors**, confirm GitHub can write issues on
-   `oddharsh/site`. Without it the prompt ends the run with the issue text
-   as its final message, so a run can succeed and leave nothing on GitHub.
+1. At claude.ai/code/routines, open the Workers issue triage routine
+   (`trig_0187MNJuGEw1ryGfGWPgeKii` since 2026-11-28), then **Edit**, and
+   paste in everything below the line of the prompt file. If it's missing,
+   **New task**, **Set up manually**, trigger **API**, repository
+   `oddharsh/site`, and remove every connector under **Advanced settings**:
+   the payload is attacker-influenced text, so the run gets the repository
+   and nothing else. Saving shows the token once; copy it. Note the routine
+   id (`trig_…`).
+2. Confirm the run can write issues on `oddharsh/site` through the
+   repository's GitHub access. Without it the prompt ends the run with the
+   issue text as its final message, so a run can succeed and leave nothing
+   on GitHub.
 3. Run `bun run labels:sync -- --confirm`, or the first issue mints the
    `workers-issue` label with a random colour.
 4. In the Cloudflare dashboard: **Workers & Pages**, `aadhar-sh`,
@@ -2422,16 +2574,17 @@ stops on `Potential vulnerability scan` titles without investigating.
    threshold**, enter `1`. Under destination, create one: **Coding agent**,
    **Claude Code**, display name `workers-issue-triage`, the routine id, and
    the token. Turn on **Enabled**, then **Create**.
-5. **Add automation** again: **Recurrence after inactivity**, 7 days, the same
-   destination, **Enabled**, **Create**. The recurring `/rn` Issues need it.
+5. **Add automation** again: **Recurrence after inactivity**, 168 hours (the
+   field counts hours), the same destination, **Enabled**, **Create**. The
+   recurring `/rn` Issues need it.
 6. Open one exception Issue and send it to `workers-issue-triage` from its
    actions, which runs the automation by hand. Read the run on
    claude.ai/code/routines and the issue it filed.
 7. Run `bun run observe:check`. `issues automation` should read FIRED with
-   `reaches routine trig_…`. If it reads BROKEN with `not a Claude Code
-   routine` after step 4, the destination isn't stored as a fire-URL
-   webhook: print the two lists above and teach `route()` in
-   `tools/lib/observe-signals.ts` the shape you find.
+   `reaches routine trig_…`. If it reads BROKEN after step 4, print
+   `bun run cf observability issues automations list` and the two alerting
+   lists above, and compare them with the shapes `route()` in
+   `tools/lib/observe-signals.ts` reads.
 
 ---
 

@@ -10,13 +10,14 @@
     "moduleResolution": "bundler",
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
+    "noUncheckedSideEffectImports": true,
     // Current diagnostic counts live in ts-baseline.json. The checker
     // rejects regressions and improvements whose baseline was not updated.
     // Full strictness is a separate migration; see tsconfig.json.
     "strictNullChecks": true,
     "strict": false,
     "noEmit": true,
-    // Node type-strips tools/ directly (routes:check, cpu-sweep, test:node), and
+    // Node type-strips tools/ directly (test:workerd, cpu-sweep, test:node), and
     // strip mode rejects enums, namespaces and parameter properties that Bun
     // would accept. +0 diagnostics when forced on, measured 2026-10-17; control:
     // a planted `export enum` fails TS1294 with the flag and passes without.
@@ -32,12 +33,14 @@
     // HTMLRewriter among them.
     "types": ["bun"]
   },
-  // Tools, contract tests and authoring generators use host globals. Inline
+  // Tools, contract tests, authoring generators and experiment harnesses use host globals. Inline
   // demos under specs/ belong to the DOM program instead.
   "include": [
     "../tools/**/*.ts",
     "../pipelines/**/*.ts",
-    "../src/**/tests/**/*.ts"
+    "../src/**/tests/**/*.ts",
+    "../cal/model/*.ts",
+    "../docs/experiments/**/*.ts"
   ],
   // The two vendored encoder builds are gitignored third-party checkouts, and
   // the AV2 one fetches FlatBuffers' own TypeScript under build/, which the glob

@@ -1,24 +1,14 @@
 // ── site search, photo query, coffee availability and the no-JS utility shells ──
-import {
-  _resetPhotoCaches,
-  assert,
-  context,
-  getPublicAvailability,
-  handleCoffeeAvailability,
-  handlePhotoQuery,
-  handleSearchJson,
-  kvType,
-  queryPhotos,
-  renderRun,
-  renderSearchPage,
-  searchSite,
-  staticAssets,
-  test,
-} from "../../../tools/tests/contract-shared.ts";
-import { _resetSearchIndex } from "../search.ts";
+import { assert, context, kvType, staticAssets, test, schemaViolations } from "../../../tools/tests/contract-shared.ts";
+import { _resetSearchIndex, handleSearchJson, renderSearchPage, searchSite } from "../search.ts";
 import { fieldMatches } from "../lib/text.ts";
 import { buildPhotoSearchIndex, decodePhotoSearchIndex, encodePhotoSearchIndex, matchingRows, PHOTO_FIELD_WEIGHTS, photoFields } from "../lib/photo-search.ts";
 import { readFile } from "node:fs/promises";
+import { _resetPhotoCaches, handlePhotoQuery, photoCount, queryPhotos } from "../photos.ts";
+import { getPublicAvailability } from "../../../cal/src/slots.ts";
+import { memoryCounterNamespace } from "../../../tools/lib/memory-counter.ts";
+import { handleCoffeeAvailability } from "../coffee.ts";
+import { renderRun } from "../run.ts";
 
 // Moved out of the interaction-recipes file on 2026-10-24, where they had
 // accumulated: none of them is about /lens, so a change to /lens must never be
@@ -77,6 +67,26 @@ test("photo query filters public metadata and never exposes unlisted fields", as
   assert.equal("gps" in result.photos[0].metadata, false);
   const response = await handlePhotoQuery(new Request("https://aadhar.sh/photos/query.json?q=car"), env, context());
   assert.equal(response.status, 200);
+});
+
+test("photoCount says what an unfiltered photo query reports as total, on the real archive, a fixture and a missing file", async () => {
+  // /finger's overview prints this count, and took it from queryPhotos until
+  // 2026-12-07. The two must agree wherever metadata.json can be read or not.
+  const real = JSON.parse(await readFile("public/images/metadata.json", "utf8"));
+  const archive = () => {
+    _resetPhotoCaches();
+    return { ASSETS: staticAssets({ "/images/metadata.json": real, "/images/alt.json": {}, "/images/hashes.json": {} }) };
+  };
+  assert.equal(await photoCount(archive()), Object.keys(real).length);
+  assert.equal(await photoCount(archive()), (await queryPhotos(archive(), { limit: 1 })).total);
+  assert.equal(await photoCount(rankingEnv()), 3);
+  assert.equal(await photoCount(rankingEnv()), (await queryPhotos(rankingEnv(), { limit: 1 })).total);
+  const missing = () => {
+    _resetPhotoCaches();
+    return { ASSETS: staticAssets({}) };
+  };
+  assert.equal(await photoCount(missing()), 0);
+  assert.equal((await queryPhotos(missing(), { limit: 1 })).total, 0);
 });
 
 // The archive the ranking tests run against. B exists to be a plausible WRONG
@@ -381,8 +391,9 @@ function coffeeEnv() {
     MAX_LOOKAHEAD_DAYS: "2",
     DAILY_LIMIT: "3",
     WEEKLY_LIMIT: "5",
-    // listHeld pages KV with list({ prefix: "held:" }), one key per held slot.
-    // An empty first page is the "nothing booked" fixture.
+    // The ledger answers which slots are held; a fresh one is unseeded, so it
+    // reads KV's held: keys, and an empty first page is "nothing booked".
+    COUNTER: memoryCounterNamespace(),
     BOOKINGS: {
       async get(key, typeOrOptions) {
         if (key === "cal:busy" && kvType(typeOrOptions) === "json") return snapshot;
@@ -401,6 +412,10 @@ test("coffee availability reuses the booking slot calculation and returns a safe
   assert.equal(payload.timezone, "America/New_York");
   assert.ok(Array.isArray(payload.slots));
   assert.ok(payload.slots.every((slot) => slot.start.endsWith("Z") && slot.durationMinutes === 30));
+  // coffee_availability publishes /coffee/availability.json's schema as its
+  // outputSchema (lib/tools.ts), so this payload has to satisfy it.
+  const { DATA_TOOLS } = await import("../lib/tools.ts");
+  assert.deepEqual(schemaViolations(DATA_TOOLS.find((t) => t.name === "coffee_availability")!.outputSchema, payload), []);
   const response = await handleCoffeeAvailability(new Request("https://aadhar.sh/coffee/availability.json"), coffeeEnv(), context());
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") || "", /^application\/json/);

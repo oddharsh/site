@@ -132,7 +132,7 @@ function dots(rows, sc, pick, cls) {
     .filter((r) => asNumber(pick(r)) !== null)
     .map(
       (r) =>
-        `<circle class="${cls}" cx="${sc.x(r.ts).toFixed(1)}" cy="${sc.y(pick(r)).toFixed(1)}" r="${r.source === "baseline-note" ? "3.2" : "1.7"}"><title>${esc(`${r.ts} · ${kib(pick(r)).toFixed(1)} KiB · ${r.sha}${r.note ? ` — ${r.note}` : ""}`)}</title></circle>`,
+        `<circle class="${cls}" cx="${sc.x(r.ts).toFixed(1)}" cy="${sc.y(pick(r)).toFixed(1)}" r="${r.source === "baseline-note" ? "3.2" : "1.7"}"><title>${esc(`${r.ts} · ${kib(pick(r)).toFixed(1)} KiB · ${r.sha}${r.note ? `: ${r.note}` : ""}`)}</title></circle>`,
     )
     .join("");
 }
@@ -307,7 +307,7 @@ export function renderDynoPage() {
     fallback: { says: "The chart and the recent pulls arrive", shows: "them", json: "/garage/dyno.json" },
   });
   return lunaPage({
-    title: "Dyno · aadhar.sh",
+    title: "aadhar.sh/garage/dyno: A nightly job weighs the Worker bundle and every page",
     path: "Dyno",
     route: "/garage/dyno",
     width: 700,
@@ -351,13 +351,14 @@ td{padding:4px 6px;border-bottom:1px solid var(--mist-96);color:var(--slate-38)}
 td.sha{color:#7a4eb0}
 td.src{font-size:var(--text-3xs);color:var(--slate-55)}
 @media (max-width:340px){td,th{padding-inline:2px}}
+@media (max-width:540px){table{display:block;overflow-x:auto}}
 .foot{font-size:var(--text-micro);color:var(--slate-55);border-top:1px solid var(--surface-desktop);padding-top:9px;margin-top:13px;line-height:1.55}
 /* the island's failure note, shown only if the pulls request failed */
 .dy-fail{display:none;font-size:var(--text-micro);color:var(--slate-55);margin:0 0 13px}
 #dy-pulls[data-state="failed"] + .dy-fail{display:block}
 `,
     body: html`
-    <h1>Dyno</h1>
+    <h1>A nightly job weighs the Worker bundle and every page</h1>
     <p class="lede">A dyno tells you what an engine actually puts down. The spec sheet is a claim; the rollers
     are a measurement. This one straps the site down every night: a GitHub Action builds <code>main</code>,
     weighs what would go over the wire, and records a pull.</p>

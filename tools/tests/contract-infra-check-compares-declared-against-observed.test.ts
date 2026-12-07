@@ -34,7 +34,9 @@ import {
   compareZoneSetting,
   dnsKey,
   dnsQueries,
-  PROVISIONING_PINS,
+  PUBLISHES_CF,
+  PUBLISHES_WRANGLER,
+  provisioningPinsFor,
   SHARED_DICTIONARY_SECTION,
   ZERO_RTT_SECTION,
 } from "../lib/infra-compare.ts";
@@ -56,6 +58,8 @@ import {
   readZoneSetting,
 } from "../lib/infra-ports.ts";
 import { createReport } from "../lib/infra-report.ts";
+import type { AgentSurface } from "../lib/agent-representation.ts";
+import type { AgentAnswer, EdgeObservation, Finding } from "../lib/infra-compare.ts";
 
 const infra = JSON.parse(readFileSync("config/infra.json", "utf8"));
 const repo = infra.repository;
@@ -259,17 +263,37 @@ test("CodeQL default setup switched on beside the committed workflow fails", () 
 
 const siteConfigFor = (release) => ({ name: release.worker, build: { command: "bun tools/build.ts" }, preview_urls: release.preview_urls });
 
-test("tree tier: a declared deploy command that lost a provisioning pin fails, for either command and either flag", () => {
+test("tree tier: a declared deploy command that lost a provisioning pin fails, for either CLI's flags", () => {
   assert.deepEqual(fails(compareReleaseDeclaration(infra.release, siteConfigFor(infra.release))), [], "control: the committed release block is clean");
 
+  const cfDeploy = { ...infra.release, deploy_command: "bash .github/deploy-cf.sh deploy" };
+  assert.deepEqual(fails(compareReleaseDeclaration(cfDeploy, siteConfigFor(cfDeploy))), [
+    `infra.json's release.deploy_command must pin --provision=false (it defaults to TRUE and would let a publish create resources); got "bash .github/deploy-cf.sh deploy"`,
+  ]);
+  // deploy-wrangler.sh, until the last Worker leaves it: each flag on each command.
+  const wrangler = {
+    ...infra.release,
+    deploy_command: "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false",
+    non_production_deploy_command: "bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false",
+  };
+  assert.deepEqual(fails(compareReleaseDeclaration(wrangler, siteConfigFor(wrangler))), [], "control: the wrangler pair is clean");
   for (const field of ["deploy_command", "non_production_deploy_command"]) {
     for (const flag of ["--x-provision=false", "--x-auto-create=false"]) {
-      const release = { ...infra.release, [field]: infra.release[field].replace(` ${flag}`, "") };
+      const release = { ...wrangler, [field]: wrangler[field].replace(` ${flag}`, "") };
       const failed = fails(compareReleaseDeclaration(release, siteConfigFor(release)));
       assert.equal(failed.length, 1, `${field} without ${flag}`);
       assert.ok(failed[0].startsWith(`infra.json's release.${field} must pin ${flag} `), failed[0]);
     }
   }
+});
+
+test("provisioningPinsFor: what each publishing command must carry", () => {
+  assert.deepEqual(provisioningPinsFor("bash .github/deploy-cf.sh deploy --provision=false"), ["--provision=false"]);
+  assert.deepEqual(provisioningPinsFor("bash .github/deploy-cf.sh workers versions create"), []);
+  assert.deepEqual(provisioningPinsFor("cf workers versions create --prebuilt"), ["tools/lib/build-output.ts", "--prebuilt"]);
+  assert.deepEqual(provisioningPinsFor("node ../node_modules/cf/bin/cf deploy --provision=false"), ["--provision=false"]);
+  assert.deepEqual(provisioningPinsFor("bash .github/deploy-wrangler.sh deploy"), ["--x-provision=false", "--x-auto-create=false"]);
+  assert.ok(!PUBLISHES_CF.test("bun run cf auth login") && !PUBLISHES_WRANGLER.test("wrangler tail lwe-ask"), "control: non-publishing commands");
 });
 
 // infra.json's two commands are not the only ones that publish. package.json
@@ -278,48 +302,65 @@ test("tree tier: a declared deploy command that lost a provisioning pin fails, f
 // deploy command those Workers' builds run. Nothing read any of them until the
 // deploy-direct-loses-provision-pin control dropped --x-provision=false from
 // deploy:direct and the whole suite stayed green.
-const PUBLISHES = /\b(?:wrangler(?:\.js)?|deploy-wrangler\.sh)\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
 test("tree tier: every committed command that publishes a Worker pins provisioning off", () => {
   const commands: [string, string][] = [];
   const manifests = repoFiles(["package.json", "*/package.json"]);
   for (const file of manifests) {
     for (const [name, cmd] of Object.entries<string>(JSON.parse(readFileSync(new URL(file, ROOT), "utf8")).scripts ?? {})) {
-      if (PUBLISHES.test(cmd) && !cmd.includes("--dry-run")) commands.push([`${file} scripts.${name}`, cmd]);
+      if ((PUBLISHES_WRANGLER.test(cmd) || PUBLISHES_CF.test(cmd)) && !cmd.includes("--dry-run")) commands.push([`${file} scripts.${name}`, cmd]);
     }
   }
-  const aux = readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").match(/^const DEPLOY = "([^"]+)";$/m)?.[1];
-  assert.ok(aux && PUBLISHES.test(aux), 'tools/aux-builds.ts no longer declares `const DEPLOY = "..."`, so its Workers Builds command went unread');
-  commands.push(["tools/aux-builds.ts DEPLOY", aux]);
+  const aux = [...readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").matchAll(/^const (DEPLOY_\w+) = "([^"]+)";$/gm)];
+  assert.deepEqual(
+    aux.map(([, name, cmd]) => [name, PUBLISHES_WRANGLER.test(cmd) || PUBLISHES_CF.test(cmd)]),
+    [
+      ["DEPLOY_CF", true],
+      ["DEPLOY_WRANGLER", true],
+    ],
+    "tools/aux-builds.ts no longer declares `const DEPLOY_CF` and `DEPLOY_WRANGLER`, so its Workers Builds commands went unread",
+  );
+  for (const [, name, cmd] of aux) commands.push([`tools/aux-builds.ts ${name}`, cmd]);
 
-  // 5 on 2026-10-29: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds
+  // 6 on 2026-12-07: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds x2
   assert.ok(commands.length >= 5, `found ${commands.length} publishing commands; the scan has stopped matching`);
-  const missing = commands.flatMap(([where, cmd]) => PROVISIONING_PINS.filter((f) => !cmd.includes(f)).map((f) => `${where} publishes without ${f}: ${cmd}`));
+  const missing = commands.flatMap(([where, cmd]) =>
+    provisioningPinsFor(cmd)
+      .filter((f) => !cmd.includes(f))
+      .map((f) => `${where} publishes without ${f}: ${cmd}`),
+  );
   assert.deepEqual(missing, [], "a deploy path may never create Cloudflare resources; resources come from bun run infra:apply");
 });
 
 test("tree tier: a branch build that deploys, and a production command that only uploads, each fail", () => {
   const deploys = { ...infra.release, non_production_deploy_command: infra.release.deploy_command };
-  assert.ok(fails(compareReleaseDeclaration(deploys, siteConfigFor(deploys)))[0].includes("must be a `versions upload`"));
+  assert.ok(fails(compareReleaseDeclaration(deploys, siteConfigFor(deploys)))[0].includes("must upload only"));
   const uploads = { ...infra.release, deploy_command: infra.release.non_production_deploy_command };
   assert.ok(fails(compareReleaseDeclaration(uploads, siteConfigFor(uploads)))[0].includes("should be a `deploy`"));
 });
 
-test("API tier: a live deploy command that lost --x-provision=false fails, on both triggers", () => {
+test("API tier: a live deploy command that lost its provisioning pin fails, on both triggers", () => {
   const clean = compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: matchingTriggers() }));
   assert.deepEqual(fails(clean), [], "control: matching triggers are clean");
   assert.equal(passes(clean).length, 4);
 
   const prod = matchingTriggers();
-  prod[0].deploy_command = prod[0].deploy_command.replace(" --x-provision=false", "");
+  prod[0].deploy_command = prod[0].deploy_command.replace(" --provision=false", "");
   const prodFailed = fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: prod })));
   assert.equal(prodFailed.length, 1);
   assert.ok(prodFailed[0].startsWith("Workers Builds deploy_command is "));
 
+  // The branch trigger's cf command has no flag to lose (gotcha 50). A live one
+  // that went back to a bare wrangler upload is named for the pins it lacks,
+  // and one that deploys is named for taking traffic.
   const branch = matchingTriggers();
-  branch[1].deploy_command = branch[1].deploy_command.replace(" --x-provision=false", "");
+  branch[1].deploy_command = "bash .github/deploy-wrangler.sh versions upload --x-auto-create=false";
   const branchFailed = fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: branch })));
   assert.equal(branchFailed.length, 1);
-  assert.ok(branchFailed[0].includes("it is missing --x-provision=false, so a push to ANY branch publishes with resource creation ON"));
+  assert.ok(branchFailed[0].includes("it is missing --x-provision=false, so a push to ANY branch publishes with resource creation ON"), branchFailed[0]);
+  branch[1].deploy_command = "bash .github/deploy-cf.sh deploy --provision=false";
+  assert.ok(
+    fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: branch })))[0].includes("so a branch build would take production traffic on push"),
+  );
 
   // The wrapped envelope reads the same as the bare list.
   assert.deepEqual(fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: { triggers: matchingTriggers() } }))), []);
@@ -379,12 +420,18 @@ test("the DNS port asks for every lookup the comparer reads", () => {
 });
 
 const edgeCheck = (id) => infra.edge.checks.find((c) => c.id === id);
+// The day this check was written: before chain-no-p256-ca's failFrom.
+const TEST_NOW = new Date("2026-12-04T00:00:00Z");
 
 test("edge: a header the zone added is a production drift; its absence passes", () => {
   const check = edgeCheck("speed-brain-off");
-  const clean = compareEdgeCheck(check, { kind: "response", headers: {} }, { hostedRunner: false });
+  const clean = compareEdgeCheck(check, { kind: "response", headers: {} }, { hostedRunner: false, now: TEST_NOW });
   assert.deepEqual(clean, [{ level: "pass", message: "edge speed-brain-off holds" }]);
-  const drift = compareEdgeCheck(check, { kind: "response", headers: { "speculation-rules": '"/cdn-cgi/speculation"' } }, { hostedRunner: false });
+  const drift = compareEdgeCheck(
+    check,
+    { kind: "response", headers: { "speculation-rules": '"/cdn-cgi/speculation"' } },
+    { hostedRunner: false, now: TEST_NOW },
+  );
   assert.equal(drift[0].level, "fail");
   assert.ok(drift[0].message.startsWith('production edge: speed-brain-off: speculation-rules is present ("/cdn-cgi/speculation")'));
 });
@@ -399,6 +446,8 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
   const seen: any[] = [];
   const portAnswering = (contentType) => ({
     probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async () => [],
     fetchEdge: async (url, headers: Record<string, any> = {}) => {
       seen.push({ url, accept: headers.accept });
       if (url.endsWith("/writing/posts.json")) return edgeServed(json([{ slug: "colophon" }, { slug: "in-flux" }]));
@@ -406,11 +455,11 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
     },
   });
 
-  const clean = compareEdge(edge, await readEdge(edge, portAnswering("text/html; charset=utf-8")), { hostedRunner: false });
+  const clean = compareEdge(edge, await readEdge(edge, portAnswering("text/html; charset=utf-8")), { hostedRunner: false, now: TEST_NOW });
   assert.deepEqual(clean, [{ level: "pass", message: "edge markdown-for-agents-converts-nothing holds" }]);
   assert.deepEqual(seen.at(-1), { url: "https://aadhar.sh/writing/colophon", accept: "text/markdown" });
 
-  const converted = compareEdge(edge, await readEdge(edge, portAnswering("text/markdown; charset=utf-8")), { hostedRunner: false });
+  const converted = compareEdge(edge, await readEdge(edge, portAnswering("text/markdown; charset=utf-8")), { hostedRunner: false, now: TEST_NOW });
   assert.equal(converted[0].level, "fail");
   assert.ok(
     converted[0].message.startsWith('production edge: markdown-for-agents-converts-nothing: content-type does not contain "text/html"'),
@@ -418,10 +467,101 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
   );
 
   // No post to probe is an unmeasured check, never a pass.
-  const empty = { probeEarlyData: async () => ({ skip: "unused" }), fetchEdge: async () => edgeServed(json([])) };
-  const unresolved = compareEdge(edge, await readEdge(edge, empty), { hostedRunner: false });
+  const empty = {
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async () => [],
+    fetchEdge: async () => edgeServed(json([])),
+  };
+  const unresolved = compareEdge(edge, await readEdge(edge, empty), { hostedRunner: false, now: TEST_NOW });
   assert.equal(unresolved[0].level, "warn");
   assert.ok(unresolved[0].message.includes("could not resolve its target: posts.json carried no post slug"), unresolved[0].message);
+});
+
+test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift on any runner; the protocol_version alert passes", async () => {
+  const check = edgeCheck("tls-1-2-refused");
+  const edge = { origin: "https://aadhar.sh", checks: [check] };
+  const asked: string[][] = [];
+  const portAnswering = (result) => ({
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async (host: string, version: string) => (asked.push([host, version]), result),
+    probeChain: async () => [],
+    fetchEdge: async () => {
+      throw new Error("a TLS probe makes no HTTP request");
+    },
+  });
+
+  const refused = compareEdge(edge, await readEdge(edge, portAnswering({ refusal: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" })), {
+    hostedRunner: true,
+    now: TEST_NOW,
+  });
+  assert.deepEqual(refused, [{ level: "pass", message: "edge tls-1-2-refused: TLSv1.2 refused (ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION)" }]);
+  assert.deepEqual(asked, [["aadhar.sh", "TLSv1.2"]]);
+
+  const completed = compareEdge(edge, await readEdge(edge, portAnswering({ negotiated: "TLSv1.2" })), { hostedRunner: true, now: TEST_NOW });
+  assert.deepEqual(completed, [
+    {
+      level: "fail",
+      message:
+        "production edge: tls-1-2-refused: a handshake offering only TLSv1.2 completed on TLSv1.2. Every connection should land on the one TLS version where Cloudflare offers the hybrid post-quantum key exchange X25519MLKEM768",
+    },
+  ]);
+
+  // A network fault is unmeasured, never the refusal.
+  const reset = { ...portAnswering(null), probeTls: async () => Promise.reject(new Error("read ECONNRESET")) };
+  assert.deepEqual(compareEdge(edge, await readEdge(edge, reset), { hostedRunner: false, now: TEST_NOW }), [
+    { level: "warn", message: "edge check tls-1-2-refused could not run: read ECONNRESET" },
+  ]);
+});
+
+test("chain-no-p256-ca: a P-256 CA key warns before failFrom and fails from it; a P-256 leaf alone passes", async () => {
+  const check = edgeCheck("chain-no-p256-ca");
+  assert.deepEqual(check.assert, { caKeyAvoids: { curve: "P-256", failFrom: "2027-02-15" } });
+  const edge = { origin: "https://aadhar.sh", checks: [check] };
+  const asked: string[] = [];
+  const portServing = (certificates) => ({
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async (host: string) => (asked.push(host), certificates),
+    fetchEdge: async () => {
+      throw new Error("a TLS probe makes no HTTP request");
+    },
+  });
+  // The chain aadhar.sh served on 2026-12-04.
+  const we1 = [
+    { subject: "aadhar.sh", isCa: false, curve: "P-256" },
+    { subject: "WE1", isCa: true, curve: "P-256" },
+    { subject: "GTS Root R4", isCa: true, curve: "P-384" },
+    { subject: "GlobalSign Root CA", isCa: true, curve: null },
+  ];
+  const judge = async (certificates, now: Date) => compareEdge(edge, await readEdge(edge, portServing(certificates)), { hostedRunner: false, now });
+
+  assert.deepEqual(await judge(we1, TEST_NOW), [{ level: "warn", message: "edge check chain-no-p256-ca: CA WE1 has a P-256 key, a drift from 2027-02-15" }]);
+  assert.deepEqual(asked, ["aadhar.sh"]);
+  // The last instant before failFrom still warns; failFrom itself fails.
+  assert.equal((await judge(we1, new Date("2027-02-14T23:59:59.999Z")))[0].level, "warn");
+  assert.deepEqual(await judge(we1, new Date("2027-02-15T00:00:00Z")), [
+    {
+      level: "fail",
+      message:
+        "production edge: chain-no-p256-ca: CA WE1 has a P-256 key. Chrome blocks any chain with an ECDSA P-256 CA key from 2027-03-15 (Chrome 164), so a visitor to a site still on one gets a full-page certificate error",
+    },
+  ]);
+
+  // Let's Encrypt's shape: the leaf keeps P-256, every CA key is P-384.
+  const letsEncrypt = [
+    { subject: "aadhar.sh", isCa: false, curve: "P-256" },
+    { subject: "E8", isCa: true, curve: "P-384" },
+    { subject: "ISRG Root X2", isCa: true, curve: "P-384" },
+  ];
+  assert.deepEqual(await judge(letsEncrypt, new Date("2027-03-15T00:00:00Z")), [
+    { level: "pass", message: "edge chain-no-p256-ca: no P-256 CA key in the served chain" },
+  ]);
+
+  // A chain with no CA in it measured nothing.
+  assert.deepEqual(await judge([{ subject: "aadhar.sh", isCa: false, curve: "P-256" }], TEST_NOW), [
+    { level: "warn", message: "edge check chain-no-p256-ca could not run: the served chain carried no CA certificate" },
+  ]);
 });
 
 // Replaces a source-text assertion: the old test sliced check-infra.ts at
@@ -432,46 +572,73 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
 test("early data: a rejection is advisory on a hosted runner and a drift on a workstation", () => {
   const check = edgeCheck("tls-0rtt-on");
 
-  const rejected: import("../lib/infra-compare.ts").EdgeObservation = { kind: "early-data", result: { accepted: false, attempts: 3 } };
+  const rejected: EdgeObservation = { kind: "early-data", result: { accepted: false, attempts: 3 } };
 
-  const hosted = compareEdgeCheck(check, rejected, { hostedRunner: true });
+  const hosted = compareEdgeCheck(check, rejected, { hostedRunner: true, now: TEST_NOW });
   assert.equal(hosted.length, 1);
   assert.equal(hosted[0].level, "warn");
   assert.ok(hosted[0].message.includes("rejected on 3 spaced resumptions from a hosted runner"));
 
-  const workstation = compareEdgeCheck(check, rejected, { hostedRunner: false });
+  const workstation = compareEdgeCheck(check, rejected, { hostedRunner: false, now: TEST_NOW });
   assert.equal(workstation[0].level, "fail");
   assert.ok(workstation[0].message.startsWith("production edge: tls-0rtt-on: TLS early data rejected on 3 spaced resumptions"));
 
-  assert.equal(compareEdgeCheck(check, { kind: "early-data" as const, result: { accepted: true, attempts: 1 } }, { hostedRunner: true })[0].level, "pass");
+  assert.equal(
+    compareEdgeCheck(check, { kind: "early-data" as const, result: { accepted: true, attempts: 1 } }, { hostedRunner: true, now: TEST_NOW })[0].level,
+    "pass",
+  );
   // A machine that cannot run the probe has measured nothing.
-  assert.equal(compareEdgeCheck(check, { kind: "early-data", result: { skip: "no openssl" } }, { hostedRunner: false })[0].level, "warn");
+  assert.equal(compareEdgeCheck(check, { kind: "early-data", result: { skip: "no openssl" } }, { hostedRunner: false, now: TEST_NOW })[0].level, "warn");
+});
+
+// gotcha 112. The two etags are the ones measured on 2026-11-22: production
+// answered / with no etag at all while Cloudflare Fonts re-encoded the twin,
+// and the workers.dev preview of the same
+// version answered with the twin's own validator.
+test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails when the edge re-encoded it", () => {
+  const check = edgeCheck("html-twin-reaches-the-wire");
+  assert.deepEqual(check.request, { "accept-encoding": "br" });
+
+  const twin = compareEdgeCheck(
+    check,
+    { kind: "response", headers: { "content-encoding": "br", "etag": 'W/"1e59175172b699000a54210f217055b8-br"' } },
+    { hostedRunner: false, now: TEST_NOW },
+  );
+  assert.deepEqual(twin, [{ level: "pass", message: "edge html-twin-reaches-the-wire holds" }]);
+
+  const reencoded = compareEdgeCheck(check, { kind: "response", headers: { "content-encoding": "br" } }, { hostedRunner: false, now: TEST_NOW });
+  assert.equal(reencoded.length, 1);
+  assert.equal(reencoded[0].level, "fail");
+  assert.ok(
+    reencoded[0].message.startsWith('production edge: html-twin-reaches-the-wire: etag does not contain "-br\\"" (got "(absent)")'),
+    reencoded[0].message,
+  );
+
+  // The dcz delta's validator is the Worker's too, and still not the twin.
+  const delta = compareEdgeCheck(
+    check,
+    { kind: "response", headers: { "content-encoding": "dcz", "etag": 'W/"1e59175172b699000a54210f217055b8-dcz"' } },
+    { hostedRunner: false, now: TEST_NOW },
+  );
+  assert.equal(delta[0].level, "fail");
 });
 
 test("edge: an observation of the wrong kind, a missing body and a missing check are advisories", () => {
   const body = edgeCheck("rocket-loader-off");
 
-  const unusable: (import("../lib/infra-compare.ts").EdgeObservation | undefined)[] = [
-    { kind: "response", headers: {} },
-    { kind: "prefers", got: "br" },
-    undefined,
-  ];
+  const unusable: (EdgeObservation | undefined)[] = [{ kind: "response", headers: {} }, { kind: "prefers", got: "br" }, undefined];
   for (const seen of unusable) {
-    const findings = compareEdgeCheck(body, seen, { hostedRunner: false });
+    const findings = compareEdgeCheck(body, seen, { hostedRunner: false, now: TEST_NOW });
     assert.equal(findings.length, 1);
     assert.equal(findings[0].level, "warn", JSON.stringify(seen));
   }
   const compression = edgeCheck("compression-on");
-  const partial = compareEdgeCheck(compression, { kind: "compression", got: { zstd: "zstd" } }, { hostedRunner: false });
+  const partial = compareEdgeCheck(compression, { kind: "compression", got: { zstd: "zstd" } }, { hostedRunner: false, now: TEST_NOW });
   assert.equal(partial[0].level, "warn", "an encoding nobody asked for cannot be reported as served");
 });
 
 // The registry these tests judge is the real one, so a surface added tomorrow
 // is covered by them without an edit.
-
-type AgentSurface = import("../lib/agent-representation.ts").AgentSurface;
-
-type AgentAnswer = import("../lib/infra-compare.ts").AgentAnswer;
 
 const agentPages: AgentSurface[] = agentSurfaces(JSON.parse(readFileSync("config/site-manifest.json", "utf8")).surfaces);
 
@@ -704,7 +871,7 @@ for (const [how, respond] of Object.entries(refusals)) {
     const cf = cloudflareReader("unused-token-value", fetchImpl);
     const zone = infra.zone.name;
 
-    const sections: [string, string, import("../lib/infra-compare.ts").Finding[]][] = [
+    const sections: [string, string, Finding[]][] = [
       ["KV namespaces", "Workers KV Storage:Read", compareKvNamespaces(bindings, await readKvNamespaces(cf, "acct"))],
       ["R2 buckets", "Workers R2 Storage:Read", compareR2Buckets(bindings, await readR2Buckets(cf, "acct"))],
       ["D1 databases", "D1:Read", compareD1Databases(bindings, await readD1Databases(cf, "acct"))],
@@ -753,8 +920,13 @@ for (const [how, respond] of Object.entries(refusals)) {
   });
 
   test(`edge port, ${how}: a response that carries nothing asserted is never a pass by omission`, async () => {
-    const port = { fetchEdge: edgeFetcher(fetchImpl), probeEarlyData: async () => ({ skip: "fixture has no openssl" }) };
-    const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false });
+    const port = {
+      fetchEdge: edgeFetcher(fetchImpl),
+      probeEarlyData: async () => ({ skip: "fixture has no openssl" }),
+      probeTls: () => Promise.reject(new Error("fixture has no TLS")),
+      probeChain: async () => [],
+    };
+    const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false, now: TEST_NOW });
     // Nothing here carries cf-ray, so no answer came from the edge.
     assert.deepEqual(fails(findings), []);
     assert.deepEqual(passes(findings), []);
@@ -763,8 +935,13 @@ for (const [how, respond] of Object.entries(refusals)) {
 
   if (how !== "throw") {
     test(`edge port, ${how} from the edge itself: an observation, never a pass by omission`, async () => {
-      const port = { fetchEdge: edgeFetcher(async () => edgeServed(respond())), probeEarlyData: async () => ({ skip: "fixture has no openssl" }) };
-      const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false });
+      const port = {
+        fetchEdge: edgeFetcher(async () => edgeServed(respond())),
+        probeEarlyData: async () => ({ skip: "fixture has no openssl" }),
+        probeTls: () => Promise.reject(new Error("fixture has no TLS")),
+        probeChain: async () => [],
+      };
+      const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false, now: TEST_NOW });
       // A 401 from production IS an observation: the edge answered, without the
       // headers the declaration requires. It must not read as "holds".
       assert.ok(fails(findings).some((m) => m.startsWith("production edge: hsts-preload: strict-transport-security is ")));
@@ -786,9 +963,14 @@ test("edge port: an egress proxy's 403 is unmeasured; the same bytes from the ed
     });
   const absences = ["speed-brain-off", "rocket-loader-off", "webmcp-bridge-off"];
   const edge = { origin: "https://aadhar.sh", checks: infra.edge.checks.filter((c) => absences.includes(c.id) || c.id === "hsts-preload") };
-  const port = (respond) => ({ fetchEdge: edgeFetcher(async () => respond()), probeEarlyData: async () => ({ skip: "unused" }) });
+  const port = (respond) => ({
+    fetchEdge: edgeFetcher(async () => respond()),
+    probeEarlyData: async () => ({ skip: "unused" }),
+    probeTls: async () => ({ refusal: "unused" }),
+    probeChain: async () => [],
+  });
 
-  const blocked = compareEdge(edge, await readEdge(edge, port(proxy)), { hostedRunner: false });
+  const blocked = compareEdge(edge, await readEdge(edge, port(proxy)), { hostedRunner: false, now: TEST_NOW });
   assert.deepEqual(passes(blocked), []);
   assert.deepEqual(fails(blocked), []);
   assert.equal(warns(blocked).length, edge.checks.length);
@@ -803,7 +985,7 @@ test("edge port: an egress proxy's 403 is unmeasured; the same bytes from the ed
       edge,
       port(() => edgeServed(proxy())),
     ),
-    { hostedRunner: false },
+    { hostedRunner: false, now: TEST_NOW },
   );
   assert.deepEqual(passes(served).sort(), absences.map((id) => `edge ${id} holds`).sort());
   assert.ok(fails(served).some((m) => m.startsWith("production edge: hsts-preload: ")));

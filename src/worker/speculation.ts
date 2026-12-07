@@ -123,8 +123,6 @@ export function countSpeculativeLoad(env, request, response, pathname) {
 export function handlePrefetchActivation(request, env) {
   // GET is accepted alongside HEAD purely so this is curl-able while the
   // origin trial is pending; the browser itself only ever sends HEAD.
-  const refused = methodGuard(request, ["GET"]);
-  if (refused) return refused;
   try {
     if (env.SPECULATION) {
       const params = new URL(request.url).searchParams;
@@ -166,8 +164,9 @@ export function handlePrefetchActivation(request, env) {
 // page's rate reads high (gotcha 106). Read it as an ordering, which is what tools/speculation-report.ts does with it. The report
 // is also where any promotion to a more eager rule is decided; this route only
 // answers.
-import { analyticsReadError, analyticsSql, text, type AnalyticsRow } from "./ledger.ts";
-import { jsonResponse, methodGuard } from "./lib/http.ts";
+import { analyticsReadError, analyticsSql, text } from "./ledger.ts";
+import type { AnalyticsRow } from "./ledger.ts";
+import { jsonResponse } from "./lib/http.ts";
 import { compareCodepoints } from "./lib/text.ts";
 
 export const SPECULATION_DATASET = "aadhar_speculation";
@@ -230,8 +229,6 @@ export function summarizeSpeculation(rows: AnalyticsRow[]): SpeculationRow[] {
 }
 
 export async function handleSpeculationJson(request, env) {
-  const refused = methodGuard(request, ["GET"]);
-  if (refused) return refused;
   const read = await analyticsSql(
     env,
     SPECULATION_DATASET,

@@ -7,7 +7,7 @@
 // of the fix: a record in `settings` on every path (the throw included), a
 // `serendipity.sync` span whose unknowns stay off rather than reading 0, and a
 // dashboard line that goes stale after two missed ticks.
-import { configText, assert, test } from "../../../../tools/tests/contract-shared.ts";
+import { assert, test } from "../../../../tools/tests/contract-shared.ts";
 import { parseJsonc } from "../../../../tools/lib/jsonc.ts";
 import { routeFetch } from "../../../../tools/lib/fetch-routes.ts";
 import { cronJob } from "../cron.ts";
@@ -24,6 +24,8 @@ import {
   syncHealthLine,
   syncSpanAttrs,
 } from "../../../../serendipity/serendipity.ts";
+import type { SyncRecord } from "../../../../serendipity/serendipity.ts";
+import { configText } from "../../../../tools/tests/contract-config.ts";
 
 const COOKIES = JSON.stringify({ cookies: [{ name: "luma.auth-session-key", value: "usr-test.secret" }] });
 
@@ -230,10 +232,7 @@ test("the record folds counts it can read and leaves the rest undefined", () => 
 test("the dashboard line reads ok, error and stale against two ticks of the declared schedule", () => {
   const now = Date.parse("2026-09-30T12:30:00.000Z");
 
-  const rec: (at: string, ok: boolean) => import("../../../../serendipity/serendipity.ts").SyncRecord = (
-    at,
-    ok,
-  ): import("../../../../serendipity/serendipity.ts").SyncRecord => ({ at, ok, session: ok ? "ok" : "error", events_fetched: 42 });
+  const rec: (at: string, ok: boolean) => SyncRecord = (at, ok): SyncRecord => ({ at, ok, session: ok ? "ok" : "error", events_fetched: 42 });
   const fresh = rec("2026-09-30T12:23:00.000Z", true);
   assert.match(syncHealthLine({ attempt: fresh, lastOk: fresh }, now), /data-sync="ok">Last Luma sync 7 min ago: ok, 42 events\./);
 

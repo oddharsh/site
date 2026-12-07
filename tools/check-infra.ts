@@ -56,7 +56,9 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import tls from "node:tls";
 import { promisify } from "node:util";
+import { asRecord, asText } from "../src/worker/lib/parse.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { auditActionPins } from "./lib/action-pins.ts";
 import { agentSurfaces } from "./lib/agent-representation.ts";
@@ -80,7 +82,7 @@ import {
   compareZoneSetting,
   dnsQueries,
 } from "./lib/infra-compare.ts";
-import type { EarlyDataResult, WorkflowBlocks } from "./lib/infra-compare.ts";
+import type { ChainCertificate, EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
 import {
   cloudflareReader,
   edgeFetcher,
@@ -160,19 +162,22 @@ async function probeEarlyData(host: string): Promise<EarlyDataResult> {
     // that run used to report "rejected on 3 spaced resumptions" as drift.
     let resumptions = 0;
     for (let attempt = 0; attempt < BACKOFF_MS.length; attempt++) {
-      if (BACKOFF_MS[attempt]) await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
+      if (BACKOFF_MS[attempt])
+        await new Promise((r) => {
+          setTimeout(r, BACKOFF_MS[attempt]);
+        });
       const first = await execFileP(
         "sh",
         ["-c", `{ cat "${req}"; sleep 2; } | "${ossl}" s_client -connect "${host}:443" -servername "${host}" -sess_out "${sess}" 2>&1`],
         { timeout: 20000 },
-      ).catch((e) => ({ stdout: `${e.stdout || ""}${e.stderr || ""}` }));
+      ).catch((e: unknown) => ({ stdout: `${asText(asRecord(e)?.stdout, "")}${asText(asRecord(e)?.stderr, "")}` }));
       if (!/^New, TLS/m.test(first.stdout || "")) continue;
       resumptions++;
       const out = await execFileP(
         "sh",
         ["-c", `"${ossl}" s_client -connect "${host}:443" -servername "${host}" -sess_in "${sess}" -early_data "${req}" </dev/null 2>&1`],
         { timeout: 20000 },
-      ).catch((e) => ({ stdout: `${e.stdout || ""}${e.stderr || ""}` }));
+      ).catch((e: unknown) => ({ stdout: `${asText(asRecord(e)?.stdout, "")}${asText(asRecord(e)?.stderr, "")}` }));
       if (/early data was accepted/i.test(out.stdout || "")) return { accepted: true, attempts: attempt + 1 };
     }
     if (!resumptions) return { skip: `no TLS handshake with ${host}:443 completed in ${BACKOFF_MS.length} attempts, so there was no session to resume` };
@@ -180,6 +185,57 @@ async function probeEarlyData(host: string): Promise<EarlyDataResult> {
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+// TLS version probe: one handshake offering exactly `version`. Only the
+// protocol_version alert counts as a refusal (Bun and Node both name it
+// ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION, checked 2026-12-04 against a local
+// TLS-1.3-only server). Anything else, a reset or the timeout included,
+// throws, and readEdge reports it as unreachable instead of a refusal that
+// would pass.
+const TLS_VERSIONS: readonly tls.SecureVersion[] = ["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"];
+function probeTls(host: string, version: string): Promise<TlsHandshakeResult> {
+  const offered = TLS_VERSIONS.find((v) => v === version);
+  if (!offered) throw new Error(`tlsRefused names ${JSON.stringify(version)}, which is not one of ${TLS_VERSIONS.join(", ")}`);
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: 443, servername: host, minVersion: offered, maxVersion: offered }, () => {
+      resolve({ negotiated: socket.getProtocol() ?? "an unnamed version" });
+      socket.end();
+    });
+    socket.setTimeout(10_000, () => socket.destroy(new Error(`TLS handshake with ${host}:443 took over 10 s`)));
+    socket.on("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION") resolve({ refusal: e.code });
+      else reject(e);
+    });
+  });
+}
+
+// The chain a default handshake receives. getPeerCertificate(true) links each
+// certificate to its issuer, the trust-store root included, and a root links
+// to itself, so the walk stops on a repeat or at CHAIN_DEPTH_MAX.
+const CHAIN_DEPTH_MAX = 8;
+function probeChain(host: string): Promise<ChainCertificate[]> {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: 443, servername: host }, () => {
+      const chain: ChainCertificate[] = [];
+      const seen = new Set<string>();
+      let cert = socket.getPeerCertificate(true);
+      while (cert?.fingerprint256 && !seen.has(cert.fingerprint256)) {
+        if (chain.length === CHAIN_DEPTH_MAX) {
+          reject(new Error(`the chain from ${host} is longer than ${CHAIN_DEPTH_MAX} certificates`));
+          socket.end();
+          return;
+        }
+        seen.add(cert.fingerprint256);
+        chain.push({ subject: String(cert.subject?.CN ?? cert.fingerprint256), isCa: cert.ca, curve: cert.nistCurve ?? null });
+        cert = cert.issuerCertificate;
+      }
+      resolve(chain);
+      socket.end();
+    });
+    socket.setTimeout(10_000, () => socket.destroy(new Error(`TLS handshake with ${host}:443 took over 10 s`)));
+    socket.on("error", reject);
+  });
 }
 
 const ROOT = new URL("../", import.meta.url).pathname;
@@ -562,7 +618,7 @@ async function checkCodeqlWorkflow(repo) {
   if (got.join(",") !== declared.join(",")) {
     const added = got.filter((l) => !declared.includes(l));
     const dropped = declared.filter((l) => !got.includes(l));
-    const parts = [];
+    const parts: string[] = [];
     if (added.length) parts.push(`gained ${added.join(", ")}`);
     if (dropped.length) parts.push(`lost ${dropped.join(", ")}`);
     fail(
@@ -599,13 +655,6 @@ async function checkApi(infra, wrangler, token: string) {
   // The account id, in the order it should be trusted. cloudflare.config.ts's accountId pin is
   // the SOURCE OF TRUTH per infra.json's account block, and checkTree has
   // already proven all 7 declarations agree by the time this runs.
-  //
-  // SECOND READER of that field, and deliberately not shared with the first:
-  // tools/print-account-id.ts reads the same field and prints it for a
-  // `$GITHUB_ENV` append. It cannot be imported, because
-  // it reads and writes at module scope, so importing it to borrow the lookup
-  // would print to stdout as a side effect. Two readers of one committed
-  // string, both failing loudly when it is absent, is the cheap shape here.
   //
   // What this replaces: a jump straight from the env var to enumerating
   // /accounts, which is a network call for a value sitting in the object this
@@ -725,8 +774,9 @@ if (OFFLINE) {
 } else {
   report.add(compareDns(infra, await readDns(dnsQueries(infra))));
   report.add(
-    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData }), {
+    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData, probeTls, probeChain }), {
       hostedRunner: Boolean(process.env.GITHUB_ACTIONS),
+      now: new Date(),
     }),
   );
   if (infra.repository) {

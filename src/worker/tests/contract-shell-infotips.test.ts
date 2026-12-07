@@ -1,41 +1,32 @@
 // ── shell infotips ──────────────────────────────────────────────────────────
 import {
   testGlobals,
-  AGENT_SURFACES,
-  DESKTOP_CHROME,
   MODERN_META,
   ROOT,
-  SECTION_FAVICONS,
-  SERENDIPITY_MCP_SERVER_INFO,
-  SITE_MCP_SERVER_INFO,
-  TASKBAR,
   assert,
   context,
   deferredContext,
   fakeD1,
-  faviconHref,
-  findEndpointIn,
-  handleSiteMcp,
-  handleWebmention,
   kvForTracks,
   mcpPost,
-  navFenceBody,
-  readFenceBody,
   readFile,
-  readManifest,
   readdir,
-  runProfilesBody,
-  sectionFavicons,
-  speculationRulesJson,
   test,
   wmEnv,
   wmPost,
-  workerModule,
 } from "../../../tools/tests/contract-shared.ts";
-import { SPECULATION } from "../../../tools/photos/shell-data.ts";
+import { SPECULATION, TASKBAR } from "../../../tools/photos/shell-data.ts";
 import { CLIENT_ASSETS, hashOrder, minifiedScripts } from "../../../tools/lib/client-assets.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 import { existsSync, readFileSync } from "node:fs";
+import { AGENT_SURFACES } from "../lib/site-manifest.ts";
+import { DESKTOP_CHROME, SECTION_FAVICONS } from "../lib/desktop.ts";
+import { SERENDIPITY_MCP_SERVER_INFO } from "../../../serendipity/serendipity.ts";
+import { SITE_MCP_SERVER_INFO, handleSiteMcp } from "../mcp.ts";
+import { faviconHref, sectionFavicons, speculationRulesJson } from "../../../tools/photos/gen-desktop-partial.ts";
+import { findEndpointIn } from "../webmention-send.ts";
+import { handleWebmention } from "../webmention.ts";
+import { navFenceBody, readFenceBody, readManifest, runProfilesBody, workerModule } from "../../../tools/gen-manifest.ts";
 
 // ── shell infotips ──────────────────────────────────────────────────────────
 // infotip.js cannot be imported here: it reaches /hoist.js by absolute
@@ -679,7 +670,9 @@ test("site MCP resources/read deadlines cover stalled dispatch and body reads", 
       ]);
       clearTimeout(watchdog);
       if (deliver) deliver(response());
-      await new Promise((resolve) => realTimer(resolve, 0));
+      await new Promise((resolve) => {
+        realTimer(resolve, 0);
+      });
       assert.ok(out, `${phase} must return even when the producer ignores abort`);
       assert.equal(out.error.code, -32602);
       assert.ok(signal.aborted, `${phase} request is aborted`);
@@ -733,6 +726,8 @@ test("published MCP server cards and discovery files stay aligned with both live
       live: siteLive.result.tools,
       info: { name: SITE_MCP_SERVER_INFO.name, title: SITE_MCP_SERVER_INFO.title, version: SITE_MCP_SERVER_INFO.version },
       capabilities: { tools: true, resources: true, prompts: false },
+      icon: "/bimi.svg",
+      registry: "config/mcp-registry/site.json",
     },
     {
       file: "public/.well-known/mcp/serendipity.json",
@@ -740,15 +735,50 @@ test("published MCP server cards and discovery files stay aligned with both live
       live: serendipityLive.result.tools,
       info: { name: SERENDIPITY_MCP_SERVER_INFO.name, title: SERENDIPITY_MCP_SERVER_INFO.title, version: SERENDIPITY_MCP_SERVER_INFO.version },
       capabilities: { tools: true, resources: false, prompts: false },
+      icon: "/section-icons/serendipity.svg",
+      registry: "config/mcp-registry/serendipity.json",
     },
   ];
-  for (const { file, endpoint, live, info, capabilities } of cards) {
+  for (const { file, endpoint, live, info, capabilities, icon, registry } of cards) {
     const card = JSON.parse(await readFile(new URL(file, ROOT), "utf8"));
     assert.equal(card.protocolVersion, "2026-07-28", `${file} must advertise the current MCP revision`);
     assert.deepEqual(card.serverInfo, { ...info, description: card.serverInfo.description }, `${file} server identity drifted`);
     assert.equal(card.transport.url, endpoint, `${file} points at the wrong transport`);
     assert.deepEqual(card.capabilities, capabilities, `${file} capabilities drifted`);
     assert.deepEqual(card.tools, live, `${file} tool metadata drifted from tools/list`);
+    // The server-card extension's half of the same document: the root names
+    // the server the way the extension's ServerCard does, and remotes[].url is
+    // the field a client matches the card to its server by.
+    assert.equal(card.$schema, "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json", `${file} $schema`);
+    assert.match(card.name, /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/, `${file} name must be reverse-DNS with one slash`);
+    assert.equal(card.version, info.version, `${file} root version is the server's version`);
+    assert.ok(card.description.length >= 1 && card.description.length <= 100, `${file} description must be 1-100 characters`);
+    assert.deepEqual(
+      card.remotes.map((r) => [r.type, r.url]),
+      [["streamable-http", endpoint]],
+      `${file} remotes must name the endpoint`,
+    );
+    // The icon must be a file this origin ships, or the card points a registry
+    // at a 404.
+    assert.deepEqual(card.icons, [{ src: `https://aadhar.sh${icon}`, mimeType: "image/svg+xml", sizes: ["any"] }], `${file} icons`);
+    assert.match(await readFile(new URL(`public${icon}`, ROOT), "utf8"), /^<svg[\s>]/, `${file} icon must be an SVG in public/`);
+    // The registry entry `mcp-publisher publish` sends carries the card's own
+    // identity, so a version bump can't reach one file and miss the other.
+    assert.deepEqual(
+      JSON.parse(await readFile(new URL(registry, ROOT), "utf8")),
+      {
+        $schema: "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+        name: card.name,
+        title: card.title,
+        description: card.description,
+        version: info.version,
+        websiteUrl: card.websiteUrl,
+        repository: { url: "https://github.com/oddharsh/site", source: "github" },
+        icons: card.icons,
+        remotes: [{ type: "streamable-http", url: endpoint }],
+      },
+      `${registry} drifted from ${file}`,
+    );
   }
 
   const agentCard = JSON.parse(await readFile(new URL("public/.well-known/agent-card.json", ROOT), "utf8"));

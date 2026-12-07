@@ -6,12 +6,14 @@ import { serveBuiltPage } from "./lib/built-page.ts";
 import { cachedRender, deleteSWRKV, edgeKey, swrKV, withWeakEtag } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
-import { html, unsafeHtml, type Html } from "./lib/html.ts";
+import { html, unsafeHtml } from "./lib/html.ts";
+import type { Html } from "./lib/html.ts";
 import { esc, isOwnerBust } from "./lib/http.ts";
 import { PENDING, isPending, island, islandResponse, islandScript } from "./lib/island.ts";
 import { compareCodepoints } from "./lib/text.ts";
 import { SHELL_PRELOAD_LINK } from "./lib/shell-assets.ts";
-import { HN_MAP_KEY, hnThreadFor, readHnMap, type HnMap } from "./reading-hn.ts";
+import { HN_MAP_KEY, hnThreadFor, readHnMap } from "./reading-hn.ts";
+import type { HnMap } from "./reading-hn.ts";
 import { READING_LIST_URL } from "./routes.ts";
 
 export const CURIUS_USER_ID = 5766;
@@ -51,7 +53,9 @@ export async function fetchCuriusLinks(env) {
       let domain = "";
       try {
         domain = new URL(it.link).hostname.replace(/^www\./, "");
-      } catch (_e) {}
+      } catch (_e) {
+        // A link that won't parse shows no domain.
+      }
       out.push({
         title: (it.title || it.link).replace(/\s+/g, " ").trim().slice(0, 200),
         link: it.link,
@@ -156,7 +160,9 @@ export async function refreshReadingList(request, env, ctx, url = new URL(reques
   if (ok) {
     try {
       await caches.default.put(edgeKey(url.origin, LIST_URL, env), await withWeakEtag(response.clone()));
-    } catch {}
+    } catch {
+      // A failed edge write keeps the old copy until its TTL; this response is fresh either way.
+    }
   }
   return response;
 }
@@ -178,7 +184,9 @@ export async function handleReading(request, env, ctx, url = new URL(request.url
     const busted = await refreshReadingList(request, env, ctx, url);
     try {
       await busted?.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
   }
   return serveBuiltPage(request, env, url, {
     headers: {
@@ -217,7 +225,7 @@ export function renderReadingList(read, hn: HnMap = {}): Html {
   let listHtml,
     discussed = 0;
   if (!count) {
-    listHtml = `<div class="rd-empty">Couldn't reach Curius just now — the list refills on the next sync. It always lives at <a href="${esc(profile)}" rel="external" target="_blank">curius.app/${esc(CURIUS_HANDLE)}</a>.</div>`;
+    listHtml = `<div class="rd-empty">Couldn't reach Curius just now. The list refills on the next sync. It always lives at <a href="${esc(profile)}" rel="external" target="_blank">curius.app/${esc(CURIUS_HANDLE)}</a>.</div>`;
   } else {
     let curMonth = "",
       parts = [];

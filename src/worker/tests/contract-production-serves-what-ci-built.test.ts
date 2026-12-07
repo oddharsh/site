@@ -19,6 +19,7 @@ import {
   sha256,
 } from "../../../tools/lib/served-manifest.ts";
 import { buildWhoareyouGroups } from "../whoareyou.ts";
+import type { ServedManifest } from "../../../tools/lib/served-manifest.ts";
 
 // Two builders make every release: ci.yml's `validate` (to test it) and Workers
 // Builds (to ship it). ci.yml cuts a manifest of every static URL's sha256 from
@@ -98,16 +99,16 @@ test("served-manifest: a staged tree becomes a stable manifest, and two files ca
 });
 
 test("served-manifest: --since scope is exactly the URLs whose bytes moved or arrived", () => {
-  const prev: import("../../../tools/lib/served-manifest.ts").ServedManifest = { schema: SCHEMA, commit: null, files: { "/": "a", "/x": "b", "/gone": "c" } };
+  const prev: ServedManifest = { schema: SCHEMA, commit: null, files: { "/": "a", "/x": "b", "/gone": "c" } };
 
-  const next: import("../../../tools/lib/served-manifest.ts").ServedManifest = { schema: SCHEMA, commit: null, files: { "/": "a", "/x": "B", "/new": "d" } };
+  const next: ServedManifest = { schema: SCHEMA, commit: null, files: { "/": "a", "/x": "B", "/new": "d" } };
   assert.deepEqual(changedUrls(prev, next), ["/new", "/x"]);
 });
 
 test("served-manifest: the comparison decodes, refuses redirects, and has teeth", async () => {
   const body = new TextEncoder().encode("<!doctype html>page");
 
-  const manifest: import("../../../tools/lib/served-manifest.ts").ServedManifest = {
+  const manifest: ServedManifest = {
     schema: SCHEMA,
     commit: COMMIT,
     files: {
@@ -203,12 +204,12 @@ test("served-manifest: CI cuts and signs it, and every release checks it", async
   assert.equal(attest.permissions["id-token"], "write");
   assert.ok(!attest.steps.some((s) => String(s.uses ?? "").startsWith("actions/checkout")), "the job holding an OIDC token runs no repository code");
   assert.ok(attest.steps.some((s) => String(s.uses).startsWith("actions/attest@") && s.with["subject-path"] === "served-manifest.json"));
-  // cpu-sweep, controls and browser-check report beside validate, and
-  // contract-ci-required-gate holds their reasons.
+  // cpu-sweep, controls, browser-check, act-check and routes-remote report
+  // beside validate, and contract-ci-required-gate holds their reasons.
   assert.deepEqual(
     Object.keys(ci.jobs),
-    ["validate", "cpu-sweep", "controls", "browser-check", "attest"],
-    "a sixth job would need its own reason; validate stays the one required check",
+    ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "attest"],
+    "an eighth job would need its own reason; validate stays the one required check",
   );
 
   const checker = await readFile(new URL("tools/check-served.ts", ROOT), "utf8");

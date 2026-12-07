@@ -32,8 +32,10 @@
 // A displayed mention should still be TRUE, the same reason /around re-crawls.
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
+import { commentEnd, inertElementEnd } from "./lib/inert-html.ts";
 import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
+import { readPosts } from "./writing.ts";
 import { overBudget, rateLimitedHeaders } from "./lib/ratelimit.ts";
 import { sign, verify } from "./lib/sign.ts";
 import { resendSend } from "../../cal/src/email.ts";
@@ -108,6 +110,7 @@ export async function handleWebmention(request, env, ctx) {
     return text(
       "This is the Webmention endpoint for aadhar.sh. POST source= and target= (application/x-www-form-urlencoded). See https://www.w3.org/TR/webmention/",
       405,
+      { allow: "POST, OPTIONS" },
     );
   }
 
@@ -166,7 +169,9 @@ export async function handleWebmention(request, env, ctx) {
   // Accepted: everything past here is slow (a third-party fetch, D1, email), and
   // the spec is explicit that verification may be async. The sender gets 202
   // immediately and never waits on my moderation.
-  const job = processMention(checked.url, origin + targetPath, request, env).catch((e) => console.error("webmention processing failed", e?.message || e));
+  const job = processMention(checked.url, origin + targetPath, request, env).catch((e: unknown) =>
+    console.error("webmention processing failed", e instanceof Error && e.message ? e.message : e),
+  );
   if (ctx?.waitUntil) ctx.waitUntil(job);
   else await job;
 
@@ -282,10 +287,38 @@ async function fetchSource(url) {
 // Stripping is the SAFE direction for this check. Removing too much loses a link
 // and refuses a real mention; removing too little credits a fake one. So an
 // unterminated region swallows the rest of the document on purpose.
-const INERT_REGIONS = /<!--[\s\S]*?(?:-->|$)|<(script|style|template|textarea|svg|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+//
+// Each element region ends where the tokenizer ends it; lib/inert-html.ts reads
+// that, and says which forgeries each of its rules closed. It also starts where
+// the tokenizer starts one: <xmp>, <iframe>, <noembed>, <noframes> and <title>
+// hold raw text too, <plaintext> runs to the end, and a name ends only at
+// whitespace, `/` or `>`, so <svg-icon> is an ordinary element (2026-12-04).
+// Any other `<!`, a `<?`, or a `</` without a letter after it opens a bogus
+// comment that runs to the next `>`, so `<![CDATA[<a href=…>` hides its anchor
+// outside foreign content (2026-12-04).
+const INERT_OPEN =
+  /<!--|<[!?]|<\/(?![a-zA-Z])|<(script|style|template|textarea|svg|math|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
 
 export function documentContent(html) {
-  return String(html ?? "").replace(INERT_REGIONS, " ");
+  const s = String(html ?? "");
+  let out = "";
+  let at = 0;
+  INERT_OPEN.lastIndex = 0;
+  for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
+    out += s.slice(at, m.index) + " ";
+    const after = m.index + m[0].length;
+    let end;
+    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase());
+    else if (m[0] === "<!--") end = commentEnd(s, m.index);
+    else {
+      const close = s.indexOf(">", after);
+      end = close === -1 ? -1 : close + 1;
+    }
+    if (end === -1) return out;
+    at = end;
+    INERT_OPEN.lastIndex = end;
+  }
+  return out + s.slice(at);
 }
 
 /** Compare on the parts of a URL that identify a page: scheme, host (which is
@@ -508,16 +541,16 @@ function mentionKind(html, target) {
 
 // The sentence around the link, which is the part that actually says something
 // about my page — far more useful than the post's opening line.
-function excerptAround(html, target) {
+export function excerptAround(html, target) {
   const stripped = String(html)
-    .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, " ")
-    .replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<script(?=[\t\n\f\r />])[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
+    .replace(/<style(?=[\t\n\f\r />])[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " ")
     // <svg> matters as much as <script> here: an inline icon carries a d="M9.64a1.998
     // 2 0 0 0 2.83 0l1.25-1.25…" path, and a page like a GitHub gist is full of them.
     // Left in, that geometry is what lands in the excerpt and makes a real mention
     // read like spam.
-    .replace(/<svg\b[\s\S]*?<\/svg\b[^>]*>/gi, " ")
-    .replace(/<noscript\b[\s\S]*?<\/noscript\b[^>]*>/gi, " ")
+    .replace(/<svg(?=[\t\n\f\r />])[\s\S]*?<\/svg(?=[\t\n\f\r />])[^>]*>/gi, " ")
+    .replace(/<noscript(?=[\t\n\f\r />])[\s\S]*?<\/noscript(?=[\t\n\f\r />])[^>]*>/gi, " ")
     .replace(/<!--[\s\S]*?(?:-->|--!>)/g, " ");
   const e = firstMatch(stripped, /class="[^"]*\be-content\b[^"]*"[^>]*>([\s\S]{0,1200})</i);
   const hay = e || stripped;
@@ -658,14 +691,7 @@ export async function acceptsWebmention(path, env) {
   if (!WEBMENTION_SECTIONS.includes("/writing") || !path.startsWith("/writing/")) return false;
   const slug = path.slice("/writing/".length);
   if (!slug || slug.includes("/") || slug.includes(".")) return false;
-  try {
-    const res = await env.ASSETS.fetch("https://assets.local/writing/posts.json");
-    if (!res.ok) return false;
-    const posts = await res.json();
-    return Array.isArray(posts) && posts.some((p) => p.slug === slug);
-  } catch {
-    return false;
-  }
+  return (await readPosts(env)).some((p) => p.slug === slug);
 }
 
 /** A URL a machine sent, rather than a string a person typed: it carries an

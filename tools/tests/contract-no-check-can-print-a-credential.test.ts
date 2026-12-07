@@ -7,8 +7,7 @@ import { createReport } from "../lib/infra-report.ts";
 // alerts 100 and 101 (js/clear-text-logging, 2026-08-29) land on the two print
 // loops at the bottom of check-infra.ts. Both trace to
 // process.env.CLOUDFLARE_ACCOUNT_ID, which is not a secret: it is committed in
-// cloudflare.config.ts, and print-account-id.ts sets the CI variable by reading that
-// literal. So the alerts are false positives on the value.
+// cloudflare.config.ts. So the alerts are false positives on the value.
 //
 // They are not false positives on the SHAPE. An alert is anchored at its sink,
 // so dismissing one leaves the dismissal sitting on the line that a real token

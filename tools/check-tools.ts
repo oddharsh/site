@@ -51,7 +51,7 @@ if (tools.length === 0) {
 
 const byBin = new Map(tools.map((t) => [t.bin, t]));
 const declaredBins = new Set(byBin.keys());
-const declaredInstalls = new Set(tools.map((t) => t.install).filter(Boolean)) as Set<string>;
+const declaredInstalls = new Set(tools.map((t) => t.install).filter(Boolean));
 
 // These prerequisites already have canonical repository pins and checks:
 // .node-version (contract-the-node-pin-is-declared-once) and package.json
@@ -165,11 +165,11 @@ if (brewHints < FLOOR_BREW_HINTS) {
 //
 // The whole reason this file exists is that a prerequisite can be real and
 // undocumented. Asserting the docs mention it is what keeps that from recurring.
-const DOCS = ["CLAUDE.md", "docs/MAINTENANCE.md"];
+const DOCS = ["docs/MAINTENANCE.md"];
 const docText = (await Promise.all(DOCS.map((d) => readFile(path.join(ROOT, d), "utf8")))).join("\n");
 for (const tool of tools) {
   if (!docText.includes(tool.bin)) {
-    errors.push(`neither ${DOCS.join(" nor ")} mentions \`${tool.bin}\`; an undocumented prerequisite is the bug this check exists for`);
+    errors.push(`${DOCS.join(" and ")} never mentions \`${tool.bin}\`; an undocumented prerequisite is the bug this check exists for`);
   }
 }
 
@@ -234,7 +234,9 @@ async function present(tool: Tool): Promise<string | null> {
     try {
       await access(candidate, fsConstants.X_OK);
       return candidate;
-    } catch {}
+    } catch {
+      // Not executable at this path; try the next candidate.
+    }
   }
   return null;
 }

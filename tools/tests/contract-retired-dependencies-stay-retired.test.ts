@@ -1,7 +1,7 @@
 // ── retired dependencies stay retired ────────────────────────────────────────
 import { ROOT, assert, readFile, test } from "./contract-shared.ts";
 
-import { BAN_KINDS, binaryViolations, cargoLockViolations, cargoManifestViolations, inTree, npmViolations, sourceViolations } from "../lib/retired.ts";
+import { binaryViolations, cargoLockViolations, cargoManifestViolations, inTree, npmViolations, parseRetiredLedger, sourceViolations } from "../lib/retired.ts";
 import { repoFiles } from "../lib/repo-files.ts";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +18,8 @@ const root = fileURLToPath(ROOT);
 // dependency graph, and it reads `lens-reader/src/reader.ts` to make it. What
 // the ledger adds is the same ban across every committed manifest.
 
-const ledger = JSON.parse(await readFile(new URL("config/retired.json", ROOT), "utf8"));
+const ledgerText = await readFile(new URL("config/retired.json", ROOT), "utf8");
+const ledger = parseRetiredLedger(ledgerText);
 
 /** Files a commit would hold matching a pathspec, from git rather than a walk.
  *
@@ -53,12 +54,6 @@ test("every retirement is recorded with a replacement, a date and a measurement"
 
     const kinds = Object.keys(entry.bans ?? {});
     assert.ok(kinds.length > 0, `${at} declares no ban, so nothing stops it coming back and the entry is a note rather than a record`);
-    for (const kind of kinds) {
-      assert.ok(
-        BAN_KINDS.includes(kind),
-        `${at} declares a ${JSON.stringify(kind)} ban, which tools/lib/retired.ts does not implement. An unrecognised key sits in the file looking like enforcement while doing nothing, the same way .github/dependabot.yml asked for a label GitHub did not have`,
-      );
-    }
   }
 });
 
@@ -68,13 +63,13 @@ test("no committed manifest asks for a retired package", async () => {
   // otherwise scan nothing and pass.
   assert.ok(manifests.length >= 5, `found ${manifests.length} committed package.json files, expected at least 5`);
 
-  const banned = ledger.retired.filter((e) => e.bans.npm);
+  const banned = ledger.retired.flatMap((entry) => (entry.bans.npm ? [{ entry, npm: entry.bans.npm }] : []));
   assert.ok(banned.length >= 4, `only ${banned.length} npm ban(s) declared`);
 
   for (const manifest of manifests) {
     const text = await readFile(new URL(manifest, ROOT), "utf8");
-    for (const entry of banned) {
-      const found = npmViolations(manifest, text, entry.bans.npm);
+    for (const { entry, npm } of banned) {
+      const found = npmViolations(manifest, text, npm);
       assert.deepEqual(found, [], `${manifest} asks for ${found.join(", ")}, retired ${entry.on}: ${entry.why}`);
     }
   }
@@ -85,15 +80,14 @@ test("config/tools.json declares no retired binary", async () => {
   const declared = JSON.parse(toolsJson).tools;
   assert.ok(declared.length >= 15, `config/tools.json declares ${declared.length} tools, expected at least 15`);
 
-  for (const entry of ledger.retired.filter((e) => e.bans.binary)) {
-    const found = binaryViolations(toolsJson, entry.bans.binary);
+  for (const { entry, binary } of ledger.retired.flatMap((entry) => (entry.bans.binary ? [{ entry, binary: entry.bans.binary }] : []))) {
+    const found = binaryViolations(toolsJson, binary);
     assert.deepEqual(found, [], `config/tools.json declares ${found.join(", ")}, retired ${entry.on} in favour of ${entry.replaced_by}`);
   }
 });
 
 test("the zenc crate carries no retired crate or cargo feature", async () => {
-  for (const entry of ledger.retired.filter((e) => e.bans.cargo)) {
-    const ban = entry.bans.cargo;
+  for (const { entry, ban } of ledger.retired.flatMap((entry) => (entry.bans.cargo ? [{ entry, ban: entry.bans.cargo }] : []))) {
     const toml = await readFile(new URL(ban.manifest, ROOT), "utf8");
     assert.deepEqual(cargoManifestViolations(toml, ban), [], `${ban.manifest} carries something retired ${entry.on}: ${entry.why}`);
 
@@ -108,8 +102,8 @@ test("the zenc crate carries no retired crate or cargo feature", async () => {
 
 test("no source tree imports a retired package", async () => {
   let scanned = 0;
-  for (const entry of ledger.retired.filter((e) => e.bans.source)) {
-    const { specifiers, trees, except = [] } = entry.bans.source;
+  for (const { entry, source } of ledger.retired.flatMap((entry) => (entry.bans.source ? [{ entry, source: entry.bans.source }] : []))) {
+    const { specifiers, trees, except = [] } = source;
     for (const tree of trees) {
       const files = committed(`${tree}/**`).filter((f) => inTree(f, tree) && !except.includes(f));
       for (const file of files) {
@@ -199,4 +193,20 @@ test("each ban kind catches the thing it bans", () => {
 
   assert.equal(inTree("tools/photos/x.py", "tools"), true);
   assert.equal(inTree("tools-old/x.py", "tools"), false, "a prefix test would put tools-old inside tools");
+});
+
+test("the ledger parser keeps every field and refuses a ban it does not implement", () => {
+  // The real file, read both ways: the parser drops nothing an entry records.
+  assert.deepEqual(parseRetiredLedger(ledgerText).retired, JSON.parse(ledgerText).retired);
+
+  const entry = { id: "x", replaced_by: "y", on: "2026-11-30", why: "w", measured: "m", bans: { npm: ["x"] } };
+  const one = (e: unknown) => JSON.stringify({ retired: [e] });
+  assert.deepEqual(parseRetiredLedger(one(entry)).retired[0].bans, { npm: ["x"] });
+  // An unrecognised key would sit in the file looking like enforcement while
+  // doing nothing, the same way .github/dependabot.yml asked for a label GitHub
+  // did not have.
+  assert.throws(() => parseRetiredLedger(one({ ...entry, bans: { npm: ["x"], pip: ["y"] } })), /retired\[0\]: bans\.pip is not a ban/);
+  assert.throws(() => parseRetiredLedger(one({ ...entry, bans: { npm: "x" } })), /retired\[0\]: npm is not a list/);
+  assert.throws(() => parseRetiredLedger(one({ ...entry, why: "" })), /retired\[0\]: why is not a non-empty string/);
+  assert.throws(() => parseRetiredLedger(JSON.stringify({ retired: {} })), /no retired list/);
 });

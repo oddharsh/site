@@ -29,7 +29,7 @@ export type Loader =
   // (the HTML minifier unquotes). `fragment` keeps a #fragment (the icon sprite).
   | { via: "attr"; attr: "src" | "href"; fragment?: true }
   // import("/x.js"). `query` is a literal suffix the source carries ("?v=1");
-  // `also` lists other spellings of the same specifier ("./pretext.lib.js").
+  // `also` lists other spellings of the same specifier ("./md-to-html.js").
   | { via: "import"; query?: string; also?: readonly string[] }
   // "/x.js?v=1" as a bare string literal (script.src = "...").
   | { via: "string"; query: string }
@@ -81,6 +81,22 @@ export type ClientAsset = {
 // contract-client-asset-registry proves a shuffled registry hashes to the same
 // bytes. Keeping the old order means hashOrder() reproduces it exactly.
 export const CLIENT_ASSETS: readonly ClientAsset[] = [
+  {
+    file: "home-music.css",
+    kind: "style",
+    scope: "page",
+    budget: { role: "homepage track list", gzipKiB: 1, brotliKiB: 0.75 },
+    load: [{ via: "attr", attr: "href" }],
+    loadedBy: ["public/index.html"],
+  },
+  {
+    file: "tooltip.css",
+    kind: "style",
+    scope: "shell",
+    budget: { role: "rich hover styles", gzipKiB: 1.5, brotliKiB: 1.25 },
+    load: [{ via: "after", prefix: "\\.href\\s*=\\s*" }],
+    loadedBy: ["public/index.html"],
+  },
   // Three first-interaction sheets, each extracted byte-for-byte from luna.css
   // and loaded by nav.js beside its matching island.
   {
@@ -130,7 +146,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // through import(), tooltip.js through a static `from`.
   {
     file: "hoist.js",
-    kind: "script",
+    kind: "module",
     marker: "createHoist",
     scope: "shell",
     budget: { role: "shared hover engine", gzipKiB: 2, brotliKiB: 1.5 },
@@ -142,7 +158,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // the edge's q4 with no twin (2,436 B against 2,098 at q11).
   {
     file: "webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "registerSiteTools",
     scope: "shell",
     budget: "unbudgeted",
@@ -151,7 +167,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-run.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-run",
     scope: "shell",
     budget: { role: "first-open Run island", gzipKiB: 12, brotliKiB: 10 },
@@ -160,7 +176,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-tray.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-balloon",
     scope: "shell",
     budget: { role: "first-click tray island", gzipKiB: 5, brotliKiB: 4 },
@@ -169,7 +185,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-pipes.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-pipes",
     scope: "shell",
     budget: { role: "idle screen-saver island", gzipKiB: 6, brotliKiB: 5 },
@@ -179,10 +195,20 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // Tip of the Day, once a day. Its stylesheet is nav-tray.css.
   {
     file: "nav-tips.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-tips",
     scope: "shell",
     budget: { role: "once-a-day tips island", gzipKiB: 3, brotliKiB: 2.5 },
+    load: [IMPORT],
+    loadedBy: ["public/nav.js"],
+  },
+  // Web Audio chime synthesizer, loaded lazily once sounds are turned on.
+  {
+    file: "nav-sound.js",
+    kind: "module",
+    marker: "createOscillator",
+    scope: "shell",
+    budget: { role: "optional sound synthesizer", gzipKiB: 1, brotliKiB: 1 },
     load: [IMPORT],
     loadedBy: ["public/nav.js"],
   },
@@ -250,7 +276,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The WebMCP-capable idle shell loads only this registrar.
   {
     file: "lens-webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "LensWebMcp",
     scope: "shell",
     budget: { role: "idle WebMCP registrar", gzipKiB: 5, brotliKiB: 4 },
@@ -261,7 +287,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // immutable URL covers the complete lazy chain.
   {
     file: "lens.js",
-    kind: "script",
+    kind: "module",
     marker: "replaceState",
     scope: "shell",
     budget: { role: "post-intent Lens application", gzipKiB: 24, brotliKiB: 21 },
@@ -270,7 +296,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "tooltip.js",
-    kind: "script",
+    kind: "module",
     marker: "function start",
     scope: "shell",
     budget: { role: "optional hover island", gzipKiB: 6, brotliKiB: 5 },
@@ -278,23 +304,8 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     loadedBy: ["public/index.html"],
   },
   // The shell's own tooltips, imported by nav.js on the first hover with a tip.
-  { file: "infotip.js", kind: "script", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
+  { file: "infotip.js", kind: "module", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
   // Page-scoped since 2026-09-30: each was a plain URL every visit revalidated.
-  //
-  // The vendored @chenglou/pretext (tools/vendor-pretext.ts). /garage/pretext
-  // imports it RELATIVELY, so the pattern takes both spellings; the page's prose names the path in
-  // <code> twice, and call syntax is what keeps those mentions out of reach.
-  // The marker is an export NAME, which survives minification by construction.
-  {
-    file: "garage/pretext.lib.js",
-    kind: "module",
-    marker: "prepareWithSegments",
-    base: "pretext-lib",
-    scope: "page",
-    budget: "unbudgeted",
-    load: [{ via: "import", also: ["./pretext.lib.js"] }],
-    loadedBy: ["public/garage/pretext.html"],
-  },
   // /garage/round-trip's parser: the inverse of tools/lib/html-to-md.ts. The
   // page imports it RELATIVELY, and the contract suite imports the source to
   // hold every twin to the round trip. The marker is its export name.
@@ -468,7 +479,7 @@ const isScript = (a: ClientAsset): boolean => a.kind === "script" || a.kind === 
 
 // ── projections ──────────────────────────────────────────────────────────────
 
-export const clientSourceFile = (file: string): string => `src/client/${file === "garage/pretext.lib.js" ? file : file.replace(/\.js$/, ".ts")}`;
+export const clientSourceFile = (file: string): string => `src/client/${file.replace(/\.js$/, ".ts")}`;
 
 export type ScriptRow = { file: string; twin: string; marker: string; module: boolean };
 

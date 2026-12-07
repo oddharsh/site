@@ -1,7 +1,11 @@
 // ── test-inputs: a diff selects the test files that opened what it changed ──
 import { assert, test } from "./contract-shared.ts";
-import { readFileSync } from "node:fs";
-import { accesses, entry, lockPackages, packageOf, select, suiteCommand, type InputMap } from "../test-inputs.ts";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { accesses, changeSince, entry, inertConfig, lockPackages, mapArtifact, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
+import type { InputMap } from "../test-inputs.ts";
 
 // tools/test-inputs.ts reads `strace -f -y` logs. These lines are that format,
 // trimmed: pid, syscall, args, and the result.
@@ -93,6 +97,34 @@ test("test-inputs: a vfork child's relative open resolves to the parent's chdir,
   ]);
 });
 
+// strace can print a child's execve before its parent's clone returns, and
+// execve prints no directory, so the map had placed a fixture repo's git in
+// this one: contract-remote-photo-workflow read as always-run in 6 of 8
+// traces under load (2026-12-04). The loader's first AT_FDCWD<dir> places it
+// (gotcha 127).
+test("test-inputs: a git child that execs before its parent's clone returns runs where the kernel says", () => {
+  // The child's whole execve can print first, or only its start (traced: 2 of
+  // the 8 runs had the whole call ahead of the clone's return).
+  const raced = (argv: string[], split = false) => {
+    const exec = `601 execve("/usr/bin/git", [${["git", ...argv].map((a) => JSON.stringify(a)).join(", ")}], 0x7ffd /* 30 vars */`;
+    return [
+      `600 chdir("/tmp/fixture") = 0`,
+      `600 clone(child_stack=NULL, flags=SIGCHLD <unfinished ...>`,
+      split ? `${exec} <unfinished ...>` : `${exec}) = 0`,
+      `600 <... clone resumed>, child_tidptr=0x7f) = 601`,
+      ...(split ? [`601 <... execve resumed>) = 0`] : []),
+      `601 openat(AT_FDCWD</tmp/fixture>, "/etc/ld.so.cache", O_RDONLY|O_CLOEXEC) = 3</etc/ld.so.cache>`,
+    ].join("\n");
+  };
+  const placed = (argv: string[]) => accesses(raced(argv), ROOT).find((a) => a.git !== undefined)?.path;
+  assert.equal(placed(["add", "--", "public/images"]), "/tmp/fixture", "a fixture repo's git was placed in this one");
+  assert.equal(placed(["-C", "sub", "status"]), "/tmp/fixture/sub", "-C resolves against the kernel's directory");
+  assert.equal(accesses(raced(["status"], true), ROOT).find((a) => a.git !== undefined)?.path, "/tmp/fixture", "and when the execve is split");
+  assert.equal(entry(accesses(raced(["add", "--", "public/images"]), ROOT), TRACKED, ROOT).always, undefined);
+  const home = raced(["log"]).replaceAll("/tmp/fixture", "/repo");
+  assert.equal(entry(accesses(home, ROOT), TRACKED, ROOT).always, "runs git log", "a git that runs here still always runs");
+});
+
 test("test-inputs: git is judged by the call and the repo it ran in", () => {
   const git = (cwd: string, ...argv: string[]) =>
     [
@@ -123,13 +155,135 @@ test("test-inputs: a file a test reads but never imports selects it, and nothing
 });
 
 test("test-inputs: a new file in a listed directory, and a source the build read, each select their readers", () => {
-  assert.ok(select(MAP, TESTS, { paths: ["src/pages/b.html"] }).run.includes("tools/tests/pages.test.ts"));
-  assert.ok(!select(MAP, TESTS, { paths: ["src/pages/deep/b.html"] }).run.includes("tools/tests/pages.test.ts"), "only the directory it listed");
+  assert.equal(select(MAP, TESTS, { paths: ["src/pages/b.html"], moved: ["src/pages/b.html"] }).why["tools/tests/pages.test.ts"], "lists src/pages");
+  assert.ok(
+    !select(MAP, TESTS, { paths: ["src/pages/deep/b.html"], moved: ["src/pages/deep/b.html"] }).run.includes("tools/tests/pages.test.ts"),
+    "only the directory it listed",
+  );
   assert.equal(select(MAP, TESTS, { paths: ["src/worker/index.ts"] }).why["tools/tests/built.test.ts"], "reads src/worker/index.ts");
 });
 
+// A listing returns names, so an edit in place leaves it as it was; the file's
+// readers are what rerun. Every test lists every directory through bun test's
+// own discovery walk, so this is the difference between 1 file and the suite
+// (gotcha 111).
+test("test-inputs: an edit in place in a listed directory selects its readers, not its listers", () => {
+  assert.ok(!select(MAP, TESTS, { paths: ["src/pages/a.html"] }).run.includes("tools/tests/pages.test.ts"));
+  assert.equal(select(MAP, TESTS, { paths: ["src/pages/a.html"], moved: ["src/pages/a.html"] }).why["tools/tests/pages.test.ts"], "lists src/pages");
+});
+
+// bun test's main thread walks the repo for test files, then opens the one it
+// was given. Every listing before that open is the walk, the same for every
+// test, so a dictionary roll that adds a file to src/dict selected the whole
+// suite (gotcha 124). The test's own listings come after the open.
+test("test-inputs: the runner's discovery walk is no input, and the test's own listing still is", () => {
+  const log = [
+    `500 getdents64(9</repo/src/dict>, 0x55d0 /* 40 entries */, 32768) = 2048`,
+    `501 getdents64(10</repo/docs>, 0x55d0 /* 3 entries */, 32768) = 96`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+    `500 getdents64(9</repo/src/content>, 0x55d0 /* 4 entries */, 32768) = 128`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY|O_CLOEXEC) = 11</repo/tools/tests/x.test.ts>`,
+    `500 getdents64(12</repo/src/pages>, 0x55d0 /* 12 entries */, 32768) = 384`,
+  ].join("\n");
+  const found = accesses(log, ROOT, "/repo/tools/tests/x.test.ts");
+  assert.deepEqual(
+    found.filter((a) => a.startup && a.listed).map((a) => a.path),
+    ["/repo/src/dict", "/repo/src/content"],
+    "the first process's listings before it opens the test, past a failed open; another process's never",
+  );
+  assert.deepEqual(entry(found, TRACKED, ROOT).lists, ["docs", "src/pages"], "the runner's discovery walk leaked into a test's inputs");
+  assert.deepEqual(entry(accesses(log, ROOT), TRACKED, ROOT).lists, ["docs", "src/content", "src/dict", "src/pages"], "with no anchor nothing is startup");
+});
+
+// bun test reads bunfig.toml, package.json and tsconfig.json before it opens
+// the test file, so every test read all three and a [lint] rule or a new
+// script ran the whole suite. select() now judges a change to one by the part
+// the runner reads; a test that reads one itself, or a bun it spawns, still
+// selects on it (gotcha 126).
+test("test-inputs: the runner's config read is no input, and a test's own read still is", () => {
+  const tracked = new Set(["bunfig.toml", "package.json", "tools", "tools/tests", "tools/tests/x.test.ts"]);
+  const startup = [
+    `500 openat(AT_FDCWD, "/repo/bunfig.toml", O_RDONLY) = 3</repo/bunfig.toml>`,
+    `500 openat(AT_FDCWD, "/repo/package.json", O_RDONLY) = 3</repo/package.json>`,
+    `500 openat(AT_FDCWD, "/repo/tools/tests/x.test.ts", O_RDONLY|O_CLOEXEC) = 11</repo/tools/tests/x.test.ts>`,
+  ];
+  const own = [
+    `500 openat(AT_FDCWD, "/repo/package.json", O_RDONLY) = 12</repo/package.json>`,
+    `501 openat(AT_FDCWD, "/repo/bunfig.toml", O_RDONLY) = 3</repo/bunfig.toml>`,
+  ];
+  const anchor = "/repo/tools/tests/x.test.ts";
+  assert.deepEqual(
+    entry(accesses(startup.join("\n"), ROOT, anchor), tracked, ROOT).reads,
+    ["tools/tests/x.test.ts"],
+    "the runner's config read leaked into a test's inputs",
+  );
+  assert.deepEqual(
+    entry(accesses([...startup, ...own].join("\n"), ROOT, anchor), tracked, ROOT).reads,
+    ["bunfig.toml", "package.json", "tools/tests/x.test.ts"],
+    "the test's own read after the open, and a child's, stay",
+  );
+});
+
+test("test-inputs: a config change the runner can't see is inert, and one it reads is not", () => {
+  const bunfig = `[install]\nlinker = "isolated"\n\n[test]\nroot = "."\n\n[lint]\nignorePatterns = []\n\n[[lint.overrides]]\nfiles = ["a"]\n\n[fmt]\nprintWidth = 140\n`;
+  const edit = (from: string, to: string) => inertConfig("bunfig.toml", bunfig, bunfig.replace(from, to)).inert;
+  assert.equal(edit("ignorePatterns = []", 'ignorePatterns = [".build/**"]'), true, "[lint]");
+  assert.equal(edit(`files = ["a"]`, `files = ["b"]`), true, "[[lint.overrides]]");
+  assert.equal(edit("printWidth = 140", "printWidth = 80"), true, "[fmt]");
+  assert.equal(edit("[test]\n", "[test]\n# why the root is .\n"), true, "a comment");
+  assert.equal(edit(`root = "."`, `root = "tools"`), false, "[test]");
+  assert.equal(edit(`linker = "isolated"`, `linker = "hoisted"`), false, "[install]");
+
+  const pkg = JSON.stringify({
+    name: "site",
+    type: "module",
+    scripts: { test: "bun test ./tools/tests/", build: "bun tools/build.ts" },
+    devDependencies: { wrangler: "4.0.0" },
+    catalog: { "oxc-minify": "0.155.0" },
+  });
+  const change = (
+    fn: (p: { scripts: Record<string, string>; devDependencies: Record<string, string>; catalog: Record<string, string>; [key: string]: unknown }) => void,
+  ) => {
+    const p = JSON.parse(pkg);
+    fn(p);
+    return inertConfig("package.json", pkg, JSON.stringify(p));
+  };
+  assert.deepEqual(
+    change((p) => (p.scripts.build = "bun tools/build.ts --fast")),
+    { inert: true, packages: [] },
+    "another script",
+  );
+  assert.deepEqual(
+    change((p) => (p.description = "a site")),
+    { inert: true, packages: [] },
+    "the description",
+  );
+  assert.deepEqual(
+    change((p) => ((p.devDependencies.wrangler = "4.1.0"), (p.catalog["oxc-minify"] = "0.156.0"))),
+    { inert: true, packages: ["oxc-minify", "wrangler"] },
+    "a dependency spec, by name",
+  );
+  assert.equal(change((p) => (p.scripts.test = "bun test --isolate ./tools/tests/")).inert, false, "the test script");
+  assert.equal(change((p) => (p.type = "commonjs")).inert, false, "module type");
+  assert.equal(change((p) => (p.workspaces = ["cal"])).inert, false, "a new top-level key");
+  assert.equal(inertConfig("tsconfig.json", "{}", `{"compilerOptions":{}}`).inert, false, "tsconfig.json never is");
+});
+
+test("test-inputs: an inert config change runs its own readers, and one the runner reads runs everything", () => {
+  const map: InputMap = {
+    ...MAP,
+    files: { ...MAP.files, "tools/tests/docs.test.ts": { ...MAP.files["tools/tests/docs.test.ts"], reads: ["docs/GOTCHAS.md", "package.json"] } },
+  };
+  const inert = select(map, TESTS, { paths: ["package.json"], inert: ["package.json"], packages: ["wrangler"] });
+  assert.deepEqual(inert.run, ["tools/tests/docs.test.ts", "tools/tests/git.test.ts", "tools/tests/new.test.ts", "tools/tests/pages.test.ts"]);
+  assert.equal(inert.why["tools/tests/docs.test.ts"], "reads package.json");
+  assert.equal(inert.why["tools/tests/pages.test.ts"], "loads wrangler, which the lockfile moved");
+  for (const path of ["package.json", "bunfig.toml", "tsconfig.json"])
+    assert.deepEqual(select(map, TESTS, { paths: [path] }).skip, [], `a runner config change the runner reads must run everything (${path})`);
+});
+
 test("test-inputs: a test that lists tracked files reruns when the change adds or removes one", () => {
-  assert.ok(select(MAP, TESTS, { paths: ["src/new.ts"], filesMoved: true }).run.includes("tools/tests/ls.test.ts"));
+  assert.ok(select(MAP, TESTS, { paths: ["src/new.ts"], moved: ["src/new.ts"] }).run.includes("tools/tests/ls.test.ts"));
   assert.ok(!select(MAP, TESTS, { paths: ["src/old.ts"] }).run.includes("tools/tests/ls.test.ts"), "an edit in place doesn't");
 });
 
@@ -171,4 +325,131 @@ test("test-inputs: run is package.json's test script, narrowed to ./-anchored fi
   assert.deepEqual(narrowed.slice(0, -1), script.split(" ").slice(0, -2), "the same flags, without the two roots");
   assert.equal(narrowed.at(-1), "./tools/tests/a.test.ts", "a bare path would be a substring filter");
   assert.throws(() => suiteCommand("bun test --parallel=4 tools/", ["tools/tests/a.test.ts"]), /doesn't end in \.\/-anchored roots/);
+});
+
+test("test-inputs: a snapshot diff names edits, deletions and untracked files, skips ignored ones, and leaves the index alone", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-inputs-snapshot-"));
+  // A repo of the test's own, so the user's signing and hooks stay out of it.
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  try {
+    git("init", "--quiet");
+    writeFileSync(join(root, ".gitignore"), "out/\n");
+    writeFileSync(join(root, "a.txt"), "a\n");
+    writeFileSync(join(root, "b.txt"), "b\n");
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    const base = snapshot(root);
+    assert.equal(base, git("rev-parse", "HEAD^{tree}").trim(), "a clean tree snapshots to HEAD's tree");
+
+    writeFileSync(join(root, "a.txt"), "a, edited\n");
+    unlinkSync(join(root, "b.txt"));
+    writeFileSync(join(root, "c.txt"), "c\n");
+    mkdirSync(join(root, "out"));
+    writeFileSync(join(root, "out", "built.txt"), "ignored\n");
+    const edited = snapshot(root);
+    assert.deepEqual(changeSince(root, base, edited), { paths: ["a.txt", "b.txt", "c.txt"], moved: ["b.txt", "c.txt"], packages: [], inert: [] });
+    assert.deepEqual(changeSince(root, "HEAD", edited).paths, ["a.txt", "b.txt", "c.txt"], "a commit works as the base too");
+    assert.equal(snapshot(root), edited, "the same tree snapshots to the same id");
+    assert.deepEqual(changeSince(root, edited, snapshot(root)).paths, [], "and diffs to nothing");
+    assert.equal(git("status", "--porcelain"), " M a.txt\n D b.txt\n?? c.txt\n", "the real index stages nothing");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: a snapshot diff says which runner config files changed only where the runner can't see", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-inputs-config-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  try {
+    git("init", "--quiet");
+    writeFileSync(join(root, "package.json"), `{"scripts":{"test":"bun test","build":"bun b.ts"},"devDependencies":{"wrangler":"4.0.0"}}`);
+    writeFileSync(join(root, "bunfig.toml"), `[test]\nroot = "."\n`);
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    const base = snapshot(root);
+    writeFileSync(join(root, "package.json"), `{"scripts":{"test":"bun test","build":"bun c.ts"},"devDependencies":{"wrangler":"4.1.0"}}`);
+    writeFileSync(join(root, "bunfig.toml"), `[test]\nroot = "tools"\n`);
+    writeFileSync(join(root, "tsconfig.json"), "{}");
+    const change = changeSince(root, base, snapshot(root));
+    assert.deepEqual(change.inert, ["package.json"], "bunfig's [test] is read, and a new tsconfig.json never is inert");
+    assert.deepEqual(change.packages, ["wrangler"], "a dependency spec names its package");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: a snapshot sees a same-size edit made in the same second as the last index write", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-inputs-racy-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  try {
+    git("init", "--quiet");
+    // snapshot's own git calls read this; with ctime trusted, the rewrite's new
+    // ctime would give the edit away and the test would pass on any snapshot.
+    git("config", "core.trustctime", "false");
+    // One fixed second for the file and the index, as when an edit lands in
+    // the second of the last commit, without waiting on the clock.
+    const second = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
+    const file = join(root, "a.txt");
+    writeFileSync(file, "b.ts\n");
+    utimesSync(file, second, second);
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    utimesSync(join(root, ".git", "index"), second, second);
+    const base = snapshot(root);
+    assert.deepEqual(changeSince(root, base, snapshot(root)).paths, [], "untouched, it diffs to nothing");
+    writeFileSync(file, "c.ts\n");
+    utimesSync(file, second, second);
+    assert.deepEqual(changeSince(root, base, snapshot(root)).paths, ["a.txt"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: --sample runs 1 in n of the skipped files, and n turns cover each exactly once", () => {
+  const skip = ["s0", "s1", "s2", "s3", "s4", "s5", "s6"];
+  const selection = { run: ["r0"], skip, why: { r0: "reads docs/GOTCHAS.md" } };
+  assert.deepEqual(sample(selection, 3, 7), {
+    run: ["r0", "s1", "s4"],
+    skip: ["s0", "s2", "s3", "s5", "s6"],
+    why: { r0: "reads docs/GOTCHAS.md", s1: "sampled (slice 2 of 3)", s4: "sampled (slice 2 of 3)" },
+  });
+  const turns = [0, 1, 2].map((turn) => sample(selection, 3, turn).run.slice(1));
+  assert.deepEqual(turns.flat().sort(), skip, "3 turns of n=3 run every skipped file once");
+  assert.deepEqual(sample(selection, 1, 12345).skip, [], "n=1 runs everything");
+  assert.deepEqual(sample({ run: ["r0"], skip: [], why: {} }, 5, 2).run, ["r0"], "nothing skipped, nothing to sample");
+});
+
+test("test-inputs: a fetched artifact moves in only when it is the map alone", () => {
+  const map = JSON.stringify({ commit: "381b6ff9e4292d1bf7ecf2b6430a5d91dd4babbe", files: {} });
+  const artifact = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "test-inputs-artifact-"));
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+    return dir;
+  };
+  const ok = artifact({ "test-inputs.json": map });
+  const extra = artifact({ "test-inputs.json": map, ".env": "BUN_OPTIONS=--preload ./evil.ts\n" });
+  const notMap = artifact({ "test-inputs.json": JSON.stringify({ commit: "main", files: {} }) });
+  const linked = artifact({ "target.json": map });
+  symlinkSync(join(linked, "target.json"), join(linked, "test-inputs.json"));
+  rmSync(join(linked, "target.json"));
+  try {
+    assert.equal(mapArtifact(ok).commit, "381b6ff9e4292d1bf7ecf2b6430a5d91dd4babbe");
+    assert.throws(() => mapArtifact(extra), /holds \.env, test-inputs\.json, not test-inputs\.json alone/);
+    assert.throws(() => mapArtifact(notMap), /is not an input map/);
+    assert.throws(() => mapArtifact(linked), /not test-inputs\.json alone/);
+  } finally {
+    for (const dir of [ok, extra, notMap, linked]) rmSync(dir, { recursive: true, force: true });
+  }
 });

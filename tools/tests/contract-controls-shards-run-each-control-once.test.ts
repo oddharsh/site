@@ -1,0 +1,73 @@
+// ── controls shards run each control once ───────────────────────────────────
+// A push splits `bun run controls` across runners with --shard=<i>/<n>
+// (shard() in tools/lib/controls.ts). A control no shard picks up never runs,
+// and nothing else would notice: each shard still prints "N/N caught". A check
+// split across shards runs its baseline twice. This holds the split to both,
+// and holds ci.yml's push matrix to every shard of its count.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { CONTROLS, shard } from "../lib/controls.ts";
+import type { Control } from "../lib/controls.ts";
+
+const fixture = (id: string, run: string[]): Control => ({ id, plants: id, mutations: [], run, expect: /x/ });
+
+test("checks go heaviest first to the lightest shard, each with all of its controls", () => {
+  // tools/y.ts: 30 + 2 x 60 = 150; tools/x.ts: 30 + 60 = 90; each test file: 2.
+  const controls = [
+    fixture("a", ["bun", "tools/x.ts"]),
+    fixture("b", ["bun", "tools/y.ts"]),
+    fixture("c", ["bun", "tools/y.ts"]),
+    fixture("d", ["bun", "test", "p"]),
+    fixture("e", ["bun", "test", "q"]),
+  ];
+  assert.deepEqual(
+    shard(controls, 1, 2).map((c) => c.id),
+    ["b", "c"],
+  );
+  assert.deepEqual(
+    shard(controls, 2, 2).map((c) => c.id),
+    ["a", "d", "e"],
+  );
+  assert.deepEqual(
+    shard(controls, 1, 1).map((c) => c.id),
+    ["a", "b", "c", "d", "e"],
+  );
+});
+
+test("the shards of every count run each control exactly once and never split a check", () => {
+  for (const count of [1, 2, 3, 4]) {
+    const shards = Array.from({ length: count }, (_, i) => shard(CONTROLS, i + 1, count));
+    assert.deepEqual(
+      shards
+        .flat()
+        .map((c) => c.id)
+        .sort(),
+      CONTROLS.map((c) => c.id).sort(),
+      `the ${count} shards don't run every control exactly once`,
+    );
+    const owner = new Map<string, number>();
+    shards.forEach((s, i) =>
+      s.forEach((c) => {
+        const check = c.run.join(" ");
+        assert.equal(owner.get(check) ?? i, i, `\`${check}\` runs in shards ${owner.get(check)! + 1} and ${i + 1} of ${count}`);
+        owner.set(check, i);
+      }),
+    );
+  }
+});
+
+test("ci.yml's push matrix names every shard of its count", () => {
+  const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  const line = ci.match(/\n {8}shard: \$\{\{ fromJSON\(github\.event_name == 'push' && '(\[.*?\])' \|\| '\["1\/1"\]'\) \}\}\n/);
+  assert.ok(line, "the controls job's shard matrix moved; read it again here");
+  const shards: string[] = JSON.parse(line[1]);
+  const count = shards.length;
+  assert.ok(count > 1, "a push runs the controls in more than one shard");
+  assert.deepEqual(
+    shards,
+    Array.from({ length: count }, (_, i) => `${i + 1}/${count}`),
+    "the push matrix must list each shard 1..n of n once",
+  );
+  assert.match(ci, /\n {8}run: bun run controls -- --shard=\$\{\{ matrix\.shard \}\} \$PICK\n/);
+});

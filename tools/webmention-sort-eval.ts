@@ -29,17 +29,11 @@
 // CLOUDFLARE_API_TOKEN when set and wrangler's own login otherwise. It writes
 // nothing.
 
-import { execFile } from "node:child_process";
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { linksTo, parseSource } from "../src/worker/webmention.ts";
-import { SORT_LABELS, SORT_MODEL, buildSortRequest, type SortLabel } from "../src/worker/webmention-sort.ts";
+import { SORT_LABELS, SORT_MODEL, buildSortRequest } from "../src/worker/webmention-sort.ts";
+import type { SortLabel } from "../src/worker/webmention-sort.ts";
 import { siteConfig } from "./lib/site-config.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
-
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const run = promisify(execFile);
+import { apiToken } from "./lib/wrangler-bin.ts";
 
 const T = (p: string) => `https://aadhar.sh${p}`;
 const page = (body: string, title = "") => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
@@ -257,21 +251,13 @@ const SWAP: Record<string, string> = {
   "reply-colophon": "https://rx-online-store.top/x",
 };
 
-async function workersAiAuth(): Promise<{ token: string; account: string }> {
-  const account = String((await siteConfig()).account_id);
-  if (process.env.CLOUDFLARE_API_TOKEN) return { token: process.env.CLOUDFLARE_API_TOKEN, account };
-  const { stdout } = await run(...wranglerCommand(["auth", "token", "--json"]), { cwd: ROOT });
-  const token = JSON.parse(stdout)?.token;
-  if (!token) throw new Error("no CLOUDFLARE_API_TOKEN and wrangler auth token returned none; run `bun run wrangler login`");
-  return { token, account };
-}
-
 if (import.meta.main) {
   const swap = process.argv.includes("--swap");
   for (const s of WEBMENTION_EVAL) {
     if (!linksTo(s.html, s.target, s.source)) throw new Error(`${s.id} does not link to ${s.target}, so it would never reach the sort`);
   }
-  const { token, account } = await workersAiAuth();
+  const token = await apiToken();
+  const account = String((await siteConfig()).account_id);
   const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${SORT_MODEL}`;
 
   let right = 0,

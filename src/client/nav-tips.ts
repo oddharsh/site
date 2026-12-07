@@ -127,7 +127,9 @@ export function createTips(options) {
   function write(v) {
     try {
       localStorage.setItem(key, v);
-    } catch (_) {}
+    } catch (_) {
+      // Storage throws in private mode and when full; the choice then lasts this visit only.
+    }
   }
 
   function disarm() {
@@ -183,7 +185,7 @@ export function createTips(options) {
       if (!node.contains(e.relatedTarget as Node | null)) hold(false)();
     });
     node.addEventListener("toggle", (e) => {
-      if ((e as ToggleEvent).newState !== "closed") return;
+      if (e.newState !== "closed") return;
       disarm();
       held = false;
       sound.play("close");

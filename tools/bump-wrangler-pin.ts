@@ -14,8 +14,7 @@
 //
 // THE GATES ARE THE CANARY LEG'S. canary-wrangler.ts already installs a
 // pkg.pr.new ref into a detached worktree and runs the dry-run bundle, the
-// route oracle, cal's suite and the harness-booting contract tests against
-// it, so this spawns that script with the resolved sha and reads its JSON. A
+// route oracle and cal's suite against it, so this spawns that script with the resolved sha and reads its JSON. A
 // `changed` verdict (the bundle moved while every gate passed) is still
 // proposable, and the PR body says by how many bytes; a `red` is not.
 //
@@ -189,12 +188,19 @@ if (!has("--write")) {
 // ---------------------------------------------------------------------------
 // 3. write the pin, and relock with the runtime that owns the lockfile
 // ---------------------------------------------------------------------------
-// Change only the evaluated catalog pin; keep the manifest formatting intact.
+// Change only the evaluated catalog pins; keep the manifest formatting intact.
+// catalog.miniflare is wrangler's own Miniflare at the same commit, and the
+// `overrides` entry puts cf on it too, so it moves in the same edit.
 const url = `${PKG_PR_NEW}/wrangler@${target}`;
 const text = readFileSync(join(ROOT, "package.json"), "utf8");
-const next = text.replace(`"wrangler": "${current}"`, `"wrangler": "${url}"`);
-if (next === text) {
+const withWrangler = text.replace(`"wrangler": "${current}"`, `"wrangler": "${url}"`);
+if (withWrangler === text) {
   console.error("could not find the wrangler line to rewrite in package.json");
+  process.exit(2);
+}
+const next = withWrangler.replace(`"miniflare": "${PKG_PR_NEW}/miniflare@${currentSha}"`, `"miniflare": "${PKG_PR_NEW}/miniflare@${target}"`);
+if (next === withWrangler) {
+  console.error(`could not find catalog.miniflare at ${currentSha} to rewrite in package.json`);
   process.exit(2);
 }
 writeFileSync(join(ROOT, "package.json"), next);

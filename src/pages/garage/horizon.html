@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2D78BD">
 <link rel="preload" as="style" href="/luna.css">
-<title>aadhar.sh/garage/horizon</title>
+<title>aadhar.sh/garage/horizon: Web features wait here until a second engine ships them</title>
 <meta name="description" content="Test-driving text-box-trim, contrast-color, interestfor and anchor positioning before any of them touch the live aadhar.sh homepage.">
 <link rel="canonical" href="https://aadhar.sh/garage/horizon">
 
@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Cpath%20d='M5%2021%20A11%2011%200%200%201%2027%2021%20Z'%20fill='%23ff9500'/%3E%3Cg%20stroke='%23ff9500'%20stroke-width='1.8'%20stroke-linecap='round'%3E%3Cline%20x1='16'%20y1='2.5'%20x2='16'%20y2='6'/%3E%3Cline%20x1='6.5'%20y1='6'%20x2='8.8'%20y2='8.5'/%3E%3Cline%20x1='25.5'%20y1='6'%20x2='23.2'%20y2='8.5'/%3E%3C/g%3E%3Crect%20x='2'%20y='21'%20width='28'%20height='2.4'%20rx='1.2'%20fill='%230855dd'/%3E%3Crect%20x='2'%20y='25.5'%20width='28'%20height='1.6'%20rx='0.8'%20fill='%23166aee'/%3E%3C/svg%3E">
 
 <meta property="og:type" content="website">
-<meta property="og:title" content="aadhar.sh/garage/horizon">
+<meta property="og:title" content="aadhar.sh/garage/horizon: Web features wait here until a second engine ships them">
 <meta property="og:description" content="Upcoming web-platform features, test-driven before they ship to the homepage.">
 <meta property="og:url" content="https://aadhar.sh/garage/horizon">
 <meta name="twitter:card" content="summary_large_image">
@@ -1230,7 +1230,7 @@ window.__horizonCaps = (function () {
 
   <main id="main" class="content prose">
 
-    <h1>Horizon</h1>
+    <h1>Web features wait here until a second engine ships them</h1>
     <p class="lede">
       Upcoming web-platform features, test-driven here <em>before</em> any of
       them touch the live homepage. A flag being on in <strong>my</strong>
@@ -1327,7 +1327,7 @@ window.__horizonCaps = (function () {
       forecasting nothing.
     </p>
     <p class="note">
-      Since 2026-09-14 the page no longer waits for me to sweep it. A nightly job runs
+      Since 2026-09-14 the page <span class="claim" data-claim="horizon-nightly-probe-sweep" title="Verified by a contract test on every release">no longer</span> waits for me to sweep it. A nightly job runs
       every probe below in stable <a class="term" data-t="chromium" href="https://en.wikipedia.org/wiki/Chromium_(web_browser)" title="The open-source browser project that Chrome, Edge, Brave and Opera are built on." rel="external">Chromium</a>, Firefox and WebKit and again in Chrome Beta
       and Edge Dev, and files one issue per leg naming any probe that answers
       differently in the prerelease. Its first two findings moved the
@@ -1938,10 +1938,10 @@ pointerout   -&gt; hidePopover()
       </details>
 
       <p class="replaces">
-        On the site: this natively fixes every expand/collapse where I
-        currently animate <code>max-height</code> to a hand-picked
+        On the site: this would natively fix any expand/collapse that
+        animates <code>max-height</code> to a hand-picked
         too-big number (which throws off the easing curve: the timing
-        spends itself on empty space) or measure <code>scrollHeight</code> in JS. The
+        spends itself on empty space) or measures <code>scrollHeight</code> in JS. The
         collapsible disclosure sections (a code viewer, an FAQ, the garage
         cards here) would drop their measuring code entirely. But it&apos;s
         <strong>Chrome 129 only</strong> in stable. WebKit never posted a position
@@ -2873,7 +2873,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         <span class="rc chr">+chroma</span>
       </div>
       <p class="replaces">
-        On the site: the hover/active/border shades of every bevel are currently
+        On the site: the hover/active/border shades of every bevel are <span class="claim" data-claim="horizon-bevel-shades-hand-picked" title="Verified 2026-11-30: read luna.css: the shades are separate --luna-* tokens, and its one relative color is a drop shadow">currently</span>
         hand-picked OKLCH values. This computes them from one token: change the
         base, the whole bevel set follows.
       </p>
@@ -3352,7 +3352,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <div style="margin-top:8px;padding:12px 14px;border:6px solid transparent;border-radius:8px;background:linear-gradient(120deg, oklch(55% 0.20 264), oklch(72% 0.15 190));background-clip:border-area;font:bold 10pt Tahoma, sans-serif;color:oklch(30% 0.03 264)">background-clip: border-area</div>
       <p class="replaces">
         On the site: the whole Luna look is 3D bevels and blue-gradient title bars,
-        currently built from stacked <code>box-shadow</code>s and hand-mixed OKLCH border
+        <span class="claim" data-claim="horizon-bevels-box-shadow" title="Verified 2026-11-30: read luna.css: 21 inset box-shadow declarations draw the bevels">currently</span> built from stacked <code>box-shadow</code>s and hand-mixed OKLCH border
         colours. A gradient-framed window or a two-tone bevel collapses to one background
         plus one clip, no <code>border-image</code>. The existing bevels already render
         fine, so this is a simplification rather than a new capability.
@@ -3506,7 +3506,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         skin, and the resto-mod depends on the chrome staying
         period-correct. Where it could matter is the focus ring: the site&apos;s bevels
         are stacked <code>box-shadow</code>s, and an outline around a bevelled control
-        currently traces the box rather than the bevel. Filed next to
+        <span class="claim" data-claim="horizon-outline-traces-box" title="Verified 2026-07-26: stated when the card was written, commit 4356c0aa">currently</span> traces the box rather than the bevel. Filed next to
         <code>corner-shape</code> as the other half of that spec, and parked.
       </p>
       <p class="unsupported">Your browser doesn&apos;t support <code>border-shape</code> yet.</p>
@@ -4118,7 +4118,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </h2>
       <p class="note">
         A read-only integer from 1 (weak) to 4 (fast), with 0 meaning the browser could not
-        classify the device. It exists because the alternatives are worse: sites currently
+        classify the device. It exists because the alternatives are worse: sites <span class="claim" data-claim="horizon-sites-infer-device-class" title="Verified 2026-07-26: stated when the card was written, commit 4356c0aa">currently</span>
         infer device class from <code>hardwareConcurrency</code>, from the user-agent
         string, or from timing a synthetic benchmark during page load, and all three are
         some mix of inaccurate and user-hostile. Coarse buckets also leak far less
@@ -4298,8 +4298,14 @@ navigation.addEventListener("navigate", (e) =&gt; {
           if (!("documentPictureInPicture" in window)) {
             pipBtn.disabled = true; pipBtn.textContent = "Document PiP unsupported";
           } else {
+            var pipLabel = pipBtn.textContent;
             pipBtn.addEventListener("click", function () {
+              // Chrome takes 160 ms to open the window on an idle machine and
+              // 730 ms on a loaded one (measured 2026-12-07), so the button
+              // answers at once rather than when the window lands.
+              pipBtn.textContent = "Opening the window";
               documentPictureInPicture.requestWindow({ width: 320, height: 170 }).then(function (pip) {
+                pipBtn.textContent = "Popped out: close it to bring it home";
                 // clone page styles so the popped node looks identical
                 Array.prototype.forEach.call(document.styleSheets, function (ss) {
                   try {
@@ -4311,8 +4317,8 @@ navigation.addEventListener("navigate", (e) =&gt; {
                 pipContent.replaceWith(holder);
                 pip.document.body.style.margin = "10px";
                 pip.document.body.appendChild(pipContent);
-                pip.addEventListener("pagehide", function () { holder.replaceWith(pipContent); });
-              }).catch(function () {});
+                pip.addEventListener("pagehide", function () { holder.replaceWith(pipContent); pipBtn.textContent = pipLabel; });
+              }).catch(function (e) { pipBtn.textContent = "The browser refused the window (" + e.name + ")"; });
             });
           }
         }
@@ -4615,8 +4621,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         <code>CSS.supports("margin-trim", "block")</code> probe reads false in
         Chromium&nbsp;153 and Edge&nbsp;153 and true in Chrome Beta&nbsp;155 and Edge
         Dev&nbsp;155. Firefox has a positive position and no milestone. Safari&nbsp;27.3 beta
-        narrowed its own version to match a CSSWG resolution: <code>margin-trim</code> no
-        longer applies to grid containers (Technology&nbsp;Preview&nbsp;251 also dropped flex), only
+        narrowed its own version to match a CSSWG resolution: <code>margin-trim</code> <span class="claim" data-claim="horizon-margin-trim-grid" title="Verified 2026-11-12: stated at the last edit to the card, commit e1c69d79">no longer</span> applies to grid containers (Technology&nbsp;Preview&nbsp;251 also dropped flex), only
         block and multi-column ones.
       </p>
       <div class="mt-grid">
@@ -4887,7 +4892,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         still labels the feature &quot;Origin trial&quot;.
         <code>soft-navigation</code> marks a JS-driven navigation that changed
         the URL and re-rendered without a document load, which every Core Web
-        Vital currently cannot see: LCP is measured once, at the real
+        Vital <span class="claim" data-claim="horizon-soft-navs-unseen" title="Verified 2026-07-31: stated when the card was written, commit 1fbc3958">currently</span> cannot see: LCP is measured once, at the real
         navigation, so every route change after it is invisible.
         <code>interaction-contentful-paint</code> reports the largest paint
         caused by a specific interaction, which is the LCP idea rebuilt around
@@ -4922,7 +4927,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         it, the Declarative Performance Observer proposal moves collection into
         a response header, so metrics still arrive when the renderer is killed
         by the OS or the request fails, which is the population that RUM
-        currently drops silently.
+        <span class="claim" data-claim="horizon-rum-drops-killed-renderers" title="Verified 2026-07-31: stated when the card was written, commit 1fbc3958">currently</span> drops silently.
       </p>
       <p><button class="xp-button" id="ct-go">Group this page&apos;s resources</button></p>
       <pre class="out" id="ct-out">press the button</pre>
@@ -4933,7 +4938,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         document tiers ship dcz deltas against two different dictionaries, and
         the photo tiers are AVIF with a JPG fallback chosen by the browser
         before any script runs. Which encoding a visitor actually received is
-        currently inferred. The declarative half is the more interesting idea
+        <span class="claim" data-claim="horizon-encoding-inferred" title="Verified 2026-07-31: stated when the card was written, commit 1fbc3958">currently</span> inferred. The declarative half is the more interesting idea
         and the further out. A response header is a shape this worker is already
         built around, and its whole pitch is capturing the sessions that die
         before a beacon fires: exactly the sample RUM is missing and
@@ -5272,7 +5277,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="replaces">
         On the site: the Luna design tokens are a cascade three layers deep (token,
         component, per-page override), and every place a media query needs to back one
-        layer off currently re-declares the value underneath it by hand. That is the
+        layer off <span class="claim" data-claim="horizon-media-queries-redeclare" title="Verified 2026-11-30: searched src/styles: no revert-rule anywhere">currently</span> re-declares the value underneath it by hand. That is the
         exact duplication this keyword deletes. Cross-engine, cheap, and the only reason
         it isn&apos;t already in <code>luna.css</code> is that I hadn&apos;t noticed it
         had finished.
@@ -5306,7 +5311,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         computed height into a style attribute per element. This turns that into markup
         the server can emit and the browser can lay out with no script at all, which is
         worth more here than it sounds: those bars are the one thing on the page that
-        currently needs JS to have a shape. Firefox&nbsp;155 made it two engines and
+        <span class="claim" data-claim="horizon-bars-need-js" title="Verified 2026-11-12: stated at the last edit to the card, commit e1c69d79">currently</span> needs JS to have a shape. Firefox&nbsp;155 made it two engines and
         Safari&nbsp;27.3 beta adds it too; stable Safari still needs the JS fallback.
       </p>
       <p class="unsupported">No typed <code>attr()</code> here, so the bars fall back to their 8px default height.</p>
@@ -5335,7 +5340,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="s8-tdi">An <u>inset underline</u> stops short of the word&apos;s edges (Firefox&nbsp;146+).</p>
       <p class="replaces">
         On the site: marginal. The one place it would help is the Notepad and folder-index
-        link styling, where an underline currently butts against adjacent punctuation.
+        link styling, where an underline <span class="claim" data-claim="horizon-underline-butts-punctuation" title="Verified 2026-08-10: stated when the card was written, commit 375c7a3c">currently</span> butts against adjacent punctuation.
         Filed as a taste improvement rather than anything structural, and it can ship the
         as a progressive enhancement, since an unsupported <code>text-decoration-inset</code> is
         simply dropped and the underline stays full-width.
@@ -5874,7 +5879,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         On the site: the ordered lists keep plain decimal markers (the mule hall of
         fame on <code>/garage</code>, the numbered findings on
         <code>/garage/compression</code>). The ranked bar charts on
-        <code>/garage/pqc</code> and <code>/garage/octane</code> switch markers off with
+        <code>/garage/pqc</code> switch markers off with
         <code>list-style: none</code>. Nothing needs a custom counter, so the built-ins
         stay.
       </p>
@@ -7175,8 +7180,8 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="replaces">
         On the site: every document is HTML served as <code>text/html</code>, so the gap
-        never reaches it. The two inline modules, on <code>/dotfiles</code> and
-        <code>/garage/pretext</code>, run in all three engines. The site&apos;s 16 SVG
+        never reaches it. The one inline module, on <code>/dotfiles</code>, runs in
+        all three engines. The site&apos;s 16 SVG
         files carry no script, and there&apos;s no browser extension. Nothing here
         changes.
       </p>
@@ -8883,8 +8888,8 @@ navigation.addEventListener("navigate", (e) =&gt; {
   ]
 }
 </script>
-<script src="/quiz.js" defer></script>
+<script type="island" src="/quiz.js" data-near="#luq"></script>
   <script src="/nav.js" defer></script>
-<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="30"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test — whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
+<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="26"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test: whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden><img src="/icons.svg#tray-sound-off" alt=""></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
 </body>
 </html>

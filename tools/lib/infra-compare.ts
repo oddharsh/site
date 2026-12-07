@@ -32,7 +32,8 @@
 // findings are plain data, and tools/lib/infra-report.ts redacts every message
 // on the way into its store.
 
-import { agentRepresentation, type AgentSurface } from "./agent-representation.ts";
+import { agentRepresentation } from "./agent-representation.ts";
+import type { AgentSurface } from "./agent-representation.ts";
 
 export type Level = "fail" | "warn" | "pass";
 export type Finding = { level: Level; message: string };
@@ -84,9 +85,9 @@ export const AUX_CONFIGS = [
   { path: "lwe-ask/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   { path: "lens-reader/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   // aadhar-counter hosts the site's Counter Durable Object (the preview URL
-  // section of docs/MAINTENANCE.md says why it moved). It stays on JSONC deliberately: the transfer's lifecycle
-  // states were rehearsed in that form, and the key is quoted there.
-  { path: "counter/wrangler.jsonc", key: "account_id", pattern: /^\s*"account_id":\s*"([^"]+)"/m },
+  // section of docs/MAINTENANCE.md says why it moved). It left wrangler.jsonc on
+  // 2026-12-07, after the transfer it was kept there for had long finished.
+  { path: "counter/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
 ];
 
 /** What the tree tier observed: the auxiliary configs' text, keyed by path,
@@ -158,8 +159,7 @@ export function compareConsumers(dns, presentConsumers: Set<string>): Finding[] 
 // declares, because wrangler only auto-selects while the login can see
 // exactly one and that is not a property this repo controls — a second
 // account appearing on the login is enough to break every non-interactive
-// wrangler call at once (2026-08-07). Local dev needs the same pin (dev:remote
-// reaches production bindings) and INHERITS it: config/dev/ spreads
+// wrangler call at once (2026-08-07). config/dev/ INHERITS it: it spreads
 // cloudflare.config.ts, so since 2026-10-01 there is no dev copy to check.
 //
 // cloudflare.config.ts's accountId is the SOURCE OF TRUTH and every copy below is
@@ -224,6 +224,33 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
 // tree tier (the declared string) and the API tier (the live dashboard value).
 export const PROVISIONING_PINS = ["--x-provision=false", "--x-auto-create=false"];
 
+// A command that publishes a Worker, through wrangler or cf, bare or through
+// its Workers Builds wrapper. The [^&|;] run keeps a match inside one command
+// of a chain.
+export const PUBLISHES_WRANGLER = /\b(?:wrangler(?:\.js)?|deploy-wrangler\.sh)\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
+export const PUBLISHES_CF = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
+const CF_DEPLOYS = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?deploy\b/;
+
+// What a publishing command must carry so it creates no Cloudflare resource.
+// One rule, read by the tree tier, the API tier and the contract suite.
+//   wrangler: both hidden flags above.
+//   cf deploy: --provision=false, which gates the same provisioning step
+//     wrangler's --x-provision did (cf 1.0.0-rc.7 bundles that deploy code and
+//     sets resourcesProvision from the flag; read in its dist, 2026-12-07).
+//   cf workers versions create: no flag exists (gotcha 50), so the command
+//     must upload a tree tools/lib/build-output.ts wrote, whose guard refuses
+//     to leave cf anything to create. deploy-cf.sh writes that tree on every
+//     run.
+export function provisioningPinsFor(cmd: string): string[] {
+  if (!PUBLISHES_CF.test(cmd)) return PROVISIONING_PINS;
+  if (CF_DEPLOYS.test(cmd)) return ["--provision=false"];
+  return /\bdeploy-cf\.sh\b/.test(cmd) ? [] : ["tools/lib/build-output.ts", "--prebuilt"];
+}
+
+// A branch build may only upload a version; a deploy would hand a feature
+// branch production traffic.
+const UPLOADS_ONLY = /\b(?:versions\s+upload|workers\s+versions\s+create)\b/;
+
 // The release block against the site config. This is the TREE tier's half of
 // the Workers Builds check: it reads the intent recorded in infra.json and
 // runs with no credential on every PR. compareWorkersBuilds below reads the
@@ -260,7 +287,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     ...(previewCmd ? [["non_production_deploy_command", previewCmd]] : []),
   ];
   for (const [field, cmd] of publishCommands) {
-    for (const flag of PROVISIONING_PINS) {
+    for (const flag of provisioningPinsFor(cmd)) {
       if (!cmd.includes(flag)) {
         out.fail(`infra.json's release.${field} must pin ${flag} (it defaults to TRUE and would let a publish create resources); got ${JSON.stringify(cmd)}`);
       }
@@ -269,10 +296,12 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     // at 100% (the ramp was deleted as overhead), while a branch build must only
     // UPLOAD: every push to every branch builds against production's bindings,
     // so a `deploy` there would hand a feature branch production traffic.
-    if (field === "non_production_deploy_command" && !/\bversions upload\b/.test(cmd)) {
-      out.fail(`infra.json's release.${field} must be a \`versions upload\` so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`);
+    if (field === "non_production_deploy_command" && !UPLOADS_ONLY.test(cmd)) {
+      out.fail(
+        `infra.json's release.${field} must upload only (\`versions upload\` or \`workers versions create\`) so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`,
+      );
     }
-    if (field === "deploy_command" && !/\bdeploy-wrangler\.sh deploy\b/.test(cmd)) {
+    if (field === "deploy_command" && !/\bdeploy-(?:wrangler|cf)\.sh deploy\b/.test(cmd)) {
       out.fail(
         `infra.json's release.${field} should be a \`deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
       );
@@ -287,7 +316,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     );
   }
   out.pass(
-    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, build owned by Wrangler, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
+    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, dashboard build command blank, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
   );
   return out.list;
 }
@@ -420,6 +449,14 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
 export type EarlyDataResult = { skip: string; accepted?: undefined; attempts?: undefined } | { accepted: boolean; attempts: number; skip?: undefined };
 
+/** A handshake that offered exactly one TLS version: the version it completed
+ *  on, or the alert the edge refused it with. */
+export type TlsHandshakeResult = { negotiated: string; refusal?: undefined } | { refusal: string; negotiated?: undefined };
+
+/** One certificate of the chain the edge served, leaf first. `curve` is the
+ *  NIST name of an EC key (P-256, P-384) and null for any other key type. */
+export type ChainCertificate = { subject: string; isCa: boolean; curve: string | null };
+
 /** What the edge port saw for one declared check. The first two arms are the
  *  failed reads: a target that could not be resolved to a URL, and a request
  *  that never came back. */
@@ -431,6 +468,8 @@ export type EdgeObservation =
   // One request offering the full set a browser sends.
   | { kind: "prefers"; got: string }
   | { kind: "early-data"; result: EarlyDataResult }
+  | { kind: "tls-handshake"; result: TlsHandshakeResult }
+  | { kind: "tls-chain"; certificates: ChainCertificate[] }
   // Header names are lower-cased; `body` is present when the check reads it.
   | { kind: "response"; headers: Record<string, string>; body?: string };
 
@@ -438,6 +477,8 @@ export type EdgeOptions = {
   /** GITHUB_ACTIONS is set: a 0-RTT rejection is an advisory rather than a
    *  drift there, for the measured reason at the early-data arm below. */
   hostedRunner: boolean;
+  /** The clock a dated assertion (caKeyAvoids) is judged against. */
+  now: Date;
 };
 
 export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts: EdgeOptions): Finding[] {
@@ -532,6 +573,32 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
       return out.list;
     }
 
+    // TLS-layer too, but deterministic: the edge either completes a handshake
+    // capped at the old version or sends protocol_version, so one sample is
+    // the answer and no hosted-runner split is needed.
+    if (want.tlsRefused) {
+      const r = expect("tls-handshake").result;
+      if (r.negotiated) drift(`${check.id}: a handshake offering only ${want.tlsRefused} completed on ${r.negotiated}. ${check.why.split(".")[0]}`);
+      else out.pass(`edge ${check.id}: ${want.tlsRefused} refused (${r.refusal})`);
+      return out.list;
+    }
+
+    // A key the chain must lose by a date: a warning while there is time to
+    // replace the certificate, a drift from failFrom on, so a renewal that
+    // lands on the same CA surfaces weeks before browsers refuse it.
+    if (want.caKeyAvoids) {
+      const { curve, failFrom } = want.caKeyAvoids;
+      const failAt = new Date(failFrom);
+      if (Number.isNaN(failAt.getTime())) throw new Error(`caKeyAvoids.failFrom ${JSON.stringify(failFrom)} is not a date`);
+      const { certificates } = expect("tls-chain");
+      if (!certificates.some((c) => c.isCa)) throw new Error("the served chain carried no CA certificate");
+      const offenders = certificates.filter((c) => c.isCa && c.curve === curve).map((c) => c.subject);
+      if (offenders.length === 0) out.pass(`edge ${check.id}: no ${curve} CA key in the served chain`);
+      else if (opts.now < failAt) out.warn(`edge check ${check.id}: CA ${offenders.join(", ")} has a ${curve} key, a drift from ${failFrom}`);
+      else drift(`${check.id}: CA ${offenders.join(", ")} has a ${curve} key. ${check.why.split(".")[0]}`);
+      return out.list;
+    }
+
     const res = expect("response");
     const header = (name: string): string | null => res.headers[name.toLowerCase()] ?? null;
     const problems: string[] = [];
@@ -552,7 +619,7 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
       const got = (header(name) || "").trim();
       if (got !== expected) problems.push(`${name} is ${JSON.stringify(got || "(absent)")}, declared ${JSON.stringify(expected)}`);
     }
-    for (const [name, needle] of Object.entries(want.headerContains || {}) as [string, string][]) {
+    for (const [name, needle] of Object.entries<string>(want.headerContains || {})) {
       const got = header(name) || "";
       if (!got.includes(needle)) problems.push(`${name} does not contain ${JSON.stringify(needle)} (got ${JSON.stringify(got || "(absent)")})`);
     }
@@ -786,11 +853,11 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
         // Name the CONSEQUENCE of this particular difference. "the strings
         // differ" sends whoever reads it back to diffing two long commands by
         // eye, and the two differences that matter have very different stakes.
-        const missing = PROVISIONING_PINS.filter((f) => !live.includes(f));
+        const missing = provisioningPinsFor(live).filter((f) => !live.includes(f));
         const why = missing.length
           ? `it is missing ${missing.join(" and ")}, so a push to ANY branch publishes with resource creation ON`
-          : !/\bversions upload\b/.test(live)
-            ? `it is not a \`versions upload\`, so a branch build would take production traffic on push`
+          : !UPLOADS_ONLY.test(live)
+            ? `it is not a \`versions upload\` or \`workers versions create\`, so a branch build would take production traffic on push`
             : `the commands differ in some other way, and the dashboard is what actually runs`;
         out.fail(
           `Workers Builds non_production_deploy_command is ${JSON.stringify(live)} but infra.json declares ${JSON.stringify(expectedPreview)} — ${why}. The dashboard is the live value, so fix it there`,

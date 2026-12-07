@@ -1,6 +1,6 @@
 // cf-garage's Worker config: the demo Worker behind /garage/cf/*, in Wrangler's
-// experimental TypeScript format. wrangler.config.ts beside it holds the
-// bundling settings.
+// experimental TypeScript format. tools/lib/build-output.ts bundles it, so it
+// has no wrangler.config.ts beside it (deleted 2026-12-07).
 //
 // It replaced `wrangler.toml` on 2026-08-23, the first config in this repo on
 // the new format. cf-garage went first because it was the cheapest place to be
@@ -11,9 +11,11 @@
 // loader reads cloudflare.config.ts from the working directory (gotcha 41). The
 // flag was `hidden: true` in wrangler 4.124.0, and `@cloudflare/config`'s README
 // calls the format not yet stable for external use, so expect the shape to
-// move. Workers Builds deploys this Worker through .github/deploy-wrangler.sh
-// with WRANGLER_CWD=cf-garage, which adds the flag (docs/MAINTENANCE.md,
-// "Auxiliary Workers deploy themselves"). By hand:
+// move. Workers Builds deploys this Worker through .github/deploy-cf.sh with
+// WORKER_DIR=cf-garage (docs/MAINTENANCE.md, "Auxiliary Workers deploy
+// themselves"): tools/lib/build-output.ts bundles it in this repo and cf
+// publishes the tree with --prebuilt --provision=false, reading this file
+// through @cloudflare/config rather than wrangler. With wrangler, by hand:
 //
 //     cd cf-garage && bun x --no-install wrangler deploy --x-new-config
 //
@@ -40,9 +42,12 @@
 // tests for equality. `cf deploy --dry-run` needs no credential: measured on cf
 // 1.0.0-beta.5 with no token or login, plain and `--prebuilt` both print 8.84
 // KiB / 3.07 KiB gzip and exit 0. For a JavaScript Worker cf delegates to
-// wrangler, so `cf build` writes the same three files under
+// wrangler, so on beta.5 `cf build` wrote the same files under
 // .cloudflare/output/v0/ as `wrangler build --x-new-config --x-cf-build-output`,
-// sha256 for sha256. cf is a workstation global (`bun add -g cf`), never a tree
+// sha256 for sha256. cf 1.0.0-rc.1 moves Build Output to v1/ and refuses any
+// wrangler below 4.163.0: on 2026-11-21 `cf build` here exited 1 against the
+// 4.162.0 pin, while that wrangler still wrote v0/. Rerun the comparison once
+// the pin passes 4.163.0. cf is a workstation global (`bun add -g cf`), never a tree
 // dependency, because its CLI half pins a second Miniflare and workerd. Deploys
 // stay on wrangler (gotcha 50), and a leftover .cloudflare/output/ makes
 // wrangler refuse to deploy from here (gotcha 59).
@@ -50,7 +55,7 @@
 // The helpers live in `cf/config` since workers-sdk#15914, which left
 // `wrangler/experimental-config` with only `defineWranglerConfig`. The old
 // import fails with "does not provide an export named 'bindings'", and because
-// gen-runtime-types builds this Worker first, it reds lint, typecheck and
+// gen-runtime-types loads this config first, it reds lint, typecheck and
 // lens-reader with it (measured 2026-09-28 on 3bdcd0d).
 //
 // `cf/config` is one line, `export * from "@cloudflare/config/public"`, so this
@@ -73,10 +78,10 @@ import { bindings, defineConfig, defineWorker, exports, triggers } from "@cloudf
 // type `env`.
 const worker = defineWorker({
   name: "cf-garage",
-  compatibilityDate: "2026-06-16",
-  // `new_module_registry` is not date-gated; the argument is at the same key in
-  // the root cloudflare.config.ts, and every Worker here carries it.
-  compatibilityFlags: ["nodejs_compat", "new_module_registry"],
+  // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
+  // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
+  compatibilityDate: "2026-11-29",
+  compatibilityFlags: [],
 
   // toml's `main`.
   entrypoint: "./src/index.ts",

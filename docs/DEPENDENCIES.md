@@ -150,9 +150,10 @@ question too. Three are, and each earns its place with a number.
 `bun audit` reads the **committed lockfile** against npm's advisory database in
 under half a second, 184 packages, clean on 2026-09-10. `bun run deps:audit`
 runs it, and it is a LOCAL command. So is the wider scan: `osv-scanner` covers
-three lockfiles across two ecosystems (`bun.lock`, `lens-reader/bun.lock`,
-zenc's `Cargo.lock`; the photo pipeline's `requirements.txt` left with the last
-Python on 2026-09-15). It ran as an advisory step in `validate` until #1001
+every tracked lockfile, five across two ecosystems (`bun.lock`,
+`lens-reader/bun.lock`, and the `Cargo.lock` of zenc, photo-metrics and
+jixel-enc; the photo pipeline's `requirements.txt` left with the last Python
+on 2026-09-15). It ran as an advisory step in `validate` until #1001
 moved it to the workstation on 2026-09-28, and there is no package script for
 it; the header of [`osv-scanner.toml`](../osv-scanner.toml) carries the
 command. Reach for `deps:audit` when you want the npm half answered in the time
@@ -172,17 +173,14 @@ undici@7.29.1
         └─ dev lwe-ask@workspace (requires https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf)
 ```
 
-`bun test --parallel=4 --no-isolate --timeout=30000` runs the suite's files
-four at a time. On CI, where it counts, the `validate` test step went from
-15-18s sequential to 7-10s (92 files, 2026-09-10); a version keeping the
-`--isolate` that `--parallel` implies measured 15s, inside the sequential
-range, so the win there is the isolation flag rather than the parallelism. On a
-macOS laptop, where a process spawn costs far more, it is 37s to 19s. These
-flags are measured rather than defaulted: more workers only starve the
-interpreters these tests spawn, `--isolate` (which `--parallel` implies unless
-you decline it) costs about 35% more CPU for a guarantee this suite does not
-need, and the runner's 5s per-test default is what breaks first under
-contention. `--timings=config/test-timings.json` (2026-10-19) starts the
+`bun test --parallel=4 --isolate --timeout=30000` runs the suite's files
+four at a time, each in a fresh global. On 2026-09-10 (92 files) isolation
+cost about 35% more CPU and the suite declined it: CI's `validate` test step
+read 15s isolated against 7-10s shared. Re-measured 2026-12-01 on bun 1.4.6
+(331 files), it costs about 2.5ms of CPU a file and no measurable wall time,
+so the suite isolates again. These flags are measured rather than defaulted:
+more workers only starve the interpreters these tests spawn, and the runner's
+5s per-test default is what breaks first under contention. `--timings=config/test-timings.json` (2026-10-19) starts the
 slowest files first, since three spawn-bound files now carry 57s of the
 suite's 98s and the longest one sets the floor. That's a laptop win (about
 22%); CI measured no change, because there the cpu-sweep contract test alone
@@ -195,11 +193,9 @@ under node too, so a `Bun.` reference there fails `test:node` and passes every
 local run.** That is why 22 tools walk directories with `readdirSync` rather than
 `Bun.Glob`, why `check-tools.ts` walks `PATH` by hand rather than calling
 `Bun.which`, and why TOML is read by `tools/lib/toml.ts` rather than `Bun.TOML`:
-its three consumers (`tools/lib/dependency-docs.ts`, `tools/lib/retired.ts` and
-`contract-osv-ignore-names-a-url-pin.test.ts`) are each a test or imported by
-one. That module replaced `smol-toml` on 2026-10-08. Two files are audited exceptions today, each
-run only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`)
-and `gen-repo-card.ts` (`Bun.WebView`, `Bun.write`). No scanner enforces this. `bun run test:node` in CI is the
+its two consumers (`tools/lib/dependency-docs.ts` and `tools/lib/retired.ts`)
+are each imported by a test. That module replaced `smol-toml` on 2026-10-08. One file is an audited exception today, run
+only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`). No scanner enforces this. `bun run test:node` in CI is the
 enforcement, and it fails by name.
 
 Available, measured, and deliberately not wired in: `bun test --shard` with
@@ -281,9 +277,10 @@ elsewhere. Three facts make the bun design wrong here:
   newest release of it on every run. Patches and minors are already current
   everywhere, with no PR and nothing to remember. There is no drift to close.
 - **The only decision left is the major**, which is a policy call rather than a
-  version comparison. Node ships one every April and October and half of them
-  never become LTS, so a job proposing node 27 the day it lands would be
-  proposing to leave the LTS line.
+  version comparison. Through Node 26, odd majors never became LTS; starting
+  with Node 27 (October 2026), Node moved to an annual schedule where every
+  major becomes LTS after six months in Current, so jumping on release day
+  would still leave the Active LTS line prematurely.
 - **Node builds nothing here.** `node tools/build.ts` cannot run at all since
   `lib/link-integrity.ts` began parsing with HTMLRewriter. What node does is run
   wrangler, on the path that publishes production, plus the route oracle and the
@@ -306,8 +303,8 @@ states, and only three:
 | entered maintenance | security fixes only, so the clock is running |
 
 A pin sitting on a pre-LTS **Current** release is reported and never escalated,
-because it resolves itself on a date already in the schedule. That is the state
-today: node 26 became Current on 2026-05-05 and enters Active LTS on 2026-10-28.
+because it resolves itself on a date already in the schedule: node 26 became
+Current on 2026-05-05 and entered Active LTS on 2026-10-28 (through 2029-04-30).
 
 [`.github/workflows/node-support-window.yml`](../.github/workflows/node-support-window.yml)
 runs it weekly, since the events are years apart, and files an ISSUE rather than
@@ -432,31 +429,98 @@ does not make a failed write safe to ignore.
   `wrangler-pin.yml` advances it. `bun run check-wrangler` holds the URL, the
   lockfile's sha512 and the installed version together. It is still the ONE
   root pin shared by all Worker projects, and
-  since 2026-09-02 it is also cal's test harness: `cal/test` runs on bun:test
-  against `createTestHarness`, so the tree carries exactly one Wrangler, one
-  Miniflare and one Workerd by construction. Until that day `cal` declared
+  from 2026-09-02 it was also cal's test harness: `cal/test` ran on bun:test
+  against `createTestHarness` until 2026-12-05, and boots the workerd this
+  pin resolves since, so the tree carried exactly one Wrangler, one
+  Miniflare and one Workerd by construction until 2026-12-06, when the `cf`
+  pin below added a second Miniflare and Workerd for publishing only (both
+  went again on 2026-12-07, below). Until 2026-09-02 `cal` declared
   @cloudflare/vitest-pool-workers to reach the same stack, and keeping its
   floor aligned with the root pin was measured on 2026-08-15 (five warm-store
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- @cloudflare/config 0.32.1 is the exact root pin for the helpers
+- workerd 1.20261203.1 is the exact root pin the bare-workerd lane boots
+  (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
+  (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
+  wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
+  without naming it. The pin started at the version wrangler@83eeeca's
+  Miniflare resolves, so nothing moved that day. It bumps through `deps:pin`
+  in the cloudflare-toolchain group, apart from the wrangler pin, and
+  `contract-workerd-resolves-from-the-root-pin` fails if either resolver goes
+  back through wrangler. Since 2026-12-07 an `overrides` entry
+  (`"workerd": "$workerd"`) puts every dependent on this pin too, so wrangler,
+  its Miniflare, and cf's @cloudflare/runtime-types run the same binary the
+  lane boots. That dropped two of three workerd copies (each a ~147 MB
+  darwin-arm64 binary): three interleaved cold installs with an empty cache,
+  same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
+  585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
+  if `bun.lock` resolves a second workerd version.
+- @cloudflare/config 1.0.0-rc.7 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
-  0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding. workers-sdk#15914 moved them
+  0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
+  It moved from 0.32.1 on 2026-11-24 because wrangler 4.164.0 and later
+  accept only the type `analytics-sql`, which 1.0.0-rc.3 emits from
+  `bindings.analyticsSql()`; 0.32.1 emitted `analytics`, and every nightly
+  wrangler candidate from 4.164.0 to 4.167.0 failed the dry-run on it. workers-sdk#15914 moved them
   out of `wrangler/experimental-config` and into the `cf` CLI as `cf/config`,
-  which is a one-line re-export of `@cloudflare/config/public`. Depending on
-  `cf` instead would break the one-Miniflare, one-Workerd property above: it
-  pins its own for the CLI half, measured at about 580 MB of `node_modules`
-  (two extra workerd binaries) on 2026-09-28. The generated types still name
+  which is a one-line re-export of `@cloudflare/config/public`. The
+  config files keep importing this package rather than `cf/config`, because the
+  `cf` pin carries its own @cloudflare/config (rc.5 at cf rc.7) for the CLI half. The generated types still name
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- Oxc Minify 0.159.0 and Lightning CSS 1.33.0 are exact root pins for the
-  deploy-time JavaScript and CSS minifiers. Their platform-specific optional
+- everystate 0.4.6, a TLA+ model checker, is an exact root pin since
+  2026-12-01 for `bun run model:check` (`cal/model/`), which
+  `.github/workflows/model.yml` runs when the models or the pin move. It
+  lives in the root manifest because `cal/package.json` keeps no
+  devDependencies. It has no install scripts: a node launcher runs the
+  prebuilt binary from `native/<platform>-<arch>` (linux-x64 and darwin-arm64
+  both ship), which costs node's startup on each of check.ts's 15 runs. 0.4.1
+  is the version the model's results were recorded with. 0.4.2 to 0.4.6 exist,
+  and a bump is its own PR, checked against `check.ts --full`.
+- Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
+  deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
+  minifies the site Worker after Bun.build joins its modules (build step 9,
+  `tools/lib/worker-bundle.ts`). Their platform-specific optional
   packages run only in the build environment; they add no browser or Worker
   runtime dependency. A bump PR's review should read their release notes for output,
   target-browser, and native-install changes.
+- **spokeshave is pinned by commit, as of 2026-11-21** (github.com/oddharsh/spokeshave,
+  the owner's own package, the way timbrado and av2-tone are). It brings
+  @swc/wasm 1.16.22 and terser 5.51.2, exact-pinned in its own package.json,
+  so the build can replay each client script's pick from
+  `config/minify-picks.json`. Measured that day: 2,035 B brotli (1.55%) under
+  Oxc alone across the 27 scripts, and 0 of 77 pages different in Chrome.
+  Oxc Minify stays a root pin, because inline `<script>` blocks, the Worker's
+  `/*min*/` CSS literals and any stale pick still go through it directly.
+  Bumping spokeshave is how an SWC, terser or Oxc release reaches the picks;
+  MAINTENANCE.md's "Re-pick a client script's minifier" has the steps.
+  Its renamer (`spokeshave/rename`) loads terser's parser and scope analysis
+  from files outside terser's package exports, so a terser bump inside
+  spokeshave needs spokeshave's own conformance run, which fails if they move.
+  Since 2026-11-22 it also runs build step 5e's class census
+  (`spokeshave/classes`). That brings amaro 1.3.0, Node's own TypeScript
+  stripper, in strip-only mode: it blanks types to spaces, so a class position
+  found in the Worker's TypeScript is the source's own offset.
+  SWC is the WebAssembly build on purpose: the native @swc/core binding
+  failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
+  runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
+- acorn 8.19.0 is an exact root pin, since 2026-12-01, for the key a minify
+  pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
+  parsed program, so a comment edit keeps a pick fresh. It was already in the
+  lockfile as terser's dependency and has none of its own. A bump that changes
+  the tree it builds stales every pick once, and `minify:pick` re-picks them;
+  it can't keep a pick fresh that should have gone stale unless two different
+  programs come to parse to the same tree.
+- @jridgewell/sourcemap-codec 1.6.0 is an exact root pin, since 2026-12-06,
+  for the VLQ decode and encode behind `composeSourceMaps`, which folds Bun's
+  and Oxc's source maps for the Worker into the one wrangler uploads. It was
+  already in the lockfile as terser's dependency and has none of its own. A
+  bump that changed how it decodes would show in
+  `contract-the-worker-bundle-composes-its-maps.test.ts`, which pins exact
+  segments.
 - **The linter is Bun's, as of 2026-10-15.** `bun run lint`, a required step
   in `validate`, runs `bun lint --type-aware`, which read `.oxlintrc.json` as
   it stood and runs the type-aware rules against the same programs Bun's
@@ -491,7 +555,15 @@ does not make a failed write safe to ignore.
   anti-slop rules imported, and Bun ran them as JavaScript. They are
   `no-restricted-syntax` selectors now; the section at the end of this file
   has the measurement.
-- **esbuild is no longer a direct dependency, as of 2026-08-14.** It had left the
+- esbuild 0.28.2 is an exact root pin again since 2026-12-07, for one job:
+  `tools/test-workerd.ts` bundles the contract tests for the workerd lane with
+  its plugin API (per-module `import.meta` defines, code splitting, a metafile
+  import graph). It had reached esbuild through wrangler's own dependency
+  until then. The pin is the version wrangler resolves, so the store still
+  holds one esbuild and `bun.lock` grows by one line. Every Worker bundle the
+  tools boot goes through `tools/lib/worker-bundle.ts` (Bun.build, then oxc),
+  the bundler that ships production. The entry below is the history.
+- **esbuild was not a direct dependency from 2026-08-14 to 2026-12-07.** It had left the
   minification path when Oxc took over and stayed pinned for ONE call:
   `tools/check-page-contracts.ts` parsed the garage scaffold's inline CSS with
   `transform(css, { loader: "css" })`. (It parsed CSS, never JS; this line said
@@ -587,7 +659,7 @@ does not make a failed write safe to ignore.
   moves its port to a newer TypeScript, both read the move as disagreement
   and the pin holds until `TSC_REFERENCE` is bumped to match, which makes
   that bump the review of the new checker.
-- @types/bun 1.4.4 is the exact type pin for host tools and tests. It supplies
+- @types/bun 1.4.5 is the exact type pin for host tools and tests. It supplies
   Node globals as well as Bun APIs such as HTMLRewriter, so those programs use
   one `types` entry. It adds no runtime dependency or served byte.
 
@@ -595,14 +667,14 @@ does not make a failed write safe to ignore.
   age floor elapsed. That delay needed no permanent package exemption:
   `minimumReleaseAgeExcludes` matches a package name across future versions,
   so adding one to bypass a same-day delay would outlive its reason.
-- playwright-core 1.65.1 is the exact root pin for the browser probes. It was
+- playwright-core 1.65.2 is the exact root pin for the browser probes. It was
   caret-ranged until 2026-09-10, on the reasoning that it drives the locally
   installed Google Chrome rather than a bundled browser, so there was no exact
   pin worth stating. That argument is about the BROWSER, and it left the half a
   lockfile CAN hold still floating. The scope it also rested on had gone stale:
   "only `tools/photos/gen-og-cards.ts` uses it, and no CI job and no deploy path
-  touches it" was true when written and is now four callers (`csp-sweep`,
-  `lens-seed`, `check-agent`, `gen-og-cards`) plus
+  touches it" was true when written and is now three callers (`lens-seed`,
+  `check-agent`, `gen-og-cards`) plus
   [`og-cards.yml`](../.github/workflows/og-cards.yml), which drives it in CI and
   COMMITS the PNGs it bakes. Those cards are `unverifiable` in
   `config/derivations.json`, since the homepage draws a random 12 of 158 photos
@@ -792,8 +864,9 @@ the reason, rather than written here with the caret quietly dropped.
   tiers of 52 photos, resize, encode, all byte-identical the first time).
 
 - **`cal/`** declares no package dependencies, since 2026-09-02. Its suite
-  runs on bun:test against the root's wrangler (`createTestHarness`, see
-  `cal/test/harness.ts`) with the root's types, so it cannot carry a second
+  runs on bun:test against bindings in the workerd the root's wrangler
+  resolves (bare `workerd serve` since 2026-12-05, see `cal/test/harness.ts`)
+  with the root's types, so it cannot carry a second
   Cloudflare toolchain. Until that day it carried `vitest` and
   `@cloudflare/vitest-pool-workers`, the chain that pulled Vite 8, Rolldown,
   postcss, the `nanoid` override and a second esbuild: 68 lockfile entries for
@@ -815,13 +888,28 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` itself is NOT a dependency here, and that is deliberate.** Installed
-  into the tree it pins its own Miniflare and Workerd for its CLI half
-  (`5.20260923.0-alpha` and `1.20260923.1` at beta.1, measured the same day),
-  which breaks the one-Miniflare, one-Workerd property the Wrangler line above
-  rests on. It is a workstation global instead, `bun add -g cf`, the bun form
-  of Cloudflare's `npm i -g cf`. cf-garage deploys by hand and CI stays on
-  wrangler, so nothing that gates a merge ever runs it.
+  **`cf` 1.0.0-rc.7 is an exact root pin since 2026-12-06,** with
+  @cloudflare/build-output-utils 1.0.0-rc.8, for one job: publishing the site.
+  `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
+  and `.github/deploy-cf.sh` and `deploy:direct` upload it with
+  `cf ... --prebuilt`, so the path that ships production resolves cf from
+  `bun.lock` with its integrity hash. It costs a second Miniflare
+  (`5.20261127.1-beta`) and Workerd (`1.20261127.1`) beside wrangler's: 44
+  `bun.lock` lines, and 148 MiB for the darwin-arm64 workerd binary plus 12 MiB
+  for Miniflare, measured that day. That breaks the one-Miniflare,
+  one-Workerd property the Wrangler line above rests on, and the trade was
+  made knowingly to get publishing off wrangler. Two overrides restored the
+  property on 2026-12-07: `$workerd` puts cf on the root's Workerd, and
+  `"miniflare": "catalog:"` puts it on wrangler's Miniflare, pinned in the
+  catalog at the wrangler pin's commit and moved with it by `wrangler:pin`.
+  `cf workers types` (through `types:gen`) and `cf workers check --prebuilt`,
+  the two cf paths that load Miniflare, both ran on it that day. Nothing on that path boots the
+  second Workerd: `--prebuilt` uploads bytes, and the startup check
+  (`cf workers check`) is the one cf command that runs it. cf's bin is a node
+  script, so the wrapper runs it under node. The account work in
+  `tools/lib/cf.ts` still runs its own `CF_VERSION` (a beta) through `bun x` until its
+  callers move to rc.7's renamed subcommands. cf-garage deploys by hand with a
+  workstation `cf`.
 
 
 <a id="evaluated-and-declined-dmmulroyanti-slop"></a>
@@ -879,41 +967,3 @@ match Bun's `mock.module`: `cal/test/preload.ts` uses that API for the
 
 `[lint]` names no plugins: Bun's built-in ones need no loading, and a
 `plugins` list there loads ESLint plugin packages, which run in JavaScript.
-
-## Vendored bundle: @chenglou/pretext
-
-`src/client/garage/pretext.lib.js` is @chenglou/pretext 1.0.0 (published
-2026-10-14), the one third-party JavaScript the site ships. `/garage/pretext`
-imports it on that page only, and the build serves it as a page-scoped `/a/`
-asset. It is a bundle rather than a `package.json` dependency, so neither
-`deps-pin.yml` nor `minimumReleaseAge` sees it: a new release reaches it only
-through a person.
-
-`bun tools/vendor-pretext.ts`, run under the pinned bun, is the recipe. It
-fetches the registry tarball, refuses it unless its sha512 matches the one
-pinned in the script, and runs
-`bun build dist/layout.js --format=esm --minify` with a license banner. It
-also writes `pretext.lib.d.ts`, upstream's `dist/layout.d.ts` with its one
-import inlined, which is why `config/tsconfig.browser.json` no longer has to
-type-check the minified bundle. Two runs on 2026-10-17 under
-1.4.3-canary.20261013.1 wrote the same bytes.
-
-0.0.7, vendored 2026-06-02 in 978f1f7a, recorded no recipe, and none of the three `bun build` flag sets tried on
-2026-10-17 reproduces its 47,832 bytes (`--minify` came closest, at 48,358). That is the gap this section and the script close.
-
-To update:
-
-1. Set `VERSION` and `INTEGRITY` in the script from the registry's `dist`
-   record, wait out the same 24 hours `minimumReleaseAge` would, and run it.
-2. Read that version's `CHANGELOG.md` for anything the page calls. 1.0.0 moved
-   `layoutNextLine()`'s width before its cursor, and it throws a `RangeError`
-   for a font string Canvas ignores.
-3. Check the three demos on `/garage/pretext` in a browser, and the page's
-   prose about versions and sizes.
-4. Label the PR `hashed-asset`: the bundle's `/a/` URL re-mints (gotcha 35),
-   and the dictionary roll after release adds the new bytes to `src/dict/a-dict`.
-
-Sizes on the wire, brotli q11 as served: 12,635 B at 0.0.7, 34,710 B at 1.0.0.
-Upstream's changelog puts about 23 KB gzipped of the 1.0 bundle in each
-browser's line-break and grapheme data and the code that reads it, which
-replaced pretext's own break rules.

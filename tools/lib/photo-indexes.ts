@@ -139,6 +139,7 @@ export const TIER_KEYS = ["a", "j", "s", "x"] as const;
 // trials on 2026-09-01 cut the derivation median from 54.05ms to 15.99ms without
 // changing a digest or the emitted key order. Nine alternating clean builds
 // moved from 1671.23ms to 1603.61ms (4.0%).
+// claim: photo-index-660-tier-files
 const FINGERPRINT_READ_CONCURRENCY = 8;
 
 /** The four published pixel-tier filenames for one stem, from its hashes.json entry. */
@@ -164,10 +165,10 @@ export async function buildImageFingerprints(root: string): Promise<{
 }> {
   const hashes = JSON.parse(await readFile(path.join(root, "public/images/hashes.json"), "utf8"));
   const hashed = path.join(root, "public/i");
-  const jobs: { stem: string; tier: (typeof TIER_KEYS)[number]; file: string }[] = [];
+  const jobs: { stem: string; tier: (typeof TIER_KEYS)[number]; file: string; named: string }[] = [];
   for (const stem of Object.keys(hashes).sort()) {
     const files = tierFiles(stem, hashes[stem]);
-    for (const tier of TIER_KEYS) jobs.push({ stem, tier, file: files[tier] });
+    for (const tier of TIER_KEYS) jobs.push({ stem, tier, file: files[tier], named: hashes[stem][tier] });
   }
 
   // Fill by job index, then construct the object in that original order. The
@@ -186,8 +187,12 @@ export async function buildImageFingerprints(root: string): Promise<{
   await Promise.all(Array.from({ length: Math.min(FINGERPRINT_READ_CONCURRENCY, jobs.length) }, readAndHash));
 
   const index: Record<string, string> = {};
-  for (const [jobIndex, { stem, tier, file }] of jobs.entries()) {
+  for (const [jobIndex, { stem, tier, file, named }] of jobs.entries()) {
     const sum = digests[jobIndex];
+    // /i/ is served immutable, so a name is a promise about its bytes. A tier
+    // re-encoded in place under the name it already had breaks it for every
+    // cache that holds the old bytes; refuse it here, where the bytes are hashed.
+    if (!sum.startsWith(named)) throw new Error(`image fingerprints: ${file} holds bytes hashing to ${sum.slice(0, 8)}; rename it or restore its bytes`);
     // Two published tiers holding identical bytes cannot both be represented
     // by an inverted index. The old stem-first shape did not make this
     // impossible, it made it INVISIBLE: the scan returned whichever entry it

@@ -16,17 +16,19 @@
 // one of the keys below, and the floor stops a projection that lost a block
 // from agreeing vacuously.
 import { existsSync, readFileSync } from "node:fs";
-import { assert, configText, test } from "./contract-shared.ts";
+import { assert, test } from "./contract-shared.ts";
 import { parseJsonc } from "../lib/jsonc.ts";
+import { configText } from "./contract-config.ts";
+import { WORKER_SOURCE } from "../../cloudflare.config.ts";
 
 // The overlay's whole vocabulary. A key outside this list that differs between
 // the two projections is dev forking production, and it fails by name.
 const OVERLAY = [
-  /^main$/, // readable source, not the build-staged copy
+  /^main$/, // readable source, not the build's bundle
   /^build\./, // no build in the dev loop
+  /^no_bundle$/, // dev bundles the source itself; production uploads the build's bundle
   /^minify$/,
   /^upload_source_maps$/,
-  /^keep_names$/,
   /^assets\.directory$/, // the .dev-assets farm
   /^cache\.enabled$/, // Workers Cache off ...
   /^exports\.[^.]+\.cache\.enabled$/, // ... on every entrypoint
@@ -108,7 +110,9 @@ test("the fork check can see dev forking production, which is what it exists for
 
 test("the overlay holds what dev means by it", async () => {
   const { prod, dev } = await load();
-  assert.equal(dev.main, prod.main.replace(/^\.build\//, ""), "dev runs the source path build.ts stages the Worker from");
+  assert.equal(dev.main, WORKER_SOURCE, "dev runs the source entry build.ts bundles the Worker from");
+  assert.equal(prod.no_bundle, true, "production uploads the build's bundle as it is");
+  assert.equal(dev.no_bundle, undefined, "dev must bundle the readable source itself");
   assert.ok(existsSync(dev.main), `${dev.main} does not exist`);
   assert.equal(dev.build, undefined, "dev must not run the production build");
   assert.equal(dev.cache?.enabled, false);
@@ -132,12 +136,9 @@ test("the dev pair is native-shaped, so TS-native dev is a file move rather than
   assert.ok(existsSync(fromDev), `config/dev's entrypoint ${raw.worker.entrypoint} does not resolve from config/dev`);
 });
 
-test("`bun run dev` reads config/dev natively through cf, and only dev:remote boots the generated config", async () => {
+test("`bun run dev` boots config/dev in bare workerd, and nothing projects it to JSON", async () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  assert.match(pkg.scripts["dev:remote"], /site-config\.ts --dev/, "dev:remote must write the projection it boots");
-  assert.match(pkg.scripts["dev:remote"], /\.wrangler\.dev\.jsonc/, "dev:remote must boot the generated dev config");
-  assert.doesNotMatch(pkg.scripts.dev, /\.wrangler\.dev\.jsonc/, "dev reads config/dev/ natively since 2026-10-05");
-  assert.match(readFileSync(new URL("../../.gitignore", import.meta.url), "utf8"), /^\.wrangler\.dev\.jsonc$/m);
+  assert.equal(pkg.scripts["dev:remote"], undefined, "dev:remote was removed on 2026-12-07; bare workerd has no remote-binding proxy");
   assert.ok(!existsSync(new URL("../../wrangler.dev.jsonc", import.meta.url)), "the hand-kept twin is retired; config/dev/ is local dev's source");
 
   // cf finds a dev server through the manifest in ITS cwd, and refuses a
@@ -147,13 +148,11 @@ test("`bun run dev` reads config/dev natively through cf, and only dev:remote bo
   const devPkg = JSON.parse(readFileSync(new URL("../../config/dev/package.json", import.meta.url), "utf8"));
   assert.equal(devPkg.devDependencies?.wrangler, pkg.devDependencies.wrangler);
 
-  // THE REGISTRY PAIR. cf sends its delegate to CLOUDFLARE_REGISTRY_PATH and
-  // plain wrangler dev to WRANGLER_REGISTRY_PATH; by default they differ, and
-  // then COUNTER reads [not connected] (measured 2026-10-05). Both must be set,
-  // to the same value, on the two processes dev.ts starts.
+  // ONE WORKERD, NO DEV SERVER. Since 2026-12-07 dev.ts boots config/dev's
+  // projection in bare workerd with aadhar-counter in the same process, through
+  // the capnp config the test lane writes, so COUNTER binds with no registry.
   const launcher = readFileSync(new URL("../dev.ts", import.meta.url), "utf8");
-  assert.match(launcher, /spawn\("cf", \["dev"/, "dev.ts must run cf dev");
-  assert.match(launcher, /cwd: join\(ROOT, "config", "dev"\)/, "cf dev must run in config/dev/");
-  assert.match(launcher, /WRANGLER_REGISTRY_PATH: REGISTRY/, "Counter must register in the pinned registry");
-  assert.match(launcher, /CLOUDFLARE_REGISTRY_PATH: REGISTRY/, "cf dev must read the same registry Counter writes");
+  assert.match(launcher, /devSiteConfig\(\)/, "dev.ts must boot config/dev's projection");
+  assert.match(launcher, /writeConfig\(DIR, ROOT, site/, "dev.ts must write the test lane's capnp config, which loads aadhar-counter beside the site");
+  assert.doesNotMatch(launcher, /wrangler\.js|spawn\(\s*"cf"/, "dev.ts runs neither wrangler dev nor cf dev");
 });

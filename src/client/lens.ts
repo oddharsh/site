@@ -269,7 +269,7 @@
     // number is the click target that opens it (renderMachine binds it).
     var score =
       field && field.overall != null
-        ? '<button class="lx-verdict-score" type="button" title="Lens field evidence — open Agent-ready?">' + esc(field.overall) + "<span>/100</span></button>"
+        ? '<button class="lx-verdict-score" type="button" title="Lens field evidence: open Agent-ready?">' + esc(field.overall) + "<span>/100</span></button>"
         : "";
     if (!c || !c.tiers || c.tiers.length < 2) {
       return score
@@ -414,7 +414,9 @@
     try {
       // oxlint-disable-next-line typescript/unbound-method -- call below explicitly binds either selected history method
       (push ? history.pushState : history.replaceState).call(history, null, "", next);
-    } catch (e) {}
+    } catch (e) {
+      // History calls throw in sandboxed frames and past Safari's rate limit; the view still changes, only the URL lags.
+    }
   }
 
   // The "state of the machine web" exhibit is the cold-start argument. The four
@@ -429,7 +431,9 @@
     if (d && !d.open && d.showModal) {
       try {
         d.showModal();
-      } catch (e) {}
+      } catch (e) {
+        // showModal throws on a dialog that's already open or detached; the click then does nothing.
+      }
     }
   }
 
@@ -555,9 +559,9 @@
         renderStatus();
         maybeAutoRunBrowser();
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         busy = false;
-        machineBody.innerHTML = '<div class="lx-empty">Network error: ' + esc((e && e.message) || e) + "</div>";
+        machineBody.innerHTML = '<div class="lx-empty">Network error: ' + esc(e instanceof Error && e.message ? e.message : String(e)) + "</div>";
         statusBar.innerHTML = '<span class="err">Network error.</span>';
       });
   }
@@ -736,9 +740,9 @@
               '</span><span style="margin-left:auto">both fetched server-side as AadharshBot</span>'
             : '<span class="err">Comparison failed:</span> <span>' + esc((j && j.error) || "unknown error") + "</span>";
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
         vsBusy = false;
-        vsSection.innerHTML = '<div class="lx-empty">Network error: ' + esc((e && e.message) || e) + "</div>";
+        vsSection.innerHTML = '<div class="lx-empty">Network error: ' + esc(e instanceof Error && e.message ? e.message : String(e)) + "</div>";
         statusBar.innerHTML = '<span class="err">Network error.</span>';
       });
   }
@@ -892,7 +896,9 @@
     if (view !== "both" && view !== "browser") return;
     try {
       if (matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches) return;
-    } catch (e) {}
+    } catch (e) {
+      // Without matchMedia the device counts as a desktop, so the browser pane auto-runs.
+    }
     runBrowser();
   }
 
@@ -1107,7 +1113,7 @@
               "extractor": rd.extractor ? rd.extractor.name + " " + rd.extractor.version : "readability",
             }
           : {
-              "status": rd == null ? "not run — this lens costs a second fetch" : "extraction failed",
+              "status": rd == null ? "not run: this lens costs a second fetch" : "extraction failed",
               "what it is": "a third-party extractor's opinion, not the served bytes",
               "engine": "readability (Apache-2.0), in its own Worker",
             };
@@ -1132,7 +1138,7 @@
               "load": wd.loadFired ? wd.navMs + " ms" : "load event never fired",
             }
           : {
-              "status": wd == null ? "not run — this lens costs a whole browser instance" : "the trace failed",
+              "status": wd == null ? "not run: this lens costs a whole browser instance" : "the trace failed",
               "what it is": "one cold load recorded over CDP, as a declared bot",
               "why it is opt-in": "ten browser-minutes a day, shared with every other browser lens",
             };
@@ -1576,9 +1582,7 @@
         .map((x) => {
           var on = !!counterfactuals[x.key];
           return (
-            '<div class="lx-cf-card' +
-            (on ? " is-on" : "") +
-            '"><h4>' +
+            '<div class="lx-cf-card"><h4>' +
             esc(x.label) +
             "</h4><p>" +
             esc(x.detail) +
@@ -1723,9 +1727,7 @@
         .map((x) => {
           var on = !!counterfactuals[x.key];
           return (
-            '<div class="lx-cf-card' +
-            (on ? " is-on" : "") +
-            '"><h4>' +
+            '<div class="lx-cf-card"><h4>' +
             esc(x.label) +
             " " +
             badge(x.state.text, x.state.kind) +
@@ -1931,7 +1933,9 @@
       try {
         document.execCommand("copy");
         done();
-      } catch (e) {}
+      } catch (e) {
+        // execCommand throws where clipboard access is blocked; done() never runs, so the button keeps its label.
+      }
       ta.remove();
     }
   }
@@ -2211,7 +2215,7 @@
     var checkHtml =
       '<div class="lx-readiness-checks">' +
       checks
-        .map((item) => {
+        .map((item, i) => {
           var state = readinessStatus(item);
           var copy = readinessCopy(item);
           var fix = copy.fix;
@@ -2243,7 +2247,9 @@
             esc(copy.label) +
             '" data-fix="' +
             esc(fix) +
-            '"><div class="lx-readiness-check-top"><b>' +
+            '"><div class="lx-readiness-check-top"><b id="lx-check-' +
+            i +
+            '">' +
             glossify(esc(copy.label)) +
             "</b>" +
             badge(state.text, state.kind) +
@@ -2254,7 +2260,17 @@
             (item.status === "fail"
               ? '<div class="lx-readiness-fix"><span>' +
                 glossify(esc(fix)) +
-                '</span><button class="lx-copy-fix" type="button" data-fix="' +
+                // Every failing check renders one, so "Copy fix" alone named a dozen
+                // identical buttons for a screen reader. aria-labelledby joins the
+                // button's own visible text to its row's heading ("Copy fix
+                // robots.txt"), and still reads "Copied robots.txt" while confirming.
+                '</span><button class="lx-copy-fix" type="button" id="lx-fix-' +
+                i +
+                '" aria-labelledby="lx-fix-' +
+                i +
+                " lx-check-" +
+                i +
+                '" data-fix="' +
                 esc(fix) +
                 '">Copy fix</button></div>'
               : "") +
@@ -2452,8 +2468,16 @@
     if (wireBtn) wireBtn.addEventListener("click", runWire);
     var toolsBtn = machineBody.querySelector("#lx-tools-run");
     if (toolsBtn) toolsBtn.addEventListener("click", runTools);
-    var nlwebBtn = machineBody.querySelector("#lx-nlweb-run");
-    if (nlwebBtn) nlwebBtn.addEventListener("click", runNlweb);
+    var nlwebForm = machineBody.querySelector("#lx-nlweb-form");
+    if (nlwebForm) {
+      nlwebForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        runNlweb();
+      });
+    } else {
+      var nlwebBtn = machineBody.querySelector("#lx-nlweb-run");
+      if (nlwebBtn) nlwebBtn.addEventListener("click", runNlweb);
+    }
     var mdBtn = machineBody.querySelector("#lx-md-run");
     if (mdBtn) mdBtn.addEventListener("click", runMarkdown);
     // The catalogue's controls are real nodes rather than markup, because they
@@ -2916,7 +2940,7 @@
 
     if (has(s.og)) {
       var card = '<div class="lx-ogcard">';
-      if (s.og.image) card += '<img src="' + esc(s.og.image) + '" alt="" onerror="this.style.display=\'none\'">';
+      if (s.og.image) card += '<img src="' + esc(s.og.image) + '" alt="">';
       card += '<div><div class="t">' + esc(s.og.title || s.title || "") + "</div>";
       if (s.og.description) card += '<div class="d">' + esc(s.og.description) + "</div>";
       card += '<div class="u">' + esc(s.og.url || data.finalUrl) + (s.og.type ? "  &middot;  " + esc(s.og.type) : "") + "</div></div></div>";
@@ -3053,7 +3077,7 @@
         rate.usdPerMtok +
         "/Mtok (" +
         others +
-        " — checked " +
+        ", checked " +
         (c.checked || "") +
         "); tokens are " +
         c.tokenizer +
@@ -3077,7 +3101,7 @@
       "Today's frontier: llms.txt (2024) plus the AI-crawler controls sites are bolting onto robots rules.",
       kvTable(dir),
     );
-    var md = data.ai && data.ai.markdown ? data.ai.markdown : "(no markdown — non-HTML or empty body)";
+    var md = data.ai && data.ai.markdown ? data.ai.markdown : "(no markdown: non-HTML or empty body)";
     out += section(
       "Markdown rendering",
       { text: bytes(md.length) },
@@ -3176,7 +3200,7 @@
     out += section(
       "The bot scoreboard",
       sbBadge,
-      "robots.txt evaluated per crawler (RFC 9309 longest-match) for " + t.path + ". This is policy, not enforcement — obeying it is voluntary.",
+      "robots.txt evaluated per crawler (RFC 9309 longest-match) for " + t.path + ". This is policy, not enforcement: obeying it is voluntary.",
       '<table class="lx-bots">' + rows + "</table>",
     );
 
@@ -3215,12 +3239,12 @@
     if (paid.http402)
       paidInner +=
         '<div class="lx-fallback-note">This URL answered <b>402 Payment Required</b>' +
-        (paid.x402 ? " with an x402 envelope — a machine-readable invoice." : ".") +
+        (paid.x402 ? " with an x402 envelope, a machine-readable invoice." : ".") +
         "</div>";
     if (paid.x402) paidInner += pre(paid.x402, true);
     if (has(paid.crawlerHeaders)) paidInner += kvTable(paid.crawlerHeaders);
     if (!paidInner)
-      paidInner = '<div class="lx-none">no price signals: no 402, no pay-per-crawl headers. (Almost nobody sets these yet — that is the frontier.)</div>';
+      paidInner = '<div class="lx-none">no price signals: no 402, no pay-per-crawl headers. (Almost nobody sets these yet; that is the frontier.)</div>';
     out += section(
       "Price",
       { text: paid.http402 ? "402" : "free", kind: paid.http402 ? "warn" : "off" },
@@ -3238,7 +3262,7 @@
         '<div class="lx-fallback-note">Our identified fetch was refused with HTTP ' +
         enf.status +
         ". Policy here is enforced, at least against bots that announce themselves.</div>";
-    else enfInner = '<div class="lx-none">our identified fetch went through (HTTP ' + enf.status + ") — no wall between the policy and the content</div>";
+    else enfInner = '<div class="lx-none">our identified fetch went through (HTTP ' + enf.status + "): no wall between the policy and the content</div>";
     enfInner +=
       '<div class="lx-cap" style="margin-top:6px">Honesty note: this enforcement verdict reports only what happened to AadharshBot\'s own signed fetch. The Readiness lens does send six representative crawler user-agents for read-only GET sampling (to observe response differences), but Lens never impersonates a bot to defeat a wall, and the scoreboard above reports published policy, not spoofed probes.</div>';
     out += section(
@@ -3305,7 +3329,7 @@
     var mcp = ag.mcp || {};
     row(
       "/mcp",
-      "MCP endpoint (2024) — tools for models, at run time",
+      "MCP endpoint (2024): tools for models, at run time",
       mcp.verdict === "yes"
         ? "found"
         : mcp.verdict === "likely"
@@ -3328,7 +3352,7 @@
     // knock cannot tell NLWeb-shaped from NLWeb.
     row(
       "/ask",
-      "NLWeb (Microsoft, 2025) — the site as a natural-language endpoint",
+      "NLWeb (Microsoft, 2025): the site as a natural-language endpoint",
       nl.verdict === "likely" ? "likely" : nl.verdict === "maybe" ? "NLWeb-shaped" : nl.verdict === "unknown" ? "no answer" : "absent",
       nl.verdict === "likely" ? "ok" : nl.verdict === "maybe" || nl.verdict === "unknown" ? "warn" : "off",
       nl.detail,
@@ -3339,12 +3363,12 @@
       "in-page tools for browser agents (Chrome/W3C draft)",
       wm.found ? (wm.kind === "bridge" ? "CDN bridge" : "markers found") : "absent",
       wm.found ? "ok" : "off",
-      wm.kind === "bridge" ? "an injected loader proxies this origin's MCP server into the page — " + wm.marker : wm.marker,
+      wm.kind === "bridge" ? "an injected loader proxies this origin's MCP server into the page: " + wm.marker : wm.marker,
     );
     var card = ag.agentCard || {};
     row(
       ".well-known/agent-card.json",
-      "A2A agent card — who this agent is, what it offers",
+      "A2A agent card: who this agent is, what it offers",
       card.present ? "found" : card.unknown ? "no answer" : "absent",
       card.present ? "ok" : card.unknown ? "warn" : "off",
       card.detail || card.note,
@@ -3352,7 +3376,7 @@
     var mn = ag.mdNegotiation || {};
     row(
       "Accept: text/markdown",
-      "content negotiation — the same URL, re-served for machines",
+      "content negotiation: the same URL, re-served for machines",
       mn.supported ? "supported" : mn.error ? "no answer" : "no",
       mn.supported ? "ok" : mn.error ? "warn" : "off",
       mn.supported ? "content-type flips to " + mn.contentType : mn.note || (mn.contentType ? "stays " + mn.contentType : ""),
@@ -3360,7 +3384,7 @@
     var oa = ag.openapi || {};
     row(
       "/openapi.json",
-      "OpenAPI — the build-time API contract",
+      "OpenAPI: the build-time API contract",
       oa.present ? "found" : oa.unknown ? "no answer" : "absent",
       oa.present ? "ok" : oa.unknown ? "warn" : "off",
       oa.detail || oa.note,
@@ -3368,13 +3392,13 @@
     var cat = ag.apiCatalog || {};
     row(
       ".well-known/api-catalog",
-      "RFC 9264 linkset — a catalog of the site's APIs",
+      "RFC 9264 linkset: a catalog of the site's APIs",
       cat.present ? "found" : cat.unknown ? "no answer" : "absent",
       cat.present ? "ok" : cat.unknown ? "warn" : "off",
       cat.detail || cat.note,
     );
     if (ag.aiPlugin && ag.aiPlugin.present) {
-      row(".well-known/ai-plugin.json", "OpenAI plugin manifest (2023, retired) — the fossil record", "found", "ok", ag.aiPlugin.detail);
+      row(".well-known/ai-plugin.json", "OpenAI plugin manifest (2023, retired): the fossil record", "found", "ok", ag.aiPlugin.detail);
     }
     var st = ag.strategy || {};
     var stBadge =
@@ -3427,7 +3451,7 @@
     // AGENTS.md — the CLI wave's instruction file. Present only when a real
     // Markdown body answered (an SPA catch-all doesn't count).
     var am = dsc.agentsMd || {};
-    var amCaption = "2025. Plain-Markdown instructions for an agent working with this service — the CLI era's answer to “where's the contract.”";
+    var amCaption = "2025. Plain-Markdown instructions for an agent working with this service, the CLI era's answer to “where's the contract.”";
     if (am.present) {
       out += section(
         "AGENTS.md",
@@ -3605,7 +3629,6 @@
       return counterfactuals[key];
     }).length;
     el.textContent = n ? String(n) : "";
-    el.hidden = !n;
   }
 
   function updateModeUi() {
@@ -3640,7 +3663,9 @@
     view = v;
     try {
       localStorage.setItem("lx-mode", v);
-    } catch (e) {}
+    } catch (e) {
+      // Storage throws in private mode and when full; the choice then lasts this visit only.
+    }
     if (writeHistory !== false) syncUrl(true);
     panes.className = "lx-panes is-" + v;
     updateModeUi();
@@ -3678,13 +3703,18 @@
     else run(urlInput.value);
   });
   [].forEach.call(document.querySelectorAll(".lx-chip"), (c) => {
-    c.addEventListener("click", () => {
+    c.addEventListener("click", (event: MouseEvent) => {
+      if (c.tagName === "A" && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
       var pair = c.getAttribute("data-vs-pair");
       if (pair && pair.indexOf("|") > 0) {
+        event.preventDefault();
         runVs(pair.split("|")[0], pair.split("|")[1]);
         return;
       }
-      if (c.getAttribute("data-url")) run(c.getAttribute("data-url"));
+      if (c.getAttribute("data-url")) {
+        event.preventDefault();
+        run(c.getAttribute("data-url"));
+      }
     });
   });
   if (vsToggle)
@@ -3752,31 +3782,36 @@
   var lensGroup = document.querySelector(".lx-lenses");
   if (lensGroup) lensGroup.addEventListener("keydown", arrowKeys(".lx-tab"));
 
-  // "state of the machine web" dialog: close button and every [data-sow-open]
-  // trigger (the rail's "?" and the footer link).
-  var sowDialog = document.getElementById("lx-sow-dialog") as HTMLDialogElement;
-  if (sowDialog) {
-    var sowClose = document.getElementById("lx-sow-close");
-    if (sowClose)
-      sowClose.addEventListener("click", () => {
-        sowDialog.close();
-      });
+  // Hide broken OG preview images without inline onerror attributes (CSP).
+  if (machineBody) {
+    machineBody.addEventListener(
+      "error",
+      (e) => {
+        var t = e.target as HTMLElement | null;
+        if (t && t.matches && t.matches(".lx-ogcard img")) t.style.display = "none";
+      },
+      true,
+    );
   }
-  [].forEach.call(document.querySelectorAll("[data-sow-open]"), (b) => {
-    b.addEventListener("click", openStateWeb);
-  });
 
-  // The About dialog: same chrome and dismissal model as the machine-web panel.
-  // Its era cards carry .lx-goto jump buttons, which close the dialog and land
-  // on the lens that proves the era live — via Compare when the current view
-  // hides the lens tabs, mirroring what clicking a tab from Delta does.
+  // Fallback modal openers where Invoker Commands (commandfor="...") are not yet
+  // supported; closing is handled natively by <form method="dialog"> everywhere.
   var abtDialog = document.getElementById("lx-abt-dialog") as HTMLDialogElement;
-  if (abtDialog) {
-    var abtClose = document.getElementById("lx-abt-close");
-    if (abtClose)
-      abtClose.addEventListener("click", () => {
-        abtDialog.close();
+  if (!("commandForElement" in HTMLButtonElement.prototype)) {
+    [].forEach.call(document.querySelectorAll("[data-sow-open]"), (b) => {
+      b.addEventListener("click", openStateWeb);
+    });
+    [].forEach.call(document.querySelectorAll("[data-abt-open]"), (b) => {
+      b.addEventListener("click", () => {
+        if (abtDialog && !abtDialog.open && abtDialog.showModal) {
+          try {
+            abtDialog.showModal();
+          } catch (e) {
+            // showModal throws on a dialog that's already open or detached; the click then does nothing.
+          }
+        }
       });
+    });
   }
 
   // Light dismiss for both dialogs where closedby="any" is missing (Safari, per
@@ -3799,15 +3834,6 @@
       });
     });
   }
-  [].forEach.call(document.querySelectorAll("[data-abt-open]"), (b) => {
-    b.addEventListener("click", () => {
-      if (abtDialog && !abtDialog.open && abtDialog.showModal) {
-        try {
-          abtDialog.showModal();
-        } catch (e) {}
-      }
-    });
-  });
   [].forEach.call(document.querySelectorAll(".lx-goto"), (b) => {
     b.addEventListener("click", () => {
       if (abtDialog && abtDialog.open) abtDialog.close();
@@ -3826,7 +3852,9 @@
   try {
     var savedView = localStorage.getItem("lx-mode");
     if (["both", "human", "machine", "browser", "delta"].indexOf(savedView) >= 0) view = savedView;
-  } catch (e) {}
+  } catch (e) {
+    // Storage throws in private mode and when blocked; the view keeps its default.
+  }
   if (urlState.view !== "both") view = urlState.view;
   if (urlState.lens !== "anatomy") lens = urlState.lens;
   counterfactuals = urlState.counterfactuals;
@@ -3901,7 +3929,9 @@
         run(qp);
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    // A deep link that fails to start leaves the empty form, which still works by hand.
+  }
 
   // ---- WebMCP: the handlers that need THIS WINDOW -----------------------
   //
@@ -4038,7 +4068,7 @@
         // the person last typed. Write both, and let the box win if it holds
         // something a human put there.
         nlwebQuery = String(args.query).slice(0, 200);
-        var box = machineBody.querySelector("#lx-nlweb-q") as HTMLInputElement | null;
+        var box = machineBody.querySelector<HTMLInputElement>("#lx-nlweb-q");
         if (box) box.value = nlwebQuery;
       }
       setLens(tab);

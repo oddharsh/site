@@ -320,7 +320,9 @@ export function start(o: {
     let zone = "";
     try {
       zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-    } catch (_) {}
+    } catch (_) {
+      // An engine without Intl time zones leaves Zone blank, and the card still shows.
+    }
     let date = "";
     try {
       date = new Intl.DateTimeFormat(undefined, {
@@ -329,7 +331,9 @@ export function start(o: {
         month: "long",
         day: "numeric",
       }).format(new Date());
-    } catch (_) {}
+    } catch (_) {
+      // A failed format falls back to the "Date and Time" title below.
+    }
     return card(date || "Date and Time", "", [["Zone", zone]]);
   };
 
@@ -391,13 +395,46 @@ export function start(o: {
     let host = "";
     try {
       host = new URL(a.href).host;
-    } catch (_) {}
+    } catch (_) {
+      // An href with no parseable host makes the tip name no source.
+    }
     const src = SOURCES[host] || host.replace(/^www\./, "");
     return (
       `<div class="n">${esc(a.textContent.trim())}</div>` +
       (text ? `<div class="d">${esc(text)}</div>` : "") +
       (src ? `<dl><dt>Read more</dt><dd>${esc(src)}</dd></dl>` : "")
     );
+  };
+
+  // A present-tense claim (src/worker/claims.ts). The span's title already says
+  // how it was verified, which is the whole tip with no script; /claims.json
+  // adds the date a test-kind claim last passed (the serving release) and the
+  // day a measured one expires. Read once per page, on the first claim hovered.
+  let claims: any = null,
+    claimsAsked = false;
+  const loadClaims = (t) => {
+    if (claimsAsked) return;
+    claimsAsked = true;
+    fetch("/claims.json", { headers: { accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j && j.claims) {
+          claims = j.claims;
+          reshow(t);
+        }
+      })
+      .catch(() => {});
+  };
+  const claimTip = (t) => {
+    const c = claims && claims[t.dataset.claim];
+    if (!c) {
+      loadClaims(t);
+      return plainTip(t);
+    }
+    return card(c.verified ? `Verified ${c.verified}` : "Verified on every release", c.says, [
+      ["Checked by", c.how],
+      ["Expires", c.expires || ""],
+    ]);
   };
 
   const contentFor = (t) => {
@@ -414,6 +451,7 @@ export function start(o: {
     if (t.matches("#axp-sound")) return soundTip(t);
     if (t.matches("#axp-start")) return startTip();
     if (t.matches("a.term")) return termTip(t);
+    if (t.matches(".claim[data-claim]")) return claimTip(t);
     if (t.matches("a[href]")) return linkTip(t);
     return plainTip(t);
   };

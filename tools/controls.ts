@@ -4,15 +4,21 @@
 //   bun run controls                 every control in tools/lib/controls.ts
 //   bun run controls -- floor fonts  only ids containing "floor" or "fonts"
 //   bun run controls -- --list       print the registry and stop
+//   bun run controls -- --shard=1/2  the first of two halves, split by check
+//   bun run controls -- --changed=HEAD^1  only what the diff since HEAD^1 reaches
 //
 // Each control runs in its own copy-on-write clone of this tree (one
 // clonefile(2), ~130 ms for the whole worktree on 2026-10-29), so a planted
 // conflict marker never lands where another session can commit it. Off macOS
 // there is no clonefile, and the runner refuses unless CI=true, where the
-// checkout is private and it plants in place and restores after each control.
+// checkout is private. There each pool worker owns one tree, the checkout or
+// a copy of it made once (node_modules linked back), and plants in place,
+// restoring every touched file after each control.
 //
 // Before any control, each distinct check runs once on an unplanted clone and
 // must pass. A check that is already red proves nothing by going red again.
+// In GitHub Actions the ones validate runs on the same commit are skipped
+// (PROVEN_BY_VALIDATE in lib/controls.ts, gotcha 130).
 //
 // Verdicts: CAUGHT (red, and it said `expect`), BLIND (passed with the defect
 // in place: the thing this exists to find), WRONG REASON (red, but not with
@@ -21,18 +27,33 @@
 // Gotcha 90 is why this exists.
 
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { cloneTree } from "./lib/clone-tree.ts";
-import { CONTROLS, type Control, plant } from "./lib/controls.ts";
+import { CONTROLS, PROVEN_BY_VALIDATE, plant, reached, shard } from "./lib/controls.ts";
+import type { Control } from "./lib/controls.ts";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const args = process.argv.slice(2);
 const filters = args.filter((a) => !a.startsWith("--"));
-const selected = CONTROLS.filter((c) => !filters.length || filters.some((f) => c.id.includes(f)));
+const matched = CONTROLS.filter((c) => !filters.length || filters.some((f) => c.id.includes(f)));
+const shardArg = args.find((a) => a.startsWith("--shard="));
+const part = shardArg?.match(/^--shard=([1-9]\d*)\/([1-9]\d*)$/);
+if (shardArg && (!part || Number(part[1]) > Number(part[2]))) {
+  console.error(`controls: ${shardArg} is not --shard=<i>/<n> with 1 <= i <= n`);
+  process.exit(2);
+}
+const since = args.find((a) => a.startsWith("--changed="))?.slice("--changed=".length);
+const diff = since ? execFileSync("git", ["diff", "--name-only", since, "HEAD"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean) : null;
+const inReach = diff ? reached(matched, diff) : matched;
+if (since && !inReach.length) {
+  console.log(`controls: nothing since ${since} touches a control, its check, what it plants or the runner; a push plants every one`);
+  process.exit(0);
+}
+const selected = part ? shard(inReach, Number(part[1]), Number(part[2])) : inReach;
 
 if (args.includes("--list")) {
   for (const c of CONTROLS) console.log(`${c.id.padEnd(36)} ${c.gotcha ? `gotcha ${c.gotcha}`.padEnd(11) : "".padEnd(11)} ${c.plants}`);
@@ -68,11 +89,17 @@ function exec(argv: string[], cwd: string, env: Record<string, string> = {}): Pr
 // Git in a clone. The clone's .git file still points at this worktree's gitdir,
 // so `git status` there would refresh THIS worktree's index (an opportunistic
 // write, and a lock another session can trip on). Each clone gets a private
-// copy of the index, and optional locks are off.
-const realIndex = (() => {
-  const p = execFileSync("git", ["rev-parse", "--git-path", "index"], { cwd: ROOT, encoding: "utf8" }).trim();
-  return isAbsolute(p) ? p : join(ROOT, p);
-})();
+// gitdir instead: its own HEAD and a copy of the index, sharing objects and refs
+// through commondir, the way `git worktree add` lays one out. Until 2026-11-22
+// the private index came through GIT_INDEX_FILE, which every process the check
+// spawns inherits: a test that runs `git add` in its own temp repo wrote its
+// fixtures into the clone's index, and the whole suite read 21 failures in a
+// clone before anything was planted.
+const gitText = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
+const absolute = (p: string) => (isAbsolute(p) ? p : join(ROOT, p));
+const realIndex = absolute(gitText("rev-parse", "--git-path", "index"));
+const commonDir = absolute(gitText("rev-parse", "--git-common-dir"));
+const head = gitText("rev-parse", "HEAD");
 
 const scratch = mkdtempSync(join(tmpdir(), "aadhar-controls-"));
 process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
@@ -82,30 +109,37 @@ let seq = 0;
 async function inClone<T>(fn: (root: string, env: Record<string, string>) => Promise<T>): Promise<T> {
   const dir = join(scratch, `t${seq++}`);
   if (!(await cloneTree(ROOT, dir))) throw new Error("clonefile failed");
-  const index = `${dir}.index`;
-  if (existsSync(realIndex)) copyFileSync(realIndex, index);
+  // A main checkout's .git is a directory, which clonefile already copied.
+  const gitdir = `${dir}.git`;
+  if (statSync(join(dir, ".git")).isFile()) {
+    mkdirSync(gitdir);
+    writeFileSync(join(gitdir, "commondir"), `${commonDir}\n`);
+    writeFileSync(join(gitdir, "HEAD"), `${head}\n`);
+    if (existsSync(realIndex)) copyFileSync(realIndex, join(gitdir, "index"));
+    writeFileSync(join(dir, ".git"), `gitdir: ${gitdir}\n`);
+  }
   try {
-    return await fn(dir, { GIT_INDEX_FILE: index, GIT_OPTIONAL_LOCKS: "0" });
+    return await fn(dir, { GIT_OPTIONAL_LOCKS: "0" });
   } finally {
     rmSync(dir, { recursive: true, force: true });
-    rmSync(index, { force: true });
+    rmSync(gitdir, { recursive: true, force: true });
   }
 }
 
-// CI only: plant in the checkout itself, then put every touched file back.
-async function inPlace<T>(c: Control | null, fn: (root: string, env: Record<string, string>) => Promise<T>): Promise<T> {
+// CI only: plant in a worker's tree, then put every touched file back.
+async function inPlace<T>(root: string, c: Control | null, fn: (root: string, env: Record<string, string>) => Promise<T>): Promise<T> {
   const saved = new Map<string, string | null>();
   for (const m of c?.mutations ?? []) {
-    const p = join(ROOT, m.file);
+    const p = join(root, m.file);
     saved.set(p, existsSync(p) ? readFileSync(p, "utf8") : null);
   }
   try {
-    return await fn(ROOT, {});
+    return await fn(root, {});
   } finally {
     for (const [p, text] of saved) {
       if (text === null) {
         rmSync(p, { force: true });
-        execFileSync("git", ["reset", "-q", "--", p], { cwd: ROOT });
+        execFileSync("git", ["reset", "-q", "--", p], { cwd: root });
       } else writeFileSync(p, text);
     }
   }
@@ -121,19 +155,31 @@ if (!cloning && process.env.CI !== "true") {
   console.error("controls: no clonefile here, and planting defects in a shared tree is how one ends up committed. Run on macOS, or under CI=true.");
   process.exit(2);
 }
-const isolate = <T>(c: Control | null, fn: (root: string, env: Record<string, string>) => Promise<T>) => (cloning ? inClone(fn) : inPlace(c, fn));
-
 // Cap concurrency: each build is itself parallel, and four at once already
 // saturates a 12-core M3.
-const JOBS = cloning ? Math.max(1, Math.min(4, Math.floor(availableParallelism() / 3))) : 1;
-async function pool<T, R>(items: T[], fn: (t: T) => Promise<R>): Promise<R[]> {
+const JOBS = cloning ? Math.max(1, Math.min(4, Math.floor(availableParallelism() / 3))) : Math.max(1, Number(process.env.CONTROLS_JOBS ?? 1));
+
+// One tree per worker when planting in place. The copy carries .git, so each
+// tree has its own index for the controls that stage files.
+const trees = [ROOT];
+if (!cloning)
+  for (let w = 1; w < JOBS; w++) {
+    const dir = join(scratch, `w${w}`);
+    execFileSync("rsync", ["-a", "--exclude=/node_modules", "--exclude=/.build", `${ROOT}/`, `${dir}/`]);
+    symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
+    trees.push(dir);
+  }
+const isolate = <T>(c: Control | null, fn: (root: string, env: Record<string, string>) => Promise<T>, w: number) =>
+  cloning ? inClone(fn) : inPlace(trees[w], c, fn);
+
+async function pool<T, R>(items: T[], fn: (t: T, w: number) => Promise<R>, jobs = JOBS): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   await Promise.all(
-    Array.from({ length: Math.min(JOBS, items.length) }, async () => {
+    Array.from({ length: Math.min(jobs, items.length) }, async (_, w) => {
       while (next < items.length) {
         const i = next++;
-        out[i] = await fn(items[i]);
+        out[i] = await fn(items[i], w);
       }
     }),
   );
@@ -152,31 +198,52 @@ const t0 = performance.now();
 
 // 1. Baselines: every distinct check passes on the unplanted tree.
 const checks = [...new Map(selected.map((c) => [c.run.join(" "), c.run])).values()];
-const baselines = new Map(await pool(checks, async (argv) => [argv.join(" "), await isolate(null, (root, env) => exec(argv, root, env))] as const));
+// Each baseline may spawn its own parallel build or test workers. Keep these
+// measurements free of competing checks: the minifier oracle has a 500 ms VM
+// limit, and nav-pipes parity passed validate but failed both loaded CI runs.
+const proven = process.env.GITHUB_ACTIONS === "true" ? PROVEN_BY_VALIDATE : new Map<string, readonly string[]>();
+for (const argv of checks.filter((a) => proven.has(a.join(" ")))) console.log(`baseline proven by validate  ${argv.join(" ")}`);
+const baselines = new Map(
+  await pool(
+    checks.filter((a) => !proven.has(a.join(" "))),
+    async (argv, w) => [argv.join(" "), await isolate(null, (root, env) => exec(argv, root, env), w)] as const,
+    1,
+  ),
+);
 let failed = 0;
+// Every baseline's time, slowest first: they run one at a time, so their sum
+// is the floor under this job's wall clock.
+const serial = [...baselines.values()].reduce((s, r) => s + r.ms, 0);
+console.log(`baselines: ${baselines.size} checks, ${secs(serial)} serial`);
+for (const [cmd, r] of [...baselines].sort((a, b) => b[1].ms - a[1].ms)) console.log(`baseline ${secs(r.ms).padStart(7)}  ${cmd}`);
 for (const [cmd, r] of baselines) {
   if (r.code === 0) continue;
   failed++;
-  console.log(`BASELINE RED  ${cmd} fails before anything is planted (exit ${r.code}), so its controls prove nothing\n${tail(r.out)}`);
+  // The last few lines of a test suite omit the assertion that failed.
+  console.log(`BASELINE RED  ${cmd} fails before anything is planted (exit ${r.code}), so its controls prove nothing\n${r.out}`);
 }
 
 // 2. Controls, each against a check whose baseline passed.
-const runnable = selected.filter((c) => baselines.get(c.run.join(" "))?.code === 0);
-const results = await pool(runnable, (c) =>
-  isolate(c, async (root, env) => {
-    const stale = plant(root, c);
-    if (stale.length) return { c, verdict: "STALE", detail: stale.join("; "), r: null as Run | null };
-    // A created file is untracked. CI sees it committed, so mark it
-    // intent-to-add (in the clone's private index) and test what CI tests,
-    // unless the control is about the local run before `git add`, which a
-    // git census that reads only the index can't see (gotcha 91).
-    const created = c.mutations.filter((m) => "create" in m && !m.untracked).map((m) => m.file);
-    if (created.length) execFileSync("git", ["add", "-N", "--", ...created], { cwd: root, env: { ...process.env, ...env } });
-    const r = await exec(c.run, root, env);
-    if (r.code === 0) return { c, verdict: "BLIND", detail: "the check passed with the defect in place", r };
-    if (!c.expect.test(r.out)) return { c, verdict: "WRONG REASON", detail: `red (exit ${r.code}) but never printed ${c.expect}`, r };
-    return { c, verdict: "CAUGHT", detail: r.out.match(c.expect)![0], r };
-  }),
+const runnable = selected.filter((c) => proven.has(c.run.join(" ")) || baselines.get(c.run.join(" "))?.code === 0);
+const results = await pool(runnable, (c, w) =>
+  isolate(
+    c,
+    async (root, env) => {
+      const stale = plant(root, c);
+      if (stale.length) return { c, verdict: "STALE", detail: stale.join("; "), r: null as Run | null };
+      // A created file is untracked. CI sees it committed, so mark it
+      // intent-to-add (in the clone's private index) and test what CI tests,
+      // unless the control is about the local run before `git add`, which a
+      // git census that reads only the index can't see (gotcha 91).
+      const created = c.mutations.filter((m) => "create" in m && !m.untracked).map((m) => m.file);
+      if (created.length) execFileSync("git", ["add", "-N", "--", ...created], { cwd: root, env: { ...process.env, ...env } });
+      const r = await exec(c.run, root, env);
+      if (r.code === 0) return { c, verdict: "BLIND", detail: "the check passed with the defect in place", r };
+      if (!c.expect.test(r.out)) return { c, verdict: "WRONG REASON", detail: `red (exit ${r.code}) but never printed ${c.expect}`, r };
+      return { c, verdict: "CAUGHT", detail: r.out.match(c.expect)![0], r };
+    },
+    w,
+  ),
 );
 
 for (const { c, verdict, detail, r } of results) {
@@ -191,6 +258,6 @@ for (const { c, verdict, detail, r } of results) {
 const caught = results.filter((x) => x.verdict === "CAUGHT").length;
 const gotchas = [...new Set(selected.map((c) => c.gotcha).filter(Boolean))].sort((a, b) => a! - b!);
 console.log(
-  `controls: ${caught}/${selected.length} caught across ${checks.length} checks in ${secs(performance.now() - t0)} (${cloning ? `clones, ${JOBS} at a time` : "in place, CI"}); gotchas covered: ${gotchas.join(", ") || "none"}`,
+  `controls: ${caught}/${selected.length} caught across ${checks.length} checks${part ? ` (shard ${part[1]}/${part[2]})` : ""} in ${secs(performance.now() - t0)} (${cloning ? "clones" : "in place, CI"}, ${JOBS} at a time); gotchas covered: ${gotchas.join(", ") || "none"}`,
 );
 process.exit(failed ? 1 : 0);

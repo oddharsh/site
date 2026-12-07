@@ -19,17 +19,9 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { CF_ACCOUNT, cf } from "./lib/cf.ts";
 import { redactCredentials } from "./lib/redact.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
-import {
-  CADENCE_FRESH_HOURS,
-  LEDGER_FRESH_HOURS,
-  verdicts,
-  type Automation,
-  type Policy,
-  type Reading,
-  type Route,
-  type Webhook,
-} from "./lib/observe-signals.ts";
+import { apiToken } from "./lib/wrangler-bin.ts";
+import { CADENCE_FRESH_HOURS, LEDGER_FRESH_HOURS, verdicts } from "./lib/observe-signals.ts";
+import type { Automation, Ingest, Policy, Reading, Route, Webhook } from "./lib/observe-signals.ts";
 
 const exec = promisify(execFile);
 const SCRIPT = "aadhar-sh";
@@ -47,12 +39,6 @@ if (!Number.isInteger(days) || days < 1 || days > 30) {
 }
 const now = new Date();
 const since = new Date(now.getTime() - days * 86400_000);
-
-async function token(): Promise<string> {
-  if (process.env.CLOUDFLARE_API_TOKEN) return process.env.CLOUDFLARE_API_TOKEN;
-  const { stdout } = await exec(...wranglerCommand(["auth", "token", "--json"]));
-  return JSON.parse(stdout).token;
-}
 
 const unreadable = (e: unknown): Reading => ({ kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) });
 
@@ -84,6 +70,31 @@ async function sqlCount(from: string, time: string, where: string, recentHours?:
     return { kind: "read", count: n, last: null, recent };
   } catch (e) {
     return unreadable(e);
+  }
+}
+
+// The busiest day's ingestion in bytes, across the whole account, because the
+// Free allowance is per account. Both datasets carry `eventSizeBytes`, and SUM
+// is already sample-weighted like COUNT: multiplying by the rows'
+// `sampleInterval` (10 on every row read 2026-11-28) counts the weight twice
+// and reads 10x high. Checked that day against GraphQL: 14,044 invocations
+// against 24,320 log lines, where the doubled sum implied 243,200. Issues adds
+// nothing here: logs.issues reported `eventSizeBytes` 0 on all 279 of its rows.
+async function ingest(): Promise<Ingest> {
+  const perDay = async (from: string, time: string) => {
+    const query = `SELECT toDate(${time}) AS d, SUM(eventSizeBytes) AS bytes FROM ${from} WHERE ${time} >= NOW() - INTERVAL '${days}' DAY GROUP BY d ORDER BY d LIMIT 100`;
+    const { data }: { data: { d: string; bytes: number }[] } = await cf(["analytics", "sql", "post", "--scope-account-tag", CF_ACCOUNT, "--query", query]);
+    return data;
+  };
+  try {
+    const [logRows, spanRows] = await Promise.all([perDay("logs.workersLogs", "timestamp"), perDay("logs.traces", "startTime")]);
+    const byDay = new Map<string, number>();
+    for (const row of [...logRows, ...spanRows]) byDay.set(row.d, (byDay.get(row.d) ?? 0) + Number(row.bytes));
+    let peak = { peakBytes: 0, peakDay: "none" };
+    for (const [day, bytes] of byDay) if (bytes > peak.peakBytes) peak = { peakBytes: bytes, peakDay: day };
+    return { kind: "read", ...peak };
+  } catch (e) {
+    return { kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) };
   }
 }
 
@@ -175,8 +186,8 @@ async function github(): Promise<Reading> {
   }
 }
 
-const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh] = await Promise.all([
-  token().then(invocations, (e) => ({ invocations: unreadable(e), exceptions: unreadable(e) })),
+const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh, ingested] = await Promise.all([
+  apiToken().then(invocations, (e: unknown) => ({ invocations: unreadable(e), exceptions: unreadable(e) })),
   sqlCount("logs.workersLogs", "timestamp", `scriptName = '${SCRIPT}'`),
   exceptionIssues(),
   route(),
@@ -184,9 +195,10 @@ const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh] = await Promi
   sqlCount("events.analyticsEngine.aadhar_perf_probe", "timestamp", "", CADENCE_FRESH_HOURS),
   sqlCount("events.analyticsEngine.aadhar_bot_ledger", "timestamp", "", LEDGER_FRESH_HOURS),
   github(),
+  ingest(),
 ]);
 
-const rows = verdicts({ days, ...inv, logs, issues, route: routes, github: gh, spans, perfProbe, botLedger });
+const rows = verdicts({ days, ...inv, logs, issues, route: routes, github: gh, spans, perfProbe, botLedger, ingest: ingested });
 const width = Math.max(...rows.map((r) => r.signal.length));
 console.log(`observe:check, last ${days} days to ${now.toISOString()}`);
 for (const r of rows) console.log(`  ${r.verdict.padEnd(10)} ${r.signal.padEnd(width)}  ${r.detail}`);

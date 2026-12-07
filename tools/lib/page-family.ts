@@ -1,7 +1,7 @@
 // page-family.ts — the site-page dictionary as a COMMITTED, stable artifact.
 //
 // build.ts derives a fresh 64 KiB family corpus from the staged documents on
-// every run, and until 2026-09-02 it shipped that derivation as-is at
+// every run (tools/lib/family-trainer.ts since 2026-11-21), and until 2026-09-02 it shipped that derivation as-is at
 // /a/page-family.<hash8>.dict. The hash is of the corpus bytes, and the corpus
 // samples pages that carry every /a/<name>.<hash8> shell reference, so any
 // deploy that touched nav.js, luna.css, quiz.js or the taskbar partial re-minted
@@ -37,6 +37,7 @@ import { createHash } from "node:crypto";
 import { brotliCompressSync, brotliDecompressSync, constants as zc } from "node:zlib";
 import { zstdCompressDictionaryBatch } from "./zstd-batch.ts";
 import { familyDictionaryName, parseFamilyDictionary } from "../../src/worker/lib/dictionary-names.ts";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 export const FAMILY_DICT_DIR = "src/dict/f-dict";
 export const FAMILY_DICT_SIZE = 65_536;
@@ -169,3 +170,11 @@ export type FamilyReport = {
 };
 export const FAMILY_REPORT = ".build/page-family.json";
 export const FAMILY_FRESH = ".build/page-family.fresh.dict";
+
+/** Reads back the one field the roll uses. The file sits in .build/, so it can
+ *  come from an older or broken build; widen the Pick when the roll reads more. */
+export function parseFamilyReport(text: string): Pick<FamilyReport, "fresh"> {
+  const fresh = asText(asRecord(JSON.parse(text))?.fresh);
+  if (fresh === null) throw new Error(`${FAMILY_REPORT}: no fresh hash8; rebuild`);
+  return { fresh };
+}

@@ -22,7 +22,7 @@ import { handleLensWire } from "./lens-wire.ts";
 import { handleLensNlweb } from "./lens-nlweb.ts";
 import { handleLensTools } from "./lens-tools.ts";
 import { handleLensMarkdown } from "./lens-markdown.ts";
-import { serveAssetWith404Clamp, serveFreshAsset, servePrecompressedShell, servePrecompressedText, serveStaticPage } from "./lib/assets.ts";
+import { serveAssetWith404Clamp, serveFreshAsset, servePrecompressedShell, servePrecompressedAsset, serveStaticPage } from "./lib/assets.ts";
 import { serveBuiltPage } from "./lib/built-page.ts";
 import { BOT_UA, handleSignatureDirectory, withBotPolicyCache } from "./lib/botauth.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
@@ -36,7 +36,8 @@ import { cronJob } from "./lib/cron.ts";
 import { installTracing, span } from "./lib/trace.ts";
 import { IMAGES_MANIFEST_HEADERS, getThumbHashes, handleAlbum, handleImagesManifest, handlePhotoQuery, handlePhotos, servePhotoFromR2 } from "./photos.ts";
 import type { Album } from "./albums.ts";
-import { createDispatch, isEdgeCacheable, type RouteHandler } from "./dispatch.ts";
+import { createDispatch, isEdgeCacheable } from "./dispatch.ts";
+import type { RouteHandler } from "./dispatch.ts";
 import {
   AROUND_SNAPSHOT_URL,
   CAL_HOST,
@@ -47,11 +48,11 @@ import {
   LEDGER_LINES_URL,
   READING_LIST_URL,
   WHOAREYOU_VALUES_URL,
-  type ExactPath,
-  type PrefixLabel,
 } from "./routes.ts";
+import type { ExactPath, PrefixLabel } from "./routes.ts";
 import { handleReading, handleReadingList } from "./reading.ts";
 import { handleGithubJson } from "./github.ts";
+import { handleClaimsJson } from "./claims.ts";
 import { cronEnrichReadingHn } from "./reading-hn.ts";
 import { handleRun } from "./run.ts";
 import { cronEnrichTracks, handleRn, handleRnAdmin, handleRnArt, handleRnMarkdown, handleRnSet, handleRnTracks, handleRnTracksHtml } from "./rn.ts";
@@ -84,10 +85,6 @@ import { scriptHashesFor } from "./lib/csp-hashes.ts";
 // `wrangler dev` get.
 installTracing(tracing);
 
-// the coffee-booking expiry timer (Workflows). One durable instance per pending
-// booking replaces the old weekly cron sweep; its class_name must resolve on
-// this entry so the BOOKING_WORKFLOW binding can find it (see cal/src/workflow.ts).
-export { BookingWorkflow } from "../../cal/src/workflow.ts";
 // One instance per census roster host; see census-workflow.ts for why the class
 // sits in its own module and why the unit is an instance rather than a step.
 export { CensusWorkflow } from "./census-workflow.ts";
@@ -243,6 +240,7 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
   "/reading": handleReading,
   [READING_LIST_URL]: handleReadingList,
   "/github.json": handleGithubJson,
+  "/claims.json": handleClaimsJson,
   "/updates": routeUpdates,
   "/updates.json": handleUpdatesJson,
   "/restore": routeRestore,
@@ -464,20 +462,30 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
   const path = url.pathname.replace(/(?<!\/)\/+$/, "") || "/";
   if (path === "/") return noStoreRedirect("https://aadhar.sh/coffee");
 
-  if (env.WORK_CALENDAR_SLUG && path === `/${env.WORK_CALENDAR_SLUG}`) {
+  const workLink = Boolean(env.WORK_CALENDAR_SLUG) && path === `/${env.WORK_CALENDAR_SLUG}`;
+  const calendarLink = Boolean(env.CALENDAR_LINK_SLUG) && path === `/${env.CALENDAR_LINK_SLUG}`;
+  if (workLink || calendarLink) {
     try {
-      // The stored secret is always the calendar.app.google SHORT link — the
-      // stable, trusted seed. But that short link costs the visitor an extra
-      // browser round trip: it 30x-bounces to the full calendar.google.com
-      // appointment URL. We resolve that bounce server-side once, cache the
-      // final URL in KV, and redirect straight to it — collapsing two
-      // client-visible navigations into one. If resolution fails for any
-      // reason, we fall back to the short link, so behavior never regresses.
-      const seed = new URL(env.WORK_CALENDAR_URL || "");
-      if (seed.protocol !== "https:" || seed.hostname !== "calendar.app.google") {
-        throw new Error("unexpected work-calendar target");
+      let href: string;
+      if (workLink) {
+        // The stored secret is always the calendar.app.google SHORT link — the
+        // stable, trusted seed. But that short link costs the visitor an extra
+        // browser round trip: it 30x-bounces to the full calendar.google.com
+        // appointment URL. We resolve that bounce server-side once, cache the
+        // final URL in KV, and redirect straight to it — collapsing two
+        // client-visible navigations into one. If resolution fails for any
+        // reason, we fall back to the short link, so behavior never regresses.
+        const seed = new URL(env.WORK_CALENDAR_URL || "");
+        if (seed.protocol !== "https:" || seed.hostname !== "calendar.app.google") {
+          throw new Error("unexpected work-calendar target");
+        }
+        href = (await resolveWorkCalendar(seed.href, env, ctx)) || seed.href;
+      } else {
+        // CALENDAR_LINK_URL is stored as the full calendar.google.com
+        // appointment URL, so there is no short-link bounce to resolve or cache.
+        href = env.CALENDAR_LINK_URL || "";
+        if (!isResolvedCalendarUrl(href)) throw new Error("unexpected calendar-link target");
       }
-      const resolved = await resolveWorkCalendar(seed.href, env, ctx);
       // A link-preview bot gets our card instead of following Google's to a
       // generic one; people keep the redirect (lib/link-preview.ts).
       if (isLinkPreviewBot(request.headers.get("user-agent"))) {
@@ -485,7 +493,7 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
           previewCardHtml({
             ...WORK_CALENDAR_CARD,
             url: `https://${CAL_HOST.host}${path}`,
-            href: resolved || seed.href,
+            href,
           }).html,
           {
             headers: {
@@ -496,7 +504,7 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
           },
         );
       }
-      return noStoreRedirect(resolved || seed.href);
+      return noStoreRedirect(href);
     } catch {
       // Fail closed: an absent or malformed target must not become an open
       // redirect, and should not reveal whether the slug was correct.
@@ -545,7 +553,9 @@ async function resolveWorkCalendar(shortUrl: string, env: Env, ctx: ExecutionCon
       // negative-lookup behaviour before revisiting.
       const cached = await env.RN_KV.get(WORK_CAL_CACHE_KEY);
       if (cached && isResolvedCalendarUrl(cached)) return cached;
-    } catch {}
+    } catch {
+      // A KV failure falls through to resolving the calendar URL live.
+    }
   }
   const resolved = await followToCalendar(shortUrl);
   if (resolved && env.RN_KV) {
@@ -556,7 +566,9 @@ async function resolveWorkCalendar(shortUrl: string, env: Env, ctx: ExecutionCon
     else {
       try {
         await write;
-      } catch {}
+      } catch {
+        // A failed cache write means the next visit resolves the URL again.
+      }
     }
   }
   return resolved;
@@ -616,7 +628,7 @@ async function routeSerendipity(request: SiteRequest, env: Env, ctx: ExecutionCo
   // which that page's own first line names as its View Source. This prefix wins
   // before the generic "/<path>.src.<ext>" row, and handleSerendipity has no
   // such file, so it answered 404 until 2026-09-26.
-  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return servePrecompressedText(request, env, url);
+  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return servePrecompressedAsset(request, env, url);
   // The dashboard's plain GET and the agents page, both built at deploy; a
   // flash ?msg= belongs to the dashboard only.
   const built = (url.pathname === "/serendipity" && !url.searchParams.has("msg")) || url.pathname === SERENDIPITY_MCP_INFO;
@@ -630,7 +642,9 @@ async function routeSerendipity(request: SiteRequest, env: Env, ctx: ExecutionCo
       if (response.status !== 404) return response;
       try {
         await response.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
     }
   }
   const response = await handleSerendipity(request, env, ctx, url);
@@ -647,8 +661,11 @@ function routeFavicon() {
 }
 
 // Agent-discovery docs: extensionless files need the Worker to name their type.
+// RFC 9727 section 7.4 registers the profile parameter that marks a linkset as
+// an API catalog; public/_headers carries the same value.
+const API_CATALOG_TYPE = 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"';
 function routeApiCatalog(request: SiteRequest, env: Env) {
-  return serveFreshAsset(request, env, "application/linkset+json");
+  return serveFreshAsset(request, env, API_CATALOG_TYPE);
 }
 
 function routeAgentCard(request: SiteRequest, env: Env) {
@@ -780,7 +797,9 @@ async function routeAround(request: SiteRequest, env: Env, _ctx: ExecutionContex
     const busted = await refreshAroundSnapshot(request, env, url);
     try {
       await busted?.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
   }
   return serveBuiltPage(request, env, url, {
     headers: { ...GENERATED_PAGE_HEADERS, "x-robots-tag": "noindex" },
@@ -881,16 +900,18 @@ const WRITING_PAGE_HEADERS = {
 // IMAGES_MANIFEST_HEADERS overrides the one-year immutable cache _headers puts on
 // /images/*; photos.ts carries the measurement and the reason.
 async function routeImagesManifest(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  const response = await servePrecompressedText(request, env, url, { headers: IMAGES_MANIFEST_HEADERS });
+  const response = await servePrecompressedAsset(request, env, url, { headers: IMAGES_MANIFEST_HEADERS });
   if (response.status !== 404) return response;
   try {
     await response.body?.cancel();
-  } catch {}
+  } catch {
+    // Cancel only frees a body nobody reads; one already closed has nothing to free.
+  }
   return handleImagesManifest();
 }
 
 function routeImagesMetadata(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  return servePrecompressedText(request, env, url, {
+  return servePrecompressedAsset(request, env, url, {
     headers: { "cache-control": "public, max-age=60, s-maxage=60, must-revalidate" },
     notFoundBody: '{"error":"not found"}',
     notFoundType: "application/json; charset=utf-8",
@@ -898,7 +919,7 @@ function routeImagesMetadata(request: SiteRequest, env: Env, _ctx: ExecutionCont
 }
 
 function routeImagesMeta(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  return servePrecompressedText(request, env, url, {
+  return servePrecompressedAsset(request, env, url, {
     notFoundBody: '{"error":"not found"}',
     notFoundType: "application/json; charset=utf-8",
   });
@@ -927,9 +948,9 @@ function routeShellAsset(request: SiteRequest, env: Env, _ctx: ExecutionContext,
 
 // The q11 twin for a static text asset outside /a/ and outside any page
 // prefix. The reasoning, and the measurement that put these behind the
-// Worker, is on servePrecompressedText.
+// Worker, is on servePrecompressedAsset.
 function routeTextTwin(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  return servePrecompressedText(request, env, url);
+  return servePrecompressedAsset(request, env, url);
 }
 
 // legacy thumbnail URLs (/images/<stem>.<ext>[?v=N]) 301 into their content-

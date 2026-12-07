@@ -6,7 +6,7 @@
 //
 // Both files are R2 objects for XT509890. <repack.jxl> is the archive it had
 // until 2026-10-16 (the q100 4:2:2 zenc JPEG, repacked losslessly), which
-// reencode-hif-archives.ts --backup kept. <direct.jxl> is what R2 serves now,
+// reencode-hif-archives.ts --backup kept (`git show e7b9e2fb:tools/photos/reencode-hif-archives.ts`). <direct.jxl> is what R2 serves now,
 // encoded from the HIF by hif-archive.ts: https://aadhar.sh/images/full/XT509890.jxl
 //
 // WHY. The two files share an extension and nothing else. A JPEG goes into
@@ -229,9 +229,9 @@ async function main(hif: string, repack: string, direct: string) {
     if (!ref || best > 2) throw new Error(`no orientation lines the HIF up with its decodes (best mean error ${best.toFixed(2)}/255)`);
 
     const report = CROPS.map((c, n) => {
-      const ej = error(fromJpeg.outs[n], ref![n]),
-        eh = error(fromHif.outs[n], ref![n]);
-      writePng(path.join(OUT, `jx-${c.name}-hif.png`), ref![n]);
+      const ej = error(fromJpeg.outs[n], ref[n]),
+        eh = error(fromHif.outs[n], ref[n]);
+      writePng(path.join(OUT, `jx-${c.name}-hif.png`), ref[n]);
       writePng(path.join(OUT, `jx-${c.name}-from-jpeg.png`), fromJpeg.outs[n]);
       writePng(path.join(OUT, `jx-${c.name}-from-hif.png`), fromHif.outs[n]);
       writePng(path.join(OUT, `jx-${c.name}-from-jpeg-err.png`), ej.map);

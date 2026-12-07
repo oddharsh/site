@@ -49,20 +49,19 @@ a 30-second timeout, and a network tripwire. Bare `bun test` discovers the same
 suite through `bunfig.toml`, using Bun's default execution settings. `bun run
 test:node` runs the contracts under Node as a second runtime check.
 
-The Wrangler canary discovers harness tests in this same directory and uses
-the test script's flags. The Bun pin updater also reads that script, so changing
-its arguments changes the validation used to propose runtime pins.
+The Bun pin updater reads that script, so changing its arguments changes the
+validation used to propose runtime pins.
 
 ## Checks
 
 | Command | Purpose |
 | --- | --- |
-| `bun run check:fast` | Local lint, format check, typecheck, and contracts |
+| `bun run check:fast` | Local lint, format check, typecheck, and the contracts the edit since the last green run can reach (`tools/test-inputs.ts`); the whole suite with no `test-inputs.json`, which `bun run test:map` fetches |
 | `bun run build` | Produce `.build/`, including minified assets and readable twins |
 | `bun run perf-budget` | Check built size budgets |
 | `bun run derive:check` | Verify generated artifacts against their declared sources |
 | `bun run pages:check` | Check page content contracts and house voice |
-| `bun run routes:check` | Exercise the route oracle against a local Worker |
+| `bun run routes:check` | Exercise the route oracle against the perf-budget bundle in bare workerd |
 | `bun run --filter cal-aadhar-sh test` | Run coffee's Worker harness tests |
 | `bun run check-wrangler` | Check declarations, installed provenance, and shared resolution |
 

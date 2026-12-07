@@ -6,7 +6,7 @@
 // ESM loader rejects the `cloudflare:` scheme at link time. So the class lives
 // alone, is imported by nothing except src/worker/index.ts (the one module only
 // workerd loads), and the work it performs stays in census.ts where the tests
-// can reach it. cal/src/workflow.ts is the same arrangement for the same reason.
+// can reach it.
 //
 // WHAT IT BUYS. A census host costs ~32 subrequests against a ceiling of 50 per
 // invocation on Workers Free, so one host per instance fits by construction.
@@ -20,7 +20,7 @@
 // step, and an instance per host is correct either way.
 //
 // NO `[[migrations]]` ENTRY, and that is measured rather than copied from
-// BookingWorkflow. A Workflow is built on a Durable Object, and `versions
+// the coffee Workflow this Worker exported until 2026-12. A Workflow is built on a Durable Object, and `versions
 // upload` refuses a DO migration, so the natural inference is that a new
 // Workflow class needs a `deploy:direct`. It does not: this class uploaded
 // through the ordinary non-production deploy command on its own PR branch, and
@@ -44,8 +44,7 @@ import { censusScanOne } from "./census.ts";
 
 // WorkflowEntrypoint is generic over its Env and `this.env` is unknown without
 // the parameter. The bindings this class reads are the site Worker's, which no
-// type declares in one place, so the record is the honest shape. Same call as
-// BookingWorkflow's.
+// type declares in one place, so the record is the honest shape.
 export class CensusWorkflow extends WorkflowEntrypoint<Record<string, any>> {
   async run(event, step) {
     const { url, label, ts, ymd } = event.payload;

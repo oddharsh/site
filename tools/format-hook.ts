@@ -8,34 +8,48 @@
 // derivations.json and nav-run.js, it formatted none), so a protected file
 // stays byte for byte as written (gotchas 71 to 74).
 //
-// It formats from the project root, which is where Bun finds bunfig.toml. A bun
-// with no formatter (anything before 1.4.3-canary.20261013.1) fails the spawn,
-// and that is ignored: the hook never fails the tool call, and `validate` still
+// It formats from the checkout that holds the edited file, the nearest
+// bunfig.toml at or above it inside the project, because Bun reads
+// ignorePatterns relative to the directory it runs in. A nested worktree under
+// .claude/worktrees/ is its own checkout, and from the project root its
+// src/pages/** is .claude/worktrees/<name>/src/pages/**, which no pattern
+// matches (gotcha 134).
+//
+// A bun with no formatter (anything before 1.4.3-canary.20261013.1) fails the
+// spawn, and that is ignored: the hook never fails the tool call, and `validate` still
 // runs `bun run format:check`.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 type HookInput = { cwd?: string; tool_input?: { file_path?: string } };
 
-/** The file to format, relative to the root, or null when the edit landed outside it. */
-export function target(input: HookInput, root: string): string | null {
+/** Where to run bun fmt and the file to hand it, or null when the edit landed outside the project. */
+export function target(input: HookInput, root: string): { cwd: string; file: string } | null {
   const path = input.tool_input?.file_path;
   if (!path) return null;
   const abs = isAbsolute(path) ? path : resolve(input.cwd ?? root, path);
   const rel = relative(root, abs);
   if (!rel || rel.startsWith("..") || isAbsolute(rel) || !existsSync(abs)) return null;
-  return rel;
+  // abs is inside root, so the walk ends at root at the latest.
+  const top = resolve(root);
+  let cwd = dirname(abs);
+  while (cwd !== top && !existsSync(join(cwd, "bunfig.toml"))) cwd = dirname(cwd);
+  return { cwd, file: relative(cwd, abs) };
 }
 
 if (import.meta.main) {
   try {
     const input = JSON.parse(readFileSync(0, "utf8")) as HookInput;
     const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-    const rel = target(input, root);
-    if (rel)
-      spawnSync(process.execPath, ["fmt", "--no-error-on-unmatched-pattern", "--log-level=silent", rel], { cwd: root, stdio: "ignore", timeout: 20_000 });
+    const edit = target(input, root);
+    if (edit)
+      spawnSync(process.execPath, ["fmt", "--no-error-on-unmatched-pattern", "--log-level=silent", edit.file], {
+        cwd: edit.cwd,
+        stdio: "ignore",
+        timeout: 20_000,
+      });
   } catch {
     // A hook that throws shows the user an error on an unrelated edit.
   }

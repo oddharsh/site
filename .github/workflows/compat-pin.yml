@@ -1,0 +1,111 @@
+name: Compatibility date pin
+
+# Keeps every Worker's `compatibilityDate` current with the pinned `workerd`
+# release, the same way deps-pin.yml owns npm pins and wrangler-pin.yml owns
+# wrangler. Dependabot has no ecosystem for Cloudflare Worker compatibility
+# dates; this job checks weekly whether the pinned workerd supports a newer
+# compatibility date than any Worker config declares and opens one PR when it
+# does. `validate` on the PR runs `types:gen`, `typecheck`, `lint`,
+# `routes:check`, and `cal`'s harness suite against the new date.
+#
+# Same security shape as deps-pin.yml: no newly published code runs here (only
+# main's frozen lockfile with `--ignore-scripts`), and the push/PR uses the
+# short-lived App token minted after the edits land.
+
+on:
+  schedule:
+    - cron: "30 10 * * 1" # Mondays, after deps-pin.yml at 10:20
+  workflow_dispatch:
+    inputs:
+      to:
+        description: "Optional explicit compatibility date override (YYYY-MM-DD)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-pin
+  cancel-in-progress: false
+
+jobs:
+  compat:
+    name: Propose a compatibility date bump if workerd moved ahead
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install main's lockfile, scripts off
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Plan and write compatibility date bump
+        id: plan
+        env:
+          TO: ${{ inputs.to }}
+          PROPOSE: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          set -euo pipefail
+          args=(--json plan.json --body body.md)
+          if [ -n "$TO" ]; then args+=(--to "$TO"); fi
+          if [ "$PROPOSE" = true ]; then args+=(--write); fi
+          bun run compat:pin -- "${args[@]}" | tee compat.log
+          bun -e '
+            const fs = require("node:fs");
+            const p = require("./plan.json");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `count=${p.updates.length}\n`);
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `target=${p.target}\n`);
+          '
+
+      - name: Mint the App token
+        if: github.ref == 'refs/heads/main'
+        id: bot
+        uses: ./.github/actions/bot-pr-token
+        with:
+          app-id: ${{ secrets.RELOCK_APP_ID }}
+          private-key: ${{ secrets.RELOCK_APP_PRIVATE_KEY }}
+
+      - name: Open or update the PR
+        if: github.ref == 'refs/heads/main' && steps.plan.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          TARGET: ${{ steps.plan.outputs.target }}
+        run: |
+          set -euo pipefail
+          BRANCH="chore/compat-date"
+          TITLE="chore(workers): bump compatibility date to $TARGET"
+          git checkout -B "$BRANCH"
+          git add -u -- cloudflare.config.ts counter/cloudflare.config.ts cal/wrangler.test.toml cf-garage/cloudflare.config.ts lwe-ask/cloudflare.config.ts lens-reader/cloudflare.config.ts
+          git -c core.hooksPath=/dev/null commit -m "$TITLE" -m "Opened by .github/workflows/compat-pin.yml."
+          git -c core.hooksPath=/dev/null push --force origin "$BRANCH"
+
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --title "$TITLE" --body-file body.md
+            echo "PR already open for $BRANCH; the force-push updated it."
+          else
+            gh pr create --base main --head "$BRANCH" \
+              --assignee oddharsh \
+              --label "type: chore" --label "dependencies" \
+              --title "$TITLE" \
+              --body-file body.md
+          fi
+
+      - name: Close stale PR if main already caught up
+        if: github.ref == 'refs/heads/main' && steps.plan.outputs.count == '0'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          set -euo pipefail
+          for number in $(gh pr list --head "chore/compat-date" --state open --json number --jq '.[].number'); do
+            gh pr close "$number" --delete-branch --comment "All Worker configs on main are already at or ahead of workerd's compatibility date; closed by .github/workflows/compat-pin.yml."
+          done

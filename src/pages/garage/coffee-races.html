@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2D78BD">
+<link rel="preload" as="style" href="/luna.css">
+<title>aadhar.sh/garage/coffee-races: A model checker found six races in the coffee booking flow</title>
+<meta name="description" content="A TLA+ model of the /coffee booking flow found six interleavings across three stores that can&#39;t commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold.">
+<link rel="canonical" href="https://aadhar.sh/garage/coffee-races">
+<meta property="og:type" content="article">
+<meta property="og:title" content="aadhar.sh/garage/coffee-races: A model checker found six races in the coffee booking flow">
+<meta property="og:description" content="A TLA+ model of the /coffee booking flow found six interleavings across three stores that can&#39;t commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold.">
+<meta property="og:url" content="https://aadhar.sh/garage/coffee-races">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://aadhar.sh/og/garage-coffee-races.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The aadhar.sh/garage/coffee-races interactive demo, screenshotted">
+<meta name="twitter:image" content="https://aadhar.sh/og/garage-coffee-races.jpg">
+<link rel="stylesheet" href="/prose.css">
+<style>.title-bar .icon{width:14px;height:14px;flex:0 0 14px;background:#fff;border:1px solid var(--amber-49-b)}.title-bar .icon:before{content:"✦";position:absolute;inset:0;display:grid;place-items:center;font-size:10px;color:var(--amber-74);text-shadow:none}
+.content p{margin:0 0 12px}.content code,.content pre{font-family:var(--font-mono)}
+.garage-intro{font-size:var(--text-lede);color:var(--ink-soft);max-width:70ch}
+@media(max-width:620px){.window{--axp-gutter:12px}.content{padding:14px 12px 6px}}
+
+.cr-bench{border:1px solid var(--slate-73);background:var(--row-alt);box-shadow:inset 1px 1px 0 var(--highlight);padding:12px;margin:10px 0 14px}
+.cr-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
+.cr-cas{display:flex;gap:6px;align-items:center;font-size:var(--text-xs);color:var(--slate-30);margin-left:4px}
+.cr-step{font-size:var(--text-sm);color:var(--slate-30);margin:0 0 10px;min-height:3.2em}
+.cr-stores{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px}
+.cr-cell{border:1px solid var(--slate-82);background:var(--surface-field);padding:6px 8px;display:grid;gap:2px}
+.cr-cell.moved{border-color:var(--luna-44);box-shadow:inset 0 0 0 1px var(--luna-44)}
+.cr-name{font-family:var(--font-caption);font-size:var(--text-micro);color:var(--ink-dim)}
+.cr-cell code{font-size:var(--text-xs);white-space:normal;overflow-wrap:anywhere}
+.cr-verdict{margin:8px 0 0;font-size:var(--text-xs);min-height:1.4em}
+.cr-verdict.bad{color:var(--danger-deep);font-weight:bold}
+.cr-verdict.good{color:var(--green-51);font-weight:bold}
+.cr-scroll{overflow-x:auto;margin:0 0 12px}
+.cr-table{border-collapse:collapse;width:100%;font-size:var(--text-sm)}
+.cr-table th,.cr-table td{border:1px solid var(--slate-82);padding:4px 8px;text-align:left;vertical-align:top}
+.cr-table thead th{background:var(--slate-92);font-family:var(--font-caption);color:var(--luna-44)}
+.cr-table tbody tr:nth-child(even){background:var(--row-alt)}
+</style>
+<link rel="stylesheet" href="/luna.css">
+<link rel="expect" href="#axp-icons" blocking="render">
+</head>
+<body>
+<!-- axp:desktop --><a class="axp-skip" href="#main">Skip to content</a><div id="axp-desktop" aria-hidden="true"></div><!-- /axp:desktop -->
+<div class="window">
+  <!-- axp:window --><div class="title-bar"><span class="axp-histnav"><button type="button" class="axp-back" aria-label="Back" title="Back"></button><button type="button" class="axp-fwd" aria-label="Forward" title="Forward"></button></span>
+    <span class="title-text"><span class="icon" aria-hidden="true"></span>aadhar.sh/garage/coffee-races</span>
+    <span class="controls"><span class="min" aria-hidden="true"></span><button type="button" class="max" title="maximize" aria-label="maximize"></button><a class="close" href="/garage" title="back to the garage" aria-label="back to the garage"></a></span>
+  </div><!-- /axp:window -->
+  <main id="main" class="content prose">
+<h1>A model checker found six races in the coffee booking flow</h1>
+<p class="garage-intro">Booking a coffee at <a href="/coffee">/coffee</a> writes to three stores that can&apos;t commit together. On 2026-11-28 a TLA+ model of that flow, checked by <a href="https://github.com/mattzcarey/everystate">everystate</a>, found six interleavings that break it. Two of them replayed against the real code 10 times out of 10, and one ends with two guests on the same half hour.</p>
+
+<h2>One booking lived in three stores</h2>
+<p>Before the fix, a booking&apos;s state was split three ways. The KV record <code>booking:&lt;id&gt;</code> was read, edited and written back whole, so the last writer won. A KV key <code>held:&lt;slot&gt;</code> hid the slot from <code>/slots</code>, and its delete never checked who owned it. A claim in the Counter Durable Object refused a second booking on the slot, and that one was atomic and checked the booking id.</p>
+<p>Each route kept the three in step by ordering its writes. KV has no compare-and-set, so a read and its write are two steps, and another request can land between them. cal&apos;s own tests already called that gap &quot;the window KV cannot close&quot; (<a href="https://github.com/oddharsh/site/pull/1577">#1577</a>). The tests treated it as a duplicate mail. The model asks what else it costs.</p>
+
+<h2>Step through the first finding</h2>
+<p>This is everystate&apos;s counterexample for finding 1, copied state by state from its trace. Booking b1 starts pending on slot s1. An approve and a decline for b1 start at once, and a second guest, b2, wants the same half hour.</p>
+<section class="demo cr-bench" id="cr-bench" aria-label="the counterexample for finding 1, one step at a time">
+  <div class="cr-controls">
+    <button type="button" class="xp-button compact" id="cr-prev">Back</button>
+    <button type="button" class="xp-button compact" id="cr-next">Step</button>
+    <button type="button" class="xp-button compact" id="cr-end">Run to the end</button>
+    <button type="button" class="xp-button compact" id="cr-reset">Reset</button>
+    <label class="cr-cas"><input type="checkbox" id="cr-cas"> compare-and-set on the record</label>
+  </div>
+  <p class="cr-step" id="cr-step" aria-live="polite"></p>
+  <div class="cr-stores" id="cr-stores"></div>
+  <p class="cr-verdict" id="cr-verdict"></p>
+  <noscript><p>The stepper needs JavaScript. The table below lists every finding and what broke.</p></noscript>
+</section>
+<script>
+(function(){
+  var B = document.getElementById("cr-bench");
+  if (!B) return;
+  var S = function(b1, b2, held, claim, m1, m2){ return { b1: b1, b2: b2, held: held, claim: claim, m1: m1, m2: m2 }; };
+  var start = S("pending on s1", "none", "b1", "b1", "", "");
+  var plain = [
+    ["Start. b1 is pending on s1, and both stores hold s1 for it.", start],
+    ["approve reads the record: pending.", start],
+    ["decline reads the record: pending.", start],
+    ["decline writes the record back as declined.", S("declined on s1", "none", "b1", "b1", "", "")],
+    ["approve writes its own copy back as confirmed. Its copy still says pending, and KV can&apos;t tell, so the decline is gone.", S("confirmed on s1", "none", "b1", "b1", "", "")],
+    ["approve mails b1 an invite.", S("confirmed on s1", "none", "b1", "b1", "invite", "")],
+    ["decline deletes held:s1. The delete doesn&apos;t check the record.", S("confirmed on s1", "none", "none", "b1", "invite", "")],
+    ["decline drops b1&apos;s claim on s1. The claim belongs to b1, so the id check passes.", S("confirmed on s1", "none", "none", "none", "invite", "")],
+    ["decline mails b1 a decline. b1 now holds an invite and a decline.", S("confirmed on s1", "none", "none", "none", "invite, decline", "")],
+    ["b2 sees s1 free on /slots and starts a booking.", S("confirmed on s1", "pending on s1", "none", "none", "invite, decline", "")],
+    ["b2 claims s1 in the Durable Object. Nobody holds it.", S("confirmed on s1", "pending on s1", "none", "b2", "invite, decline", "")],
+    ["b2 holds s1 and the host gets an approval request for it.", S("confirmed on s1", "pending on s1", "b2", "b2", "invite, decline", "requested")]
+  ];
+  var cas = plain.slice(0, 4).concat([
+    ["approve&apos;s compare-and-set finds declined where it read pending. The write loses and approve stops without mailing.", S("declined on s1", "none", "b1", "b1", "", "")],
+    ["decline deletes held:s1.", S("declined on s1", "none", "none", "b1", "", "")],
+    ["decline drops b1&apos;s claim on s1.", S("declined on s1", "none", "none", "none", "", "")],
+    ["decline mails b1 a decline.", S("declined on s1", "none", "none", "none", "decline", "")],
+    ["b2 sees s1 free on /slots and starts a booking.", S("declined on s1", "pending on s1", "none", "none", "decline", "")],
+    ["b2 claims s1 in the Durable Object.", S("declined on s1", "pending on s1", "none", "b2", "decline", "")],
+    ["b2 holds s1 and the host gets an approval request for it.", S("declined on s1", "pending on s1", "b2", "b2", "decline", "requested")]
+  ]);
+  var ROWS = [["b1", "KV booking:b1"], ["b2", "KV booking:b2"], ["held", "KV held:s1"], ["claim", "DO claim on s1"], ["m1", "mail to b1"], ["m2", "mail to b2"]];
+  var i = 0, box = document.getElementById("cr-cas");
+  var steps = function(){ return box.checked ? cas : plain; };
+  var stores = document.getElementById("cr-stores"), cap = document.getElementById("cr-step"), ver = document.getElementById("cr-verdict");
+  stores.innerHTML = ROWS.map(function(r){ return '<div class="cr-cell" data-k="' + r[0] + '"><span class="cr-name">' + r[1] + '</span><code></code></div>'; }).join("");
+  function draw(){
+    var t = steps(), now = t[i][1], was = t[Math.max(0, i - 1)][1];
+    cap.innerHTML = "<b>Step " + i + " of " + (t.length - 1) + ".</b> " + t[i][0];
+    ROWS.forEach(function(r){
+      var c = stores.querySelector('[data-k="' + r[0] + '"]');
+      c.querySelector("code").textContent = now[r[0]] || "nothing";
+      c.classList.toggle("moved", i > 0 && now[r[0]] !== was[r[0]]);
+    });
+    if (i < t.length - 1) { ver.className = "cr-verdict"; ver.textContent = ""; return; }
+    var two = now.b1.indexOf("confirmed") === 0 && now.b2.indexOf("pending") === 0;
+    ver.className = "cr-verdict " + (two ? "bad" : "good");
+    ver.textContent = two
+      ? "NoDoubleBooking breaks: b1 is confirmed on s1 and b2 is asking for s1. NoMixedSignals breaks too."
+      : "Every property holds: b1 is declined, b2 is the only live booking on s1, and b1 was told one thing.";
+  }
+  document.getElementById("cr-next").onclick = function(){ i = Math.min(steps().length - 1, i + 1); draw(); };
+  document.getElementById("cr-prev").onclick = function(){ i = Math.max(0, i - 1); draw(); };
+  document.getElementById("cr-end").onclick = function(){ i = steps().length - 1; draw(); };
+  document.getElementById("cr-reset").onclick = function(){ i = 0; draw(); };
+  box.onchange = function(){ i = Math.min(i, steps().length - 1); draw(); };
+  draw();
+})();
+</script>
+<p>Step to 4. The decline has already written declined, and the approve writes confirmed over it from a copy it read before the decline landed. The decline never rereads the record, so it frees s1 in both stores and mails a decline anyway. At the end b1 is confirmed on s1 and b2 is booking s1.</p>
+<p>Now tick compare-and-set and step again. At step 4 the approve&apos;s write checks the live record, finds declined, and loses. b1 gets one mail, and b2 books a slot nobody holds.</p>
+
+<h2>Six findings, and what a compare-and-set fixes</h2>
+<p>Each finding is a run of the model that breaks one named property. I reran every one on 2026-11-30 with the record write switched to a compare-and-set, the guard a D1 conditional update or a Durable Object would give it.</p>
+<div class="cr-scroll"><table class="cr-table">
+<thead><tr><th>#</th><th>What interleaves</th><th>Breaks</th><th>On the real code</th><th>Compare-and-set</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>An approve and a decline both land in the record&apos;s read-write gap</td><td><code>NoDoubleBooking</code></td><td>replayed, 10 of 10</td><td>clears it</td></tr>
+<tr><td>2</td><td>The expiry step is retried after its slot release throws, finds the booking expired, and releases nothing</td><td><code>NoLeakedClaim</code></td><td>replayed, 10 of 10</td><td>still fails</td></tr>
+<tr><td>3</td><td>A reschedule writes back a record a decline already retired, and the booking returns as pending</td><td><code>TellsTheTruth</code></td><td>model only</td><td>clears it</td></tr>
+<tr><td>4</td><td>A double-submitted reschedule frees the slot it just moved into</td><td><code>LiveOwnsSlot</code></td><td>model only</td><td>still fails</td></tr>
+<tr><td>5</td><td>A request cut between its steps leaves a claim with no hold, so the slot shows free and refuses everyone</td><td><code>NoLeakedClaim</code></td><td>model only</td><td>still fails</td></tr>
+<tr><td>6</td><td>An approve races the expiry timer, mails an invite, and the slot is freed under it</td><td><code>LiveOwnsSlot</code></td><td>model only</td><td>clears it</td></tr>
+</tbody></table></div>
+<p>A compare-and-set clears 3 of the 6. The other three need the record, the hold and the claim to change in one step, and nothing in the old design could see all three at once. Two guard patches tried on 2026-11-28 left them failing. A seventh came from reading the design: the daily cap was counted from a KV list, so two guests on different slots each passed a cap of one.</p>
+<p>The replays used a KV proxy that held each write until the other request had read. Without that hook neither outcome happened, which is the control: the proxy forces the interleaving, and the code does the rest.</p>
+
+<h2>One owner for all three</h2>
+<p>The fix in <a href="https://github.com/oddharsh/site/pull/1939">#1939</a> moves every booking into one Durable Object instance, <code>coffee-ledger</code>, on the Counter class that already held the claims (<a href="https://github.com/oddharsh/site/pull/268">#268</a> added them). A slot counts as held because a live booking sits on it, so the hold is derived from the status and there&apos;s no second copy to drift. Each route makes one ledger call and mails only when the ledger says it moved the booking.</p>
+<p>A second model, <code>CoffeeLedger.tla</code>, checks that design with all 9 actors, crashes and retries: 11,674,788 states, and every safety property holds. A model that never fails proves little, so the suite also plants 4 defects in the ledger, such as splitting one call into two, and each one fails the property that guards it. The models and their runner live in <code>cal/model/</code>.</p>
+<p>One gap stays on purpose. Mail goes out at most once, as before: a request cut after its ledger call keeps the change and drops the mail. The model shows that too, as two runs expected to fail.</p>
+
+<h2>What the model leaves out</h2>
+<p>The model is small on purpose: 3 bookings, 2 slots on one day, and time as a single flag for whether b1&apos;s pending window has lapsed. It leaves out KV&apos;s cross-region lag, which only widens the old windows, plus the calendar feed, the weekly cap and the 90-day sweep.</p>
+<p>The model of the old code is a hand translation of <code>cal/src</code> at <code>19665e4c</code>. Findings 3 to 6 rest on that translation being faithful, which is why the two that could be forced were replayed on the code. The runner takes about 6 s and isn&apos;t wired into CI yet.</p>
+    <section id="luq" aria-label="understanding check"></section>
+  </main>
+  <div class="xp-statusbar"><span>garage</span><span>shipped</span><span>2026-11-30</span></div>
+</div>
+
+<script type="application/json" id="luq-data">
+{
+  "skin": "garage",
+  "intro": "Before you close the hood, rebuild the race in four questions.",
+  "questions": [
+    {
+      "q": "In finding 1 the approve's write wins. Why does the decline still free the slot?",
+      "options": [
+        {
+          "t": "It frees the slot its own early read named, and never rereads the record.",
+          "ok": true,
+          "why": "Right. The decline acts on its snapshot. Nothing after its write checks whether the record still says declined."
+        },
+        {
+          "t": "The approve's write deletes the held key as part of confirming the booking.",
+          "why": "Confirming touches only the record. The held key is deleted by the decline, from the slot it read."
+        },
+        {
+          "t": "The Durable Object drops any claim that two requests touch in the same second.",
+          "why": "The claim is dropped by an explicit, id-checked call from the decline. It passes because b1 does own the claim."
+        }
+      ]
+    },
+    {
+      "q": "A compare-and-set on the record clears finding 1. Why does finding 5, a request cut between its steps, survive it?",
+      "options": [
+        {
+          "t": "The record write succeeds, and the hold and claim writes after it never run.",
+          "ok": true,
+          "why": "Right. A compare-and-set guards one write. The damage comes from the writes that a cut request never reaches."
+        },
+        {
+          "t": "The cut request never writes the record, so the guard has nothing to compare.",
+          "why": "The decline writes the record first. That write succeeds; it's the later steps that go missing."
+        },
+        {
+          "t": "KV retries the cut write later and overwrites the value the guard compared.",
+          "why": "KV doesn't replay a cancelled request's writes. The request simply stops where it was cut."
+        }
+      ]
+    },
+    {
+      "q": "The ledger model holds every safety property. What shows those properties can fail at all?",
+      "options": [
+        {
+          "t": "Each of 4 planted defects in the ledger fails the property that guards it.",
+          "ok": true,
+          "why": "Right. A property that never fails might be checking nothing. Each mutant proves its property can still go red."
+        },
+        {
+          "t": "The ledger model explores 11,674,788 states and finds no violation in any.",
+          "why": "A large clean run is what a blind property would also produce. It shows coverage, and the mutants show sensitivity."
+        },
+        {
+          "t": "Two findings against the old code replayed on the real code 10 of 10 times.",
+          "why": "Those replays check the old model's translation. They say nothing about whether the ledger's properties can fail."
+        }
+      ]
+    },
+    {
+      "q": "Why were findings 1 and 2 replayed on the real code at all?",
+      "options": [
+        {
+          "t": "The model is a hand translation, and a replay checks that it matches the code.",
+          "ok": true,
+          "why": "Right. The checker is exact about the model. Only a replay shows the model describes what cal actually ran."
+        },
+        {
+          "t": "everystate reports a trace only for actions that also exist in the codebase.",
+          "why": "everystate knows nothing about the codebase. It checks the TLA+ text it is given, whatever that text describes."
+        },
+        {
+          "t": "A model checker can't find KV races unless real KV latency drives the run.",
+          "why": "The model has no latency at all. It tries every order of steps, which is why it found races tests had missed."
+        }
+      ]
+    }
+  ]
+}
+</script>
+<script type="island" src="/quiz.js" data-near="#luq"></script>
+<script src="/nav.js" defer></script>
+<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="26"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test: whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden><img src="/icons.svg#tray-sound-off" alt=""></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
+</body>
+</html>

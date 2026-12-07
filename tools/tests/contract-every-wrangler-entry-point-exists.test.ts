@@ -4,6 +4,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import site, { WORKER_SOURCE } from "../../cloudflare.config.ts";
+
+const ROOT_BUNDLE = site.worker.entrypoint;
 
 // `main` is the one field in a wrangler config that names a path wrangler has
 // to resolve itself, and it is the one field nothing here was checking.
@@ -20,9 +23,10 @@ import { dirname, join } from "node:path";
 // turns "no deploy path touches it" from the reason it rotted into the reason
 // it cannot rot again.
 //
-// Since 2026-09-02 that config has a real wrangler consumer: cal's suite boots
-// it through createTestHarness, which resolves `main` the way a deploy would,
-// so a wrong path now fails the suite before it reaches this check.
+// Since 2026-09-02 that config has a real consumer: cal's suite boots it,
+// through createTestHarness until 2026-12-05 and in bare workerd since, which
+// bundles `main` from the config (cal/test/harness.ts). A wrong path fails the
+// suite before it reaches this check.
 
 /** Directories that hold a Worker config, discovered rather than listed, so a
  *  seventh Worker is covered by existing rather than by an edit here.
@@ -87,11 +91,11 @@ test("every wrangler config's entry point resolves to a real file", async () => 
     checked++;
     const declared = match[1];
 
-    // cloudflare.config.ts points at `.build/src/worker/index.ts`, which the build
-    // STAGES rather than commits. build.ts mirrors the source path there
-    // deliberately, so the staged path is checkable against
-    // its source twin without running a build.
-    const resolved = declared.replace(/^\.\//, "").replace(/^\.build\//, "");
+    // The root cloudflare.config.ts points at `.build/worker/index.js`, which
+    // the build BUNDLES from WORKER_SOURCE rather than commits, so the file to
+    // check without running a build is that source entry. Any other `.build/`
+    // path is a staged copy that mirrors its source path.
+    const resolved = declared === ROOT_BUNDLE && dir === "." ? WORKER_SOURCE : declared.replace(/^\.\//, "").replace(/^\.build\//, "");
     const onDisk = new URL(dir === "." ? resolved : `${dir}/${resolved}`, ROOT);
     if (!existsSync(onDisk)) missing.push(`${path} → ${declared}`);
   }

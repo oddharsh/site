@@ -4,7 +4,7 @@
 // public photo bucket or the representation vault.
 import photoIndex from "./photo-index.json" with { type: "json" };
 import { CANONICAL_HOST } from "./lib/const.ts";
-import { fetchFollowingPublicRedirects, sha256Hex, validateLensTarget } from "./lib/public-fetch.ts";
+import { fetchFollowingPublicRedirects, readBytesCapped, sha256Hex, validateLensTarget } from "./lib/public-fetch.ts";
 
 const INPUT_CAP = 8 * 1024 * 1024;
 const OUTPUT_CAP = 4 * 1024 * 1024;
@@ -109,49 +109,6 @@ function decodeBase64(value) {
   }
 }
 
-async function readBytesCapped(response, maxBytes) {
-  if (!response?.body?.getReader) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    return bytes.byteLength <= maxBytes ? { bytes, truncated: false } : { bytes: null, truncated: true };
-  }
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  let truncated = false;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value?.byteLength) continue;
-      if (total >= maxBytes) {
-        truncated = true;
-        break;
-      }
-      const take = Math.min(value.byteLength, maxBytes - total);
-      chunks.push(value.subarray(0, take));
-      total += take;
-      if (take < value.byteLength) {
-        truncated = true;
-        break;
-      }
-    }
-  } finally {
-    if (truncated) {
-      try {
-        await reader.cancel();
-      } catch {}
-    }
-  }
-  if (truncated) return { bytes: null, truncated: true };
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { bytes, truncated: false };
-}
-
 function normalizeFormat(value, fallback = "avif") {
   const format = String(value || fallback)
     .toLowerCase()
@@ -210,7 +167,7 @@ async function resolveImageInput(args: ImageToolArgs, env): Promise<ImageInput |
     const type = (response.headers.get("content-type") || "").split(";")[0].toLowerCase();
     if (!response.ok) return { error: `source_url returned HTTP ${response.status}` };
     if (type && !type.startsWith("image/")) return { error: "source_url did not return an image" };
-    const body = await readBytesCapped(response, INPUT_CAP);
+    const body = (await readBytesCapped(response, INPUT_CAP)) ?? { bytes: new Uint8Array(0), truncated: false };
     if (body.truncated) return { error: "source_url response exceeds the 8 MiB input limit" };
     return { bytes: body.bytes, mime: type || "application/octet-stream", source: "source_url", url: followed.finalUrl };
   } catch {
@@ -235,7 +192,7 @@ async function transformBytes(env, bytes, spec: TransformSpec): Promise<Transfor
     if (Object.keys(options).length) pipeline = pipeline.transform(options);
     const response = (await pipeline.output(spec.output)).response();
     if (!response?.ok) return { error: "Image binding could not encode the image." };
-    const body = await readBytesCapped(response, OUTPUT_CAP);
+    const body = (await readBytesCapped(response, OUTPUT_CAP)) ?? { bytes: new Uint8Array(0), truncated: false };
     if (body.truncated) return { error: "transformed image exceeds the 4 MiB output limit" };
     return { bytes: body.bytes, mime: spec.output.format, quality: spec.output.quality };
   } catch {
@@ -359,7 +316,9 @@ function archiveStemFromUrl(rawUrl, hashes) {
       if ((tier === "j" && entry.j === match[3]) || (tier === "a" && entry.a === match[3]) || (tier === "s" && entry.s === match[3]))
         return { stem: match[1], kind: "archive-url", tier };
     }
-  } catch {}
+  } catch {
+    // A URL that won't parse or decode names no archive photo, so it falls to the null below.
+  }
   return null;
 }
 

@@ -36,9 +36,11 @@
 import { serveBuiltPage } from "./lib/built-page.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
-import { EMPTY, html, type Html } from "./lib/html.ts";
-import { cappedRequestBody, jsonResponse, methodGuard } from "./lib/http.ts";
-import { PENDING, isPending, island, islandResponse, islandScript, type Pending, type Read } from "./lib/island.ts";
+import { EMPTY, html } from "./lib/html.ts";
+import type { Html } from "./lib/html.ts";
+import { cappedRequestBody, jsonResponse } from "./lib/http.ts";
+import { PENDING, isPending, island, islandResponse, islandScript } from "./lib/island.ts";
+import type { Pending, Read } from "./lib/island.ts";
 import { isolateMemo } from "./lib/isolate-memo.ts";
 import { asList, asNumber, asRecord, asText } from "./lib/parse.ts";
 import { overBudget, rateLimitedHeaders } from "./lib/ratelimit.ts";
@@ -272,8 +274,6 @@ async function sign(request: Request, env) {
 
 /** The route: the page on GET, a signature on POST. */
 export function handleGuestbook(request: Request, env, _ctx?: ExecutionContext, url = new URL(request.url)) {
-  const refused = methodGuard(request, ["GET", "POST"]);
-  if (refused) return refused;
   if (request.method === "POST") return sign(request, env);
   return serveBuiltPage(request, env, url, {
     headers: { "cache-control": PAGE_CACHE_CONTROL, link: SHELL_PRELOAD_LINK },
@@ -288,8 +288,6 @@ export async function handleGuestbookEntries(_request: Request, env) {
 }
 
 export async function handleGuestbookJson(request: Request, env) {
-  const refused = methodGuard(request, ["GET"]);
-  if (refused) return refused;
   const read = await readEntries(env);
   if (read.state !== "ok")
     return json({ error: read.state === "unbound" ? "the guestbook is not bound on this deployment" : "the guestbook did not answer" }, 503);
@@ -402,9 +400,10 @@ code { font-family: var(--font-mono); font-size: var(--text-2xs); }
 .gb-sub, .gb-terms { font-size: var(--text-xs); color: var(--ink-soft); margin: 0 0 10px; max-width: 66ch; line-height: 1.5; }
 .gb-example { font-family: var(--font-mono); font-size: var(--text-2xs); background: var(--paper-cool); border: 1px solid var(--rule); padding: 8px 10px; margin: 0 0 8px; overflow-x: auto; white-space: pre; }
 .gb-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--frame); background: var(--paper-cool); }
-.gb-entry { padding: 9px 12px; border-bottom: 1px solid var(--rule); }
+.gb-entry { padding: 9px 12px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .gb-entry:last-child { border-bottom: 0; }
 .gb-head { display: flex; gap: 10px; align-items: baseline; font-size: var(--text-body); }
+.gb-head b { min-width: 0; }
 .gb-head time { margin-left: auto; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--slate-55); }
 .gb-why { font-size: var(--text-xs); margin-top: 3px; }
 .gb-why span { color: var(--slate-55); }

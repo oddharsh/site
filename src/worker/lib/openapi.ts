@@ -7,23 +7,8 @@
 // tests import it, so none of it ships in the Worker bundle.
 //
 // Node-safe (gotcha 16).
-import {
-  LEAVES_OUT,
-  OPERATIONS,
-  arr,
-  bool,
-  budgeted,
-  int,
-  limited,
-  nullStr,
-  num,
-  obj,
-  ref,
-  sharesReadBudget,
-  str,
-  type Operation,
-  type Schema,
-} from "./public-api.ts";
+import { LEAVES_OUT, OPERATIONS, arr, bool, budgeted, int, limited, nullStr, num, obj, ref, sharesReadBudget, str } from "./public-api.ts";
+import type { Operation, Schema } from "./public-api.ts";
 import { API_READ_BUDGET } from "./api-limits.ts";
 import { allowedMethods } from "./api-contract.ts";
 import { READINESS_STATUSES } from "./readiness-status.ts";
@@ -40,6 +25,18 @@ const SCALAR: Schema = { type: ["string", "number", "boolean", "null"] };
 const CHANGED: Schema = { type: ["string", "integer", "boolean", "null"] };
 /** A crawl column's value on either side of a change. */
 const COLUMN: Schema = { type: ["string", "integer", "null"] };
+
+// What compareLensTargets returns. /lens/compare.json wraps it in ok and
+// comparedAt; the lens_compare MCP tool returns it bare (TOOL_ONLY_SCHEMAS).
+const LENS_COMPARISON_FIELDS: Record<string, Schema> = {
+  left: ref("LensSummary"),
+  right: ref("LensSummary"),
+  changes: arr(obj({ field: str(), label: str(), before: CHANGED, after: CHANGED }, ["field", "before", "after"])),
+  discovery: obj({
+    left: str(undefined, { enum: ["none", "deferred", "cached", "shared", "refused", "live"] }),
+    right: str(undefined, { enum: ["none", "deferred", "cached", "shared", "refused", "live"] }),
+  }),
+};
 
 export const SCHEMAS: Record<string, Schema> = {
   Error: obj(
@@ -108,6 +105,7 @@ export const SCHEMAS: Record<string, Schema> = {
       results: arr(ref("AskResult")),
       _meta: obj({
         version: str(),
+        response_type: str(undefined, { const: "answer" }),
         dialect: str(undefined, { enum: ["legacy", "0.55"] }),
         retrieval: str(),
         ranking: str("Which ranker ran: Clef, or lexical with the reason."),
@@ -117,6 +115,22 @@ export const SCHEMAS: Record<string, Schema> = {
     },
     ["query_id", "results"],
     "NLWeb /ask answer, returned as one JSON body when streaming=0.",
+  ),
+  AskFailure: obj(
+    {
+      _meta: obj({ version: str(), response_type: str(undefined, { const: "failure" }) }, ["version", "response_type"]),
+      error: obj(
+        {
+          code: str("An NLWeb 0.55 failure code.", { enum: ["INVALID_QUERY", "UNSUPPORTED_MODE", "TOKEN_LIMIT"] }),
+          message: str("A sentence describing what went wrong."),
+        },
+        ["code", "message"],
+      ),
+      parameter: str("The request field that was wrong, where one was."),
+      results: arr(ref("AskResult"), "Always empty on a failure."),
+    },
+    ["_meta", "error"],
+    "NLWeb /ask failure (section 4.1.4). It replaces the site Error shape on /ask only.",
   ),
   PhotoMetadata: obj(
     {
@@ -552,13 +566,7 @@ export const SCHEMAS: Record<string, Schema> = {
     {
       ok: bool(),
       comparedAt: str(undefined, { format: "date-time" }),
-      left: ref("LensSummary"),
-      right: ref("LensSummary"),
-      changes: arr(obj({ field: str(), label: str(), before: CHANGED, after: CHANGED }, ["field", "before", "after"])),
-      discovery: obj({
-        left: str(undefined, { enum: ["none", "deferred", "cached", "shared", "refused", "live"] }),
-        right: str(undefined, { enum: ["none", "deferred", "cached", "shared", "refused", "live"] }),
-      }),
+      ...LENS_COMPARISON_FIELDS,
     },
     ["ok", "left", "right", "changes"],
   ),
@@ -840,6 +848,11 @@ function specOperation(op: Operation, allow: string[]) {
   for (const r of Object.values(responses)) r.headers = { ...r.headers, ...CONTRACT_HEADERS };
   return { ...rest, responses };
 }
+
+/** Shapes only an MCP tool returns, kept out of /openapi.json's components. */
+export const TOOL_ONLY_SCHEMAS: Record<string, Schema> = {
+  LensComparisonValue: obj(LENS_COMPARISON_FIELDS, ["left", "right", "changes"]),
+};
 
 export function openApiDocument() {
   const paths: Record<string, Record<string, unknown>> = {};

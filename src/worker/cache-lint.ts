@@ -75,7 +75,7 @@ async function probeHeaders(url, env, extraHeaders = {}): Promise<HeaderProbe> {
 // callers have no opinion about. The body reads it behind a guard, and the lint's
 // own tests pass three of the four fields.
 export function judgeRevalidation({ first, second, conditional, negotiated }: { first?: any; second?: any; conditional?: any; negotiated?: any }) {
-  const findings = [];
+  const findings: { id: string; verdict: string; detail: string }[] = [];
   const add = (id, verdict, detail) => findings.push({ id, verdict, detail });
 
   const etag1 = first.headers?.etag;
@@ -84,7 +84,7 @@ export function judgeRevalidation({ first, second, conditional, negotiated }: { 
   const cc = parseCacheControl(first.headers?.["cache-control"]);
 
   if (!etag1 && !lastMod) {
-    add("validator", "veto", "no ETag and no Last-Modified — nothing to revalidate against; every expiry is a full re-download");
+    add("validator", "veto", "no ETag and no Last-Modified: nothing to revalidate against; every expiry is a full re-download");
   } else {
     add("validator", "ok", etag1 ? `ETag ${etag1.slice(0, 40)}` : `Last-Modified only (${lastMod})`);
   }
@@ -95,16 +95,16 @@ export function judgeRevalidation({ first, second, conditional, negotiated }: { 
       add(
         "stability",
         "veto",
-        `CHANGED between identical requests (${etag1.slice(0, 24)} → ${etag2.slice(0, 24)}) — this ETag can never match, so revalidation is theater`,
+        `CHANGED between identical requests (${etag1.slice(0, 24)} → ${etag2.slice(0, 24)}): this ETag can never match, so revalidation is theater`,
       );
   } else if (etag1 && second && !etag2) {
-    add("stability", "warn", "ETag present on one response and absent on the next — intermittent validators cannot be relied on");
+    add("stability", "warn", "ETag present on one response and absent on the next; intermittent validators cannot be relied on");
   }
 
   if (conditional) {
-    if (conditional.status === 304) add("revalidation", "ok", "If-None-Match answered 304 — the round trip costs headers, not the body");
+    if (conditional.status === 304) add("revalidation", "ok", "If-None-Match answered 304: the round trip costs headers, not the body");
     else if (conditional.status === 200 && etag1 === etag2 && etag1) {
-      add("revalidation", "veto", "stable ETag but If-None-Match still answered 200 — the origin ignores conditional requests");
+      add("revalidation", "veto", "stable ETag but If-None-Match still answered 200: the origin ignores conditional requests");
     } else if (conditional.status === 200) {
       add("revalidation", "bad-but-explained", "200, consistent with the unstable validator above");
     } else {
@@ -112,7 +112,7 @@ export function judgeRevalidation({ first, second, conditional, negotiated }: { 
     }
   }
 
-  if (etag1?.startsWith("W/")) add("weak", "warn", "weak ETag — legal for revalidation, but disables If-Range resumption");
+  if (etag1?.startsWith("W/")) add("weak", "warn", "weak ETag: legal for revalidation, but disables If-Range resumption");
 
   // The #195 trap: a second representation from one URL with a Vary that
   // doesn't name the negotiating header.
@@ -132,7 +132,7 @@ export function judgeRevalidation({ first, second, conditional, negotiated }: { 
       add(
         "vary",
         "veto",
-        `negotiates on Accept (${first.headers?.["content-type"]} vs ${negotiated.headers?.["content-type"]}) but Vary is "${first.headers?.vary || "(none)"}" — a shared cache WILL serve the wrong representation`,
+        `negotiates on Accept (${first.headers?.["content-type"]} vs ${negotiated.headers?.["content-type"]}) but Vary is "${first.headers?.vary || "(none)"}", so a shared cache WILL serve the wrong representation`,
       );
     } else if (differs) {
       add("vary", "ok", "negotiates on Accept and says so in Vary");
@@ -143,7 +143,7 @@ export function judgeRevalidation({ first, second, conditional, negotiated }: { 
 
   const maxAge = Number(cc.get("max-age"));
   if (cc.has("immutable") && Number.isFinite(maxAge) && maxAge >= 2592000) {
-    add("freshness", "ok", "immutable + long max-age — revalidation rarely happens at all, which is the best outcome");
+    add("freshness", "ok", "immutable + long max-age: revalidation rarely happens at all, which is the best outcome");
   } else if (Number.isFinite(maxAge)) {
     add("freshness", "ok", `max-age=${maxAge}; after that, every request pays the revalidation graded above`);
   }

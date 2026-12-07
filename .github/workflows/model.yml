@@ -1,0 +1,56 @@
+name: Booking model
+
+# The TLA+ models of the coffee ledger (cal/model/), checked by the everystate
+# pin in the root package.json. The models read only their own .tla files and
+# never cal/src, so a run says something new only when the models, check.ts or
+# the pin move, and it runs only then. In validate it cost about 47 s of a
+# 4-vCPU runner beside the build (2026-12-01, PR 1987). Not a required check:
+# a path-filtered required check never reports on a PR that misses its paths,
+# so it would block every such PR from merging.
+
+on:
+  pull_request:
+    paths:
+      - "cal/model/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/model.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cal/model/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/model.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  model:
+    name: booking model
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # everystate's bin is a node launcher for its native binary.
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check the coffee booking model
+        run: bun run model:check

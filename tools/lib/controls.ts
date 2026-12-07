@@ -18,12 +18,16 @@
 // `validate` and fails when a mutation's anchor text has moved, so a refactor
 // that strands a control has to update it in the same PR.
 //
-// Adding one: write the edit that reintroduces the bug, run
+// Adding one: write it as its own file, tools/lib/controls/<id>.ts, exporting
+// `control` (a ControlFile). Write the edit that reintroduces the bug, run
 // `bun run controls -- <id>`, and copy the line the check prints into `expect`.
+// Controls used to share one array in this file, and every one appended collided
+// with the others: on 2026-12-02 and 03 the property-test PRs needed 6 conflict
+// merges here. A file per control adds a path no other PR touches.
 // An `expect` that matches any failure is a control that can't tell a crash
 // from a catch, so quote the check's own words.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { suiteFiles } from "./test-roots.ts";
@@ -89,626 +93,104 @@ const contract = (name: string) => {
   return ["bun", "test", "--preload", "./tools/lib/no-network.ts", "--timeout=30000", `./${file}`];
 };
 
-export const CONTROLS: Control[] = [
-  {
-    id: "conflict-marker-in-garage-page",
-    plants: "a rebase leaves a conflict marker in a served page (the 2026-07-27 compression.html residue)",
-    mutations: [
-      {
-        file: "src/pages/garage/compression.html",
-        find: '<script type="application/json" id="luq-data">',
-        replace: '<<<<<<< HEAD\n<script type="application/json" id="luq-data">',
-      },
-    ],
-    run: BUILD,
-    expect: /compression\.html:\d+: git conflict marker in a served file/,
-  },
-  {
-    id: "conflict-marker-in-serendipity",
-    plants: "a conflict marker in serendipity/, the root the scan read 0 files of while it looked for .js",
-    gotcha: 79,
-    // Inside a template literal, so the module still parses and only the scan
-    // can catch it. Planted as bare code, Bun's parser failed the build first,
-    // which read WRONG REASON on the tree before #1390 instead of BLIND.
-    mutations: [
-      {
-        file: "serendipity/serendipity.ts",
-        find: '  return `<!doctype html><html lang="en"><head>',
-        replace: '  return `<!doctype html><html lang="en"><head>\n<<<<<<< HEAD',
-      },
-    ],
-    run: BUILD,
-    expect: /serendipity\/serendipity\.ts:\d+: git conflict marker in a served file/,
-  },
-  {
-    id: "unregistered-garage-page",
-    plants: "a new garage page with no site-manifest.json entry",
-    gotcha: 79,
-    mutations: [{ file: "src/pages/garage/control-probe.html", create: "<!doctype html><title>probe</title><p>probe</p>\n" }],
-    run: BUILD,
-    expect: /\/garage\/control-probe exists on disk but is not registered in site-manifest\.json/,
-  },
-  {
-    id: "taskbar-floor-disagrees",
-    plants: "cal's copy of the taskbar floor drifts from luna.css (30px to 28px)",
-    gotcha: 80,
-    mutations: [
-      {
-        file: "cal/src/templates.ts",
-        find: "height: calc(100dvh - 30px - env(safe-area-inset-bottom, 0px));",
-        replace: "height: calc(100dvh - 28px - env(safe-area-inset-bottom, 0px));",
-      },
-    ],
-    run: BUILD,
-    expect: /taskbar-floor disagrees across the critical-geometry copies/,
-  },
-  {
-    id: "serendipity-min-sentinel-renamed",
-    plants: "an edit to the /*min*/ sentinel, so the Worker CSS pass skips Serendipity's literal",
-    mutations: [{ file: "serendipity/serendipity.ts", find: "  return `/*min*/", replace: "  return `/*MIN*/" }],
-    run: BUILD,
-    expect: /worker CSS: found only 0 \/\*min\*\/ literals under serendipity/,
-  },
-  {
-    id: "design-imports-fonts-css",
-    plants: "design/styles.css imports tokens/fonts.css again, hiding the installed Bold and Italic faces",
-    gotcha: 88,
-    // Built, like the citation below: written out, the import would trip
-    // the fonts check on the unplanted tree.
-    mutations: [{ file: "design/styles.css", find: '@import "tokens/bevels.css";', replace: `@import "tokens/bevels.css";\n@import "tokens/${"fonts"}.css";` }],
-    run: contract("contract-design-fonts-stay-unloaded"),
-    expect: /@import of tokens\/fonts\.css/,
-  },
-  {
-    id: "homepage-reads-an-undefined-token",
-    plants: "the homepage's inline :root drops a colour token its first-paint CSS reads, so that colour paints at the browser default until luna.css lands",
-    mutations: [{ file: "src/pages/index.html", find: "  --ink:oklch(21.78% 0 0);\n", replace: "" }],
-    run: contract("contract-type-comes-from-the-tokens"),
-    expect: /reads var\(--ink\) but its inline :root does not define it/,
-  },
-  {
-    id: "parser-pause-before-the-first-fold",
-    plants: "the parser pause ignores a page's rel=expect first fold, so /garage's first paint waits for the pause's stylesheet",
-    mutations: [{ file: "tools/lib/parser-pause.ts", find: " && (!afterFirstFold || b.afterFold)", replace: "" }],
-    run: contract("contract-long-pages-pause-below-the-screen"),
-    expect: /garage\/index\.html: the pause sits before the end of the first fold/,
-  },
-  {
-    id: "web-font-in-luna",
-    plants: "luna.css downloads a face through @font-face url(), breaking the zero-font-bytes law",
-    mutations: [
-      {
-        file: "src/styles/luna.css",
-        find: '@property --taskbar-h{syntax:"<length>";inherits:true;initial-value:30px}',
-        replace: '@property --taskbar-h{syntax:"<length>";inherits:true;initial-value:30px}\n@font-face{font-family:Probe;src:url(/probe.woff2)}',
-      },
-    ],
-    run: BUILD,
-    expect: /luna\.css: @font-face with url\(\)/,
-  },
-  {
-    id: "worker-module-imports-cloudflare-workers",
-    plants: "a Worker module other than the entrypoint imports cloudflare:workers",
-    gotcha: 16,
-    mutations: [{ file: "src/worker/lib/control-probe.ts", create: 'import { env } from "cloudflare:workers";\nexport const probe = env;\n' }],
-    run: contract("contract-census-never-publishes-a-refused-check"),
-    expect: /cloudflare:workers may only be imported where workerd is the only loader/,
-  },
-  {
-    id: "dangling-gotcha-citation",
-    plants: "a comment cites a gotcha number with no entry",
-    mutations: [
-      {
-        file: "tools/lib/clone-tree.ts",
-        find: "// clone-tree.ts: copy a whole directory tree with one clonefile(2) call.",
-        // Built, never written out: the literal citation in this file would
-        // trip the same check on the unplanted tree. It hid until this file
-        // was tracked, since that check greps tracked files only.
-        replace: `// clone-tree.ts: copy a whole directory tree with one clonefile(2) call (gotcha ${999}).`,
-      },
-    ],
-    run: contract("contract-gotcha-numbers-resolve"),
-    expect: /references to gotchas that do not exist: .*999/,
-  },
-  {
-    id: "av2-page-keeps-a-stale-tier-median",
-    plants: "/garage/av2 states the 600px tier's median from before #1222 removed 93 photos, the drift this check was added for",
-    mutations: [{ file: "src/pages/garage/av2.html", find: "the median, 0.53,", replace: "the median, 0.67," }],
-    run: contract("contract-av2-tier-figures-match-the-shipped-tier"),
-    expect: /the thin end, tier size and median must match the shipped 600px tier/,
-  },
-  {
-    id: "em-dash-in-quiz",
-    plants: "an em dash in a quiz question, which the house voice bans",
-    gotcha: 32,
-    mutations: [
-      {
-        file: "src/pages/garage/compression.html",
-        find: 'and gets \\"gzip, br\\". What does that value tell you?"',
-        replace: 'and gets \\"gzip, br\\" — what does that value tell you?"',
-      },
-    ],
-    run: ["bun", "tools/check-page-contracts.ts"],
-    expect: /contains em dashes/,
-  },
-  {
-    id: "new-type-error",
-    plants: "a fresh type error in a Worker module, past the ratcheted baseline",
-    mutations: [{ file: "src/worker/lib/control-probe.ts", create: "export const probe: number = 'not a number';\n" }],
-    run: ["bun", "run", "typecheck"],
-    expect: /control-probe\.ts: 1 error\(s\), and the baseline has none for it/,
-  },
+// The suite as validate runs it on a pull request: narrowed by the traced input
+// map at test-inputs.json (gotcha 111), or whole when there is none. It leaves
+// out CI's --sample 5 on purpose: a sampled file could run the planted test by
+// luck, 1 push in 5, and hide a selector that missed it.
+const NARROWED = ["bun", "tools/test-inputs.ts", "run", "--map", "test-inputs.json"];
 
-  // ── release-path and runtime guards ────────────────────────────────────────
-  // Each of these fails quietly in production: a double-encoded body, a config
-  // wrangler refuses to boot, a cron that dies at the 51st subrequest, a write
-  // on a preview URL or a replayed 0-RTT GET.
-  {
-    id: "encodebody-dropped-in-workerd",
-    plants: "security.ts's noindex rebuild stops carrying encodeBody, so a precompressed body is brotli twice",
-    gotcha: 13,
-    // The noindex carry, not the main one. A Worker-built response is stamped in
-    // place after it, so nothing sets the flag again and the html noindex row is
-    // the first to see this carry go (the svg row sees it on the image bail).
-    mutations: [
-      {
-        file: "src/worker/lib/security.ts",
-        find: '    if (response.headers.has("content-encoding")) init.encodeBody = "manual";\n    response = new Response(response.body, init);',
-        replace: "    response = new Response(response.body, init);",
-      },
-    ],
-    run: contract("contract-encodebody-survives-a-rebuild-in-workerd"),
-    expect: /the noindex rebuild double-encoded a precompressed body/,
-  },
-  {
-    id: "encodebody-dropped-at-a-call-site",
-    plants: "the same dropped carry, read by the walker that holds every rebuild site in the source to a safe shape",
-    gotcha: 13,
-    mutations: [
-      {
-        file: "src/worker/lib/security.ts",
-        find: '    if (response.headers.has("content-encoding")) init.encodeBody = "manual";\n    response = new Response(response.body, init);',
-        replace: "    response = new Response(response.body, init);",
-      },
-    ],
-    run: contract("contract-the-speculation-ledger"),
-    expect: /a Response rebuilt from another response's body with an object init drops encodeBody/,
-  },
-  {
-    id: "run-worker-first-unfolded",
-    plants: "the route list stops honoring folds, so every exact route claims its own row and the allowlist passes wrangler's 100",
-    gotcha: 26,
-    mutations: [
-      {
-        file: "src/worker/routes.ts",
-        find: "const claimsOf = (r: ExactRoute) => r.claim ?? [r.path];",
-        replace: "const claimsOf = (r: ExactRoute) => [r.path];",
-      },
-    ],
-    run: contract("contract-the-route-list-derives-every-route-list"),
-    expect: /\d+ rows: wrangler refuses to boot past 100/,
-  },
-  {
-    id: "around-and-webmention-share-a-tick",
-    plants: "the /around crawl and webmention-send share one cron tick again, 80 subrequests against a cap of 50",
-    gotcha: 36,
-    mutations: [{ file: "src/worker/lib/cron.ts", find: 'if (sig === "53 5") return "webmention_send";', replace: 'if (sig === "53 5") return "around";' }],
-    run: contract("contract-no-cron-tick-outspends-the-subrequest-cap"),
-    expect: /around should run on exactly one configured tick/,
-  },
-  {
-    id: "around-robots-gate-outside-try",
-    plants: "the /around robots gate moves back outside its try, so one neighbor's spent budget rejects the whole crawl",
-    gotcha: 36,
-    mutations: [
-      { file: "src/worker/around.ts", find: '        const gate = await span("around.robots_gate", () => botRobotsPolicy(url, env));\n', replace: "" },
-      {
-        file: "src/worker/around.ts",
-        find: "      const t0 = Date.now();\n      try {\n        // honor robots.txt first.",
-        replace:
-          '      const t0 = Date.now();\n      const gate = await span("around.robots_gate", () => botRobotsPolicy(url, env));\n      try {\n        // honor robots.txt first.',
-      },
-    ],
-    run: contract("contract-no-cron-tick-outspends-the-subrequest-cap"),
-    expect: /cronAround rejected \(Too many subrequests for this job.s ledger.*\): one neighbor.s refused subrequest must not reject the whole crawl/,
-  },
-  {
-    id: "webmention-discovery-unmetered",
-    plants: "discoverEndpoint's redirect follower loses the metered transport, so its hops escape the ledger",
-    gotcha: 36,
-    mutations: [
-      {
-        file: "src/worker/webmention-send.ts",
-        find: "      20,\n      transport,\n    ); // Preserve native fetch's redirect allowance.",
-        replace: "      20,\n    ); // Preserve native fetch's redirect allowance.",
-      },
-    ],
-    run: contract("contract-no-cron-tick-outspends-the-subrequest-cap"),
-    expect: /expected exactly one refused target, got none/,
-  },
-  {
-    id: "lens-compare-without-a-board",
-    plants: "compareLensTargets stops passing the discovery board, so both cold sides run live and bill 72 subrequests",
-    gotcha: 36,
-    mutations: [
-      {
-        file: "src/worker/lens.ts",
-        find: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, board, side })",
-        replace: "lensInspect(url, env, { skipBotViews: opts.skipBotViews !== false, side })",
-      },
-    ],
-    run: contract("contract-lens-compare-stays-under-the-subrequest-cap"),
-    expect: /cold compare spent 72 subrequests/,
-  },
-  {
-    id: "preview-deny-becomes-a-list",
-    plants: "preview.ts's default-deny becomes a list of today's POST routes, so tomorrow's route writes production from a preview",
-    // Every route the test names today is on the list, so only default-deny
-    // itself is missing: the one path the guard has never heard of gets through.
-    mutations: [
-      {
-        file: "src/worker/lib/preview.ts",
-        find: "  if (!safeMethod && !SAFE_UNSAFE_METHODS.has(pathname)) {",
-        replace: '  if (!safeMethod && ["/book", "/webmention", "/search", "/serendipity/sync"].includes(pathname)) {',
-      },
-    ],
-    run: contract("contract-workers-preview-urls"),
-    expect: /POST \/a-route-invented-tomorrow must be refused on a preview/,
-  },
-  {
-    id: "gloss-pass-cached-without-the-marked-terms",
-    plants: "glossify's alternation cache keys on `only` alone, so a pass built before any term was marked keeps matching marked terms",
-    mutations: [
-      {
-        file: "src/worker/lens.ts",
-        find: '  const id = (only ? only.join(",") : "*") + "|" + [...seen].sort().join(",");\n',
-        replace: '  const id = only ? only.join(",") : "*";\n',
-      },
-    ],
-    run: contract("contract-lens-glossary-and-robots-compile-once"),
-    expect: /glossify marks each term once, longest spelling first, and honours `only`/,
-  },
-  {
-    id: "robots-matcher-shared-across-rules",
-    plants: "the robots matcher cache keys on nothing, so every rule tests the first rule's pattern",
-    mutations: [
-      {
-        file: "src/worker/lib/robots.ts",
-        find: "  let match = RULE_MATCHERS.get(rule);\n  if (!match) RULE_MATCHERS.set(rule, (match = compilePattern(rule.pattern)));\n",
-        replace: "  let match = RULE_MATCHERS.get(RULE_MATCHERS);\n  if (!match) RULE_MATCHERS.set(RULE_MATCHERS, (match = compilePattern(rule.pattern)));\n",
-      },
-    ],
-    run: contract("contract-lens-glossary-and-robots-compile-once"),
-    expect: /one parsed robots.txt answers every path and bot by its own rules/,
-  },
-  {
-    id: "route-reparses-the-request-url",
-    plants: "serveWorkerRequest parses request.url again instead of taking the URL the entry already parsed",
-    mutations: [
-      {
-        file: "src/worker/dispatch.ts",
-        find: "    // Read before routing: handlers get this same URL object and may rewrite it\n",
-        replace: "    url = new URL(request.url);\n    // Read before routing: handlers get this same URL object and may rewrite it\n",
-      },
-    ],
-    run: contract("contract-the-dispatch-pipeline"),
-    expect: /a request handed its URL is not parsed again on the way to its handler/,
-  },
-  {
-    id: "intl-object-built-at-module-scope",
-    plants: "guestbook.ts builds its Intl.Segmenter at module scope again, so ICU loads on every isolate's startup",
-    gotcha: 92,
-    mutations: [
-      {
-        file: "src/worker/guestbook.ts",
-        find: "let graphemes: Intl.Segmenter | undefined;\n",
-        replace: "let graphemes: Intl.Segmenter | undefined = new Intl.Segmenter();\n",
-      },
-    ],
-    run: contract("contract-no-intl-object-at-module-scope"),
-    expect: /importing every Worker module builds no Intl object/,
-  },
-  {
-    id: "preview-guard-dropped-from-dispatch",
-    plants: "the dispatcher stops calling the preview guard, so a POST on a preview URL reaches its handler",
-    mutations: [
-      {
-        file: "src/worker/dispatch.ts",
-        find: "      const denied = previewDenial(pathname, request.method);\n      if (denied) return denied;\n",
-        replace: "",
-      },
-    ],
-    run: contract("contract-the-dispatch-pipeline"),
-    expect: /a POST on a preview is refused/,
-  },
-  {
-    id: "early-data-list-copied",
-    plants: "early-data.ts keeps its own copy of the GET-write list, which misses the route added after it (/ledger/prefetch)",
-    mutations: [
-      {
-        file: "src/worker/lib/early-data.ts",
-        find: "  if (!PREVIEW_GET_WRITES.has(pathname)) return null;",
-        replace: '  if (!new Set(["/hit", "/webmention/approve", "/webmention/decline", "/coffee/approve", "/coffee/decline"]).has(pathname)) return null;',
-      },
-    ],
-    run: contract("contract-early-data-and-the-speculation-readback"),
-    expect: /\/ledger\/prefetch in early data must be refused/,
-  },
-  {
-    id: "early-data-guard-dropped-from-dispatch",
-    plants: "the dispatcher stops calling the early-data guard, so a replayed 0-RTT /hit ticks the counter twice",
-    mutations: [
-      {
-        file: "src/worker/dispatch.ts",
-        find: "    const tooEarly = earlyDataDenial(request, pathname);\n    if (tooEarly) return tooEarly;\n",
-        replace: "",
-      },
-    ],
-    run: contract("contract-the-dispatch-pipeline"),
-    expect: /a replayable GET-shaped write is refused in early data/,
-  },
-  {
-    id: "declared-deploy-loses-auto-create-pin",
-    plants: "infra.json's production deploy_command drops --x-auto-create=false, so a deploy may create Cloudflare resources",
-    mutations: [
-      {
-        file: "config/infra.json",
-        find: '"deploy_command": "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false",',
-        replace: '"deploy_command": "bash .github/deploy-wrangler.sh deploy --x-provision=false",',
-      },
-    ],
-    run: contract("contract-infra-check-compares-declared-against-observed"),
-    expect: /infra\.json's release\.deploy_command must pin --x-auto-create=false/,
-  },
-  {
-    id: "deploy-direct-loses-provision-pin",
-    plants: "package.json's deploy:direct drops --x-provision=false, the owner's break-glass publish",
-    mutations: [
-      {
-        file: "package.json",
-        find: '"deploy:direct": "wrangler deploy --x-new-config --x-provision=false --x-auto-create=false --strict",',
-        replace: '"deploy:direct": "wrangler deploy --x-new-config --x-auto-create=false --strict",',
-      },
-    ],
-    run: contract("contract-infra-check-compares-declared-against-observed"),
-    expect: /package\.json scripts\.deploy:direct publishes without --x-provision=false/,
-  },
-  {
-    id: "served-shell-unminified",
-    plants: "build.ts ships a shell script's readable source under the deploy banner, the bypass #1392's size tripwire exists for",
-    // One shell, and the banner and marker survive, so only the size row can
-    // fail. nav-tips is the row with the least headroom (0.60 of its source on
-    // 2026-10-17). Planted on nav.js, the build failed first: the CSS mangler
-    // reads a comment in the unminified source as a runtime-built property name.
-    mutations: [{ file: "tools/build.ts", find: "  const min = banner + code;", replace: '  const min = banner + (file === "nav-tips.js" ? src : code);' }],
-    run: ["bun", "run", "routes:check"],
-    expect: /\/nav-tips\.js +<- size \d+B > \d+B, 0\.8 of src\/client\/nav-tips\.ts/,
-  },
+/**
+ * Checks whose baseline validate already proves on the same commit, each with
+ * the `run:` lines in validate's job that prove it. A baseline exists so a red
+ * check's controls don't read as caught; when validate is red the PR can't
+ * merge and production doesn't promote, so these verdicts don't matter then.
+ * On PR 2080's run (2026-12-06) these five were 116 s of the 324 s serial
+ * baseline phase. Only in GitHub Actions: a local run has no
+ * validate beside it. perf-budget's dry-run deploy runs tools/build.ts, and
+ * --prebuilt boots that same bundle; validate's suite is NARROWED plus
+ * --sample 5, a superset. contract-controls-skip-only-what-validate-runs
+ * fails when validate drops one of these lines (gotcha 130).
+ */
+export const PROVEN_BY_VALIDATE: ReadonlyMap<string, readonly string[]> = new Map([
+  [NARROWED.join(" "), ["bun tools/test-inputs.ts run --map test-inputs.json --sample 5"]],
+  [
+    "sh -c bun run perf-budget && bun run routes:check",
+    ["bun run perf-budget", "bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle"],
+  ],
+  [BUILD.join(" "), ["bun run perf-budget"]],
+  ["bun run typecheck", ["bun run typecheck"]],
+]);
 
-  // Gotcha 91: a new file before `git add`. Each leaves its file untracked, so
-  // it proves the local run sees what CI will see once the file is committed.
-  // On 2026-10-29 one plant per converted scan (22) read BLIND 19 times on the
-  // tree before the sweep (the bidi scan already read untracked files, and two
-  // baselines could not run there) and CAUGHT 22 times after it. Five stay.
-  {
-    id: "untracked-script-skips-strict-mode",
-    plants: "a new shell script, not yet added, without set -euo pipefail",
-    gotcha: 91,
-    mutations: [{ file: "tools/control-probe.sh", create: "#!/bin/sh\necho probe\n", untracked: true }],
-    run: contract("contract-committed-shell-scripts-fail-loudly"),
-    expect: /tools\/control-probe\.sh \(missing e, u, pipefail\)/,
-  },
-  {
-    id: "untracked-workflow-floats-its-install",
-    plants: "a new workflow, not yet added, whose bun install drops --frozen-lockfile",
-    gotcha: 91,
-    mutations: [
-      {
-        file: ".github/workflows/control-probe.yml",
-        create: "name: probe\non: push\njobs:\n  probe:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bun install\n",
-        untracked: true,
-      },
-    ],
-    run: contract("contract-every-install-obeys-the-supply-chain-floor"),
-    expect: /control-probe\.yml:\d+: - run: bun install/,
-  },
-  {
-    id: "untracked-file-cites-a-missing-gotcha",
-    plants: "a new file, not yet added, citing a gotcha with no entry (the git grep half of the sweep)",
-    gotcha: 91,
-    // Built, like dangling-gotcha-citation above, so this file cites nothing.
-    mutations: [{ file: "tools/control-probe.ts", create: `// gotcha ${999}\nexport {};\n`, untracked: true }],
-    run: contract("contract-gotcha-numbers-resolve"),
-    expect: /references to gotchas that do not exist: .*999/,
-  },
-  {
-    id: "untracked-module-outside-every-program",
-    plants: "a new .ts file, not yet added, that no tsconfig names, so the type-aware lint never reads it",
-    gotcha: 91,
-    mutations: [{ file: "public/control-probe.ts", create: "export const probe = 1;\n", untracked: true }],
-    run: ["bun", "run", "typecheck"],
-    expect: /public\/control-probe\.ts: belongs to no bun check program/,
-  },
-  {
-    id: "untracked-git-census-reads-the-index",
-    plants: "a new check, not yet added, that collects files with bare git ls-files",
-    gotcha: 91,
-    // Built: written out, the argv would trip the census guard on this file.
-    mutations: [
-      {
-        file: "tools/control-probe.ts",
-        create: `import { execFileSync } from "node:child_process";\nexport const probe = execFileSync("git", [${'"ls-files"'}, "-z"], { encoding: "utf8" });\n`,
-        untracked: true,
-      },
-    ],
-    run: contract("contract-git-scans-see-untracked-files"),
-    expect: /tools\/control-probe\.ts:2: export const probe = execFileSync/,
-  },
-  {
-    id: "verdict-watch-forgets-its-memory-file",
-    plants:
-      "a verdict watch whose landed sentence no longer names the memory file, so a moved row's issue says what landed but not which decline to re-measure",
-    mutations: [{ file: "tools/lib/upstream-watches.ts", find: ".map((w) => ({ ...w, landed:", replace: ".map((w) => ({ ...w, unused:" }],
-    run: [...contract("contract-canary-tripwire-proposes-nothing"), "-t", "a verdict watch that moves"],
-    expect: /moved and the issue does not name bun-minifier-not-a-swap\.md/,
-  },
-  {
-    id: "head-tag-diff-blind-to-og",
-    plants: "the head-tag extractor stops reading og:* tags, so a PR that drops an og:image posts an empty diff",
-    gotcha: 90,
-    // The diff is advisory and fails on nothing, so blindness is its quiet
-    // failure: "No change" reads the same whether the tags matched or went unread.
-    mutations: [{ file: "tools/head-snapshot.ts", find: ' || name.startsWith("og:")', replace: "" }],
-    run: contract("contract-head-tag-diff-reports-each-changed-tag"),
-    expect: /a dropped og:image must be one row/,
-  },
-  {
-    id: "suite-map-restored-on-main",
-    plants: "validate restores the test input map on every event, so a push to main runs a narrowed suite",
-    mutations: [
-      {
-        file: ".github/workflows/ci.yml",
-        find: "      - name: Restore the test input map\n        if: github.event_name == 'pull_request'\n",
-        replace: "      - name: Restore the test input map\n",
-      },
-    ],
-    run: contract("contract-ci-required-gate"),
-    expect: /a push to main must find no map and run the whole suite/,
-  },
-  {
-    id: "codeql-skips-a-push-to-tools",
-    plants: "CodeQL's push trigger ignores tools/**, so a change to analyzed code ships unscanned",
-    mutations: [
-      {
-        file: ".github/workflows/codeql.yml",
-        find: '      - "public/og/**"\n',
-        replace: '      - "public/og/**"\n      - "tools/**"\n',
-      },
-    ],
-    run: contract("contract-codeql-skips-only-what-it-never-reads"),
-    expect: /tools\/\*\* would skip a push that changes code CodeQL analyzes/,
-  },
-  {
-    id: "critical-css-drops-script-built-rules",
-    plants: "the critical-CSS subset stops keeping rules for elements nav.js builds, so /garage shifts when luna.css lands",
-    mutations: [
-      {
-        file: "tools/lib/critical-css.ts",
-        find: " || namedInScripts(stripPseudos(s), scriptWords)",
-        replace: "",
-      },
-    ],
-    run: contract("contract-a-non-blocking-page-paints-from-a-subset-of-luna"),
-    expect: /a rule only the page's scripts can match was dropped/,
-  },
-  {
-    id: "critical-css-adds-a-rule",
-    plants: "the critical-CSS subset carries a rule luna.css doesn't, which would change /garage's settled render",
-    mutations: [{ file: "tools/lib/critical-css.ts", find: "  return keep(luna);", replace: '  return keep(luna) + ".planted{color:red}";' }],
-    run: BUILD,
-    expect: /critical-css: the \/luna\.css subset is not an ordered subset of it/,
-  },
-  {
-    id: "lint-selector-stops-matching",
-    plants: "the no-runtime-typeof selector in bunfig.toml matches `void` instead, so typeof checks lint clean",
-    mutations: [{ file: "bunfig.toml", find: `selector = "UnaryExpression[operator='typeof']"`, replace: `selector = "UnaryExpression[operator='void']"` }],
-    run: contract("contract-lint-selectors"),
-    expect: /an anti-slop selector stopped matching at an ordinary path/,
-  },
-  {
-    id: "lint-typeof-override-drops-a-selector",
-    plants: "the typeof exemption's copy of the shape selector drifts from the base list, so exempt files may use the name",
-    mutations: [
-      {
-        // The override's copy is the shape selector that closes its list; the base list's is followed by the typeof one.
-        file: "bunfig.toml",
-        find: '[name=/shape/i]", message = "Rename this symbol for its domain role; `shape` describes structure rather than ownership." },\n]',
-        replace: '[name=/shapeless/i]", message = "Rename this symbol for its domain role; `shape` describes structure rather than ownership." },\n]',
-      },
-    ],
-    run: contract("contract-lint-selectors"),
-    expect: /the typeof override no longer restates the other three selectors/,
-  },
-  {
-    id: "lint-any-return-selector-stops-matching",
-    plants: "the any-return selector looks for `never` instead, so a return annotation holding `any` lints clean",
-    mutations: [
-      {
-        // The base list's copy is the one followed by the typeof selector two lines down.
-        file: "bunfig.toml",
-        find: 'TSTypeAnnotation:has(TSAnyKeyword)", message = "This return annotation contains `any`, which erases what the body returns. Name the real type, or delete the annotation and let it be inferred." },\n  { selector = ":matches(Identifier, PrivateIdentifier, JSXIdentifier)[name=/shape/i]", message = "Rename this symbol for its domain role; `shape` describes structure rather than ownership." },\n  { selector = "UnaryExpression',
-        replace:
-          'TSTypeAnnotation:has(TSNeverKeyword)", message = "This return annotation contains `any`, which erases what the body returns. Name the real type, or delete the annotation and let it be inferred." },\n  { selector = ":matches(Identifier, PrivateIdentifier, JSXIdentifier)[name=/shape/i]", message = "Rename this symbol for its domain role; `shape` describes structure rather than ownership." },\n  { selector = "UnaryExpression',
-      },
-    ],
-    run: contract("contract-lint-selectors"),
-    expect: /an anti-slop selector stopped matching at an ordinary path/,
-  },
-  {
-    id: "lint-test-sleep-selector-stops-matching",
-    plants: "the sleep selector looks for a Promis constructor, so an awaited setTimeout in a test lints clean",
-    mutations: [{ file: "bunfig.toml", find: "> :matches(NewExpression[callee.name='Promise']", replace: "> :matches(NewExpression[callee.name='Promis']" }],
-    run: contract("contract-lint-selectors"),
-    expect: /a sleep or timeout selector stopped matching in a test file/,
-  },
-  {
-    id: "lint-test-timeout-selector-stops-matching",
-    plants: "the timeout selector looks for a misspelled key, so a test's raised timeout lints clean",
-    mutations: [{ file: "bunfig.toml", find: "Property[key.name=/^(timeout|retry|repeats)$/]", replace: "Property[key.name=/^(timeoutx|retry|repeats)$/]" }],
-    run: contract("contract-lint-selectors"),
-    expect: /a sleep or timeout selector stopped matching in a test file/,
-  },
-  {
-    id: "test-placed-away-from-what-it-covers",
-    plants: "a new tools/tests/ file that imports only src/worker/lib, which belongs in src/worker/lib/tests/",
-    mutations: [
-      {
-        file: "tools/tests/contract-planted-away-from-its-module.test.ts",
-        create:
-          'import { test } from "./contract-shared.ts";\nimport { asRecord } from "../../src/worker/lib/parse.ts";\ntest("planted", () => void asRecord({}));\n',
-      },
-    ],
-    run: contract("contract-tests-live-beside-what-they-cover"),
-    expect: /contract-planted-away-from-its-module\.test\.ts covers src\/worker\/lib\/ alone, so it belongs in src\/worker\/lib\/tests\//,
-  },
-  {
-    id: "served-tree-takes-in-client-tests",
-    plants: "the served tree stops skipping src/ tests/ directories, so client tests would ship from the site root",
-    mutations: [{ file: "tools/lib/served-tree.ts", find: '(entry.isDirectory() && entry.name === "tests" && root.startsWith("src/"))', replace: "false" }],
-    run: contract("contract-tests-live-beside-what-they-cover"),
-    expect: /a colocated test would be served/,
-  },
-  {
-    id: "lint-test-fetch-selector-stops-matching",
-    plants: "the hand-assigned fetch selector looks for a misspelled property, so a test that replaces globalThis.fetch lints clean",
-    mutations: [{ file: "bunfig.toml", find: "MemberExpression.left[property.name='fetch']", replace: "MemberExpression.left[property.name='fetchx']" }],
-    run: contract("contract-lint-selectors"),
-    expect: /the hand-assigned fetch selector stopped matching in a test file/,
-  },
-  {
-    id: "route-fetch-miss-goes-unrecorded",
-    plants: "routeFetch throws on a miss without recording it, so a probe that swallows the throw passes",
-    mutations: [{ file: "tools/lib/fetch-routes.ts", find: "      escaped.push(request.url);\n", replace: "" }],
-    run: contract("contract-the-network-tripwire"),
-    expect: /the miss was thrown but never recorded/,
-  },
-  {
-    id: "lint-reads-an-eslint-config",
-    plants: 'an eslint.config.js beside bunfig.toml, which flavor = "eslint" lets apply on top of [lint]',
-    gotcha: 104,
-    mutations: [{ file: "eslint.config.js", create: "export default [];\n" }],
-    run: ["bun", "tools/check-bun-lint.ts"],
-    expect: /bun lint should read bunfig\.toml's \[lint\] alone \(gotcha 104\), and `bun lint --doctor` exited 2: error: Key "rules"/,
-  },
-  {
-    id: "lint-flavor-key-dropped",
-    plants: 'bunfig.toml loses flavor = "eslint" while an .oxlintrc.json sits above it, as the main checkout\'s does',
-    gotcha: 104,
-    mutations: [
-      { file: "bunfig.toml", find: '\nflavor = "eslint"\n', replace: "\n" },
-      { file: ".oxlintrc.json", create: "{}\n" },
-    ],
-    run: ["bun", "tools/check-bun-lint.ts"],
-    expect: /bun lint should read bunfig\.toml's \[lint\] alone \(gotcha 104\), and `bun lint --doctor` exited 1: error: Cannot use the configuration file/,
-  },
-];
+/** What a control file gets handed, so it imports only types from this module:
+ *  a runtime import back here would be a cycle through the top-level await below. */
+export interface ControlKit {
+  contract: typeof contract;
+  BUILD: string[];
+  NARROWED: string[];
+}
+export type ControlFile = (kit: ControlKit) => Control;
+
+const FILED_DIR = new URL("./controls/", import.meta.url);
+const filed = await Promise.all(
+  readdirSync(FILED_DIR)
+    .filter((name) => name.endsWith(".ts"))
+    .sort()
+    .map(async (name) => {
+      const module: { control?: ControlFile } = await import(new URL(name, FILED_DIR).href);
+      if (!module.control) throw new Error(`tools/lib/controls/${name} exports no \`control\``);
+      const c = module.control({ contract, BUILD, NARROWED });
+      // The file name is the id, so the filesystem keeps ids unique and `ls` finds one.
+      if (`${c.id}.ts` !== name) throw new Error(`tools/lib/controls/${name} holds the control ${c.id}; name the file ${c.id}.ts`);
+      return c;
+    }),
+);
+
+// Sorted by id, which is the file name. Groups that shared a note when they
+// sat side by side in one array keep it in their first file; the others point there.
+export const CONTROLS: Control[] = filed;
+
+/** The runner itself: a change here can move every verdict. */
+const RUNNER = ["tools/controls.ts", "tools/lib/controls.ts", "tools/lib/clone-tree.ts"];
+
+/**
+ * The controls a diff can move: every one when it touches the runner, else
+ * each whose own file, check file (a path in its `run`) or planted file it
+ * touches. A pull request plants only these (`--changed=<ref>`); a push plants
+ * all of them. Over the 42 PRs from 2026-12-04 to 12-07, this kept 15% of the
+ * PR controls work and planted nothing on 9. A check named by a package
+ * script (`bun run routes:check`) is reached only through what it plants.
+ */
+export function reached(controls: readonly Control[], changed: readonly string[]): Control[] {
+  const files = new Set(changed);
+  if (RUNNER.some((f) => files.has(f))) return [...controls];
+  return controls.filter(
+    (c) => files.has(`tools/lib/controls/${c.id}.ts`) || c.run.some((arg) => files.has(arg.replace(/^\.\//, ""))) || c.mutations.some((m) => files.has(m.file)),
+  );
+}
+
+/**
+ * Shard `of` of `count`: whole checks, each with all of its controls, so no
+ * baseline runs twice across runners. Checks go heaviest first to the
+ * lightest shard. A check that runs a tool rather than a test file weighs 60
+ * per control, plus 30 when validate doesn't prove its baseline (those run
+ * serially before any control); a test file weighs 2 per control. Sorting by
+ * command alone put all four slow tool baselines in one shard on the push run
+ * of 2026-12-07 (312 s against 131 s); this weighting simulates 245 s and
+ * 157 s on that run's timings. Each shard logs its own time.
+ */
+export function shard(controls: readonly Control[], of: number, count: number): Control[] {
+  const cost = new Map<string, number>();
+  for (const c of controls) {
+    const check = c.run.join(" ");
+    const tool = !check.includes(" test ");
+    cost.set(check, (cost.get(check) ?? (tool && !PROVEN_BY_VALIDATE.has(check) ? 30 : 0)) + (tool ? 60 : 2));
+  }
+  const loads = new Array<number>(count).fill(0);
+  const owner = new Map<string, number>();
+  for (const [check, w] of [...cost].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    const i = loads.indexOf(Math.min(...loads));
+    loads[i] += w;
+    owner.set(check, i + 1);
+  }
+  return controls.filter((c) => owner.get(c.run.join(" ")) === of);
+}

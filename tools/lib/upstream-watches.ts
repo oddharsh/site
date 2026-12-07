@@ -64,7 +64,8 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Reading, runWatch as measureWatch, type Watch } from "timbrado/watch";
+import { runWatch as measureWatch } from "timbrado/watch";
+import type { Reading, Watch } from "timbrado/watch";
 
 import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { OXC_MINIFY_OPTIONS } from "./oxc-minify-options.ts";
@@ -124,7 +125,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-rejects-out-of-range-quality",
     issue: "https://github.com/oven-sh/bun/issues/40490",
-    landed: "Bun.Image throws on `quality: 999` instead of encoding with it (robobun's fix is oven-sh/bun#40520)",
+    landed:
+      "Bun.Image throws on `quality: 999` instead of encoding with it; robobun's fix, oven-sh/bun#40520, closed unmerged on 2026-11-25, so the open issue is the path",
     measured: "2026-09-15, bun 1.4.2: accepted, wrote 652 B",
     runtime: "bun",
     script: `
@@ -139,7 +141,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-rejects-wrong-option-types",
     issue: "https://github.com/oven-sh/bun/issues/40490",
-    landed: 'Bun.Image throws on `quality: "84"` (a string) instead of falling back to the default (robobun\'s fix is oven-sh/bun#40491)',
+    landed:
+      'Bun.Image throws on `quality: "84"` (a string) instead of falling back to the default; robobun\'s fix, oven-sh/bun#40491, closed unmerged on 2026-11-17, so the open issue is the path',
     measured: "2026-09-15, bun 1.4.2: accepted, wrote 647 B at the q80 default",
     runtime: "bun",
     script: `
@@ -154,7 +157,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-linear-light-resize",
     issue: "https://github.com/oven-sh/bun/issues/40510",
-    landed: '`resize(w, h, { colorspace: "linear" })` produces different bytes from the default, so the opt-in exists (robobun\'s fix is oven-sh/bun#40512)',
+    landed:
+      '`resize(w, h, { colorspace: "linear" })` produces different bytes from the default, so the opt-in exists; robobun\'s fix, oven-sh/bun#40512, closed unmerged on 2026-11-24, so the open issue is the path',
     measured: "2026-09-15, bun 1.4.2: byte-identical to the default, the option is ignored",
     runtime: "bun",
     script: `
@@ -184,14 +188,46 @@ export const BUN_WATCHES: Watch[] = [
     issue: "https://github.com/oven-sh/bun/issues/39247",
     landed:
       "`fetch(url, { dispatcher })` calls the dispatcher's `dispatch()` under bun, which is what miniflare's `dispatchFetch()` relies on and the reason wrangler's harness hangs under bun (robobun's fix is oven-sh/bun#39250; this is the issue that decides whether node can leave `engines`)",
-    measured: "2026-09-15, bun 1.4.2: dispatch() never called, the fetch went to the network and failed to connect",
+    measured:
+      "2026-11-23, bun 1.4.5-canary.20261121.1+b15f513 (the pin) and 1.4.5-canary.20261122.1+25c4fca: dispatch() never called, ECONNREFUSED. Control: node 22.23.5 and 26.13.1 read landed: true",
     runtime: "bun",
+    // Two fixes from 2026-11-23, when node, which honours dispatcher, read
+    // false on this probe. The Fetch spec blocks port 1, so node rejected
+    // "bad port" before dispatch(); hence 59999. And the handler node 26
+    // passes has no onError, so an onError-only fake never settled the fetch
+    // and the script printed nothing. A bun matching undici would have read
+    // null, which never moves a verdict.
     script: `
       let called = 0;
-      const dispatcher = { dispatch(opts, h) { called++; if (h && typeof h.onError === "function") h.onError(new Error("watch")); return true; } };
+      const dispatcher = { dispatch(opts, h) { called++; const e = new Error("watch"); if (typeof h?.onResponseError === "function") h.onResponseError(null, e); else if (typeof h?.onError === "function") h.onError(e); return true; } };
       let err = "";
-      try { await fetch("http://127.0.0.1:1/", { dispatcher }); } catch (e) { err = String(e && e.message || e).split("\\n")[0].slice(0, 60); }
+      try { await fetch("http://127.0.0.1:59999/", { dispatcher }); } catch (e) { err = String(e && e.message || e).split("\\n")[0].slice(0, 60); }
       ${out('{ landed: called > 0, detail: called > 0 ? "dispatch() called " + called + "x" : "dispatch() never called; fetch went to the network: " + err }')}
+    `,
+  },
+  {
+    // The fixture is a 119 B ZIP holding one deflated entry, a.txt, which is
+    // "watch\n" 40 times (240 B): deflated because bun's own release ZIPs are,
+    // so a reader that only handles stored entries still reads false. The day
+    // this lands, downloadBun in lib/bun-gates.ts can drop its `unzip` branch.
+    name: "bun-archive-reads-zip",
+    issue: "https://github.com/oven-sh/bun/issues/27077",
+    landed:
+      "`new Bun.Archive(zipBytes).files()` reads a deflated ZIP entry with the right bytes. oven-sh/bun#40765 (ZIP in Bun.Archive) is open, last touched 2026-08-28",
+    measured:
+      '2026-11-26, bun 1.4.4 and 1.4.5-canary.20261123.1+dac8e3b (the pin): throws "Unrecognized archive format". Control: the same script fed a tgz holding the same a.txt reads landed: true',
+    runtime: "bun",
+    script: `
+      const zip = Buffer.from("UEsDBBQAAgAIADJ6el0g4zGxCwAAAPAAAAAFAAAAYS50eHQrTyxJzuAqHzEkAFBLAQIeAxQAAgAIADJ6el0g4zGxCwAAAPAAAAAFAAAAAAAAAAEAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=", "base64");
+      const first = ${firstLine};
+      let landed = false, detail;
+      try {
+        const files = await new Bun.Archive(zip).files();
+        const text = files.has("a.txt") ? await files.get("a.txt").text() : null;
+        landed = text === "watch\\n".repeat(40);
+        detail = landed ? "a.txt read, 240 B match" : "read " + files.size + " entries, a.txt " + (text === null ? "missing" : "has " + text.length + " B, wrong bytes");
+      } catch (e) { detail = "throws: " + first(e); }
+      ${out("{ landed, detail }")}
     `,
   },
   // RETIRED 2026-10-30: `css-minifier-knows-the-seven-pseudo-elements`. It
@@ -234,7 +270,7 @@ export const BUN_WATCHES: Watch[] = [
     landed:
       "oxc-minify at the pin, run with the build's exact options over the two frozen fixtures, produces no more brotli q11 bytes than SWC 1.16.2 did on the same bytes (5,786 B)",
     measured:
-      "2026-10-05, oxc-minify 0.151.0: 5,843 B against SWC's 5,786 B, +57 B, the same total 0.150.0 gave on 2026-09-15 (then quiz.js 2,974 vs 2,932; lens-wire.js 2,869 vs 2,854)",
+      "2026-11-28, oxc-minify 0.160.0: 5,851 B against SWC's 5,786 B, +65 B, 8 B wider than 0.151.0 gave on 2026-10-05 (quiz.js 2,982 vs 2,932; lens-wire.js 2,869 vs 2,854)",
     runtime: "bun",
     script: `
       const { minifySync } = require(${JSON.stringify(REPO + "node_modules/oxc-minify/index.js")});
@@ -437,7 +473,7 @@ export const WRANGLER_WATCHES: Pick<Watch, "name" | "issue" | "landed" | "measur
     landed:
       "the workerd this wrangler ships exposes a Temporal under production's compatibility date and flags, and `Temporal.Now.instant()` agrees with Date.now() within a minute (tools/workerd-temporal-probe.ts); until then Worker code here uses Date and the client islands keep their typeof guard",
     measured:
-      "2026-09-23, workerd 1.20260921.1 via wrangler a1f05a3 at compatibility_date 2026-06-01: Temporal absent; V8's harmony_temporal is compiled in and no compat flag enables it",
+      "2026-11-28, workerd 1.20261127.1 via wrangler dedc40d at compatibility_date 2026-11-27: Temporal still absent by default (now works behind the `temporal` compat flag with -1 ms clock skew; default compatEnableDate is 2026-12-01)",
   },
   // RETIRED 2026-10-05: `new-config-dev-boots-auxiliary-workers`. Like the
   // types watch above, it watched one DOOR (`wrangler dev --x-new-config -c

@@ -6,6 +6,7 @@ import { DESKTOP_CHROME, DESKTOP_HISTNAV, DESKTOP_HOLD, DESKTOP_TOP } from "./li
 import { addressBar, taskPane } from "./lib/explorer.ts";
 import { shareMeta } from "./lib/chrome.ts";
 import { esc } from "./lib/http.ts";
+import { asRecord, asText } from "./lib/parse.ts";
 import { twinFor } from "./lib/twins.ts";
 
 // Written content lives in plain .txt files under /writing/ + a posts.json registry.
@@ -110,7 +111,7 @@ export function writingShell(o) {
     (twin ? '<link rel="alternate" type="text/markdown" title="markdown source" href="' + esc(twin) + '">' : "") +
     // Feed discovery for the whole section, on the index and on every post, which
     // is where a reader's "subscribe" button actually looks.
-    '<link rel="alternate" type="application/rss+xml" title="aadhar.sh — writing" href="/writing/feed.xml">' +
+    '<link rel="alternate" type="application/rss+xml" title="aadhar.sh: writing" href="/writing/feed.xml">' +
     "<style>" +
     NOTEPAD_CSS +
     '</style><link rel="stylesheet" href="/luna.css">' +
@@ -172,16 +173,15 @@ export function notepadWindow(filename, text, closeHref, date?, popId?, entry?: 
     '<span class="np-ico" aria-hidden="true"></span>' +
     // The standalone note's caption is its page heading. A popover note sits
     // inside the folder index, whose own caption is that page's one h1.
-    (popId ? '<span class="np-title">' + title + " — Notepad</span>" : '<h1 class="np-title">' + title + " — Notepad</h1>") +
+    (popId ? '<span class="np-title">' + title + " - Notepad</span>" : '<h1 class="np-title">' + title + " - Notepad</h1>") +
     // A popover note is never the body-level window nav.js wires, so its max
     // stays an inert decoration; the standalone window's is a real button.
     '<span class="np-controls"><span class="min" aria-hidden="true"></span>' +
     (popId ? '<span class="max" aria-hidden="true"></span>' : MAX_BUTTON) +
-    '<a class="close" href="' +
-    esc(closeHref) +
-    '"' +
-    (popId ? " data-pop" : "") +
-    ' title="back to writing" aria-label="Close">✕</a></span></div>' +
+    (popId
+      ? '<button type="button" class="close" popovertarget="' + esc(popId) + '" popovertargetaction="hide" title="Close" aria-label="Close">✕</button>'
+      : '<a class="close" href="' + esc(closeHref) + '" title="back to writing" aria-label="Close">✕</a>') +
+    "</span></div>" +
     '<div class="np-menubar" role="menubar" aria-label="menu">' +
     '<span class="np-menu" role="menuitem">File</span><span class="np-menu" role="menuitem">Edit</span><span class="np-menu" role="menuitem">Format</span><span class="np-menu" role="menuitem">View</span><span class="np-menu" role="menuitem">Help</span></div>' +
     // e-content goes on the textarea itself, which holds the canonical text and
@@ -206,15 +206,29 @@ export function notepadWindow(filename, text, closeHref, date?, popId?, entry?: 
   );
 }
 
-export async function readPosts(env) {
-  try {
-    const r = await env.ASSETS.fetch("https://a/writing/posts.json");
-    if (r.ok) {
-      const j = await r.json();
-      if (Array.isArray(j)) return j;
-    }
-  } catch {}
-  return [];
+/** One entry of src/content/writing/posts.json, the writing registry. */
+export type Post = { slug: string; title: string; date: string };
+
+// The one reader of the registry in the Worker (contract-posts-json-has-one-loader
+// holds the others out). tools/build.ts already parses posts.json, so a read
+// that fails here is a broken deploy or a failed ASSETS read, and it throws
+// rather than serving an empty /writing that looks like a site with no posts.
+export function parsePosts(raw: unknown): Post[] {
+  if (!Array.isArray(raw)) throw new Error("posts.json: expected an array of posts");
+  return raw.map((entry, index) => {
+    const record = asRecord(entry);
+    const slug = asText(record?.slug);
+    const title = asText(record?.title);
+    const date = asText(record?.date);
+    if (slug === null || title === null || date === null) throw new Error(`posts.json: entry ${index} lacks a slug, title or date`);
+    return { slug, title, date };
+  });
+}
+
+export async function readPosts(env): Promise<Post[]> {
+  const res = await env.ASSETS.fetch("https://a/writing/posts.json");
+  if (!res.ok) throw new Error(`posts.json: ASSETS answered HTTP ${res.status}`);
+  return parsePosts(await res.json());
 }
 
 // Production serves both /writing views as baked documents through
@@ -237,7 +251,9 @@ export async function renderWritingPost(slug, env) {
     try {
       const r = await env.ASSETS.fetch("https://a/writing/" + safe + ".txt");
       if (r.ok) text = await r.text();
-    } catch {}
+    } catch {
+      // A post without its .txt twin renders without the text.
+    }
   }
   if (!post || text == null) {
     const body = notepadWindow("(not found).txt", "This note doesn't exist yet. Maybe I haven't written it.\n\nThe index lives at /writing.", "/writing");
@@ -278,7 +294,9 @@ export async function renderWritingIndex(env) {
       try {
         const r = await env.ASSETS.fetch("https://a/writing/" + safe + ".txt");
         if (r.ok) text = await r.text();
-      } catch {}
+      } catch {
+        // A post without its .txt twin counts as empty text.
+      }
       return { p: p, safe: safe, text: text, chars: text.length };
     }),
   );

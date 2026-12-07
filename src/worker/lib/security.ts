@@ -18,6 +18,7 @@ import { PREVIEW_ROBOTS } from "./preview.ts";
 // /rn/art/, and a cold incognito capture on 2026-07-30 measured 133 requests to
 // exactly one host. An allowance nothing uses is a standing permission to
 // hotlink again by accident, so it leaves with the last request that needed it.
+// claim: csp-img-src-self-only
 //
 // The renderer enforces it: rn.ts emits NO image attribute for art it
 // cannot re-host, precisely so a cover this policy would block renders as the
@@ -83,6 +84,25 @@ export const SECURITY_HEADERS = {
   "referrer-policy": "strict-origin-when-cross-origin",
 };
 
+// Chrome leaves `document.modelContext` undefined for an ordinary visitor
+// unless the document carries this token, so without it webmcp.js registers
+// nothing (nav.js skips the import when there's no ModelContext). Chromestatus
+// lists the trial as Chrome 149 to 156, extended to 162; this token's payload
+// reads origin https://aadhar.sh:443, feature WebMCP, expiry 2027-03-30. It's a
+// header on every HTML response because every page loads nav.js, and the 65
+// sitemap pages all reach this function (each carries speculation-rules,
+// checked 2026-11-26), so _headers needs no copy. A lapsed or renewed trial
+// needs a new token from developer.chrome.com/origintrials; the test
+// contract-webmcp-origin-trial fails 30 days before any token in
+// ORIGIN_TRIALS expires, and routes:check asserts every nav.js page serves them.
+export const WEBMCP_ORIGIN_TRIAL =
+  "AgpCVjtSAP60jY6U9Y1zAu530HvFYuRHKMPbAg6vWN9PYED17DigmDPA6q9xp1EBJouUQRRDJfAdicT8Mi5jTw8AAABJeyJvcmlnaW4iOiJodHRwczovL2FhZGhhci5zaDo0NDMiLCJmZWF0dXJlIjoiV2ViTUNQIiwiZXhwaXJ5IjoxODA2MzY0ODAwfQ==";
+
+// Every trial token an HTML response carries, merged into one comma-separated
+// Origin-Trial header so a second trial (speculation.ts names the
+// prefetch-activation beacon as waiting on one) appends instead of colliding.
+export const ORIGIN_TRIALS: readonly string[] = [WEBMCP_ORIGIN_TRIAL];
+
 const HOMEPAGE_DISCOVERY_LINKS = [
   '</sitemap.xml>; rel="sitemap"; type="application/xml"',
   '</llms.txt>; rel="alternate"; type="text/plain"; title="llms.txt summary"',
@@ -122,6 +142,28 @@ function headersAreMutable(headers: Headers): boolean {
     if (error instanceof TypeError) return false;
     throw error;
   }
+}
+
+/**
+ * Whether a document request is offered the page dictionary.
+ *
+ * Chromium fetches the dictionary at idle on every page that names it, 14,846 B
+ * of brotli, and it pays back only on a later page of the site. On the week to
+ * 2026-11-22, 64 cold Chromium page views a day fetched it and 12.9 views a day
+ * used one; of the human cold Chromium views, 4% arrived from another page of
+ * the site and the rest landed from outside, which is a one-page visit far more
+ * often than not. `bun run user-bytes` put serving no dictionary at all at
+ * -7,911 B a view, nearly all of it these fetches.
+ *
+ * So the dictionary is offered to a navigation from this site (the visitor is
+ * already browsing), to a request that holds a dictionary (a returning visitor,
+ * who has to learn the new one after a roll), and to a client that sends no
+ * Sec-Fetch-Site at all, which keeps its old behaviour. A landing from outside
+ * goes without; its second page offers it.
+ */
+export function offersDictionary(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  return site === null || site === "same-origin" || request.headers.has("available-dictionary");
 }
 
 export function withSecurityHeaders(response, pathname?, opts?) {
@@ -194,11 +236,20 @@ export function withSecurityHeaders(response, pathname?, opts?) {
   if (SPECULATION_RULES && ct.startsWith("text/html") && !headers.has("speculation-rules")) {
     headers.set("speculation-rules", `"${SPECULATION_RULES}"`);
   }
+  if (ct.startsWith("text/html")) {
+    const served = (headers.get("origin-trial") ?? "")
+      .split(",")
+      .map((token) => token.trim())
+      .filter(Boolean);
+    const missing = ORIGIN_TRIALS.filter((token) => !served.includes(token));
+    if (missing.length > 0) headers.set("origin-trial", [...served, ...missing].join(", "));
+  }
   // Every HTML surface—static, deterministically rendered, or live—teaches the
   // browser the same immutable page dictionary. Static/deterministic routes can
   // use it immediately on the next navigation; live pages still seed it for
   // their links without paying a blocking fetch (the relation is idle-loaded).
-  if (PAGE_DICTIONARY && ct.startsWith("text/html")) {
+  // A request that only lands (offersDictionary) isn't taught it.
+  if (PAGE_DICTIONARY && ct.startsWith("text/html") && opts?.offerDictionary !== false) {
     const dictionaryLink = `<${PAGE_DICTIONARY}>; rel="compression-dictionary"`;
     const current = headers.get("link");
     if (!current?.includes('rel="compression-dictionary"')) {

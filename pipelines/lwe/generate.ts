@@ -89,7 +89,7 @@ function pageHtml(spec) {
   const pets = spec.petsLine || "Learning&nbsp;With&nbsp;Errors";
   const favFill = c.accent.replaceAll("#", "%23");
   const favFont = c.glyphFont ? c.glyphFont.replace(/"/g, "'") : "Trebuchet MS,sans-serif";
-  const askScript = (spec.hasAsk ?? c.hasAsk) ? `\n<script src="/lwe/ask.js" defer></script>` : "";
+  const askScript = (spec.hasAsk ?? c.hasAsk) ? `\n<script type="island" src="/lwe/ask.js" data-near="#compose"></script>` : "";
   const demoProgram = demoSource(spec);
   const demoJs = demoProgram ? `<script>\n${demoProgram}\n</script>\n` : "";
   const understanding = renderUnderstanding(spec.understanding, "lwe");
@@ -140,7 +140,7 @@ ${DESKTOP_HOLD}
 ${spec.messages.map((m) => renderMsg(m, c)).join("\n\n")}
 
       </div>
-      <div class="compose"><div class="box"><div class="ta">${spec.composeNote || "This is a recorded conversation. Type into the demos above."}</div></div></div>
+      <div class="compose" id="compose"><div class="box"><div class="ta">${spec.composeNote || "This is a recorded conversation. Type into the demos above."}</div></div></div>
     </div>
   </main>
 </div>

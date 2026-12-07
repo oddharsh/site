@@ -6,11 +6,15 @@
 // fake env.ASSETS and watch what a request does. Until 2026-10-02 the same claims
 // were pinned by `indexOf` offsets and regexes over index.ts's source text,
 // because index.ts imports `cloudflare:workers` and cannot load here (gotcha 16).
-import { assert, context, handleSiteMcp, test } from "../../../tools/tests/contract-shared.ts";
-import { createDispatch, isEdgeCacheable, type DispatchHandlers, type RouteHandler } from "../dispatch.ts";
+import { assert, context, test } from "../../../tools/tests/contract-shared.ts";
+import { createDispatch, isEdgeCacheable } from "../dispatch.ts";
+import type { DispatchHandlers, RouteHandler } from "../dispatch.ts";
 import { ALBUMS, albumPath } from "../albums.ts";
-import { CACHEABLE_PATHS, EXACT_PATHS, EXACT_ROUTES, PREFIX_ROUTES, SELF_FETCH_PATHS } from "../routes.ts";
+import { CACHEABLE_PATHS, EXACT_METHODS, EXACT_PATHS, EXACT_ROUTES, PREFIX_ROUTES, SELF_FETCH_PATHS } from "../routes.ts";
+import { apiMethods } from "../lib/api-contract.ts";
 import { _resetSitemap } from "../lib/not-found.ts";
+import { handleSiteMcp } from "../mcp.ts";
+import { installTracing } from "../lib/trace.ts";
 
 // The Worker entry parses a request's URL once and hands it down; these stand in for it.
 const edgeCacheableAt = (request: Request) => isEdgeCacheable(request, new URL(request.url));
@@ -235,6 +239,67 @@ test("a route with no handler fails at isolate init rather than serving static",
   assert.throws(() => createDispatch({ ...rest, exact, prefix: withoutShell }), /no handler for \/a\/<asset>/);
 });
 
+// The routes that answer more than GET and HEAD. A new one has to argue for
+// itself here, because a route that declares nothing refuses every write.
+const API_READ = "GET, HEAD, OPTIONS";
+const ANSWERS: Record<string, string> = {
+  "/ledger/vitals": "POST",
+  "/pixel-peeper/runs": "POST",
+  // radar is the one terminal program whose input this server can't produce
+  "/radar": "GET, HEAD, POST",
+  "/radar.txt": "GET, HEAD, POST",
+  "/rn/set": "GET, HEAD, POST",
+  "/guestbook": "GET, HEAD, POST",
+  "/ask": "GET, HEAD, POST, OPTIONS",
+  "/search.json": API_READ,
+  "/photos/query.json": API_READ,
+  "/lens/fetch": API_READ,
+  "/lens/compare.json": API_READ,
+  "/lens/census.json": API_READ,
+  "/rn/tracks": API_READ,
+  "/around/json": API_READ,
+  "/around/changes.json": API_READ,
+  "/coffee/availability.json": API_READ,
+  "/ledger.json": API_READ,
+  "/images/manifest.json": API_READ,
+  "/resume.json": API_READ,
+};
+// Routes whose module answers every method itself, by path or prefix probe.
+const OWN_METHODS = ["/mcp", "/webmention", "/terminal", "/terminal/", "/terminal/finger", "/coffee", "/serendipity"];
+
+test("every route refuses a method it doesn't answer before its handler runs", async () => {
+  const paths = [...EXACT_PATHS, ...PREFIX_ROUTES.map((p) => p.probe)];
+  for (const path of [...Object.keys(ANSWERS), ...OWN_METHODS]) assert.ok(paths.includes(path), `${path} is in the table but no route serves it`);
+
+  for (const path of paths) {
+    const r = rig();
+    const refused = await r.route(`https://aadhar.sh${path}`, { method: "DELETE" });
+    if (OWN_METHODS.includes(path)) {
+      assert.equal(r.calls.length, 1, `${path}'s module answers its own methods, so DELETE reaches it`);
+      continue;
+    }
+    const allow = ANSWERS[path] ?? "GET, HEAD";
+    assert.equal(refused.status, 405, `${path} answered DELETE with ${refused.status}`);
+    assert.equal(refused.headers.get("allow"), allow, `${path}'s Allow`);
+    const body = await refused.json();
+    assert.equal(body.code, "method_not_allowed");
+    assert.deepEqual(body.allow, allow.split(", "), `${path}'s body names the methods its Allow does`);
+    assert.deepEqual(r.ids(), [], `${path}'s handler ran on a method it doesn't answer`);
+
+    // the control: the first method it answers reaches the handler
+    await r.route(`https://aadhar.sh${path}`, { method: allow.split(", ")[0] });
+    assert.equal(r.calls.length, 1, `${path} refused ${allow.split(", ")[0]}, which it answers`);
+  }
+});
+
+test("a documented API path takes its methods from the API contract and declares none in routes.ts", () => {
+  for (const path of EXACT_PATHS) {
+    if (apiMethods(path)) assert.equal(EXACT_METHODS.has(path), false, `${path} declares methods the API contract overrides`);
+  }
+  assert.deepEqual(apiMethods("/ask"), ["GET", "HEAD", "POST", "OPTIONS"]);
+  assert.equal(apiMethods("/reading"), null, "the control: a page is off the API");
+});
+
 // noteEra() tags each request an MCP server parses; the log line is what makes
 // that tag readable over a window (contract-mcp-era-is-recorded-per-request).
 test("the per-request log line carries the MCP era, and only on MCP requests", async () => {
@@ -310,7 +375,7 @@ test("a request handed its URL is not parsed again on the way to its handler", a
       super(input, base);
       parses++;
     }
-  } as typeof URL;
+  };
   try {
     await r.dispatch.serveWorkerRequest(bare, r.env, r.ctx); // the control: no URL handed over, so dispatch parses one
     const control = parses;
@@ -367,4 +432,53 @@ test("a handler that throws answers 500 in the caller's format, and the error is
   // the control: a handler that doesn't throw is untouched
   const ok = await rig().serve("https://aadhar.sh/reading");
   assert.equal(ok.status, 200);
+});
+
+// ── route.aborted, recorded when the visitor hangs up ───────────────────────
+// In production a hang-up cancels the handler, so `await handle()` never
+// returns (20 of 20 hung-up /lens/fetch spans, 2026-11-28). The hang-up case
+// here models that with a handler that never settles: the attribute has to be
+// written by the abort listener or not at all.
+function abortRig(handler: RouteHandler) {
+  const spans: { name: string; attrs: Record<string, unknown> }[] = [];
+  installTracing({
+    enterSpan(name, fn) {
+      const attrs: Record<string, unknown> = {};
+      spans.push({ name, attrs });
+      return fn({ setAttribute: (k, v) => (attrs[k] = v), end() {}, isTraced: true });
+    },
+  });
+  const r = rig({ exact: { ...fakeHandlers().exact, "/lens/fetch": handler } });
+  const attrs = () => spans.find((s) => s.name === "route /lens/fetch")?.attrs;
+  return { r, attrs };
+}
+
+test("a hang-up mid-handler records route.aborted true, and a finished request records false", async () => {
+  try {
+    const hung = abortRig(() => new Promise<Response>(() => {}));
+    const visitor = new AbortController();
+    void hung.r.route("https://aadhar.sh/lens/fetch?url=https://example.com/", { signal: visitor.signal });
+    await Promise.resolve();
+    assert.equal(hung.attrs()?.["route.aborted"], undefined, "nothing is recorded while the visitor is still waiting");
+    visitor.abort();
+    assert.equal(hung.attrs()?.["route.aborted"], true, "the listener records the hang-up though the handler never returns");
+
+    // the control: the same route, run to the end, reads false
+    const done = abortRig(() => html("done"));
+    const response = await done.r.route("https://aadhar.sh/lens/fetch?url=https://example.com/", { signal: new AbortController().signal });
+    assert.equal(response.status, 200);
+    assert.equal(done.attrs()?.["route.aborted"], false);
+  } finally {
+    installTracing(null);
+  }
+});
+
+test("a signal aborted before dispatch records route.aborted true, though no abort event fires", async () => {
+  try {
+    const gone = abortRig(() => html("late"));
+    await gone.r.route("https://aadhar.sh/lens/fetch?url=https://example.com/", { signal: AbortSignal.abort() });
+    assert.equal(gone.attrs()?.["route.aborted"], true);
+  } finally {
+    installTracing(null);
+  }
 });

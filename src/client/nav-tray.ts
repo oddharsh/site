@@ -217,7 +217,7 @@ export function createTray(options) {
     // popover opening) lands here, so aria-expanded is written in one place.
     // open() sets balloonKind before showPopover, which fires this synchronously.
     b.addEventListener("beforetoggle", (e) => {
-      var opening = (e as ToggleEvent).newState === "open";
+      var opening = e.newState === "open";
       var ic = iconFor(balloonKind);
       if (ic) ic.setAttribute("aria-expanded", String(opening));
       if (opening) return;
@@ -252,7 +252,9 @@ export function createTray(options) {
         br = b.getBoundingClientRect();
       var x = Math.max(14, Math.min(br.width - 14, ir.left + ir.width / 2 - br.left));
       b.style.setProperty("--tail", x + "px");
-    } catch (_) {}
+    } catch (_) {
+      // A tail that can't be placed keeps its default spot from the stylesheet.
+    }
   }
   function open(kind, ic) {
     var cfg = BALLOON[kind];
@@ -273,7 +275,9 @@ export function createTray(options) {
     if (x instanceof HTMLElement)
       try {
         x.focus();
-      } catch (_) {}
+      } catch (_) {
+        // focus throws on a button that just left the page; the balloon still opens.
+      }
     cfg.load((data) => {
       if (isOpen() && balloonKind === kind) cfg.render(data);
     });
@@ -289,7 +293,9 @@ export function createTray(options) {
     if (ic && balloon.contains(D.activeElement))
       try {
         ic.focus();
-      } catch (_) {}
+      } catch (_) {
+        // focus throws on an icon that just left the page; the balloon still closes.
+      }
     balloon.hidePopover();
   }
   function toggle(kind, ic) {

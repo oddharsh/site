@@ -36,8 +36,7 @@ import {
   unbudgetedAssets,
 } from "../lib/client-assets.ts";
 import { hashClientAssets } from "../lib/hash-client-assets.ts";
-
-type ClientAsset = import("../lib/client-assets.ts").ClientAsset;
+import type { ClientAsset } from "../lib/client-assets.ts";
 
 const sha8 = (bytes) => createHash("sha256").update(bytes).digest("hex").slice(0, 8);
 
@@ -220,11 +219,11 @@ test("each loader shape rewrites its own syntax and leaves a bare mention of the
   assert.equal(run(asset("lens-wire.js"), { via: "string", query: "?v=1" }, 's.src="/lens-wire.js?v=1";"/lens-wire.js"'), 's.src="/a/X";"/lens-wire.js"');
   assert.equal(
     run(
-      asset("garage/pretext.lib.js"),
-      { via: "import", also: ["./pretext.lib.js"] },
-      'import("./pretext.lib.js");import("/garage/pretext.lib.js");<code>/garage/pretext.lib.js</code>',
+      asset("garage/md-to-html.js"),
+      { via: "import", also: ["./md-to-html.js"] },
+      'import("./md-to-html.js");import("/garage/md-to-html.js");<code>/garage/md-to-html.js</code>',
     ),
-    'import("/a/X");import("/a/X");<code>/garage/pretext.lib.js</code>',
+    'import("/a/X");import("/a/X");<code>/garage/md-to-html.js</code>',
   );
   assert.equal(run(asset("pixel-peeper/manifest.json"), { via: "fetch" }, "fetch('/pixel-peeper/manifest.json')"), "fetch('/a/X')");
   assert.equal(
@@ -252,6 +251,8 @@ test("each loader shape rewrites its own syntax and leaves a bare mention of the
 // then ASSETS), copied from build.ts at f5f1a96d. hashOrder() must reproduce it
 // exactly, which is the proof that deriving the order moved no /a/ URL.
 const HAND_SORTED = [
+  "home-music.css",
+  "tooltip.css",
   "nav-run.css",
   "nav-tray.css",
   "infotip.css",
@@ -262,6 +263,7 @@ const HAND_SORTED = [
   "nav-tray.js",
   "nav-pipes.js",
   "nav-tips.js",
+  "nav-sound.js",
   "lens-browser.js",
   "lens-reader.js",
   "lens-wire.js",
@@ -272,7 +274,6 @@ const HAND_SORTED = [
   "lens.js",
   "tooltip.js",
   "infotip.js",
-  "garage/pretext.lib.js",
   "garage/md-to-html.js",
   "garage/av2-decode.js",
   "dotfiles.js",
@@ -335,15 +336,14 @@ test("perf-budget and the route oracle read projections of the same rows", () =>
   const budgeted = budgetedAssets().map((b) => b.file);
   const unbudgeted = unbudgetedAssets();
   assert.deepEqual([...budgeted, ...unbudgeted].sort(), [...minified].sort(), "every minified asset is either budgeted or declared unbudgeted");
-  // The 16 envelopes perf-budget.ts carried by hand, plus photos-view.js (2026-11-07).
-  assert.equal(budgeted.length, 17);
+  // The 16 original envelopes, photos-view.js, the two extracted sheets, and nav-sound.js.
+  assert.equal(budgeted.length, 20);
   assert.deepEqual(budgetedAssets().find((b) => b.file === "nav.js")?.envelope, { role: "shared deferred shell", gzipKiB: 20, brotliKiB: 18 });
   // The declared gap, named so that closing part of it is a visible edit.
   assert.deepEqual([...unbudgeted].sort(), [
     "dotfiles.js",
     "garage/av2-decode.js",
     "garage/md-to-html.js",
-    "garage/pretext.lib.js",
     "infotip.css",
     "infotip.js",
     "lens-markdown.js",

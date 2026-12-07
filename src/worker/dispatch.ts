@@ -18,22 +18,25 @@
 // which reaches `cloudflare:workers` too), so it binds one per route id and
 // this module never imports a page.
 import type { Env, SiteRequest } from "./lib/env.ts";
-import { ALBUMS, albumPath, type Album } from "./albums.ts";
+import { ALBUMS, albumPath } from "./albums.ts";
+import type { Album } from "./albums.ts";
 import { withBotPolicyCache } from "./lib/botauth.ts";
 import { shouldUseWorkersCache } from "./lib/cache.ts";
 import { CANONICAL_HOST, isCanonicalHost } from "./lib/const.ts";
-import { apiPreflight, withApiContract } from "./lib/api-contract.ts";
+import { apiMethods, apiPreflight, withApiContract } from "./lib/api-contract.ts";
 import { earlyDataDenial } from "./lib/early-data.ts";
+import { methodGuard } from "./lib/http.ts";
 import { mcpEraOf } from "./lib/mcp-protocol.ts";
 import { canonicalPage, countMiss, recoverNotFound, sitemapPaths } from "./lib/not-found.ts";
 import { isCallable } from "./lib/parse.ts";
 import { isPreviewHost, previewDenial } from "./lib/preview.ts";
-import { withSecurityHeaders } from "./lib/security.ts";
+import { offersDictionary, withSecurityHeaders } from "./lib/security.ts";
 import { serverError } from "./lib/server-error.ts";
 import { span } from "./lib/trace.ts";
 import { countCrawlerHit } from "./ledger.ts";
 import { countSpeculativeLoad } from "./speculation.ts";
-import { CACHEABLE_PATHS, CAL_HOST, EXACT_ROUTES, PREFIX_ROUTES, SELF_FETCH_PATHS, type ExactPath, type PrefixLabel } from "./routes.ts";
+import { CACHEABLE_PATHS, CAL_HOST, EXACT_METHODS, EXACT_ROUTES, PREFIX_METHODS, PREFIX_ROUTES, SELF_FETCH_PATHS } from "./routes.ts";
+import type { ExactPath, Methods, PrefixLabel } from "./routes.ts";
 
 // A worker-owned route handler, as dispatchTraced() calls one. A real type
 // because a `@typedef` in a .ts file is inert (gotcha 42). index.ts's handler
@@ -115,18 +118,33 @@ export function createDispatch(handlers: DispatchHandlers) {
     return handle;
   };
 
+  // A wrong method is refused here, before the handler runs, from routes.ts's
+  // `methods` (or the API contract's, for a documented API path).
+  const guarded = (declared: Methods | undefined, path: string | null, handle: RouteHandler): RouteHandler => {
+    if (declared === "handler") return handle;
+    const allow = (path === null ? null : apiMethods(path)) ?? declared ?? ["GET"];
+    return (request, env, ctx, url) => methodGuard(request, allow) ?? handle(request, env, ctx, url);
+  };
+
   const exactRoutes = new Map<string, RouteHandler>();
   for (const { path } of EXACT_ROUTES) {
     const handle = need(handlers.exact[path], path);
-    exactRoutes.set(path, SELF_FETCH_PATHS.has(path) ? withSelfFetchHandler(handle) : handle);
+    exactRoutes.set(path, guarded(EXACT_METHODS.get(path), path, SELF_FETCH_PATHS.has(path) ? withSelfFetchHandler(handle) : handle));
   }
   // one page per album (albums.ts), generated at deploy like /photos, with the
   // dynamic handler as the 404 fallback
   for (const album of Object.values(ALBUMS)) {
-    exactRoutes.set(albumPath(album), (request, env, ctx, url) => handlers.album(album, request, env, ctx, url));
+    exactRoutes.set(
+      albumPath(album),
+      guarded(undefined, null, (request, env, ctx, url) => handlers.album(album, request, env, ctx, url)),
+    );
   }
   // Walked in routes.ts's order, which is load-bearing (its PREFIX_ROUTES header).
-  const prefixRoutes = PREFIX_ROUTES.map((r) => ({ label: r.label, match: r.match, handle: need(handlers.prefix[r.label], r.label) }));
+  const prefixRoutes = PREFIX_ROUTES.map((r) => ({
+    label: r.label,
+    match: r.match,
+    handle: guarded(PREFIX_METHODS.get(r.label), null, need(handlers.prefix[r.label], r.label)),
+  }));
 
   // The self-dispatcher itself, factored out because the CRON needs it too and a
   // second copy is how the two drift. `scheduled()` has no request to build one
@@ -281,14 +299,16 @@ export function createDispatch(handlers: DispatchHandlers) {
           mc: mcpEra?.client,
         }),
       );
-    } catch {}
+    } catch {
+      // A log line that won't serialize is dropped; the response still goes out.
+    }
     // noindex EVERY hostname that is not the canonical site, not just previews.
     // `cal.aadhar.sh` is a declared zone route that mostly 404s, but /coffee* really
     // does serve there, and cal's own templates carry no rel=canonical — so the
     // booking page was publishable at two hostnames. Keying on "is this aadhar.sh"
     // rather than listing the hosts that are not means the next alias is covered by
     // arriving, which is the same argument the preview guard's default-deny wins on.
-    return withSecurityHeaders(response, pathname, { noindex: !isCanonicalHost(hostname) });
+    return withSecurityHeaders(response, pathname, { noindex: !isCanonicalHost(hostname), offerDictionary: offersDictionary(request) });
   }
 
   // SELF_FETCH and the cron arrive without a parsed URL; serveWorkerRequest
@@ -357,7 +377,7 @@ function dispatchTraced(template: string, kind: string, handle: RouteHandler, re
     async (s) => {
       // DID THE VISITOR HANG UP WHILE WE WERE STILL WORKING? `route.aborted`
       // answers that, and it is what cloudflare.config.ts's `enable_request_signal`
-      // was taken for: nothing on this origin can currently count an abandoned
+      // was taken for: before it, nothing on this origin could count an abandoned
       // request. /lens is the surface that wants the number and needs no
       // attribute of its own, since /lens is an exact ROUTES entry: its dispatch
       // lands here and the rate is a group-by on route.template. A second
@@ -370,40 +390,48 @@ function dispatchTraced(template: string, kind: string, handle: RouteHandler, re
       // instrumentation must never be why a request fails.
       const signal: AbortSignal | undefined = request.signal;
       const listening = signal instanceof EventTarget;
+      // The hang-up is written FROM THE LISTENER, because in production a
+      // hang-up cancels the handler: `await handle()` below never returns, so a
+      // line after it never runs. Measured 2026-11-28 with curl --max-time
+      // against /lens/fetch: 20 of 20 hung-up spans closed at the hang-up with
+      // no route.aborted at all, while 10 completed ones read false (#1911).
       let hungUp = false;
       const onAbort = () => {
         hungUp = true;
+        s.setAttribute("route.aborted", true);
       };
       // `once` so one signal cannot double-fire, and the removal below so the
       // listener cannot outlive the dispatch that registered it. A request
       // reaches here exactly once anyway (route() returns on its first match,
       // and a /lens self-scan builds a NEW Request), so this makes that true by
-      // construction rather than by reading the caller.
-      if (listening) signal?.addEventListener("abort", onAbort, { once: true });
+      // construction rather than by reading the caller. A signal already
+      // aborted on arrival never fires an abort event, so it's recorded here.
+      if (listening && signal?.aborted) onAbort();
+      else if (listening) signal?.addEventListener("abort", onAbort, { once: true });
       try {
         const response = await handle(request, env, ctx, url);
         // status lands on the span rather than only in the log line, so a trace
         // can be read end to end without cross-referencing Workers Logs.
         s.setAttribute("http.response.status_code", response.status);
         // Recorded as a real boolean and SKIPPED entirely when there is no
-        // signal to read, which is the attribute discipline working in both
-        // directions: absent means the instrument is not there, false means it
-        // is there and the visitor stayed. Emitting only the true case would
+        // signal to read: true means the visitor hung up while the handler ran,
+        // false means it ran to the end. Emitting only the true case would
         // make a flag that silently stopped working read as a site nobody ever
         // abandons, which is the failure shape gotcha 36 already cost twice.
+        // Absent means no signal, or a handler that threw or was cancelled
+        // before the listener saw an abort.
         //
-        // `signal.aborted` is read beside the listener rather than instead of
-        // it, because a signal already aborted on arrival never fires an abort
-        // event and the listener alone would miss it. What neither catches is a
-        // hang-up AFTER the handler settles, since the span ends with this
-        // callback. That is out of scope on purpose: the question is wasted work.
+        // What none of this catches is a hang-up AFTER the handler settles,
+        // since the span ends with this callback. A streaming route settles at
+        // its first byte (/lens did at 0.12 s of a 10 s scan, 2026-11-28), so
+        // it reads false by construction however its body ends.
         //
         // EXPECT FALSE EVERYWHERE LOCALLY. The in-process harness never delivers
         // a hang-up to a Worker at all, measured across four flag settings on
         // 2026-08-28 (the argument is at compatibility_flags in cloudflare.config.ts),
         // so a green routes:check says this line does not throw and says nothing
         // about the number. Production is the only place it can answer.
-        if (listening) s.setAttribute("route.aborted", hungUp || signal?.aborted === true);
+        if (listening && !hungUp) s.setAttribute("route.aborted", false);
         return response;
       } finally {
         if (listening) signal?.removeEventListener("abort", onAbort);

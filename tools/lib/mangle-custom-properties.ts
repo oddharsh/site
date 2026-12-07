@@ -19,8 +19,10 @@
 /** Names a DOM call passes as a literal, so the rename may not touch them. */
 export const RESERVED = new Set(["--x", "--y", "--lx", "--ly", "--tail"]);
 
-/** Any custom-property-shaped token. CLI flags match too and simply miss the map. */
-const TOKEN = /--[a-z0-9][a-z0-9-]*/g;
+/** Any custom-property-shaped token. CLI flags match too and simply miss the map.
+ *  The lookbehind skips a `--` glued to a longer identifier, a BEM modifier
+ *  such as `.tab--active`, which is a class and never a property (gotcha 135). */
+const TOKEN = /(?<![a-z0-9-])--[a-z0-9][a-z0-9-]*/g;
 // A definition is `--name:` at the head of a declaration. A style container
 // query, `@container style(--name: true)` (and `if(style(--name: 1): …)` from
 // CSS Values 5), has the same `--name:` shape and is a READ: the flag's value
@@ -30,8 +32,9 @@ const TOKEN = /--[a-z0-9][a-z0-9-]*/g;
 // the flag was still planned a short name as if the tree defined it. The
 // lookbehind excludes the `style(` form here and REFERENCE collects it below,
 // so a shell flag that only a `setProperty` call ever sets is dangling by
-// construction, which is exactly what makes a missed file visible.
-const DEFINITION = /(?<!style\(\s*)(--[a-z0-9][a-z0-9-]*)\s*:/g;
+// construction, which is exactly what makes a missed file visible. The first
+// lookbehind is TOKEN's: `.tab--active:hover` is a selector, not `--active:`.
+const DEFINITION = /(?<![a-z0-9-])(?<!style\(\s*)(--[a-z0-9][a-z0-9-]*)\s*:/g;
 const REFERENCE = /(?:var|style)\(\s*(--[a-z0-9][a-z0-9-]*)/g;
 
 /** A first argument to those APIs that is NOT a literal, which would be unsafe. */
@@ -205,9 +208,9 @@ export function planNames(files: Map<string, string>, shellFiles?: ReadonlySet<s
  * Only files `isStylesheet` accepts are edited, because a definition inside a
  * script or an HTML attribute is text a regex should not cut. It runs to a fixed
  * point: dropping `--a: var(--b)` can leave `--b` unread. It reports only what
- * it removed, and stops when a round removes nothing: a BEM selector such as
- * `.tab--active:hover` reads to DEFINITION as `--active:`, which the removal
- * rightly leaves alone, and the first version looped on it forever.
+ * it removed, and stops when a round removes nothing: the first version looped
+ * forever on a BEM selector, `.tab--active:hover`, back when DEFINITION read it
+ * as `--active:` and the removal rightly left it alone (gotcha 135).
  */
 export function pruneUnread(files: Map<string, string>, isStylesheet: (rel: string) => boolean): { files: Map<string, string>; dropped: string[] } {
   const current = new Map(files);

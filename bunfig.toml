@@ -18,6 +18,17 @@
 # isolated linker there is no single such position. The floors still hold.
 linker = "isolated"
 
+# Isolated packages become symlinks into a store under bun's install cache,
+# shared by every checkout and worktree on the machine. Packages with native
+# binaries or lifecycle scripts (workerd, esbuild, sharp, lightningcss) and
+# their dependents stay as real directories. Measured 2026-11-22 on the pinned
+# bun 1.4.5-canary.20261120.1, from empty caches: 29 of 50 packages linked,
+# node_modules 349 MB to 298 MB, and `bun run build` byte-identical (3053 of
+# 3054 files; the other is phases.json, which differs between any two builds).
+# The cargo target for timbrado's engine now lands inside the shared store, so
+# CI's timbrado cache key (ci.yml) resolves a path under the cache, not .bun/.
+globalStore = true
+
 # A package published in the last 24 hours is REFUSED — the window in which a
 # compromised release is most dangerous and least likely to have been noticed.
 # Stated explicitly rather than left to a default, so the number stays a
@@ -100,7 +111,7 @@ minimumReleaseAgeExcludes = [
 # with a control (a test that calls `fetch` fails the run at exit, by name).
 #
 # The two commands agree on WHAT runs, and since 2026-09-10 they no longer
-# agree on how: the script adds `--parallel=4 --no-isolate --timeout=30000`,
+# agree on how: the script adds `--parallel=4 --isolate --timeout=30000`,
 # so a bare `bun test` sweeps the same files green, sequentially, at roughly
 # twice the wall clock and under the runner's own 5s per-test default. Those
 # flags live in the script for the same reason the preload is stated there, and
@@ -161,12 +172,12 @@ ignorePatterns = [
   "**/*.md",
   "**/*.json",
   "pipelines/*/specs/**",
-  "**/pretext.lib.*",
   "src/worker/lib/desktop.*",
   "src/worker/lib/site-manifest.*",
   "src/client/nav-run.ts",
   "src/client/lwe/ask.ts",
   "lwe-ask/src/passages.ts",
+  "tools/fixtures/twins/**",
   "**/bun.lock",
 ]
 
@@ -175,13 +186,10 @@ ignorePatterns = [
 # `bun lint` reads this section, and `bun lint --doctor` says "Using bunfig.toml".
 # The rules lived in .oxlintrc.json, oxlint's format, until 2026-11-17.
 
-# Two directories hold committed JavaScript that nobody here authored.
-# `a-dict` is the shell dictionary snapshots, which are minified BUILD INPUT
-# captured off the wire, and `pretext.lib.js` is @chenglou/pretext, bundled by
-# tools/vendor-pretext.ts and vendored same-origin so /garage/pretext can load it
-# under `script-src 'self'`. Linting either one reports on somebody else's
-# minifier.
-ignorePatterns = ["src/dict/a-dict/**", "src/client/garage/pretext.lib.js", ".build/**"]
+# `a-dict` holds committed JavaScript that nobody here authored: the shell
+# dictionary snapshots, which are minified BUILD INPUT captured off the wire.
+# Linting it reports on somebody else's minifier.
+ignorePatterns = ["src/dict/a-dict/**", ".build/**"]
 
 # A suppression that no longer suppresses anything is a claim about the code that
 # has quietly stopped being true, and every one in this tree carries a reason
@@ -251,6 +259,12 @@ correctness = "error"
 # A ternary used as a statement for its side effects is the house form for every
 # tier of that script. allowShortCircuit covers the `x && f()` twin.
 "no-unused-expressions" = ["error", { allowTernary = true, allowShortCircuit = true }]
+
+# An empty block is a branch, loop or function body that was meant to do
+# something and does nothing. A catch that survives a failure on purpose says
+# why inside its braces, so the reason sits where the next reader of that
+# catch looks. One of Bun's held-back defaults, adopted.
+"no-empty" = "error"
 
 # OFF because its AUTOFIX introduced a real regression here, measured
 # 2026-08-14. In webmention.js the spread is load-bearing:
@@ -351,6 +365,47 @@ correctness = "error"
 # failure. 0 findings, measured 2026-08-27; it fires on a two-member union
 # missing a case.
 "typescript/switch-exhaustiveness-check" = "error"
+
+# An assertion that changes nothing still reads as a claim someone checked, and
+# `querySelector(s) as T | null` is a cast where `querySelector<T>(s)` asks the
+# overload. Taken from @cloudflare/oxlint-config 0.1.0, and one of the Bun
+# defaults held back below until now. 74 findings, measured 2026-11-20: 53
+# removed by --fix, 21 moved into the call's type argument. --fix also removed
+# 5 the checker still needed (two literal-union ternaries in github.ts, three
+# `new Set(...) as Set<string>` in apply-infra.ts); the linter's type engine read
+# those as redundant and bun check didn't. They now say it with a return type
+# and `new Set<string>(...)`. Read a --fix diff against typecheck before
+# trusting it. It fires on a planted `("a" as string)`.
+"@typescript-eslint/no-unnecessary-type-assertion" = "error"
+
+# One way to import a type: `import type { T }` on its own line, never
+# `import { a, type T }`. Under verbatimModuleSyntax the top-level form is the
+# one that says the whole statement erases. Taken from @cloudflare/oxlint-config
+# 0.1.0. 96 findings in 57 files, measured 2026-11-20, all mixed imports that
+# --fix split into a value import and a type import. None imported types alone,
+# so no runtime import moved. It fires on a planted `import { a, type B }`.
+"import/consistent-type-specifier-style" = ["error", "prefer-top-level"]
+# A value returned from a Promise executor goes nowhere: `return reject(e)` or
+# `(r) => setTimeout(r, ms)` reads as if the return settled something. Taken
+# from @cloudflare/oxlint-config 0.1.0. 30 findings, measured 2026-11-20: 27
+# concise arrows now have block bodies, and lens-wire.ts's three early exits
+# call reject or resolve, then return. It fires on a planted
+# `new Promise((r) => setTimeout(r, 1))`.
+"no-promise-executor-return" = "error"
+# A type reaches a file through `import type`, so a reader sees at the top what
+# the file depends on and the build can drop it without asking. Taken from
+# @cloudflare/oxlint-config 0.1.0. 28 findings, measured 2026-11-20: 3 value
+# imports of `Html` that only typed something, now `import type` by --fix, and
+# 25 inline `import("...").T` annotations, now named in a top-level
+# `import type`. It fires on a planted `let x: import("./a.ts").A`.
+"typescript/consistent-type-imports" = "error"
+# A rejection callback's parameter is `any` unless it says otherwise, so
+# `.catch((e) => e.message)` type-checks and prints `undefined` when the
+# rejection isn't an Error. Taken from @cloudflare/oxlint-config 0.1.0. 26
+# findings, measured 2026-11-20. 25 now say `: unknown`, and the 12 that read a
+# field narrow first, keeping their output; the 26th is in a frozen fixture,
+# exempt below.
+"typescript/use-unknown-in-catch-callback-variable" = "error"
 # An array built only to answer `.includes()` is a Set that pays a linear scan
 # on every lookup. Taken from @cloudflare/oxlint-config 0.1.0. 15 findings,
 # measured 2026-11-20, all fixed. The rule can't see types: it reads any
@@ -417,7 +472,6 @@ correctness = "error"
 "no-redeclare" = "off"
 "no-undef" = "off"
 "no-case-declarations" = "off"
-"no-empty" = "off"
 "no-octal" = "off"
 "no-prototype-builtins" = "off"
 "no-regex-spaces" = "off"
@@ -433,7 +487,6 @@ correctness = "error"
 "@typescript-eslint/no-empty-object-type" = "off"
 "@typescript-eslint/no-explicit-any" = "off"
 "@typescript-eslint/no-namespace" = "off"
-"@typescript-eslint/no-unnecessary-type-assertion" = "off"
 "@typescript-eslint/no-unnecessary-type-constraint" = "off"
 "@typescript-eslint/no-unsafe-argument" = "off"
 "@typescript-eslint/no-unsafe-assignment" = "off"
@@ -578,3 +631,15 @@ files = ["**/test/**", "**/*.test.*", "tools/tests/contract-shared.ts"]
 files = ["cal/test/**"]
 [lint.overrides.rules]
 "typescript/await-thenable" = "off"
+
+# The minifier fixtures are frozen bytes: tools/lib/upstream-watches.ts measures
+# oxc-minify's brotli output on exactly these files against SWC's 5,786 B, so an
+# edit would move the number it compares. They're also JavaScript, where the
+# `: unknown` this rule asks for can't be written. no-empty is off for the same
+# frozen bytes: their 3 empty catches are copies of src/client code that carries
+# the reason.
+[[lint.overrides]]
+files = ["tools/fixtures/minify-parity/**"]
+[lint.overrides.rules]
+"typescript/use-unknown-in-catch-callback-variable" = "off"
+"no-empty" = "off"

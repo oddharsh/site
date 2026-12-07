@@ -32,13 +32,14 @@ function d1(db = new DatabaseSync(":memory:")) {
 }
 
 // One database for the file: ensureTable remembers per isolate that it ran.
+// The table comes from the migration up front, because the cap test writes
+// with raw SQL and --randomize can run it before any signature has created
+// the table lazily (issue 1599).
 const DB = d1();
+DB.raw.exec(readFileSync("./migrations/0003_guestbook.sql", "utf8"));
 const env = { SOCIAL_DB: DB };
 
-function signRequest(
-  body: unknown,
-  { ip = "203.0.113.7", ua = "ExampleAgent/1.0", headers = {} as Record<string, string>, cf = {} as Record<string, unknown> } = {},
-) {
+function signRequest(body: unknown, { ip = "203.0.113.7", ua = "ExampleAgent/1.0", headers = {}, cf = {} } = {}) {
   const req = new Request("https://aadhar.sh/guestbook", {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": ip, "user-agent": ua, ...headers },
@@ -73,11 +74,16 @@ test("a signature records what the server saw, and ignores what the body claims 
 
 test("one entry per name, address and day; a second name from the same address still signs", async () => {
   const { handleGuestbook } = await gb();
-  const again = await handleGuestbook(signRequest({ name: "ExampleAgent", purpose: "back for more" }), env);
+  // An address no other test signs from, so the file's shared database holds
+  // nothing for it whatever order --randomize runs the tests in.
+  const ip = "203.0.113.71";
+  const first = await handleGuestbook(signRequest({ name: "ExampleAgent", purpose: "first visit" }, { ip }), env);
+  assert.equal(first.status, 201);
+  const again = await handleGuestbook(signRequest({ name: "ExampleAgent", purpose: "back for more" }, { ip }), env);
   assert.equal(again.status, 409);
-  const other = await handleGuestbook(signRequest({ name: "OtherAgent", purpose: "checking robots.txt" }), env);
+  const other = await handleGuestbook(signRequest({ name: "OtherAgent", purpose: "checking robots.txt" }, { ip }), env);
   assert.equal(other.status, 201);
-  const n = DB.raw.prepare("SELECT count(*) AS n FROM guestbook").get() as { n: number };
+  const n = DB.raw.prepare("SELECT count(*) AS n FROM guestbook WHERE ip = ?").get(ip) as { n: number };
   assert.equal(n.n, 2, "the refused signature wrote nothing");
 });
 

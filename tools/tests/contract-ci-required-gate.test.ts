@@ -18,8 +18,9 @@ const workflow = JSON.parse(
 );
 
 // The suite step: `bun run test`, narrowed on a pull request to the files its
-// diff can reach (tools/test-inputs.ts), and whole everywhere else.
-const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json";
+// diff can reach (tools/test-inputs.ts) plus 1 in 5 of the rest, and whole
+// everywhere else.
+const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json --sample 5";
 
 test("only a pull request restores the map that narrows the suite, so main runs all of it", () => {
   const { steps } = workflow.jobs.validate;
@@ -46,8 +47,14 @@ test("CI is one required job named validate that cannot be skipped or softened",
   // `browser-check` (2026-11-10) opens every page in Chrome and reads sideways
   // scroll, layout shift, early Intl and uncaught errors (gotchas 92, 97, 98).
   // A page that fails one is a bug to fix, and it reports on the same terms.
-  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "attest"]);
-  for (const name of ["cpu-sweep", "controls", "browser-check"]) {
+  // `act-check` (2026-11-20) operates every control on every page once and
+  // reads what each press caused (gotcha 108). A dead button is a bug to fix
+  // too, and it reports the same way.
+  // `routes-remote` (2026-12-05) probes the route oracle's remote rows on the
+  // pull request's preview URL. Production content moving under a row is a
+  // finding, so it reports the same way too.
+  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "attest"]);
+  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote"]) {
     const job = workflow.jobs[name];
     assert.equal(job["continue-on-error"], true, `${name} may fail its job, never the run promote-production waits on`);
     assert.equal(job.needs, undefined, `nothing waits on ${name}, and it waits on nothing`);
@@ -130,7 +137,7 @@ test("background steps keep the three ordering edges and all join before the job
   const cut = steps.findIndex((step) => String(step.run ?? "").startsWith("bun run served:manifest"));
   assert.ok(cut >= 0 && built(cut), "the manifest is cut from a finished build");
   assert.ok(built(at(SUITE)), "the suite must start after the build it reads");
-  assert.ok(built(at("bun run routes:check --prebuilt .build/.perfbudget")), "the route oracle loads the build's bundle");
+  assert.ok(built(at("bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle")), "the route oracle loads the build's bundle");
 
   // lint and typecheck both open with the generator; it finishes, once, first.
   const gen = at("bun tools/gen-runtime-types.ts");

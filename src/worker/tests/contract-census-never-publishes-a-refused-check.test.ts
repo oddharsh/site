@@ -1,7 +1,9 @@
 // ── the census never publishes a check the platform refused ──────────────────
 import { execFileSync } from "node:child_process";
-import { configText, inTestsDir, ROOT, assert, readFile, test } from "../../../tools/tests/contract-shared.ts";
+import { ROOT, assert, readFile, test } from "../../../tools/tests/contract-shared.ts";
 import { CENSUS_ROSTER, censusCapHit, censusInstanceId } from "../census.ts";
+import { configText } from "../../../tools/tests/contract-config.ts";
+import { inTestsDir } from "../../../tools/lib/test-roots.ts";
 
 // THE BUG THIS PINS. Every probe in lens.ts catches its own error and returns
 // `{ ok: false, error }`, which downstream reads as "this door is absent". That
@@ -105,9 +107,8 @@ test("the cron dispatches and never scans in-line", async () => {
 
 test("the Workflow class is exported from the entrypoint and bound in the site config", async () => {
   // A `workflows` binding names a class_name that must resolve on the deployed
-  // Worker. It resolves through the entrypoint's re-export, the same way
-  // BookingWorkflow does, and a class that is bound
-  // but not exported fails at startup rather than at review.
+  // Worker. It resolves through the entrypoint's re-export, and a class that
+  // is bound but not exported fails at startup rather than at review.
   const index = await readFile(new URL("src/worker/index.ts", ROOT), "utf8");
   assert.match(
     index,

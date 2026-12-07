@@ -5,7 +5,7 @@
 // read it on a GitHub runner at 4x throttle as layout shift on /coffee,
 // /lwe/dac, /garage/resample and four more, on about 1 load in 2. DESKTOP_HOLD
 // holds the first frame until #axp-icons, the element after the window, is
-// parsed (gen-desktop-partial.ts has the measurements).
+// parsed (gen-desktop-partial.ts has the measurements; gotcha 136).
 //
 // Every renderer that ships the desktop chrome is separate code, so each one is
 // rendered here: a new scaffold that copies DESKTOP_CHROME without the hold

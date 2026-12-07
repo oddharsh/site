@@ -66,7 +66,6 @@ const EXCLUDE = new Set(["garage-vt-b", "garage-vt-check"]);
 // renders empty on load.
 const HERO = {
   // ── garage ──────────────────────────────────────────────────────────────
-  "garage-blueprint": { hero: [".map"] },
   "garage-chunks": { hero: [".method", "#cdc-chunks"] },
   "garage-cloudflare": { hero: [".cf-feat", ".demo"] },
   // These three name their demo wrappers rather than reusing `.demo`, so the
@@ -76,26 +75,21 @@ const HERO = {
   // a whole-window card reads as a screenshot of a browser rather than this
   // file's house style, which is one demo panel floated on the desktop.
   "garage-compression": { hero: [".cmp"] },
-  "garage-octane": { hero: [".oct-demo"] },
   "garage-pqc": { hero: [".pqc-demo"] },
   // .enc-grid is the eleven-card encoder grid. Until 2026-10-23 this named
   // ".demo" and ".sample-grid", neither of which the page has, so the card
   // came from the FALLBACK sweep. Its og:video clip records the same grid.
   "garage-encoding": { hero: [".enc-grid"] },
-  // Three more that name their own demo wrapper, for the reason above.
-  // hidden-flags has two .hf-demo blocks and the first is the inventory,
-  // which is the one worth unfurling.
-  "garage-hidden-flags": { hero: [".hf-demo"] },
-  "garage-typed-config": { hero: [".tc-demo"] },
+  // One more that names its own demo wrapper, for the reason above.
   "garage-useragent": { hero: [".ua-demo"] },
-  "garage-gpt56": { hero: [".workbench"] },
+  // The tab bench holds both twins with their labels; .workbench alone reads as gpt56.
+  // An aria-label, because 5e renames a class nothing else in the tree names (gotcha 113).
+  "garage-html-over-js": { hero: ["section[aria-label^='tabs:']"] },
   "garage-horizon": { hero: [".demo"] },
   "garage-iroh": { hero: [".demo", ".idlabel"] },
   "garage-masonry": { hero: [".sheet.masonry", ".masonry"] },
-  "garage-pretext": { hero: [".float-stage", "#float-canvas"] },
   "garage-safari27": { hero: [".demo"] },
   "garage-scroll": { hero: [".luna-scroller", ".scroll-room"] },
-  "garage-teardown": { hero: [".demo"] },
   // The fallback was ".recipe-grid" until 2026-10-23, which exists only inside
   // #photo-tip while a .fuji-slot is hovered, so it could never match a capture.
   // #balloon-row is the XP balloon list, static markup with no fetch.
@@ -553,7 +547,7 @@ async function main() {
   if (ok < results.length) process.exitCode = 1;
 }
 
-main().catch((e) => {
+main().catch((e: unknown) => {
   console.error(e);
   process.exit(1);
 });

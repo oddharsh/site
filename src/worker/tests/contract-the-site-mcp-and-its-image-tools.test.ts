@@ -1,22 +1,11 @@
 // ── the site MCP, its image workbench and the representation vault ──────────
-import {
-  MODERN_META,
-  SITE_MCP_TOOLS,
-  assert,
-  context,
-  fakeImages,
-  handleSiteMcp,
-  mcpPost,
-  readFileSync,
-  representationD1,
-  staticAssets,
-  test,
-} from "../../../tools/tests/contract-shared.ts";
+import { MODERN_META, assert, context, fakeImages, mcpPost, readFileSync, representationD1, staticAssets, test } from "../../../tools/tests/contract-shared.ts";
 import { imageCompare, photoRecipe } from "../image-tools.ts";
 import { _resetSearchIndex } from "../search.ts";
 import { buildImageFingerprints } from "../../../tools/lib/photo-indexes.ts";
 import { createHash } from "node:crypto";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
+import { MCP_TOOLS as SITE_MCP_TOOLS, handleSiteMcp } from "../mcp.ts";
 
 // Moved out of the interaction-recipes file on 2026-10-24, where they had
 // accumulated: none of them is about /lens, so a change to /lens must never be
@@ -98,7 +87,9 @@ test("MCP tools publish honest client metadata for calling and WebMCP", async ()
       },
       `${tool.name} annotations must be explicit`,
     );
-    assert.deepEqual(tool.outputSchema, { type: "object", additionalProperties: true }, `${tool.name} needs an object output schema`);
+    // MCP requires an object at the root; which fields a tool names is pinned in
+    // contract-mcp-tools-share-their-rest-schemas, against the tool's real result.
+    assert.equal(tool.outputSchema.type, "object", `${tool.name} needs an object output schema`);
     // A write must ALSO say so in its description, because Cloudflare's WebMCP
     // bridge registers {name, description, inputSchema, execute} and drops
     // `annotations` entirely — a browser agent never sees the flags asserted
@@ -112,6 +103,12 @@ test("MCP tools publish honest client metadata for calling and WebMCP", async ()
         ? `${tool.name} writes, so its description must carry the "Writes:" clause the WebMCP bridge can actually see`
         : `${tool.name} is read-only but its description claims it writes`,
     );
+    // An agent fills arguments from these descriptions alone. ora's WebMCP audit
+    // (webmcp.ora.ai, read 2026-11-26) flagged 14 of 25 tools for undescribed
+    // parameters, 10 of them on image_transform.
+    for (const [param, schema] of Object.entries(tool.inputSchema.properties ?? {})) {
+      assert.ok((schema as { description?: string }).description?.trim(), `${tool.name}.${param} needs a description an agent can fill it from`);
+    }
   }
   assert.equal(listed.find((tool) => tool.name === "lens_inspect").annotations.openWorldHint, true);
   assert.equal(listed.find((tool) => tool.name === "search_site").annotations.openWorldHint, false);
@@ -186,7 +183,9 @@ test("image_compare encodes independent formats in one binding latency window", 
           async output(options) {
             active++;
             peak = Math.max(peak, active);
-            await new Promise((resolve) => setTimeout(resolve, 10));
+            await new Promise((resolve) => {
+              setTimeout(resolve, 10);
+            });
             active--;
             return { response: () => new Response(bytesFor(options.format.replace("image/", "")), { headers: { "content-type": options.format } }) };
           },
@@ -284,7 +283,9 @@ test("photo_recipe fetches only the indexes its lookup can use, without a serial
         paths.push(path);
         active++;
         peak = Math.max(peak, active);
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
         active--;
         return Response.json(files[path]);
       },
@@ -317,7 +318,9 @@ test("representation vault stores normalized snapshots and compares digests", as
     "https://example.com/page": async () => {
       active++;
       peak = Math.max(peak, active);
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
       active--;
       return new Response(`<!doctype html><title>${version}</title><p>${version}</p>`, {
         headers: { "content-type": "text/html; charset=utf-8", etag: `"${version}"`, "cache-control": "public, max-age=60" },

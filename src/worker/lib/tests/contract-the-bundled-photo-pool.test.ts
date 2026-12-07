@@ -1,22 +1,9 @@
 // ── the bundled photo pool ──────────────────────────────────────────
-import {
-  configText,
-  testGlobals,
-  ROOT,
-  assert,
-  cachedRender,
-  derivePhotoPool,
-  existsSync,
-  handleImagesManifest,
-  ifNoneMatchMatches,
-  notModifiedIfFresh,
-  readFile,
-  readFileSync,
-  readdir,
-  renderPhotoSlots,
-  test,
-  withWeakEtag,
-} from "../../../../tools/tests/contract-shared.ts";
+import { testGlobals, ROOT, assert, existsSync, readFile, readFileSync, readdir, test } from "../../../../tools/tests/contract-shared.ts";
+import { configText } from "../../../../tools/tests/contract-config.ts";
+import { cachedRender, ifNoneMatchMatches, notModifiedIfFresh, withWeakEtag } from "../cache.ts";
+import { derivePhotoPool, handleImagesManifest } from "../../photos.ts";
+import { renderPhotoSlots } from "../photo-grid.ts";
 
 // The pool is BUILD DATA: photos.ts imports photo-index.json + hashes.json and
 // derives the render-ready rows at module scope. These tests run the real
@@ -116,7 +103,6 @@ test("both homepage fragments are preloaded, and the reason that is free still h
 test("homepage selects 12 photos and transfers all of them", async () => {
   const worker = await readFile(new URL("src/worker/home.ts", ROOT), "utf8");
   const page = await readFile(new URL("src/pages/index.html", ROOT), "utf8");
-  const luna = await readFile(new URL("src/styles/luna.css", ROOT), "utf8");
   const nav = await readFile(new URL("src/client/nav.ts", ROOT), "utf8");
   const hoist = await readFile(new URL("src/client/hoist.ts", ROOT), "utf8");
   const tooltip = await readFile(new URL("src/client/tooltip.ts", ROOT), "utf8");
@@ -282,7 +268,7 @@ test("homepage selects 12 photos and transfers all of them", async () => {
   // to alternate auto/pointer under a moving cursor even though one hover system
   // owned the whole region.
   assert.match(page, /\.photos\s*\{[^}]*cursor:\s*pointer/s);
-  assert.match(luna, /\.np-list li\[data-track-title\]\s*\{\s*cursor:\s*pointer;\s*\}/);
+  assert.match(await readFile(new URL("src/styles/home-music.css", ROOT), "utf8"), /\.np-list li\[data-track-title\]\s*\{\s*cursor:\s*pointer;\s*\}/);
 
   assert.doesNotMatch(worker, /rel="preload" as="image"/, "a non-LCP random photo must not consume the preload lane");
   // The random twelve arrive through the one island script, byte-identical to
@@ -319,8 +305,8 @@ test("homepage selects 12 photos and transfers all of them", async () => {
     page.indexOf('type="application/ld+json"') > page.indexOf('<section class="now-playing"'),
     "non-rendering JSON-LD belongs after the visible homepage content",
   );
-  assert.match(luna, /homepage music island \(below the fold\)/);
-  assert.match(luna, /homepage hover island \(non-critical\)/);
+  assert.match(page, /href="\/home-music\.css"/);
+  assert.match(page, /sheet\.href = "\/tooltip\.css"/);
 });
 
 test("the packed histogram survives the round trip tooltip.js and build.ts do", async () => {
@@ -448,8 +434,7 @@ test("browser RUM and its ledger proxy stay fully removed", async () => {
   // 2026-09-28): a RUM marker would be written into the source, not the projection.
   const wrangler = (await readFile(new URL("cloudflare.config.ts", ROOT), "utf8")) + (await readFile(new URL("wrangler.config.ts", ROOT), "utf8"));
   // Local dev's overlay is authored source too, so it is scanned as text.
-  const wranglerDev =
-    (await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8")) + (await readFile(new URL("config/dev/wrangler.config.ts", ROOT), "utf8"));
+  const wranglerDev = await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8");
   const headers = await readFile(new URL("public/_headers", ROOT), "utf8");
   const whoareyou = await readFile(new URL("src/worker/whoareyou.ts", ROOT), "utf8");
   const whoareyouMd = await readFile(new URL("src/content/md/whoareyou.md", ROOT), "utf8");
@@ -512,7 +497,7 @@ test("browser RUM and its ledger proxy stay fully removed", async () => {
 // plan from tools/lib/served-tree.ts, and contract-served-tree-plan.test.ts
 // runs both adapters against it. What stays here is the wiring around the farm:
 // the dev config serves it, the dev scripts stage it, and git ignores it.
-test("local dev serves the staged farm, and stages it before wrangler boots", async () => {
+test("local dev serves the staged farm, and stages it before the dev server boots", async () => {
   const { parseJsonc } = await import("../../../../tools/lib/jsonc.ts");
   const { ASSET_ROOTS, FARM } = await import("../../../../tools/dev-stage.ts");
   const { STAGED_ROOTS } = await import("../../../../tools/lib/served-tree.ts");
@@ -533,11 +518,10 @@ test("local dev serves the staged farm, and stages it before wrangler boots", as
   // The RUNNER is not the point of these assertions; staging before a dev
   // server boots is. Pinning it to one interpreter is what made a toolchain
   // swap fail a test about dev-server ordering.
-  assert.match(pkg.scripts["dev:remote"], /(node|bun) tools\/dev-stage\.ts/, "dev:remote must stage the farm before booting wrangler");
   assert.match(pkg.scripts.dev, /(node|bun) tools\/dev\.ts/, "dev runs through tools/dev.ts");
   const launcher = await readFile(new URL("tools/dev.ts", ROOT), "utf8");
   const staged = launcher.indexOf("await stage()");
-  assert.ok(staged > 0 && staged < launcher.indexOf("spawn("), "tools/dev.ts must stage the farm before it spawns either dev server");
+  assert.ok(staged > 0 && staged < launcher.indexOf("startWorkerd("), "tools/dev.ts must stage the farm before it boots workerd");
 
   // It must never be committed: it is a tree of symlinks into the source, so a
   // checkout that carried it would go stale silently rather than break.
@@ -550,7 +534,13 @@ test("production minifies the Worker without obscuring deployed stack traces", a
   const production = parseJsonc(await configText("cloudflare.config.ts"));
   const development = parseJsonc(await configText("config/dev"));
 
-  assert.equal(production.minify, true, "production should upload the smaller minified Worker bundle");
+  // The build minifies the Worker itself (tools/build.ts step 9) and wrangler
+  // uploads that file as it is, so wrangler's own `minify` is absent.
+  const { WORKER_OXC_OPTIONS } = await import("../../../../tools/lib/worker-bundle.ts");
+  assert.equal(production.no_bundle, true, "production uploads the build's bundle rather than re-bundling it");
+  assert.equal(production.minify, undefined, "wrangler's minify does nothing to a file it does not bundle");
+  assert.equal(WORKER_OXC_OPTIONS.mangle.toplevel, true, "production should upload the smaller minified Worker bundle");
+  assert.ok(WORKER_OXC_OPTIONS.compress && WORKER_OXC_OPTIONS.sourcemap, "the build compresses and keeps a map to compose");
   assert.equal(production.upload_source_maps, true, "production minification must keep original stack locations available to Workers Logs");
   assert.ok(!development.minify, "local development should keep readable code and its faster edit/reload loop");
   assert.ok(!development.upload_source_maps, "local source locations need no separately uploaded map");

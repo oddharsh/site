@@ -15,7 +15,7 @@ for instance:
 * `tools/` is every dev tool, including the build; the test suite lives in `tools/tests/`. none of it ships
 * `config/` is wrangler's neighbours: declared infra, the surface registry, tsconfig
 * `docs/` is the long runbooks. `CLAUDE.md` is the architecture doc and the thing agents read
-* `cal/` and `serendipity/` are apps the site worker bundles; `counter/`, `cf-garage/`, `lwe-ask/` and `lens-reader/` deploy on their own (the last three use wrangler's experimental TypeScript config, so their config-reading wrangler commands want `--x-new-config`)
+* `cal/` and `serendipity/` are apps the site worker bundles; `counter/`, `cf-garage/`, `lwe-ask/` and `lens-reader/` deploy on their own (all four use wrangler's experimental TypeScript config, so their config-reading wrangler commands want `--x-new-config`)
 * `pipelines/` generates the garage and lwe pages, `design/` is the luna design system
 
 both wrangler configs stay at the root because workers builds runs from there.

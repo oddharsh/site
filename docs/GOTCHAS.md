@@ -94,8 +94,8 @@ skips it.
     covered documents. Event-handler attributes can't be hashed and fail the
     build. Worker-rendered `lunaPage` output hashes its own. Island fragments
     (`islandResponse`, cal's slot list) send `script-src 'self'` with no
-    hashes, since `innerHTML` never runs their scripts. `bun run csp:sweep` is
-    the browser check; perturb one script as its control.
+    hashes, since `innerHTML` never runs their scripts. `bun run browser:check` is
+    the browser check: it records every `securitypolicyviolation` on every page.
     Checked by: `src/worker/tests/contract-worker-pages-hash-their-inline-scripts.test.ts`.
 
 18. **`scrollbar-color` inherits and disables `::-webkit-scrollbar` rules.**
@@ -164,8 +164,11 @@ skips it.
     Checked by: nothing (judgment).
 
 32. **`bun run pages:check` lints page text and is required.** It bans em
-    dashes, AI filler and "X, not Y" negations, but only in the quiz and
-    editorial fields; lint your own diff for the rest. #1001 folded CI into
+    dashes in the prose of every static page and every document the Worker
+    renders (`tools/lib/prose-dashes.ts` says what counts, since 2026-11-28),
+    and bans AI filler and "X, not Y" negations in the quiz and editorial
+    fields only; lint your own diff for the rest. A tool frame shown only for
+    an inspected target is out of its reach. #1001 folded CI into
     one job on 2026-09-28 and left it out until 2026-10-14; `contract-ci-required-gate` now fails
     if `validate` stops running it.
     Checked by: `tools/check-page-contracts.ts`, `tools/tests/contract-ci-required-gate.test.ts`.
@@ -208,8 +211,25 @@ skips it.
 38. **Bun is the toolchain; node stays for wrangler and the route oracle.**
     Wrangler refuses some subcommands under bun, and miniflare's
     `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
-    (oven-sh/bun#39247). Bun tests that dispatch through the harness wrap
-    their body in `underNode()`. Check support per command, never per tool.
+    (oven-sh/bun#39247). The contract tests that dispatched through the
+    harness wrapped their body in `underNode()` until 2026-12-05, when they
+    moved to bare workerd (`bootWorker`) and to bun. Check support per
+    command, never per tool.
+    Wrangler's `createTestHarness()` hits the same bug: under bun it answers
+    every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
+    bun 1.4.4, node 26.13.1). `canary-wrangler.ts` still runs it on node.
+    `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
+    bare workerd boot (tools/lib/workerd-boot.ts), `routes:check:remote` on
+    2026-12-05 for a preview URL, `test:workerd` for `workerd test`, and the
+    zstd and Temporal probes on 2026-12-05 (tools/lib/workerd-probe.ts); under
+    bun, the harness had made `browser:check` read the 503 as an unstyled page
+    and exit 2 (BLIND). The served diff `browser:check` and `act:check` run
+    under --changed, `tools/served-pages.ts` in a node child per checkout, left
+    on 2026-12-05 for two in-process workerd boots (`servedChange` in
+    tools/lib/browser-pages.ts).
+    When the `fetch-honours-dispatcher` watch in
+    `tools/lib/upstream-watches.ts` reads landed, rerun the canary harness under bun.
+    `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 
 39. **A dev server on your port may belong to another checkout.** Check the
@@ -260,8 +280,7 @@ skips it.
     it.** `cloudflare.config.ts` + `wrangler.config.ts` are projected by
     `tools/lib/site-config.ts` to a gitignored `.wrangler.site.jsonc`. Use
     `bun run wrangler:site <command>`; tools use `siteWranglerArgs()`. Local
-    dev is `config/dev/`, an overlay `cf dev` reads natively (`tools/dev.ts`);
-    only `dev:remote` still projects it to `.wrangler.dev.jsonc`.
+    dev is `config/dev/`, an overlay `tools/dev.ts` boots in bare workerd.
     Checked by: nothing (fails loudly).
 
 49. **Read bun test's counts from its summary rows, never from anywhere in the
@@ -271,24 +290,31 @@ skips it.
     count with no `(fail)` row beside it is the tell.
     Checked by: `tools/tests/contract-the-bun-pin-is-declared-once.test.ts`.
 
-50. **`cf` can't replace wrangler here yet; it runs wrangler underneath.**
-    Audited on cf 1.0.0-beta.12 (2026-10-05). `cf build` and `cf dev` print
-    "Delegating to Wrangler" and spawn the project's own wrangler, so the pin
-    stays either way. `cf deploy` and `cf workers versions create` hardcode
-    `resourcesProvision: true` and `experimentalAutoCreate: true` (in cf's
-    `deploy-input` chunk) with no flag to turn them off, which breaks the
-    rule that no deploy path creates resources. The tests, `routes:check` and
-    `gen-runtime-types` use wrangler as a library (`createTestHarness`,
-    `wrangler types`), which cf has no stand-in for. And cf's CLI half pins its
-    own miniflare (5.20260930.0-alpha), a second workerd in the tree. Account
-    work goes through `cf` via `tools/lib/cf.ts` (deploy:promote, D1 reads,
-    KV seeding, Browser Run, Workers Builds), with two exceptions. The photo
+50. **`cf workers versions create` provisions, and no flag turns it off.**
+    Audited on cf 1.0.0-beta.12 (2026-10-05), re-audited on the tree pin
+    1.0.0-rc.7 (2026-12-06). The site publishes through cf since 2026-12-06:
+    `tools/build.ts` step 9 bundles the Worker, `tools/lib/build-output.ts`
+    lays it out as the Build Output tree, and `cf ... --prebuilt` uploads it, so cf never
+    delegates to wrangler on that path. `cf deploy` takes
+    `--provision=false`. `cf workers versions create` still hardcodes
+    `resourcesProvision: true` and `experimentalAutoCreate: true` and exits 1
+    on that flag, so a branch build would create any kv, d1, r2, queue or other
+    provisionable binding it can't find. `build-output.ts` refuses to write a
+    tree that leaves cf anything to create: kv and d1 need an id, r2 must name a
+    bucket `config/infra.json` declares, and a binding type it has no rule for
+    fails. What it can't see: an r2 bucket declared in infra.json but deleted
+    from the account gets re-created by a branch upload.
+    `cf build` and `cf dev` still delegate to wrangler, and the tests,
+    `routes:check` and `gen-runtime-types` still use wrangler as a library,
+    so the wrangler pin stays. Account work goes through `tools/lib/cf.ts` on
+    beta.12 (rc.7 dropped 5 subcommands it calls), with two exceptions. The photo
     upload stays on `wrangler r2 object put`, because `cf r2 objects put
     --dry-run` shows `/` in a key sent as `%2F`, and R2's API says slashes
     must go literally.
     The Workers AI evals keep `wrangler auth token`, because cf has no command
-    that prints its token. Re-audit when cf ships a no-provision switch.
-    Checked by: nothing (judgment).
+    that prints its token. Re-audit when `versions create` ships a
+    no-provision switch.
+    Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`.
 
 51. **A Rust compiler bump can fail strict Clippy on unchanged source.**
     Rust 1.99 adds `chunks_exact_to_as_chunks`; fixed-size pixel loops use
@@ -371,9 +397,13 @@ skips it.
     changed no Worker byte. Refitting the factor wouldn't have saved it: a
     factor is a model's usual runner, and this runner was unusual. The control's
     spread (its IQR) missed it too, at 0.30 ms, because a host that's slow all
-    over reads tight. Its median caught it, 33% over the reference where
-    ordinary runs stay within 16%, so `config/cpu-budget.json` `control` now
-    makes such a run inconclusive.
+    over reads tight. Its median caught that runner, 33% over its reference,
+    and missed the next ones: a slow 9V74 slows a 2 ms route less than a 15 ms
+    one, so on #1771's run the control read +6.5% while every heavy route read
+    1.24 to 1.40x and `/radar` failed. Now the heavy routes judge the host:
+    `config/cpu-budget.json` `reference` holds each one's usual median, and
+    a run whose routes read more than 15% off it, at the median ratio, is
+    inconclusive. The median keeps the route a PR slows from excusing itself.
     Checked by: `tools/tests/contract-cpu-sweep-can-tell-slow-from-fast.test.ts`.
 
 58. **Cloudflare's on-demand CPU profile reads wall time on a quiet Worker.**
@@ -400,9 +430,10 @@ skips it.
     clones clean and never saw it. All three call sites skip the guard under
     `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
     with no credential instead: refused with the tree, and past the guard to
-    the API-token error without it. The script now deletes the tree on every
-    run.
-    Checked by: `tools/gen-runtime-types.ts`.
+    the API-token error without it. Since 2026-12-07 the script writes cf-garage's
+    types with `cf workers types`, which writes no tree, and nothing here
+    builds cf-garage with wrangler; its deploy moves to cf in #2122.
+    Checked by: nothing (judgment).
 
 60. **An edge check that asserts an absence passes on any page that isn't
     production.** `infra:check`'s edge tier never asked who answered. On
@@ -864,8 +895,9 @@ skips it.
     all three. Writing 14 more that day found two live ones: gotcha 13's
     source walker had read security.ts's typed inits as Responses since
     #494 (70 days), and no check read the four deploy scripts outside
-    infra.json. Register a guard's control in `tools/lib/controls.ts` with
-    the words the guard prints, and run it before you call a check done. A
+    infra.json. Register a guard's control as its own file in
+    `tools/lib/controls/`, named for its id, with the words the guard
+    prints, and run it before you call a check done. A
     control that plants a new file marks it intent-to-add, the way CI sees
     it, unless it sets `untracked` to prove the local case (gotcha 91).
     Checked by: `tools/tests/contract-controls-still-apply.test.ts`, `tools/controls.ts`.
@@ -989,7 +1021,9 @@ skips it.
     real rows widened them, so a data table scrolls in its own box.
     `bun run browser:check` opens every manifest page in Chrome at 320, 360
     and 390px, plants a 600px block first to prove it can fail, and takes
-    `--base https://aadhar.sh` to read the deployment.
+    `--base https://aadhar.sh` to read the deployment, which
+    `production-browser.yml` does every night, since the rows change without
+    a deploy.
     Checked by: `tools/check-browser.ts`.
 
 98. **A script that builds what the reader is looking at moves the page
@@ -1130,7 +1164,445 @@ skips it.
     entry can retire then.
     Checked by: `src/worker/tests/contract-the-speculation-ledger.test.ts`.
 
-108. **On a slow CPU Chrome paints half a window, and the rest of the parse
+107. **The CPU sweep charges a route for node's platform code.** Each sample
+    is a fresh node process, and node implements `crypto.subtle` and body
+    streams in JS it loads and compiles per isolate, where workerd binds them
+    natively. #1746 put every POST body through `getReader()` and a SHA-256
+    (`readResponseCapped`), and from 2026-11-20 `POST /mcp search_site` read
+    14 to 22 ms against 9 to 12 before, failing 20 runs in a day on all three
+    CI models. The sweep now warms both in the timed isolate before timing,
+    as it does ICU (in a throwaway one, since ICU is per process), and
+    `--cold-platform` skips that, as the control. A warm-up also moves GC:
+    every byte allocated before the timed request decides whether a
+    scavenge lands inside it, and on CI three warm-up passes took
+    `/photos/query.json` from 13.9 to 17.4 ms. So the sample runs a minor
+    GC right before timing, as a fresh workerd isolate starts near empty.
+    A route that reaches another node-only lazy path pays it the same way:
+    compare its reading under node against workerd before trusting a jump.
+    Checked by: `tools/tests/contract-cpu-sweep-can-tell-slow-from-fast.test.ts`.
+108. **A check that stops when the page has loaded has read none of what
+    the page does.** `browser:check` reads 77 pages while they load; 44 of
+    them carry about 880 controls between them (sliders, filters, pickers,
+    demo buttons), and until 2026-11-20 nothing had operated one. `bun run
+    act:check` presses, slides, picks and types into each at 390px and reads
+    four things after: a thrown error, a press that caused nothing, one
+    task over 300 ms under 4x CPU throttle, a page left wider than the
+    phone. The first sweeps flagged 132 controls and then none: 519
+    operated, no error, no page widened, and nothing dead or slow that was
+    not built to be. Everything it flagged was the instrument, and each
+    fix is a rule it keeps: scroll a control to mid-screen and wait
+    before pressing it, since a lazy demo starts only when it nears the
+    screen and a `content-visibility` section moves the control as it
+    lands; close whatever the last press opened; give a press that has
+    caused nothing a second look 750 ms later; and call only a BUTTON dead,
+    since a field, slider, select or radio holds its value whether or not a
+    script answers; leave the shell's own DOM changes out, which made the
+    inert plant read alive in 1 run of 7; and make a slow press repeat on a
+    fresh page, since /garage/horizon's "Pop out" read 338 ms once and 136
+    to 187 ms in six presses alone. It plants four buttons in /search first (one throws, one
+    is inert, one spins 400 ms, one widens the page), and
+    `config/interaction-budget.json` holds the buttons that are inert or
+    slow on purpose. It runs against the local Worker only: it presses
+    everything, and a deployment has real writes behind some of it.
+    Checked by: `tools/check-interactions.ts`.
+
+109. **Chrome at 390px is not an iPhone.** Every phone reading
+    `browser:check` took until 2026-11-20 came from Chrome with a narrow
+    window, and every browser on an iPhone runs WebKit. WebKit draws text,
+    emoji and `<select>`s at other widths: 15 pages that passed in Chrome
+    scrolled sideways in WebKit at 320px (13 /lwe pages by 11px, on one
+    `nowrap` button labelled with an emoji; /access by 19px, on a select as
+    wide as its longest option; /garage/compression by 17px). `--engine
+    webkit` reads the phone widths there, in CI and in the nightly
+    production sweep. Three traps on the way: WebKit applies
+    `upgrade-insecure-requests` to http://127.0.0.1 where Chrome exempts
+    loopback, so every stylesheet failed a TLS handshake and the first
+    sweep read 77 UNSTYLED pages as 255 sideways scrolls, which is why the
+    check now refuses a control page whose taskbar is not `position:
+    fixed`; WebKit on Linux honours `::-webkit-scrollbar` where iOS
+    overlays, which read 16px of overflow no phone has; and WebKit has no
+    layout-shift entries and reports an inline handler's CSP violation only
+    when it fires, so those two readings are named as NOT READ there rather
+    than passed. Its fonts are still Linux's, so a pass is the conservative
+    reading here too.
+    Checked by: `tools/check-browser.ts`.
+
+110. **A control can work for a mouse and not exist for a keyboard or a
+    screen reader, and reading that from a script goes wrong three ways.**
+    `act:check` asks of every control whether Chrome's accessibility tree
+    names it, whether Tab can land on it, whether landing there draws
+    anything, and, for a control that is not a native one, whether Enter or
+    Space works it. All 519 controls passed on 2026-11-21, after three
+    wrong readings on the way. A scripted `focus()` after a press draws no
+    ring, since `:focus-visible` follows the last input: 406 of 519 read
+    ringless until the check forced the pseudo-class through the DevTools
+    protocol and compared what was drawn. A `content-visibility` section
+    that has not been scrolled to has no accessibility nodes: 27 buttons
+    with plain text labels on /garage/horizon read nameless from the top of
+    the page. And a modal the last press opened makes the rest of the page
+    inert, which reads as no name and no focus. So it scrolls to a control,
+    closes what is open, then reads. Parsing a name out of an ARIA
+    snapshot's YAML also failed, on every label holding a colon or an
+    apostrophe; the tree's own `name.value` does not. Four planted controls
+    prove each reading can fail, and three plain ones prove it can pass.
+    Checked by: `tools/check-interactions.ts`.
+
+111. **A helper every test imports makes its imports an input of every
+    test, and a directory listing is an input only of its names.** Traced
+    selection (`tools/test-inputs.ts`) reruns a test file when the diff
+    touches a path its trace opened, and bun opens every module a test
+    loads. Until 2026-11-22 `tools/tests/contract-shared.ts` re-exported 107
+    Worker and tool names beside `test` and `assert`, and all 263 tests that
+    import it loaded the Worker. It now imports node builtins and nothing
+    from the repo: a test imports a Worker name from the module that owns
+    it, and a shared helper that needs a repo module gets its own file
+    (`contract-config.ts`, `contract-terminal.ts`). That alone moved
+    nothing, because `bun test`'s discovery walk lists all 306 directories
+    for every file, and `select` matched any changed path against a listed
+    directory. A listing returns names, so it now matches only paths the
+    change adds, removes or renames. Replayed over the 40 merges to
+    39715522: 11,949 of 12,240 file runs before, 7,742 of 12,280 after; a
+    one-file edit to a route handler selects 45 to 158 files (median 49)
+    where it selected 306. The floor under a handler is real: 31
+    whole-tree scanners read every Worker file as text, 11 tests read the
+    build, and 7 always run. The control
+    `contract-shared-imports-a-worker-module` plants a re-export.
+    Checked by: `tools/tests/contract-the-shared-test-helpers-import-nothing-from-the-repo.test.ts`, `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+112. **A precompressed body is not what ships if a zone feature rewrites
+    HTML.** Cloudflare Fonts decodes an encoded response to look for
+    Google Fonts links, then re-encodes at the edge's own level and drops
+    the ETag. Rocket Loader, Automatic HTTPS Rewrites, Email Obfuscation,
+    Polish, JavaScript detections and RUM are on the same decompress list. Nothing on this
+    site's pages matches what they rewrite, so the bytes come back
+    identical and only the encoding changes, which is why it hid behind
+    `encodeBody: "manual"` (gotcha 13) doing its job in the Worker. On
+    2026-11-22 every built page with a q11 twin shipped 15 to 20% over it
+    (/garage/horizon 138,635 B against 113,173 B) with no validator
+    until Fonts went off at 03:09 UTC,
+    while the same version's workers.dev preview served the twin
+    exactly. dcz deltas pass through, because the edge cannot decode
+    them. Compare a page against its preview rather than against a local
+    q11, since the preview runs the same Worker without the zone. A
+    `-br` etag on `/` is the cheap tell: only the twin path mints one, and the edge check `html-twin-reaches-the-wire` (`bun run infra:check`) reads it.
+    Checked by: `config/infra.json`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`.
+113. **A built page ships short class names, so a check that greps one for an
+    authored class finds nothing.** Build step 5e renames 1,121 of the site's
+    1,724 class names across the staged tree (`tools/lib/class-names.ts`,
+    through spokeshave's census). `.window` stays `.window` only because
+    the census couldn't rule it out. `.title-bar` ships as a one- or
+    two-letter name. On 2026-11-22 two contract tests and two route-oracle
+    markers matched `axp-address`, `axp-here`, `xp-day-label` and
+    `tool-out` in built output, and all four failed on the first renamed
+    build. The build writes its map to `.build/class-names.json`, outside
+    the served tree. A check reading built pages, the built Worker's
+    responses or `/a/` assets looks a class up there first. A readable
+    `.src.*` twin keeps the authored names. A check that greps built output
+    for any other class name also needs a floor, the way the Explorer-chrome
+    test counts its matches, or it passes on zero. A build step after 5e
+    asks `servedClass`, and a browser tool that can't read the map names
+    its classes in `TOOLING_RESERVED` (`tools/lib/class-names.ts`), which
+    the rename leaves alone. The Explorer-chrome test's floor fails when
+    its lookup is dropped, and the route oracle's `/dict` and
+    `/coffee/slots.html` markers fail the same way.
+    Checked by: `src/worker/lib/tests/contract-explorer-chrome-escapes-a-heading-once.test.ts`, `tools/verify-routes.ts`.
+
+114. **In Workers Logs, a request's `accept-encoding` header is the edge's,
+    so every visitor seems to refuse dcz.** The Worker sees Accept-Encoding
+    after Cloudflare rewrites it (`src/worker/lib/assets.ts`, "A WORKER
+    CANNOT NEGOTIATE COMPRESSION"), and the log records that copy: in the week to
+    2026-11-22, no document row carried `dcz` there, while 109
+    of the same 474 rows carried the client's own `dcz` in
+    `cf.clientAcceptEncoding`. A traffic weight built on the header says no
+    visitor ever takes a dictionary delta. Read `cf.clientAcceptEncoding`,
+    and read `available-dictionary` beside it, since Chromium offers dcz only
+    with a dictionary to name. Two more traps sit in the same rows: the logs
+    are head-sampled (each row has `sampleInterval` 10, so weight by it,
+    never count rows), and of the 109 rows that held a dictionary that week,
+    93 were headless tools (browser:check, runtime-dcz-probe, curl), so a
+    dictionary is no proof of a person.
+    Checked by: `tools/tests/contract-user-bytes-prices-a-visit-by-what-the-visitor-holds.test.ts`.
+115. **A Bun worker whose module statically imports a top-level `await` drops
+    a message posted while that await settles.** Build step 5e proves its class
+    rename on a worker thread (`tools/lib/class-names-proof.ts`). The first
+    version imported `spokeshave/classes` at the top, and that module awaits
+    terser's files when it loads. A static import holds the worker's body
+    until the await settles, and the event loop runs in the meantime, so the
+    job the build posted was delivered with no `onmessage` set and was
+    dropped. No error, no close event: the proof never answered, and a
+    script waiting on it exited without printing. The handler is now set
+    first and imports the census inside it, and `proveRename` fails after 60
+    s with no answer rather than waiting forever. A worker that loads
+    anything asynchronous sets its handler before it loads.
+    Checked by: `tools/tests/contract-class-names-keep-page-edits-out-of-the-shell.test.ts`.
+116. **A readable twin keeps authored class names while its critical sheet
+    carries renamed selectors.** Deriving the twin's subset from its own
+    markup drops rules the served page keeps. CSS extraction exposed this on
+    2026-11-23 when `/lwe` first fit the non-blocking CSS budget: its served
+    document was 54,742 characters against a 54,610-character readable twin,
+    and the performance gate refused it. Match the served markup for both
+    derivations while preserving the twin's authored names. The served page
+    remains the source of truth for which critical rules apply.
+    Checked by: `tools/tests/contract-a-non-blocking-page-paints-from-a-subset-of-luna.test.ts`.
+117. **A control must supply the input its plant depends on.** Once `/search`
+    qualified for non-blocking CSS, holding its stylesheets no longer delayed
+    first paint, and the paint comparison correctly reported a blind control.
+    The control now serves a dedicated fixture with one blocking stylesheet;
+    real-page measurements still use their own markup. A serving control also
+    needs its own input: the WASM mutation previously passed without a build
+    because its only serving test skipped with the build-output test.
+    Checked by: `tools/paint-diff.ts`, `src/worker/tests/contract-static-text-assets-ship-their-q11-twin.test.ts`.
+118. **A quiz stylesheet can be useful without a quiz.** It also pauses the
+    parser below the first screen. A quiz-only eligibility guard removed an
+    805 B q11 request from five pages, but CI's nine paired cold loads found
+    Access first paint 116 ms later and Developers 56 ms later, with unchanged
+    CLS. Keep the measured parser policy until a replacement preserves that
+    early paint. The rejected guard remains a replayable experiment.
+    Checked by: `tools/tests/contract-long-pages-pause-below-the-screen.test.ts`.
+119. **A gate's failure detail keeps the end of stdout, not the error.** The
+    canary gates joined stderr, then stdout, and kept the last lines, so a
+    tool that prints a banner to stdout after failing hid its own error.
+    wrangler does: from 2026-11-16 to 2026-11-23 every red wrangler canary,
+    and issue #1718, gave `⛅️ wrangler 4.16x.0 (main)` as the reason, while
+    stderr said `Invalid discriminator value ... at worker.env.ANALYTICS.type`.
+    The pin sat a week behind (#1847). `tools/lib/output-tail.ts` now owns the
+    tail for both canaries: stderr's last visible lines, stdout only when
+    stderr is empty.
+    Checked by: `tools/tests/contract-a-failed-gate-reports-the-error-not-the-banner.test.ts`.
+120. **A dictionary delta needs the full advertised digest, including on a cache miss.**
+    Delta filenames once used only the first 16 hex digits of the SHA-256. Two
+    request headers can share those digits while naming different dictionaries,
+    so the second request selected a frame its browser could not decode. Delta
+    names now use all 64 digits; committed page snapshot names stay at 16. A
+    Brotli fallback also varies on `Available-Dictionary`, and a fallback for
+    an advertised hash sends `CDN-Cache-Control: no-store` so arbitrary hashes
+    do not each store a duplicate response at the edge. Browser cache policy
+    stays unchanged. Empty or already-encoded asset-layer deltas fall back too.
+    Checked by: `src/worker/lib/tests/contract-dictionary-names-agree-between-build-and-worker.test.ts`, `src/worker/lib/tests/contract-dictionary-fallbacks-keep-caches-safe.test.ts`.
+121. **Oxc reads the source type from the filename, and `module: false` does not override it.**
+    oxc-minify 0.160.0 parses a module when `module` is true and otherwise
+    asks the filename, and a name without a JS extension falls back to a
+    module (`napi/minify/src/lib.rs`, `SourceType::default()`). The inline
+    label `public/x.html inline <script>` has none, so from the start of step
+    7b's Oxc pass every inline script parsed as a strict module: block-level
+    functions lost Annex B hoisting, the mangler gave a block function the
+    name of an outer var, and in the browser the hoisted function overwrote
+    it. /lwe/fuse's "flash this build" threw `e.appendChild is not a function`
+    on 2026-11-27. Unread top-level vars were also deleted, since a module's
+    are private. `minifyJavaScript` now ends any other name in `.js`, which
+    Oxc parses as a script unless the source has `import` or `export`.
+    That guess runs the other way for `<script type="module">`, so step 7b
+    passes `module: true` from the tag instead of leaving it to Oxc.
+    act:check missed it: it moved the slider to 0 before pressing flash, and
+    flash returns early below the floor without calling `draw()`.
+    Checked by: `tools/tests/contract-inline-scripts-minify-as-classic-scripts.test.ts`.
+122. **A plant read after another plant can't see what only the first press
+    does.** nav.ts brings a window to the front on any press inside it that
+    isn't already on top, by writing its inline `z-index`. The window carries
+    no `axp-` name, so act:check counted that write as the first pressed
+    control's effect, and a dead first button read alive on every page. The
+    planted inert button never met it, because the planted thrower was
+    pressed before it and took the raise. A button planted first in
+    `/lwe/knots` read alive in 3 of 3 runs, credited with `attr:style` on
+    `div.window`. The observer now skips a window's style change when only
+    its `z-index` moved, and the inert plant is pressed first.
+    Checked by: `tools/check-interactions.ts`.
+123. **A minify differential across two picks needs `--classes` on every record.**
+    Build step 5e mints class names from the shipped scripts, so a changed
+    pick renames classes on every page. A plain `record` keeps the served
+    names, and on 2026-11-28 the nav-run.js re-pick read as 80 of 80 pages
+    differing, each at a renamed class, while `--classes` records read 4 of
+    80, none from the pick. The noise controls can't mask it, since every
+    picks-off record agrees on the old names. `record` now writes
+    `record.meta` (the flag and a digest of `.build/class-names.json`), and
+    `diff` refuses records whose class maps differ unless all used `--classes`.
+    Checked by: `tools/tests/contract-a-minify-diff-refuses-plain-records-across-class-maps.test.ts`.
+124. **`bun test`'s own discovery walk is in every test's trace.** Traced
+    selection records what each test process touched, and before `bun test`
+    opens the file it was given, its main thread lists the repo looking for
+    test files: 200 directory listings on 2026-12-02, the same 86 directories
+    for every one of 338 entries. Gotcha 111 stopped an edit in place from
+    matching a listing, but a file added or removed anywhere in those 86
+    still selected the whole suite, and every dictionary roll adds hashed
+    files under `src/dict`. `accesses()` now marks a listing the
+    first process makes before it opens the test file, and `entry()` drops
+    it. A new test file still runs, as one missing from the map. A test that
+    lists a directory itself does so after that open, and keeps it:
+    `contract-long-pages-fold-below-the-screen` lists `src/pages/garage` and
+    `src/pages/lwe`, both also in the walk, which is why subtracting what
+    every test shares would have been wrong. Replayed over the 242 merges
+    from 2026-11-18 to 12-02 against a trace of each rule: 54,608 of 81,796
+    file runs before (66.8%, median 338 a merge, 146 merges over 300),
+    35,065 after (42.9%, median 70, 68 over 300). The control
+    `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+125. **A page drawn from strangers' text is read empty locally, and unbroken
+    text spills out of a box without moving it.** The local harness starts
+    with empty D1, so `browser:check` read /guestbook's empty state and never
+    opened a Serendipity event page. Seeded with worst-case rows on
+    2026-12-02, all four seeded pages scrolled sideways at 320, 360 and 390px:
+    a 60-character guestbook name in a flex row and a 280-character note
+    (/guestbook 1522px wide in a 288px box), and on every event page a
+    contributor badge, an attendee name and a 136-character event title (up
+    to 1545px). The reading said "no leaf found" for most of them, because a
+    box that can't wrap its text keeps its width and lets the text overflow,
+    so no element's box sticks out. Visitor text now carries
+    `overflow-wrap: anywhere` on its container, `tools/lib/worst-case.ts`
+    seeds the stores before every local sweep (the guestbook through its own
+    POST route), and the reading names an element whose text spills. Two
+    limits: an element that clips on purpose (`.sub`'s ellipsis) is skipped,
+    and a header can't carry non-Latin-1 text, so the user agent stays ASCII.
+    The `guestbook-entry-text-unwrapped` control plants the unwrapped note.
+    Checked by: `tools/check-browser.ts`.
+126. **`bun test` reads its own config in every test's trace.** Before it
+    opens the file it was given, `bun test`'s main thread reads
+    `bunfig.toml`, `package.json` and `tsconfig.json` (traced 2026-12-03),
+    so all 338 entries read all three, and a new `[lint]` rule or a new
+    script selected the whole suite. On main from 2026-10-18 to 12-02,
+    `package.json` moved in 97 of 549 merges and `bunfig.toml` in 22.
+    `accesses()` now marks everything the first process touches before that
+    open as `startup`, and `entry()` drops the startup reads of `RUNNER`.
+    `select()` then runs everything for a `RUNNER` change only when
+    `inertConfig()` can't show the runner is blind to it: in `bunfig.toml`
+    a change outside `[lint*]` and `[fmt]`, in `package.json` the test
+    script or any key besides scripts, comments, the description and
+    dependency specs (whose names join the change's packages), and any
+    `tsconfig.json` change. 93 of those 97 and 18 of those 22 were inert.
+    A test that reads one itself, or a `bun` it spawns, still selects on
+    it: 49 entries read `package.json` after startup. Replayed over the 262
+    merges from 2026-11-18 to 12-03 against a local trace: 39,998 of 88,556
+    file runs before (45.2%, 77 merges over 300), 28,827 after (32.6%, 29
+    over 300). The controls `test-inputs-keeps-the-runner-config-read` and
+    `test-inputs-skips-a-runner-config-change` plant each half.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+127. **strace can print a child's `execve` before its parent's `clone`
+    returns.** `accesses()` placed each `git` call by its cwd map, and a child
+    the map hadn't met yet got the starting directory, which is this repo.
+    So a fixture repo's `git add` or `git rev-parse` read as a git call
+    here, and its test as always-run: `contract-conflict-triage-sees-what-github-cannot`
+    in every map (123 of its 251 git calls on 2026-12-04), and
+    `contract-remote-photo-workflow` in 6 of 8 traces under load. Those two
+    are 10.3 s of the suite's 72.7 s in `config/test-timings.json`, and
+    every PR ran them. `execve` prints no directory, but the loader's first
+    `openat(AT_FDCWD<dir>, ...)` does, before git's own `-C` chdir; a git
+    call now waits for that line, and the cwd map follows every
+    `AT_FDCWD<dir>` a process prints. Placing at the `execve`'s return alone
+    still misplaced 2 of the 8, whose whole `execve` printed ahead of the
+    clone. The control `test-inputs-places-git-by-the-cwd-map` drops the
+    kernel's placement.
+    Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+
+128. **A Worker wrangler doesn't bundle keeps its source map only if the
+    file names it.** Since 2026-12-06 the build bundles the Worker itself
+    (Bun.build, then oxc) and wrangler uploads `.build/worker/index.js`
+    with `noBundle`. On that path the pinned wrangler's `loadSourceMaps`
+    has no bundle metadata, so `scanSourceMaps` reads the module's last
+    `//# sourceMappingURL=` comment and uploads nothing without it, with no
+    warning: the deploy is green and every Workers Logs frame points at
+    minified code. `--metafile` is ignored the same way, which is why
+    perf-budget and perf-snapshot read the build's own
+    `.build/worker/bundle-meta.json`. Two maps also have to become one:
+    Bun's maps the bundle to the modules and oxc's maps the minified file
+    to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
+    joins them, and a token it can't place is dropped rather than guessed.
+    Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
+
+129. **Identical documents don't mean identical serving.** paint:diff read
+    no changed page in 54 of its 60 runs before 2026-12-06 and still spent
+    a median 258 s in Chrome on its controls and placebo pages. The
+    placebos are there because a document hash can't see Worker time, Early
+    Hints or what a page fetches after load, so skipping on "no document
+    changed" would blind them. The skip in `tools/paint-diff.ts` instead
+    hashes everything the boot reads (`SERVED` in
+    `tools/lib/changed-pages.ts`): the Worker bundle, its staged sources and the assets
+    under `.build/`, the generated config, the Counter and `bun.lock`. No staged
+    import leaves `.build/`, and the build stamps no commit or time into it.
+    If paint-serve starts reading another path, add it to `SERVED`. The
+    control `paint-diff-hashes-the-staged-worker` drops `.build/worker`, the
+    bundle wrangler uploads, from the hash.
+    Checked by: `tools/tests/contract-paint-diff-skips-only-identical-served-bytes.test.ts`.
+
+130. **A baseline validate already ran is a second run of the same proof.**
+    `bun run controls` ran every distinct check once, serially, before
+    planting anything: 324 s of the job's 624 s on PR 2080 (2026-12-06).
+    Five of those checks are commands validate runs on the same commit:
+    the narrowed suite, `routes:check`, perf-budget with the workerd route
+    oracle, the build and typecheck, 116 s between them. A baseline exists so
+    a red check's controls don't read as caught, and a red validate already
+    blocks the merge and the promotion, so in GitHub Actions those five
+    skip (`PROVEN_BY_VALIDATE` in `tools/lib/controls.ts`). The skip is
+    only sound while validate runs each line ungated; the control
+    `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
+    validate.
+    Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
+
+131. **`set -uo pipefail` leaves a workflow step's `-e` on.** GitHub runs
+    a bash `run:` block as `bash -e {0}`, so `-e` is set before the first
+    line, and a `set` line that omits `e` doesn't clear it. A step that
+    keeps a command's exit code as data (`echo "exit=$?"`) then never sees
+    a nonzero one: the shell exits on the command and the step fails.
+    minify-repick.yml's Compare step was written that way, and its
+    differential always exits 1 on a re-pick, so the job failed on all 4
+    runs from 2026-12-03 to 2026-12-06 and never opened its PR while main
+    shipped plain oxc for 3 stale picks. Wrap the command in `set +e` /
+    `set -e`, as the other workflows do, or write `cmd || status=$?`.
+    Checked by: `tools/tests/contract-a-workflow-step-reads-an-exit-code-only-past-set-e.test.ts`.
+
+132. **A sample of identical bytes reads main again.** On a pull request,
+    browser:check and act:check read the pages a diff reaches and 1 in 5 of
+    the rest, so a reach the map and the per-page served diff can't see (a
+    Worker route a page fetches after load) still gets read every few PRs.
+    When every served byte matches the base (`servedHash` from gotcha 129,
+    compared after both boots in `servedChange`), no such reach exists: each
+    page reads as it does on main, whose push run reads every page. 66 of
+    109 PRs before 2026-12-07 showed no wire-size change in assets, pages or
+    Worker, and each of their four legs spent about 50 s on the slice.
+    `sampled()` in `tools/lib/browser-pages.ts` drops it only on identical
+    bytes, never on "no page changed"; the control
+    `browser-sample-skips-on-no-changed-page` plants that shortcut. A change
+    to a check itself still reads every page (`rereadsEverything`).
+    Checked by: `tools/tests/contract-browser-check-reads-the-pages-a-diff-reaches.test.ts`.
+
+133. **`setFixedTime` stops `Date` and leaves `performance.now` running.**
+    The Chrome differential fixes each page's `Date`, but Playwright's
+    `clock.setFixedTime` never touches `performance.now`. The demo on
+    /garage/speculation scales one real interval, pointerdown to click,
+    against the largest, so its bar read 0% when the two events shared a
+    tick and 100% when they didn't. On 2026-12-07 three records of main
+    agreed on 0% at one click and the re-pick read 100%, so the
+    differential blamed the minifier for a page none of #2091's scripts
+    run. The recorder now steps the page's `performance.now` 1 ms per read
+    (`check-minify-diff.ts`); a stopped clock would hang /garage/horizon's
+    `while (performance.now() < end)` loop.
+    Checked by: `tools/lib/controls/minify-diff-reads-a-running-page-clock.ts`.
+
+134. **The format hook read a nested worktree against the wrong root.**
+    Sessions in `.claude/worktrees/<name>/` edit that worktree's files, while
+    `CLAUDE_PROJECT_DIR` names the checkout that holds it. The hook ran
+    `bun fmt` from there, and Bun reads `ignorePatterns` relative to the
+    directory it runs in, so the file was
+    `.claude/worktrees/<name>/src/pages/garage/horizon.html` and
+    `src/pages/**` never matched. On 2026-12-07 an 8-line edit through the
+    Edit tool came back as an 18,101-line diff. `tools/format-hook.ts` now
+    runs from the nearest `bunfig.toml` at or above the edited file. The
+    hook command runs `$CLAUDE_PROJECT_DIR/tools/format-hook.ts`, the main
+    checkout's copy, so a session gets the fix once that checkout pulls it.
+    Until then, restore the file and apply the edit from the shell.
+    Checked by: `tools/tests/contract-bun-fmt-keeps-out-of-what-it-would-break.test.ts`.
+
+135. **A BEM modifier's `--` read as a custom property.** Step 5c found
+    property names with `--[a-z0-9][a-z0-9-]*` and no left boundary, so
+    `.tab--active:hover` read as a definition of `--active`. `planNames` gave
+    it a short name and `applyMangle` rewrote the class to `.tab--b`, which no
+    `class="tab--active"` in the markup matches. A real `--active` would have
+    done the same to the class through the unbounded token. The Rust port's
+    literal cases found it on 2026-12-07; none of the 192 names in the real
+    map was glued that day. TOKEN and DEFINITION in
+    `tools/lib/mangle-custom-properties.ts` now refuse a `--` that follows
+    `[a-z0-9-]`, the boundary `pruneUnread` already used. The spokeshave port
+    (`crates/shave_names`) mirrors these regexes and has to follow.
+    Checked by: `tools/tests/contract-mangle-skips-bem-modifiers.test.ts`.
+
+136. **On a slow CPU Chrome paints half a window, and the rest of the parse
     moves it.** Chrome yields the HTML parser mid-document and paints what it
     has, so markup parsed after that frame counts as layout shift. luna.css's
     `.window:has(>.axp-tasks)` rail widened `/lwe/dac` from 644 to 844px once

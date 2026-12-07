@@ -27,12 +27,13 @@
 // the hops reach the no-network preload instead, discovery swallows that as
 // "no endpoint", and no target is left unrecorded.
 import { parseJsonc } from "../../../tools/lib/jsonc.ts";
-import { assert, configText, test } from "../../../tools/tests/contract-shared.ts";
+import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { cronJob } from "../lib/cron.ts";
 import { SUBREQUEST_CAP_FREE } from "../lib/budget.ts";
 import { withBotPolicyCache } from "../lib/botauth.ts";
 import { AROUND_SUBREQUEST_LIMIT, AROUND_SUBREQUEST_RESERVE, NEIGHBORS, cronAround } from "../around.ts";
 import { SUBREQUEST_BUDGET, cronSendWebmentions } from "../webmention-send.ts";
+import { configText } from "../../../tools/tests/contract-config.ts";
 
 // What one invocation of each outbound job can spend at most. The crawl's
 // ledger meters third-party hops, and its reserve covers the snapshot put and
@@ -114,7 +115,9 @@ test("the /around crawl stays inside its ledger and still writes its history", a
 
   // Resolving at all is half the point: it used to reject. Said in words, so a
   // rejection reads as this pin failing and not as a crash in the code under test.
-  await cronAround(env).catch((err) => assert.fail(`cronAround rejected (${err.message}): one neighbor's refused subrequest must not reject the whole crawl`));
+  await cronAround(env).catch((err: unknown) =>
+    assert.fail(`cronAround rejected (${err instanceof Error ? err.message : String(err)}): one neighbor's refused subrequest must not reject the whole crawl`),
+  );
 
   assert.ok(net.seen.length <= AROUND_SUBREQUEST_LIMIT, `the crawl made ${net.seen.length} requests against a ledger of ${AROUND_SUBREQUEST_LIMIT}`);
   // The control: this network really does ask for more than the ledger holds,

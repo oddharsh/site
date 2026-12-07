@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 // bun run canary:wrangler [--ref main|<sha>|<pr>] [--json <path>] [--keep]
 //
-// Wrangler's MAIN, or any commit or pull request of it, run through the four
+// Wrangler's MAIN, or any commit or pull request of it, run through the three
 // gates this repository already holds a wrangler release to: the dry-run
-// bundle, the route oracle, cal's suite on wrangler's own test harness, and
-// the contract tests that boot that harness (lib/harness-tests.ts). The
-// fourth joined on 2026-09-30, after ddaa558 cleared the first three and
-// failed `validate` on the fourth's three files.
+// bundle, the route oracle, and cal's suite on the workerd wrangler resolves. A
+// fourth gate ran the contract tests that booted wrangler's test harness from
+// 2026-09-30, after ddaa558 cleared the first three and failed `validate` on
+// those files.
+// It came out on 2026-12-05, when the last of them moved to bare workerd
+// (lib/workerd-boot.ts) and no contract test opened the harness any more.
 //
 // WHERE THE BUILD COMES FROM. cloudflare/workers-sdk publishes every commit
 // and every PR to pkg.pr.new (their CONTRIBUTING.md, "PR Previews"), so
@@ -24,8 +26,8 @@
 //
 // WHY A DETACHED WORKTREE. The candidate has to be INSTALLED to be tested: the
 // route oracle imports `createTestHarness` from "wrangler" and cal's suite
-// boots the same harness, so pointing an env var at another entry file would
-// test the bundler and skip the two gates that matter. `bun add` in a
+// boots the workerd binary the install resolves, so pointing an env var at
+// another entry file would test the bundler and skip the two gates that matter. `bun add` in a
 // throwaway checkout of HEAD is the honest install, and a detached worktree in
 // the temp directory is the shape gotcha 44 prescribes for exactly this: it
 // resolves nothing from this tree's node_modules. It is removed in `finally`.
@@ -61,8 +63,9 @@ import { fileURLToPath } from "node:url";
 
 import { suiteCounts, suiteCountsText } from "./lib/bun-gates.ts";
 import { interpretZstdProbe } from "./lib/bun-pin.ts";
-import { HARNESS_TEST_FLOOR, harnessTests, testArgv } from "./lib/harness-tests.ts";
-import { WRANGLER_WATCHES, type WatchResult, interpretTemporalProbe, watchMoved, watchRow, watchSignature } from "./lib/upstream-watches.ts";
+import { outputTail } from "./lib/output-tail.ts";
+import { WRANGLER_WATCHES, interpretTemporalProbe, watchMoved, watchRow, watchSignature } from "./lib/upstream-watches.ts";
+import type { WatchResult } from "./lib/upstream-watches.ts";
 import { wranglerPin } from "./lib/wrangler-provenance.ts";
 import { wranglerCommand } from "./lib/wrangler-bin.ts";
 import { siteWranglerArgs } from "./lib/site-config.ts";
@@ -125,8 +128,6 @@ const emit = (verdict: Report["verdict"], subject: Subject, reason?: string) => 
 };
 
 const run = (cmd: string, args: string[], opts: Record<string, unknown> = {}) => spawnSync(cmd, args, { encoding: "utf8", ...opts });
-const tail = (out: { stdout?: string | null; stderr?: string | null }, lines = 4) =>
-  `${out.stderr || ""}\n${out.stdout || ""}`.trim().split("\n").slice(-lines);
 
 // Under bun this IS bun, which is the one installer that may write the
 // worktree's lockfile: the tree is bun's and a manager that is not bun would
@@ -161,6 +162,11 @@ const cleanup = () => {
   rmSync(scratch, { recursive: true, force: true });
   removed = true;
 };
+// Every red and instrument verdict below ends in process.exit(), which skips
+// the `finally`; before this hook each one left a registered git worktree and
+// a full install behind (two found on 2026-11-24). cleanup is synchronous, as
+// an exit handler must be.
+process.on("exit", cleanup);
 
 try {
   // ------------------------------------------------------------------------
@@ -168,14 +174,14 @@ try {
   // ------------------------------------------------------------------------
   const add = run("git", ["worktree", "add", "--detach", wt, "HEAD"], { cwd: ROOT });
   if (add.status !== 0) {
-    console.error(`git worktree add failed: ${tail(add).join(" ")}`);
+    console.error(`git worktree add failed: ${outputTail(add, 4)}`);
     emit("instrument", bare, "could not create the worktree");
     process.exit(2);
   }
 
   const install = run(BUN, ["install", "--frozen-lockfile"], { cwd: wt });
   if (install.status !== 0) {
-    console.error(`bun install failed in the worktree: ${tail(install).join(" ")}`);
+    console.error(`bun install failed in the worktree: ${outputTail(install, 4)}`);
     emit("instrument", bare, "frozen install failed in a clean checkout of HEAD, which is this tree's problem rather than wrangler's");
     process.exit(2);
   }
@@ -187,7 +193,7 @@ try {
   writeFileSync(manifest, next);
   const added = run(BUN, ["install"], { cwd: wt });
   if (added.status !== 0) {
-    console.error(`bun install with ${url} failed: ${tail(added).join(" ")}`);
+    console.error(`bun install with ${url} failed: ${outputTail(added, 4)}`);
     emit("instrument", bare, `pkg.pr.new did not serve wrangler@${ref}`);
     process.exit(2);
   }
@@ -215,7 +221,7 @@ try {
       name: "deploy --dry-run bundles",
       ok,
       hard: true,
-      detail: ok ? `index.js ${statSync(join(candidateOut, "index.js")).size} B` : tail(out).join(" "),
+      detail: ok ? `index.js ${statSync(join(candidateOut, "index.js")).size} B` : outputTail(out, 4),
     });
     if (!ok) {
       emit("red", subject);
@@ -226,7 +232,7 @@ try {
     const [cmd, args] = wranglerCommand(await siteWranglerArgs(["deploy", "--dry-run", "--outdir", pinnedOut]));
     const out = run(cmd, args, { cwd: ROOT, timeout: 10 * 60_000 });
     if (out.status !== 0 || !existsSync(join(pinnedOut, "index.js"))) {
-      console.error(`the PINNED dry-run failed: ${tail(out).join(" ")}`);
+      console.error(`the PINNED dry-run failed: ${outputTail(out, 4)}`);
       emit("instrument", subject, "the pinned wrangler could not bundle this tree, so there is no baseline");
       process.exit(2);
     }
@@ -297,64 +303,20 @@ try {
   }
 
   // ------------------------------------------------------------------------
-  // 4. the contract tests that boot that harness, run the way validate does
-  // ------------------------------------------------------------------------
-  // lib/harness-tests.ts says why: ddaa558 cleared gates 1 to 3 and broke all
-  // three of these, because they dispatch through worker.fetch(), a door the
-  // route oracle (node, over the socket) and cal (handlers called directly)
-  // never open. Discovered in the worktree, since that is the tree they run in.
-  {
-    const files = harnessTests(wt);
-    if (files.length < HARNESS_TEST_FLOOR) {
-      console.error(`found ${files.length} harness-booting contract tests, below the floor of ${HARNESS_TEST_FLOOR}; the collector has stopped matching`);
-      emit("instrument", subject, "the harness-test collector found too few files to gate on");
-      process.exit(2);
-    }
-    const script = String(JSON.parse(readFileSync(join(wt, "package.json"), "utf8")).scripts?.test ?? "");
-    const out = run(BUN, testArgv(script, files), { cwd: wt, timeout: 5 * 60_000 });
-    const text = `${out.stdout}\n${out.stderr}`;
-    const counts = suiteCounts(text);
-    const { pass, fail } = counts;
-    const timedOut = out.signal === "SIGTERM";
-    // Each failure prints its error up to ~25 lines above its "(fail)" row (the
-    // stack sits between), and bun repeats every "(fail)" row in a summary at
-    // the end, so the FIRST occurrence is the one with its error above it. The
-    // error is the useful half: "ENOTFOUND census.test" names the door.
-    const lines = text.split("\n");
-    const seen = new Set<string>();
-    const notes = lines.flatMap((l, i) => {
-      if (!l.includes("(fail)") || seen.has(l.trim())) return [];
-      seen.add(l.trim());
-      const cause = lines
-        .slice(Math.max(0, i - 30), i)
-        .reverse()
-        .find((c) => /^\s*(\w*Error|error)\b/.test(c));
-      return [l.trim(), ...(cause ? [`  ${cause.trim().slice(0, 200)}`] : [])];
-    });
-    step({
-      name: "harness contract tests pass on the candidate harness",
-      ok: !timedOut && out.status === 0 && fail === 0 && pass >= files.length,
-      hard: true,
-      detail: timedOut ? "hung past 5 minutes" : `${suiteCountsText(counts)} across ${files.length} files`,
-      notes: notes.slice(0, 12),
-    });
-  }
-
-  // ------------------------------------------------------------------------
-  // 5. the watches, read on the pinned tree and on the candidate
+  // 4. the watches, read on the pinned tree and on the candidate
   // ------------------------------------------------------------------------
   {
     type Reading = { landed: boolean | null; detail: string };
     const runners: Record<string, (tree: string, entry: string) => Reading> = {
       "workerd-honours-zstd-dictionary": (tree) => {
-        const out = run(NODE, ["tools/workerd-zstd-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
+        const out = run(BUN, ["tools/workerd-zstd-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
         const read = interpretZstdProbe(out.stdout);
-        return read.parsed ? { landed: read.honoured, detail: read.detail } : { landed: null, detail: `did not run: ${tail(out, 1).join(" ").slice(0, 120)}` };
+        return read.parsed ? { landed: read.honoured, detail: read.detail } : { landed: null, detail: `did not run: ${outputTail(out, 1).slice(0, 120)}` };
       },
       "workerd-exposes-temporal": (tree) => {
-        const out = run(NODE, ["tools/workerd-temporal-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
+        const out = run(BUN, ["tools/workerd-temporal-probe.ts"], { cwd: tree, timeout: 3 * 60_000 });
         const read = interpretTemporalProbe(out.stdout);
-        return read.landed === null ? { landed: null, detail: `did not run: ${tail(out, 1).join(" ").slice(0, 120)}` } : read;
+        return read.landed === null ? { landed: null, detail: `did not run: ${outputTail(out, 1).slice(0, 120)}` } : read;
       },
     };
     const [pinnedCmd, pinnedArgs] = wranglerCommand([]);

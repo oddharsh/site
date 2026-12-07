@@ -1,0 +1,34 @@
+{
+  "$comment": [
+    "Exceptions to tools/check-interactions.ts, by page and control, each with its",
+    "reason. A control not named here must have a name a screen reader can",
+    "announce, take keyboard focus and show it, do something when pressed, answer",
+    "inside 300 ms under 4x CPU throttle, throw nothing and leave the page no wider",
+    "than a phone. The check reports an entry its control no longer needs."
+  ],
+  "pages": {
+    "/garage/html-over-js": {
+      "button \"Tab to me\"": { "allow": ["dead"], "why": "A specimen: it exists so Tab can show the focus ring the browser draws beside the one Luna draws. It does nothing on purpose." },
+      "button.xp-button \"Tab to me\"": { "allow": ["dead"], "why": "A specimen: it exists so Tab can show the focus ring the browser draws beside the one Luna draws. It does nothing on purpose." },
+      "button \"Hover me\"": { "allow": ["dead"], "why": "A specimen: it exists so a pointer can show the system title tooltip beside the CSS one. It does nothing on purpose." },
+      "button.xp-button \"Hover me\"": { "allow": ["dead"], "why": "A specimen: it exists so a pointer can show the system title tooltip beside the CSS one. It does nothing on purpose." }
+    },
+    "/garage/horizon": {
+      "button#sy-block \"run one 600ms task\"": {
+        "allow": ["slow"],
+        "why": "The demo is a 600 ms task: it blocks on purpose so scheduler.yield() has something to interrupt."
+      },
+      "button.xp-button \"Cut\"": { "allow": ["dead"], "why": "The focusgroup demo's toolbar: the buttons exist to be arrowed between, and do nothing." },
+      "button.xp-button \"Copy\"": { "allow": ["dead"], "why": "The focusgroup demo's toolbar, as Cut." },
+      "button.xp-button \"Paste\"": { "allow": ["dead"], "why": "The focusgroup demo's toolbar, as Cut." },
+      "button.xp-button \"Delete\"": { "allow": ["dead"], "why": "The focusgroup demo's toolbar, as Cut." },
+      "button.xp-button \"label\"": { "allow": ["dead"], "why": "The align-content demo sets a <button> beside a <div> to compare how each centres its label. It is a specimen." }
+    },
+    "/garage/safari27": {
+      "button.xp-button \"hover me\"": {
+        "allow": ["dead"],
+        "why": "The anchor-positioning demo: CSS pins the note to the button with position-anchor, so the button is a target to hover and pressing it does nothing."
+      }
+    }
+  }
+}

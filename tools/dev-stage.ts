@@ -2,7 +2,7 @@
 //
 //   bun tools/dev-stage.ts         # (re)build .dev-assets/ only
 //
-// `bun run dev` (tools/dev.ts) and `bun run dev:remote` both call this first.
+// `bun run dev` (tools/dev.ts) calls this first.
 //
 // WHY THIS EXISTS. The served tree is authored across five directories now
 // (public/, src/pages/, src/content/, src/client/, src/styles/) and merged into
@@ -49,14 +49,14 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { realpathSync, watch } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { spawn } from "node:child_process";
 import { browserJavaScript } from "./lib/browser-source.ts";
 import { linkServedTree, planServedTree, STAGED_ROOTS } from "./lib/served-tree.ts";
+import { DEV_ASSETS_DIRECTORY } from "./lib/site-config.ts";
 
 // Re-exported under the name this file has always used for them.
 export const ASSET_ROOTS = STAGED_ROOTS;
 
-export const FARM = ".dev-assets";
+export const FARM = DEV_ASSETS_DIRECTORY;
 
 // Everything below runs only when this file is INVOKED, never when it is
 // imported. A contract test imports ASSET_ROOTS and FARM, and an import that
@@ -100,8 +100,8 @@ export function watchClientSources(dest = FARM, cwd = ".") {
         await mkdir(dirname(output), { recursive: true });
         await writeFile(output, js);
       })
-      .catch((error) => {
-        console.error(`dev: ${filename}: ${error.message}`);
+      .catch((error: unknown) => {
+        console.error(`dev: ${filename}: ${error instanceof Error ? error.message : String(error)}`);
       });
   });
 }
@@ -109,25 +109,5 @@ export function watchClientSources(dest = FARM, cwd = ".") {
 if (import.meta.main) {
   const { links: n, dirs: d, skipped } = await stage();
   console.log(`dev-stage: ${FARM}/ ready — ${n} links across ${d} merged director${d === 1 ? "y" : "ies"} from ${ASSET_ROOTS.join(", ")}`);
-  if (process.argv.includes("--watch")) {
-    const command = process.argv.slice(process.argv.indexOf("--") + 1);
-    if (!process.argv.includes("--") || command.length === 0) throw new Error("dev-stage --watch -- <command> [args]");
-    const watcher = watchClientSources();
-    const child = spawn(command[0], command.slice(1), { stdio: "inherit" });
-    for (const signal of ["SIGINT", "SIGTERM"] as const)
-      process.once(signal, () => {
-        watcher.close();
-        child.kill(signal);
-      });
-    child.once("error", (error) => {
-      watcher.close();
-      console.error(error);
-      process.exitCode = 1;
-    });
-    child.once("exit", (code) => {
-      watcher.close();
-      process.exitCode = code ?? 1;
-    });
-  }
   for (const path of skipped) console.warn(`dev-stage: left out ${path} (the build derives it; this copy is a local leftover)`);
 }
