@@ -136,12 +136,9 @@ test("the dev pair is native-shaped, so TS-native dev is a file move rather than
   assert.ok(existsSync(fromDev), `config/dev's entrypoint ${raw.worker.entrypoint} does not resolve from config/dev`);
 });
 
-test("`bun run dev` boots config/dev in bare workerd, and only dev:remote boots the generated config", async () => {
+test("`bun run dev` boots config/dev in bare workerd, and nothing projects it to JSON", async () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  assert.match(pkg.scripts["dev:remote"], /site-config\.ts --dev/, "dev:remote must write the projection it boots");
-  assert.match(pkg.scripts["dev:remote"], /\.wrangler\.dev\.jsonc/, "dev:remote must boot the generated dev config");
-  assert.doesNotMatch(pkg.scripts.dev, /\.wrangler\.dev\.jsonc/, "dev reads config/dev/ natively since 2026-10-05");
-  assert.match(readFileSync(new URL("../../.gitignore", import.meta.url), "utf8"), /^\.wrangler\.dev\.jsonc$/m);
+  assert.equal(pkg.scripts["dev:remote"], undefined, "dev:remote was removed on 2026-12-07; bare workerd has no remote-binding proxy");
   assert.ok(!existsSync(new URL("../../wrangler.dev.jsonc", import.meta.url)), "the hand-kept twin is retired; config/dev/ is local dev's source");
 
   // cf finds a dev server through the manifest in ITS cwd, and refuses a

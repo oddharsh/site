@@ -15,8 +15,6 @@
 // devSiteConfig() and boots it in bare workerd, with aadhar-counter loaded in
 // the same process so COUNTER binds across them. Since 2026-12-07; `cf dev`
 // ran it here from 2026-10-05.
-// `bun run dev:remote` still reads the projection tools/lib/site-config.ts
-// writes to .wrangler.dev.jsonc.
 //
 // Paths here are relative to THIS directory, because that is how wrangler's
 // loader resolves them. The projection rebases them to the repository root.
@@ -24,14 +22,15 @@
 // WHAT THE INHERITED BINDINGS DO LOCALLY, since nothing below restates them:
 //   - D1, KV and R2 are LOCAL simulations under .wrangler/state, keyed by
 //     name, so /inbox and the webmention endpoint work end to end without
-//     touching the remote databases. `bun run dev:remote` is the door to the
-//     real ones (tools/gen-remote-config.ts; D1 stays local without --d1).
+//     touching the remote databases. Nothing in local dev reaches the real
+//     ones; routes:check:remote runs against a branch preview instead.
 //   - The rate limiters count locally, so a dev session exercising /lens never
 //     spends the production limiter, and overLensBudget fails open anyway.
 //   - Spans open and record nothing (span.isTraced is false; there is no trace
 //     backend locally), which is the property lib/trace.ts is built around.
-//   - BROWSER, IMAGES and AI are remote: production declares them with
-//     `dev: { remote: true }`, which only local development reads.
+//   - BROWSER, IMAGES and AI are declared `dev: { remote: true }` in
+//     production. Bare workerd has no remote proxy, so tools/dev.ts leaves
+//     them unbound.
 import { defineConfig, exports } from "@cloudflare/config/public";
 import prod, { WORKER_SOURCE } from "../../cloudflare.config.ts";
 

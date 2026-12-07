@@ -19,7 +19,7 @@
 // So this module is the ONE translation, and `writeSiteConfigFile()` puts its
 // output at .wrangler.site.jsonc, gitignored and regenerated, never edited.
 // Local dev is the same translation of a second pair, config/dev/, which
-// `writeDevConfigFile()` puts at .wrangler.dev.jsonc for `bun run dev`. It
+// devSiteConfig() returns for tools/dev.ts to boot in bare workerd. It
 // was proven against the deleted wrangler.jsonc before that file went: the
 // projection deep-equalled the parsed jsonc on every key except the no-op
 // `dependencies_instrumentation` (see the note at `project`).
@@ -47,7 +47,6 @@ export const SITE_CONFIG_LOCAL_JSON = ".wrangler.site.local.jsonc";
 // so the projection rebases `main` and `assets.directory` back to the root,
 // where the generated file sits beside the others.
 export const DEV_CONFIG_DIR = "config/dev";
-export const DEV_CONFIG_JSON = ".wrangler.dev.jsonc";
 
 // Bindings with NO local mode. A Workers AI binding starts wrangler's remote
 // proxy whether or not it says `remote: false`, and the proxy needs a credential,
@@ -346,12 +345,6 @@ export async function writeSiteConfigFile(opts: { localOnly?: boolean } = {}): P
   );
 }
 
-// Writes .wrangler.dev.jsonc, the config `bun run dev` boots with `-c`.
-// tools/dev-stage.ts calls this, so every dev start reads the current configs.
-export async function writeDevConfigFile(): Promise<string> {
-  return writeIfChanged(DEV_CONFIG_JSON, `${DEV_CONFIG_DIR}/ (production + the dev overlay)`, await devSiteConfig());
-}
-
 // The config arguments for a wrangler command run against the SITE Worker from
 // the repository root, which is the one decision every caller used to get for
 // free from wrangler.jsonc's auto-discovery.
@@ -378,4 +371,4 @@ export async function siteWranglerArgs(args: string[]): Promise<string[]> {
   return [...args, "-c", join(REPO, await writeSiteConfigFile())];
 }
 
-if (import.meta.main) console.log(process.argv.includes("--dev") ? await writeDevConfigFile() : await writeSiteConfigFile());
+if (import.meta.main) console.log(await writeSiteConfigFile());

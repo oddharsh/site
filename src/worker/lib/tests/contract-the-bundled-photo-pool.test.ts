@@ -519,7 +519,6 @@ test("local dev serves the staged farm, and stages it before the dev server boot
   // The RUNNER is not the point of these assertions; staging before a dev
   // server boots is. Pinning it to one interpreter is what made a toolchain
   // swap fail a test about dev-server ordering.
-  assert.match(pkg.scripts["dev:remote"], /(node|bun) tools\/dev-stage\.ts/, "dev:remote must stage the farm before booting wrangler");
   assert.match(pkg.scripts.dev, /(node|bun) tools\/dev\.ts/, "dev runs through tools/dev.ts");
   const launcher = await readFile(new URL("tools/dev.ts", ROOT), "utf8");
   const staged = launcher.indexOf("await stage()");

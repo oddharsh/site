@@ -23,9 +23,9 @@
 //
 // Bindings with no local simulation in workerd stay unbound: BROWSER, IMAGES
 // and AI (remote in production's dev overlay) and the Analytics Engine
-// datasets. Routes that need them answer as they do under routes:check. `bun
-// run dev:remote` still runs wrangler for those; docs/MAINTENANCE.md (Local
-// dev) says why.
+// datasets. Routes that need them answer as they do under routes:check, and
+// routes:check:remote runs them on a branch preview. docs/MAINTENANCE.md
+// (Local dev) says what a remote-bindings mode on workerd would take.
 //
 // Secrets come from .dev.vars at the repo root when it exists, bound as text
 // beside the vars, as wrangler dev bound them.

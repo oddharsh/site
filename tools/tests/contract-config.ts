@@ -10,7 +10,7 @@ import { DEV_CONFIG_DIR, devSiteConfig, siteConfig } from "../lib/site-config.ts
 // projection (lib/site-config.ts), pretty-printed, so parseJsonc and the
 // regex readers both see the shape they were written against. LOCAL DEV is
 // "config/dev", its projection with root-relative paths (the same object
-// `bun run dev` boots from .wrangler.dev.jsonc). Any other config is its bytes
+// `bun run dev` boots). Any other config is its bytes
 // on disk.
 async function configText(name) {
   if (name === "cloudflare.config.ts") return JSON.stringify(await siteConfig(), null, 2);
