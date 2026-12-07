@@ -58,34 +58,74 @@ const LAUNCHERS = TOOLS.filter((path) => path !== "tools/lib/browser-channel.ts"
 const importsOf = (path: string, source: string) =>
   [...source.matchAll(/^import (?!type\b)[^;]*?from "(\.{1,2}\/[^"]+)"|import\("(\.{1,2}\/[^"]+)"\)/gm)].map((m) => resolve(path, m[1] ?? m[2]));
 
-// A registry: a folder of modules loaded at run time. It is recognised when a
-// constant names the folder relative to the file, that constant feeds a
-// listing, and the same constant appears inside an import() call:
-//   folder:  new URL("./d/", import.meta.url), optionally in fileURLToPath(),
-//            or join()/resolve() of import.meta.dir, import.meta.dirname or
-//            __dirname with string-literal segments;
-//   listing: readdirSync(X) or readdir(X), or a Bun.Glob's scan or scanSync
-//            given X or { cwd: X }.
-// tools/lib/controls.ts is one (FILED_DIR). A folder written inline in the
-// listing call, or built from anything but literals, is not recognised, and
-// its modules' reach is lost.
-const FOLDER = new RegExp(
-  [
-    String.raw`const (\w+) = (?:fileURLToPath\()?new URL\("(\.{1,2}\/[^"]*)", import\.meta\.url\)`,
-    String.raw`const (\w+) = (?:\w+\.)?(?:join|resolve)\(\s*(?:import\.meta\.dirname|import\.meta\.dir|__dirname)\s*((?:,\s*"[^"]*"\s*)+)\)`,
-  ].join("|"),
-  "g",
-);
-const registriesOf = (path: string, source: string) =>
-  [...source.matchAll(FOLDER)].flatMap((m) => {
-    const name = m[1] ?? m[3];
-    const listed = new RegExp(String.raw`\breaddir(?:Sync)?\(\s*${name}\b|\.scan(?:Sync)?\(\s*(?:\{[^}]*\bcwd:\s*)?${name}\b`).test(source);
-    // X may sit one level of parentheses deep: import(new URL(n, X).href), import(join(X, n)).
-    const imported = new RegExp(String.raw`\bimport\((?:[^()]|\([^()]*\))*?(?:\([^()]*)?\b${name}\b`).test(source);
-    if (!listed || !imported) return [];
-    const relative = m[2] ?? [...m[4].matchAll(/"([^"]*)"/g)].map((segment) => segment[1]).join("/");
-    return [{ loader: path, dir: `${resolve(path, relative).replace(/\/$/, "")}/` }];
+// A registry: a folder of modules loaded at run time. Every folder a file
+// writes relative to itself is resolved to a path; a registry is a folder the
+// file both lists and imports from. A folder is written as
+//   new URL("./d/", import.meta.url), optionally inside fileURLToPath(), or
+//   join()/resolve() of import.meta.dir, import.meta.dirname or __dirname
+//   with string-literal segments,
+// inline or through a constant. It is listed by readdirSync, readdir, or a
+// Bun.Glob's scan or scanSync (given the folder or { cwd }), and imported from
+// by an import() whose argument names the constant, joins the same base and
+// literal segments ahead of a file name, or starts a template with the
+// folder (`./d/${name}`, new URL(`./d/${name}`, import.meta.url)).
+// tools/lib/controls.ts is one (FILED_DIR). A folder built from a variable,
+// or a loader that imports through a helper, is not recognised.
+const BASE = String.raw`(?:import\.meta\.dirname|import\.meta\.dir|__dirname)`;
+const segmentsOf = (list: string) => [...list.matchAll(/"([^"]*)"/g)].map((segment) => segment[1]).join("/");
+
+// The relative folders a listing's argument names: a folder URL, or a join of
+// only literal segments.
+const listedIn = (text: string) => [
+  ...[...text.matchAll(/new URL\(\s*"(\.{1,2}\/[^"]*)"\s*,\s*import\.meta\.url\s*\)/g)].map((m) => m[1]),
+  ...[...text.matchAll(new RegExp(String.raw`(?:\w+\.)?(?:join|resolve)\(\s*${BASE}\s*((?:,\s*"[^"]*"\s*)+)\)`, "g"))].map((m) => segmentsOf(m[1])),
+];
+
+// The relative folders an import()'s argument loads a file from: a folder URL
+// ending in a slash, a template that starts with the folder, or a join whose
+// literal segments come before a computed file name.
+const importedIn = (text: string) => [
+  ...[...text.matchAll(/new URL\(\s*"(\.{1,2}\/[^"]*\/)"\s*,\s*import\.meta\.url\s*\)/g)].map((m) => m[1]),
+  ...[...text.matchAll(/`(\.{1,2}\/[^`$]*\/)\$\{/g)].map((m) => m[1]),
+  ...[...text.matchAll(new RegExp(String.raw`(?:\w+\.)?(?:join|resolve)\(\s*${BASE}\s*((?:,\s*"[^"]*"\s*)+),\s*[\w\`$]`, "g"))].map((m) => segmentsOf(m[1])),
+];
+
+// The argument text of each call that `callee` (ending in an open paren)
+// matches, read to its balancing close paren.
+const callArgs = (source: string, callee: RegExp) =>
+  [...source.matchAll(callee)].map((m) => {
+    const start = (m.index ?? 0) + m[0].length;
+    let depth = 1;
+    let end = start;
+    for (; end < source.length && depth > 0; end++) {
+      if (source[end] === "(") depth++;
+      else if (source[end] === ")") depth--;
+    }
+    return source.slice(start, end - 1);
   });
+
+const registriesOf = (path: string, source: string) => {
+  const folder = (relative: string) => `${resolve(path, relative).replace(/\/$/, "")}/`;
+  // Constants that hold exactly one folder.
+  const constants = new Map(
+    [...source.matchAll(/const (\w+) = ([^;\n]+)/g)].flatMap(([, name, value]) => {
+      const found = listedIn(value);
+      return found.length === 1 ? [[name, folder(found[0])] as const] : [];
+    }),
+  );
+  // A constant counts only as the folder itself: a listing's whole argument or
+  // its cwd, and an import's base with nothing joined to it but a computed file
+  // name. ROOT in join(ROOT, "src/pages") names some other folder.
+  const named = (text: string, patterns: string[]) =>
+    [...constants].filter(([name]) => patterns.some((pattern) => new RegExp(pattern.replaceAll("X", name)).test(text))).map(([, dir]) => dir);
+  const LISTED_AS = [String.raw`^\s*X\s*$`, String.raw`\bcwd:\s*X\s*[,}]`];
+  const IMPORTED_AS = [String.raw`new URL\(\s*\w+\s*,\s*X\s*\)`, String.raw`(?:join|resolve)\(\s*X\s*,\s*\w+\s*\)`, String.raw`\$\{X\}\/\$\{`];
+  const listed = new Set(
+    callArgs(source, /\breaddir(?:Sync)?\(|\.scan(?:Sync)?\(/g).flatMap((args) => [...listedIn(args).map(folder), ...named(args, LISTED_AS)]),
+  );
+  const imported = new Set(callArgs(source, /\bimport\(/g).flatMap((args) => [...importedIn(args).map(folder), ...named(args, IMPORTED_AS)]));
+  return [...listed].filter((dir) => imported.has(dir)).map((dir) => ({ loader: path, dir }));
+};
 const REGISTRIES = TOOLS.flatMap((path) => registriesOf(path, SOURCE.get(path) ?? ""));
 
 // Every tool that can end in a launch: a launcher, or a tool that names a
@@ -177,6 +217,32 @@ test("a registry is recognised in each folder and listing form, and only when it
   assert.deepEqual(
     registriesOf(at, 'const D = join(import.meta.dirname, "hooks");\nfor await (const n of new Bun.Glob("*.ts").scan(D)) await import(join(D, n));'),
     [{ loader: at, dir: "tools/lib/hooks/" }],
+  );
+  // Inline in the listing call, and in the import.
+  assert.deepEqual(
+    registriesOf(at, 'for (const n of readdirSync(new URL("./plugins/", import.meta.url))) await import(new URL(`./plugins/${n}`, import.meta.url).href);'),
+    [{ loader: at, dir: "tools/lib/plugins/" }],
+  );
+  assert.deepEqual(registriesOf(at, 'for (const n of readdirSync(join(import.meta.dir, "steps"))) await import(join(import.meta.dir, "steps", n));'), [
+    { loader: at, dir: "tools/lib/steps/" },
+  ]);
+  assert.deepEqual(
+    registriesOf(at, 'for (const n of new Bun.Glob("*.ts").scanSync({ cwd: join(import.meta.dirname, "hooks") })) await import(`./hooks/${n}`);'),
+    [{ loader: at, dir: "tools/lib/hooks/" }],
+  );
+  // Listed through a constant, imported inline: the same folder either way.
+  assert.deepEqual(registriesOf(at, 'const D = join(import.meta.dir, "hooks");\nfor (const n of readdirSync(D)) await import(`./hooks/${n}`);'), [
+    { loader: at, dir: "tools/lib/hooks/" },
+  ]);
+  // Listing one folder and importing from another is no registry.
+  assert.deepEqual(registriesOf(at, 'for (const n of readdirSync(join(import.meta.dir, "specs"))) await import(join(import.meta.dir, "steps", n));'), []);
+  // A root constant joined to different subfolders names neither (check-page-contracts.ts).
+  assert.deepEqual(
+    registriesOf(
+      at,
+      'const ROOT = new URL("../", import.meta.url).pathname;\nawait readdir(join(ROOT, "src/pages"));\nawait import(join(ROOT, "src/worker", m));',
+    ),
+    [],
   );
   // Listing a folder without importing from it reads data, not modules.
   assert.deepEqual(registriesOf(at, 'const D = join(import.meta.dir, "fixtures");\nfor (const n of readdirSync(D)) readFileSync(join(D, n));'), []);
