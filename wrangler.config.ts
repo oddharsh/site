@@ -8,8 +8,8 @@ export default defineWranglerConfig({
   // `wrangler deploy` ships the minified shells + luna.css. Workers Builds and
   // `bun run deploy:direct` publish through cf and run tools/build.ts themselves
   // (.github/deploy-cf.sh, the commands under `release` in config/infra.json). Local dev must NOT use this config (it
-  // would pay the full public/ -> .build copy on every reload); config/dev/wrangler.config.ts
-  // is its tooling, serving source code and staged .dev-assets.
+  // would pay the full public/ -> .build copy on every reload); tools/dev.ts
+  // serves source code and staged .dev-assets.
   //
   // BUILD_CACHE=0: anything wrangler publishes is built cold. The local build
   // cache (tools/lib/build-cache.ts) is off in CI and Workers Builds already;

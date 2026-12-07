@@ -1,6 +1,6 @@
 // cf-garage's Worker config: the demo Worker behind /garage/cf/*, in Wrangler's
-// experimental TypeScript format. wrangler.config.ts beside it holds the
-// bundling settings.
+// experimental TypeScript format. tools/lib/build-output.ts bundles it, so it
+// has no wrangler.config.ts beside it (deleted 2026-12-07).
 //
 // It replaced `wrangler.toml` on 2026-08-23, the first config in this repo on
 // the new format. cf-garage went first because it was the cheapest place to be

@@ -434,8 +434,7 @@ test("browser RUM and its ledger proxy stay fully removed", async () => {
   // 2026-09-28): a RUM marker would be written into the source, not the projection.
   const wrangler = (await readFile(new URL("cloudflare.config.ts", ROOT), "utf8")) + (await readFile(new URL("wrangler.config.ts", ROOT), "utf8"));
   // Local dev's overlay is authored source too, so it is scanned as text.
-  const wranglerDev =
-    (await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8")) + (await readFile(new URL("config/dev/wrangler.config.ts", ROOT), "utf8"));
+  const wranglerDev = await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8");
   const headers = await readFile(new URL("public/_headers", ROOT), "utf8");
   const whoareyou = await readFile(new URL("src/worker/whoareyou.ts", ROOT), "utf8");
   const whoareyouMd = await readFile(new URL("src/content/md/whoareyou.md", ROOT), "utf8");

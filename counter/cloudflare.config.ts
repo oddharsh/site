@@ -1,5 +1,5 @@
-// aadhar-counter: hosts the Counter Durable Object for aadhar-sh. wrangler.config.ts
-// beside it holds the bundling settings.
+// aadhar-counter: hosts the Counter Durable Object for aadhar-sh.
+// tools/lib/build-output.ts bundles it, so it has no wrangler.config.ts.
 //
 // This replaced wrangler.jsonc on 2026-12-07. `cf migrate` (1.0.0-rc.7)
 // translated every key but one and refused `durable_objects.code_update_strategy`

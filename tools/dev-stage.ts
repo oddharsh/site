@@ -51,11 +51,12 @@ import { realpathSync, watch } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { browserJavaScript } from "./lib/browser-source.ts";
 import { linkServedTree, planServedTree, STAGED_ROOTS } from "./lib/served-tree.ts";
+import { DEV_ASSETS_DIRECTORY } from "./lib/site-config.ts";
 
 // Re-exported under the name this file has always used for them.
 export const ASSET_ROOTS = STAGED_ROOTS;
 
-export const FARM = ".dev-assets";
+export const FARM = DEV_ASSETS_DIRECTORY;
 
 // Everything below runs only when this file is INVOKED, never when it is
 // imported. A contract test imports ASSET_ROOTS and FARM, and an import that
