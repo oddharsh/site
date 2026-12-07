@@ -24,7 +24,7 @@
 // it, so a difference that only nodejs_compat explains is the lane's, not the site's.
 import { spawnSync } from "node:child_process";
 import { builtinModules, createRequire } from "node:module";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,6 +62,11 @@ const esbuild = req(req.resolve("esbuild", { paths: [WRANGLER] }));
 const REPORT = "@@test-workerd ";
 const BUILTINS = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]));
 const rel = (abs: string) => relative(ROOT, abs).split(sep).join("/");
+
+if (!existsSync(join(ROOT, ".build"))) {
+  console.error("test:workerd mounts the staged tree into workerd: run `bun run build` first");
+  process.exit(2);
+}
 
 // ── 1. one bundle, one import graph ─────────────────────────────────────────
 const allTests = repoFiles(["tools/tests/*.test.ts", "src/**/tests/*.test.ts"]).sort();
