@@ -22,7 +22,7 @@
 import { decode, encode } from "@jridgewell/sourcemap-codec";
 import type { SourceMapMappings, SourceMapSegment } from "@jridgewell/sourcemap-codec";
 import { minifySync } from "oxc-minify";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { OXC_MINIFY_OPTIONS } from "./oxc-minify-options.ts";
 
@@ -104,9 +104,15 @@ export const sortedMetafile = (meta: Metafile): Metafile => ({
 export async function bundleWorker(entry: string, outFile: string): Promise<{ bytes: number; modules: number }> {
   const outDir = dirname(outFile);
   const name = basename(outFile);
+  // Bun realpaths each source but takes the relative path against outdir as
+  // given, so an outdir reached through a symlink (macOS's /var/folders tmpdir
+  // is /private/var) wrote `../../../private/var/...` into the map. Resolving
+  // outdir the same way keeps sources at `../lib.ts`; the contract test's
+  // two-module case fails without it on macOS.
+  await mkdir(outDir, { recursive: true });
   const built = await Bun.build({
     entrypoints: [entry],
-    outdir: outDir,
+    outdir: await realpath(outDir),
     naming: name,
     target: "browser",
     format: "esm",
@@ -133,7 +139,6 @@ export async function bundleWorker(entry: string, outFile: string): Promise<{ by
   // not bundle (scanSourceMaps in the pinned wrangler's cli.js); without it,
   // upload_source_maps uploads nothing.
   const code = `${minified.code}\n//# sourceMappingURL=${name}.map\n`;
-  await mkdir(outDir, { recursive: true });
   await Promise.all([
     writeFile(outFile, code),
     writeFile(`${outFile}.map`, JSON.stringify(composed)),
