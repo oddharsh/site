@@ -21,7 +21,7 @@
 // The door's requests go out on bun's own fetch, captured by preload.ts before
 // tools/lib/no-network.ts arms its tripwire, so they reach only the 127.0.0.1
 // port workerd reports and are never a test's stub or a recorded escape.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,6 +71,11 @@ export type CalEnv = Record<(typeof VAR_NAMES)[number], string> & { BOOKINGS: Kv
 // clearBookings bounds: 20 pages is 20,000 keys, past anything a test writes.
 const CLEAR_PAGES_MAX = 20;
 const CLEAR_DELETES_AT_ONCE = 50;
+// workerd's KV writes a SQLite row and a blob file per call, so a disk-backed
+// data dir made booking.test.ts's 1001-key test 1.5 s locally and past bun's
+// 5 s clock on CI about half the time. On tmpfs it is 0.5 s (2026-12-07). Linux
+// runners have /dev/shm; anywhere else falls back to the OS temp dir.
+const SCRATCH_ROOT = existsSync("/dev/shm") ? "/dev/shm" : tmpdir();
 const CONFIG = fileURLToPath(new URL("../wrangler.test.toml", import.meta.url).href);
 
 // What `workerd serve` boots: the TOML's bindings and date, its `main` bundled
@@ -115,7 +120,7 @@ export async function bootCal() {
   const vars = varsOf(toml);
   const doorFetch: typeof fetch = (globalThis as Record<symbol, any>)[DOOR_FETCH];
   if (typeof doorFetch !== "function") throw new Error("cal harness: preload.ts did not capture bun's fetch; run the suite from cal/");
-  const scratch = mkdtempSync(join(tmpdir(), "cal-workerd-"));
+  const scratch = mkdtempSync(join(SCRATCH_ROOT, "cal-workerd-"));
   let workerd: Awaited<ReturnType<typeof startWorkerd>>;
   try {
     const config = await serveConfig(toml, scratch);
