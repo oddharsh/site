@@ -14,7 +14,7 @@
 // commented line, and the line says where it came from.
 //
 //   bun run build                                         # stage .build/
-//   bun run deploy:direct                                 # wrangler deploy, which runs this build first
+//   bun run deploy:version                                # this build, the Build Output tree, then cf uploads
 //
 // THIS BUILD REQUIRES BUN. `lib/link-integrity.ts` parses each document with
 // HTMLRewriter, which bun and workerd have and node does not, so `node
@@ -3473,4 +3473,4 @@ const pruned = await cache.prune();
   await writeFile(`${OUT}/phases.json`, JSON.stringify(rows, null, 2) + "\n");
   console.log(phaseSummary(rows));
 }
-console.log(`staged ${OUT}/ - deploy with: wrangler deploy (self-builds via build.command) or bun run deploy:direct`);
+console.log(`staged ${OUT}/ - upload with: bun run deploy:version (bundles with Bun, uploads with cf)`);

@@ -249,11 +249,11 @@ jobs:
           path: served-manifest.json
           if-no-files-found: error
 
-      # Reads .build/.perfbudget and writes only .wrangler.site.local.jsonc,
+      # Reads the Build Output bundle perf-budget wrote and writes only .wrangler.site.local.jsonc,
       # which nothing in the suite touches, so the two overlap.
       - name: Verify route surface against a local Worker
         id: routes
-        run: bun run routes:check --prebuilt .build/.perfbudget
+        run: bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle
         background: true
 
       # The same oracle against the same bundle in bare `workerd serve`, with no
@@ -261,7 +261,7 @@ jobs:
       # 0, so it overlaps the step above. 0.43 s median on an M-series laptop.
       - name: Verify route surface against bare workerd
         id: routes-workerd
-        run: bun run routes:check:workerd --prebuilt .build/.perfbudget
+        run: bun run routes:check:workerd --prebuilt .cloudflare/output/v1/workers/default/bundle
         background: true
 
       - name: Wait for the runtime types

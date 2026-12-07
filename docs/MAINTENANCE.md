@@ -340,10 +340,12 @@ tree, preserving hidden assets and symlinks. Every cell runs the full suite;
 `fail-fast: false` lets all four report. The required join includes the matrix,
 so any failed or skipped cell blocks validation. Artifacts expire after one day.
 
-CI builds the site once through `bun run perf-budget`, whose Wrangler dry-run
-also validates the Worker config. It writes `.build/.perfbudget/index.js` for
-`bun run routes:check --prebuilt .build/.perfbudget` and the upload-format
-`worker.bundle` for startup profiling. Both come from that one dry-run. The
+CI builds the site once through `bun run perf-budget`. It runs `tools/build.ts`
+(step 9 bundles the Worker), lays the bundle out as the Build Output tree
+(`tools/lib/build-output.ts`, the tree `cf ... --prebuilt` uploads), and runs `cf workers versions create
+--prebuilt --dry-run`, which validates the Worker config. `bun run routes:check
+--prebuilt .cloudflare/output/v1/workers/default/bundle` and `cf workers check`
+both read that one tree. The
 prebuilt directory is for output created in the current job; it is not a
 cross-run cache. A missing bundle fails the route check.
 Standalone `bun run routes:check` continues to build from source.
@@ -883,11 +885,11 @@ Worker gzip number is a growth alert, not a user-experience ceiling: Worker code
 is server-side, so it must earn a hard limit through measured TTFB or CPU impact.
 
 **That CPU impact is measured on EVERY RUN now, rather than by hand when someone
-remembers.** `wrangler check startup` (available 2026-07-30, no credential
-needed) profiles the Worker's initialization and reports active startup CPU;
-perf-budget runs it on the prebuilt bundle the dry-run already produced, so it
-adds no second build. Reading on 2026-08-04: **~8 ms active against a 400 ms
-platform limit**.
+remembers.** `cf workers check --prebuilt` (no credential needed; it replaced
+`wrangler check startup` on 2026-12-06) profiles the Worker's initialization and
+reports active startup CPU. perf-budget runs it on the Build Output tree it just
+wrote, so it adds no second build. Readings: **~8 ms active on 2026-08-04, 17.65 ms
+(median of 20) on 2026-12-06, against a 400 ms platform limit**.
 
 Read it for what it is. The baseline comment in `perf-budget.ts` already
 established by hand that bundle bytes are two orders of magnitude away from being
@@ -936,7 +938,7 @@ Workers Free allows 10 ms of CPU per request. `tools/cpu-sweep.ts` times every
 manifest page and the query routes on the bundle `perf-budget` builds, each in a
 fresh node process (V8, workerd's engine) as that isolate's first request, and
 prints the routes over 4 ms against a `/robots.txt` control. Run `perf-budget`
-first; the sweep reads `.build/.perfbudget/index.js`. Each sample warms ICU in
+first; the sweep reads `.cloudflare/output/v1/workers/default/bundle/index.js`. Each sample warms ICU in
 a throwaway isolate first (`tools/lib/warm-icu.ts`), because workerd's shared
 processes already have it loaded; `--cold-icu` skips that, as the control. The
 island fragments are in its route list too, since no manifest entry names them.
