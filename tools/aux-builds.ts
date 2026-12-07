@@ -22,8 +22,9 @@ const APPLY = process.argv.includes("--apply");
 // Each wrapper reads the Worker's directory from its own build variable.
 // cf-garage and lwe-ask moved to cf on 2026-12-07. cf can't build lens-reader
 // (its own lockfile keeps wrangler out of its manifest, and cf builds through
-// the wrangler a project declares) or aadhar-counter (wrangler.jsonc, which cf
-// refuses until `cf migrate`), so those two stay on wrangler.
+// the wrangler a project declares) or aadhar-counter (no package.json declares
+// a wrangler for it, and cf must carry its unsafe.metadata code_update_strategy
+// before it moves), so those two stay on wrangler.
 const DEPLOY_CF = "bash .github/deploy-cf.sh deploy --provision=false";
 const DEPLOY_WRANGLER = "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false";
 const VIA = {

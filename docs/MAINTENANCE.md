@@ -301,7 +301,8 @@ wrangler that directory's `package.json` declares. The wrapper refuses anything
 but `deploy --provision=false` there, since `cf deploy` is the cf command whose
 provisioning can be turned off (gotcha 50). lens-reader and aadhar-counter stay
 on wrangler until cf can build them: lens-reader's own lockfile keeps wrangler
-out of its manifest, and counter's `wrangler.jsonc` needs `cf migrate` first.
+out of its manifest, and counter has no `package.json` declaring one; counter
+also waits on a cf dry run proving its `code_update_strategy` survives.
 `deploy-wrangler.sh` goes when they move. `aux-builds.ts` reports a live deploy
 command that differs from this table and leaves it for the dashboard.
 
