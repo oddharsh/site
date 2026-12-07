@@ -69,7 +69,6 @@ export const SERVED = [
   ".build/serendipity",
   ".wrangler.site.local.jsonc",
   "counter/cloudflare.config.ts",
-  "counter/wrangler.config.ts",
   "counter/src",
   "bun.lock",
 ];

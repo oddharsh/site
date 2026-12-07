@@ -2,7 +2,7 @@
 // plus an overlay. Everything not named below (bindings, vars, crons, routes,
 // run_worker_first, compatibility, secrets, the account pin) is production's,
 // spread in, so the two cannot disagree about anything dev does not mean to
-// change. The tooling half is wrangler.config.ts beside this file.
+// change. Dev serves DEV_ASSETS_DIRECTORY (tools/lib/site-config.ts).
 //
 // It replaced a hand-kept wrangler.dev.jsonc on 2026-10-01. That file copied
 // about 165 values out of cloudflare.config.ts, and four separate checks (a

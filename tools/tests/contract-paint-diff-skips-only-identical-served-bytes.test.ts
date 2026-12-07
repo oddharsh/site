@@ -32,7 +32,6 @@ test("SERVED names the Worker bundle, its sources, its assets, its config, the C
     ".build/serendipity",
     ".wrangler.site.local.jsonc",
     "counter/cloudflare.config.ts",
-    "counter/wrangler.config.ts",
     "counter/src",
     "bun.lock",
   ]);

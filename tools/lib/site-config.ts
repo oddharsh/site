@@ -48,11 +48,14 @@ export const SITE_CONFIG_LOCAL_JSON = ".wrangler.site.local.jsonc";
 // contract-the-assets-directory-has-one-owner holds the copy to this one.
 export const ASSETS_DIRECTORY = ".build/public";
 
-// LOCAL DEV is the same Worker with a second tooling value and a small worker
-// overlay, authored as a native-shaped pair in config/dev/ (its header has the
-// why). Wrangler's TS loader resolves paths against the files' own directory,
-// so the projection rebases `main` and `assets.directory` back to the root,
-// where the generated file sits beside the others.
+// The tree local dev serves: tools/dev-stage.ts symlinks the source into it, and
+// devSiteConfig() hands it to `workerd serve`.
+export const DEV_ASSETS_DIRECTORY = ".dev-assets";
+
+// LOCAL DEV is the same Worker with a small overlay, authored in
+// config/dev/cloudflare.config.ts (its header has the why). Paths in it are
+// relative to that file's directory, so the projection rebases `main` back to
+// the root, where the generated file sits beside the others.
 export const DEV_CONFIG_DIR = "config/dev";
 export const COUNTER_CONFIG_DIR = "counter";
 export const COUNTER_CONFIG_JSON = ".wrangler.counter.jsonc";
@@ -103,24 +106,25 @@ async function load(file: string) {
   return asRecord((await import(`${pathToFileURL(join(REPO, file)).href}?v=${key}`)).default);
 }
 
-async function loadPair(dir: string) {
-  const at = (file: string) => (dir === "." ? file : `${dir}/${file}`);
-  const top = need(await load(at("cloudflare.config.ts")), `${at("cloudflare.config.ts")} default export`);
-  const tooling = need(await load(at("wrangler.config.ts")), `${at("wrangler.config.ts")} default export`);
-  return { top, tooling };
+async function loadConfig(dir: string) {
+  const file = dir === "." ? "cloudflare.config.ts" : `${dir}/cloudflare.config.ts`;
+  return need(await load(file), `${file} default export`);
 }
 
 // Round-tripped through JSON, so a caller gets exactly what parseJsonc handed
 // it when this was a file: plain data, typed the way JSON.parse types it.
+// Only the site still has a tooling file, wrangler.config.ts, whose build
+// command workerd-boot.ts runs.
 export async function siteConfig() {
-  const { top, tooling } = await loadPair(".");
+  const top = await loadConfig(".");
+  const tooling = need(await load("wrangler.config.ts"), "wrangler.config.ts default export");
   return JSON.parse(JSON.stringify(project(top, tooling, { assetsDirectory: ASSETS_DIRECTORY })));
 }
 
-/** The local-dev config: config/dev's pair, projected with root-relative paths. */
+/** The local-dev config: config/dev's, projected with root-relative paths. */
 export async function devSiteConfig() {
-  const { top, tooling } = await loadPair(DEV_CONFIG_DIR);
-  return JSON.parse(JSON.stringify(project(top, tooling, { baseDir: DEV_CONFIG_DIR, dev: true })));
+  const top = await loadConfig(DEV_CONFIG_DIR);
+  return JSON.parse(JSON.stringify(project(top, {}, { baseDir: DEV_CONFIG_DIR, dev: true, assetsDirectory: DEV_ASSETS_DIRECTORY })));
 }
 
 type ProjectOptions = {
@@ -134,8 +138,8 @@ type ProjectOptions = {
   // oracle's harness, which holds no credential, and a remote binding there
   // would need one.
   dev?: boolean;
-  // The served tree, when the caller owns it as a constant rather than reading
-  // it from the pair's tooling file. siteConfig() passes ASSETS_DIRECTORY.
+  // The served tree, owned by a constant: ASSETS_DIRECTORY for the site,
+  // DEV_ASSETS_DIRECTORY for dev.
   assetsDirectory?: string;
 };
 
@@ -372,16 +376,16 @@ export async function writeSiteConfigFile(opts: { localOnly?: boolean } = {}): P
   );
 }
 
-/** aadhar-counter's pair (counter/), projected with root-relative paths. */
+/** aadhar-counter's config (counter/), projected with root-relative paths. */
 export async function counterConfig() {
-  const { top, tooling } = await loadPair(COUNTER_CONFIG_DIR);
-  return JSON.parse(JSON.stringify(project(top, tooling, { baseDir: COUNTER_CONFIG_DIR })));
+  const top = await loadConfig(COUNTER_CONFIG_DIR);
+  return JSON.parse(JSON.stringify(project(top, {}, { baseDir: COUNTER_CONFIG_DIR })));
 }
 
 // Writes .wrangler.counter.jsonc for the route oracle's harness, which boots
 // the counter beside the site and takes only a legacy config (a configPath).
 export async function writeCounterConfigFile(): Promise<string> {
-  return writeIfChanged(COUNTER_CONFIG_JSON, `${COUNTER_CONFIG_DIR}/cloudflare.config.ts + wrangler.config.ts`, await counterConfig());
+  return writeIfChanged(COUNTER_CONFIG_JSON, `${COUNTER_CONFIG_DIR}/cloudflare.config.ts`, await counterConfig());
 }
 
 // The config arguments for a wrangler command run against the SITE Worker from
