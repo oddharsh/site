@@ -97,6 +97,13 @@ jobs:
             echo "propose=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # check-minify-diff launches the chromium-headless-shell playwright-core
+      # pins (diffChannel in tools/lib/browser-channel.ts), so it downloads only
+      # on a day that has a re-pick to check.
+      - name: Install the headless shell
+        if: steps.propose.outputs.propose == 'true'
+        run: bun x playwright-core install chromium-headless-shell
+
       - name: Record main as shipped, three times
         # minify:pick wrote only config/minify-picks.json, so .build still holds
         # main as it ships and these records are side A.

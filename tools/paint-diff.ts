@@ -51,7 +51,7 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { chromeChannel } from "./lib/browser-channel.ts";
+import { diffChannel } from "./lib/browser-channel.ts";
 import { comparePages, servedHash } from "./lib/changed-pages.ts";
 import { FLOOR, METRICS, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
 import { bootSite } from "./lib/workerd-boot.ts";
@@ -365,7 +365,7 @@ try {
     if (values.out) writeFileSync(values.out, markdown);
     else console.log(`\n${markdown}`);
   } else {
-    const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
+    const browser = await chromium.launch({ channel: diffChannel(), headless: true });
     try {
       const { blind, lines } = await controls(browser, head.url);
       for (const line of lines) console.log(`control  ${line}`);

@@ -69,7 +69,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { sqlStatements } from "./lib/sql-statements.ts";
-import { chromeChannel } from "./lib/browser-channel.ts";
+import { diffChannel } from "./lib/browser-channel.ts";
 import { RECORD_META, classTrap, recordMeta } from "./lib/minify-diff-records.ts";
 import type { RecordMeta } from "./lib/minify-diff-records.ts";
 import { siteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
@@ -516,7 +516,7 @@ function sweepPaths(): string[] {
 
 async function sweep(base: string, paths: string[], mutant: string | undefined, out: string) {
   mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
+  const browser = await chromium.launch({ channel: diffChannel(), headless: true });
   try {
     const queue = [...paths];
     await Promise.all(
