@@ -317,14 +317,17 @@ group so they can recover from a stuck PR run.
 
 Workers Builds uses the settings declared under `release` in
 [`config/infra.json`](../config/infra.json): branch `production`, repository root
-`.`, an empty Build command, and this Deploy command:
+`.`, an empty Build command, and these two Deploy commands:
 
 ```sh
-bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false
+bash .github/deploy-cf.sh deploy --provision=false   # production
+bash .github/deploy-cf.sh workers versions create   # non-production branches
 ```
 
-The wrapper invokes the installed Wrangler entrypoint under Node. Wrangler owns
-the build step; keep the dashboard Build command empty to avoid building twice.
+The wrapper builds (`tools/build.ts`), lays out the Build Output tree
+(`tools/lib/build-output.ts`, which refuses a tree that leaves cf anything to
+create), and runs the pinned cf entrypoint under Node with `--prebuilt`. Keep the
+dashboard Build command empty to avoid building twice.
 For the auxiliary `cf-garage/` Worker, commands run from its directory with
 `--x-new-config`; its TypeScript config does not accept `-c`.
 

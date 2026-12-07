@@ -225,6 +225,33 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
 // tree tier (the declared string) and the API tier (the live dashboard value).
 export const PROVISIONING_PINS = ["--x-provision=false", "--x-auto-create=false"];
 
+// A command that publishes a Worker, through wrangler or cf, bare or through
+// its Workers Builds wrapper. The [^&|;] run keeps a match inside one command
+// of a chain.
+export const PUBLISHES_WRANGLER = /\b(?:wrangler(?:\.js)?|deploy-wrangler\.sh)\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
+export const PUBLISHES_CF = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
+const CF_DEPLOYS = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?deploy\b/;
+
+// What a publishing command must carry so it creates no Cloudflare resource.
+// One rule, read by the tree tier, the API tier and the contract suite.
+//   wrangler: both hidden flags above.
+//   cf deploy: --provision=false, which gates the same provisioning step
+//     wrangler's --x-provision did (cf 1.0.0-rc.7 bundles that deploy code and
+//     sets resourcesProvision from the flag; read in its dist, 2026-12-07).
+//   cf workers versions create: no flag exists (gotcha 50), so the command
+//     must upload a tree tools/lib/build-output.ts wrote, whose guard refuses
+//     to leave cf anything to create. deploy-cf.sh writes that tree on every
+//     run.
+export function provisioningPinsFor(cmd: string): string[] {
+  if (!PUBLISHES_CF.test(cmd)) return PROVISIONING_PINS;
+  if (CF_DEPLOYS.test(cmd)) return ["--provision=false"];
+  return /\bdeploy-cf\.sh\b/.test(cmd) ? [] : ["tools/lib/build-output.ts", "--prebuilt"];
+}
+
+// A branch build may only upload a version; a deploy would hand a feature
+// branch production traffic.
+const UPLOADS_ONLY = /\b(?:versions\s+upload|workers\s+versions\s+create)\b/;
+
 // The release block against the site config. This is the TREE tier's half of
 // the Workers Builds check: it reads the intent recorded in infra.json and
 // runs with no credential on every PR. compareWorkersBuilds below reads the
@@ -261,7 +288,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     ...(previewCmd ? [["non_production_deploy_command", previewCmd]] : []),
   ];
   for (const [field, cmd] of publishCommands) {
-    for (const flag of PROVISIONING_PINS) {
+    for (const flag of provisioningPinsFor(cmd)) {
       if (!cmd.includes(flag)) {
         out.fail(`infra.json's release.${field} must pin ${flag} (it defaults to TRUE and would let a publish create resources); got ${JSON.stringify(cmd)}`);
       }
@@ -270,10 +297,12 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     // at 100% (the ramp was deleted as overhead), while a branch build must only
     // UPLOAD: every push to every branch builds against production's bindings,
     // so a `deploy` there would hand a feature branch production traffic.
-    if (field === "non_production_deploy_command" && !/\bversions upload\b/.test(cmd)) {
-      out.fail(`infra.json's release.${field} must be a \`versions upload\` so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`);
+    if (field === "non_production_deploy_command" && !UPLOADS_ONLY.test(cmd)) {
+      out.fail(
+        `infra.json's release.${field} must upload only (\`versions upload\` or \`workers versions create\`) so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`,
+      );
     }
-    if (field === "deploy_command" && !/\bdeploy-wrangler\.sh deploy\b/.test(cmd)) {
+    if (field === "deploy_command" && !/\bdeploy-(?:wrangler|cf)\.sh deploy\b/.test(cmd)) {
       out.fail(
         `infra.json's release.${field} should be a \`deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
       );
@@ -288,7 +317,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     );
   }
   out.pass(
-    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, build owned by Wrangler, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
+    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, dashboard build command blank, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
   );
   return out.list;
 }
@@ -825,11 +854,11 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
         // Name the CONSEQUENCE of this particular difference. "the strings
         // differ" sends whoever reads it back to diffing two long commands by
         // eye, and the two differences that matter have very different stakes.
-        const missing = PROVISIONING_PINS.filter((f) => !live.includes(f));
+        const missing = provisioningPinsFor(live).filter((f) => !live.includes(f));
         const why = missing.length
           ? `it is missing ${missing.join(" and ")}, so a push to ANY branch publishes with resource creation ON`
-          : !/\bversions upload\b/.test(live)
-            ? `it is not a \`versions upload\`, so a branch build would take production traffic on push`
+          : !UPLOADS_ONLY.test(live)
+            ? `it is not a \`versions upload\` or \`workers versions create\`, so a branch build would take production traffic on push`
             : `the commands differ in some other way, and the dashboard is what actually runs`;
         out.fail(
           `Workers Builds non_production_deploy_command is ${JSON.stringify(live)} but infra.json declares ${JSON.stringify(expectedPreview)} — ${why}. The dashboard is the live value, so fix it there`,

@@ -4,8 +4,8 @@
 # one summary line on success; every failure names its cause.
 #
 # ONE INSTALLER FOR BOTH PLACES THIS REPO BOOTSTRAPS A BUN: the setup-bun
-# action (every workflow) and .github/deploy-wrangler.sh (Workers Builds, the
-# path that publishes production). They carried two copies of this logic
+# action (every workflow) and the Workers Builds wrappers .github/deploy-cf.sh
+# and .github/deploy-wrangler.sh (the path that publishes production). They carried two copies of this logic
 # until 2026-09-15, which is how the CI copy grew canary support the deploy
 # copy never saw. The deploy side matters MORE, because Cloudflare's build
 # image cannot resolve a canary `packageManager` (measured 2026-09-15 with

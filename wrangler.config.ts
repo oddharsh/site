@@ -4,14 +4,10 @@
 import { defineWranglerConfig } from "wrangler/experimental-config";
 
 export default defineWranglerConfig({
-  // tools/build.ts runs before every upload or deploy, so `wrangler deploy`,
-  // `bun run deploy:direct` and Workers Builds all ship the minified shells +
-  // luna.css. In Workers Builds, leave the dashboard's separate Build command
-  // blank and set its Deploy command to the `bash .github/deploy-wrangler.sh
-  // versions upload` recorded in config/infra.json under `release`. That wrapper
-  // runs the installed Wrangler entrypoint under Node, which Wrangler requires,
-  // and adds `--x-new-config` because this file exists; Wrangler then owns this
-  // one build instead of running it twice. Local dev must NOT use this config (it
+  // tools/build.ts runs before every wrangler upload or deploy, so
+  // `wrangler deploy` ships the minified shells + luna.css. Workers Builds and
+  // `bun run deploy:direct` publish through cf and run tools/build.ts themselves
+  // (.github/deploy-cf.sh, the commands under `release` in config/infra.json). Local dev must NOT use this config (it
   // would pay the full public/ -> .build copy on every reload); config/dev/wrangler.config.ts
   // is its tooling, serving source code and staged .dev-assets.
   //
