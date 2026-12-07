@@ -1554,3 +1554,16 @@ skips it.
     `browser-sample-skips-on-no-changed-page` plants that shortcut. A change
     to a check itself still reads every page (`rereadsEverything`).
     Checked by: `tools/tests/contract-browser-check-reads-the-pages-a-diff-reaches.test.ts`.
+
+133. **`setFixedTime` stops `Date` and leaves `performance.now` running.**
+    The Chrome differential fixes each page's `Date`, but Playwright's
+    `clock.setFixedTime` never touches `performance.now`. The demo on
+    /garage/speculation scales one real interval, pointerdown to click,
+    against the largest, so its bar read 0% when the two events shared a
+    tick and 100% when they didn't. On 2026-12-07 three records of main
+    agreed on 0% at one click and the re-pick read 100%, so the
+    differential blamed the minifier for a page none of #2091's scripts
+    run. The recorder now steps the page's `performance.now` 1 ms per read
+    (`check-minify-diff.ts`); a stopped clock would hang /garage/horizon's
+    `while (performance.now() < end)` loop.
+    Checked by: `tools/lib/controls/minify-diff-reads-a-running-page-clock.ts`.

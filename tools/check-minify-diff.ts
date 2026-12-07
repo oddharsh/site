@@ -230,6 +230,16 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
   });
   page.setDefaultTimeout(2_000);
   await page.clock.setFixedTime(FIXED_TIME);
+  // setFixedTime stops Date and leaves performance.now on Chrome's clock, so
+  // /garage/speculation's demo bar read 0% or 100% on a click depending on
+  // whether pointerdown and click shared a tick: three records of main agreed
+  // on 0%, the re-pick read 100%, and minify-repick blamed the minifier for
+  // the page (#2091, 2026-12-07; gotcha 133). Each read steps 1 ms, not 0,
+  // because /garage/horizon spins on `while (performance.now() < end)`.
+  await page.addInitScript(() => {
+    let t = 0;
+    Object.defineProperty(performance, "now", { value: () => ++t, configurable: true });
+  });
   const snap = async (step: string) => {
     await page.waitForTimeout(STEP_MS);
     // Then until the DOM goes quiet: lens's machine pane read a spinner in 1
