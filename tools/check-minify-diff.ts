@@ -1,12 +1,12 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // check-minify-diff.ts: does a different JS minifier change what a visitor sees?
 //
-//   node tools/check-minify-diff.ts record <dir>      # sweep the current .build into <dir>
-//   node tools/check-minify-diff.ts record <dir> --mutate nav:3   # same, with planted bug 3 in /a/nav.*.js
-//   node tools/check-minify-diff.ts diff <dirA> <dirB> [<dirA2> ...]   # each dirA2: another record of A, a noise control
-//   node tools/check-minify-diff.ts diff <dirA> <dirB> <dirA2> --again <dirB2>   # dirB2: another record of B, its noise control
-//   node tools/check-minify-diff.ts catch serendipity:3 --only /serendipity --build   # must see that planted bug
-//   node tools/check-minify-diff.ts outbound           # re-record the Worker fetches the walk replays
+//   bun tools/check-minify-diff.ts record <dir>      # sweep the current .build into <dir>
+//   bun tools/check-minify-diff.ts record <dir> --mutate nav:3   # same, with planted bug 3 in /a/nav.*.js
+//   bun tools/check-minify-diff.ts diff <dirA> <dirB> [<dirA2> ...]   # each dirA2: another record of A, a noise control
+//   bun tools/check-minify-diff.ts diff <dirA> <dirB> <dirA2> --again <dirB2>   # dirB2: another record of B, its noise control
+//   bun tools/check-minify-diff.ts catch serendipity:3 --only /serendipity --build   # must see that planted bug
+//   bun tools/check-minify-diff.ts outbound           # re-record the Worker fetches the walk replays
 //
 // `record` boots the Worker on whatever .build holds, opens every manifest page
 // (plus VISITS, the deep links that make a page run on data) in Chrome with the
@@ -21,10 +21,10 @@
 // The world the walk runs in is fixed too, so island code that sits behind
 // data actually runs. The Worker boots through a wrapper entry that reseeds
 // Math.random per request, stops its clock at FIXED_TIME, lets every Rate
-// Limiting binding through, and answers every fetch that leaves the harness
+// Limiting binding through, and answers every fetch that leaves the machine
 // from tools/fixtures/minify-diff/outbound.json or with a 404 (`outbound`
 // re-records it; `/lens?url=https://example.com/` is what reads it). Chrome's
-// own requests off the harness are aborted. The local SERENDIPITY_DB gets
+// own requests off the local origin are aborted. The local SERENDIPITY_DB gets
 // serendipity's migrations and the 4 synthetic events in SERENDIPITY_EVENTS,
 // dated around FIXED_TIME so the week and weekend chips each keep a different
 // subset. A page with lazy sections is scrolled to the bottom and back before
@@ -52,7 +52,7 @@
 // About 5 minutes a record, so it runs by hand, not in validate; `catch` is
 // the one-page self-test tools/lib/controls.ts runs.
 //
-//   node tools/check-minify-diff.ts record <dir> --classes   # for a class rename (build step 5e)
+//   bun tools/check-minify-diff.ts record <dir> --classes   # for a class rename (build step 5e)
 //
 // --classes is the record for a class rename. A renamed class shows up in
 // styling, not in the DOM, so each snapshot drops script and style bodies
@@ -62,17 +62,20 @@
 // builds with it.
 import { chromium } from "playwright-core";
 import type { BrowserContext, Page } from "playwright-core";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { createTestHarness, unstable_splitSqlQuery } from "wrangler";
+import { unstable_splitSqlQuery } from "wrangler";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { RECORD_META, classTrap, recordMeta } from "./lib/minify-diff-records.ts";
 import type { RecordMeta } from "./lib/minify-diff-records.ts";
 import { siteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
+import { wranglerCommand } from "./lib/wrangler-bin.ts";
+import { bootSite, d1Seeder } from "./lib/workerd-boot.ts";
+import type { SiteBoot } from "./lib/workerd-boot.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -213,7 +216,7 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
   await page.route("**/*", async (route) => {
     const req = route.request();
     if (loaded && req.isNavigationRequest() && req.frame() === page.mainFrame()) return route.abort();
-    // Nothing leaves the harness: lens's human pane frames whatever a chip
+    // Nothing leaves the local origin: lens's human pane frames whatever a chip
     // names, and live Wikipedia loaded 4 more requests in 1 of 5 records.
     if (!req.url().startsWith(base)) return route.abort();
     if (mutant) {
@@ -262,7 +265,15 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
             ? `<!--control ${el.checked}-->`
             : `<!--control ${JSON.stringify((el as HTMLInputElement).value)}-->`,
         );
-        return document.documentElement.outerHTML + state.join("");
+        // Islands append to <head> in whatever order they start: quiz.ts's
+        // sheet and lwe/ask.ts's style swapped places in 4 of 74 pages across 3
+        // records of one build on 2026-12-05. That order is the browser's
+        // scheduling, never the minifier's, so head children serialize sorted, on a
+        // clone. A cascade that depends on it still shows in --classes' computed styles.
+        const root = document.documentElement.cloneNode(true) as HTMLElement;
+        const head = root.querySelector("head");
+        if (head) head.append(...[...head.children].sort((a, b) => a.outerHTML.localeCompare(b.outerHTML)));
+        return root.outerHTML + state.join("");
       })
       .catch((e: unknown) => `unreadable: ${firstLine(e)}`);
     if (!values.classes) {
@@ -360,7 +371,7 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
 }
 
 // The Worker's entry for a record. `replay` answers every fetch that leaves
-// the harness from the fixture, and one the fixture lacks with a 404 that
+// the machine from the fixture, and one the fixture lacks with a 404 that
 // names this tool, so a record never reaches the network (a lens chip's live
 // read of aadhar.sh/llms-full.txt raced the snapshot in 1 of 5 records);
 // `capture` passes them through and serves what it saw at /__minify-diff/outbound.
@@ -388,12 +399,22 @@ globalThis.Date = class extends RealDate {
   }
 };
 Object.defineProperty(performance, "now", { value: () => 0, configurable: true });
-// Every Rate Limiting binding allows: their windows run on Miniflare's own
+// Every Rate Limiting binding allows: their windows run on the binding's own
 // clock, and lens's browserAll budget is global, so which page drew the 429
 // depended on run order (LENS_BUDGETS in src/worker/lens-pipeline.ts). The
 // names come from the config, because an RPC stub such as ASSETS answers any
 // property, limit included, with a callable.
 const allow = { limit: async () => ({ success: true }) };
+// A fixed request.cf. Bare workerd sends none, and Miniflare sent this
+// machine's own, so /security and /whoareyou rendered their dash fallbacks or
+// whichever colo the recorder sat near. Every field those two pages read.
+const CF = {
+  colo: "EWR", country: "US", continent: "NA", region: "New York", city: "New York", postalCode: "10001",
+  latitude: "40.75060", longitude: "-73.99740", timezone: "America/New_York", isEUCountry: false,
+  asn: 13335, asOrganization: "Fixture Networks", httpProtocol: "HTTP/2", tlsVersion: "TLSv1.3",
+  tlsCipher: "AEAD-AES128-GCM-SHA256", clientTcpRtt: 12, clientQuicRtt: 0, requestPriority: "",
+  edgeL4: { deliveryRate: 0 }, tlsClientExtensionsSha1: "", botManagement: { score: 99, verifiedBot: false, corporateProxy: false, detectionIds: [], ja3Hash: "", ja4: "" },
+};
 const unlimited = (env) => ({ ...env, ...Object.fromEntries(${JSON.stringify(rateLimits)}.map((name) => [name, allow])) });
 // The Cache API always misses: lens's discovery read "cached" or not by which
 // of the two lens pages ran first (2026-11-22). The API never promises a hit,
@@ -423,37 +444,39 @@ export default {
   fetch: (request, env, ctx) => {
     if (MODE === "capture" && new URL(request.url).pathname === "/__minify-diff/outbound") return Response.json(captured);
     seed = 1;
-    return worker.fetch(request, unlimited(env), ctx);
+    return worker.fetch(new Request(request, { cf: CF }), unlimited(env), ctx);
   },
 };
 `;
 }
 
-// Serendipity's island reads SERENDIPITY_DB, which the harness boots empty and
+// Serendipity's island reads SERENDIPITY_DB, which the boot starts empty and
 // tableless, so /serendipity/events.html answered 503 and the filter code had
 // no cards to filter.
-// The slice of D1 the seed calls; the tools program has no Workers types.
-type Statement = { run(): Promise<unknown>; bind(...values: unknown[]): Statement };
-type SeedEnv = { SERENDIPITY_DB: { prepare(sql: string): Statement } };
-async function seedSerendipity(env: SeedEnv) {
-  const db = env.SERENDIPITY_DB;
+async function seedSerendipity(site: SiteBoot) {
+  if (site.seed === null) throw new Error("check-minify-diff: the boot has no seeder socket");
+  const db = d1Seeder(site.seed, "SERENDIPITY_DB");
   const dir = `${root}serendipity/migrations`;
-  for (const file of readdirSync(dir).sort())
-    for (const statement of unstable_splitSqlQuery(readFileSync(join(dir, file), "utf8"))) await db.prepare(statement).run();
-  await db.prepare("INSERT INTO user_cookies (user_key, cookies_json, label) VALUES ('fixture-key', '{}', 'fixture contributor')").run();
-  for (const [id, name, start, location] of SERENDIPITY_EVENTS) {
-    await db
-      .prepare("INSERT INTO events (id, name, start_at, location, url, user_status) VALUES (?, ?, ?, ?, ?, 'going')")
-      .bind(id, name, start, location, `https://example.com/${id}`)
-      .run();
-    await db.prepare("INSERT INTO event_contributions (event_id, user_key) VALUES (?, 'fixture-key')").bind(id).run();
-  }
+  for (const file of readdirSync(dir).sort()) await db.batch(unstable_splitSqlQuery(readFileSync(join(dir, file), "utf8")).map((sql) => db.prepare(sql)));
+  await db.batch([
+    db.prepare("INSERT INTO user_cookies (user_key, cookies_json, label) VALUES ('fixture-key', '{}', 'fixture contributor')"),
+    ...SERENDIPITY_EVENTS.flatMap(([id, name, start, location]) => [
+      db
+        .prepare("INSERT INTO events (id, name, start_at, location, url, user_status) VALUES (?, ?, ?, ?, ?, 'going')")
+        .bind(id, name, start, location, `https://example.com/${id}`),
+      db.prepare("INSERT INTO event_contributions (event_id, user_key) VALUES (?, 'fixture-key')").bind(id),
+    ]),
+  ]);
 }
 
 // The Rate Limiting bindings the config declares, which the entry stubs out.
 const rateLimitNames = (config: { [key: string]: unknown }): string[] => asList(config.ratelimits).flatMap((r) => asText(asRecord(r)?.name) ?? []);
 
 // Boots the Worker on .build with the fixed world and hands `use` its origin.
+// wrangler's dry run bundles the seeded entry, the bundle a deploy of it would
+// upload, and lib/workerd-boot.ts serves that in bare workerd with
+// aadhar-counter beside it. Until 2026-12-05 this booted createTestHarness
+// (Miniflare) under node.
 async function withSite<T>(mode: "replay" | "capture", use: (base: string) => Promise<T>): Promise<T> {
   // No build command: the record reads the .build already staged, which is the
   // point (the A and B builds differ only in their minifier).
@@ -463,18 +486,22 @@ async function withSite<T>(mode: "replay" | "capture", use: (base: string) => Pr
     ".wrangler.minify-diff.json",
     JSON.stringify({ ...config, build: undefined, no_bundle: undefined, main: ".build/src/worker/minify-diff-entry.ts" }),
   );
-  const server = createTestHarness({
-    workers: [
-      { configPath: "./.wrangler.minify-diff.json", secrets: { RN_SIGNING_KEY_JWK: JSON.stringify(THROWAWAY_SIGNING_KEY) } },
-      { configPath: `${root}counter/wrangler.jsonc` },
-    ],
-  });
+  const bundle = mkdtempSync(join(tmpdir(), "minify-diff-bundle-"));
   try {
-    const base = String((await server.listen()).url).replace(/\/$/, "");
-    await seedSerendipity(await server.getWorker<SeedEnv>().getEnv());
-    return await use(base);
+    const [cmd, argv] = wranglerCommand(["deploy", "--dry-run", "--outdir", bundle, "-c", ".wrangler.minify-diff.json"]);
+    const dry = spawnSync(cmd, argv, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+    if (dry.status !== 0) throw new Error(`check-minify-diff: wrangler's dry run exited ${dry.status}: ${(dry.stderr || dry.stdout).slice(-2000)}`);
+    // wrangler names the module after the entry; bootSite serves index.js.
+    renameSync(join(bundle, "minify-diff-entry.js"), join(bundle, "index.js"));
+    const site = await bootSite({ bundle, seed: true, secrets: { RN_SIGNING_KEY_JWK: JSON.stringify(THROWAWAY_SIGNING_KEY) } });
+    try {
+      await seedSerendipity(site);
+      return await use(site.url);
+    } finally {
+      await site.stop();
+    }
   } finally {
-    await server.close();
+    rmSync(bundle, { recursive: true, force: true });
   }
 }
 
@@ -540,7 +567,7 @@ async function captureOutbound() {
   }
 }
 
-// The harness picks a new port each boot, and pages print their own origin.
+// workerd picks a new port each boot, and pages print their own origin.
 // A measured duration ("took 3 ms", "rested 1 ms") is the machine, never the
 // minifier, and flipped 1 of 3 round-trip records on 2026-11-22.
 const steady = (text: string) => text.replace(/(https?:\/\/)?127\.0\.0\.1:\d+/g, "ORIGIN").replace(/\d+(?:\.\d+)?(?:\s|&nbsp;)?ms\b/g, "N ms");
@@ -654,9 +681,12 @@ function diff(a: string, b: string, controls: string[], repeats: string[] = []):
     }
     for (const key of ["console", "errors", "requests"] as const) {
       // Parallel fetches finish in any order, so requests compare as a sorted
-      // list. One that left the harness (absolute, and aborted) counts once:
-      // Chrome retried lens's aborted example.com frame 5 or 6 times.
-      const once = (list: string[]) => list.filter((x, i) => !/^\w+ https?:/.test(x) || list.indexOf(x) === i);
+      // set: which URLs a page asks for is the minifier's, how often Chrome asks
+      // again is the cache's. Chrome retried lens's aborted example.com frame 5
+      // or 6 times, and on bare workerd, which sends production's max-age=0 and
+      // ETag, /garage/encoding revalidated each image 3 or 4 times a record
+      // (2026-12-05; Miniflare's assets had fetched each once).
+      const once = (list: string[]) => list.filter((x, i) => list.indexOf(x) === i);
       const norm = (r: Record) => JSON.stringify((key === "requests" ? once([...r[key]].sort()) : r[key]).map(steady));
       if (others.some((rc) => norm(rc) !== norm(ra)) || again.some((rr) => norm(rr) !== norm(rb))) {
         skipped++;
