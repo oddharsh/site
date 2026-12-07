@@ -32,6 +32,7 @@ export const DOC_ALIASES = [
   { prose: "@cloudflare/build-output-utils", pkg: "@cloudflare/build-output-utils" },
   { prose: "cf", pkg: "cf" },
   { prose: "workerd", pkg: "workerd" },
+  { prose: "esbuild", pkg: "esbuild" },
   // playwright-core left VERSIONLESS on 2026-09-10. Its exemption rested on two
   // claims and one had gone stale: "only gen-og-cards.ts uses it, no CI job and
   // no deploy path touches it" was true when written and had grown to nine

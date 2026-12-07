@@ -81,7 +81,7 @@
       "cf-garage/cloudflare.config.ts accountId",
       "lwe-ask/cloudflare.config.ts accountId",
       "lens-reader/cloudflare.config.ts accountId",
-      "counter/wrangler.jsonc account_id"
+      "counter/cloudflare.config.ts accountId"
     ]
   },
   "zone": {

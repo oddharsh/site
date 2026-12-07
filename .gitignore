@@ -111,6 +111,8 @@ public/images/fingerprints.json
 # function of the wrangler pin, so it is never committed; the four Worker
 # programs include it in place of @cloudflare/workers-types.
 config/.generated/
+# GENERATED from counter/ by tools/lib/site-config.ts, for the route oracle's harness
+.wrangler.counter.jsonc
 
 # The AV2 tooling moved to github.com/oddharsh/av2-tone (pinned in package.json).
 # Checkouts that built it before the move keep gigabytes of build trees here.

@@ -85,9 +85,9 @@ export const AUX_CONFIGS = [
   { path: "lwe-ask/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   { path: "lens-reader/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   // aadhar-counter hosts the site's Counter Durable Object (the preview URL
-  // section of docs/MAINTENANCE.md says why it moved). It stays on JSONC deliberately: the transfer's lifecycle
-  // states were rehearsed in that form, and the key is quoted there.
-  { path: "counter/wrangler.jsonc", key: "account_id", pattern: /^\s*"account_id":\s*"([^"]+)"/m },
+  // section of docs/MAINTENANCE.md says why it moved). It left wrangler.jsonc on
+  // 2026-12-07, after the transfer it was kept there for had long finished.
+  { path: "counter/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
 ];
 
 /** What the tree tier observed: the auxiliary configs' text, keyed by path,

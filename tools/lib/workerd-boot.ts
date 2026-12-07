@@ -4,46 +4,53 @@
 // routes:check, browser:check and act:check booted wrangler's createTestHarness
 // (Miniflare) until 2026-12-04, which held them on node (gotcha 38). This boots
 // the capnp config lib/workerd-serve.ts writes (siteCapnp), on the workerd binary
-// the pinned wrangler resolves. With no bundle given it runs wrangler's own dry
-// run first, which rebuilds .build/public (wrangler.config.ts, build.command), so
-// a standalone run serves what a deploy would ship, as the harness did.
+// the pinned wrangler resolves. With no bundle given it runs the site config's
+// build command first (wrangler.config.ts, build.command), which restages
+// .build/public and bundles the Worker (tools/build.ts step 9), so a standalone
+// run serves what a deploy would ship. wrangler's dry run did this until
+// 2026-12-07; with noBundle it copied step 9's file byte for byte.
 //
 // `root` boots another checkout (paint:diff and parity:diff boot the merge base
 // beside HEAD). This file runs from HEAD, but it reads that checkout's own site
-// config, wrangler, owner configs and pinned workerd, so each side is built and
+// config, build, owner configs and pinned workerd, so each side is built and
 // served by its own code, as tools/paint-serve.ts arranged until 2026-12-04.
 //
 // bootWorker boots any wrangler-shaped config the same way: the contract tests
 // that probe workerd itself (encodeBody, the census ids, sig2, every cron)
 // write a fixture Worker and its config, and booted them through wrangler's
-// createTestHarness until 2026-12-05.
+// createTestHarness until 2026-12-05. Its main is bundled the way step 9
+// bundles the site (lib/worker-bundle.ts), where wrangler's esbuild did it
+// until 2026-12-07.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { basename, extname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
+import { bundleWorker } from "./worker-bundle.ts";
 import { crossScriptBindings, siteCapnp, workerdBin } from "./workerd-serve.ts";
 import type { Owner } from "./workerd-serve.ts";
 import type * as SiteConfig from "./site-config.ts";
-import type * as WranglerBin from "./wrangler-bin.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const LISTEN_MS = 30_000;
 const EXIT_MS = 10_000;
-// bootWorker's whole boot, dry run and listen together. It sits under the suite's
+// bootWorker's whole boot, bundle and listen together. It sits under the suite's
 // --timeout=30000 so a slow boot fails here and kills its child, rather than
 // bun abandoning the test with workerd still running.
 const WORKER_BOOT_MS = 20_000;
+// The site's build command, which runs every build step and so takes longer
+// than a boot.
+const BUILD_MS = 600_000;
 
-// The config of each Worker the site binds a class in, by its name.
-const OWNER_CONFIGS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "counter/wrangler.jsonc"]]);
+// The directory of each Worker the site binds a class in, by its name.
+const OWNER_DIRS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "counter"]]);
 
 export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void> };
 
 /**
- * Boots the site, or with `bundle` the dry-run directory already built (perf-budget's
+ * Boots the site, or with `bundle` a directory holding an index.js already built (perf-budget's
  * Build Output bundle, .cloudflare/output/v1/workers/default/bundle, or an absolute path). `seed` adds the D1 seeder socket that
  * d1Seeder() talks to. `secrets` binds as text beside the config's vars, the way
  * production binds a secret.
@@ -53,12 +60,8 @@ export async function bootSite(opts: { root?: string; bundle?: string; seed: boo
   const scratch = mkdtempSync(join(tmpdir(), "workerd-site-"));
   try {
     const config: typeof SiteConfig = await import(join(root, "tools/lib/site-config.ts"));
-    const out = join(scratch, "dry-run");
-    const bundleDir =
-      opts.bundle === undefined
-        ? await dryRun(root, await config.siteWranglerArgs(["deploy", "--dry-run", "--outdir", out]), out, "index.js")
-        : resolve(root, opts.bundle);
     const configured = config.withoutRemoteOnly(await config.siteConfig());
+    const bundleDir = opts.bundle === undefined ? buildSite(root, configured, join(scratch, "bundle")) : resolve(root, opts.bundle);
     const site = opts.secrets === undefined ? configured : { ...configured, vars: { ...asRecord(configured.vars), ...opts.secrets } };
     const capnp = await writeConfig(scratch, root, site, join(bundleDir, "index.js"), { seed: opts.seed });
     const sockets = opts.seed ? ["http", "seed"] : ["http"];
@@ -85,7 +88,7 @@ export type WorkerBoot = {
 
 /**
  * Boots `config`, a wrangler config whose `main` and `assets.directory` are
- * absolute, bundled by wrangler's own dry run as the harness bundled it.
+ * absolute, with `main` bundled as step 9 bundles the site.
  * `trigger` adds the socket scheduled() goes through.
  *
  * Requests go through node:http rather than the global fetch, which the contract
@@ -96,16 +99,13 @@ export type WorkerBoot = {
 export async function bootWorker(opts: { config: Record<string, unknown>; trigger: boolean }): Promise<WorkerBoot> {
   const scratch = mkdtempSync(join(tmpdir(), "workerd-worker-"));
   const deadline = Date.now() + WORKER_BOOT_MS;
-  // At least 1 ms: spawnSync reads a timeout of 0 as none at all.
   const left = () => Math.max(1, deadline - Date.now());
   try {
-    const configPath = join(scratch, "wrangler.json");
-    writeFileSync(configPath, JSON.stringify(opts.config));
-    const main = asText(opts.config.main, "?");
-    const out = join(scratch, "dry-run");
-    const entry = `${basename(main, extname(main))}.js`;
-    await dryRun(ROOT, ["deploy", "--dry-run", "--outdir", out, "--config", configPath], out, entry, left());
-    const capnp = await writeConfig(scratch, ROOT, opts.config, join(out, entry), { seed: false, trigger: opts.trigger });
+    const main = asText(opts.config.main);
+    if (main === null) throw new Error("workerd-boot: bootWorker's config names no main");
+    const bundle = join(scratch, "bundle", "index.js");
+    await bundleWorker(main, bundle);
+    const capnp = await writeConfig(scratch, ROOT, opts.config, bundle, { seed: false, trigger: opts.trigger });
     const sockets = opts.trigger ? ["http", "trigger"] : ["http"];
     const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(), left());
     const at = (socket: string) => `http://127.0.0.1:${workerd.ports.get(socket)}`;
@@ -169,16 +169,25 @@ export function d1Seeder(seed: string, binding: string) {
   };
 }
 
-// wrangler's dry run, the bytes a deploy uploads; the site config's build
-// command restages .build/public first.
-async function dryRun(root: string, args: string[], outdir: string, entry: string, timeoutMs?: number): Promise<string> {
-  const wrangler: typeof WranglerBin = await import(join(root, "tools/lib/wrangler-bin.ts"));
-  const [cmd, argv] = wrangler.wranglerCommand(args);
-  const run = spawnSync(cmd, argv, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, timeout: timeoutMs });
-  if (run.status !== 0 || !existsSync(join(outdir, entry))) {
+// Runs `root`'s build command, the step a deploy runs first, and copies the
+// Worker bundle it writes into `outdir`, the bytes a deploy uploads. The copy
+// keeps a later rebuild of `root` from changing what this boot serves.
+function buildSite(root: string, site: Record<string, unknown>, outdir: string): string {
+  const command = asText(asRecord(site.build)?.command);
+  if (command === null) throw new Error(`workerd-boot: ${root}'s site config has no build command`);
+  // Without noBundle, main is source the build leaves for wrangler to bundle,
+  // and serving it would skip that step.
+  if (site.no_bundle !== true) throw new Error(`workerd-boot: ${root}'s site config does not set noBundle, so its build writes no bundle to serve`);
+  const run = spawnSync("sh", ["-c", command], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, timeout: BUILD_MS });
+  const main = resolve(root, asText(site.main, "?"));
+  if (run.status !== 0 || !existsSync(main)) {
     const why = run.error ? run.error.message : `exited ${run.status}`;
-    throw new Error(`workerd-boot: wrangler's dry run ${why}: ${(run.stderr || run.stdout).slice(-2000)}`);
+    throw new Error(`workerd-boot: \`${command}\` in ${root} ${why}: ${(run.stderr || run.stdout).slice(-2000)}`);
   }
+  if (basename(main) !== "index.js") throw new Error(`workerd-boot: the site bundle ${main} is not named index.js, which the capnp config loads`);
+  mkdirSync(outdir, { recursive: true });
+  copyFileSync(main, join(outdir, "index.js"));
+  if (existsSync(`${main}.map`)) copyFileSync(`${main}.map`, join(outdir, "index.js.map"));
   return outdir;
 }
 
@@ -196,10 +205,21 @@ export async function writeConfig(
   const bindings = crossScriptBindings(site);
   const owners: Owner[] = [];
   for (const ownerName of new Set(bindings.map((b) => b.owner))) {
-    const configFile = OWNER_CONFIGS.get(ownerName);
-    if (configFile === undefined) throw new Error(`workerd-boot: a script_name binding to ${ownerName}, which OWNER_CONFIGS does not name`);
-    const owner = asRecord(Bun.JSONC.parse(readFileSync(join(root, configFile), "utf8")));
-    const main = join(root, configFile, "..", asText(owner?.main, "src/index.ts"));
+    const ownerDir = OWNER_DIRS.get(ownerName);
+    if (ownerDir === undefined) throw new Error(`workerd-boot: a script_name binding to ${ownerName}, which OWNER_DIRS does not name`);
+    // Keyed on the FILE, like siteWranglerArgs: paint:diff and parity:diff boot
+    // a merge base, and one from before 2026-12-07 still has counter/wrangler.jsonc.
+    // The projection's `main` is root-relative; the jsonc's is relative to its dir.
+    let owner: Record<string, unknown> | null;
+    let main: string;
+    if (existsSync(join(root, ownerDir, "cloudflare.config.ts"))) {
+      const config: typeof SiteConfig = await import(join(root, "tools/lib/site-config.ts"));
+      owner = asRecord(await config.counterConfig());
+      main = join(root, asText(owner?.main, `${ownerDir}/src/index.ts`));
+    } else {
+      owner = asRecord(Bun.JSONC.parse(readFileSync(join(root, ownerDir, "wrangler.jsonc"), "utf8")));
+      main = join(root, ownerDir, asText(owner?.main, "src/index.ts"));
+    }
     const module = `${ownerName}.js`;
     // Bun.build rather than wrangler's esbuild: the counter is one class and its
     // imports, so the bundler is not the variable here.

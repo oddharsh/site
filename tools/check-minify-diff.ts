@@ -62,19 +62,19 @@
 // builds with it.
 import { chromium } from "playwright-core";
 import type { BrowserContext, Page } from "playwright-core";
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { unstable_splitSqlQuery } from "wrangler";
+import { sqlStatements } from "./lib/sql-statements.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { RECORD_META, classTrap, recordMeta } from "./lib/minify-diff-records.ts";
 import type { RecordMeta } from "./lib/minify-diff-records.ts";
 import { siteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
 import { bootSite, d1Seeder } from "./lib/workerd-boot.ts";
+import { bundleWorker } from "./lib/worker-bundle.ts";
 import type { SiteBoot } from "./lib/workerd-boot.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 
@@ -467,7 +467,7 @@ async function seedSerendipity(site: SiteBoot) {
   if (site.seed === null) throw new Error("check-minify-diff: the boot has no seeder socket");
   const db = d1Seeder(site.seed, "SERENDIPITY_DB");
   const dir = `${root}serendipity/migrations`;
-  for (const file of readdirSync(dir).sort()) await db.batch(unstable_splitSqlQuery(readFileSync(join(dir, file), "utf8")).map((sql) => db.prepare(sql)));
+  for (const file of readdirSync(dir).sort()) await db.batch(sqlStatements(readFileSync(join(dir, file), "utf8")).map((sql) => db.prepare(sql)));
   await db.batch([
     db.prepare("INSERT INTO user_cookies (user_key, cookies_json, label) VALUES ('fixture-key', '{}', 'fixture contributor')"),
     ...SERENDIPITY_EVENTS.flatMap(([id, name, start, location]) => [
@@ -483,26 +483,19 @@ async function seedSerendipity(site: SiteBoot) {
 const rateLimitNames = (config: { [key: string]: unknown }): string[] => asList(config.ratelimits).flatMap((r) => asText(asRecord(r)?.name) ?? []);
 
 // Boots the Worker on .build with the fixed world and hands `use` its origin.
-// wrangler's dry run bundles the seeded entry, the bundle a deploy of it would
-// upload, and lib/workerd-boot.ts serves that in bare workerd with
+// lib/worker-bundle.ts bundles the seeded entry as tools/build.ts step 9 bundles
+// the site, and lib/workerd-boot.ts serves that in bare workerd with
 // aadhar-counter beside it. Until 2026-12-05 this booted createTestHarness
-// (Miniflare) under node.
+// (Miniflare) under node, and until 2026-12-07 wrangler's dry run bundled it.
 async function withSite<T>(mode: "replay" | "capture", use: (base: string) => Promise<T>): Promise<T> {
   // No build command: the record reads the .build already staged, which is the
   // point (the A and B builds differ only in their minifier).
   const config = withoutRemoteOnly(await siteConfig());
-  writeFileSync(".build/src/worker/minify-diff-entry.ts", workerEntry(mode, rateLimitNames(config)));
-  writeFileSync(
-    ".wrangler.minify-diff.json",
-    JSON.stringify({ ...config, build: undefined, no_bundle: undefined, main: ".build/src/worker/minify-diff-entry.ts" }),
-  );
+  const entry = `${root}.build/src/worker/minify-diff-entry.ts`;
+  writeFileSync(entry, workerEntry(mode, rateLimitNames(config)));
   const bundle = mkdtempSync(join(tmpdir(), "minify-diff-bundle-"));
   try {
-    const [cmd, argv] = wranglerCommand(["deploy", "--dry-run", "--outdir", bundle, "-c", ".wrangler.minify-diff.json"]);
-    const dry = spawnSync(cmd, argv, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
-    if (dry.status !== 0) throw new Error(`check-minify-diff: wrangler's dry run exited ${dry.status}: ${(dry.stderr || dry.stdout).slice(-2000)}`);
-    // wrangler names the module after the entry; bootSite serves index.js.
-    renameSync(join(bundle, "minify-diff-entry.js"), join(bundle, "index.js"));
+    await bundleWorker(entry, join(bundle, "index.js"));
     const site = await bootSite({ bundle, seed: true, secrets: { RN_SIGNING_KEY_JWK: JSON.stringify(THROWAWAY_SIGNING_KEY) } });
     try {
       await seedSerendipity(site);
