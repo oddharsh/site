@@ -140,9 +140,9 @@ test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zl
 // to the bare workerd boot in tools/lib/workerd-boot.ts and to bun; Playwright
 // launched Chrome (with CDP) and WebKit under bun that day.
 //
-// THE EIGHTH, taken 2026-11-21: `test:workerd` (tools/test-workerd.ts). It
-// drives miniflare's dispatchFetch, so the 2026-09-16 measurement above is its
-// reason too (gotcha 38 has the measurement).
+// THE EIGHTH, taken 2026-11-21 and given back 2026-12-04: `test:workerd`
+// (tools/test-workerd.ts) drove miniflare's dispatchFetch until it moved to
+// `workerd test`, which needs no harness, so it runs under bun again.
 //
 // THE NINTH, taken 2026-11-23: `paint:diff` (tools/paint-diff.ts), and THE
 // TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), booted a
@@ -168,7 +168,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, ["cpu:sweep", "minify:diff", "routes:check:remote", "test:node", "test:workerd", "twin:bench"]);
+  assert.deepEqual(nodeScripts, ["cpu:sweep", "minify:diff", "routes:check:remote", "test:node", "twin:bench"]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {
