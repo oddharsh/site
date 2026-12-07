@@ -4297,8 +4297,14 @@ navigation.addEventListener("navigate", (e) =&gt; {
           if (!("documentPictureInPicture" in window)) {
             pipBtn.disabled = true; pipBtn.textContent = "Document PiP unsupported";
           } else {
+            var pipLabel = pipBtn.textContent;
             pipBtn.addEventListener("click", function () {
+              // Chrome takes 160 ms to open the window on an idle machine and
+              // 730 ms on a loaded one (measured 2026-12-07), so the button
+              // answers at once rather than when the window lands.
+              pipBtn.textContent = "Opening the window";
               documentPictureInPicture.requestWindow({ width: 320, height: 170 }).then(function (pip) {
+                pipBtn.textContent = "Popped out: close it to bring it home";
                 // clone page styles so the popped node looks identical
                 Array.prototype.forEach.call(document.styleSheets, function (ss) {
                   try {
@@ -4310,8 +4316,8 @@ navigation.addEventListener("navigate", (e) =&gt; {
                 pipContent.replaceWith(holder);
                 pip.document.body.style.margin = "10px";
                 pip.document.body.appendChild(pipContent);
-                pip.addEventListener("pagehide", function () { holder.replaceWith(pipContent); });
-              }).catch(function () {});
+                pip.addEventListener("pagehide", function () { holder.replaceWith(pipContent); pipBtn.textContent = pipLabel; });
+              }).catch(function (e) { pipBtn.textContent = "The browser refused the window (" + e.name + ")"; });
             });
           }
         }
