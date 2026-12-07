@@ -1,13 +1,11 @@
 # wrangler local cache + state (per-deploy, regenerates)
 .wrangler/
 
-# Build Output Specification plus generated types, written by `wrangler build
-# --x-new-config --x-cf-build-output` for the experimental TypeScript config
-# (cf-garage/cloudflare.config.ts). tools/gen-runtime-types.ts runs that build
-# before typecheck and lint for the one file it needs, `.cloudflare/types/
-# index.d.ts` (cf-garage's Env and runtime types); `.cloudflare/output/` comes
-# along with it, and the script deletes it at once, because wrangler refuses to
-# deploy beside it (workers-sdk#16128). Neither is committed.
+# Generated types and Build Output beside each cloudflare.config.ts.
+# `.cloudflare/types/index.d.ts` is cf-garage's Env (from `cf workers types`)
+# plus the runtime types, written by tools/gen-runtime-types.ts before
+# typecheck and lint; `.cloudflare/output/` is a Build Output tree for
+# `cf deploy --prebuilt`. Neither is committed.
 .cloudflare/
 
 # deploy-time build staging (build.ts output; regenerated every build)
@@ -108,7 +106,7 @@ public/images/fingerprints.json
 
 # the Workers runtime declarations, generated from the pinned workerd by
 # tools/gen-runtime-types.ts (which `bun run typecheck` runs first). A pure
-# function of the wrangler pin, so it is never committed; the four Worker
+# function of the workerd pin, so it is never committed; the four Worker
 # programs include it in place of @cloudflare/workers-types.
 config/.generated/
 # GENERATED from counter/ by tools/lib/site-config.ts, for the route oracle's harness
