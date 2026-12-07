@@ -56,8 +56,8 @@ const FILE_SIZE_MAX = 25e6;
 
 const { values } = parseArgs({ options: { filter: { type: "string" }, json: { type: "string" }, pick: { type: "string" }, since: { type: "string" } } });
 const req = createRequire(join(ROOT, "package.json"));
-const WRANGLER = req.resolve("wrangler");
-const esbuild = req(req.resolve("esbuild", { paths: [WRANGLER] }));
+// A root pin since 2026-12-07, at the version wrangler resolved before then.
+const esbuild = req("esbuild");
 // Each file's report goes to stdout on one line after this tag, apart from
 // whatever the tests themselves log.
 const REPORT = "@@test-workerd ";

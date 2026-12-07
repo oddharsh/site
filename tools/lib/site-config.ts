@@ -55,6 +55,8 @@ export const ASSETS_DIRECTORY = ".build/public";
 // where the generated file sits beside the others.
 export const DEV_CONFIG_DIR = "config/dev";
 export const DEV_CONFIG_JSON = ".wrangler.dev.jsonc";
+export const COUNTER_CONFIG_DIR = "counter";
+export const COUNTER_CONFIG_JSON = ".wrangler.counter.jsonc";
 
 // Bindings with NO local mode. A Workers AI binding starts wrangler's remote
 // proxy whether or not it says `remote: false`, and the proxy needs a credential,
@@ -113,7 +115,7 @@ async function loadPair(dir: string) {
 // it when this was a file: plain data, typed the way JSON.parse types it.
 export async function siteConfig() {
   const { top, tooling } = await loadPair(".");
-  return JSON.parse(JSON.stringify(project(top, tooling)));
+  return JSON.parse(JSON.stringify(project(top, tooling, { assetsDirectory: ASSETS_DIRECTORY })));
 }
 
 /** The local-dev config: config/dev's pair, projected with root-relative paths. */
@@ -133,6 +135,9 @@ type ProjectOptions = {
   // oracle's harness, which holds no credential, and a remote binding there
   // would need one.
   dev?: boolean;
+  // The served tree, when the caller owns it as a constant rather than reading
+  // it from the pair's tooling file. siteConfig() passes ASSETS_DIRECTORY.
+  assetsDirectory?: string;
 };
 
 export function project(top: Record<string, unknown>, tooling: Record<string, unknown>, opts: ProjectOptions = {}): Record<string, unknown> {
@@ -248,7 +253,10 @@ export function project(top: Record<string, unknown>, tooling: Record<string, un
   const entrypoints: Record<string, unknown> = {};
   for (const [name, raw] of Object.entries(exportsDecl)) {
     const e = need(raw, `exports.${name}`);
-    if (e.type === "worker") entrypoints[name] = { type: "worker", cache: { enabled: need(e.cache, `exports.${name}.cache`).enabled } };
+    // aadhar-counter's `default` declares no cache switch, and its wrangler.jsonc
+    // carried the bare `{ "type": "worker" }`.
+    if (e.type === "worker")
+      entrypoints[name] = e.cache === undefined ? { type: "worker" } : { type: "worker", cache: { enabled: need(e.cache, `exports.${name}.cache`).enabled } };
     else if (e.type === "durable-object") {
       // "transferred" is the tombstone state Counter's move to aadhar-counter
       // (#1006, 2026-09-29) used until the entry was removed; cloudflare.config.ts
@@ -292,21 +300,31 @@ export function project(top: Record<string, unknown>, tooling: Record<string, un
   out.workers_dev = worker.workersDev;
   out.preview_urls = worker.previewUrls;
   out.routes = triggers.filter((t) => t.type === "fetch").map((t) => ({ pattern: t.pattern, zone_name: t.zone }));
-  // Dev serves its own farm, named by config/dev's tooling file.
-  const assetsDirectory = opts.dev ? rebase(text(tooling.assetsDirectory, "config/dev/wrangler.config.ts assetsDirectory")) : ASSETS_DIRECTORY;
-  const assetsOut: Record<string, unknown> = { directory: assetsDirectory };
-  if (assetsBinding) assetsOut.binding = assetsBinding;
-  assetsOut.html_handling = assets.htmlHandling;
-  assetsOut.run_worker_first = asList(assets.runWorkerFirst);
-  out.assets = assetsOut;
+  // aadhar-counter serves no assets and records no traces, so both blocks are
+  // projected only when the pair declares them.
+  if (tooling.assetsDirectory !== undefined || worker.assets !== undefined) {
+    const directory = opts.assetsDirectory ?? rebase(text(tooling.assetsDirectory, "wrangler.config.ts assetsDirectory"));
+    const assetsOut: Record<string, unknown> = { directory };
+    if (assetsBinding) assetsOut.binding = assetsBinding;
+    assetsOut.html_handling = assets.htmlHandling;
+    assetsOut.run_worker_first = asList(assets.runWorkerFirst);
+    out.assets = assetsOut;
+  }
   if (obs) {
-    const traces = need(obs.traces, "observability.traces");
-    const o: Record<string, unknown> = { enabled: obs.enabled, traces: { enabled: traces.enabled, head_sampling_rate: traces.headSamplingRate } };
+    const o: Record<string, unknown> = { enabled: obs.enabled };
+    if (obs.traces !== undefined) {
+      const traces = need(obs.traces, "observability.traces");
+      o.traces = { enabled: traces.enabled, head_sampling_rate: traces.headSamplingRate };
+    }
     // Carried so a `-c` command reads the same observability the TS config
     // deploys: Workers Issues, whose history is in cloudflare.config.ts.
     if (obs.issues !== undefined) o.issues = { enabled: need(obs.issues, "observability.issues").enabled };
     out.observability = o;
   }
+  // aadhar-counter carries its Durable Object code update strategy here, which
+  // the new schema has no field for (counter/cloudflare.config.ts says why).
+  // Same key and shape in both formats.
+  if (worker.unsafe !== undefined) out.unsafe = worker.unsafe;
   if (versionBinding) out.version_metadata = { binding: versionBinding };
   out.triggers = { crons: triggers.filter((t) => t.type === "scheduled").map((t) => t.schedule) };
   if (kv.length) out.kv_namespaces = kv;
@@ -361,6 +379,19 @@ export async function writeDevConfigFile(): Promise<string> {
   return writeIfChanged(DEV_CONFIG_JSON, `${DEV_CONFIG_DIR}/ (production + the dev overlay)`, await devSiteConfig());
 }
 
+/** aadhar-counter's pair (counter/), projected with root-relative paths. */
+export async function counterConfig() {
+  const { top, tooling } = await loadPair(COUNTER_CONFIG_DIR);
+  return JSON.parse(JSON.stringify(project(top, tooling, { baseDir: COUNTER_CONFIG_DIR })));
+}
+
+// Writes .wrangler.counter.jsonc, for the two callers that boot the counter
+// beside the site and take only a legacy config: `dev:remote` (a second `-c`)
+// and the route oracle's harness (a configPath).
+export async function writeCounterConfigFile(): Promise<string> {
+  return writeIfChanged(COUNTER_CONFIG_JSON, `${COUNTER_CONFIG_DIR}/cloudflare.config.ts + wrangler.config.ts`, await counterConfig());
+}
+
 // The config arguments for a wrangler command run against the SITE Worker from
 // the repository root, which is the one decision every caller used to get for
 // free from wrangler.jsonc's auto-discovery.
@@ -387,4 +418,11 @@ export async function siteWranglerArgs(args: string[]): Promise<string[]> {
   return [...args, "-c", join(REPO, await writeSiteConfigFile())];
 }
 
-if (import.meta.main) console.log(process.argv.includes("--dev") ? await writeDevConfigFile() : await writeSiteConfigFile());
+if (import.meta.main)
+  console.log(
+    process.argv.includes("--dev")
+      ? await writeDevConfigFile()
+      : process.argv.includes("--counter")
+        ? await writeCounterConfigFile()
+        : await writeSiteConfigFile(),
+  );

@@ -27,7 +27,7 @@ export type CompatConfigDecl = {
 /** Every standalone Worker config that declares its own compatibility date. */
 export const COMPAT_CONFIGS: readonly CompatConfigDecl[] = [
   { path: "cloudflare.config.ts", worker: "aadhar-sh", format: "ts" },
-  { path: "counter/wrangler.jsonc", worker: "aadhar-counter", format: "jsonc" },
+  { path: "counter/cloudflare.config.ts", worker: "aadhar-counter", format: "ts" },
   { path: "cal/wrangler.test.toml", worker: "cal-aadhar-sh-tests", format: "toml" },
   { path: "cf-garage/cloudflare.config.ts", worker: "cf-garage", format: "ts" },
   { path: "lwe-ask/cloudflare.config.ts", worker: "lwe-ask", format: "ts" },

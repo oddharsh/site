@@ -219,7 +219,7 @@ export async function seed(storage: LedgerStorage, bookings: LedgerBooking[], no
 // ── the wire, which Counter answers at POST https://do/ledger/<op> ──────────────
 // Every success carries `ledger: 1`, so cal can tell this file's answer from
 // anything else the instance might say. During a deploy, aadhar-counter can
-// run its previous code for up to 30s (counter/wrangler.jsonc), and that code
+// run its previous code for up to 30s (counter/cloudflare.config.ts), and that code
 // answered every unknown path with the visit counter's `{ n }`.
 
 export type Reply = { ledger: 1; ok: true; result: unknown } | { ledger: 1; ok: false; error: "unseeded" | "bad-request" };

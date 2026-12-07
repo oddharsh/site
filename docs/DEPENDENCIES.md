@@ -547,7 +547,15 @@ does not make a failed write safe to ignore.
   anti-slop rules imported, and Bun ran them as JavaScript. They are
   `no-restricted-syntax` selectors now; the section at the end of this file
   has the measurement.
-- **esbuild is no longer a direct dependency, as of 2026-08-14.** It had left the
+- esbuild 0.28.2 is an exact root pin again since 2026-12-07, for one job:
+  `tools/test-workerd.ts` bundles the contract tests for the workerd lane with
+  its plugin API (per-module `import.meta` defines, code splitting, a metafile
+  import graph). It had reached esbuild through wrangler's own dependency
+  until then. The pin is the version wrangler resolves, so the store still
+  holds one esbuild and `bun.lock` grows by one line. Every Worker bundle the
+  tools boot goes through `tools/lib/worker-bundle.ts` (Bun.build, then oxc),
+  the bundler that ships production. The entry below is the history.
+- **esbuild was not a direct dependency from 2026-08-14 to 2026-12-07.** It had left the
   minification path when Oxc took over and stayed pinned for ONE call:
   `tools/check-page-contracts.ts` parsed the garage scaffold's inline CSS with
   `transform(css, { loader: "css" })`. (It parsed CSS, never JS; this line said
