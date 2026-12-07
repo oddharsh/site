@@ -172,7 +172,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, ["cpu:sweep", "routes:check:remote", "test:node", "twin:bench"]);
+  assert.deepEqual(nodeScripts, ["cpu:sweep", "test:node", "twin:bench"]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {

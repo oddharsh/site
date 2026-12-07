@@ -23,9 +23,10 @@ const ROOT_BUNDLE = site.worker.entrypoint;
 // turns "no deploy path touches it" from the reason it rotted into the reason
 // it cannot rot again.
 //
-// Since 2026-09-02 that config has a real wrangler consumer: cal's suite boots
-// it through createTestHarness, which resolves `main` the way a deploy would,
-// so a wrong path now fails the suite before it reaches this check.
+// Since 2026-09-02 that config has a real consumer: cal's suite boots it,
+// through createTestHarness until 2026-12-05 and in bare workerd since, which
+// bundles `main` from the config (cal/test/harness.ts). A wrong path fails the
+// suite before it reaches this check.
 
 /** Directories that hold a Worker config, discovered rather than listed, so a
  *  seventh Worker is covered by existing rather than by an edit here.

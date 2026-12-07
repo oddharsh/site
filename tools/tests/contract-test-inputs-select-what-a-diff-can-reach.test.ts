@@ -1,7 +1,7 @@
 // ── test-inputs: a diff selects the test files that opened what it changed ──
 import { assert, test } from "./contract-shared.ts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accesses, changeSince, entry, inertConfig, lockPackages, mapArtifact, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
@@ -381,6 +381,37 @@ test("test-inputs: a snapshot diff says which runner config files changed only w
     const change = changeSince(root, base, snapshot(root));
     assert.deepEqual(change.inert, ["package.json"], "bunfig's [test] is read, and a new tsconfig.json never is inert");
     assert.deepEqual(change.packages, ["wrangler"], "a dependency spec names its package");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: a snapshot sees a same-size edit made in the same second as the last index write", () => {
+  const root = mkdtempSync(join(tmpdir(), "test-inputs-racy-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  try {
+    git("init", "--quiet");
+    // snapshot's own git calls read this; with ctime trusted, the rewrite's new
+    // ctime would give the edit away and the test would pass on any snapshot.
+    git("config", "core.trustctime", "false");
+    // One fixed second for the file and the index, as when an edit lands in
+    // the second of the last commit, without waiting on the clock.
+    const second = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
+    const file = join(root, "a.txt");
+    writeFileSync(file, "b.ts\n");
+    utimesSync(file, second, second);
+    git("add", "--all");
+    git("commit", "--quiet", "-m", "base");
+    utimesSync(join(root, ".git", "index"), second, second);
+    const base = snapshot(root);
+    assert.deepEqual(changeSince(root, base, snapshot(root)).paths, [], "untouched, it diffs to nothing");
+    writeFileSync(file, "c.ts\n");
+    utimesSync(file, second, second);
+    assert.deepEqual(changeSince(root, base, snapshot(root)).paths, ["a.txt"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

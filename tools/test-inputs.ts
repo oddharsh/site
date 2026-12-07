@@ -34,7 +34,7 @@
 // map's commit. The map comes from `gh run download -n test-inputs`.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { splitTestScript, suiteFiles } from "./lib/test-roots.ts";
@@ -441,7 +441,14 @@ export function snapshot(root: string): string {
   const dir = mkdtempSync(join(tmpdir(), "test-inputs-index-"));
   try {
     const index = join(dir, "index");
-    copyFileSync(resolve(root, gitAt(root, "rev-parse", "--git-path", "index").trim()), index);
+    const real = resolve(root, gitAt(root, "rev-parse", "--git-path", "index").trim());
+    copyFileSync(real, index);
+    // git trusts a cached stat only for entries older than the index file, so
+    // the copy keeps the real index's mtime. With the copy's own, newer mtime,
+    // a same-size edit in the same second as the last index write read as
+    // unchanged: 8 of 300 runs missed it, measured 2026-12-07.
+    const { atime, mtime } = statSync(real);
+    utimesSync(index, atime, mtime);
     const env = { ...process.env, GIT_INDEX_FILE: index };
     execFileSync("git", ["add", "--all"], { cwd: root, env });
     return execFileSync("git", ["write-tree"], { cwd: root, env, encoding: "utf8" }).trim();
