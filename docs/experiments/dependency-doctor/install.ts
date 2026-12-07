@@ -48,6 +48,10 @@ const run = (command: string, args: string[], env: Record<string, string> = {}) 
   return performance.now() - started;
 };
 
+const removeCache = (cache: string | undefined) => {
+  if (cache) rmSync(cache, { recursive: true, force: true });
+};
+
 const removeModules = () => {
   for (const dir of [".", ...WORKSPACES]) rmSync(join(tree, dir, "node_modules"), { recursive: true, force: true });
 };
@@ -69,14 +73,15 @@ const buildDigest = () => {
   return hash.digest("hex").slice(0, 16);
 };
 
-const installOnce = (candidate: Candidate) => {
+// Returns the private cache a cold install used, for the caller to remove: under
+// globalStore, node_modules links into the store inside that cache, so the
+// oracle build needs it to outlive the install.
+const installOnce = (candidate: Candidate): { ms: number; cache?: string } => {
   writeFileSync(join(tree, "bunfig.toml"), candidate.bunfig ? candidate.bunfig(BUNFIG) : BUNFIG);
   if (!candidate.keepModules) removeModules();
   const env: Record<string, string> = {};
   if (candidate.cold) env.BUN_INSTALL_CACHE_DIR = mkdtempSync(join(tmpdir(), "dd-cold-cache-"));
-  const ms = run("bun", ["install", "--frozen-lockfile", ...(candidate.flags ?? [])], env);
-  if (env.BUN_INSTALL_CACHE_DIR) rmSync(env.BUN_INSTALL_CACHE_DIR, { recursive: true, force: true });
-  return ms;
+  return { ms: run("bun", ["install", "--frozen-lockfile", ...(candidate.flags ?? [])], env), cache: env.BUN_INSTALL_CACHE_DIR };
 };
 
 const names = Object.keys(candidates);
@@ -86,7 +91,13 @@ for (let round = 0; round < ROUNDS; round++) {
   const shift = round % names.length;
   for (const name of [...names.slice(shift), ...names.slice(0, shift)]) {
     if (candidates[name].cold && round >= COLD_ROUNDS) continue;
-    times.get(name)?.push(installOnce(candidates[name]));
+    // The no-op candidate times an install over a tree the baseline just installed.
+    if (candidates[name].keepModules) installOnce(candidates.baseline);
+    const { ms, cache } = installOnce(candidates[name]);
+    // A cold install links into its private cache, which is about to go.
+    removeModules();
+    removeCache(cache);
+    times.get(name)?.push(ms);
   }
 }
 
@@ -94,9 +105,12 @@ for (let round = 0; round < ROUNDS; round++) {
 const sizes = new Map<string, number>();
 const digests = new Map<string, string>();
 for (const name of names) {
-  installOnce(candidates[name]);
+  if (candidates[name].keepModules) installOnce(candidates.baseline);
+  const { cache } = installOnce(candidates[name]);
   sizes.set(name, diskKiB());
   digests.set(name, buildDigest());
+  removeModules();
+  removeCache(cache);
 }
 writeFileSync(join(tree, "bunfig.toml"), BUNFIG);
 removeModules();

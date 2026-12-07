@@ -26,13 +26,13 @@ the sweep says nothing about combinations nobody listed.
 | dependency | what the site uses it for | knobs | swept | status |
 |---|---|---|---|---|
 | bun test | the contract suite | `--parallel`, `--isolate`, `--timings`, `--concurrent` | 2026-12-01, [TOOLCHAIN-DECISIONS](../TOOLCHAIN-DECISIONS.md) `test-parallel` | done; it's the closest thing here to vitest doctor already |
-| bun install | node_modules | `linker`, `globalStore` | 2026-11-22 for disk size only (`bunfig.toml`) | open: install time cold and warm |
+| bun install | node_modules | `linker`, `globalStore`, `--backend` | 2026-12-07, below | done; the shipped config is the best row |
 | bun lint, check, fmt | gates | | under 1 s each (2026-10-19) | skip: nothing to buy back |
 | Bun brotli and zstd | page and shell twins, 600 ms of a 2.95 s build | quality, level, window | brotli noise floor, zstd level headroom (memory notes) | done |
 | oxc-minify | fallback minifier for 27 client scripts, every inline `<script>` | compress, mangle, codegen | treeshake knobs 2026-09-15; the rest 2026-12-07, below | done |
 | spokeshave | per-file minifier picks that production replays | pipeline set | 2026-12-07 dialect census | done |
 | lightningcss | every stylesheet and inline `<style>` | `targets`, `drafts`, `include` | 2026-12-07, below | done; a bespoke tightening pass runs after it |
-| playwright-core | 16 browser checks | channel, headless mode, launch args | never | open: check wall time |
+| playwright-core | 16 browser checks | channel, headless mode, launch args | 2026-12-07, below | measured; the shell is 34% faster but renders other pixels |
 | wrangler, cf, miniflare | dev, deploy, route oracle | | node-pinned for correctness | skip until the socket fault moves |
 | acorn, sourcemap-codec, timbrado, everystate, av2-tone | parse gate, Worker bundle maps, pin tooling, models, AV2 garage | | | skip: no knob on a hot path |
 
@@ -154,3 +154,97 @@ Baseline Lightning output: 296,233 B Brotli; the repeat matched exactly.
   on 28 and 37 inputs, so they only pay as per-input picks. Every per-input
   pick that needs no browser check totals -384 B (0.13%), too little to carry
   a CSS pick file beside the JS one; not built.
+
+## Playwright launch settings, 2026-12-07
+
+All 16 browser checks launch `{ channel: chromeChannel(), headless: true }`,
+so one sweep covers them. Harness
+[dependency-doctor/playwright.ts](dependency-doctor/playwright.ts): launch, 5
+pages (`/`, `/about`, `/garage`, `/writing`, `/photos`) each in a new context,
+one screenshot each, close; 12 rotating rounds after a warmup, on `d1078512`
+with load average 15 to 17 from sibling sessions.
+
+| candidate | launch ms | 5 pages ms | close ms | total ms | rendering |
+|---|---:|---:|---:|---:|---|
+| baseline: `channel: "chrome"` (158) | 304 | 1,397 | 225 | 1,916 | GPU raster |
+| baseline (repeat) | 289 | 1,410 | 227 | 1,942 | same |
+| headless shell 1254 (158.0.8127.18) | 216 | 1,027 | 19 | 1,256 | software raster |
+| Chrome for Testing 1254 | 579 | 1,526 | 85 | 2,160 | same as baseline |
+| `--disable-gpu` | 264 | 1,277 | 225 | 1,797 | software raster |
+| `--disable-extensions --disable-component-update` | 309 | 1,365 | 228 | 1,906 | same as baseline |
+| `--headless=old` | 293 | 1,376 | 229 | 1,904 | same as baseline |
+| `channel: "chrome-canary"` (161) | 345 | 1,501 | 217 | 2,282 | its own |
+
+The two baselines sit 26 ms apart. Only the headless shell clears that by a
+wide margin: -660 ms (-34%), and its close takes 19 ms where Chrome takes 225.
+`--headless=old` matches the baseline, which fits Chrome 132 having removed the
+old headless mode from the Chrome binary. Disabling extensions buys nothing
+because Playwright's profile has none.
+
+What the oracle needed before it could say "same":
+
+- **A pinned clock.** The first run showed every page with 4 hashes in every
+  candidate: the run spanned 4 minutes and the taskbar clock paints the minute.
+  Each context now gets `clock.setFixedTime`.
+- **A settled page.** With the clock pinned, every page still showed 2 hashes,
+  because `nav.js` sometimes fills the taskbar (clock, tray, pressed button)
+  after `load`. The oracle is now its own pass, after the timing: each page
+  loads with network idle and a filled clock, twice per candidate, and the two
+  hashes must agree. `/photos` still differs by 2 pixels in one column between
+  GPU-raster loads; the other 4 pages settle exactly.
+- **A 200 per page.** The first attempt served a directory as a 404, which
+  would hash the same in every candidate.
+
+Settled, the candidates form 3 rendering families: GPU-raster Chrome 158 (the
+baseline, Chrome for Testing, both no-op flags), software raster (the shell and
+`--disable-gpu`, equal on every pixel of all 5 pages), and Canary 161. Against
+GPU Chrome, software raster moves 28% to 42% of pixels with channel deltas up
+to 107, and leaves `innerText` identical on every page. `--disable-gpu` alone
+is 6% faster, inside the margin I'd trust at this load, so the shell's speed
+comes from its smaller binary rather than from software raster.
+
+Not changed. The shell would save about 0.66 s per check run, but it renders
+different pixels than Chrome does, and 3 tools write pixels that ship (lens
+seeds, OG cards, the OG video). Checks that diff a page against itself in one
+run (paint-diff, check-minify-diff) could switch safely. That choice is the
+owner's.
+
+## bun install, 2026-12-07
+
+bun 1.4.6, a throwaway checkout of `d1078512` outside `.claude/worktrees` (a
+nested worktree resolves its parent's node_modules), harness
+[dependency-doctor/install.ts](dependency-doctor/install.ts). Each timed
+install starts with node_modules gone from the root and all 5 workspaces and
+links from the warm shared cache, which is what a new worktree pays. Cold
+candidates get a private empty cache and download everything. 5 rotating rounds,
+2 for the cold ones; disk is `du -sk node_modules`. Oracle: an uncached
+`bun run build` after each candidate's install stages the same `.build/public`
+bytes as the baseline's, and all 10 did.
+
+| candidate | ms, median (min to max) | node_modules KiB |
+|---|---:|---:|
+| baseline (`linker = "isolated"`, `globalStore = true`) | 1,762 (1,732 to 1,829) | 495,960 |
+| baseline (repeat) | 1,733 (1,726 to 3,988) | 495,960 |
+| `linker = "hoisted"` | 1,759 (1,753 to 1,902) | 770,540 |
+| `globalStore = false` | 1,759 (1,697 to 1,814) | 613,928 |
+| `--backend=hardlink` | 3,673 (3,620 to 3,797) | 495,960 |
+| `--backend=copyfile` | 3,060 (2,243 to 3,492) | 492,952 |
+| `--backend=symlink` | 2,304 (2,235 to 2,421) | 492,952 |
+| no-op (tree already installed) | 21 (17 to 22) | 495,960 |
+| cold cache | 11,469 and 19,626 | 497,052 |
+| cold cache, `globalStore = false` | 13,228 and 17,339 | 619,644 |
+
+- **The shipped config is already the best row.** Hoisting and turning off the
+  global store cost nothing in time and add 274 MB and 118 MB per checkout. The
+  1,762 ms baseline is linking, since a no-op install takes 21 ms.
+- **The default backend wins.** On APFS bun clones files, and every explicit
+  backend is slower: symlink +31%, copyfile +74%, hardlink 2.1x.
+- **Cold installs are network-bound.** The 2 cold samples per candidate span
+  8 s, wider than the gap between candidates, so the global store's effect on a
+  cold install is unmeasured here. A median of 2 is just the larger sample, so
+  the table gives both.
+- Disk grew from 2026-11-22's 298 MB to 496 MB under the same settings. I didn't
+  trace what grew; packages built in place (av2-tone, timbrado's engine) are
+  my first guess.
+
+Nothing to change.

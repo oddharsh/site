@@ -9,11 +9,14 @@
 // one viewport screenshot; then close. Timed in three parts (launch, pages,
 // close), as the median of ROUNDS rounds in rotating order after one untimed
 // warmup round. "baseline (repeat)" is the noise control.
-// Oracle: a candidate must see the page the baseline sees. Per page, its
-// screenshot hash is compared with the baseline's, and once per launch it
-// reports the features the tools read: WebMCP, CSS anchor positioning, the UA.
+// Oracle, run after the timing as its own pass: a candidate must see the page
+// the baseline sees. It loads each page twice, settled (network idle and the
+// taskbar clock filled, since nav.js can finish after load), and the two shot
+// hashes must agree with each other before they are compared with the
+// baseline's. Once per launch it also reports the features the tools read:
+// WebMCP, CSS anchor positioning, the UA.
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { chromium } from "playwright-core";
 import type { LaunchOptions } from "playwright-core";
@@ -32,9 +35,8 @@ const server = Bun.serve({
     const path = decodeURIComponent(new URL(request.url).pathname);
     for (const candidate of [path, `${path}.html`, `${path}/index.html`]) {
       const file = `${ROOT}${candidate.replace(/^\//, "")}`;
-      if (candidate !== "/" && existsSync(file) && !file.endsWith("/")) return new Response(Bun.file(file));
+      if (existsSync(file) && statSync(file).isFile()) return new Response(Bun.file(file));
     }
-    if (path === "/") return new Response(Bun.file(`${ROOT}index.html`));
     return new Response("not found", { status: 404 });
   },
 });
@@ -54,7 +56,7 @@ if (existsSync("/Applications/Google Chrome Canary.app")) candidates["channel ch
 
 type Reading = { launch: number; pages: number; close: number; shots: string[]; probe: string };
 
-const once = async (options: LaunchOptions): Promise<Reading> => {
+const once = async (options: LaunchOptions, settle = false): Promise<Reading> => {
   const started = performance.now();
   const browser = await chromium.launch(options);
   const launched = performance.now();
@@ -62,8 +64,16 @@ const once = async (options: LaunchOptions): Promise<Reading> => {
   let probe = "";
   for (const path of PAGES) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    // The taskbar clock paints the minute, so an unpinned clock gives each page one hash per minute of the run.
+    await context.clock.setFixedTime(new Date("2026-12-07T12:00:00Z"));
     const page = await context.newPage();
-    await page.goto(`${origin}${path}`, { waitUntil: "load" });
+    // A 404 page screenshots the same in every candidate, so the hash alone could pass a broken workload.
+    const response = await page.goto(`${origin}${path}`, { waitUntil: "load" });
+    if (response?.status() !== 200) throw new Error(`${path} answered ${response?.status()}`);
+    if (settle) {
+      await page.waitForLoadState("networkidle");
+      await page.waitForFunction(() => document.getElementById("axp-clock")?.textContent?.trim());
+    }
     shots.push(
       createHash("sha256")
         .update(await page.screenshot({ animations: "disabled" }))
@@ -94,11 +104,15 @@ for (let round = 0; round < ROUNDS; round++) {
   const shift = round % names.length;
   for (const name of [...names.slice(shift), ...names.slice(0, shift)]) readings.get(name)?.push(await once(candidates[name]));
 }
+// The oracle pass: two settled loads per candidate.
+const settled = new Map(
+  await Array.fromAsync(names, async (name) => [name, [await once(candidates[name], true), await once(candidates[name], true)]] as const),
+);
 await server.stop();
 
 const median = (values: number[]) => values.toSorted((a, b) => a - b)[values.length >> 1];
 const range = (values: number[]) => `${Math.min(...values).toFixed(0)}-${Math.max(...values).toFixed(0)}`;
-const baseShots = readings.get("baseline: channel chrome")?.[0]?.shots ?? [];
+const baseShots = settled.get("baseline: channel chrome")?.[0].shots ?? [];
 console.log(`${PAGES.length} pages, ${ROUNDS} rounds; ms medians (min-max)`);
 console.log(`${"candidate".padEnd(30)}${"launch".padStart(14)}${"5 pages".padStart(16)}${"close".padStart(12)}${"total".padStart(8)}  same shots  probe`);
 for (const [name, list] of readings) {
@@ -106,12 +120,14 @@ for (const [name, list] of readings) {
   const pages = list.map((r) => r.pages);
   const close = list.map((r) => r.close);
   const total = median(list.map((r) => r.launch + r.pages + r.close));
-  // A candidate whose shots vary between its own rounds is noisy, not different.
-  const stable = list.every((r) => r.shots.join() === list[0].shots.join());
-  const same = list[0].shots.filter((shot, index) => shot === baseShots[index]).length;
+  // A candidate whose two settled loads disagree is noisy, not different.
+  const [first, second] = settled.get(name) ?? [];
+  const stable = first?.shots.join() === second?.shots.join();
+  const same = first?.shots.filter((shot, index) => shot === baseShots[index]).length ?? 0;
   console.log(
-    `${name.padEnd(30)}${`${median(launch).toFixed(0)} (${range(launch)})`.padStart(14)}${`${median(pages).toFixed(0)} (${range(pages)})`.padStart(16)}${`${median(close).toFixed(0)} (${range(close)})`.padStart(12)}${total.toFixed(0).padStart(8)}  ${same}/${PAGES.length}${stable ? "" : " unstable"}  ${list[0].probe}`,
+    `${name.padEnd(30)}${`${median(launch).toFixed(0)} (${range(launch)})`.padStart(14)}${`${median(pages).toFixed(0)} (${range(pages)})`.padStart(16)}${`${median(close).toFixed(0)} (${range(close)})`.padStart(12)}${total.toFixed(0).padStart(8)}  ${same}/${PAGES.length}${stable ? "" : " unstable"}  ${first?.probe}`,
   );
 }
 // Keep the readings for the ledger, so a rerun can be compared row by row.
-if (process.env.PLAYWRIGHT_DOCTOR_OUT) await Bun.write(process.env.PLAYWRIGHT_DOCTOR_OUT, JSON.stringify(Object.fromEntries(readings), null, 1));
+if (process.env.PLAYWRIGHT_DOCTOR_OUT)
+  await Bun.write(process.env.PLAYWRIGHT_DOCTOR_OUT, JSON.stringify({ timed: Object.fromEntries(readings), settled: Object.fromEntries(settled) }, null, 1));
