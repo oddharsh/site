@@ -1587,3 +1587,16 @@ skips it.
     checkout's copy, so a session gets the fix once that checkout pulls it.
     Until then, restore the file and apply the edit from the shell.
     Checked by: `tools/tests/contract-bun-fmt-keeps-out-of-what-it-would-break.test.ts`.
+
+135. **A BEM modifier's `--` read as a custom property.** Step 5c found
+    property names with `--[a-z0-9][a-z0-9-]*` and no left boundary, so
+    `.tab--active:hover` read as a definition of `--active`. `planNames` gave
+    it a short name and `applyMangle` rewrote the class to `.tab--b`, which no
+    `class="tab--active"` in the markup matches. A real `--active` would have
+    done the same to the class through the unbounded token. The Rust port's
+    literal cases found it on 2026-12-07; none of the 192 names in the real
+    map was glued that day. TOKEN and DEFINITION in
+    `tools/lib/mangle-custom-properties.ts` now refuse a `--` that follows
+    `[a-z0-9-]`, the boundary `pruneUnread` already used. The spokeshave port
+    (`crates/shave_names`) mirrors these regexes and has to follow.
+    Checked by: `tools/tests/contract-mangle-skips-bem-modifiers.test.ts`.
