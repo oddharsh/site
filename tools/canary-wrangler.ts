@@ -3,9 +3,10 @@
 //
 // Wrangler's MAIN, or any commit or pull request of it, run through the three
 // gates this repository already holds a wrangler release to: the dry-run
-// bundle, the route oracle, and cal's suite on wrangler's own test harness. A
-// fourth gate ran the contract tests that booted that harness from 2026-09-30,
-// after ddaa558 cleared the first three and failed `validate` on those files.
+// bundle, the route oracle, and cal's suite on the workerd wrangler resolves. A
+// fourth gate ran the contract tests that booted wrangler's test harness from
+// 2026-09-30, after ddaa558 cleared the first three and failed `validate` on
+// those files.
 // It came out on 2026-12-05, when the last of them moved to bare workerd
 // (lib/workerd-boot.ts) and no contract test opened the harness any more.
 //
@@ -25,8 +26,8 @@
 //
 // WHY A DETACHED WORKTREE. The candidate has to be INSTALLED to be tested: the
 // route oracle imports `createTestHarness` from "wrangler" and cal's suite
-// boots the same harness, so pointing an env var at another entry file would
-// test the bundler and skip the two gates that matter. `bun add` in a
+// boots the workerd binary the install resolves, so pointing an env var at
+// another entry file would test the bundler and skip the two gates that matter. `bun add` in a
 // throwaway checkout of HEAD is the honest install, and a detached worktree in
 // the temp directory is the shape gotcha 44 prescribes for exactly this: it
 // resolves nothing from this tree's node_modules. It is removed in `finally`.
