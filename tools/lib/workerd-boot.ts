@@ -5,7 +5,7 @@
 // (Miniflare) until 2026-12-04, which held them on node (gotcha 38). This boots
 // the capnp config lib/workerd-serve.ts writes (siteCapnp), on the workerd binary
 // the pinned wrangler resolves. With no bundle given it runs the site config's
-// build command first (wrangler.config.ts, build.command), which restages
+// build command first (BUILD_COMMAND, as the projection's build.command), which restages
 // .build/public and bundles the Worker (tools/build.ts step 9), so a standalone
 // run serves what a deploy would ship. wrangler's dry run did this until
 // 2026-12-07; with noBundle it copied step 9's file byte for byte.

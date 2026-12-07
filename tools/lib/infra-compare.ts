@@ -265,12 +265,10 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     out.fail(`cloudflare.config.ts names the Worker ${JSON.stringify(wrangler.name)} but infra.json's release block expects ${JSON.stringify(release.worker)}`);
   }
   if (release.build_command !== "") {
-    out.fail(
-      `infra.json's release.build_command must stay empty (wrangler.config.ts's build.command owns the build); got ${JSON.stringify(release.build_command)}`,
-    );
+    out.fail(`infra.json's release.build_command must stay empty (.github/deploy-cf.sh runs BUILD_COMMAND); got ${JSON.stringify(release.build_command)}`);
   }
   if (!wrangler.build?.command) {
-    out.fail(`wrangler.config.ts lost its build.command — the deploy would ship the readable originals`);
+    out.fail(`the site projection lost its build.command (BUILD_COMMAND in tools/lib/site-config.ts)`);
   }
   // EVERY publishing command, from one list. Until 2026-08-04 this read only
   // the production command, and the non-production one ran bare, so a push to

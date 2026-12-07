@@ -1,5 +1,5 @@
-// The site Worker's config: WHAT the Worker is. How wrangler builds and uploads
-// it is the other half, in wrangler.config.ts beside this file.
+// The site Worker's config: WHAT the Worker is. How it is built and uploaded
+// lives in .github/deploy-cf.sh and BUILD_COMMAND (tools/lib/site-config.ts).
 //
 // This replaced wrangler.jsonc on 2026-09-28, translated by hand. `cf migrate`
 // refused it, reporting that Workflow bindings "are not supported by the new
@@ -36,9 +36,9 @@ export const WORKER_SOURCE = "src/worker/index.ts";
 
 const worker = defineWorker({
   name: "aadhar-sh",
-  // The build's one-file bundle, which wrangler uploads as it is (noBundle in
-  // wrangler.config.ts). wrangler.config.ts runs tools/build.ts before every
-  // upload or deploy, so no path serves the readable originals by accident
+  // The build's one-file bundle, which cf uploads as it is. Every upload or
+  // deploy runs tools/build.ts first (BUILD_COMMAND), so no path serves the
+  // readable originals by accident
   // (which is exactly how prod ended up on an unminified 78KB nav.js).
   entrypoint: ".build/worker/index.js",
   // 2026-11-27 enables `enable_request_signal`, `new_module_registry`,

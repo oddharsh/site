@@ -713,8 +713,8 @@
       "is the dashboard's \"Deploy command\", and the other is its \"Non-production",
       "branch deploy command\". Both are declared below.",
       "",
-      "The build_command MUST stay blank. wrangler.config.ts's build.command runs",
-      "build.ts during `wrangler deploy`, so a non-empty field here builds twice,",
+      "The build_command MUST stay blank. .github/deploy-cf.sh runs BUILD_COMMAND",
+      "(tools/lib/site-config.ts) before it uploads, so a non-empty field here builds twice,",
       "and a field that runs something other than build.ts is how production once",
       "ended up serving an unminified 78KB nav.js.",
       "",
@@ -1337,7 +1337,7 @@
         { "name": "area: tools", "color": "d4c5f9", "description": "Developer tooling and the contract suite", "paths": ["tools/**", "!tools/photos/**"] },
         { "name": "area: ci", "color": "d4c5f9", "description": "Workflows, actions, Dependabot", "paths": [".github/**"] },
         { "name": "area: docs", "color": "d4c5f9", "description": "Runbooks and repository prose", "paths": ["docs/**", "**/*.md"] },
-        { "name": "area: infra", "color": "d4c5f9", "description": "Declared Cloudflare state, wrangler config, pins", "paths": ["config/**", "cloudflare.config.ts", "wrangler.config.ts", "package.json", "bun.lock", ".node-version"] },
+        { "name": "area: infra", "color": "d4c5f9", "description": "Declared Cloudflare state, wrangler config, pins", "paths": ["config/**", "cloudflare.config.ts", "package.json", "bun.lock", ".node-version"] },
 
         {
           "name": "hashed-asset",
@@ -1350,7 +1350,7 @@
           "name": "release-path",
           "color": "e99695",
           "description": "Touches what decides which commit reaches production",
-          "paths": [".github/workflows/promote-production.yml", ".github/deploy-wrangler.sh", "tools/deploy-promote.ts", "tools/lib/release-guard.ts", "cloudflare.config.ts", "wrangler.config.ts", "config/infra.json", "src/worker/checkpoints.json"],
+          "paths": [".github/workflows/promote-production.yml", ".github/deploy-wrangler.sh", "tools/deploy-promote.ts", "tools/lib/release-guard.ts", "cloudflare.config.ts", "config/infra.json", "src/worker/checkpoints.json"],
           "why": "These files decide which commit becomes a release and how traffic reaches it. A mistake here is not caught by the page rendering correctly, so the label exists to make the review bar visible from the pull request list."
         },
 
