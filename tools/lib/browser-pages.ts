@@ -159,7 +159,7 @@ export async function changedPages(options: { root: string; ref: string; sample:
   if ("all" in reached) {
     // The map gave up, so ask what the Worker serves differently.
     const start = performance.now();
-    const served = await servedChange(root, ref, every);
+    const served = await servedChange(root, ref, every, name);
     const took = `${((performance.now() - start) / 1000).toFixed(0)} s`;
     if ("all" in served) {
       console.log(`${name}: every page, since ${reached.all} and ${served.all}`);
@@ -206,17 +206,29 @@ export function sampled(o: { every: string[]; pages: string[]; n: number; turn: 
  * pinned workerd, as paint:diff boots its base; the Bun binary is the one thing
  * both sides share.
  */
-async function servedChange(root: string, ref: string, every: string[]): Promise<Served> {
+async function servedChange(root: string, ref: string, every: string[], name: string): Promise<Served> {
+  // Where the diff's time goes, per phase, so a cut to it can be sized from CI
+  // logs first (2026-12-07: the whole diff is 20-28 s a leg, its split unknown).
+  const t0 = performance.now();
+  const since = (t: number) => `${((performance.now() - t) / 1000).toFixed(1)} s`;
+  const phases: string[] = [];
   const dir = mkdtempSync(join(tmpdir(), "served-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   try {
     git("worktree", "add", "--detach", dir, ref);
     execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: dir, stdio: "ignore" });
+    phases.push(`base checkout and install ${since(t0)}`);
     const playwright = (at: string) => JSON.parse(readFileSync(`${at}/node_modules/playwright-core/package.json`, "utf8")).version;
     if (playwright(dir) !== playwright(root)) return { all: `playwright-core moved from ${playwright(dir)} to ${playwright(root)}` };
     // allSettled: a side that failed to boot must not leave the other's workerd
     // running under the check that carries on reading every page.
-    const [base, head] = await Promise.allSettled([bootSite({ root: dir, seed: false }), bootSite({ root, seed: false })]);
+    const t1 = performance.now();
+    const timed = async <T>(label: string, p: Promise<T>) => {
+      const v = await p;
+      phases.push(`${label} boot ${since(t1)}`);
+      return v;
+    };
+    const [base, head] = await Promise.allSettled([timed("base", bootSite({ root: dir, seed: false })), timed("head", bootSite({ root, seed: false }))]);
     const stopBooted = () => Promise.all([base, head].flatMap((boot) => (boot.status === "fulfilled" ? [boot.value.stop()] : [])));
     if (base.status === "rejected") {
       await stopBooted();
@@ -228,10 +240,15 @@ async function servedChange(root: string, ref: string, every: string[]): Promise
     }
     const [before, after] = [base.value, head.value];
     try {
+      const t2 = performance.now();
       const pages: string[] = [];
       for (const path of every) if (!(await servesSameDocument(before.url, after.url, path))) pages.push(path);
+      phases.push(`${every.length} pages compared ${since(t2)}`);
+      const t3 = performance.now();
       // bootSite's dry run built each checkout's .build/, so the whole tree can be compared too.
-      return { pages, identical: servedHash(dir) === servedHash(root) };
+      const identical = servedHash(dir) === servedHash(root);
+      phases.push(`trees hashed ${since(t3)}`);
+      return { pages, identical };
     } finally {
       await Promise.all([before.stop(), after.stop()]);
     }
@@ -240,5 +257,6 @@ async function servedChange(root: string, ref: string, every: string[]): Promise
   } finally {
     if (existsSync(`${dir}/.git`)) git("worktree", "remove", "--force", dir);
     rmSync(dir, { recursive: true, force: true });
+    console.log(`${name}: served diff took ${phases.join(", ")}; ${since(t0)} in all`);
   }
 }
