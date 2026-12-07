@@ -44,7 +44,7 @@ export default defineConfig({
     name: "lwe-ask",
     // 2026-11-27 enables `new_module_registry` and `nodejs_compat` by default;
     // kept aligned across Workers by `bun run compat:pin`.
-    compatibilityDate: "2026-11-29",
+    compatibilityDate: "2026-12-03",
     compatibilityFlags: [],
     entrypoint: "src/index.ts",
 

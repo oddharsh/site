@@ -51,7 +51,7 @@ const worker = defineWorker({
   // forwards client aborts to outbound subrequests, which would cancel
   // `waitUntil` work that intentionally outlives the response (cal's six Resend
   // sends, webmention.ts post-202 processing).
-  compatibilityDate: "2026-11-29",
+  compatibilityDate: "2026-12-03",
   // webcrypto_modern_algorithms (2026-10-01) puts ML-DSA and ML-KEM in
   // crypto.subtle, on BoringSSL. AadharshBot's sig2 is the one consumer: it
   // signs ML-DSA-44 natively at ~0.12ms, where the pure-JS version that was
