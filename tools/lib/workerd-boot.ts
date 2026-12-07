@@ -34,7 +34,7 @@ export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void>
 
 /**
  * Boots the site, or with `bundle` the dry-run directory already built (perf-budget's
- * .build/.perfbudget, or an absolute path). `seed` adds the D1 seeder socket that
+ * Build Output bundle, .cloudflare/output/v1/workers/default/bundle, or an absolute path). `seed` adds the D1 seeder socket that
  * d1Seeder() talks to. `secrets` binds as text beside the config's vars, the way
  * production binds a secret.
  */
