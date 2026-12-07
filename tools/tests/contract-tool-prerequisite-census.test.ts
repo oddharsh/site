@@ -56,7 +56,6 @@ async function fixture(run) {
         ],
       }),
     );
-    await put("CLAUDE.md", "fixture");
     await put("docs/MAINTENANCE.md", "fixture");
     await put(".gitignore", "vendor/\n");
     for (let i = 0; i < 5; i++)

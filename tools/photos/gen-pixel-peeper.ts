@@ -71,6 +71,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AV2_BUILD_COMMAND, AV2_TUNED_BUILD } from "./av2-tone.ts";
 import { photoMetrics } from "./photo-metrics.ts";
+import { PHOTO_SOURCE_DIR } from "./photo-inputs.ts";
 
 // ---------------------------------------------------------------- paths + tools
 
@@ -79,7 +80,7 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // av2-tile-probe.ts takes one. The canonical folder is the default, and the
 // only one a committed trial set comes from.
 const SRC_FLAG = process.argv.indexOf("--src");
-const SRC_DIR = SRC_FLAG >= 0 ? path.resolve(process.argv[SRC_FLAG + 1]) : "/Users/aadharsh/Downloads/to post (from ssd)";
+const SRC_DIR = SRC_FLAG >= 0 ? path.resolve(process.argv[SRC_FLAG + 1]) : PHOTO_SOURCE_DIR;
 const OUT_DIR = path.join(REPO, "public", "pixel-peeper");
 const TILES_DIR = path.join(OUT_DIR, "tiles");
 
