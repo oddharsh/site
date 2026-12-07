@@ -33,9 +33,10 @@ test("a question renders its options and their explanations in one order", () =>
     html.includes(
       '<fieldset class="luq-step"><legend class="luq-q">1 of 1 &middot; a&lt;b?</legend><div class="luq-opts">' +
         '<label class="luq-opt"><input type="radio" name="luq-q0"><span>no</span></label>' +
-        '<label class="luq-opt K"><input type="radio" name="luq-q0"><span>yes</span></label></div>' +
+        '<label class="luq-opt K"><input type="radio" name="luq-q0" data-ok><span>yes</span></label></div>' +
         '<div class="luq-fb" aria-live="polite"><p class="luq-why miss"><b>Close, and the miss is the useful part.</b>w1</p>' +
-        '<p class="luq-why hit"><b>Right.</b>w2</p></div></fieldset>',
+        '<p class="luq-why hit"><b>Right.</b>w2</p></div>' +
+        '<div class="luq-row"><button type="button" class="xp-button luq-check">Check</button></div></fieldset>',
     ),
   );
   // An empty intro drops the lead paragraph; a missing one gets the default.

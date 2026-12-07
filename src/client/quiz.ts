@@ -203,6 +203,37 @@
     renderQ();
   }
 
+  // ── garage, rendered at build: quiz.css runs it from one fact this sets ────
+  // Check disables the question's fieldset, which makes the pick final and is
+  // what every rule in quiz.css keys off. Once the last one is in, this counts
+  // the misses for "nearly clean" and keeps the best score. It finds things by
+  // tag and attribute, because the build renames the classes.
+  function cssQuiz(mount: HTMLElement, html: string) {
+    mount.innerHTML = html;
+    var form = mount.querySelector("form") as HTMLFormElement;
+    var steps = form.querySelectorAll("fieldset");
+    var bestSlot = form.querySelector("output");
+    function showBest() {
+      if (best && bestSlot) bestSlot.innerHTML = " &middot; best " + best + "/" + steps.length;
+    }
+    showBest();
+    form.addEventListener("click", (e) => {
+      var check = (e.target as Element).closest('button[type="button"]');
+      var step = check && check.closest("fieldset");
+      if (!step || !step.querySelector("input:checked")) return;
+      step.disabled = true;
+      if (form.querySelectorAll("fieldset:disabled").length < steps.length) return;
+      var score = form.querySelectorAll("input[data-ok]:checked").length;
+      form.dataset.misses = String(steps.length - score);
+      saveBest(score);
+      showBest();
+    });
+    form.addEventListener("reset", () => {
+      for (var i = 0; i < steps.length; i++) steps[i].disabled = false;
+      delete form.dataset.misses;
+    });
+  }
+
   // ── lwe skin: the buddy pops a quiz in the conversation ───────────────────
   function lweSkin() {
     var log = D.querySelector(".log");
@@ -313,7 +344,7 @@
         // A CSS quiz arrives rendered (tools/lib/quiz-html.ts) and quiz.css runs it.
         var mount = D.getElementById("luq");
         if (data && data.html) {
-          if (mount) mount.innerHTML = data.html;
+          if (mount) cssQuiz(mount, data.html);
           return;
         }
         if (!data || !data.questions || !data.questions.length) return;

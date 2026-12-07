@@ -1,5 +1,5 @@
 // The garage understanding check, rendered to markup at build so the page's
-// CSS can run it with no script beyond the fetch that brings it in.
+// CSS can run most of it.
 //
 // Prototype (2026-11-28), opted in per page by CSS_QUIZ_PAGES. quiz.js still
 // owns WHEN the quiz arrives (it fetches /a/quiz-<page>.<hash8>.json as the
@@ -8,9 +8,11 @@
 // the picked option's explanation, marks the right one, opens the next question
 // and counts the score with a CSS counter. Retake is the form's own reset.
 //
-// What the script version does that this can't: lock an answer once checked
-// (a radio stays changeable, so the score counts final picks), keep a best
-// score in localStorage, and say "nearly clean" for exactly one miss.
+// quiz.js keeps the one fact a selector can't hold, that a pick is final: Check
+// disables the question's fieldset, and every rule in quiz.css keys off
+// `.luq-step:disabled`. Holding that fact, it also keeps the best score and
+// says "nearly clean" for exactly one miss. The right radio carries data-ok,
+// so the script counts the score without reading a class the build renames.
 
 // The pages that ship the CSS quiz instead of quiz.js's garage skin.
 export const CSS_QUIZ_PAGES: ReadonlySet<string> = new Set(["garage/scroll.html"]);
@@ -59,14 +61,18 @@ export function renderQuizHtml(data: QuizData, cls: (name: string) => string): s
       throw new Error(`quiz-html: "${q.q}" has ${q.options.length} options; quiz.css reveals at most ${CSS_QUIZ_OPTIONS_MAX}`);
     const opts = shuffled(q);
     const labels = opts
-      .map((o) => `<label class="${o.ok ? c("luq-opt", "luq-ok") : c("luq-opt")}"><input type="radio" name="luq-q${n}"><span>${esc(o.t)}</span></label>`)
+      .map(
+        (o) =>
+          `<label class="${o.ok ? c("luq-opt", "luq-ok") : c("luq-opt")}"><input type="radio" name="luq-q${n}"${o.ok ? " data-ok" : ""}><span>${esc(o.t)}</span></label>`,
+      )
       .join("");
     const whys = opts
       .map((o) => `<p class="${c("luq-why", o.ok ? "hit" : "miss")}"><b>${o.ok ? "Right." : "Close, and the miss is the useful part."}</b>${esc(o.why)}</p>`)
       .join("");
     return (
       `<fieldset class="${c("luq-step")}"><legend class="${c("luq-q")}">${n + 1} of ${qs.length} &middot; ${esc(q.q)}</legend>` +
-      `<div class="${c("luq-opts")}">${labels}</div><div class="${c("luq-fb")}" aria-live="polite">${whys}</div></fieldset>`
+      `<div class="${c("luq-opts")}">${labels}</div><div class="${c("luq-fb")}" aria-live="polite">${whys}</div>` +
+      `<div class="${c("luq-row")}"><button type="button" class="${c("xp-button", "luq-check")}">Check</button></div></fieldset>`
     );
   });
   const lead =
@@ -76,11 +82,12 @@ export function renderQuizHtml(data: QuizData, cls: (name: string) => string): s
   const end =
     `<div class="${c("luq-end")}"><p class="${c("luq-score")}"><b>/${qs.length}</b> &middot; ` +
     `<span class="${c("luq-clean")}">Clean pass. The page can close.</span>` +
+    `<span class="${c("luq-nearly")}">Nearly clean. One section wants a second read.</span>` +
     `<span class="${c("luq-misses")}">The misses above are the map: reopen those sections, the demos do not mind being re-run.</span></p>` +
     `<div class="${c("luq-row")}"><button type="reset" class="${c("xp-button", "luq-again")}">Retake</button></div>` +
     `<p class="${c("luq-credit")}">${CREDIT}</p></div>`;
   return (
     `<form class="${c("luq-css")}"><div class="${c("luq-cap")}"><span aria-hidden="true">&#9997;</span>${esc(data.title || "Before you close the hood")}` +
-    `<span class="${c("n")}">${qs.length} questions</span></div><div class="${c("luq-bd")}">${lead}${steps.join("")}${end}</div></form>`
+    `<span class="${c("n")}">${qs.length} questions<output></output></span></div><div class="${c("luq-bd")}">${lead}${steps.join("")}${end}</div></form>`
   );
 }
