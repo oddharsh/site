@@ -2,6 +2,7 @@
 //
 //   bun run test:workerd                 the lane: bun once, workerd once, compare
 //   bun run test:workerd -- --filter lens --json out.json
+//   bun run test:workerd -- --pick=files.txt --since=HEAD^1  only the picked files, unless the lane itself moved
 //
 // Needs a staged tree: `bun run build` first.
 //
@@ -22,7 +23,7 @@
 // Production's compatibility date and flags apply, plus nodejs_compat, because
 // the tests themselves import node:assert and node:fs. Production runs without
 // it, so a difference that only nodejs_compat explains is the lane's, not the site's.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { builtinModules, createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +33,7 @@ import { parseArgs } from "node:util";
 import { repoFiles } from "./lib/repo-files.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
-import { inLane, LOAD, namedImports, reachable, staleGaps, testKey, verdict } from "./lib/workerd-lane.ts";
+import { gapsRun, inLane, lanePick, LOAD, namedImports, reachable, staleGaps, testKey, verdict } from "./lib/workerd-lane.ts";
 import type { Gap, Status, WorkerdResult } from "./lib/workerd-lane.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -53,7 +54,7 @@ const FILE_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 30_000;
 const FILE_SIZE_MAX = 25e6;
 
-const { values } = parseArgs({ options: { filter: { type: "string" }, json: { type: "string" } } });
+const { values } = parseArgs({ options: { filter: { type: "string" }, json: { type: "string" }, pick: { type: "string" }, since: { type: "string" } } });
 const req = createRequire(join(ROOT, "package.json"));
 const WRANGLER = req.resolve("wrangler");
 const esbuild = req(req.resolve("esbuild", { paths: [WRANGLER] }));
@@ -70,6 +71,15 @@ if (!existsSync(join(ROOT, ".build"))) {
 
 // ── 1. one bundle, one import graph ─────────────────────────────────────────
 const allTests = repoFiles(["tools/tests/*.test.ts", "src/**/tests/*.test.ts"]).sort();
+const moved = values.since
+  ? execFileSync("git", ["diff", "--name-only", values.since, "HEAD"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean)
+  : [];
+const { pick, why } = lanePick(values.pick ? readFileSync(values.pick, "utf8").split("\n").filter(Boolean) : null, moved);
+console.error(`lane: ${why}`);
+if (pick && !allTests.some((t) => pick.has(t))) {
+  console.log("workerd lane: the suite picked no test file, so there is nothing to run");
+  process.exit(0);
+}
 const scratch = mkdtempSync(join(tmpdir(), "test-workerd-"));
 const harness = join(scratch, "harness.ts");
 // One test entrypoint per file, `file_<index>`. Each runs only when its file is
@@ -167,6 +177,7 @@ const sharedSource = namedImports(readFileSync(join(ROOT, SHARED), "utf8"), (spe
 // ── 2. the lane ─────────────────────────────────────────────────────────────
 const lane = allTests.filter((t) => {
   if (values.filter && !t.includes(values.filter)) return false;
+  if (pick && !pick.has(t)) return false;
   const direct = graph[t] ?? [];
   const fromShared = namedImports(readFileSync(join(ROOT, t), "utf8"), (spec) => rel(join(ROOT, dirname(t), spec)));
   const sharedNames = [...fromShared].filter(([, from]) => from === SHARED).map(([name]) => name);
@@ -285,7 +296,7 @@ for (const f of files) {
     if (v.kind === "new") fresh.push(`  NEW  ${key}\n       ${v.status}: ${v.error}`);
   }
 }
-const stale = values.filter ? [] : staleGaps(gaps, differing);
+const stale = values.filter ? [] : staleGaps(pick ? gapsRun(gaps, lane) : gaps, differing);
 console.log(`workerd lane: ${tally.agree} agree, ${tally.host} need a host, ${tally.known} known gaps, ${tally.new} new, ${stale.length} stale`);
 for (const line of fresh) console.log(line);
 for (const g of stale) console.log(`  STALE ${g.test}\n        no longer differs: drop it from ${GAPS}`);
