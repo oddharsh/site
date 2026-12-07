@@ -862,7 +862,7 @@ the reason, rather than written here with the caret quietly dropped.
   installation, and `wrangler:pin` changes the catalog once.
 
   **`cf` 1.0.0-rc.7 is an exact root pin since 2026-12-06,** with
-  @cloudflare/build-output-utils 1.0.0-rc.6, for one job: publishing the site.
+  @cloudflare/build-output-utils 1.0.0-rc.8, for one job: publishing the site.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
   `cf ... --prebuilt`, so the path that ships production resolves cf from
