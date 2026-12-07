@@ -36,7 +36,7 @@
 // 500-bytes-per-PR drift is invisible to everything here and obvious there.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, stat } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { transform as transformCss } from "lightningcss";
 import { HTML_MARKERS } from "./lib/html-markers.ts";
@@ -218,19 +218,18 @@ try {
 }
 
 // 2) worker bundle gzip via cf's upload dry-run -------------------------------
-// tools/build.ts stages .build/, tools/lib/build-output.ts bundles the Worker
-// with Bun into the Build Output tree cf uploads, and `cf workers versions
+// tools/build.ts stages .build/ and bundles the Worker (step 9),
+// tools/lib/build-output.ts lays it out as the Build Output tree cf uploads, and `cf workers versions
 // create --prebuilt --dry-run` validates that tree and prints the upload's
 // gzip size, as wrangler's `deploy --dry-run` did until 2026-12-06. BUILD_CACHE=0
 // because that is the build every publish runs (package.json deploy:*).
-// The metafile lands in .build/.perfbudget for 2b and for a human to open.
+// 2b reads the metafile step 9 wrote beside the bundle.
 let dryOut = "";
 let dryRunFailed = false;
 try {
   execFileSync(process.execPath, ["tools/build.ts"], { stdio: "inherit", env: { ...process.env, BUILD_CACHE: "0" } });
-  const { metafile } = await writeBuildOutput();
+  await writeBuildOutput();
   await mkdir(".build/.perfbudget", { recursive: true });
-  await writeFile(".build/.perfbudget/bundle-meta.json", JSON.stringify(metafile));
   // cf prints its upload table, gzip line included, on STDERR, so both streams
   // are read: stdout alone parsed as "could not read bundle gzip" and passed.
   const dry = spawnSync(...installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"]), { encoding: "utf8" });
@@ -302,13 +301,18 @@ try {
   warn(`\`cf workers check\` did not run (${(e.message || "").split("\n")[0]}); skipping the startup check`);
 }
 
-// 2b) bundle attribution, from Bun's metafile (step 2, esbuild's shape) -------
+// 2b) bundle attribution, from the build's metafile ---------------------------
 // The gzip number above says the bundle grew; it cannot say WHAT grew. The
 // metafile carries per-input bytes, so the advisory can name the modules
 // instead of leaving a number for someone to bisect by hand. Attribution only
 // prints when the advisory fires: on a green run it is noise.
+//
+// Build step 9 writes it (Bun.build's, in esbuild's shape) beside the bundle,
+// since wrangler, uploading a file it did not bundle, ignores --metafile. Its
+// `bytesInOutput` is measured BEFORE oxc minifies the joined file, so it ranks
+// modules correctly and overstates each one's shipped bytes by about 40%.
 try {
-  const meta = JSON.parse(await readFile(".build/.perfbudget/bundle-meta.json", "utf8"));
+  const meta = JSON.parse(await readFile(".build/worker/bundle-meta.json", "utf8"));
   const entry = Object.entries<{ inputs?: Record<string, { bytesInOutput?: number }> }>(meta.outputs).find(
     ([name]) => name.endsWith(".js") && !name.endsWith(".map"),
   );
@@ -322,8 +326,8 @@ try {
   } else ok(`bundle attribution available (${inputs.length} modules, largest ${inputs[0][0]} at ${fmt(kib(inputs[0][1]))})`);
 
   // 2c) the same bundle in SOURCE bytes, which no transform can shrink ---------
-  // `bytesInOutput` above is post-minify and moves when the pipeline changes.
-  // `meta.inputs[path].bytes` is the file esbuild read, so this total answers
+  // `bytesInOutput` above moves when the pipeline changes.
+  // `meta.inputs[path].bytes` is the file the bundler read, so this total answers
   // "how much code is in here" independently of how it is emitted. Both the
   // 2026-08-16 minify drop and any future compression change leave it alone.
   //

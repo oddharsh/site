@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The SITE Worker's Workers Builds wrapper once its dashboard commands move off
-# wrangler (2026-12-06): stage the build, bundle the Worker with Bun into the
-# Build Output tree, then run the PINNED cf on that tree with --prebuilt. The
+# wrangler (2026-12-06): stage the build (step 9 bundles the Worker), lay it out
+# as the Build Output tree, then run the PINNED cf on that tree with --prebuilt. The
 # arguments are cf's and stay in the dashboard string, which config/infra.json
 # records for tools/check-infra.ts:
 #

@@ -459,7 +459,10 @@ async function withSite<T>(mode: "replay" | "capture", use: (base: string) => Pr
   // point (the A and B builds differ only in their minifier).
   const config = withoutRemoteOnly(await siteConfig());
   writeFileSync(".build/src/worker/minify-diff-entry.ts", workerEntry(mode, rateLimitNames(config)));
-  writeFileSync(".wrangler.minify-diff.json", JSON.stringify({ ...config, build: undefined, main: ".build/src/worker/minify-diff-entry.ts" }));
+  writeFileSync(
+    ".wrangler.minify-diff.json",
+    JSON.stringify({ ...config, build: undefined, no_bundle: undefined, main: ".build/src/worker/minify-diff-entry.ts" }),
+  );
   const server = createTestHarness({
     workers: [
       { configPath: "./.wrangler.minify-diff.json", secrets: { RN_SIGNING_KEY_JWK: JSON.stringify(THROWAWAY_SIGNING_KEY) } },

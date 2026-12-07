@@ -28,13 +28,19 @@
 import { bindings, defineConfig, defineWorker, exports, triggers } from "@cloudflare/config/public";
 import { RUN_WORKER_FIRST } from "./src/worker/routes.ts";
 
+// The Worker's source entry. tools/build.ts stages it at .build/ under the same
+// path, rewrites the staged modules, and bundles them into the entrypoint
+// below (step 9, tools/lib/worker-bundle.ts). Local dev runs this file directly
+// (config/dev/cloudflare.config.ts).
+export const WORKER_SOURCE = "src/worker/index.ts";
+
 const worker = defineWorker({
   name: "aadhar-sh",
-  // The build stages the Worker at .build/src/worker and assets at .build/public;
-  // wrangler.config.ts runs tools/build.ts before every upload or deploy, so no
-  // path serves the readable originals by accident (which is exactly how prod
-  // ended up on an unminified 78KB nav.js).
-  entrypoint: ".build/src/worker/index.ts",
+  // The build's one-file bundle, which wrangler uploads as it is (noBundle in
+  // wrangler.config.ts). wrangler.config.ts runs tools/build.ts before every
+  // upload or deploy, so no path serves the readable originals by accident
+  // (which is exactly how prod ended up on an unminified 78KB nav.js).
+  entrypoint: ".build/worker/index.js",
   // 2026-11-27 enables `enable_request_signal`, `new_module_registry`,
   // `pipe_to_backward_propagation`, `cache_option_preserves_cache_control`
   // (2026-11-17), `nodejs_process_version_24` (2026-11-24), and `nodejs_compat`

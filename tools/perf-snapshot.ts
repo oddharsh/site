@@ -46,13 +46,12 @@
 // worse than no diff, because it looks like a finding.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, readdir, writeFile } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { installedCfCommand } from "./lib/cf.ts";
 import { writeBuildOutput } from "./lib/build-output.ts";
 
 const BUILD = ".build/public";
-const DRYRUN_OUT = ".build/.perfsnap";
 
 const SCHEMA = 1;
 
@@ -96,11 +95,12 @@ async function walk(dir, filter) {
 }
 
 async function record(outPath, label) {
-  // The same three steps perf-budget.ts runs: tools/build.ts stages the tree,
-  // lib/build-output.ts bundles the Worker with Bun (whose metafile gives the
-  // per-module attribution), and cf's upload dry-run prints the gzip total in
-  // the format wrangler's did until 2026-12-06, so perf-history's worker_gzip
-  // stays one series. perf-budget.ts runs the same steps; they are separate processes because
+  // The same steps perf-budget.ts runs: tools/build.ts stages the tree and
+  // bundles the Worker (step 9, which writes the metafile the per-module
+  // attribution reads), lib/build-output.ts lays out the tree cf uploads, and
+  // cf's upload dry-run prints the gzip total in the format wrangler's did
+  // until 2026-12-06, so perf-history's worker_gzip stays one series.
+  // perf-budget.ts runs the same steps; they are separate processes because
   // one gates the deploy and the other reports on it, and coupling them would
   // mean a snapshot failure could redden a PR.
   // The CLI'S ENTRY DIRECTLY (lib/cf.ts, installedCfCommand), so
@@ -117,9 +117,7 @@ async function record(outPath, label) {
   let dryOut = "";
   try {
     execFileSync(process.execPath, ["tools/build.ts"], { stdio: "inherit", env: { ...process.env, BUILD_CACHE: "0" } });
-    const { metafile } = await writeBuildOutput();
-    await mkdir(DRYRUN_OUT, { recursive: true });
-    await writeFile(`${DRYRUN_OUT}/bundle-meta.json`, JSON.stringify(metafile));
+    await writeBuildOutput();
     // cf prints its upload table, the gzip line included, on stderr.
     const dry = spawnSync(...installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"]), { encoding: "utf8" });
     dryOut = `${dry.stdout}\n${dry.stderr}`;
@@ -159,7 +157,7 @@ async function record(outPath, label) {
   // Per-module bytes. This is the deterministic answer to "what grew", which the
   // gzip total alone can only pose as a question.
   try {
-    const meta = JSON.parse(await readFile(`${DRYRUN_OUT}/bundle-meta.json`, "utf8"));
+    const meta = JSON.parse(await readFile(".build/worker/bundle-meta.json", "utf8"));
     const entry = Object.entries<{ inputs?: Record<string, { bytesInOutput?: number }> }>(meta.outputs).find(([n]) => n.endsWith(".js") && !n.endsWith(".map"));
     for (const [name, v] of Object.entries(entry?.[1]?.inputs ?? {})) {
       snapshot.worker.modules[name] = v.bytesInOutput ?? 0;

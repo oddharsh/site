@@ -463,7 +463,9 @@ does not make a failed write safe to ignore.
   is the version the model's results were recorded with. 0.4.2 to 0.4.6 exist,
   and a bump is its own PR, checked against `check.ts --full`.
 - Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
-  deploy-time JavaScript and CSS minifiers. Their platform-specific optional
+  deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
+  minifies the site Worker after Bun.build joins its modules (build step 9,
+  `tools/lib/worker-bundle.ts`). Their platform-specific optional
   packages run only in the build environment; they add no browser or Worker
   runtime dependency. A bump PR's review should read their release notes for output,
   target-browser, and native-install changes.
@@ -494,6 +496,13 @@ does not make a failed write safe to ignore.
   the tree it builds stales every pick once, and `minify:pick` re-picks them;
   it can't keep a pick fresh that should have gone stale unless two different
   programs come to parse to the same tree.
+- @jridgewell/sourcemap-codec 1.6.0 is an exact root pin, since 2026-12-06,
+  for the VLQ decode and encode behind `composeSourceMaps`, which folds Bun's
+  and Oxc's source maps for the Worker into the one wrangler uploads. It was
+  already in the lockfile as terser's dependency and has none of its own. A
+  bump that changed how it decodes would show in
+  `contract-the-worker-bundle-composes-its-maps.test.ts`, which pins exact
+  segments.
 - **The linter is Bun's, as of 2026-10-15.** `bun run lint`, a required step
   in `validate`, runs `bun lint --type-aware`, which read `.oxlintrc.json` as
   it stood and runs the type-aware rules against the same programs Bun's
@@ -854,7 +863,7 @@ the reason, rather than written here with the caret quietly dropped.
 
   **`cf` 1.0.0-rc.7 is an exact root pin since 2026-12-06,** with
   @cloudflare/build-output-utils 1.0.0-rc.6, for one job: publishing the site.
-  `tools/lib/build-output.ts` writes the Bun bundle into the Build Output tree,
+  `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
   `cf ... --prebuilt`, so the path that ships production resolves cf from
   `bun.lock` with its integrity hash. It costs a second Miniflare

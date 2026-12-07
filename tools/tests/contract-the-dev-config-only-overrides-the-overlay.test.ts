@@ -19,15 +19,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
 import { parseJsonc } from "../lib/jsonc.ts";
 import { configText } from "./contract-config.ts";
+import { WORKER_SOURCE } from "../../cloudflare.config.ts";
 
 // The overlay's whole vocabulary. A key outside this list that differs between
 // the two projections is dev forking production, and it fails by name.
 const OVERLAY = [
-  /^main$/, // readable source, not the build-staged copy
+  /^main$/, // readable source, not the build's bundle
   /^build\./, // no build in the dev loop
+  /^no_bundle$/, // dev bundles the source itself; production uploads the build's bundle
   /^minify$/,
   /^upload_source_maps$/,
-  /^keep_names$/,
   /^assets\.directory$/, // the .dev-assets farm
   /^cache\.enabled$/, // Workers Cache off ...
   /^exports\.[^.]+\.cache\.enabled$/, // ... on every entrypoint
@@ -109,7 +110,9 @@ test("the fork check can see dev forking production, which is what it exists for
 
 test("the overlay holds what dev means by it", async () => {
   const { prod, dev } = await load();
-  assert.equal(dev.main, prod.main.replace(/^\.build\//, ""), "dev runs the source path build.ts stages the Worker from");
+  assert.equal(dev.main, WORKER_SOURCE, "dev runs the source entry build.ts bundles the Worker from");
+  assert.equal(prod.no_bundle, true, "production uploads the build's bundle as it is");
+  assert.equal(dev.no_bundle, undefined, "dev must bundle the readable source itself");
   assert.ok(existsSync(dev.main), `${dev.main} does not exist`);
   assert.equal(dev.build, undefined, "dev must not run the production build");
   assert.equal(dev.cache?.enabled, false);

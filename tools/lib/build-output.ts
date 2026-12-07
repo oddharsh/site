@@ -1,35 +1,26 @@
 #!/usr/bin/env bun
-// build-output.ts: bundle the site Worker with Bun, and write the Build Output
-// Specification tree (.cloudflare/output/v1/) that `cf ... --prebuilt` uploads.
+// build-output.ts: write the Build Output Specification tree
+// (.cloudflare/output/v1/) that `cf ... --prebuilt` uploads, around the Worker
+// bundle tools/build.ts step 9 already wrote (Bun.build, then oxc).
 //
 //   bun tools/build.ts && bun run bundle:worker
 //   cf workers versions create --prebuilt
 //
-// Until 2026-12-06 wrangler did both halves: esbuild bundled
-// .build/src/worker/index.ts during `deploy`, and `build --x-cf-build-output`
-// wrote this tree. Measured that day against wrangler 4.171.0's tree for the
-// same .build/: worker.config.json and the asset tree are identical, `cf workers
-// versions create --prebuilt --dry-run` accepts the result, and the two bundles
-// answered the route oracle (421 rows) and a 333-path response diff alike,
-// outside the 18 to 20 responses that differ between two servers of the SAME
-// bundle. Bun's bundle is 953,511 bytes against esbuild's 941,002 (brotli q11
-// puts them 121 B apart), and `cf workers check` read the same startup CPU, a
-// median of 17.65 ms for each over 20 runs.
+// Until 2026-12-06 wrangler wrote this tree (`build --x-cf-build-output`).
+// Measured that day against wrangler 4.171.0's tree for the same .build/:
+// worker.config.json and the asset tree are identical, and `cf workers
+// versions create --prebuilt --dry-run` accepts the result.
 //
 // Reads tools/build.ts's output and never runs it, so a caller that already
 // built pays for one build.
 import type { ConfigContext } from "@cloudflare/config";
 import { BuildOutputWorkerConfigSchema, resolveAndParseConfig } from "@cloudflare/config";
 import { cleanBuildOutputDir, getWorkerBundleDir, getWorkerConfigPath, writeAssets, writeRootConfig, writeWorkerConfig } from "@cloudflare/build-output-utils";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { copyFile, mkdir } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { REPO } from "./site-config.ts";
-
-export type Metafile = {
-  inputs: Record<string, { bytes: number }>;
-  outputs: Record<string, { bytes: number; inputs: Record<string, { bytesInOutput: number }> }>;
-};
 
 // What cf uploads: the mainModule and its map, the map being how wrangler's
 // `uploadSourceMaps: true` kept original stack frames in Workers Logs. A
@@ -56,41 +47,28 @@ async function siteWorker() {
   return { worker, settings };
 }
 
-/** Bundle the staged Worker into `outdir`/index.js (+ .map) and return Bun's esbuild-shaped metafile. */
-async function bundleWorker(outdir: string): Promise<Metafile> {
-  const { worker } = await siteWorker();
-  if (!worker.entrypoint) throw new Error("build-output: cloudflare.config.ts names no worker.entrypoint to bundle");
-  const entrypoint = join(REPO, worker.entrypoint);
-  if (!existsSync(entrypoint))
-    throw new Error(`build-output: no ${worker.entrypoint} to bundle. Run \`bun tools/build.ts\` first; it stages the Worker there.`);
-  const built = await Bun.build({
-    entrypoints: [entrypoint],
-    outdir,
-    naming: MAIN_MODULE,
-    target: "browser",
-    format: "esm",
-    conditions: ["workerd", "worker", "browser"],
-    // nodejs_compat is on by default from compatibilityDate 2026-08-04, so
-    // workerd resolves node:* itself; the bundle imports none today.
-    external: ["cloudflare:*", "node:*"],
-    minify: true,
-    sourcemap: "external",
-    metafile: true,
-  });
-  if (!built.success) throw new Error(`build-output: Bun.build failed:\n${built.logs.map((log) => log.message).join("\n")}`);
-  // SAFETY: `metafile: true` above makes Bun.build return one, in esbuild's shape.
-  return built.metafile as Metafile;
+/** Copy step 9's bundle and its map into `outdir`, under the names the manifest uploads. */
+async function copyWorkerBundle(outdir: string, entrypoint: string | undefined): Promise<void> {
+  if (!entrypoint) throw new Error("build-output: cloudflare.config.ts names no worker.entrypoint to upload");
+  // The bundle ends in `//# sourceMappingURL=<its own name>.map`, so a rename
+  // here would orphan the map in Workers Logs.
+  if (basename(entrypoint) !== MAIN_MODULE) throw new Error(`build-output: ${entrypoint} is not named ${MAIN_MODULE}, so its sourceMappingURL would miss`);
+  const source = join(REPO, entrypoint);
+  if (!existsSync(source)) throw new Error(`build-output: no ${entrypoint}. Run \`bun tools/build.ts\` first; step 9 bundles the Worker there.`);
+  await mkdir(outdir, { recursive: true });
+  await copyFile(source, join(outdir, MAIN_MODULE));
+  await copyFile(`${source}.map`, join(outdir, `${MAIN_MODULE}.map`));
 }
 
-/** Write .cloudflare/output/v1/ for the site Worker: its config, the Bun bundle, and the asset tree. */
-export async function writeBuildOutput(): Promise<{ bundleDir: string; metafile: Metafile }> {
+/** Write .cloudflare/output/v1/ for the site Worker: its config, step 9's bundle, and the asset tree. */
+export async function writeBuildOutput(): Promise<{ bundleDir: string }> {
   const { worker, settings } = await siteWorker();
   assertNothingToProvision(worker.env ?? {}, declaredBuckets());
   const { entrypoint: _entrypoint, ...workerConfig } = worker;
 
   await cleanBuildOutputDir(REPO);
   const bundleDir = getWorkerBundleDir(REPO);
-  const metafile = await bundleWorker(bundleDir);
+  await copyWorkerBundle(bundleDir, worker.entrypoint);
   await writeRootConfig({ root: REPO, settings, buildContext: BUILD_CONTEXT, producer: { name: "aadhar-sh tools/lib/build-output.ts", version: Bun.version } });
   await writeWorkerConfig({ root: REPO, config: workerConfig, manifest: MANIFEST });
   const assetsDirectory = join(REPO, ".build/public");
@@ -98,7 +76,7 @@ export async function writeBuildOutput(): Promise<{ bundleDir: string; metafile:
 
   const written = JSON.parse(readFileSync(getWorkerConfigPath(REPO), "utf8"));
   if (!BuildOutputWorkerConfigSchema.safeParse(written).success) throw new Error("build-output: wrote a worker.config.json its own schema rejects");
-  return { bundleDir, metafile };
+  return { bundleDir };
 }
 
 // No deploy path may create a Cloudflare resource (config/infra.json, release).
@@ -165,7 +143,6 @@ function assetsFilter(assetsDirectory: string): (relativePath: string) => boolea
 }
 
 if (import.meta.main) {
-  const { bundleDir, metafile } = await writeBuildOutput();
-  const bytes = Object.values(metafile.outputs).reduce((sum, output) => sum + output.bytes, 0);
-  console.log(`build-output: ${Object.keys(metafile.inputs).length} modules -> ${bundleDir} (${bytes} bytes)`);
+  const { bundleDir } = await writeBuildOutput();
+  console.log(`build-output: ${MAIN_MODULE} -> ${bundleDir} (${statSync(join(bundleDir, MAIN_MODULE)).size} bytes)`);
 }

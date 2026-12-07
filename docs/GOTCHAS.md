@@ -285,8 +285,8 @@ skips it.
 50. **`cf workers versions create` provisions, and no flag turns it off.**
     Audited on cf 1.0.0-beta.12 (2026-10-05), re-audited on the tree pin
     1.0.0-rc.7 (2026-12-06). The site publishes through cf since 2026-12-06:
-    `tools/lib/build-output.ts` bundles the Worker with `Bun.build` into the
-    Build Output tree and `cf ... --prebuilt` uploads it, so cf never
+    `tools/build.ts` step 9 bundles the Worker, `tools/lib/build-output.ts`
+    lays it out as the Build Output tree, and `cf ... --prebuilt` uploads it, so cf never
     delegates to wrangler on that path. `cf deploy` takes
     `--provision=false`. `cf workers versions create` still hardcodes
     `resourcesProvision: true` and `experimentalAutoCreate: true` and exits 1
@@ -1481,3 +1481,18 @@ skips it.
     clone. The control `test-inputs-places-git-by-the-cwd-map` drops the
     kernel's placement.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
+
+128. **A Worker wrangler doesn't bundle keeps its source map only if the
+    file names it.** Since 2026-12-06 the build bundles the Worker itself
+    (Bun.build, then oxc) and wrangler uploads `.build/worker/index.js`
+    with `noBundle`. On that path the pinned wrangler's `loadSourceMaps`
+    has no bundle metadata, so `scanSourceMaps` reads the module's last
+    `//# sourceMappingURL=` comment and uploads nothing without it, with no
+    warning: the deploy is green and every Workers Logs frame points at
+    minified code. `--metafile` is ignored the same way, which is why
+    perf-budget and perf-snapshot read the build's own
+    `.build/worker/bundle-meta.json`. Two maps also have to become one:
+    Bun's maps the bundle to the modules and oxc's maps the minified file
+    to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
+    joins them, and a token it can't place is dropped rather than guessed.
+    Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
