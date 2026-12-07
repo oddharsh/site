@@ -3,8 +3,7 @@
 //   bun run test:workerd                 the lane: bun once, workerd once, compare
 //   bun run test:workerd -- --filter lens --json out.json
 //
-// Runs under node (miniflare's dispatchFetch needs node's undici, see
-// tools/lib/harness-dispatch.ts). Needs a staged tree: `bun run build` first.
+// Needs a staged tree: `bun run build` first.
 //
 // What it does, in order:
 //   1. bundles every contract test, plus the Worker entries, in one esbuild pass,
@@ -12,23 +11,27 @@
 //   2. keeps the tests that exercise Worker code (tools/lib/workerd-lane.ts);
 //   3. runs those under bun with a JUnit report, for the baseline statuses;
 //   4. mounts the repo as Data modules at /bundle, so workerd's own node:fs reads
-//      it, and runs each test file as one request inside workerd;
+//      it, and runs each test file as one test entrypoint under `workerd test`;
 //   5. sorts every difference into host / known gap / new, and fails on a new
 //      one or a stale entry in config/workerd-gaps.json.
 //
-// The runtime is the pinned wrangler's miniflare, so its workerd and production's
-// compatibility date and flags. One flag is added: nodejs_compat, because the
-// tests themselves import node:assert and node:fs. Production runs without it,
-// so a difference that only nodejs_compat explains is the lane's, not the site's.
+// The runtime is the workerd binary the pinned wrangler resolves
+// (lib/workerd-serve.ts, workerdBin), with no Miniflare: a capnp config names
+// every module, and `workerd test` runs the entrypoints. Until 2026-12-04 this
+// booted Miniflare and called dispatchFetch, which held it on node (gotcha 38).
+// Production's compatibility date and flags apply, plus nodejs_compat, because
+// the tests themselves import node:assert and node:fs. Production runs without
+// it, so a difference that only nodejs_compat explains is the lane's, not the site's.
 import { spawnSync } from "node:child_process";
 import { builtinModules, createRequire } from "node:module";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { repoFiles } from "./lib/repo-files.ts";
 import { siteConfig } from "./lib/site-config.ts";
+import { workerdBin } from "./lib/workerd-serve.ts";
 import { inLane, LOAD, namedImports, reachable, staleGaps, testKey, verdict } from "./lib/workerd-lane.ts";
 import type { Gap, Status, WorkerdResult } from "./lib/workerd-lane.ts";
 
@@ -44,7 +47,7 @@ const WORKER_ENTRIES = ["src/worker/index.ts", "counter/src/index.ts"];
 // site-config.ts because it import()s cloudflare.config.ts at runtime, which in
 // workerd lands on the Data module mounted at that path. The Worker imports
 // neither (a test that does would leave the lane).
-const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "esbuild", "playwright-core", "playwright", "miniflare"]);
+const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "esbuild", "playwright-core", "playwright", "miniflare", "oxc-minify"]);
 const HOST_MODULES = new Set(["tools/lib/site-config.ts"]);
 const FILE_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 30_000;
@@ -54,7 +57,9 @@ const { values } = parseArgs({ options: { filter: { type: "string" }, json: { ty
 const req = createRequire(join(ROOT, "package.json"));
 const WRANGLER = req.resolve("wrangler");
 const esbuild = req(req.resolve("esbuild", { paths: [WRANGLER] }));
-const { Miniflare, convertV4MiniflareOptions } = await import(req.resolve("miniflare", { paths: [WRANGLER] }));
+// Each file's report goes to stdout on one line after this tag, apart from
+// whatever the tests themselves log.
+const REPORT = "@@test-workerd ";
 const BUILTINS = new Set(builtinModules.flatMap((m) => [m, `node:${m}`]));
 const rel = (abs: string) => relative(ROOT, abs).split(sep).join("/");
 
@@ -62,24 +67,29 @@ const rel = (abs: string) => relative(ROOT, abs).split(sep).join("/");
 const allTests = repoFiles(["tools/tests/*.test.ts", "src/**/tests/*.test.ts"]).sort();
 const scratch = mkdtempSync(join(tmpdir(), "test-workerd-"));
 const harness = join(scratch, "harness.ts");
+// One test entrypoint per file, `file_<index>`. Each runs only when its file is
+// in /bundle/__wd/run.json, which step 4 writes per round, so one bundle serves
+// every round. An entrypoint never throws: its file's outcome is the report.
 writeFileSync(
   harness,
-  `import { __take, __takeTouched, __run } from ${JSON.stringify(SHIM)};
+  `import { readFileSync } from "node:fs";
+import { __take, __takeTouched, __run } from ${JSON.stringify(SHIM)};
 import ${JSON.stringify(join(ROOT, "tools/lib/no-network.ts"))};
-const FILES = {
-${allTests.map((t) => `  ${JSON.stringify(t)}: () => import(${JSON.stringify(join(ROOT, t))}),`).join("\n")}
-};
-export default {
-  async fetch(request) {
-    const f = new URL(request.url).searchParams.get("f");
-    __takeTouched();
-    try { await FILES[f](); }
-    catch (e) { __take(); return Response.json({ file: f, loadError: String((e && e.stack) || e), fileTouched: __takeTouched() }); }
-    const fileTouched = __takeTouched();
-    const results = await __run(__take(), ${TEST_TIMEOUT_MS});
-    return Response.json({ file: f, results, fileTouched });
-  },
-};
+const report = (body) => console.log(${JSON.stringify(REPORT)} + JSON.stringify(body));
+async function runFile(f, load) {
+  if (!JSON.parse(readFileSync("/bundle/__wd/run.json", "utf8")).includes(f)) return;
+  __takeTouched();
+  try { await load(); }
+  catch (e) { __take(); return report({ file: f, loadError: String((e && e.stack) || e), fileTouched: __takeTouched() }); }
+  const fileTouched = __takeTouched();
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ${FILE_TIMEOUT_MS}); });
+  const results = await Promise.race([__run(__take(), ${TEST_TIMEOUT_MS}), timeout]);
+  clearTimeout(timer);
+  if (results === null) return report({ file: f, loadError: "harness: the file ran past ${FILE_TIMEOUT_MS} ms", fileTouched });
+  report({ file: f, results, fileTouched });
+}
+${allTests.map((t, i) => `export const file_${i} = { test: () => runFile(${JSON.stringify(t)}, () => import(${JSON.stringify(join(ROOT, t))})) };`).join("\n")}
 `,
 );
 
@@ -181,49 +191,76 @@ const mounted = [...new Set([...repoFiles(), ...walk(".build")])].filter((f) => 
 const chunks = Object.keys(built.metafile.outputs).filter((p) => p.endsWith(".js") && !p.endsWith(".map"));
 const harnessOut = chunks.find((p) => p.endsWith("/harness.js"));
 if (harnessOut === undefined) throw new Error(`test-workerd: esbuild wrote no harness.js among ${chunks.length} chunks`);
-const modules = [
-  ...[harnessOut, ...chunks.filter((p) => p !== harnessOut)].map((p) => ({
-    type: "ESModule",
-    path: `/__wd/${relative(out, join(ROOT, p))}`,
-    contents: readFileSync(join(ROOT, p), "utf8"),
-  })),
-  // workerd exposes the module tree under /bundle, so a Data module at
-  // /<path> reads as /bundle/<path> through node:fs.
-  ...mounted.map((f) => ({ type: "Data", path: `/${f}`, contents: new Uint8Array(readFileSync(join(ROOT, f))) })),
+// The capnp config sits in scratch beside a link to the repo, because `embed`
+// resolves against the config's directory. workerd exposes the module tree under
+// /bundle, so a Data module named <path> reads as /bundle/<path> through node:fs.
+symlinkSync(ROOT, join(scratch, "repo"));
+const q = (s: string) => JSON.stringify(s);
+const moduleList = [
+  ...[harnessOut, ...chunks.filter((p) => p !== harnessOut)].map(
+    (p) => `(name = ${q(`__wd/${relative(out, join(ROOT, p))}`)}, esModule = embed ${q(relative(scratch, join(ROOT, p)))})`,
+  ),
+  `(name = "__wd/run.json", data = embed "run.json")`,
+  ...mounted.map((f) => `(name = ${q(f)}, data = embed ${q(`repo/${f}`)})`),
 ];
 const config = await siteConfig();
-const boot = () =>
-  new Miniflare(
-    convertV4MiniflareOptions({
-      compatibilityDate: config.compatibility_date,
-      compatibilityFlags: [...config.compatibility_flags, "nodejs_compat"],
-      modulesRoot: "/",
-      modules,
-    }),
-  );
+const capnp = join(scratch, "config.capnp");
+// caches.default as Miniflare gave it and production has it: a cache service,
+// wired the way `workerd serve` wires one (wrangler.rs, cache_service), which
+// needs --experimental. Without it 3 photo tests fail on "No Cache was configured".
+mkdirSync(join(scratch, "cache"));
+writeFileSync(
+  capnp,
+  `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (services = [
+  (name = "main", worker = (
+    modules = [${moduleList.join(",\n    ")}],
+    compatibilityDate = ${q(config.compatibility_date)},
+    compatibilityFlags = [${[...config.compatibility_flags, "nodejs_compat"].map(q).join(", ")}],
+    cacheApiOutbound = "main-cache")),
+  (name = "main-cache", cache = (path = ${q(join(scratch, "cache"))}))]);
+`,
+);
 
-let mf = boot();
-// A file either failed to load or ran its tests; the harness answers one or the other.
+// A file either failed to load or ran its tests; the harness reports one or the other.
 type FileRun = { file: string; fileTouched: string[]; loadError: string } | { file: string; fileTouched: string[]; results: WorkerdResult[] };
-const files: FileRun[] = [];
-for (const file of lane) {
-  try {
-    const res = await mf.dispatchFetch(`http://wd/?f=${encodeURIComponent(file)}`, {
-      signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
-    });
-    const text = await res.text();
-    try {
-      files.push(JSON.parse(text));
-    } catch {
-      files.push({ file, loadError: `HTTP ${res.status}: ${text.slice(0, 2000)}`, fileTouched: [] });
+const reports = new Map<string, FileRun>();
+const entrypoint = new Map(allTests.map((t, i) => [`file_${i}`, t]));
+// Each round runs every file not yet reported, and usually the first round is
+// the only one. A round that ends early (workerd crashed or ran out of time)
+// leaves the files it never started for the next. At most one round per file,
+// since every round reports or blames at least one (below).
+for (let round = 0; round < lane.length && reports.size < lane.length; round++) {
+  const pending = lane.filter((f) => !reports.has(f));
+  writeFileSync(join(scratch, "run.json"), JSON.stringify(pending));
+  const run = spawnSync(workerdBin(), ["test", "--experimental", capnp], {
+    cwd: scratch,
+    encoding: "utf8",
+    maxBuffer: 1 << 30,
+    timeout: FILE_TIMEOUT_MS * pending.length + 60_000,
+  });
+  const before = reports.size;
+  for (const line of run.stdout.split("\n")) {
+    if (!line.startsWith(REPORT)) continue;
+    // SAFETY: the harness above writes every REPORT line from one of the two FileRun shapes.
+    const report = JSON.parse(line.slice(REPORT.length)) as FileRun;
+    reports.set(report.file, report);
+  }
+  // A file workerd started that never reported failed outside the harness's
+  // catch, or was running when the process ended; either way it is blamed and
+  // not rerun. A file never started waits for the next round.
+  const why = run.error ? run.error.message : `workerd test exited ${run.status ?? run.signal}`;
+  for (const m of run.stderr.matchAll(/\[ TEST \] main:(file_\d+)/g)) {
+    const file = entrypoint.get(m[1]);
+    if (file !== undefined && pending.includes(file) && !reports.has(file)) {
+      reports.set(file, { file, loadError: `harness: no report; ${why}`, fileTouched: [] });
     }
-  } catch (e) {
-    files.push({ file, loadError: `harness: ${e.message}`, fileTouched: [] });
-    await mf.dispose().catch(() => {}); // the runtime is replaced either way
-    mf = boot();
+  }
+  if (reports.size === before) {
+    throw new Error(`test-workerd: workerd test reported no file and started none; stderr began: ${run.stderr.slice(0, 2000)}`);
   }
 }
-await mf.dispose();
+const files = lane.map((f) => reports.get(f) ?? { file: f, loadError: "harness: never reported", fileTouched: [] });
 rmSync(scratch, { recursive: true, force: true });
 
 // ── 5. compare ──────────────────────────────────────────────────────────────
