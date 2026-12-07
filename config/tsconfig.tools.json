@@ -33,13 +33,14 @@
     // HTMLRewriter among them.
     "types": ["bun"]
   },
-  // Tools, contract tests and authoring generators use host globals. Inline
+  // Tools, contract tests, authoring generators and experiment harnesses use host globals. Inline
   // demos under specs/ belong to the DOM program instead.
   "include": [
     "../tools/**/*.ts",
     "../pipelines/**/*.ts",
     "../src/**/tests/**/*.ts",
-    "../cal/model/*.ts"
+    "../cal/model/*.ts",
+    "../docs/experiments/**/*.ts"
   ],
   // The two vendored encoder builds are gitignored third-party checkouts, and
   // the AV2 one fetches FlatBuffers' own TypeScript under build/, which the glob
