@@ -64,3 +64,22 @@ test("with no root workerd the resolvers fail rather than borrow wrangler's or t
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Every workerd in the tree is the root pin. Before the `$workerd` override
+// (2026-12-07) bun.lock held three: the root's, wrangler's, and 1.20261127.1
+// under cf's @cloudflare/runtime-types and its Miniflare. Each is a ~147 MB
+// native binary, so a cold install fetched ~440 MB of workerd to run one.
+function workerdVersionsIn(lockText: string): string[] {
+  return [...new Set([...lockText.matchAll(/\["workerd@([^"]+)"/g)].map((match) => match[1]))];
+}
+
+test("bun.lock resolves one workerd, the root pin, through an override that follows it", () => {
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.equal(manifest.overrides?.workerd, "$workerd");
+  assert.deepEqual(workerdVersionsIn(readFileSync(join(root, "bun.lock"), "utf8")), [ROOT_PIN]);
+});
+
+test("the workerd version scan sees a second copy under another package", () => {
+  const lock = '"workerd": ["workerd@1.20261203.1", ""],\n"miniflare/workerd": ["workerd@1.20261127.1", ""],';
+  assert.deepEqual(workerdVersionsIn(lock), ["1.20261203.1", "1.20261127.1"]);
+});
