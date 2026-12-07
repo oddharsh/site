@@ -8,7 +8,6 @@
     "build": "bun tools/build.ts",
     "build:equivalence": "bun tools/build-equivalence.ts",
     "dev": "bun tools/dev.ts",
-    "dev:remote": "bun tools/lib/site-config.ts --dev && bun tools/lib/site-config.ts --counter && bun tools/gen-remote-config.ts .wrangler.dev.jsonc && bun tools/dev-stage.ts --watch -- node node_modules/wrangler/bin/wrangler.js dev -c .wrangler.remote.jsonc -c .wrangler.counter.jsonc",
     "deploy:direct": "BUILD_CACHE=0 bun tools/build.ts && bun tools/lib/build-output.ts && cf deploy --prebuilt --provision=false",
     "deploy:version": "BUILD_CACHE=0 bun tools/build.ts && bun tools/lib/build-output.ts && cf workers versions create --prebuilt",
     "bundle:worker": "bun tools/lib/build-output.ts",

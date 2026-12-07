@@ -25,7 +25,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { copyFile, mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
-import { REPO } from "./site-config.ts";
+import { ASSETS_DIRECTORY, REPO } from "./site-config.ts";
 import { bundleWorker } from "./worker-bundle.ts";
 
 // What cf uploads: the mainModule and its map, the map being how wrangler's
@@ -78,7 +78,7 @@ export async function writeBuildOutput(): Promise<{ bundleDir: string }> {
   await copyWorkerBundle(bundleDir, source);
   await writeRootConfig({ root: REPO, settings, buildContext: BUILD_CONTEXT, producer: { name: "aadhar-sh tools/lib/build-output.ts", version: Bun.version } });
   await writeWorkerConfig({ root: REPO, config: workerConfig, manifest: MANIFEST });
-  const assetsDirectory = join(REPO, ".build/public");
+  const assetsDirectory = join(REPO, ASSETS_DIRECTORY);
   await writeAssets({ root: REPO, sourceDirectory: assetsDirectory, filter: assetsFilter(assetsDirectory) });
 
   const written = JSON.parse(readFileSync(getWorkerConfigPath(REPO), "utf8"));

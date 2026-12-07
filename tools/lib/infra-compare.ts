@@ -159,8 +159,7 @@ export function compareConsumers(dns, presentConsumers: Set<string>): Finding[] 
 // declares, because wrangler only auto-selects while the login can see
 // exactly one and that is not a property this repo controls — a second
 // account appearing on the login is enough to break every non-interactive
-// wrangler call at once (2026-08-07). Local dev needs the same pin (dev:remote
-// reaches production bindings) and INHERITS it: config/dev/ spreads
+// wrangler call at once (2026-08-07). config/dev/ INHERITS it: it spreads
 // cloudflare.config.ts, so since 2026-10-01 there is no dev copy to check.
 //
 // cloudflare.config.ts's accountId is the SOURCE OF TRUTH and every copy below is
