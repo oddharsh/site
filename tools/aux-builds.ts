@@ -12,19 +12,30 @@
 // borrows the repository connection and build token from aadhar-sh's existing
 // production trigger, so the repo connection the site already uses is reused.
 // A Worker that already has a trigger only has its watch paths brought in line
-// with WORKERS below, so a re-run is safe.
+// with WORKERS below, so a re-run is safe. A drifted deploy command is reported
+// and left alone: change it in the dashboard (docs/MAINTENANCE.md).
 
 import { cf } from "./lib/cf.ts";
 
 const APPLY = process.argv.includes("--apply");
 
-const DEPLOY = "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false";
+// Each wrapper reads the Worker's directory from its own build variable.
+// cf-garage and lwe-ask moved to cf on 2026-12-07, bundled in this repo by
+// tools/lib/build-output.ts. lens-reader and aadhar-counter haven't moved:
+// lens-reader's dependencies live behind its own lockfile, and counter waits on
+// a cf dry run proving its code_update_strategy reaches the upload.
+const DEPLOY_CF = "bash .github/deploy-cf.sh deploy --provision=false";
+const DEPLOY_WRANGLER = "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false";
+const VIA = {
+  cf: { deploy: DEPLOY_CF, dirVariable: "WORKER_DIR" },
+  wrangler: { deploy: DEPLOY_WRANGLER, dirVariable: "WRANGLER_CWD" },
+} as const;
 const SHARED = ["src/worker/lib/*"];
 const WORKERS = [
-  { name: "cf-garage", dir: "cf-garage", paths: ["cf-garage/*", ...SHARED] },
-  { name: "lwe-ask", dir: "lwe-ask", paths: ["lwe-ask/*", ...SHARED] },
-  { name: "lens-reader", dir: "lens-reader", paths: ["lens-reader/*", ...SHARED] },
-  { name: "aadhar-counter", dir: "counter", paths: ["counter/*", "cal/src/ledger.ts", ...SHARED] },
+  { name: "cf-garage", dir: "cf-garage", via: VIA.cf, paths: ["cf-garage/*", ...SHARED] },
+  { name: "lwe-ask", dir: "lwe-ask", via: VIA.cf, paths: ["lwe-ask/*", ...SHARED] },
+  { name: "lens-reader", dir: "lens-reader", via: VIA.wrangler, paths: ["lens-reader/*", ...SHARED] },
+  { name: "aadhar-counter", dir: "counter", via: VIA.wrangler, paths: ["counter/*", "cal/src/ledger.ts", ...SHARED] },
 ];
 
 async function tagOf(name: string): Promise<string> {
@@ -54,6 +65,11 @@ for (const w of WORKERS) {
     const production = triggers.filter((t) => t.branch_includes?.includes("production"));
     if (production.length !== 1) throw new Error(`${w.name}: expected one production trigger, found ${production.length}`);
     const [trigger] = production;
+    if (String(trigger.deploy_command ?? "").trim() !== w.via.deploy) {
+      console.log(
+        `${w.name}: deploy command is ${JSON.stringify(trigger.deploy_command)}, declared ${JSON.stringify(w.via.deploy)} with ${w.via.dirVariable}=${w.dir}; change both in the dashboard`,
+      );
+    }
     const live: string[] = trigger.path_includes ?? [];
     const declared = new Set(w.paths);
     if (live.length === declared.size && live.every((p) => declared.has(p))) {
@@ -86,7 +102,7 @@ for (const w of WORKERS) {
     "--build-command",
     "",
     "--deploy-command",
-    DEPLOY,
+    w.via.deploy,
     "--branch-includes",
     "production",
     "--branch-excludes",
@@ -96,10 +112,10 @@ for (const w of WORKERS) {
   ];
   const vars = JSON.stringify({
     SKIP_DEPENDENCY_INSTALL: { value: "true", is_secret: false },
-    WRANGLER_CWD: { value: w.dir, is_secret: false },
+    [w.via.dirVariable]: { value: w.dir, is_secret: false },
   });
   if (!APPLY) {
-    console.log(`${w.name}: would create a production trigger watching ${w.paths.join(", ")} with WRANGLER_CWD=${w.dir}`);
+    console.log(`${w.name}: would create a production trigger watching ${w.paths.join(", ")} with ${w.via.dirVariable}=${w.dir}`);
     continue;
   }
   const trigger = await cf(create);
