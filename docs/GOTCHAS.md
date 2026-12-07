@@ -1510,3 +1510,15 @@ skips it.
     `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
     validate.
     Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
+
+131. **`set -uo pipefail` leaves a workflow step's `-e` on.** GitHub runs
+    a bash `run:` block as `bash -e {0}`, so `-e` is set before the first
+    line, and a `set` line that omits `e` doesn't clear it. A step that
+    keeps a command's exit code as data (`echo "exit=$?"`) then never sees
+    a nonzero one: the shell exits on the command and the step fails.
+    minify-repick.yml's Compare step was written that way, and its
+    differential always exits 1 on a re-pick, so the job failed on all 4
+    runs from 2026-12-03 to 2026-12-06 and never opened its PR while main
+    shipped plain oxc for 3 stale picks. Wrap the command in `set +e` /
+    `set -e`, as the other workflows do, or write `cmd || status=$?`.
+    Checked by: `tools/tests/contract-a-workflow-step-reads-an-exit-code-only-past-set-e.test.ts`.
