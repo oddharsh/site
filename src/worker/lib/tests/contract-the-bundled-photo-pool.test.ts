@@ -430,9 +430,9 @@ test("robots.txt never forbids a path the site advertises to agents", async () =
 test("browser RUM and its ledger proxy stay fully removed", async () => {
   const page = await readFile(new URL("src/pages/index.html", ROOT), "utf8");
   const worker = await readFile(new URL("src/worker/index.ts", ROOT), "utf8");
-  // The authored site config (cloudflare.config.ts since 2026-09-28): a RUM
-  // marker would be written into the source, not the projection.
-  const wrangler = await readFile(new URL("cloudflare.config.ts", ROOT), "utf8");
+  // The authored site config (cloudflare.config.ts + wrangler.config.ts since
+  // 2026-09-28): a RUM marker would be written into the source, not the projection.
+  const wrangler = (await readFile(new URL("cloudflare.config.ts", ROOT), "utf8")) + (await readFile(new URL("wrangler.config.ts", ROOT), "utf8"));
   // Local dev's overlay is authored source too, so it is scanned as text.
   const wranglerDev = await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8");
   const headers = await readFile(new URL("public/_headers", ROOT), "utf8");
@@ -446,7 +446,7 @@ test("browser RUM and its ledger proxy stay fully removed", async () => {
   for (const [name, source] of [
     ["index.html", page],
     ["_worker.js/index.js", worker],
-    ["cloudflare.config.ts", wrangler],
+    ["cloudflare.config.ts + wrangler.config.ts", wrangler],
     ["config/dev/", wranglerDev],
   ]) {
     assert.doesNotMatch(source, /\/ledger\/rum|data-cf-beacon|cloudflareinsights\.com/, `${name} must carry no browser RUM wiring`);

@@ -24,7 +24,7 @@
 # restricted to directories would leave them unignored.
 .dev-assets
 
-# GENERATED from cloudflare.config.ts by tools/lib/site-config.ts
+# GENERATED from cloudflare.config.ts + wrangler.config.ts by tools/lib/site-config.ts
 .wrangler.site.jsonc
 .wrangler.site.local.jsonc
 # the local twin cut to what `workerd serve` boots (tools/check-routes-workerd.ts)

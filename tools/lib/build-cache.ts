@@ -16,8 +16,8 @@
 // foreign entry costs a recompression and never ships.
 //
 // Local builds only. CI and Workers Builds (CI, WORKERS_CI) run cold, and so
-// does anything published from a workstation: BUILD_COMMAND
-// (tools/lib/site-config.ts) sets BUILD_CACHE=0. No published byte comes from an entry.
+// does anything wrangler publishes from a workstation: wrangler.config.ts's
+// build command sets BUILD_CACHE=0. No published byte comes from an entry.
 
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";

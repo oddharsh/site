@@ -1,9 +1,10 @@
 // The site Worker's config, projected into wrangler's LEGACY JSON shape.
 //
-// cloudflare.config.ts replaced wrangler.jsonc on 2026-09-28 and is the only
-// authored config. The site deploys through cf (.github/deploy-cf.sh), which
-// reads it directly. wrangler still wants the old shape, and three things here
-// cannot do without it:
+// cloudflare.config.ts + wrangler.config.ts replaced wrangler.jsonc on
+// 2026-09-28 and are the only authored config. Wrangler reads them behind
+// `--x-new-config`, but only for the commands that BUILD a Worker from config
+// (deploy, versions upload, versions deploy, build). Everything else still wants
+// the old shape, and three things here cannot do without it:
 //
 //   - `createTestHarness`, which boots the route oracle, takes a config PATH or
 //     an inline object and normalises either as legacy config. It has no
@@ -43,21 +44,9 @@ export const SITE_CONFIG_LOCAL_JSON = ".wrangler.site.local.jsonc";
 // The tree the site Worker serves as static assets, relative to the root.
 // tools/build.ts writes it, tools/lib/build-output.ts uploads it, and the
 // projection below hands it to `workerd serve` and the route oracle.
+// wrangler.config.ts repeats it for wrangler until that file goes, and
+// contract-the-assets-directory-has-one-owner holds the copy to this one.
 export const ASSETS_DIRECTORY = ".build/public";
-
-// The build every published byte comes from, cold: BUILD_CACHE=0 keeps a local
-// cache entry (tools/lib/build-cache.ts) out of anything that ships.
-// .github/deploy-cf.sh and package.json's deploy scripts run it, and
-// workerd-boot.ts runs it through the projection's `build.command`.
-export const BUILD_COMMAND = "BUILD_CACHE=0 bun tools/build.ts";
-
-// The site's tooling, in the shape wrangler.config.ts held until 2026-12-07,
-// for the legacy projection. The build bundles and minifies the Worker itself
-// (tools/build.ts step 9, tools/lib/worker-bundle.ts), so `noBundle` uploads
-// that file as it is, and `uploadSourceMaps` keeps original stack locations in
-// Workers Logs. A wrangler `-c` command that builds (`deploy --dry-run`) reads
-// all three from .wrangler.site.jsonc.
-export const SITE_TOOLING = Object.freeze({ build: Object.freeze({ command: BUILD_COMMAND }), noBundle: true, uploadSourceMaps: true });
 
 // The tree local dev serves: tools/dev-stage.ts symlinks the source into it, and
 // devSiteConfig() hands it to `workerd serve`.
@@ -124,9 +113,12 @@ async function loadConfig(dir: string) {
 
 // Round-tripped through JSON, so a caller gets exactly what parseJsonc handed
 // it when this was a file: plain data, typed the way JSON.parse types it.
+// Only the site still has a tooling file, wrangler.config.ts, whose build
+// command workerd-boot.ts runs.
 export async function siteConfig() {
   const top = await loadConfig(".");
-  return JSON.parse(JSON.stringify(project(top, SITE_TOOLING, { assetsDirectory: ASSETS_DIRECTORY })));
+  const tooling = need(await load("wrangler.config.ts"), "wrangler.config.ts default export");
+  return JSON.parse(JSON.stringify(project(top, tooling, { assetsDirectory: ASSETS_DIRECTORY })));
 }
 
 /** The local-dev config: config/dev's, projected with root-relative paths. */
@@ -137,8 +129,8 @@ export async function devSiteConfig() {
 
 type ProjectOptions = {
   // The directory the pair was authored in, relative to the repository root.
-  // Wrangler resolves `entrypoint` against it, and the projection writes it
-  // relative to the root, where its output sits.
+  // Wrangler resolves `entrypoint` and `assetsDirectory` against it, and the
+  // projection writes them relative to the root, where its output sits.
   baseDir?: string;
   // Honour each binding's `dev: { remote }`. The TS schema documents those as
   // options that "only apply during local development", so only the dev
@@ -299,7 +291,9 @@ export function project(top: Record<string, unknown>, tooling: Record<string, un
   out.compatibility_date = text(worker.compatibilityDate, "worker.compatibilityDate");
   out.compatibility_flags = asList(worker.compatibilityFlags);
   if (tooling.noBundle !== undefined) out.no_bundle = tooling.noBundle;
+  if (tooling.minify !== undefined) out.minify = tooling.minify;
   if (tooling.uploadSourceMaps !== undefined) out.upload_source_maps = tooling.uploadSourceMaps;
+  if (tooling.keepNames !== undefined) out.keep_names = tooling.keepNames;
   if (cache) out.cache = { enabled: cache.enabled, cross_version_cache: cache.crossVersionCache };
   if (Object.keys(entrypoints).length) out.exports = entrypoints;
   // NOTE, the one key the projection does not reproduce: wrangler.jsonc carried
@@ -311,8 +305,9 @@ export function project(top: Record<string, unknown>, tooling: Record<string, un
   out.routes = triggers.filter((t) => t.type === "fetch").map((t) => ({ pattern: t.pattern, zone_name: t.zone }));
   // aadhar-counter serves no assets and records no traces, so both blocks are
   // projected only when the pair declares them.
-  if (worker.assets !== undefined) {
-    const assetsOut: Record<string, unknown> = { directory: text(opts.assetsDirectory, "the caller's assetsDirectory option") };
+  if (tooling.assetsDirectory !== undefined || worker.assets !== undefined) {
+    const directory = opts.assetsDirectory ?? rebase(text(tooling.assetsDirectory, "wrangler.config.ts assetsDirectory"));
+    const assetsOut: Record<string, unknown> = { directory };
     if (assetsBinding) assetsOut.binding = assetsBinding;
     assetsOut.html_handling = assets.htmlHandling;
     assetsOut.run_worker_first = asList(assets.runWorkerFirst);
@@ -376,7 +371,7 @@ export async function writeSiteConfigFile(opts: { localOnly?: boolean } = {}): P
   const config = await siteConfig();
   return writeIfChanged(
     opts.localOnly ? SITE_CONFIG_LOCAL_JSON : SITE_CONFIG_JSON,
-    "cloudflare.config.ts",
+    "cloudflare.config.ts + wrangler.config.ts",
     opts.localOnly ? withoutRemoteOnly(config) : config,
   );
 }
@@ -397,10 +392,13 @@ export async function writeCounterConfigFile(): Promise<string> {
 // the repository root, which is the one decision every caller used to get for
 // free from wrangler.jsonc's auto-discovery.
 //
-// Every command gets the generated legacy file, which carries the name, the
-// pinned account, the binding names (`d1 execute RESTORE_DB`) and, for one that
-// builds (`deploy --dry-run`), BUILD_COMMAND and noBundle. Until 2026-12-07 the
-// building commands took --x-new-config and read wrangler.config.ts instead.
+// A command that BUILDS the Worker (deploy, build, versions upload) reads the
+// TypeScript config itself, so it measures exactly what Workers Builds ships;
+// .github/deploy-wrangler.sh makes the same split for the release path. Every
+// other command refuses --x-new-config, so it gets the generated legacy file,
+// which carries the name, the pinned account and the binding names (`d1 execute
+// RESTORE_DB`) those commands resolve through a config.
+const BUILDS = [["deploy"], ["build"], ["versions", "upload"]];
 export async function siteWranglerArgs(args: string[]): Promise<string[]> {
   // Keyed on the FILE, like .github/deploy-wrangler.sh, never on an assumption
   // about which tree this runs in. perf-diff.yml runs HEAD's copy of this module
@@ -410,6 +408,7 @@ export async function siteWranglerArgs(args: string[]): Promise<string[]> {
   // where the base died on "cloudflare.config.ts is required when
   // --experimental-new-config is enabled".
   if (!existsSync(join(REPO, "cloudflare.config.ts"))) return args;
+  if (BUILDS.some((prefix) => prefix.every((word, i) => args[i] === word))) return [...args, "--x-new-config"];
   // Absolute, so a caller running from another directory (the ramp checks out
   // `production`) still resolves main and assets from the repository root.
   return [...args, "-c", join(REPO, await writeSiteConfigFile())];

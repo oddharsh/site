@@ -17,7 +17,7 @@
 // the next runtime control to want this probe is exactly when a second copy
 // gets pasted.
 //
-// WHY THE PIN MATTERS MORE THAN IT LOOKS. BUILD_COMMAND (lib/site-config.ts) is
+// WHY THE PIN MATTERS MORE THAN IT LOOKS. wrangler.config.ts's build command is
 // `BUILD_CACHE=0 bun tools/build.ts`, so the bun this field names is the
 // compiler that mints every content-addressed `/a/` and `/i/` URL production
 // serves. Changing it is a build change wearing a version string.

@@ -6,8 +6,8 @@
 // No updater owns this string. `deps:pin` bumps `@types/bun` and never the
 // runtime, and Dependabot's `bun` ecosystem would not help either, since it
 // reads bun.lock rather than the field (docs/DEPENDENCIES.md). So the one
-// version with no updater is the one that compiles the site: BUILD_COMMAND
-// is `bun tools/build.ts`, and `/a/` and `/i/` URLs are content
+// version with no updater is the one that compiles the site: wrangler.config.ts
+// builds with `bun tools/build.ts`, and `/a/` and `/i/` URLs are content
 // addressed, so the pinned bun decides what every returning visitor's cached
 // dictionary is keyed against.
 //

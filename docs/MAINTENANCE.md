@@ -5,11 +5,11 @@ with the exact command and the gotcha that bit me last time. Deep design notes
 and the full conventions list live in [CLAUDE.md](../CLAUDE.md); this is the ops sheet.
 
 One site Worker, with three source islands:
-- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28, with a `wrangler.config.ts` beside it until 2026-12-07; docs/GOTCHAS.md gotcha 48): it points `main` at `.build/worker/index.js`, the assets tree is `ASSETS_DIRECTORY` (`.build/public`), and every deploy runs `build.ts` first (`BUILD_COMMAND`), so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, booted in bare workerd by `bun run dev` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
+- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` + `wrangler.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28; docs/GOTCHAS.md gotcha 48): it points `main` + `assets.directory` at `.build/public` and runs `build.ts` via its `build.command`, so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, booted in bare workerd by `bun run dev` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
 - **cal/** (coffee booking module): **LIVE** at `aadhar.sh/coffee`, dispatched by the same `aadhar-sh` Worker. Availability still serves from an SWR calendar snapshot (KV `cal:busy`, 4s upstream deadline, stale fallback); the GET page edge-caches 30s; booking fails closed if the calendar can't be vouched for. See [cal/README.md](../cal/README.md). `cal/wrangler.test.toml` is test-only; it is not a deployment target.
 - **serendipity/** (event dashboard module): **LIVE** at `aadhar.sh/serendipity`, dispatched by the same `aadhar-sh` Worker. Its D1, secrets, route-specific CSP, and dashboard cache policy remain isolated in the module and shared root bindings.
 
-[`.github/deploy-cf.sh`](../.github/deploy-cf.sh) runs `bun tools/build.ts` before uploading
+[`wrangler.config.ts`](../wrangler.config.ts) runs `bun tools/build.ts` before uploading
 `.build/worker/index.js` (the Worker, bundled and minified by the build's step 9) and `.build/public`. Local development uses
 [`config/dev/`](../config/dev/cloudflare.config.ts), which spreads the production
 config and overrides only the entrypoint, the assets directory, the build and
@@ -100,8 +100,8 @@ keyed on its input, the encoder's parameters and `Bun.revision`, and decoded
 against its input before use, so a cached build stages the same bytes as a cold
 one. Measured 2026-10-08: an unchanged rebuild drops from about 3.0 s to 1.6 s,
 and a one-word page edit to 1.7 s. CI and Workers Builds never enable it
-(`CI`, `WORKERS_CI`), and `BUILD_COMMAND` sets `BUILD_CACHE=0`, so a
-hand-run `deploy:direct` or `deploy:version` builds cold too. To time a cold build locally, run
+(`CI`, `WORKERS_CI`), and `wrangler.config.ts` builds with `BUILD_CACHE=0`, so a
+hand-run `deploy:direct` or `versions upload` builds cold too. To time a cold build locally, run
 `BUILD_CACHE=0 bun run build`; deleting the directory is always safe.
 
 The previous `.build/` is renamed into `node_modules/.cache/aadhar-build-trash/`

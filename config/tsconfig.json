@@ -89,6 +89,7 @@
   // diagnostics without the ratchet that tolerates them.
   "include": [
     "../cloudflare.config.ts",
+    "../wrangler.config.ts",
     "../config/dev/cloudflare.config.ts",
     "../counter/cloudflare.config.ts",
     "../cal/src/**/*.ts",

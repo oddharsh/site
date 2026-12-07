@@ -117,6 +117,7 @@ export const MACHINERY = [
   "tools/lib/no-network.ts",
   "config/workerd-gaps.json",
   "cloudflare.config.ts",
+  "wrangler.config.ts",
 ];
 
 /**

@@ -1,7 +1,7 @@
 // worker-bundle.ts: bundle the staged site Worker into the one file wrangler
 // uploads. Bun.build joins the modules, unminified, and oxc minifies the result
-// with the options every client script ships with. cf uploads these bytes as
-// they are (tools/lib/build-output.ts).
+// with the options every client script ships with. Wrangler runs with
+// `noBundle` (wrangler.config.ts) and uploads these bytes as they are.
 //
 // WHY NOT WRANGLER'S ESBUILD. Measured 2026-12-06 on the same staged tree, gzip
 // -9 of the Worker: esbuild 318.24 KiB; Rolldown 313.36; Bun.build plus oxc

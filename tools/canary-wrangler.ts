@@ -2,7 +2,7 @@
 // bun run canary:wrangler [--ref main|<sha>|<pr>] [--json <path>] [--keep]
 //
 // Wrangler's MAIN, or any commit or pull request of it, run through the three
-// gates this repository already holds a wrangler release to: lens-reader's dry-run
+// gates this repository already holds a wrangler release to: the dry-run
 // bundle, the route oracle, and cal's suite on the workerd wrangler resolves. A
 // fourth gate ran the contract tests that booted wrangler's test harness from
 // 2026-09-30, after ddaa558 cleared the first three and failed `validate` on
@@ -68,6 +68,7 @@ import { WRANGLER_WATCHES, interpretTemporalProbe, watchMoved, watchRow, watchSi
 import type { WatchResult } from "./lib/upstream-watches.ts";
 import { wranglerPin } from "./lib/wrangler-provenance.ts";
 import { wranglerCommand } from "./lib/wrangler-bin.ts";
+import { siteWranglerArgs } from "./lib/site-config.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -150,13 +151,7 @@ console.log(`candidate: ${url}\n`);
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "canary-wrangler-")));
 const wt = join(scratch, "tree");
 const pinnedOut = join(scratch, "pinned-bundle");
-const candidateOut = join(scratch, "candidate-bundle");
-// The one Worker wrangler still bundles for production (tools/aux-builds.ts,
-// `via: VIA.wrangler`). The site moved to cf on 2026-12-07 and no longer has a
-// wrangler.config.ts, so the dry-run gate bundles lens-reader instead.
-const LENS_READER = "lens-reader";
-const dryRun = (entry: string, outdir: string) =>
-  run(NODE, [entry, "deploy", "--dry-run", "--outdir", outdir, "--x-new-config"], { cwd: join(wt, LENS_READER), timeout: 10 * 60_000 });
+const candidateOut = join(wt, ".canary-bundle");
 
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
@@ -190,24 +185,6 @@ try {
     emit("instrument", bare, "frozen install failed in a clean checkout of HEAD, which is this tree's problem rather than wrangler's");
     process.exit(2);
   }
-  // lens-reader sits outside the workspace with its own lockfile, so it gets
-  // its own frozen install, as .github/deploy-wrangler.sh gives it.
-  const lensInstall = run(BUN, ["install", "--frozen-lockfile"], { cwd: join(wt, LENS_READER) });
-  if (lensInstall.status !== 0) {
-    console.error(`bun install failed in ${LENS_READER}/: ${outputTail(lensInstall, 4)}`);
-    emit("instrument", bare, `frozen install failed in ${LENS_READER}/ of a clean checkout of HEAD`);
-    process.exit(2);
-  }
-
-  // The PINNED bundle first, from the same tree before the candidate replaces
-  // the pin, so the two bundles differ only in the wrangler that built them.
-  const pinnedEntry = join(wt, "node_modules", "wrangler", "bin", "wrangler.js");
-  const pinnedRun = dryRun(pinnedEntry, pinnedOut);
-  if (pinnedRun.status !== 0 || !existsSync(join(pinnedOut, "index.js"))) {
-    console.error(`the PINNED dry-run failed: ${outputTail(pinnedRun, 4)}`);
-    emit("instrument", bare, `the pinned wrangler could not bundle ${LENS_READER}, so there is no baseline`);
-    process.exit(2);
-  }
 
   const manifest = join(wt, "package.json");
   const body = readFileSync(manifest, "utf8");
@@ -234,11 +211,11 @@ try {
   // ------------------------------------------------------------------------
   // 1. the dry-run bundle, and whether it moved a byte
   // ------------------------------------------------------------------------
-  // lens-reader's wrangler.config.ts has wrangler minify and upload source maps,
-  // so this exercises wrangler's own esbuild. Both pass --x-new-config, which
-  // lens-reader's TypeScript config needs.
+  // Both dry-runs self-build through wrangler.config.ts's build command, so
+  // each one stages its own tree with the PINNED bun; only the bundler differs.
+  // Both pass --x-new-config, the flag the site config needs since 2026-09-28.
   {
-    const out = dryRun(candidateEntry, candidateOut);
+    const out = run(NODE, [candidateEntry, "deploy", "--dry-run", "--outdir", candidateOut, "--x-new-config"], { cwd: wt, timeout: 10 * 60_000 });
     const ok = out.status === 0 && existsSync(join(candidateOut, "index.js"));
     step({
       name: "deploy --dry-run bundles",
@@ -252,7 +229,15 @@ try {
     }
   }
   {
-    // index.js alone: the sourcemap embeds the outdir's path.
+    const [cmd, args] = wranglerCommand(await siteWranglerArgs(["deploy", "--dry-run", "--outdir", pinnedOut]));
+    const out = run(cmd, args, { cwd: ROOT, timeout: 10 * 60_000 });
+    if (out.status !== 0 || !existsSync(join(pinnedOut, "index.js"))) {
+      console.error(`the PINNED dry-run failed: ${outputTail(out, 4)}`);
+      emit("instrument", subject, "the pinned wrangler could not bundle this tree, so there is no baseline");
+      process.exit(2);
+    }
+    // index.js alone. The sourcemap embeds paths, and the two trees sit at
+    // different absolute paths by construction.
     const a = sha256(join(pinnedOut, "index.js"));
     const b = sha256(join(candidateOut, "index.js"));
     const sizeA = statSync(join(pinnedOut, "index.js")).size;

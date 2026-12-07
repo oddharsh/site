@@ -46,8 +46,8 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-# The pinned bun, first on PATH, so the install below runs under the compiler
-# the repository declares.
+# The pinned bun, first on PATH, so wrangler.config.ts's `bun tools/build.ts` and
+# the install below both run under the compiler the repository declares.
 if [ -n "${SKIP_DEPENDENCY_INSTALL:-}" ]; then
   bundir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/aadhar-sh-bun"
   mkdir -p "$bundir"
@@ -80,8 +80,8 @@ if [ -n "${WRANGLER_CWD:-}" ]; then
   fi
 fi
 
-# THE CONFIG IS TYPESCRIPT since 2026-09-28 (cloudflare.config.ts, with a
-# wrangler.config.ts beside it, replacing wrangler.jsonc), and wrangler reads it only
+# THE SITE CONFIG IS TYPESCRIPT since 2026-09-28 (cloudflare.config.ts plus
+# wrangler.config.ts, replacing wrangler.jsonc), and wrangler reads it only
 # behind `--x-new-config`. The flag is added HERE rather than in the dashboard
 # Deploy command, which is what made the switch free: the declared command in
 # config/infra.json never changes, so there is no dashboard-first ordering and

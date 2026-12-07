@@ -153,17 +153,12 @@ test("memo never remembers a failure, and shares within a build with the disk of
   assert.throws(() => readdirSync(dir), "nothing touched the disk");
 });
 
-test("whatever publishes the site is built with the cache off", async () => {
-  // BUILD_COMMAND is the build behind Workers Builds (deploy-cf.sh) and both
-  // hand deploys; a cache entry must never reach a published byte.
-  const { BUILD_COMMAND, siteConfig } = await import("../lib/site-config.ts");
-  assert.equal(BUILD_COMMAND, "BUILD_CACHE=0 bun tools/build.ts");
-  const deployCf = readFileSync(new URL("../../.github/deploy-cf.sh", import.meta.url), "utf8");
-  assert.ok(deployCf.split("\n").includes(BUILD_COMMAND), "deploy-cf.sh must run BUILD_COMMAND on a line of its own");
-  const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
-  assert.ok(scripts["deploy:direct"].startsWith(`${BUILD_COMMAND} && `), "deploy:direct must build with BUILD_COMMAND");
-  assert.ok(scripts["deploy:version"].startsWith(`${BUILD_COMMAND} && `), "deploy:version must build with BUILD_COMMAND");
-  assert.deepEqual((await siteConfig()).build, { command: BUILD_COMMAND }, "workerd-boot.ts runs the projection's build.command");
+test("whatever wrangler publishes is built with the cache off", async () => {
+  // wrangler.config.ts's build.command is the build behind deploy:direct and
+  // every versions upload; a cache entry must never reach a published byte.
+  const { readFile } = await import("node:fs/promises");
+  const config = await readFile(new URL("../../wrangler.config.ts", import.meta.url), "utf8");
+  assert.match(config, /build:\s*\{\s*command:\s*"BUILD_CACHE=0 bun tools\/build\.ts"\s*\}/);
 });
 
 test("prune keeps what this build used, drops stale strangers, and runs at most daily", async () => {
