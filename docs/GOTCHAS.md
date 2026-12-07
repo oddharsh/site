@@ -1525,3 +1525,18 @@ skips it.
     `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
     validate.
     Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
+
+132. **A sample of identical bytes reads main again.** On a pull request,
+    browser:check and act:check read the pages a diff reaches and 1 in 5 of
+    the rest, so a reach the map and the per-page served diff can't see (a
+    Worker route a page fetches after load) still gets read every few PRs.
+    When every served byte matches the base (`servedHash` from gotcha 129,
+    compared after both boots in `servedChange`), no such reach exists: each
+    page reads as it does on main, whose push run reads every page. 66 of
+    109 PRs before 2026-12-07 showed no wire-size change in assets, pages or
+    Worker, and each of their four legs spent about 50 s on the slice.
+    `sampled()` in `tools/lib/browser-pages.ts` drops it only on identical
+    bytes, never on "no page changed"; the control
+    `browser-sample-skips-on-no-changed-page` plants that shortcut. A change
+    to a check itself still reads every page (`rereadsEverything`).
+    Checked by: `tools/tests/contract-browser-check-reads-the-pages-a-diff-reaches.test.ts`.
