@@ -44,9 +44,11 @@ export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void>
 
 /**
  * Boots the site, or with `bundle` the dry-run directory already built (perf-budget's
- * Build Output bundle, .cloudflare/output/v1/workers/default/bundle). `seed` adds the D1 seeder socket that d1Seeder() talks to.
+ * Build Output bundle, .cloudflare/output/v1/workers/default/bundle, or an absolute path). `seed` adds the D1 seeder socket that
+ * d1Seeder() talks to. `secrets` binds as text beside the config's vars, the way
+ * production binds a secret.
  */
-export async function bootSite(opts: { root?: string; bundle?: string; seed: boolean }): Promise<SiteBoot> {
+export async function bootSite(opts: { root?: string; bundle?: string; seed: boolean; secrets?: Record<string, string> }): Promise<SiteBoot> {
   const root = opts.root ?? ROOT;
   const scratch = mkdtempSync(join(tmpdir(), "workerd-site-"));
   try {
@@ -55,8 +57,9 @@ export async function bootSite(opts: { root?: string; bundle?: string; seed: boo
     const bundleDir =
       opts.bundle === undefined
         ? await dryRun(root, await config.siteWranglerArgs(["deploy", "--dry-run", "--outdir", out]), out, "index.js")
-        : join(root, opts.bundle);
-    const site = config.withoutRemoteOnly(await config.siteConfig());
+        : resolve(root, opts.bundle);
+    const configured = config.withoutRemoteOnly(await config.siteConfig());
+    const site = opts.secrets === undefined ? configured : { ...configured, vars: { ...asRecord(configured.vars), ...opts.secrets } };
     const capnp = await writeConfig(scratch, root, site, join(bundleDir, "index.js"), { seed: opts.seed });
     const sockets = opts.seed ? ["http", "seed"] : ["http"];
     const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(root));

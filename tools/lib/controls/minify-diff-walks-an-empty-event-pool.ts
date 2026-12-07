@@ -7,7 +7,7 @@ export const control: ControlFile = (_kit) => ({
   // seed, all 4 of serendipity's mutants were missed because events.html
   // answered 503 and the filter had no cards. About 2 minutes: an oxc build
   // and 5 one-page records.
-  mutations: [{ file: "tools/check-minify-diff.ts", find: "    await seedSerendipity(await server.getWorker<SeedEnv>().getEnv());\n", replace: "" }],
-  run: ["node", "tools/check-minify-diff.ts", "catch", "serendipity:3", "--only", "/serendipity", "--build"],
+  mutations: [{ file: "tools/check-minify-diff.ts", find: "      await seedSerendipity(site);\n", replace: "" }],
+  run: ["bun", "tools/check-minify-diff.ts", "catch", "serendipity:3", "--only", "/serendipity", "--build"],
   expect: /catch: missed serendipity:3 on \/serendipity/,
 });
