@@ -143,13 +143,11 @@ test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zl
 // (tools/test-workerd.ts) drove miniflare's dispatchFetch until it moved to
 // `workerd test`, which needs no harness, so it runs under bun again.
 //
-// THE NINTH, taken 2026-11-23: `paint:diff` (tools/paint-diff.ts). It boots a
-// harness for the base and one for HEAD through tools/paint-serve.ts, spawned
-// as node children from the module, so the 2026-09-16 measurement above is its
-// reason too and the scan below sees only the package script.
-//
-// THE TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), which
-// boots its two checkouts the same way, through tools/lib/serve-checkout.ts.
+// THE NINTH, taken 2026-11-23: `paint:diff` (tools/paint-diff.ts), and THE
+// TENTH, taken 2026-11-28: `parity:diff` (tools/parity-diff.ts), booted a
+// harness for the base and one for HEAD through node children. Both were given
+// back on 2026-12-04, when each side moved to the bare workerd boot
+// (tools/lib/workerd-boot.ts, its `root` option).
 //
 // THE ELEVENTH, taken 2026-11-28: `twin:bench` (tools/twin-bench.ts), which
 // drives Playwright in three engines the way browser:check does.
@@ -169,7 +167,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, ["cpu:sweep", "minify:diff", "paint:diff", "parity:diff", "routes:check:remote", "test:node", "twin:bench"]);
+  assert.deepEqual(nodeScripts, ["cpu:sweep", "minify:diff", "routes:check:remote", "test:node", "twin:bench"]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {

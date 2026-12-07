@@ -118,6 +118,6 @@ async function signGuestbook(base: string) {
 /** Seeds every store the sweep reads, and returns the pages it adds to the sweep. */
 export async function seedWorstCase(site: SiteBoot): Promise<string[]> {
   if (site.seed === null) throw new Error("worst-case: the site was booted without its seeder socket");
-  await signGuestbook(site.base);
+  await signGuestbook(site.url);
   return seedSerendipity(site.seed);
 }

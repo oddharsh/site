@@ -22,8 +22,8 @@ const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 // realpath first: node_modules/wrangler is a symlink into bun's isolated store,
 // and node's createRequire resolves from the link's directory, where miniflare
 // isn't, while bun follows the link.
-export function workerdBin(): string {
-  const fromWrangler = createRequire(realpathSync(join(REPO, "node_modules", "wrangler", "package.json")));
+export function workerdBin(root: string = REPO): string {
+  const fromWrangler = createRequire(realpathSync(join(root, "node_modules", "wrangler", "package.json")));
   const fromMiniflare = createRequire(fromWrangler.resolve("miniflare/package.json"));
   return join(dirname(fromMiniflare.resolve("workerd/package.json")), "bin", "workerd");
 }

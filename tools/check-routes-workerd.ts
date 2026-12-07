@@ -77,7 +77,7 @@ try {
   const whole = await bootSite({ bundle: values.prebuilt, seed: false });
   const wholeRows = await (async () => {
     try {
-      return verify(whole.base, "whole.json");
+      return verify(whole.url, "whole.json");
     } finally {
       await whole.stop();
     }
