@@ -145,7 +145,7 @@ const { values } = parseArgs({
     gate: { type: "boolean" },
     markdown: { type: "boolean" },
     routes: { type: "string" },
-    bundle: { type: "string", default: join(ROOT, ".build/.perfbudget/index.js") },
+    bundle: { type: "string", default: join(ROOT, ".cloudflare/output/v1/workers/default/bundle/index.js") },
     budget: { type: "string", default: join(ROOT, "config/cpu-budget.json") },
     out: { type: "string", default: join(ROOT, ".build/cpu-sweep.json") },
     "cold-icu": { type: "boolean" },
