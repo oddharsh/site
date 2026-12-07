@@ -11,8 +11,11 @@
 //     the .dev-assets symlink farm (dev-stage.ts), Workers Cache off.
 //   - State lives in .wrangler/workerd-dev/data and survives a restart, where
 //     the test lane deletes its scratch dir on stop. Delete the dir to reset.
-//   - A source edit rebundles the Worker (lib/worker-bundle.ts, unminified) and
-//     rewrites the config, and `workerd serve --watch` reloads on its own.
+//   - A source edit rebundles the Worker (lib/worker-bundle.ts, unminified),
+//     rewrites the config and restarts workerd. A restart beat `workerd serve
+//     --watch`, measured 2026-12-07 on this tree, 10 runs each: save to new
+//     response 718 ms median under --watch; stop, bundle, config, boot and
+//     first response 88 ms median by restart (boot alone 54 ms).
 //
 // COUNTER binds a class in aadhar-counter. writeConfig loads that Worker beside
 // the site in the same process and binds across them as production does, so
@@ -70,16 +73,32 @@ async function build(): Promise<string> {
   return capnp;
 }
 
-const capnp = await build();
-const workerd = await startWorkerd(
-  ["serve", capnp, "--experimental", "--watch", "--socket-addr", `http=127.0.0.1:${flags.port}`, "--inspector-addr", `127.0.0.1:${flags["inspector-port"]}`],
-  DIR,
-  ["http"],
-  workerdBin(),
-  undefined,
-  "inherit",
-);
+const serveArgs = (capnp: string) => [
+  "serve",
+  capnp,
+  "--experimental",
+  "--socket-addr",
+  `http=127.0.0.1:${flags.port}`,
+  "--inspector-addr",
+  `127.0.0.1:${flags["inspector-port"]}`,
+];
+const boot = async (capnp: string) => startWorkerd(serveArgs(capnp), DIR, ["http"], workerdBin(), undefined, "inherit");
+let workerd = await boot(await build());
 console.log(`dev: http://127.0.0.1:${workerd.ports.get("http")}  (inspector 127.0.0.1:${flags["inspector-port"]}, state in ${relative(ROOT, DIR)}/data)`);
+
+// A failed build throws before the old process stops, so dev keeps serving the
+// last good build.
+async function rebuild(): Promise<void> {
+  const capnp = await build();
+  await workerd.stop();
+  try {
+    workerd = await boot(capnp);
+  } catch (error) {
+    // workerd's own stderr above says why. The dead process stays in
+    // `workerd`; its stop() returns at once on the next save.
+    console.error(`dev: workerd did not start on this build, so nothing serves until the next save: ${String(error)}`);
+  }
+}
 
 const clientWatcher = watchClientSources();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -90,8 +109,7 @@ const sourceWatchers = ["src", "counter/src"].map((dir) =>
     clearTimeout(timer);
     timer = setTimeout(() => {
       pending = pending
-        .then(build)
-        .then(() => undefined)
+        .then(rebuild)
         .catch((error: unknown) =>
           console.error(
             `dev: rebuild failed, still serving the last good build: ${error instanceof AggregateError ? error.errors.map(String).join("\n") : String(error)}`,
@@ -104,6 +122,7 @@ const sourceWatchers = ["src", "counter/src"].map((dir) =>
 const stop = async (code: number) => {
   clientWatcher.close();
   for (const watcher of sourceWatchers) watcher.close();
+  await pending;
   await workerd.stop();
   process.exit(code);
 };

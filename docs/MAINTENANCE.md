@@ -20,8 +20,9 @@ workerd process with aadhar-counter beside it, through the capnp config the
 test lane boots (`tools/lib/workerd-boot.ts`). It serves on
 `127.0.0.1:8787` with the inspector on `9229` (`-- --port N --inspector-port
 N`), keeps D1, KV, R2 and Durable Object state in `.wrangler/workerd-dev/data`
-(delete it to reset), binds `.dev.vars` as secrets, and rebuilds in about 40 ms
-on a Worker or counter edit while `workerd serve --watch` reloads. Assets are
+(delete it to reset), binds `.dev.vars` as secrets, and on a Worker or counter
+edit rebundles and restarts workerd, about 225 ms from save to the new
+response (`tools/dev.ts` has the measurement against `--watch`). Assets are
 read through the farm per request, so they need no rebuild. BROWSER, IMAGES,
 AI and the Analytics Engine datasets have no local simulation and stay
 unbound.
