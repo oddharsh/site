@@ -217,14 +217,15 @@ skips it.
     command, never per tool.
     Wrangler's `createTestHarness()` hits the same bug: under bun it answers
     every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
-    bun 1.4.4, node 26.13.1). That holds `routes:check:remote` on node.
+    bun 1.4.4, node 26.13.1). `canary-wrangler.ts` still runs it on node.
     `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
-    bare workerd boot (tools/lib/workerd-boot.ts), `test:workerd` for
-    `workerd test`, and the zstd and Temporal probes on 2026-12-05
-    (tools/lib/workerd-probe.ts); under bun, the harness had made `browser:check` read the 503
-    as an unstyled page and exit 2 (BLIND).
+    bare workerd boot (tools/lib/workerd-boot.ts), `routes:check:remote` on
+    2026-12-05 for a preview URL, `test:workerd` for `workerd test`, and the
+    zstd and Temporal probes on 2026-12-05 (tools/lib/workerd-probe.ts); under
+    bun, the harness had made `browser:check` read the 503 as an unstyled page
+    and exit 2 (BLIND).
     When the `fetch-honours-dispatcher` watch in
-    `tools/lib/upstream-watches.ts` reads landed, rerun it under bun.
+    `tools/lib/upstream-watches.ts` reads landed, rerun the canary harness under bun.
     `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 

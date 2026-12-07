@@ -482,8 +482,8 @@ export default defineConfig({
   // long as there was only one candidate. Deleting the other account would also
   // fix it and is the wrong fix: the pin holds however many accounts the login
   // can see, which is the property worth having. Every wrangler caller here is
-  // non-interactive (deploy, deploy:version, deploy:promote, dev:remote,
-  // routes:check:remote, and Workers Builds), so this belongs in the config
+  // non-interactive (deploy, deploy:version, deploy:promote, dev:remote, and
+  // Workers Builds), so this belongs in the config
   // rather than in whichever shell someone remembers to export it from.
   // infra.json's `account` block declares the same id and infra:check fails if
   // the two stop agreeing.
