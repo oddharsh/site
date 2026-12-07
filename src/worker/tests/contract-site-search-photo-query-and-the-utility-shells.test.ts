@@ -4,7 +4,7 @@ import { _resetSearchIndex, handleSearchJson, renderSearchPage, searchSite } fro
 import { fieldMatches } from "../lib/text.ts";
 import { buildPhotoSearchIndex, decodePhotoSearchIndex, encodePhotoSearchIndex, matchingRows, PHOTO_FIELD_WEIGHTS, photoFields } from "../lib/photo-search.ts";
 import { readFile } from "node:fs/promises";
-import { _resetPhotoCaches, handlePhotoQuery, queryPhotos } from "../photos.ts";
+import { _resetPhotoCaches, handlePhotoQuery, photoCount, queryPhotos } from "../photos.ts";
 import { getPublicAvailability } from "../../../cal/src/slots.ts";
 import { memoryCounterNamespace } from "../../../tools/lib/memory-counter.ts";
 import { handleCoffeeAvailability } from "../coffee.ts";
@@ -67,6 +67,26 @@ test("photo query filters public metadata and never exposes unlisted fields", as
   assert.equal("gps" in result.photos[0].metadata, false);
   const response = await handlePhotoQuery(new Request("https://aadhar.sh/photos/query.json?q=car"), env, context());
   assert.equal(response.status, 200);
+});
+
+test("photoCount says what an unfiltered photo query reports as total, on the real archive, a fixture and a missing file", async () => {
+  // /finger's overview prints this count, and took it from queryPhotos until
+  // 2026-12-07. The two must agree wherever metadata.json can be read or not.
+  const real = JSON.parse(await readFile("public/images/metadata.json", "utf8"));
+  const archive = () => {
+    _resetPhotoCaches();
+    return { ASSETS: staticAssets({ "/images/metadata.json": real, "/images/alt.json": {}, "/images/hashes.json": {} }) };
+  };
+  assert.equal(await photoCount(archive()), Object.keys(real).length);
+  assert.equal(await photoCount(archive()), (await queryPhotos(archive(), { limit: 1 })).total);
+  assert.equal(await photoCount(rankingEnv()), 3);
+  assert.equal(await photoCount(rankingEnv()), (await queryPhotos(rankingEnv(), { limit: 1 })).total);
+  const missing = () => {
+    _resetPhotoCaches();
+    return { ASSETS: staticAssets({}) };
+  };
+  assert.equal(await photoCount(missing()), 0);
+  assert.equal((await queryPhotos(missing(), { limit: 1 })).total, 0);
 });
 
 // The archive the ranking tests run against. B exists to be a plausible WRONG
