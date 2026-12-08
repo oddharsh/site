@@ -472,7 +472,7 @@ export const assetBase = (a: ClientAsset): string => a.base ?? stemOf(a.file);
 export const assetExt = (a: ClientAsset): string => extOf(a.file);
 // The staged path the mangler and the edges use, relative to the staged root.
 export const stagedPath = (a: ClientAsset): string => `public/${a.file}`;
-// The readable twin a minified asset ships beside: nav.js -> nav.src.js.
+// The readable twin's served path: nav.js -> nav.src.js, luna.css -> luna.src.css.
 export const twinOf = (a: ClientAsset): string | null => (a.kind === "static" ? null : a.file.replace(/\.(js|css)$/, ".src.$1"));
 
 const isScript = (a: ClientAsset): boolean => a.kind === "script" || a.kind === "module";
@@ -505,7 +505,9 @@ export const budgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): 
 // minified form to budget, so it is not part of the gap.
 export const unbudgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] =>
   assets.filter((a) => a.budget === "unbudgeted" && a.kind !== "static").map((a) => a.file);
-export const readableTwins = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] => assets.flatMap((a) => twinOf(a) ?? []);
+// The twins the build ships: the scripts'. A stylesheet's twin is its own file
+// in src/styles, which the Worker redirects to on GitHub (src/worker/lib/repo-twins.ts).
+export const readableTwins = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] => assets.filter(isScript).flatMap((a) => twinOf(a) ?? []);
 
 // The route oracle: each script's readable twin serves, and still carries the
 // marker the build holds the minified copy to.

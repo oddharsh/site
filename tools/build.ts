@@ -5,8 +5,10 @@
 // served tree (tools/lib/served-tree.ts) plus the Worker and its two embedded
 // application modules under .build/, and minifies the client scripts, the
 // stylesheets and the HTML pages; images and _headers ship byte-identical to
-// git. Each transformed asset gets a readable twin deployed alongside it,
-// because View Source is part of the product and minification must not cost it.
+// git. Each transformed asset gets a readable twin, because View Source is part
+// of the product and minification must not cost it. A twin the build would copy
+// untouched (the homepage, the stylesheets) is a redirect to the file on GitHub
+// (src/worker/lib/repo-twins.ts); the rest deploy alongside what they twin.
 //
 // Step 1b also injects the client-edge CSS mirror, derived from luna.css, into
 // the staged pages that still carry their own window geometry: the homepage,
@@ -1993,21 +1995,17 @@ phase("1i search index");
 }
 
 phase("2 homepage");
-// 2) homepage HTML: deploy the readable original as /index.src.html and
-// minify only the served copy. The worker rewrites this response as a stream,
+// 2) homepage HTML: minify the served copy. Its readable original is
+// src/pages/index.html itself, which /index.src.html redirects to on GitHub
+// (src/worker/lib/repo-twins.ts), so the build ships no copy of it. The worker rewrites this response as a stream,
 // so doing this before ASSETS.fetch keeps the rewriter path allocation-free.
 {
-  // TWO sources on purpose, and the split is the whole point of the twin:
-  //   - `authored` is src/pages/index.html untouched. It is what /index.src.html
-  //     ships, and perf-budget.ts asserts the twin is byte-identical to it.
-  //     "Readable source" means the file a human wrote, not a build artifact.
-  //   - `staged` is that file plus step 1b's injected client edge, and it is what
-  //     gets minified and served. Reading `authored` here instead would drop the
-  //     injection on the floor and quietly cost the homepage its first-paint
-  //     mirror (it did, for one commit).
-  // The twin is not lying by omission: the inline block says in so many words
-  // that the client edge is injected by build.ts from luna.css.
-  const authored = await readFile("src/pages/index.html", "utf8");
+  // `staged` is src/pages/index.html plus step 1b's injected client edge, and it
+  // is what gets minified and served. Reading the authored file here instead
+  // would drop the injection on the floor and quietly cost the homepage its
+  // first-paint mirror (it did, for one commit). The readable twin is the
+  // authored file, and its inline block says in so many words that the client
+  // edge is injected by build.ts from luna.css.
   const staged = await readFile(`${OUT}/public/index.html`, "utf8");
   const srcPath = "/index.src.html";
   const banner = `<!-- minified at deploy; readable source: ${srcPath} -->\n`;
@@ -2019,9 +2017,10 @@ phase("2 homepage");
   }
   // the served copy must actually carry the injection; the twin must not
   if (!/border:\s*6px solid (?:#ece9d8|var\(--face,#ece9d8\))/.test(min)) throw new Error("index.html: the minified homepage lost the injected client edge");
-  await writeFile(`${OUT}/public/${srcPath.slice(1)}`, authored);
   await writeFile(`${OUT}/public/index.html`, min);
-  console.log(`index.html: ${staged.length} -> ${min.length} bytes (+ ${srcPath}, byte-identical to source; inline JS/CSS use existing minifiers)`);
+  console.log(
+    `index.html: ${staged.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository; inline JS/CSS use existing minifiers)`,
+  );
 }
 
 phase("3 shells");
@@ -2071,11 +2070,12 @@ if (stalePicks.length) {
 }
 
 phase("4 luna.css");
-// 4) luna.css: the one shared external stylesheet, minified with a readable
-// /luna.src.css twin (same readable-twin philosophy as the shells). Repaired, it
+// 4) luna.css: the one shared external stylesheet, minified, with its readable
+// source at /luna.src.css: a redirect to src/styles/luna.css on GitHub
+// (src/worker/lib/repo-twins.ts), since the source IS the readable twin. Repaired, it
 // goes 63KB->35KB raw / 16.0KB->7.35KB brotli — an ~8.7KB saving on a
 // render-blocking sheet every worker-rendered + garage/lwe page loads, almost
-// all of it the heavy View-Source comments (which live on in luna.src.css).
+// all of it the heavy View-Source comments (which live on in src/styles/luna.css).
 // Owner-approved 2026-07 as the ONE non-shell file the build is allowed to
 // minify. The first-interaction sheets the registry lists (nav-run.css,
 // nav-tray.css and the rest) are explicit exceptions: each was extracted from
@@ -2083,16 +2083,15 @@ phase("4 luna.css");
 //
 // 4b) the LWE conversation pages share their byte-identical structural CSS
 // (lwe-base.css) instead of embedding it in every page, under the same
-// readable-twin contract: author the source directly, ship a small minified
-// render-blocker. Which sheets these are is the registry's call.
+// contract: author the source directly, ship a small minified render-blocker,
+// and point its banner at the source in the repository. Which sheets these are is the registry's call.
 for (const file of minifiedStyles()) {
   const twin = file.replace(".css", ".src.css");
   const src = await readFile(`src/styles/${file}`, "utf8");
-  await writeFile(`${OUT}/public/${twin}`, src);
   const code = minifyCss(`src/styles/${file}`, src);
   const out = `/*! minified at deploy - readable source: /${twin} */\n` + code;
   await writeFile(`${OUT}/public/${file}`, out);
-  console.log(`${file}: ${src.length} -> ${out.length} bytes (+ /${twin})`);
+  console.log(`${file}: ${src.length} -> ${out.length} bytes (readable source: /${twin}, a redirect to the repository)`);
 }
 
 phase("5b rendered pages");

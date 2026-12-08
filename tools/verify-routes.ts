@@ -359,7 +359,10 @@ const ROUTES = [
         ...twinOracleRows()
           .filter((row) => row.path !== "/lwe/ask.src.js")
           .map((row) => ({ ...row })),
-        { path: "/luna.src.css", status: 200, ct: "text/css", marker: "axp-desktop" },
+        // A stylesheet's readable source is its file on GitHub. The Location names
+        // the deployed commit, which differs per build, so the contract test
+        // contract-repo-twins-are-the-files-the-build-stopped-shipping holds the URL.
+        { path: "/luna.src.css", status: 302 },
       ]
     : []),
   // Representation contracts: a machine path keeps its type even when a caller
@@ -693,7 +696,8 @@ const ROUTES = [
   { path: "/lwe/ask.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "minified at deploy", encoding: "br" },
   { path: "/lwe/ask.src.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "generated:concepts:start", encoding: "br" },
   { path: "/garage/horizon.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
-  { path: "/index.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
+  // The homepage's readable source is src/pages/index.html on GitHub (lib/repo-twins.ts).
+  { path: "/index.src.html", status: 302 },
   { path: "/.well-known/mcp/server-card.json", status: 200, ct: "application/json", marker: '"tools"', encoding: "br" },
   { path: "/.well-known/mcp-registry-auth", status: 200, ct: "text/plain", marker: "v=MCPv1; k=ed25519; p=" },
   { path: "/.well-known/ard.json", status: 200, ct: "application/json", encoding: "br", cors: "*" },

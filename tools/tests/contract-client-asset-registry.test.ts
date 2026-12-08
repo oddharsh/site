@@ -358,8 +358,9 @@ test("perf-budget and the route oracle read projections of the same rows", () =>
     "serendipity.js",
     "webmcp.js",
   ]);
-  assert.equal(readableTwins().length, minified.length, "one readable twin per minified asset");
-  assert.ok(readableTwins().includes("lwe/ask.src.js") && readableTwins().includes("luna.src.css"));
+  assert.equal(readableTwins().length, minifiedScripts().length, "one shipped readable twin per minified script");
+  assert.ok(readableTwins().includes("lwe/ask.src.js"));
+  assert.ok(!readableTwins().includes("luna.src.css"), "a stylesheet's twin is a redirect to the repository, not a shipped copy");
   const rows = twinOracleRows();
   assert.equal(rows.length, minifiedScripts().length);
   assert.deepEqual(

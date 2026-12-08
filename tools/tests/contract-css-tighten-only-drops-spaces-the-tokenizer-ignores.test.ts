@@ -5,7 +5,8 @@
 // cases pin what it removes and, beside each, a near neighbour it must keep:
 // calc()'s spaces around + and -, an at-rule prelude, a custom property, a
 // string, a url(), and a space between two dimensions.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { minifiedStyles } from "../lib/client-assets.ts";
 import { assert, test } from "./contract-shared.ts";
 import { parseCss, tightenCss } from "../lib/css-parse.ts";
 
@@ -30,13 +31,13 @@ test("keeps the spaces that carry meaning", () => {
 });
 
 // The capture lives where the dependency-doctor ledger says to make it; with
-// none, the built stylesheets stand in.
-const STYLES = ".build/public";
-const needs = !existsSync(`${STYLES}/luna.src.css`) && "needs a build";
+// none, the stylesheets the build minifies stand in. Step 4 reads them from
+// src/styles untouched, so no build is needed.
+const STYLES = "src/styles";
 
-test("every built stylesheet, tightened, still parses as the build requires", { skip: needs }, () => {
-  const twins = readdirSync(STYLES).filter((name) => name.endsWith(".src.css"));
-  assert.ok(twins.length >= 5, `found ${twins.length} stylesheet twins`);
+test("every minified stylesheet, tightened, still parses as the build requires", () => {
+  const twins = minifiedStyles();
+  assert.ok(twins.length >= 5, `found ${twins.length} stylesheets`);
   let saved = 0;
   for (const twin of twins) {
     const source = readFileSync(`${STYLES}/${twin}`, "utf8");

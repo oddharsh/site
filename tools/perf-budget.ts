@@ -174,9 +174,9 @@ const WORKER_BASELINE_SOURCE_KIB = 1376.65;
 // 50ms is ~6x the observed 6.4-9.6ms and still an order of magnitude under the
 // 400ms platform limit. Advisory, never fatal.
 const WORKER_STARTUP_ALERT_MS = 50;
-// Every minified asset's readable twin, from the same registry.
+// Every readable twin the build ships, from the same registry. The homepage's
+// and the stylesheets' are redirects to the repository (src/worker/lib/repo-twins.ts).
 const TWINS = readableTwins();
-const HTML_TWIN = "index.src.html";
 const HTML_ENVELOPE = {
   role: "homepage document",
   gzipKiB: 22,
@@ -497,14 +497,6 @@ if (homepage) {
   if (!banner) bad("index.html: missing deploy-time minification banner");
   for (const [label, marker] of HTML_MARKERS) {
     if (!marker.test(text)) bad("index.html: missing required marker " + label);
-  }
-  try {
-    const source = await readFile("src/pages/index.html");
-    const twin = await readFile(`.build/public/${HTML_TWIN}`);
-    if (!source.equals(twin)) bad("index.src.html: readable twin differs from src/pages/index.html");
-    else ok("index.src.html: readable homepage twin present");
-  } catch {
-    bad("index.src.html: readable homepage twin missing");
   }
   // Every OTHER served page has carried the same contract since 2026-07-31. This is
   // the shipped-artifact half of the gate build.ts step 7b enforces at write time,
