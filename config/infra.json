@@ -656,6 +656,18 @@
         "why": "index.html ships hand-tuned speculation rules with a deliberate exclusion list (/whoareyou keeps a per-request fingerprint honest, /rn* and /images* are endpoints and multi-megabyte R2 originals rather than pages). Speed Brain injected a second rule set over the top via this header: a blanket href_matches /* prefetch with no exclusions at all. Same failure shape as Polish above, where a helpful-sounding toggle silently overrides a deliberate choice the repo cannot see being overridden."
       },
       {
+        "id": "js-detections-off",
+        "target": "writing-post",
+        "request": {
+          "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "accept": "text/html"
+        },
+        "assert": { "bodyLacks": ["/cdn-cgi/challenge-platform"] },
+        "why": "Bot Management JavaScript detections inject a /cdn-cgi/challenge-platform script into HTML pages whether Bot Fight Mode is on or off, and the dashboard has no toggle for it: the only switch is enable_js on PUT /zones/{zone_id}/bot_management (token permission Zone > Bot Management > Edit). The script blocks nothing. It flags the visitor in a cookie, and nothing reads that flag unless a WAF rule tests cf.bot_management.js_detection.passed, so without one it is load time spent on dead code. It would also make /whoareyou and /security lie, the same way webmcp-bridge-off says. Measured 2026-12-08: no injection on /, /about or a /writing post with either a Chrome or a curl user-agent. If bot traffic ever needs an answer, turn on Bot Fight Mode rather than this.",
+        "gotcha": "Targets a /writing post rather than / because / is served as a dcz delta the edge cannot rewrite, so the homepage would pass with the feature on (the blind spot webmcp-bridge-off notes). The request sends a browser user-agent because edgeFetcher defaults to AadharshBot, and a verified bot may be exempt from the injection, which would let this pass while browsers got the script.",
+        "pairs_with": "webmcp-bridge-off"
+      },
+      {
         "id": "markdown-for-agents-off",
         "target": "homepage",
         "request": { "accept": "text/markdown" },
