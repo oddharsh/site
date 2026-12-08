@@ -5,7 +5,7 @@
     "module": true,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -179,7 +179,7 @@
     "module": true,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -442,7 +442,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -744,7 +744,7 @@
     "module": true,
     "engines": {
       "swc": "1.16.22",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -890,7 +890,7 @@
     "module": true,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -1020,7 +1020,7 @@
     "module": false,
     "engines": {
       "swc": "1.16.22",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -1067,7 +1067,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -1325,7 +1325,7 @@
     "module": false,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -1456,7 +1456,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -1591,7 +1591,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -1705,7 +1705,7 @@
     "module": false,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -2292,7 +2292,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -2371,7 +2371,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -2549,7 +2549,7 @@
     "module": true,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -4890,7 +4890,7 @@
     "code_sha256": "467f0cc8c8654be513f4d4916293f22b745960c2611efc17afc3683ec93f5a1a",
     "module": false,
     "engines": {
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -4992,7 +4992,7 @@
     "module": true,
     "engines": {
       "swc": "1.16.22",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -5650,7 +5650,7 @@
     "module": true,
     "engines": {
       "swc": "1.16.22",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -5957,7 +5957,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -6016,7 +6016,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -6238,7 +6238,7 @@
     "module": false,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -6884,7 +6884,7 @@
     "module": false,
     "engines": {
       "swc": "1.16.22",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -7227,7 +7227,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -7802,7 +7802,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -7953,7 +7953,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -8035,7 +8035,7 @@
     "module": true,
     "engines": {
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
@@ -8186,7 +8186,7 @@
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
-      "terser": "5.51.2"
+      "terser": "5.51.3"
     },
     "renames": [
       [
