@@ -896,7 +896,7 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` 1.0.0-rc.8 is an exact root pin since 2026-12-06,** with
+  **`cf` 1.0.0-rc.9 is an exact root pin since 2026-12-06,** with
   @cloudflare/build-output-utils 1.0.0-rc.9 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
