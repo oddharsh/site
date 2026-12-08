@@ -6,6 +6,7 @@ import { SEARCH_LIMITS, clampParam } from "./lib/api-limits.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { esc, publicJsonResponse } from "./lib/http.ts";
+import { unpackSearchIndex } from "./lib/search-pack.ts";
 import { compareCodepoints, queryTerms as queryTermsOf, terms } from "./lib/text.ts";
 
 export type SearchRecord = {
@@ -35,12 +36,30 @@ export function _resetSearchIndex() {
   indexCache = null;
 }
 
+// The pack where the build wrote one (lib/search-pack.ts says what it saves),
+// and the JSON it was packed from where it did not. A pack that is missing or
+// will not unpack costs one extra read; the JSON answers either way.
+async function readSearchIndex(env) {
+  const pack = await env.ASSETS.fetch("https://assets.local/search-index.pack");
+  if (pack.ok) {
+    try {
+      return unpackSearchIndex(await pack.text());
+    } catch (error) {
+      // build.ts unpacks every pack it writes, so this is a deploy that went
+      // wrong; say so, and answer from the JSON.
+      console.error(`search: search-index.pack unreadable, reading search-index.json instead: ${error}`);
+    }
+  } else {
+    await pack.body?.cancel();
+  }
+  const response = await env.ASSETS.fetch("https://assets.local/search-index.json");
+  return response.ok ? response.json() : null;
+}
+
 async function getSearchIndex(env): Promise<PreparedRecord[]> {
   if (indexCache) return indexCache;
   try {
-    const response = await env.ASSETS.fetch("https://assets.local/search-index.json");
-    if (!response.ok) return [];
-    const payload = await response.json();
+    const payload = await readSearchIndex(env);
     if (!payload || !Array.isArray(payload.records)) return [];
     // The complete corpus is immutable for this Worker version. Normalize its
     // scoring fields once, after the lazy read, rather than allocating and

@@ -14,13 +14,16 @@ const nlwebEnv = () => (
   _resetSearchIndex(),
   {
     ASSETS: {
-      fetch: async () =>
-        new Response(
-          JSON.stringify({
-            version: 1,
-            records: [{ url: "/writing/agents", title: "Agents", description: "Notes on agents", text: "Cloudflare agents and tools", kind: "writing" }],
-          }),
-        ),
+      // No search-index.pack, as in dev: the JSON is the corpus.
+      fetch: async (url) =>
+        String(url).endsWith(".pack")
+          ? new Response(null, { status: 404 })
+          : new Response(
+              JSON.stringify({
+                version: 1,
+                records: [{ url: "/writing/agents", title: "Agents", description: "Notes on agents", text: "Cloudflare agents and tools", kind: "writing" }],
+              }),
+            ),
     },
   }
 );
@@ -495,7 +498,11 @@ test("this origin's own /ask is not graded absent by its own door probe", async 
   // as not serving it is the one result this lens must never produce.
   const { lensProbeNlweb } = await import("../lens.ts");
   const { handleAsk } = await import("../nlweb.ts");
-  const env = { ASSETS: { fetch: async () => new Response(JSON.stringify({ version: 1, records: [] })) } };
+  const env = {
+    ASSETS: {
+      fetch: async (url) => (String(url).endsWith(".pack") ? new Response(null, { status: 404 }) : new Response(JSON.stringify({ version: 1, records: [] }))),
+    },
+  };
   env.SELF_FETCH = async (req) => handleAsk(req, env);
   const verdict = await lensProbeNlweb("https://aadhar.sh", env);
   assert.equal(verdict.verdict, "likely");
