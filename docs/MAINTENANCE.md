@@ -305,20 +305,22 @@ uses the same settings except the variable and the watch paths:
 |---|---|---|---|
 | cf-garage | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=cf-garage` | `cf-garage/*`, `src/worker/lib/*` |
 | lwe-ask | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=lwe-ask` | `lwe-ask/*`, `src/worker/lib/*` |
-| lens-reader | `bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false` | `WRANGLER_CWD=lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
+| lens-reader | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=lens-reader` | `lens-reader/*`, `src/worker/lib/*` |
 | aadhar-counter | `bash .github/deploy-cf.sh deploy --provision=false` | `WORKER_DIR=counter` | `counter/*`, `cal/src/ledger.ts`, `src/worker/lib/*` |
 
-cf-garage, lwe-ask and aadhar-counter deploy through cf since 2026-12-07,
-built in this repo: `tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
+Each auxiliary Worker can deploy through cf using the build in this repo.
+`tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
 (`tools/lib/worker-bundle.ts`), writes `<dir>/.cloudflare/output/v1/`, and
 `deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`, so cf
 never hands the build to wrangler. With `WORKER_DIR` set, the wrapper refuses
 anything else. The counter's `unsafe.metadata.code_update_strategy` rides in
 `worker.config.json`, and cf sends it in the upload's metadata exactly as
-wrangler did (key order aside, 2026-12-07). lens-reader hasn't moved yet: its
-dependencies sit behind its own lockfile. `deploy-wrangler.sh` goes when it
-moves. `aux-builds.ts` reports a live deploy command that differs from
-this table and leaves it for the dashboard.
+wrangler did (key order aside, 2026-12-07). The cf wrapper installs Lens
+Reader's separate frozen lockfile before bundling. All four live build
+configurations still used the Wrangler wrapper when checked on 2026-12-08.
+After the cf wrapper reaches the production branch, switch each Worker's
+Deploy command and directory variable in the dashboard together.
+`aux-builds.ts` reports live deploy commands that differ from this table.
 
 The watch paths are each Worker's own directory plus everything outside it
 that it imports. If a Worker gains an import from somewhere else, add that
@@ -2582,7 +2584,7 @@ stops on `Potential vulnerability scan` titles without investigating.
    claude.ai/code/routines and the issue it filed.
 7. Run `bun run observe:check`. `issues automation` should read FIRED with
    `reaches routine trig_…`. If it reads BROKEN after step 4, print
-   `bun run cf observability issues automations list` and the two alerting
+   `bun run cf o11y issues automations list` and the two alerting
    lists above, and compare them with the shapes `route()` in
    `tools/lib/observe-signals.ts` reads.
 
