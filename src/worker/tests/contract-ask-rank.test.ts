@@ -26,7 +26,14 @@ const QUERY = "which bots crawled the site recently";
 
 function env(extra: Record<string, any> = {}) {
   _resetSearchIndex();
-  return { ASSETS: { fetch: async () => new Response(JSON.stringify({ version: 1, records: RECORDS })) }, ...extra };
+  // No search-index.pack, as in dev: the JSON is the corpus.
+  return {
+    ASSETS: {
+      fetch: async (url) =>
+        String(url).endsWith(".pack") ? new Response(null, { status: 404 }) : new Response(JSON.stringify({ version: 1, records: RECORDS })),
+    },
+    ...extra,
+  };
 }
 
 /** A Workers AI binding answering the choice with `probs` by url, counting calls. */

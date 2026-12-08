@@ -1961,7 +1961,17 @@ phase("1i search index");
   const searchIndex = JSON.stringify(index);
   await writeFile(`${OUT}/public/search-index.json`, searchIndex);
   twinHeadStart(searchIndex);
-  console.log(`search index: ${index.records.length} records staged (${manual} from the surface registry)`);
+  // The same index as the Worker reads it (src/worker/lib/search-pack.ts): the
+  // bodies kept out of the JSON, so a cold search parses 60 KB rather than 750.
+  // Unpacked here and compared, because a pack that drifted from the JSON would
+  // rank a different corpus from the one /ask publishes, and nothing would say.
+  const { packSearchIndex, unpackSearchIndex } = await import("../src/worker/lib/search-pack.ts");
+  const pack = packSearchIndex(index);
+  if (JSON.stringify(unpackSearchIndex(pack)) !== searchIndex) throw new Error("search index: search-index.pack does not unpack to search-index.json");
+  await writeFile(`${OUT}/public/search-index.pack`, pack);
+  console.log(
+    `search index: ${index.records.length} records staged (${manual} from the surface registry), pack header ${pack.indexOf("\n")} of ${pack.length} characters`,
+  );
 }
 
 // 1g4) schema.org Article on every Garage and LWE page: author, date, headline.

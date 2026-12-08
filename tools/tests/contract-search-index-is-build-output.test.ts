@@ -181,7 +181,9 @@ test("prepared search preserves weights, ties, excerpt normalization, and limits
     let reads = 0;
     const env = {
       ASSETS: {
-        fetch: async () => {
+        // No pack, as in dev: the JSON is the read being counted.
+        fetch: async (url) => {
+          if (String(url).endsWith(".pack")) return new Response(null, { status: 404 });
           reads++;
           return Response.json({ records });
         },
@@ -210,7 +212,8 @@ test("a failed corpus load can recover on the next request", () =>
     let reads = 0;
     const env = {
       ASSETS: {
-        fetch: async () => {
+        fetch: async (url) => {
+          if (String(url).endsWith(".pack")) return new Response(null, { status: 404 });
           reads++;
           if (reads === 1) throw new Error("temporary asset failure");
           if (reads === 2) return new Response("invalid JSON");

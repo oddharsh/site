@@ -12,6 +12,12 @@
     "link": "https://github.com/cloudflare/workerd/issues/8786"
   },
   {
+    "test": "src/worker/lib/tests/contract-search-pack-unpacks-to-the-index.test.ts :: the built index round-trips through its pack, where a build exists",
+    "cause": "workerd",
+    "why": "under new_module_registry, process.cwd() reads / at the top level of a dynamically imported module (/bundle everywhere else), so a top-level relative read or existsSync misses",
+    "link": "https://github.com/cloudflare/workerd/issues/8786"
+  },
+  {
     "test": "src/worker/tests/contract-every-cron-fires-in-workerd.test.ts :: every configured cron reaches its job, completes, and makes no request no job accounts for",
     "cause": "lane",
     "why": "the test boots its own workerd and bundles aadhar-counter with Bun.build, so it skips where Bun is undefined, as it is inside workerd; a skip calls no host stub, so the lane cannot count it as needing a host"
