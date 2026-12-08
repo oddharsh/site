@@ -480,7 +480,7 @@ does not make a failed write safe to ignore.
   both ship), which costs node's startup on each of check.ts's 15 runs. 0.4.1
   is the version the model's results were recorded with. 0.4.2 to 0.4.6 exist,
   and a bump is its own PR, checked against `check.ts --full`.
-- Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
+- Oxc Minify 0.162.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
   minifies the site Worker after Bun.build joins its modules (build step 9,
   `tools/lib/worker-bundle.ts`). Their platform-specific optional
