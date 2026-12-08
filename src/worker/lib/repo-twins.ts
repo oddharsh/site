@@ -5,10 +5,12 @@
 // Owner calls, 2026-12-08. First the homepage and the stylesheets, which the
 // build copied byte for byte. Then the scripts, whose old twin was the type-erased
 // output of src/client/<name>.ts: the link shows the TypeScript, which is the
-// same program with its types left in. A page's .src.html still ships, since it
-// is dressed with Explorer chrome or generated with no repo file behind it.
+// same program with its types left in. Then every page with a file in src/pages:
+// the link shows that file, without the Explorer chrome and first-paint CSS the
+// build adds to the served page. A page generated with no repo file behind it
+// (/bot, /lens, the /writing documents) still ships its .src.html.
 // lib/tests/contract-repo-twins-are-the-files-the-build-stopped-shipping.test.ts
-// holds this table to the client asset registry.
+// holds the table to the client asset registry and the page list to src/pages.
 //
 // The link pins the commit BUILD_INFO names, so it shows the source this Worker
 // was built from. BUILD_INFO is null outside Workers Builds (bun run dev, and
@@ -59,8 +61,20 @@ export const REPO_TWINS: Readonly<Record<string, string>> = {
   "/lwe/ask.src.js": "src/client/lwe/ask.ts",
 };
 
-export function repoTwinUrl(pathname: string, commit: string | null = BUILD_INFO?.commit ?? null): string | null {
-  const file = REPO_TWINS[pathname];
+// The pages with a file in src/pages, by staged path ("garage/horizon.html").
+// Build step 7b writes the list, since it is the step that decides which pages
+// ship a twin; an unbuilt tree (bun run dev) leaves it empty.
+export const REPO_PAGES: readonly string[] = []; // build:repo-pages
+
+function repoFile(pathname: string, pages: readonly string[]): string | undefined {
+  const hand = REPO_TWINS[pathname];
+  if (hand !== undefined) return hand;
+  const page = /^\/(.+)\.src\.html$/.exec(pathname)?.[1];
+  return page !== undefined && pages.includes(`${page}.html`) ? `src/pages/${page}.html` : undefined;
+}
+
+export function repoTwinUrl(pathname: string, commit: string | null = BUILD_INFO?.commit ?? null, pages: readonly string[] = REPO_PAGES): string | null {
+  const file = repoFile(pathname, pages);
   return file === undefined ? null : `${REPO}/blob/${commit ?? "main"}/${file}`;
 }
 

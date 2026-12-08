@@ -694,7 +694,7 @@ const ROUTES = [
   // URL would fail on the marker rather than pass on the encoding.
   { path: "/lwe/ask.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "minified at deploy", encoding: "br" },
   { path: "/lwe/ask.src.js", status: 302 }, // src/client/lwe/ask.ts on GitHub (lib/repo-twins.ts)
-  { path: "/garage/horizon.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
+  { path: "/garage/horizon.src.html", status: 302 }, // src/pages/garage/horizon.html on GitHub (lib/repo-twins.ts)
   // The homepage's readable source is src/pages/index.html on GitHub (lib/repo-twins.ts).
   { path: "/index.src.html", status: 302 },
   { path: "/.well-known/mcp/server-card.json", status: 200, ct: "application/json", marker: '"tools"', encoding: "br" },
@@ -711,7 +711,7 @@ const ROUTES = [
   // The same failure a section later, found by served:check on its first run
   // (2026-10-01): /dotfiles postdated the text-twin allowlist, so its readable
   // twin had no .br, fell through to the asset layer and answered 307.
-  { path: "/dotfiles/index.src.html", status: 200, ct: "text/html", marker: "<html lang", encoding: "br" },
+  { path: "/dotfiles/index.src.html", status: 302 }, // src/pages/dotfiles/index.html on GitHub
   // The IndexNow key file. Engines fetch it to verify a submission came from
   // the host, so a 404 here turns every post-release submission into a 403.
   { path: "/57f3182c72aa0d0075d7128bf27cb016.txt", status: 200, ct: "text/plain", marker: "57f3182c72aa0d0075d7128bf27cb016" },

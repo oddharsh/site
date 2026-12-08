@@ -1546,16 +1546,6 @@ phase("1g markdown twins");
 // generated only as the last resort.
 // Handed to 1g2 below, which may only advertise a twin the build really wrote.
 let twinFiles;
-// Set by 1g2: dresses one page with the Explorer chrome + its Markdown link.
-// The readable .src.html twins at step 7b call it too, so a twin never drifts
-// from the page it claims to be the source of.
-// The placeholder throws, so inference reads it as `() => never` and every later
-// call is "Expected 0 arguments, but got 2". The annotation states the shape 1g2
-// actually installs, which is also what the sole caller passes.
-/** Installed by step 1g2; the placeholder exists so a mis-ordered call fails loudly. */
-let dressPage: (html: string, rel: string) => { html: string; addedLink: boolean; addedChrome: boolean } = () => {
-  throw new Error("explorer: dressPage used before 1g2 defined it");
-};
 {
   const { agentSurfacesWithoutTwin, buildTwins, checkTwinFacts, readManifest } = await import("./gen-md-twins.ts");
   const drift = checkTwinFacts(".");
@@ -1655,8 +1645,8 @@ let dressPage: (html: string, rel: string) => { html: string; addedLink: boolean
     .filter((f) => f.endsWith(".html") && !f.endsWith(".src.html") && !/^(i|images|og|cars|a)\//.test(f))
     .filter((f) => f !== "index.html");
 
-  // One page's worth of work, shared with the twin writer at 7b.
-  dressPage = (html, rel) => {
+  // One page's worth of work: the Explorer chrome and its Markdown link.
+  const dressPage = (html: string, rel: string): { html: string; addedLink: boolean; addedChrome: boolean } => {
     const route = "/" + rel.replace(/(?:^|\/)index\.html$/, "").replace(/\.html$/, "");
     const normalized = route === "/" ? "/" : route.replace(/\/+$/, "");
     const twin = twinPaths.includes(normalized) ? (normalized === "/" ? "/index.md" : `${normalized}.md`) : null;
@@ -2015,8 +2005,12 @@ phase("2 homepage");
   for (const [label, marker] of HTML_MARKERS) {
     if (!marker.test(min)) throw new Error("index.html: HTML minifier lost required marker " + label);
   }
-  // the served copy must actually carry the injection; the twin must not
+  // the served copy must actually carry the injection
   if (!/border:\s*6px solid (?:#ece9d8|var\(--face,#ece9d8\))/.test(min)) throw new Error("index.html: the minified homepage lost the injected client edge");
+  // The pre-minification copy, unserved, for the test that holds the minifier to
+  // every page's meaning; step 7b leaves the same for the other pages.
+  await mkdir(dirname(minifyInput("index.html")), { recursive: true });
+  await writeFile(minifyInput("index.html"), staged);
   await writeFile(`${OUT}/public/index.html`, min);
   console.log(
     `index.html: ${staged.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository; inline JS/CSS use existing minifiers)`,
@@ -2451,14 +2445,12 @@ phase("5f non-blocking shell css");
 // as the stylesheet it came from, and before 6 so the swapped links get hashed
 // like any other. The subset is derived here on every build and never
 // committed, so there is no copy to drift, the same argument as the client edge.
-// Step 7b gives the page's readable twin the same swap, so the twin stays the
-// same program as the page it twins.
 const { nonBlockingPage } = await import("./lib/critical-css.ts");
-const toNonBlocking = async (page: string, paneClass = servedClass("axp-tasks"), matchingHtml = page) => {
+const toNonBlocking = async (page: string) => {
   const sheets = await Promise.all(["/luna.css", "/prose.css"].map(async (href) => ({ href, css: await readFile(`${OUT}/public${href}`, "utf8") })));
   const srcs = [...page.matchAll(/<script\b[^>]*\bsrc="(\/[^"]+\.js)"/g)].map((m) => m[1]);
   const scripts = await Promise.all(srcs.map((src) => readFile(`${OUT}/public${src}`, "utf8")));
-  return nonBlockingPage(page, sheets, scripts, { taskPane: `<div class="${paneClass}"`, matchingHtml });
+  return nonBlockingPage(page, sheets, scripts, { taskPane: `<div class="${servedClass("axp-tasks")}"`, matchingHtml: page });
 };
 // Only a page that still fits the first round trip once it carries the subset
 // gains anything: a cold connection sends about 14,600 B before its first ack
@@ -2798,11 +2790,15 @@ phase("7b minify pages");
 // Placed after step 6 (shell refs are rewritten) and before 7c (a CSP hash is only
 // true of final bytes), for exactly the reason 7c's own header gives.
 //
-// The twin is the readable source where one exists, matching step 2's rule that
-// "readable source" means the file a human wrote. Pages generated into the
-// staged tree with no authored file behind them (/bot, /lens, /photos, /updates,
-// /restore, the /writing documents and the rest) get the pre-minification
-// staged copy, which is the most readable thing that ever exists for that URL.
+// The readable source is the file a human wrote, where one exists: a page with
+// a file in src/pages ships no twin, and the Worker redirects its .src.html to
+// that file on GitHub (src/worker/lib/repo-twins.ts, owner call 2026-12-08). The
+// list is baked into the staged Worker below. Pages generated into the staged
+// tree with no authored file behind them (/bot, /lens, /photos, /updates,
+// /restore, the /writing documents and the rest) ship the pre-minification
+// staged copy as their twin, the most readable thing that exists for that URL.
+// Every page's pre-minification copy also goes to minifyInput(), unserved, for
+// the test that holds the minifier to each page's meaning.
 {
   const { PAGE_MARKERS } = await import("./lib/html-markers.ts");
   const pages = (await readdir(`${OUT}/public`, { recursive: true }))
@@ -2818,8 +2814,8 @@ phase("7b minify pages");
 
   let before = 0,
     after = 0,
-    checked = 0,
-    generated = 0;
+    checked = 0;
+  const repoPages: string[] = [];
   // Pages run concurrently so their reads and writes overlap; the minifying
   // stays on this thread either way, and every counter below is a sum. One
   // page at a time, the awaited I/O was about 70 ms of the step.
@@ -2847,47 +2843,31 @@ phase("7b minify pages");
         checked++;
       }
 
-      let twin = staged;
-      try {
-        // The AUTHORED page, which lives at src/pages now. Pointing this at the
-        // staged copy instead is silent: the catch below just counts the page as
-        // "no authored source" and ships the staged bytes, which by this point
-        // carry rewritten /a/ hashes. The twin then stops being the readable
-        // original that View Source is supposed to show. The "from staged" counter
-        // in the log line is the tell.
-        twin = await readFile(`src/pages/${rel}`, "utf8");
-        // The authored file is the readable source, but it predates the Explorer
-        // chrome the build injects at 1g2, and a twin missing markup the page
-        // carries stops being the same program — which is the entire argument for
-        // minifying these pages at all. Dress the twin from the same builder.
-        if (staged.includes(`class="${servedClass("axp-tasks")}"`) && !twin.includes('class="axp-tasks"')) {
-          twin = dressPage(twin, rel).html;
-        }
-      } catch {
-        generated++;
-      }
-      // outside the try, so a page that can't take the swap fails the build
-      // instead of reading as "no authored source"
-      // A twin read from the staged copy (a page with no authored source) is already swapped.
-      // The sheet carries served class names. Match the same served markup for
-      // both representations, even while the readable twin keeps authored names.
-      if (swappedPages.has(rel) && nonBlocking(rel, twin)) twin = await toNonBlocking(repauseAfterFirstFold(twin), "axp-tasks", staged);
-      // The twin keeps its readable inline quiz JSON and gains the served page's
-      // reference, which quiz.js prefers: a garage quiz renders only from the
-      // markup 5d built, so a twin without it would show no quiz at all.
-      if (authored && !quizReference(twin)?.src) {
-        const withRef = twin.replace('id="luq-data"', () => `id="luq-data" data-src="${authored.src}"`);
-        if (quizReference(withRef)?.src !== authored.src) throw new Error(`${twinRel}: could not point the twin's quiz at ${authored.src}`);
-        twin = withRef;
-      }
-      await writeFile(`${OUT}/public/${twinRel}`, twin);
+      await mkdir(dirname(minifyInput(rel)), { recursive: true });
+      await writeFile(minifyInput(rel), staged);
+      if (existsSync(`src/pages/${rel}`)) repoPages.push(rel);
+      else await writeFile(`${OUT}/public/${twinRel}`, staged);
       await writeFile(`${OUT}/public/${rel}`, min);
       before += staged.length;
       after += min.length;
     }),
   );
+  // A matcher that stopped finding src/pages would ship every twin from staged
+  // and redirect none, with nothing else to say so. 45 pages on 2026-12-08.
+  if (repoPages.length < 40) throw new Error(`pages(min): only ${repoPages.length} pages have a source file in src/pages (expected 40+)`);
+  repoPages.sort();
+  {
+    const target = `${OUT}/src/worker/lib/repo-twins.ts`;
+    const source = await readFile(target, "utf8");
+    const marker = /^export const REPO_PAGES: readonly string\[\] = .*; \/\/ build:repo-pages$/m;
+    if (!marker.test(source)) throw new Error("pages(min): build:repo-pages marker missing from lib/repo-twins.ts");
+    await writeFile(
+      target,
+      source.replace(marker, () => `export const REPO_PAGES: readonly string[] = ${JSON.stringify(repoPages)}; // build:repo-pages`),
+    );
+  }
   console.log(
-    `pages(min): ${pages.length} documents ${before} -> ${after} bytes (${(((before - after) / before) * 100).toFixed(1)}% off raw), ${pages.length} .src.html twins (${generated} from staged, no authored source), ${checked} understanding-check references verified intact`,
+    `pages(min): ${pages.length} documents ${before} -> ${after} bytes (${(((before - after) / before) * 100).toFixed(1)}% off raw), ${pages.length - repoPages.length} .src.html twins from staged, ${repoPages.length} redirected to src/pages, ${checked} understanding-check references verified intact`,
   );
 }
 

@@ -208,11 +208,10 @@
   // The payload and the sheet load together, and only once the reader is near.
   //
   // The SERVED page carries an empty #luq-data whose data-src names
-  // /a/quiz-<page>.<hash8>.json (build.ts step 5d). The .src.html twin keeps
-  // the readable JSON inline and carries the same data-src (step 7b), which
-  // wins, because a garage quiz renders only from the markup the build made. A
-  // page with no data-src parses the inline JSON, and only the LWE skin runs
-  // from it. Either way the quiz renders only when both it and /quiz.css are in:
+  // /a/quiz-<page>.<hash8>.json (build.ts step 5d), which wins, because a
+  // garage quiz renders only from the markup the build made. A page with no
+  // data-src (the authored source, in dev) parses the inline JSON, and only the
+  // LWE skin runs from it. Either way the quiz renders only when both it and /quiz.css are in:
   // the sheet first so a quiz never paints unstyled, and a failed sheet still
   // renders, since an unstyled quiz that works beats one that never appears. A
   // failed payload renders nothing, which is the no-JS page.
