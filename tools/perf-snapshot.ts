@@ -46,10 +46,10 @@
 // worse than no diff, because it looks like a finding.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { installedCfCommand } from "./lib/cf.ts";
-import { writeBuildOutput } from "./lib/build-output.ts";
+import { assetsFilter, writeBuildOutput } from "./lib/build-output.ts";
 
 const BUILD = ".build/public";
 
@@ -138,6 +138,7 @@ async function record(outPath, label) {
     pages: Record<string, Sizes>;
     wire: Record<string, Sizes>;
     dcz: { count: number; bytes: number; dictionaryBrotliBytes: number };
+    deployed: { files: number; bytes: number; twins: number; twinBytes: number };
     [more: string]: any;
   } = {
     schema: SCHEMA,
@@ -148,6 +149,7 @@ async function record(outPath, label) {
     pages: {},
     wire: {},
     dcz: { count: 0, bytes: 0, dictionaryBrotliBytes: 0 },
+    deployed: { files: 0, bytes: 0, twins: 0, twinBytes: 0 },
   };
 
   const gz = dryOut.match(/gzip:\s*([\d.]+)\s*KiB/);
@@ -221,6 +223,26 @@ async function record(outPath, label) {
   // outside tools/.
   for (const name of await walk(`${BUILD}/a`, (f) => /^page-family\.[0-9a-f]{8}\.dict\.br$/.test(f))) {
     snapshot.dcz.dictionaryBrotliBytes += (await readFile(`${BUILD}/a/${name}`)).length;
+  }
+
+  // Every file in the deploy's asset tree, through the same filter build-output.ts
+  // hands cf (so _headers and .assetsignore count, as config files), raw bytes. The sections above measure what a visitor downloads, so a
+  // file nobody's browser fetches (a readable .src twin) moves none of them;
+  // this counts the upload, where dropping 82 twins (PR 2141) does show. The
+  // twins get their own count because they are the files the wire sections skip.
+  // Each twin ships a precompressed copy beside it (luna.src.css.br): the copy's
+  // bytes join twinBytes, and twins counts the readable file once. Checked
+  // 2026-12-08 on main: 3287 files, 110 twins, 220 .src files on disk.
+  const uploaded = assetsFilter(BUILD);
+  for (const name of await walk(BUILD, uploaded)) {
+    const bytes = (await stat(`${BUILD}/${name}`)).size;
+    snapshot.deployed.files += 1;
+    snapshot.deployed.bytes += bytes;
+    const twin = /\.src\.(?:html|js|css)(\.\w+)?$/.exec(name);
+    if (twin !== null) {
+      if (twin[1] === undefined) snapshot.deployed.twins += 1;
+      snapshot.deployed.twinBytes += bytes;
+    }
   }
 
   const n = Object.keys(snapshot.assets).length + Object.keys(snapshot.pages).length;
@@ -410,6 +432,24 @@ async function compare(basePath, headPath, outPath) {
         `⚠️ Delta COUNT dropped by ${base.dcz.count - head.dcz.count}. A page that loses its delta falls back to the family dictionary silently — check whether that is intended.`,
         "",
       );
+    }
+  }
+
+  // Deployed files. Raw bytes, because the upload stores files as they are; a
+  // snapshot from before this section existed has no `deployed`, and gets one
+  // line saying so rather than a fake "+N files".
+  parts.push("### Deployed files", "");
+  const bd = base.deployed;
+  const hd = head.deployed;
+  if (bd == null || hd == null) {
+    parts.push("Deployed file count unavailable on one side (a snapshot from before this section existed); skipping.", "");
+  } else if (bd.files === hd.files && bd.bytes === hd.bytes) {
+    parts.push(`No change. ${hd.files} files, ${kib(hd.bytes)} raw, ${hd.twins} of them readable \`.src\` twins.`, "");
+  } else {
+    const count = (b: number, h: number) => `${b} → ${h} (${h > b ? "+" : ""}${h - b})`;
+    parts.push(`**${count(bd.files, hd.files)} files, ${kib(bd.bytes)} → ${kib(hd.bytes)} raw (${signed(hd.bytes - bd.bytes)})**`, "");
+    if (bd.twins !== hd.twins || bd.twinBytes !== hd.twinBytes) {
+      parts.push(`Readable \`.src\` twins: ${count(bd.twins, hd.twins)}, ${kib(bd.twinBytes)} → ${kib(hd.twinBytes)} raw with their precompressed copies.`, "");
     }
   }
 

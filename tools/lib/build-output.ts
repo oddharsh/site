@@ -170,7 +170,7 @@ function declaredBuckets(): Set<string> {
 // .assetsignore names. Ours names bare entries (`md`, `_worker.js`), which
 // gitignore matches at any depth, so a segment compare is the whole matcher. A
 // pattern with a slash, glob or negation fails here instead of being half-read.
-function assetsFilter(assetsDirectory: string): (relativePath: string) => boolean {
+export function assetsFilter(assetsDirectory: string): (relativePath: string) => boolean {
   const ignorePath = join(assetsDirectory, ".assetsignore");
   const lines = existsSync(ignorePath) ? readFileSync(ignorePath, "utf8").split(/\r?\n/) : [];
   const names = new Set(lines.map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#")));
