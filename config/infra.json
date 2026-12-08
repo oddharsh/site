@@ -652,8 +652,8 @@
       {
         "id": "speed-brain-off",
         "target": "homepage",
-        "assert": { "headerAbsent": ["speculation-rules"] },
-        "why": "index.html ships hand-tuned speculation rules with a deliberate exclusion list (/whoareyou keeps a per-request fingerprint honest, /rn* and /images* are endpoints and multi-megabyte R2 originals rather than pages). Speed Brain injected a second rule set over the top via this header: a blanket href_matches /* prefetch with no exclusions at all. Same failure shape as Polish above, where a helpful-sounding toggle silently overrides a deliberate choice the repo cannot see being overridden."
+        "assert": { "headerLacks": { "speculation-rules": "/cdn-cgi/" } },
+        "why": "The Worker ships hand-tuned speculation rules with a deliberate exclusion list (/whoareyou keeps a per-request fingerprint honest, /rn* and /images* are endpoints and multi-megabyte R2 originals rather than pages). Since #2071 (2026-12-07) they travel in the Worker's own speculation-rules header (withSecurityHeaders in src/worker/lib/security.ts), so the header being present proves nothing. Speed Brain injected a second rule set over the top, served from /cdn-cgi/speculation: a blanket href_matches /* prefetch with no exclusions at all. A /cdn-cgi/ path in the header is the edge's and never ours. Same failure shape as Polish above, where a helpful-sounding toggle silently overrides a deliberate choice the repo cannot see being overridden."
       },
       {
         "id": "js-detections-off",
