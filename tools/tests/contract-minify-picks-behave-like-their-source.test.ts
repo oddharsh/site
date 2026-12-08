@@ -3,7 +3,7 @@
 // config/minify-picks.json names the pipeline and renames each script ships
 // with (tools/lib/minify-picks.ts). The build checks only that the renames are
 // alpha-equivalent, so this is where the behavior check lives: replay every fresh pick on the build's
-// readable twin and run spokeshave's effect-trace oracle on the pair. The
+// type-erased source and run spokeshave's effect-trace oracle on the pair. The
 // oracle runs both in node:vm with recording stubs for every global, fires
 // every callback, and compares calls, writes, throws and leftover globals.
 //
@@ -13,10 +13,10 @@
 // costs about 2 s; the Chrome one takes about 15 minutes.
 import { existsSync, readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
-import { minifiedScripts } from "../lib/client-assets.ts";
+import { minifiedScripts, minifyInput } from "../lib/client-assets.ts";
 import { dashTokens, enoughFresh, freshness, readPicks, replayPick } from "../lib/minify-picks.ts";
 
-const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(".build/public/nav.src.js") && "needs a build";
+const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(minifyInput("nav.js")) && "needs a build";
 
 test("every client script has a pick, and the picks name no other file", () => {
   const rows = minifiedScripts()
@@ -44,7 +44,7 @@ test("every fresh pick behaves like its source, and a planted bug does not", { s
   let checked = 0;
   const rows = minifiedScripts();
   for (const row of rows) {
-    const source = readFileSync(`.build/public${row.twin}`, "utf8");
+    const source = readFileSync(minifyInput(row.file), "utf8");
     const state = freshness(picks[row.file], source, versions, row.module);
     if (state.kind === "stale") {
       // The build shipped oxc for this one; minify:pick re-picks it.
@@ -72,7 +72,7 @@ test("every fresh pick behaves like its source, and a planted bug does not", { s
   // a different program, or the oracle above is not looking. A stale nav.js
   // pick ships oxc with no renames, so the control plants into that instead;
   // replaying a stale rename map throws before anything is planted.
-  const source = readFileSync(".build/public/nav.src.js", "utf8");
+  const source = readFileSync(minifyInput("nav.js"), "utf8");
   const state = freshness(picks["nav.js"], source, versions, false);
   const pick = state.kind === "fresh" ? state.pick : { ...picks["nav.js"], pipeline: "oxc", renames: [] };
   const shipped = await replayPick(pick, source, { filename: "nav.js", module: false });

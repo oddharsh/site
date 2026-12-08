@@ -29,7 +29,6 @@ import {
   loaderRewrites,
   minifiedScripts,
   minifiedStyles,
-  readableTwins,
   registryProblems,
   stagedPath,
   twinOracleRows,
@@ -358,13 +357,10 @@ test("perf-budget and the route oracle read projections of the same rows", () =>
     "serendipity.js",
     "webmcp.js",
   ]);
-  assert.equal(readableTwins().length, minifiedScripts().length, "one shipped readable twin per minified script");
-  assert.ok(readableTwins().includes("lwe/ask.src.js"));
-  assert.ok(!readableTwins().includes("luna.src.css"), "a stylesheet's twin is a redirect to the repository, not a shipped copy");
   const rows = twinOracleRows();
   assert.equal(rows.length, minifiedScripts().length);
   assert.deepEqual(
     rows.find((r) => r.path === "/nav.src.js"),
-    { path: "/nav.src.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "axp-histnav" },
+    { path: "/nav.src.js", status: 302 },
   );
 });

@@ -1,13 +1,14 @@
-// Readable twins that are byte-for-byte a file in the repository: the build no
-// longer ships a copy, and the Worker answers each with a 302 to that file on
-// GitHub. Owner call, 2026-12-08: the static tree carried ten files git already
-// serves, and the banner on each minified file keeps its /<name>.src.<ext> URL.
+// Readable twins whose source is a file in the repository: the build no longer
+// ships a copy, and the Worker answers each with a 302 to that file on GitHub.
+// The banner on each minified file keeps its /<name>.src.<ext> URL.
 //
-// Only a twin the build copies untouched belongs here. A .src.js is type-erased
-// TypeScript and a page's .src.html is dressed with Explorer chrome, so a link
-// to either repo file would show something other than the program the browser
-// runs; those keep shipping. lib/tests/contract-repo-twins-are-the-files-the-
-// build-stopped-shipping.test.ts holds this table to the registry's stylesheets.
+// Owner calls, 2026-12-08. First the homepage and the stylesheets, which the
+// build copied byte for byte. Then the scripts, whose old twin was the type-erased
+// output of src/client/<name>.ts: the link shows the TypeScript, which is the
+// same program with its types left in. A page's .src.html still ships, since it
+// is dressed with Explorer chrome or generated with no repo file behind it.
+// lib/tests/contract-repo-twins-are-the-files-the-build-stopped-shipping.test.ts
+// holds this table to the client asset registry.
 //
 // The link pins the commit BUILD_INFO names, so it shows the source this Worker
 // was built from. BUILD_INFO is null outside Workers Builds (bun run dev, and
@@ -29,6 +30,33 @@ export const REPO_TWINS: Readonly<Record<string, string>> = {
   "/luna.src.css": "src/styles/luna.css",
   "/lwe-base.src.css": "src/styles/lwe-base.css",
   "/prose.src.css": "src/styles/prose.css",
+  "/hoist.src.js": "src/client/hoist.ts",
+  "/webmcp.src.js": "src/client/webmcp.ts",
+  "/nav-run.src.js": "src/client/nav-run.ts",
+  "/nav-tray.src.js": "src/client/nav-tray.ts",
+  "/nav-pipes.src.js": "src/client/nav-pipes.ts",
+  "/nav-tips.src.js": "src/client/nav-tips.ts",
+  "/nav-sound.src.js": "src/client/nav-sound.ts",
+  "/lens-browser.src.js": "src/client/lens-browser.ts",
+  "/lens-reader.src.js": "src/client/lens-reader.ts",
+  "/lens-wire.src.js": "src/client/lens-wire.ts",
+  "/lens-tools.src.js": "src/client/lens-tools.ts",
+  "/lens-nlweb.src.js": "src/client/lens-nlweb.ts",
+  "/lens-markdown.src.js": "src/client/lens-markdown.ts",
+  "/lens-webmcp.src.js": "src/client/lens-webmcp.ts",
+  "/lens.src.js": "src/client/lens.ts",
+  "/tooltip.src.js": "src/client/tooltip.ts",
+  "/infotip.src.js": "src/client/infotip.ts",
+  "/garage/md-to-html.src.js": "src/client/garage/md-to-html.ts",
+  "/garage/av2-decode.src.js": "src/client/garage/av2-decode.ts",
+  "/dotfiles.src.js": "src/client/dotfiles.ts",
+  "/nav.src.js": "src/client/nav.ts",
+  "/lens-boot.src.js": "src/client/lens-boot.ts",
+  "/serendipity.src.js": "src/client/serendipity.ts",
+  "/quiz.src.js": "src/client/quiz.ts",
+  "/notepad.src.js": "src/client/notepad.ts",
+  "/photos-view.src.js": "src/client/photos-view.ts",
+  "/lwe/ask.src.js": "src/client/lwe/ask.ts",
 };
 
 export function repoTwinUrl(pathname: string, commit: string | null = BUILD_INFO?.commit ?? null): string | null {

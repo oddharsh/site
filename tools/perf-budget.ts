@@ -36,7 +36,7 @@
 // 500-bytes-per-PR drift is invisible to everything here and obvious there.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, readFile, readdir, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { transform as transformCss } from "lightningcss";
 import { HTML_MARKERS } from "./lib/html-markers.ts";
@@ -45,7 +45,7 @@ import { DCZ_HEADER_BYTES, pageDeltaName, pageSlug, parseFamilyDictionary } from
 import { asNumber, asRecord } from "../src/worker/lib/parse.ts";
 import { installedCfCommand } from "./lib/cf.ts";
 import { writeBuildOutput } from "./lib/build-output.ts";
-import { budgetedAssets, readableTwins, unbudgetedAssets } from "./lib/client-assets.ts";
+import { budgetedAssets, unbudgetedAssets } from "./lib/client-assets.ts";
 
 // Wire-size envelopes, not raw-source ceilings. These start from the current
 // built output with enough room for ordinary feature work; they are deliberately
@@ -174,9 +174,6 @@ const WORKER_BASELINE_SOURCE_KIB = 1376.65;
 // 50ms is ~6x the observed 6.4-9.6ms and still an order of magnitude under the
 // 400ms platform limit. Advisory, never fatal.
 const WORKER_STARTUP_ALERT_MS = 50;
-// Every readable twin the build ships, from the same registry. The homepage's
-// and the stylesheets' are redirects to the repository (src/worker/lib/repo-twins.ts).
-const TWINS = readableTwins();
 const HTML_ENVELOPE = {
   role: "homepage document",
   gzipKiB: 22,
@@ -391,16 +388,6 @@ for (const file of UNBUDGETED) {
   }
   const sizes = compressedSizes(bytes);
   ok(`${file}: ${bytes.length} B raw, ${fmt(sizes.gzip)} gzip, ${fmt(sizes.brotli)} Brotli (unbudgeted: no envelope declared)`);
-}
-
-// 4) readable twins present --------------------------------------------------
-for (const t of TWINS) {
-  try {
-    await stat(`.build/public/${t}`);
-    ok(`twin ${t} present`);
-  } catch {
-    bad(`twin ${t} missing from build output`);
-  }
 }
 
 // 4b) dictionary + generated-page pipeline ----------------------------------

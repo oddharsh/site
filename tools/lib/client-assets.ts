@@ -6,7 +6,7 @@
 //   build.ts step 4      minifiedStyles()         which stylesheets to minify
 //   build.ts step 5c     shellRankedFiles()       the shell tier the property mangler ranks by
 //   build.ts step 6      hash-client-assets.ts    hash ORDER, rewrite patterns, witnesses
-//   perf-budget.ts       budgetedAssets(), unbudgetedAssets(), readableTwins()
+//   perf-budget.ts       budgetedAssets(), unbudgetedAssets()
 //   verify-routes.ts     twinOracleRows()
 //
 // One registry replaced those hand-kept lists on 2026-10-02. Adding one island
@@ -498,21 +498,24 @@ export const contentHashedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSET
 export const shellRankedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Set<string> =>
   new Set(assets.filter((a) => a.scope === "shell").map(stagedPath));
 
-// perf-budget: the assets with an envelope, the declared gap, and every twin.
+// perf-budget: the assets with an envelope, and the declared gap.
 export const budgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ file: string; envelope: Envelope }> =>
   assets.flatMap((a) => (a.budget === "unbudgeted" ? [] : [{ file: a.file, envelope: a.budget }]));
 // Minified assets nobody has typed an envelope for. A static asset has no
 // minified form to budget, so it is not part of the gap.
 export const unbudgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] =>
   assets.filter((a) => a.budget === "unbudgeted" && a.kind !== "static").map((a) => a.file);
-// The twins the build ships: the scripts'. A stylesheet's twin is its own file
-// in src/styles, which the Worker redirects to on GitHub (src/worker/lib/repo-twins.ts).
-export const readableTwins = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] => assets.filter(isScript).flatMap((a) => twinOf(a) ?? []);
+// Where step 3 leaves a script's type-erased source, the minifier's input, for
+// bun run minify:pick and the tests that replay a pick. It sits outside
+// .build/public because nothing serves it: a script's readable twin is its .ts
+// file, which the Worker redirects to on GitHub (src/worker/lib/repo-twins.ts).
+export const minifyInput = (file: string): string => `.build/minify-input/${file}`;
 
-// The route oracle: each script's readable twin serves, and still carries the
-// marker the build holds the minified copy to.
-export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number; ct: string[]; marker: string }> =>
-  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 200, ct: ["text/javascript", "application/javascript"], marker: r.marker }));
+// The route oracle: each script's readable twin answers with the redirect to its
+// .ts file. The Location names the deployed commit, so the Worker's contract test
+// (contract-repo-twins-are-the-files-the-build-stopped-shipping) holds the URL.
+export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number }> =>
+  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 302 }));
 
 // ── checks ───────────────────────────────────────────────────────────────────
 

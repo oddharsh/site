@@ -35,7 +35,7 @@ import { availableParallelism } from "node:os";
 const BUILD_NONCE = process.hrtime.bigint().toString(36);
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { brotliCompress, brotliCompressSync, brotliDecompressSync, constants as zlibConstants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
@@ -68,7 +68,7 @@ import { chooseFamilyDictionary, FAMILY_DICT_DIR, FAMILY_DICT_SIZE, FAMILY_FRESH
 import type { FamilyReport } from "./lib/page-family.ts";
 import { trainFamilyDictionary } from "./lib/family-trainer.ts";
 import { unpackHistogram } from "./photos/build-histogram-index.ts";
-import { clientScriptProblems, minifiedScripts, minifiedStyles, shellRankedFiles } from "./lib/client-assets.ts";
+import { clientScriptProblems, minifiedScripts, minifiedStyles, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
 import { inTestsDir } from "./lib/test-roots.ts";
 import { hashClientAssets } from "./lib/hash-client-assets.ts";
 import { foldLongProse } from "./lib/prose-fold.ts";
@@ -2033,10 +2033,14 @@ const picks = process.env.MINIFY_PICKS === "off" ? null : readPicks();
 const pickVersions = await engineVersions();
 const stalePicks: string[] = [];
 
-// 3) shells: deploy the readable original as <name>.src.js, minify the served file
+// 3) shells: minify the served file. Its readable twin, /<name>.src.js, is a
+// redirect to src/client/<name>.ts on GitHub (src/worker/lib/repo-twins.ts). The
+// type-erased source this step minifies goes to minifyInput(), outside the served
+// tree, because bun run minify:pick re-picks from exactly those bytes.
 for (const { file, twin: srcPath, marker, module } of minifiedScripts()) {
   const src = await readFile(`${OUT}/public/${file}`, "utf8");
-  await writeFile(`${OUT}/public/${srcPath.slice(1)}`, src);
+  await mkdir(dirname(minifyInput(file)), { recursive: true });
+  await writeFile(minifyInput(file), src);
 
   // An ES module parses as one (a script parse refuses `export`), and its
   // top-level names are module-scoped rather than globals, so mangling them is
@@ -2060,7 +2064,7 @@ for (const { file, twin: srcPath, marker, module } of minifiedScripts()) {
   }
 
   await writeFile(`${OUT}/public/${file}`, min);
-  console.log(`${file}: ${src.length} -> ${min.length} bytes (+ ${srcPath})`);
+  console.log(`${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`);
 }
 
 if (stalePicks.length) {
@@ -2970,8 +2974,8 @@ phase("7b paths");
 // that, through a banner naming its generator by path.
 //
 // It reads the STAGED tree for the same reason the link check does: a comment in a
-// client island reaches its .src.js twin alone, while a string literal reaches the
-// hashed asset too, and only the served bytes decide. The Worker tree is scanned
+// client island reaches only the repository (its .src.js twin is a redirect there),
+// while a string literal reaches the hashed asset, and only the served bytes decide. The Worker tree is scanned
 // beside it because a Worker string literal is served the moment somebody asks for
 // the route that prints it — /terminal/radar printed `node
 // tools/photos/radar-sample.mjs` long after that file became .ts.

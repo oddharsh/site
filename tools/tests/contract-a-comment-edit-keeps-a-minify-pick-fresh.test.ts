@@ -9,7 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { tokenizer } from "acorn";
 import { assert, test } from "./contract-shared.ts";
-import { minifiedScripts } from "../lib/client-assets.ts";
+import { minifiedScripts, minifyInput } from "../lib/client-assets.ts";
 import { codeDigest, freshness, SITE_PIPELINES } from "../lib/minify-picks.ts";
 import type { Pick } from "../lib/minify-picks.ts";
 
@@ -55,7 +55,7 @@ test("a pick made as a script is stale once its row becomes a module, and the re
   assert.equal(freshness({ ...pick, module: true }, BASE, versions, true).kind, "fresh");
 });
 
-const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(".build/public/nav.src.js") && "needs a build";
+const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(minifyInput("nav.js")) && "needs a build";
 
 test("on every built twin, a seeded comment edit keeps the digest and every pipeline's bytes", { skip: needs }, async () => {
   const { runPipeline } = await import("spokeshave");
@@ -66,7 +66,7 @@ test("on every built twin, a seeded comment edit keeps the digest and every pipe
   const next = (n: number) => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0), seed % n);
   let edits = 0;
   for (const row of minifiedScripts()) {
-    const source = readFileSync(`.build/public${row.twin}`, "utf8");
+    const source = readFileSync(minifyInput(row.file), "utf8");
     const gaps: number[] = [];
     let previous: { end: number; label: string } | null = null;
     try {

@@ -352,10 +352,9 @@ const ROUTES = [
           marker: "minified at deploy",
           readable: "src/client/tooltip.ts",
         },
-        // Every client script's readable twin serves and still carries the marker the
-        // build holds its minified copy to: one row per script in the client asset
-        // registry. /lwe/ask.src.js has its own row further down, which also
-        // asserts its twin.
+        // Every client script's readable twin redirects to its .ts file on GitHub:
+        // one row per script in the client asset registry. /lwe/ask.src.js has its
+        // own row further down.
         ...twinOracleRows()
           .filter((row) => row.path !== "/lwe/ask.src.js")
           .map((row) => ({ ...row })),
@@ -694,7 +693,7 @@ const ROUTES = [
   // comment the minifier strips, so a minified file served at the readable
   // URL would fail on the marker rather than pass on the encoding.
   { path: "/lwe/ask.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "minified at deploy", encoding: "br" },
-  { path: "/lwe/ask.src.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "generated:concepts:start", encoding: "br" },
+  { path: "/lwe/ask.src.js", status: 302 }, // src/client/lwe/ask.ts on GitHub (lib/repo-twins.ts)
   { path: "/garage/horizon.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
   // The homepage's readable source is src/pages/index.html on GitHub (lib/repo-twins.ts).
   { path: "/index.src.html", status: 302 },

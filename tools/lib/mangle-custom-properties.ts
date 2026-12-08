@@ -12,8 +12,8 @@
 // single dynamic `setProperty("--" + kind)` anywhere would defeat the whole
 // pass silently, which is what `assertNoDynamicPropertyNames` exists to catch.
 //
-// The readable `.src.css` / `.src.html` / `.src.js` twins are deliberately NOT
-// mangled. They are the View Source copy, the same way they are the unminified
+// The readable `.src.html` twins are deliberately NOT mangled (the `.src.css`
+// and `.src.js` ones left the tree on 2026-12-08 for links to the repository). They are the View Source copy, the same way they are the unminified
 // copy, so `--surface-window` still means something to anyone reading them.
 
 /** Names a DOM call passes as a literal, so the rename may not touch them. */
