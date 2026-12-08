@@ -621,6 +621,13 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
       const got = header(name) || "";
       if (!got.includes(needle)) problems.push(`${name} does not contain ${JSON.stringify(needle)} (got ${JSON.stringify(got || "(absent)")})`);
     }
+    // headerLacks exists for a header both sides may send. speed-brain-off is the
+    // case: the Worker sets speculation-rules itself, so only Speed Brain's
+    // /cdn-cgi/ value is drift. An absent header lacks everything and passes.
+    for (const [name, needle] of Object.entries<string>(want.headerLacks || {})) {
+      const got = header(name);
+      if (got !== null && got.includes(needle)) problems.push(`${name} contains ${JSON.stringify(needle)} (got ${JSON.stringify(got)})`);
+    }
     if (want.bodyLacks) {
       // A body nobody read cannot be shown to lack anything.
       if (res.body === undefined) throw new Error("the response body was not recorded");

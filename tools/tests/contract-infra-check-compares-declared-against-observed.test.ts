@@ -423,17 +423,26 @@ const edgeCheck = (id) => infra.edge.checks.find((c) => c.id === id);
 // The day this check was written: before chain-no-p256-ca's failFrom.
 const TEST_NOW = new Date("2026-12-04T00:00:00Z");
 
-test("edge: a header the zone added is a production drift; its absence passes", () => {
+// The Worker sends its own speculation-rules header (withSecurityHeaders in
+// src/worker/lib/security.ts), so presence proves nothing. Speed Brain's rule
+// set is served from /cdn-cgi/, and that path is the discriminator.
+test("edge: the zone's speculation rules are a production drift; the Worker's own pass", () => {
   const check = edgeCheck("speed-brain-off");
-  const clean = compareEdgeCheck(check, { kind: "response", headers: {} }, { hostedRunner: false, now: TEST_NOW });
-  assert.deepEqual(clean, [{ level: "pass", message: "edge speed-brain-off holds" }]);
-  const drift = compareEdgeCheck(
-    check,
-    { kind: "response", headers: { "speculation-rules": '"/cdn-cgi/speculation"' } },
-    { hostedRunner: false, now: TEST_NOW },
-  );
+  const opts = { hostedRunner: false, now: TEST_NOW };
+  const ours = '"/a/speculation.33b8f215.json"';
+  assert.deepEqual(compareEdgeCheck(check, { kind: "response", headers: {} }, opts), [{ level: "pass", message: "edge speed-brain-off holds" }]);
+  assert.deepEqual(compareEdgeCheck(check, { kind: "response", headers: { "speculation-rules": ours } }, opts), [
+    { level: "pass", message: "edge speed-brain-off holds" },
+  ]);
+  const drift = compareEdgeCheck(check, { kind: "response", headers: { "speculation-rules": `${ours}, "/cdn-cgi/speculation"` } }, opts);
+  assert.equal(drift.length, 1);
   assert.equal(drift[0].level, "fail");
-  assert.ok(drift[0].message.startsWith('production edge: speed-brain-off: speculation-rules is present ("/cdn-cgi/speculation")'));
+  assert.ok(
+    drift[0].message.startsWith(
+      `production edge: speed-brain-off: speculation-rules contains "/cdn-cgi/" (got ${JSON.stringify(`${ours}, "/cdn-cgi/speculation"`)})`,
+    ),
+    drift[0].message,
+  );
 });
 
 // The injection happens on browser requests to a page the edge can rewrite, so
