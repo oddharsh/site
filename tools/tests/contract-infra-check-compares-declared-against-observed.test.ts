@@ -436,6 +436,40 @@ test("edge: a header the zone added is a production drift; its absence passes", 
   assert.ok(drift[0].message.startsWith('production edge: speed-brain-off: speculation-rules is present ("/cdn-cgi/speculation")'));
 });
 
+// The injection happens on browser requests to a page the edge can rewrite, so
+// the probe must ask as a browser at a /writing post. Driven through readEdge,
+// because the request it sends is half of what this check asserts.
+test("edge: Cloudflare's JS detection script on a post is a production drift, and the probe asks as a browser", async () => {
+  const edge = { origin: "https://aadhar.sh", checks: [edgeCheck("js-detections-off")] };
+  const page = (body) => {
+    const sent: Record<string, string>[] = [];
+    const fetchImpl = async (url, init) => {
+      if (url.endsWith("/writing/posts.json")) return edgeServed(Response.json([{ slug: "a-post" }]));
+      sent.push(init.headers);
+      return edgeServed(new Response(body, { headers: { "content-type": "text/html" } }));
+    };
+    const port = {
+      fetchEdge: edgeFetcher(fetchImpl),
+      probeEarlyData: async () => ({ skip: "unused" }),
+      probeTls: async () => ({ refusal: "unused" }),
+      probeChain: async () => [],
+    };
+    return { sent, port };
+  };
+
+  const clean = page("<html><body>post</body></html>");
+  assert.deepEqual(compareEdge(edge, await readEdge(edge, clean.port), { hostedRunner: false, now: TEST_NOW }), [
+    { level: "pass", message: "edge js-detections-off holds" },
+  ]);
+  assert.match(clean.sent[0]["user-agent"], /^Mozilla\/5\.0 .* Chrome\//);
+
+  const injected = page('<html><body>post<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></body></html>');
+  const drift = compareEdge(edge, await readEdge(edge, injected.port), { hostedRunner: false, now: TEST_NOW });
+  assert.equal(drift.length, 1);
+  assert.equal(drift[0].level, "fail");
+  assert.ok(drift[0].message.startsWith('production edge: js-detections-off: response body contains "/cdn-cgi/challenge-platform"'), drift[0].message);
+});
+
 // The probe goes to a page with no twin and asks for Markdown, so the zone
 // converting it is the only way text/markdown comes back. Driven through the
 // real port: a target that resolved to the homepage would hold a twin, and the
