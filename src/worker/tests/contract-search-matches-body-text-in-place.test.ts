@@ -67,7 +67,10 @@ function setup() {
   const bytes = readFileSync(INDEX);
   const records = JSON.parse(bytes.toString("utf8")).records;
   _resetSearchIndex();
-  return { env: { ASSETS: { fetch: async () => new Response(bytes) } }, records, prepared: oldPrepare(records) };
+  // The JSON alone, so this compares against the file as published; the pack's
+  // own equivalence is contract-search-pack-unpacks-to-the-index.
+  const env = { ASSETS: { fetch: async (url) => (String(url).endsWith(".pack") ? new Response(null, { status: 404 }) : new Response(bytes)) } };
+  return { env, records, prepared: oldPrepare(records) };
 }
 
 // Every 5th distinct word of the corpus (so both cases and every script it

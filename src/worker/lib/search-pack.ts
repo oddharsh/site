@@ -21,7 +21,8 @@
 // the contract fixtures).
 import type { SearchRecord } from "../search.ts";
 
-export type SearchIndexFile = { records: SearchRecord[] };
+// What tools/generate-search-index.ts writes.
+export type SearchIndexFile = { version: number; generatedAt: string; records: SearchRecord[] };
 
 /** The pack for `index`: JSON with `text` as a length, a newline, the bodies. */
 export function packSearchIndex(index: SearchIndexFile): string {
