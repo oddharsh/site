@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2D78BD">
 <link rel="preload" as="style" href="/luna.css">
-<title>aadhar.sh/garage/coffee-races: A model checker found six races in the coffee booking flow</title>
-<meta name="description" content="A TLA+ model of the /coffee booking flow found six interleavings across three stores that can&#39;t commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold.">
+<title>aadhar.sh/garage/coffee-races: Can two people double-book the same coffee slot?</title>
+<meta name="description" content="The /coffee booking flow wrote to three stores that couldn&#39;t commit together, so I pointed a TLA+ model checker at it. Let&#39;s step through the races it caught and try fixing them.">
 <link rel="canonical" href="https://aadhar.sh/garage/coffee-races">
 <meta property="og:type" content="article">
-<meta property="og:title" content="aadhar.sh/garage/coffee-races: A model checker found six races in the coffee booking flow">
-<meta property="og:description" content="A TLA+ model of the /coffee booking flow found six interleavings across three stores that can&#39;t commit together. Step through the one that double books a half hour, then switch on a compare-and-set and watch it hold.">
+<meta property="og:title" content="aadhar.sh/garage/coffee-races: Can two people double-book the same coffee slot?">
+<meta property="og:description" content="The /coffee booking flow wrote to three stores that couldn&#39;t commit together, so I pointed a TLA+ model checker at it. Let&#39;s step through the races it caught and try fixing them.">
 <meta property="og:url" content="https://aadhar.sh/garage/coffee-races">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="https://aadhar.sh/og/garage-coffee-races.jpg">
@@ -53,7 +53,7 @@
     <span class="controls"><span class="min" aria-hidden="true"></span><button type="button" class="max" title="maximize" aria-label="maximize"></button><a class="close" href="/garage" title="back to the garage" aria-label="back to the garage"></a></span>
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
-<h1>A model checker found six races in the coffee booking flow</h1>
+<h1>Can two people double-book the same coffee slot?</h1>
 <p class="garage-intro">Booking a coffee at <a href="/coffee">/coffee</a> writes to three stores that can&apos;t commit together. On 2026-11-28 a TLA+ model of that flow, checked by <a href="https://github.com/mattzcarey/everystate">everystate</a>, found six interleavings that break it. Two of them replayed against the real code 10 times out of 10, and one ends with two guests on the same half hour.</p>
 
 <h2>One booking lived in three stores</h2>

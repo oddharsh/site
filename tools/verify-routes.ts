@@ -392,14 +392,15 @@ const ROUTES = [
   { path: "/lens/wire", status: 400, ct: "application/json" },
   { path: "/mcp", status: 405, ct: "application/json" },
   // A listed resource read covers dispatcher injection and identity bytes:
-  // Horizon normally serves a precompressed document.
+  // Horizon normally serves a precompressed document. Its preview image URL
+  // identifies the returned HTML without pinning the page's copy.
   {
     path: "/mcp",
     method: "POST",
     status: 200,
     ct: "application/json",
     headers: { "content-type": "application/json" },
-    marker: "<h1>Web features wait",
+    marker: "https://aadhar.sh/og/garage-horizon.jpg",
     body: JSON.stringify({ jsonrpc: "2.0", id: "resource", method: "resources/read", params: { uri: base + "/garage/horizon" } }),
   },
   // The music resource is the one listed surface whose HTML representation

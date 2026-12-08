@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2D78BD">
 <link rel="preload" as="style" href="/luna.css">
-<title>aadhar.sh/garage/speculation: Guessing the next click</title>
-<meta name="description" content="Five ways to start a page before the click, run over the same 65 cursor paths: how much head start each buys, and what each wrong guess costs.">
+<title>aadhar.sh/garage/speculation: Can we predict your next click before you hover a link?</title>
+<meta name="description" content="What if the site started loading your next page before your cursor even reached the link? Let&#39;s test five prefetch and prerender strategies against cursor paths and see what wrong guesses cost.">
 <link rel="canonical" href="https://aadhar.sh/garage/speculation">
 <meta property="og:type" content="article">
-<meta property="og:title" content="aadhar.sh/garage/speculation: Guessing the next click">
-<meta property="og:description" content="Five ways to start a page before the click, run over the same 65 cursor paths: how much head start each buys, and what each wrong guess costs.">
+<meta property="og:title" content="aadhar.sh/garage/speculation: Can we predict your next click before you hover a link?">
+<meta property="og:description" content="What if the site started loading your next page before your cursor even reached the link? Let&#39;s test five prefetch and prerender strategies against cursor paths and see what wrong guesses cost.">
 <meta property="og:url" content="https://aadhar.sh/garage/speculation">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="https://aadhar.sh/og/garage-speculation.jpg">
@@ -58,7 +58,7 @@
     <span class="controls"><span class="min" aria-hidden="true"></span><button type="button" class="max" title="maximize" aria-label="maximize"></button><a class="close" href="/garage" title="back to the garage" aria-label="back to the garage"></a></span>
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
-<h1>Guessing the next click</h1>
+<h1>Can we predict your next click before you hover a link?</h1>
 <p class="garage-intro"><a href="https://foresightjs.com/" rel="external">ForesightJS</a> predicts which link a visitor is about to click from the path of the cursor, and <a href="https://tanstack.com/router/latest/docs/framework/react/guide/preloading" rel="external">TanStack Router</a> gives it something cheap to do with the guess. This site already guesses: one <a href="https://developer.chrome.com/docs/web-platform/prerender-pages" rel="external">Speculation Rules</a> entry prerenders a page once the pointer rests on its link. This page runs five strategies over the same 65 cursor paths to find out whether guessing earlier helps, and what each wrong guess costs. The predictor here is 965 bytes of plain JavaScript; the library ships about 32 KB.</p>
 
 <h2>What the site does today</h2>

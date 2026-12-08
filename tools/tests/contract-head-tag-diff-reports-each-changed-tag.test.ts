@@ -19,8 +19,23 @@ const SCRIPT = join(ROOT, "tools/head-snapshot.ts");
 // HTMLRewriter is a bun global; `test:node` has none, as in contract-og-images-resolve.
 const noRewriter = typeof HTMLRewriter === "undefined" && "needs bun's HTMLRewriter";
 
-const PAGE = minifyHtml(readFileSync(join(ROOT, "src/pages/garage/horizon.html"), "utf8"));
-const DESCRIPTION = "Test-driving text-box-trim, contrast-color, interestfor and anchor positioning before any of them touch the live aadhar.sh homepage.";
+const SOURCE = readFileSync(join(ROOT, "src/pages/garage/horizon.html"), "utf8");
+const DESCRIPTION = "The original fixture description.";
+
+async function pageWithDescription(description: string) {
+  // Keep the real page and its minified markup while controlling only the field under test.
+  const html = await new HTMLRewriter()
+    .on('meta[name="description"]', {
+      element(tag) {
+        tag.setAttribute("content", description);
+      },
+    })
+    .transform(new Response(SOURCE))
+    .text();
+  return minifyHtml(html);
+}
+
+const PAGE = noRewriter ? "" : await pageWithDescription(DESCRIPTION);
 
 /** Record `html` as /garage/horizon, compare against the unedited page, and
  *  return the table rows and the whole report. */
@@ -54,17 +69,17 @@ test("an unchanged page diffs as nothing", { skip: noRewriter }, () => {
   assert.equal(facts["twitter:card"], "summary_large_image");
 });
 
-test("an edited description is exactly one row", { skip: noRewriter }, () => {
-  assert.ok(PAGE.includes(DESCRIPTION), "the fixture page no longer carries the description this test edits");
-  const { rows } = diffAgainstPage(PAGE.replace(DESCRIPTION, "Five new CSS features, tried here first."));
-  assert.deepEqual(rows, [`| \`/garage/horizon\` | \`description\` | ${DESCRIPTION} | Five new CSS features, tried here first. |`]);
+test("an edited description is exactly one row", { skip: noRewriter }, async () => {
+  const edited = "Five new CSS features, tried here first.";
+  const { rows } = diffAgainstPage(await pageWithDescription(edited));
+  assert.deepEqual(rows, [`| \`/garage/horizon\` | \`description\` | ${DESCRIPTION} | ${edited} |`]);
 });
 
-test("a backslash in a value survives the table", { skip: noRewriter }, () => {
+test("a backslash in a value survives the table", { skip: noRewriter }, async () => {
   // Escaping only the pipe wrote `C:\\|D`, which GitHub renders as `C:|D`
   // (checked with `gh api markdown`, 2026-11-09): the backslash needs its own
   // escape or the report shows a value the page never had.
-  const { rows } = diffAgainstPage(PAGE.replace(DESCRIPTION, "C:\\|D"));
+  const { rows } = diffAgainstPage(await pageWithDescription("C:\\|D"));
   assert.deepEqual(rows, [`| \`/garage/horizon\` | \`description\` | ${DESCRIPTION} | C:\\\\\\|D |`]);
 });
 

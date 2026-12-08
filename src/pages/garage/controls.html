@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2D78BD">
 <link rel="preload" as="style" href="/luna.css">
-<title>aadhar.sh/garage/controls: Every check here proves it can still fail on each push</title>
-<meta name="description" content="A passing check can mean a clean tree or a check that stopped reading it. Three checks here read zero files for up to 60 days while every build went green. Plant each one&#39;s defect in the browser and see which go blind.">
+<title>aadhar.sh/garage/controls: How do we know a green CI check is still looking?</title>
+<meta name="description" content="A green check can mean a clean tree or a script that quietly stopped reading files. Let&#39;s plant real defects against our own checks in the browser and see which ones went blind.">
 <link rel="canonical" href="https://aadhar.sh/garage/controls">
 <meta property="og:type" content="article">
-<meta property="og:title" content="aadhar.sh/garage/controls: Every check here proves it can still fail on each push">
-<meta property="og:description" content="A passing check can mean a clean tree or a check that stopped reading it. Three checks here read zero files for up to 60 days while every build went green. Plant each one&#39;s defect in the browser and see which go blind.">
+<meta property="og:title" content="aadhar.sh/garage/controls: How do we know a green CI check is still looking?">
+<meta property="og:description" content="A green check can mean a clean tree or a script that quietly stopped reading files. Let&#39;s plant real defects against our own checks in the browser and see which ones went blind.">
 <meta property="og:url" content="https://aadhar.sh/garage/controls">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="https://aadhar.sh/og/garage-controls.jpg">
@@ -62,7 +62,7 @@
     <span class="controls"><span class="min" aria-hidden="true"></span><button type="button" class="max" title="maximize" aria-label="maximize"></button><a class="close" href="/garage" title="back to the garage" aria-label="back to the garage"></a></span>
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
-<h1>Every check here proves it can still fail on each push</h1>
+<h1>How do we know a green CI check is still looking?</h1>
 <p class="garage-intro">Every check in this repo makes two claims: it passes on a good tree, and it fails on the defect it guards. CI tested the first claim on every push. The second was tested once, by hand, in the PR that added the check, and 20 commit bodies record a &quot;Controls:&quot; run that never ran again. In between, three checks read zero files for up to 60 days while every build went green.</p>
 
 <h2>A green check is half a measurement</h2>
