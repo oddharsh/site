@@ -27,8 +27,10 @@ function fixture(withEntry: boolean) {
     mkdirSync(join(root, "node_modules/cf/bin"), { recursive: true });
     writeFileSync(join(root, "node_modules/cf/bin/cf"), "");
   }
+  mkdirSync(join(root, ".github"));
+  writeFileSync(join(root, ".github/install-bun.sh"), "");
   const run = (args: string[], env: Record<string, string> = {}) =>
-    spawnSync("bash", [SCRIPT, ...args], { cwd: root, encoding: "utf8", env: { PATH: stub, HOME: root, ...env } });
+    spawnSync("bash", [SCRIPT, ...args], { cwd: root, encoding: "utf8", env: { PATH: stub, HOME: root, RUNNER_TEMP: root, ...env } });
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const nodeRanIn = () => readFileSync(join(root, "node.pwd"), "utf8").trim();
   return { root, run, calls, nodeRanIn };
@@ -74,6 +76,24 @@ test("an auxiliary Worker refuses anything but deploy --provision=false, before 
     assert.equal(result.stderr, `deploy-cf.sh: WORKER_DIR=lwe-ask runs only \`deploy --provision=false\`; got: ${args.join(" ")}\n`);
     assert.deepEqual(calls(), [], args.join(" "));
   }
+});
+
+test("Workers Builds installs Lens Reader's separate lockfile before bundling", () => {
+  const { root, run, calls, nodeRanIn } = fixture(true);
+  const lens = join(root, "lens-reader");
+  mkdirSync(lens);
+  writeFileSync(join(lens, "bun.lock"), "");
+  symlinkSync("/bin/mkdir", join(root, "stub/mkdir"));
+  const result = run(["deploy", "--provision=false", "--dry-run"], { WORKER_DIR: "lens-reader", SKIP_DEPENDENCY_INSTALL: "true" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(calls().slice(-5), [
+    "bun install --frozen-lockfile",
+    "bun install --frozen-lockfile",
+    "bun tools/lib/build-output.ts lens-reader",
+    "node --version",
+    `node ${root}/node_modules/cf/bin/cf deploy --provision=false --dry-run --prebuilt`,
+  ]);
+  assert.equal(nodeRanIn(), lens);
 });
 
 test("a tree without the pinned cf fails before building, and no arguments fails before anything", () => {

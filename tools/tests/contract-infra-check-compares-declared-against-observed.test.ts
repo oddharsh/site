@@ -313,15 +313,12 @@ test("tree tier: every committed command that publishes a Worker pins provisioni
   const aux = [...readFileSync(new URL("tools/aux-builds.ts", ROOT), "utf8").matchAll(/^const (DEPLOY_\w+) = "([^"]+)";$/gm)];
   assert.deepEqual(
     aux.map(([, name, cmd]) => [name, PUBLISHES_WRANGLER.test(cmd) || PUBLISHES_CF.test(cmd)]),
-    [
-      ["DEPLOY_CF", true],
-      ["DEPLOY_WRANGLER", true],
-    ],
-    "tools/aux-builds.ts no longer declares `const DEPLOY_CF` and `DEPLOY_WRANGLER`, so its Workers Builds commands went unread",
+    [["DEPLOY_CF", true]],
+    "tools/aux-builds.ts must declare the shared auxiliary publishing command so this check can validate it",
   );
   for (const [, name, cmd] of aux) commands.push([`tools/aux-builds.ts ${name}`, cmd]);
 
-  // 6 on 2026-12-07: deploy:direct, deploy:version, lwe-ask, lens-reader, aux-builds x2
+  // deploy:direct, deploy:version, lwe-ask, lens-reader, and the shared aux-builds command.
   assert.ok(commands.length >= 5, `found ${commands.length} publishing commands; the scan has stopped matching`);
   const missing = commands.flatMap(([where, cmd]) =>
     provisioningPinsFor(cmd)

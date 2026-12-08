@@ -27,7 +27,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { cf, CF_ACCOUNT } from "./lib/cf.ts";
+import { analyticsRows } from "./lib/cf.ts";
 import { aggregate, bootstrapDelta, compare, parseLogRow, readTree, rowsQuery } from "./lib/user-bytes.ts";
 import type { AnalyticsRow } from "../src/worker/ledger.ts";
 import type { LogRow, Traffic, Tree } from "./lib/user-bytes.ts";
@@ -128,8 +128,7 @@ function report(t: Traffic, a: Tree, b: Tree) {
 }
 
 async function fetchRows(days: number): Promise<LogRow[]> {
-  const { data } = await cf(["analytics", "sql", "post", "--scope-account-tag", CF_ACCOUNT, "--query", rowsQuery(days)]);
-  if (!Array.isArray(data)) throw new Error("Workers Logs: no rows array in the SQL API answer");
+  const data = await analyticsRows(rowsQuery(days));
   if (data.length >= 100_000) throw new Error("Workers Logs: hit the 100,000-row limit; shorten --days");
   return data.map(parseLogRow);
 }

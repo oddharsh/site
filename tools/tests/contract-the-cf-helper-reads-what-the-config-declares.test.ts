@@ -1,6 +1,6 @@
 // ── tools/lib/cf.ts names the same resources the site config does ───────────
 import { ROOT, assert, readFile, test } from "./contract-shared.ts";
-import { CF_ACCOUNT, CF_VERSION, D1, cfCommand } from "../lib/cf.ts";
+import { CF_ACCOUNT, CF_ENTRY, D1, installedCfCommand } from "../lib/cf.ts";
 
 // `cf d1 query` takes a database id where wrangler took the name, so the helper
 // carries the ids. They are copies of cloudflare.config.ts's bindings, and a
@@ -19,11 +19,11 @@ test("every D1 id the cf helper names is the one cloudflare.config.ts binds", as
   }
 });
 
-// `bun x` fetches what it is told to. An exact version is what makes that a
-// pin rather than gotcha 29's registry lookup.
-test("cf runs at one exact version, through bun rather than a package manager", () => {
-  assert.match(CF_VERSION, /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/, "CF_VERSION must be exact, never a range or a tag");
-  const [cmd, argv] = cfCommand(["auth", "whoami"]);
-  assert.equal(cmd, "bun");
-  assert.deepEqual(argv, ["x", `cf@${CF_VERSION}`, "auth", "whoami"]);
+test("cf runs the root's exact, lockfile-pinned CLI under node", async () => {
+  const manifest = JSON.parse(await readFile(new URL("package.json", ROOT), "utf8"));
+  assert.match(manifest.devDependencies.cf, /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/);
+  const [cmd, argv] = installedCfCommand(["schema", "builds", "workers", "get"]);
+  assert.equal(cmd, process.versions.bun ? "node" : process.execPath);
+  assert.equal(CF_ENTRY, new URL("node_modules/cf/bin/cf", ROOT).pathname);
+  assert.deepEqual(argv, [CF_ENTRY, "schema", "builds", "workers", "get"]);
 });

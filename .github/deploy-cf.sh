@@ -8,12 +8,11 @@
 #   bash .github/deploy-cf.sh workers versions create   # branch builds
 #   bash .github/deploy-cf.sh deploy --provision=false  # production
 #
-# cf-garage, lwe-ask and aadhar-counter use it too (2026-12-07), naming their
-# directory in WORKER_DIR: build-output.ts bundles the Worker with the site's
+# Auxiliary Workers name their directory in WORKER_DIR. build-output.ts
+# bundles the Worker with the site's
 # bundler and writes its tree there, and cf publishes that with --prebuilt, so
 # cf never hands the build to wrangler. deploy-wrangler.sh stays for
-# lens-reader (WRANGLER_CWD), and for the site until both dashboard strings
-# move, branch trigger first (infra.json release, $comment_npx).
+# Workers Builds configurations that still reference it.
 #
 # The toolchain half below is deploy-wrangler.sh's, for its reasons: the image
 # cannot bootstrap a canary bun, so with SKIP_DEPENDENCY_INSTALL set this
@@ -38,7 +37,7 @@ if [ -n "${WORKER_DIR:-}" ] && { [ "$1" != deploy ] || [[ " $* " != *" --provisi
   exit 2
 fi
 
-# cf 1.0.0-rc.7's bin is a node script that declares engines.node, and the
+# cf's bin is a node script that declares engines.node, and the
 # image installs node from .node-version. A missing node fails here rather than
 # reaching cf through some other runtime.
 if ! command -v node >/dev/null 2>&1; then
@@ -64,11 +63,14 @@ if [ ! -f "$entry" ]; then
   exit 1
 fi
 
-# AN AUXILIARY WORKER (cf-garage, lwe-ask) names its directory in WORKER_DIR, a
+# An auxiliary Worker names its directory in WORKER_DIR, a
 # build variable on its own trigger. build-output.ts bundles it from source and
 # writes <dir>/.cloudflare/output/v1/, and cf runs from that directory, where it
 # reads the tree. None of the site's build below applies.
 if [ -n "${WORKER_DIR:-}" ]; then
+  if [ -n "${SKIP_DEPENDENCY_INSTALL:-}" ] && [ -f "$WORKER_DIR/bun.lock" ]; then
+    (cd "$WORKER_DIR" && bun install --frozen-lockfile)
+  fi
   bun tools/lib/build-output.ts "$WORKER_DIR"
   entry="$PWD/$entry"
   cd "$WORKER_DIR"

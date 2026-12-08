@@ -897,7 +897,8 @@ the reason, rather than written here with the caret quietly dropped.
   installation, and `wrangler:pin` changes the catalog once.
 
   **`cf` 1.0.0-rc.8 is an exact root pin since 2026-12-06,** with
-  @cloudflare/build-output-utils 1.0.0-rc.9, for one job: publishing the site.
+  @cloudflare/build-output-utils 1.0.0-rc.9 alongside it. The `cloudflare-toolchain` group
+  updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
   `cf ... --prebuilt`, so the path that ships production resolves cf from
@@ -914,10 +915,9 @@ the reason, rather than written here with the caret quietly dropped.
   the two cf paths that load Miniflare, both ran on it that day. Nothing on that path boots the
   second Workerd: `--prebuilt` uploads bytes, and the startup check
   (`cf workers check`) is the one cf command that runs it. cf's bin is a node
-  script, so the wrapper runs it under node. The account work in
-  `tools/lib/cf.ts` still runs its own `CF_VERSION` (a beta) through `bun x` until its
-  callers move to rc.7's renamed subcommands. cf-garage deploys by hand with a
-  workstation `cf`.
+  script, so the wrapper runs it under node. Account tools also use the
+  lockfile-pinned CLI via `tools/lib/cf.ts`, including `sql query`,
+  `o11y issues`, and `builds workers`.
 
 
 <a id="evaluated-and-declined-dmmulroyanti-slop"></a>

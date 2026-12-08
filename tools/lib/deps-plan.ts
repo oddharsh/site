@@ -81,7 +81,7 @@ export const GROUPS: Group[] = [
   // the day it returns to a release number.
   // workerd joined on 2026-12-07 as the root's own exact pin: the bare-workerd
   // lane and compat:pin read it, so it moves here, apart from the wrangler pin.
-  { name: "cloudflare-toolchain", patterns: ["wrangler", "workerd", "@cloudflare/*"] },
+  { name: "cloudflare-toolchain", patterns: ["cf", "wrangler", "workerd", "@cloudflare/*"] },
   // The packages that REWRITE BUILT BYTES, in their own lane so a
   // content-hash re-mint is always one identifiable PR. Measured 2026-08-19 on
   // oxc-minify 0.144.0 -> 0.145.0: 10 hashed /a/ assets re-minted for 22 B of
