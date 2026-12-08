@@ -6,7 +6,7 @@
 //   build.ts step 4      minifiedStyles()         which stylesheets to minify
 //   build.ts step 5c     shellRankedFiles()       the shell tier the property mangler ranks by
 //   build.ts step 6      hash-client-assets.ts    hash ORDER, rewrite patterns, witnesses
-//   perf-budget.ts       budgetedAssets(), unbudgetedAssets(), readableTwins()
+//   perf-budget.ts       budgetedAssets(), unbudgetedAssets()
 //   verify-routes.ts     twinOracleRows()
 //
 // One registry replaced those hand-kept lists on 2026-10-02. Adding one island
@@ -472,7 +472,7 @@ export const assetBase = (a: ClientAsset): string => a.base ?? stemOf(a.file);
 export const assetExt = (a: ClientAsset): string => extOf(a.file);
 // The staged path the mangler and the edges use, relative to the staged root.
 export const stagedPath = (a: ClientAsset): string => `public/${a.file}`;
-// The readable twin a minified asset ships beside: nav.js -> nav.src.js.
+// The readable twin's served path: nav.js -> nav.src.js, luna.css -> luna.src.css.
 export const twinOf = (a: ClientAsset): string | null => (a.kind === "static" ? null : a.file.replace(/\.(js|css)$/, ".src.$1"));
 
 const isScript = (a: ClientAsset): boolean => a.kind === "script" || a.kind === "module";
@@ -498,19 +498,28 @@ export const contentHashedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSET
 export const shellRankedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Set<string> =>
   new Set(assets.filter((a) => a.scope === "shell").map(stagedPath));
 
-// perf-budget: the assets with an envelope, the declared gap, and every twin.
+// perf-budget: the assets with an envelope, and the declared gap.
 export const budgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ file: string; envelope: Envelope }> =>
   assets.flatMap((a) => (a.budget === "unbudgeted" ? [] : [{ file: a.file, envelope: a.budget }]));
 // Minified assets nobody has typed an envelope for. A static asset has no
 // minified form to budget, so it is not part of the gap.
 export const unbudgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] =>
   assets.filter((a) => a.budget === "unbudgeted" && a.kind !== "static").map((a) => a.file);
-export const readableTwins = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] => assets.flatMap((a) => twinOf(a) ?? []);
+// Where step 3 leaves a script's type-erased source, the minifier's input, for
+// bun run minify:pick and the tests that replay a pick. It sits outside
+// .build/public because nothing serves it: a script's readable twin is its .ts
+// file, which the Worker redirects to on GitHub (src/worker/lib/repo-twins.ts).
+// The build's whole-tree passes (the custom-property mangler, the class-name
+// census) skip this directory, because rewriting it would change the bytes a
+// pick's freshness digest is checked against.
+export const MINIFY_INPUT_DIR = "minify-input";
+export const minifyInput = (file: string): string => `.build/${MINIFY_INPUT_DIR}/${file}`;
 
-// The route oracle: each script's readable twin serves, and still carries the
-// marker the build holds the minified copy to.
-export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number; ct: string[]; marker: string }> =>
-  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 200, ct: ["text/javascript", "application/javascript"], marker: r.marker }));
+// The route oracle: each script's readable twin answers with the redirect to its
+// .ts file. The Location names the deployed commit, so the Worker's contract test
+// (contract-repo-twins-are-the-files-the-build-stopped-shipping) holds the URL.
+export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number }> =>
+  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 302 }));
 
 // ── checks ───────────────────────────────────────────────────────────────────
 

@@ -36,7 +36,8 @@
 // 500-bytes-per-PR drift is invisible to everything here and obvious there.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdir, readFile, readdir, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { transform as transformCss } from "lightningcss";
 import { HTML_MARKERS } from "./lib/html-markers.ts";
@@ -45,7 +46,7 @@ import { DCZ_HEADER_BYTES, pageDeltaName, pageSlug, parseFamilyDictionary } from
 import { asNumber, asRecord } from "../src/worker/lib/parse.ts";
 import { installedCfCommand } from "./lib/cf.ts";
 import { writeBuildOutput } from "./lib/build-output.ts";
-import { budgetedAssets, readableTwins, unbudgetedAssets } from "./lib/client-assets.ts";
+import { budgetedAssets, unbudgetedAssets } from "./lib/client-assets.ts";
 
 // Wire-size envelopes, not raw-source ceilings. These start from the current
 // built output with enough room for ordinary feature work; they are deliberately
@@ -174,9 +175,6 @@ const WORKER_BASELINE_SOURCE_KIB = 1376.65;
 // 50ms is ~6x the observed 6.4-9.6ms and still an order of magnitude under the
 // 400ms platform limit. Advisory, never fatal.
 const WORKER_STARTUP_ALERT_MS = 50;
-// Every minified asset's readable twin, from the same registry.
-const TWINS = readableTwins();
-const HTML_TWIN = "index.src.html";
 const HTML_ENVELOPE = {
   role: "homepage document",
   gzipKiB: 22,
@@ -393,16 +391,6 @@ for (const file of UNBUDGETED) {
   ok(`${file}: ${bytes.length} B raw, ${fmt(sizes.gzip)} gzip, ${fmt(sizes.brotli)} Brotli (unbudgeted: no envelope declared)`);
 }
 
-// 4) readable twins present --------------------------------------------------
-for (const t of TWINS) {
-  try {
-    await stat(`.build/public/${t}`);
-    ok(`twin ${t} present`);
-  } catch {
-    bad(`twin ${t} missing from build output`);
-  }
-}
-
 // 4b) dictionary + generated-page pipeline ----------------------------------
 try {
   const name = (await readdir(".build/public/a")).find((f) => parseFamilyDictionary(f));
@@ -498,22 +486,15 @@ if (homepage) {
   for (const [label, marker] of HTML_MARKERS) {
     if (!marker.test(text)) bad("index.html: missing required marker " + label);
   }
-  try {
-    const source = await readFile("src/pages/index.html");
-    const twin = await readFile(`.build/public/${HTML_TWIN}`);
-    if (!source.equals(twin)) bad("index.src.html: readable twin differs from src/pages/index.html");
-    else ok("index.src.html: readable homepage twin present");
-  } catch {
-    bad("index.src.html: readable homepage twin missing");
-  }
   // Every OTHER served page has carried the same contract since 2026-07-31. This is
   // the shipped-artifact half of the gate build.ts step 7b enforces at write time,
   // the same two-moment arrangement HTML_MARKERS already uses.
   //
-  // The twin is checked for EXISTENCE and readability rather than byte-equality with
-  // a source file, because some of these pages are generated into the staged tree and
-  // have no authored file to compare against. Readability is the claim that matters:
-  // a twin that came back minified would make View Source a dead link.
+  // A page with a file in src/pages ships no twin: its .src.html redirects to that
+  // file on GitHub (src/worker/lib/repo-twins.ts), so a shipped copy is the breach.
+  // A generated page has no file to point at, so its twin is checked for EXISTENCE
+  // and readability. Readability is the claim that matters: a twin that came back
+  // minified would make View Source a dead link.
   try {
     const { readdir } = await import("node:fs/promises");
     const served = (await readdir(".build/public", { recursive: true }))
@@ -521,11 +502,18 @@ if (homepage) {
       .sort();
     let missing = 0,
       unbannered = 0,
-      unreadable = 0;
+      unreadable = 0,
+      redirected = 0,
+      shippedAnyway = 0;
     for (const rel of served) {
       const page = (await readFile(`.build/public/${rel}`)).toString("utf8");
       const twinRel = rel.replace(/\.html$/, ".src.html");
       if (!page.startsWith(`<!-- minified at deploy; readable source: /${twinRel} -->`)) unbannered++;
+      if (existsSync(`src/pages/${rel}`)) {
+        redirected++;
+        if (existsSync(`.build/public/${twinRel}`)) shippedAnyway++;
+        continue;
+      }
       let twin;
       try {
         twin = (await readFile(`.build/public/${twinRel}`)).toString("utf8");
@@ -544,10 +532,11 @@ if (homepage) {
       if (twin.startsWith("<!-- minified at deploy;")) unreadable++;
       else if (twin.length < page.length - 120) unreadable++;
     }
-    if (missing) bad(`${missing} of ${served.length} served pages are missing their .src.html twin`);
+    if (shippedAnyway) bad(`${shippedAnyway} pages with a file in src/pages still ship a .src.html copy`);
+    else if (missing) bad(`${missing} of ${served.length - redirected} generated pages are missing their .src.html twin`);
     else if (unbannered) bad(`${unbannered} of ${served.length} served pages lack the minification banner`);
     else if (unreadable) bad(`${unreadable} of ${served.length} .src.html twins are not more readable than the page they twin`);
-    else ok(`${served.length} served pages minified, each with a readable .src.html twin`);
+    else ok(`${served.length} served pages minified: ${redirected} link their src/pages file, ${served.length - redirected} ship a readable .src.html twin`);
   } catch (error) {
     bad(`page twins: could not verify (${error.message})`);
   }

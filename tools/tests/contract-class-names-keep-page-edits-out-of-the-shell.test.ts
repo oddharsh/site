@@ -11,7 +11,7 @@
 // both, plus the control that shows the fixture can fail.
 import { assert, test } from "./contract-shared.ts";
 import { censusClasses } from "spokeshave/classes";
-import { planClassNames, planRename, proveRename, renameClasses, shortClassName } from "../lib/class-names.ts";
+import { censusFile, planClassNames, planRename, proveRename, renameClasses, shortClassName } from "../lib/class-names.ts";
 
 const SHELL = new Set(["public/luna.css"]);
 const luna = ".frame{}.frame .title-bar{}.frame .status-bar{}.title-bar{}.title-bar .controls{}.title-bar .controls{}.controls{}";
@@ -70,4 +70,14 @@ test("the proof on its worker thread passes a clean rename and fails one that mi
   // The stylesheet's rewrite is lost, as a census blind spot would leave it.
   const missed = { ...planned, after: new Map(planned.after).set("public/luna.css", luna) };
   await assert.rejects(proveRename(missed, 4), /the rename changed more than names/);
+});
+
+// minify-input/ holds the bytes step 3 minified, which a pick's freshness digest
+// names exactly, so a rename there would mark every pick stale. On 2026-12-08 the
+// directory was new and the custom-property pass read it as served code.
+test("the census skips the minifier's input, as it skips the readable twins", () => {
+  assert.equal(censusFile("minify-input/nav.js"), false);
+  assert.equal(censusFile("minify-input/lwe/ask.js"), false);
+  assert.equal(censusFile("public/nav.src.js"), false);
+  assert.equal(censusFile("public/nav.js"), true);
 });

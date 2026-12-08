@@ -352,14 +352,16 @@ const ROUTES = [
           marker: "minified at deploy",
           readable: "src/client/tooltip.ts",
         },
-        // Every client script's readable twin serves and still carries the marker the
-        // build holds its minified copy to: one row per script in the client asset
-        // registry. /lwe/ask.src.js has its own row further down, which also
-        // asserts its twin.
+        // Every client script's readable twin redirects to its .ts file on GitHub:
+        // one row per script in the client asset registry. /lwe/ask.src.js has its
+        // own row further down.
         ...twinOracleRows()
           .filter((row) => row.path !== "/lwe/ask.src.js")
           .map((row) => ({ ...row })),
-        { path: "/luna.src.css", status: 200, ct: "text/css", marker: "axp-desktop" },
+        // A stylesheet's readable source is its file on GitHub. The Location names
+        // the deployed commit, which differs per build, so the contract test
+        // contract-repo-twins-are-the-files-the-build-stopped-shipping holds the URL.
+        { path: "/luna.src.css", status: 302 },
       ]
     : []),
   // Representation contracts: a machine path keeps its type even when a caller
@@ -691,9 +693,10 @@ const ROUTES = [
   // comment the minifier strips, so a minified file served at the readable
   // URL would fail on the marker rather than pass on the encoding.
   { path: "/lwe/ask.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "minified at deploy", encoding: "br" },
-  { path: "/lwe/ask.src.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "generated:concepts:start", encoding: "br" },
-  { path: "/garage/horizon.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
-  { path: "/index.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
+  { path: "/lwe/ask.src.js", status: 302 }, // src/client/lwe/ask.ts on GitHub (lib/repo-twins.ts)
+  { path: "/garage/horizon.src.html", status: 302 }, // src/pages/garage/horizon.html on GitHub (lib/repo-twins.ts)
+  // The homepage's readable source is src/pages/index.html on GitHub (lib/repo-twins.ts).
+  { path: "/index.src.html", status: 302 },
   { path: "/.well-known/mcp/server-card.json", status: 200, ct: "application/json", marker: '"tools"', encoding: "br" },
   { path: "/.well-known/mcp-registry-auth", status: 200, ct: "text/plain", marker: "v=MCPv1; k=ed25519; p=" },
   { path: "/.well-known/ard.json", status: 200, ct: "application/json", encoding: "br", cors: "*" },
@@ -708,7 +711,7 @@ const ROUTES = [
   // The same failure a section later, found by served:check on its first run
   // (2026-10-01): /dotfiles postdated the text-twin allowlist, so its readable
   // twin had no .br, fell through to the asset layer and answered 307.
-  { path: "/dotfiles/index.src.html", status: 200, ct: "text/html", marker: "<html lang", encoding: "br" },
+  { path: "/dotfiles/index.src.html", status: 302 }, // src/pages/dotfiles/index.html on GitHub
   // The IndexNow key file. Engines fetch it to verify a submission came from
   // the host, so a 404 here turns every post-release submission into a 403.
   { path: "/57f3182c72aa0d0075d7128bf27cb016.txt", status: 200, ct: "text/plain", marker: "57f3182c72aa0d0075d7128bf27cb016" },

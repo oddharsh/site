@@ -24,6 +24,7 @@ import { handleLensTools } from "./lens-tools.ts";
 import { handleLensMarkdown } from "./lens-markdown.ts";
 import { serveAssetWith404Clamp, serveFreshAsset, servePrecompressedShell, servePrecompressedAsset, serveStaticPage } from "./lib/assets.ts";
 import { serveBuiltPage } from "./lib/built-page.ts";
+import { repoTwinRedirect } from "./lib/repo-twins.ts";
 import { BOT_UA, handleSignatureDirectory, withBotPolicyCache } from "./lib/botauth.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
 import { HOMEPAGE_DISCOVERY_LINK } from "./lib/security.ts";
@@ -412,7 +413,7 @@ const PREFIX_HANDLERS: Record<PrefixLabel, RouteHandler> = {
   "/images/meta/<stem>.json": routeImagesMeta,
   "/images/<index>.json": routeTextTwin,
   "/<page>.md": routeTextTwin,
-  "/<path>.src.<ext>": routeTextTwin,
+  "/<path>.src.<ext>": routeSourceTwin,
   "/.well-known/<card>": routeTextTwin,
   "/images/full/<key>": servePhotoFromR2,
   "/images/<thumb>": routeImageThumb,
@@ -951,6 +952,12 @@ function routeShellAsset(request: SiteRequest, env: Env, _ctx: ExecutionContext,
 // Worker, is on servePrecompressedAsset.
 function routeTextTwin(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
   return servePrecompressedAsset(request, env, url);
+}
+
+// A readable twin: a 302 to the repository for the ones git serves byte for
+// byte (lib/repo-twins.ts), the build's copy for the rest.
+function routeSourceTwin(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
+  return repoTwinRedirect(url.pathname) ?? servePrecompressedAsset(request, env, url);
 }
 
 // legacy thumbnail URLs (/images/<stem>.<ext>[?v=N]) 301 into their content-
