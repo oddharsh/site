@@ -156,23 +156,39 @@ export function canonicalPage(path: string, pages: readonly string[]): string | 
   return hit && hit !== path ? hit : null;
 }
 
-function editDistance(a: string, b: string): number {
+// The exact edit distance when it is at most `cap`, and cap + 1 otherwise. Two
+// lower bounds let it stop early: the length difference, and the smallest value
+// in a row, which no later row can go below. nearestPages keeps only pages
+// within half the longer path, and most of the sitemap is further than that, so
+// a cold /this-page-does-not-exist spent 2.1 ms filling tables for pages it then
+// dropped (median of 7 fresh Node processes, 61 sitemap pages, 2026-12-07).
+function editDistance(a: string, b: string, cap: number): number {
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     let prev = row[0];
     row[0] = i;
+    let least = i;
+    const ai = a.charCodeAt(i - 1);
     for (let j = 1; j <= b.length; j++) {
       const cur = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      let v = prev + (ai === b.charCodeAt(j - 1) ? 0 : 1);
+      if (cur + 1 < v) v = cur + 1;
+      if (row[j - 1] + 1 < v) v = row[j - 1] + 1;
+      row[j] = v;
+      if (v < least) least = v;
       prev = cur;
     }
+    if (least > cap) return cap + 1;
   }
-  return row[b.length];
+  return Math.min(row[b.length], cap + 1);
 }
 
-function likeness(a: string, b: string): number {
+// 1 minus the edit distance over the longer length: exact when it reaches
+// `floor`, and only promised to stay under it otherwise.
+function likeness(a: string, b: string, floor: number): number {
   const max = Math.max(a.length, b.length);
-  return max ? 1 - editDistance(a.toLowerCase(), b.toLowerCase()) / max : 1;
+  return max ? 1 - editDistance(a.toLowerCase(), b.toLowerCase(), Math.floor(max * (1 - floor))) / max : 1;
 }
 
 /** The sitemap pages closest to a missing path, and the section they share.
@@ -189,9 +205,10 @@ export function nearestPages(path: string, pages: readonly string[], limit = 3):
   const section = top && pages.includes(top) ? top : null;
   const pool = section ? pages.filter((p) => p.startsWith(`${section}/`)) : pages.filter((p) => p !== "/");
   const leaf = parts.at(-1) || "";
+  const floor = 0.5;
   const scored = pool
-    .map((p) => ({ p, score: section ? likeness(leaf, p.slice(section.length + 1)) : likeness(path, p) }))
-    .filter((s) => s.score >= 0.5)
+    .map((p) => ({ p, score: section ? likeness(leaf, p.slice(section.length + 1), floor) : likeness(path, p, floor) }))
+    .filter((s) => s.score >= floor)
     .sort((a, b) => b.score - a.score || compareCodepoints(a.p, b.p));
   return { section, pages: scored.slice(0, limit).map((s) => s.p) };
 }
