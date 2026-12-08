@@ -68,7 +68,7 @@ import { chooseFamilyDictionary, FAMILY_DICT_DIR, FAMILY_DICT_SIZE, FAMILY_FRESH
 import type { FamilyReport } from "./lib/page-family.ts";
 import { trainFamilyDictionary } from "./lib/family-trainer.ts";
 import { unpackHistogram } from "./photos/build-histogram-index.ts";
-import { clientScriptProblems, minifiedScripts, minifiedStyles, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
+import { clientScriptProblems, MINIFY_INPUT_DIR, minifiedScripts, minifiedStyles, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
 import { inTestsDir } from "./lib/test-roots.ts";
 import { hashClientAssets } from "./lib/hash-client-assets.ts";
 import { foldLongProse } from "./lib/prose-fold.ts";
@@ -2210,7 +2210,8 @@ phase("5c custom properties");
 // still count as uses, which no longer matters: no tier reads a page's counts.
 //
 // The `.src.*` twins are skipped on purpose: they are the readable copy, and
-// `--surface-window` is what makes them worth reading.
+// `--surface-window` is what makes them worth reading. minify-input/ is skipped
+// because it is the minifier's input, which a pick's digest names exactly.
 {
   const { RESERVED, planNames, applyMangle, assertIntegrity, assertNoDynamicPropertyNames, pruneUnread, unresolved } =
     await import("./lib/mangle-custom-properties.ts");
@@ -2218,6 +2219,7 @@ phase("5c custom properties");
   const staged = (await readdir(OUT, { recursive: true }))
     .filter((f) => /\.(css|html|js|ts|mjs)$/.test(f))
     .filter((f) => !/\.src\.(css|html|js)$/.test(f))
+    .filter((f) => !f.startsWith(`${MINIFY_INPUT_DIR}/`))
     .filter((f) => !f.startsWith("src/dict/"));
 
   // Read concurrently, then entered in listing order, the order the plan saw

@@ -509,7 +509,11 @@ export const unbudgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS)
 // bun run minify:pick and the tests that replay a pick. It sits outside
 // .build/public because nothing serves it: a script's readable twin is its .ts
 // file, which the Worker redirects to on GitHub (src/worker/lib/repo-twins.ts).
-export const minifyInput = (file: string): string => `.build/minify-input/${file}`;
+// The build's whole-tree passes (the custom-property mangler, the class-name
+// census) skip this directory, because rewriting it would change the bytes a
+// pick's freshness digest is checked against.
+export const MINIFY_INPUT_DIR = "minify-input";
+export const minifyInput = (file: string): string => `.build/${MINIFY_INPUT_DIR}/${file}`;
 
 // The route oracle: each script's readable twin answers with the redirect to its
 // .ts file. The Location names the deployed commit, so the Worker's contract test
