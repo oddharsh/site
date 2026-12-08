@@ -115,7 +115,7 @@
     "lightningcss": "1.33.0",
     "oxc-minify": "0.161.0",
     "playwright-core": "1.65.2",
-    "spokeshave": "github:oddharsh/spokeshave#0e3cbeffa7149f20907df1552a73092ad878f96c",
+    "spokeshave": "github:oddharsh/spokeshave#301f09ff8350ba049a16cf2d7805c40600a7b55c",
     "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
     "workerd": "1.20261203.1",
     "wrangler": "catalog:"

@@ -47,8 +47,11 @@ const WORKER_ENTRIES = ["src/worker/index.ts", "counter/src/index.ts"];
 // @cloudflare/config is here because only wrangler reads the deploy config, and
 // site-config.ts because it import()s cloudflare.config.ts at runtime, which in
 // workerd lands on the Data module mounted at that path. The Worker imports
-// neither (a test that does would leave the lane).
-const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "esbuild", "playwright-core", "playwright", "miniflare", "oxc-minify"]);
+// neither (a test that does would leave the lane). yuku, which spokeshave's
+// class census parses with since 2026-12-08, is here because its workerd entry
+// imports its WebAssembly from an optional peer package the repo doesn't
+// install, so the bundle can't resolve it; the census only ever runs on a host.
+const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "esbuild", "playwright-core", "playwright", "miniflare", "oxc-minify", "yuku"]);
 const HOST_MODULES = new Set(["tools/lib/site-config.ts"]);
 const FILE_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 30_000;
