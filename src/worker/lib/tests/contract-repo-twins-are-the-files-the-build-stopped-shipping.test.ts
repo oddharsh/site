@@ -7,7 +7,7 @@
 // View Source and a renamed one cannot redirect to a 404.
 import { existsSync } from "node:fs";
 import { minifiedStyles } from "../../../../tools/lib/client-assets.ts";
-import { assert, test } from "../../../../tools/tests/contract-shared.ts";
+import { ROOT, assert, test } from "../../../../tools/tests/contract-shared.ts";
 import { REPO_TWINS, repoTwinRedirect, repoTwinUrl } from "../repo-twins.ts";
 
 test("the table is the homepage plus every stylesheet the build minifies, each a file in the repository", () => {
@@ -16,7 +16,7 @@ test("the table is the homepage plus every stylesheet the build minifies, each a
     ...Object.fromEntries(minifiedStyles().map((f) => [`/${f.replace(/\.css$/, ".src.css")}`, `src/styles/${f}`])),
   };
   assert.deepEqual(REPO_TWINS, want);
-  for (const file of Object.values(REPO_TWINS)) assert.ok(existsSync(file), `${file} is not in the repository`);
+  for (const file of Object.values(REPO_TWINS)) assert.ok(existsSync(new URL(file, ROOT)), `${file} is not in the repository`);
 });
 
 test("a repo twin links the commit the Worker was built from, or main when no builder named one", () => {
@@ -35,7 +35,11 @@ test("the redirect is a 302 with the five-minute public TTL", () => {
   assert.equal(repoTwinRedirect("/nav.src.js"), null);
 });
 
-test("the built tree ships no copy of a repo twin", { skip: !existsSync(".build/public") && "needs a built tree: bun run build" }, () => {
-  const shipped = Object.keys(REPO_TWINS).filter((path) => existsSync(`.build/public${path}`));
+// Anchored at ROOT: a relative path at a module's top level resolves against /
+// under workerd (workerd#8786), which would skip this there while bun runs it.
+const BUILT = new URL(".build/public/", ROOT);
+
+test("the built tree ships no copy of a repo twin", { skip: !existsSync(BUILT) && "needs a built tree: bun run build" }, () => {
+  const shipped = Object.keys(REPO_TWINS).filter((path) => existsSync(new URL(path.slice(1), BUILT)));
   assert.deepEqual(shipped, []);
 });
