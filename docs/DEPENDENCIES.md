@@ -489,7 +489,7 @@ does not make a failed write safe to ignore.
   target-browser, and native-install changes.
 - **spokeshave is pinned by commit, as of 2026-11-21** (github.com/oddharsh/spokeshave,
   the owner's own package, the way timbrado and av2-tone are). It brings
-  @swc/wasm 1.16.22 and terser 5.51.2, exact-pinned in its own package.json,
+  @swc/wasm 1.16.22 and terser 5.51.3 (5.51.2 until 2026-12-08, spokeshave#4), exact-pinned in its own package.json,
   so the build can replay each client script's pick from
   `config/minify-picks.json`. Measured that day: 2,035 B brotli (1.55%) under
   Oxc alone across the 27 scripts, and 0 of 77 pages different in Chrome.
