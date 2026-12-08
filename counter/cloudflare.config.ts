@@ -38,7 +38,7 @@ const worker = defineWorker({
   // AadharshBot's ML-DSA signing, which nothing here calls. A drift here changes
   // the runtime the odometer and the slot claims run on without touching them.
   // Kept aligned by `bun run compat:pin`.
-  compatibilityDate: "2026-11-29",
+  compatibilityDate: "2026-12-03",
   compatibilityFlags: [],
 
   entrypoint: "./src/index.ts",
