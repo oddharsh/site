@@ -504,6 +504,14 @@ does not make a failed write safe to ignore.
   (`spokeshave/classes`). That brings amaro 1.3.0, Node's own TypeScript
   stripper, in strip-only mode: it blanks types to spaces, so a class position
   found in the Worker's TypeScript is the source's own offset.
+  Since 2026-12-08 the census parses and resolves scopes with yuku 0.30.0
+  (spokeshave#1) instead of terser, which the renamer still uses. On the
+  pre-rename staged tree both censuses agreed on every field (43,284
+  positions, 1,300 renameable names) and a build staged byte-identical output;
+  a census took about 2.4 s instead of 3.35 s. Yuku loads a native addon from
+  its per-platform optional package and falls back to the WebAssembly it
+  bundles when the addon won't load: with the addon removed the census still
+  matched on every field, at about 2.4 to 3.1 s.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
