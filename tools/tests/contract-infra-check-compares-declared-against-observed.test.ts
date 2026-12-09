@@ -150,7 +150,7 @@ function matchingDns() {
     });
   const edge = ["104.21.0.1", "172.67.0.1"];
   for (const record of infra.dns) {
-    if (record.match === "exact") answer(record.name, record.type, record.expect);
+    if (record.match === "exact" || record.match === "effective") answer(record.name, record.type, record.expect);
     else if (record.match === "contains") answer(record.name, record.type, [`1 . ${record.expect.join(" ")}`]);
     else if (record.match === "present") answer(record.name, record.type, ["v=fixture"]);
     else if (record.match === "proxied") {
@@ -397,6 +397,19 @@ test("a lost HTTPS parameter and a wrong DS each fail", () => {
   const failed = fails(compareDns(infra, observed));
   assert.ok(failed.some((m) => m.startsWith(`${https.type} ${https.name} lost ${JSON.stringify(https.expect[1])}`)));
   assert.ok(failed.some((m) => m.startsWith("DNSSEC DS drifted")));
+});
+
+test("effective CAA reports both added and removed issuer permissions", () => {
+  const caa = infra.dns.find((record) => record.type === "CAA");
+  const observed = matchingDns();
+  assert.deepEqual(fails(compareDns(infra, observed)), []);
+  const missingSectigo = caa.expect.filter((value) => !value.includes("sectigo.com"));
+  for (const answers of [missingSectigo, [...caa.expect, '0 issue "extra-ca.example"'].sort((a, b) => a.localeCompare(b))]) {
+    observed.set(dnsKey(caa.name, caa.type), { answers, authenticated: true, resolver: "fixture" });
+    const failed = fails(compareDns(infra, observed));
+    assert.equal(failed.length, 1);
+    assert.match(failed[0], /^CAA aadhar\.sh drifted/);
+  }
 });
 
 test("apex TXT requires exactly the declared SPF policy alongside independent verification records", () => {

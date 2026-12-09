@@ -56,6 +56,7 @@ const OWNER = {
   present: "owned elsewhere (value deliberately unpinned)",
   proxied: "created by Cloudflare with the Worker custom domain",
   alias: "proxied alias managed separately with its redirect",
+  effective: "published records include Cloudflare-generated values",
   contains: "generated and rotated by Cloudflare; only its parameters are ours",
 };
 
