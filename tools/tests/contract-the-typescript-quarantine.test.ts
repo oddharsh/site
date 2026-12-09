@@ -31,7 +31,24 @@ test("every Worker module remains free of ts-nocheck", async () => {
 // They survived gotcha 29's pnpm sweep for the reason that gotcha records: the
 // manager is a QUOTED ARGUMENT, so no search for `pnpm exec` as a phrase can
 // see it. This test searches for the quoted token instead, which is the shape
-// that sweep needed and did not have.
+// that sweep needed and did not have. Any quote counts: until 2026-12-09 it
+// read only double quotes, so `execFileSync('pnpm', ...)` passed.
+const SPAWNS_A_MANAGER = /(?:execFile|execFileSync|exec|spawn|spawnSync|run)\(\s*(["'`])(pnpm|npm|npx|bunx|yarn|corepack)\1/g;
+
+/** The package managers `src` spawns by name, in source order. */
+function spawnedManagers(src: string): string[] {
+  return [...src.matchAll(SPAWNS_A_MANAGER)].map((m) => m[2]);
+}
+
+test("the spawn matcher reads a manager in any quote and nothing else", () => {
+  assert.deepEqual(spawnedManagers(`execFileSync("pnpm", ["exec"]);`), ["pnpm"]);
+  assert.deepEqual(spawnedManagers(`execFileSync('pnpm', ['exec']);`), ["pnpm"]);
+  assert.deepEqual(spawnedManagers('spawn(`npx`, ["wrangler"]);'), ["npx"]);
+  assert.deepEqual(spawnedManagers(`spawnSync( 'yarn' );\nrun("bunx");`), ["yarn", "bunx"]);
+  assert.deepEqual(spawnedManagers(`execFileSync("pnpm');`), []);
+  assert.deepEqual(spawnedManagers(`execFileSync(process.execPath, ["pnpm"]);\nexecFileSync("pnpmx");`), []);
+});
+
 test("no tool spawns a package manager by name", async () => {
   const { readdirSync, readFileSync } = await import("node:fs");
   const dir = new URL("tools/", ROOT).pathname;
@@ -52,9 +69,7 @@ test("no tool spawns a package manager by name", async () => {
   const offenders: any[] = [];
   for (const f of files) {
     const src = readFileSync(dir + f, "utf8");
-    for (const m of src.matchAll(/(?:execFile|execFileSync|exec|spawn|spawnSync|run)\(\s*"(pnpm|npm|npx|bunx|yarn|corepack)"/g)) {
-      offenders.push(`${f}: spawns "${m[1]}"`);
-    }
+    for (const manager of spawnedManagers(src)) offenders.push(`${f}: spawns "${manager}"`);
   }
   assert.deepEqual(
     offenders,
