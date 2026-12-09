@@ -456,7 +456,7 @@ does not make a failed write safe to ignore.
   same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
   585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
   if `bun.lock` resolves a second workerd version.
-- @cloudflare/config 1.0.0-rc.8 is the exact root pin for the helpers
+- @cloudflare/config 1.0.0 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -896,8 +896,8 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` 1.0.0-rc.9 is an exact root pin since 2026-12-06,** with
-  @cloudflare/build-output-utils 1.0.0-rc.9 alongside it. The `cloudflare-toolchain` group
+  **`cf` 1.0.0 is the exact root pin**, with
+  @cloudflare/build-output-utils 1.0.0 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
