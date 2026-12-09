@@ -26,6 +26,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { dnsRecordValues } from "./lib/infra-compare.ts";
 
 const ROOT = new URL("../", import.meta.url).pathname;
 const CONFIRM = process.argv.includes("--confirm");
@@ -54,7 +55,7 @@ const unmanaged = infra.dns.filter((r) => r.match !== "exact");
 const OWNER = {
   present: "owned elsewhere (value deliberately unpinned)",
   proxied: "created by Cloudflare with the Worker custom domain",
-  sameAs: "created by Cloudflare with the Worker custom domain",
+  alias: "proxied alias managed separately with its redirect",
   contains: "generated and rotated by Cloudflare; only its parameters are ours",
 };
 
@@ -234,7 +235,7 @@ const blocked: string[] = [];
 for (const record of managed) {
   let live;
   try {
-    live = await liveAnswers(record.name, record.type);
+    live = dnsRecordValues(record, await liveAnswers(record.name, record.type));
   } catch (e) {
     blocked.push(`${record.type} ${record.name}: could not read live state (${e.message})`);
     continue;
@@ -269,7 +270,11 @@ for (const c of [...create]) {
 // several values at one name.
 for (const c of create) {
   const declared = c.record.expect.length;
-  const liveCount = (apiRecords?.get(`${c.record.name}|${c.record.type}`) || []).length;
+  const records = apiRecords?.get(`${c.record.name}|${c.record.type}`) || [];
+  const liveCount = dnsRecordValues(
+    c.record,
+    records.map((record) => record.value),
+  ).length;
   if (declared === 1 && liveCount > 0) {
     blocked.push(
       `${c.record.type} ${c.record.name}: plan would CREATE a second record where ${liveCount} already ` +

@@ -830,9 +830,9 @@ script exits 1 the moment it sees `CI`.
 
 **Deleting a record means emptying its `expect`, not deleting its entry.**
 Removing the block from `infra.json` makes the record undeclared, and `--prune`
-only ever touches declared names, so the record becomes invisible rather than
-removed. To actually delete one, keep the entry and set `"expect": []`, run
-`--prune --confirm`, then remove the entry once the record is gone.
+only ever touches declared names and any declared value subset, so the record
+becomes invisible rather than removed. To delete a record, keep the entry, set
+`"expect": []`, and run `--prune --confirm`. Remove the entry once the record is gone.
 
 **Scope is DNS records whose `match` is `exact`, and nothing else.** That is the
 exact set where `infra.json` knows the whole desired value, so it is the only set
@@ -852,7 +852,11 @@ third-party verification TXT than junk.
    `cloudflare.config.ts`, which stays the only place ids live.
 3. Ship the Worker through the normal path (merge to `main`, CI promotes to
    `production`, Workers Builds deploys). This is what creates the proxied
-   `aadhar.sh`, `www` and `cal` records, so do not hand-author them.
+   apex record. Restore the proxied `www` and `cal` CNAMEs and their redirects
+   from the alias declarations in `infra.json`. Public DNS flattens these
+   CNAMEs. To check the configured targets, run `infra:check` with
+   `CLOUDFLARE_API_TOKEN` carrying Zone Read and DNS Read for `aadhar.sh`.
+   The HTTPS redirect probes also run without a token.
 4. `bun run infra:apply --confirm` for the mail and agent-discovery records:
    MX, SPF, DMARC, BIMI, SVCB. Nothing else rebuilds these, which is exactly why
    this path exists.

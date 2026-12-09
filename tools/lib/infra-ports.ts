@@ -19,6 +19,9 @@
 // these seams real.
 import type {
   AgentAnswer,
+  AliasCname,
+  AliasRedirect,
+  DnsAlias,
   ChainCertificate,
   DnsObservation,
   DnsObservations,
@@ -187,6 +190,14 @@ export function edgeFetcher(fetchImpl: Fetch = globalFetch): EdgeFetch {
  *  header and script), hsts-preload and compression-on reported drift, and the
  *  agent Markdown sweep counted the six text/plain surfaces as answering. */
 export const servedByEdge = (res: Response) => res.headers.has("cf-ray");
+
+export function readAliasRedirect(alias: DnsAlias, fetchEdge: EdgeFetch): Promise<Read<AliasRedirect>> {
+  return attempt(async () => {
+    const res = await fetchEdge(`https://${alias.name}${alias.redirect.path}`, {}, { redirect: "manual" });
+    if (!servedByEdge(res)) throw new Error(`HTTP ${res.status} without cf-ray`);
+    return { status: res.status, location: res.headers.get("location") };
+  });
+}
 
 // The thumbnail URLs are content-hashed, so a re-encode mints new ones and any
 // URL pinned in infra.json would rot within a release. Resolve one from the
@@ -370,6 +381,24 @@ export function readWorkersBuilds(cf: CloudflareGet, accountId: string, worker: 
 async function zoneIdFor(cf: CloudflareGet, zoneName: string): Promise<string | null> {
   const zones = await cf(`/zones?name=${encodeURIComponent(zoneName)}`);
   return zones?.[0]?.id || null;
+}
+
+export async function readAliasCnames(cf: CloudflareGet, zoneName: string, aliases: DnsAlias[]): Promise<Read<AliasCname[]>[]> {
+  const zone = await attempt(async () => {
+    const id = await zoneIdFor(cf, zoneName);
+    if (!id) throw new Error(`zone ${zoneName} is not visible to this token`);
+    return id;
+  });
+  if (!zone.ok) return aliases.map(() => zone);
+  return Promise.all(
+    aliases.map(({ name }) =>
+      attempt<AliasCname[]>(async () => {
+        const records = await cf(`/zones/${zone.value}/dns_records?type=CNAME&name.exact=${encodeURIComponent(name)}&per_page=5`);
+        if (!Array.isArray(records)) throw new Error("Cloudflare did not return a DNS record list");
+        return records.map(({ content, proxied }) => ({ content, proxied }));
+      }),
+    ),
+  );
 }
 
 export function readZoneSetting(cf: CloudflareGet, zoneName: string, setting: string): Promise<Read<ZoneSettingObservation>> {

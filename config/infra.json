@@ -194,17 +194,19 @@
     },
     {
       "name": "www.aadhar.sh",
-      "type": "A",
-      "match": "sameAs",
+      "type": "CNAME",
+      "match": "alias",
       "expect": "aadhar.sh",
-      "why": "www must land on the same proxied edge as the apex."
+      "redirect": { "path": "/coffee?dns-check=1", "status": 301, "destination": "/coffee?dns-check=1" },
+      "why": "The proxied alias backs the canonical www redirect, which preserves the path and query."
     },
     {
       "name": "cal.aadhar.sh",
-      "type": "A",
-      "match": "sameAs",
+      "type": "CNAME",
+      "match": "alias",
       "expect": "aadhar.sh",
-      "why": "Backs the `cal.aadhar.sh/*` route in cloudflare.config.ts. The route is declared in code but the hostname it needs is not, so without this entry the coffee module can lose its domain and every config in the repo still validates clean."
+      "redirect": { "path": "/", "status": 302, "destination": "/coffee" },
+      "why": "The proxied alias backs the legacy coffee redirect on the cal.aadhar.sh/* Worker route."
     },
 
     {
@@ -243,7 +245,8 @@
       "type": "TXT",
       "match": "exact",
       "expect": ["v=spf1 include:_spf.mx.cloudflare.net include:_spf.google.com ~all"],
-      "why": "SPF for the two senders that actually exist: Cloudflare Email Routing and Google. Exact-matched because this is hand-authored policy, so any change should be deliberate rather than discovered later in a spam folder."
+      "valuePrefix": "v=spf1",
+      "why": "Require exactly one SPF policy for Cloudflare Email Routing and Google. Other apex TXT records serve third-party verification and are outside this policy."
     },
     {
       "name": "_dmarc.aadhar.sh",
@@ -494,9 +497,9 @@
       "  match: present   the DKIM key. Resend owns rotation and this file",
       "                   deliberately does not pin the value, so it cannot",
       "                   recreate it. Re-verify the domain in Resend instead.",
-      "  match: proxied   the apex. Cloudflare creates and owns this record when",
-      "  match: sameAs    the Worker custom domain is attached, so a rebuild gets",
-      "                   it from deploying the Worker, never from here.",
+      "  match: proxied   the apex. Cloudflare creates it with the Worker custom domain.",
+      "  match: alias     the proxied www and cal CNAMEs and their redirects are",
+      "                   managed separately from the DNS rebuild path.",
       "  resources        KV/R2/D1 creation mints NEW ids that would have to be",
       "                   written back into cloudflare.config.ts by hand. Wrangler",
       "                   already creates these; see MAINTENANCE.md for the order.",
@@ -508,6 +511,7 @@
       "the exact API payloads before touching anything. Creates and updates only;",
       "deleting needs --prune and is still confined to declared names, because an",
       "undeclared record is more likely a third-party verification TXT than junk.",
+      "Where valuePrefix is set, the plan is confined to that subset of the RRset.",
       "",
       "The plan itself needs NO credential: it diffs infra.json against public DNS",
       "over DoH, same as the check. Only the write needs a token."
