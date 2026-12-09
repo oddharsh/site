@@ -15,6 +15,7 @@ import {
   MCP_INFO_PATH,
   renderMcpInfoPage,
   renderSerendipityPage,
+  serendipityFindEvents,
   SERENDIPITY_SECURITY_HEADERS,
   serendipityCsp,
 } from "../../../../serendipity/serendipity.ts";
@@ -44,16 +45,28 @@ const EVENTS = [
   },
 ];
 
-// A D1 that answers the dashboard's two queries and nothing else.
-
-function fakeDb(events: Array<Omit<(typeof EVENTS)[number], "start_at"> & { start_at: string | null }> = EVENTS) {
+function fakeDb(events: Array<Omit<(typeof EVENTS)[number], "start_at"> & { start_at: string | null }> = EVENTS, counted: string[][] = []) {
   return {
     prepare(sql) {
-      const bound = {
-        all: async () => ({ results: /FROM events e/.test(sql) ? events : [] }),
-        first: async () => (/COUNT\(\*\) AS n/.test(sql) ? { n: 3 } : null),
+      return {
+        bind: (ids?: string) => ({
+          all: async () => {
+            if (/FROM events e/.test(sql)) {
+              assert.doesNotMatch(sql, /event_attendees/);
+              return { results: events.map(({ attendee_count, host_count, ...event }) => event) };
+            }
+            if (!/FROM event_attendees/.test(sql)) return { results: [] };
+            const selected: string[] = JSON.parse(ids ?? "[]");
+            counted.push(selected);
+            return {
+              results: events
+                .filter(({ id }) => selected.includes(id))
+                .map(({ id, attendee_count, host_count }) => ({ event_id: id, attendee_count, host_count })),
+            };
+          },
+          first: async () => (/COUNT\(\*\) AS n/.test(sql) ? { n: 3 } : null),
+        }),
       };
-      return { ...bound, bind: () => bound };
     },
   };
 }
@@ -121,6 +134,7 @@ test("/serendipity/events.html is a cookie-free, edge-cached island", async () =
     const body = await res.text();
     assert.match(body, /2 events in the pool, fed by 3 contributors/);
     assert.match(body, /<a class="ev"/);
+    assert.match(body, /1 host · 4 going/);
     assert.ok(body.includes("Future &lt;script&gt;") && !body.includes("Future <script>"), "event names are escaped");
     await settle();
     assert.equal(c.store.size, 1, "the fragment is stored for the next visitor in this colo");
@@ -129,6 +143,24 @@ test("/serendipity/events.html is a cookie-free, edge-cached island", async () =
     await settle();
     assert.ok(c.deleted.includes("https://aadhar.sh" + EVENTS_URL));
   });
+});
+
+test("the dashboard and find_events count attendees only for events they return", async () => {
+  const archived = Array.from({ length: 31 }, (_, i) => ({ ...EVENTS[1], id: `past-${i}` }));
+  const counted: string[][] = [];
+  const env = { SERENDIPITY_DB: fakeDb([EVENTS[0], ...archived], counted) };
+  await withCache(async (_c, ctx) => {
+    const res = await handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), env, ctx);
+    assert.match(await res.text(), /Past \(30 of 31\)/);
+  });
+  assert.deepEqual(counted.shift(), ["e1", ...archived.slice(0, 30).map(({ id }) => id)]);
+
+  const result = await serendipityFindEvents(env, { when: "all", rsvp: "all", limit: 1 });
+  assert.equal(result.total, 32);
+  assert.equal(result.returned, 1);
+  assert.equal(result.events[0].going, 4);
+  assert.equal(result.events[0].hosts, 1);
+  assert.deepEqual(counted, [["e1"]]);
 });
 
 test("a flash ?msg= view still renders live and whole", async () => {

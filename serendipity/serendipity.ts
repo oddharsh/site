@@ -306,20 +306,36 @@ async function queryEvents(d) {
   return d
     .prepare(
       `SELECT e.id, e.name, e.start_at, e.location, e.url, e.user_status, e.cover_url,
-            SUM(CASE WHEN ea.is_host = 0 THEN 1 ELSE 0 END) AS attendee_count,
-            SUM(CASE WHEN ea.is_host = 1 THEN 1 ELSE 0 END) AS host_count,
             (SELECT GROUP_CONCAT(label, char(31)) FROM (
                SELECT DISTINCT COALESCE(uc.label, 'unnamed-' || substr(ec.user_key,1,4)) AS label
                  FROM event_contributions ec
                  LEFT JOIN user_cookies uc ON uc.user_key = ec.user_key
                 WHERE ec.event_id = e.id)) AS contributors
        FROM events e
-       LEFT JOIN event_attendees ea ON ea.event_id = e.id
-      GROUP BY e.id
       ORDER BY e.start_at ASC`,
     )
     .all();
 }
+
+// Search and sort on event metadata, then count guests only for events the
+// caller returns. The event_id index makes that read proportional to those rosters.
+async function readEventCounts(d, events) {
+  const counts = new Map<string, { attendee_count: number; host_count: number }>();
+  if (!events.length) return counts;
+  const rows = await d
+    .prepare(
+      `SELECT event_id,
+              SUM(CASE WHEN is_host = 0 THEN 1 ELSE 0 END) AS attendee_count,
+              SUM(CASE WHEN is_host = 1 THEN 1 ELSE 0 END) AS host_count
+         FROM event_attendees
+        WHERE event_id IN (SELECT value FROM json_each(?))
+        GROUP BY event_id`,
+    )
+    .all(JSON.stringify(events.map((e) => e.id)));
+  for (const row of rows) counts.set(row.event_id, row);
+  return counts;
+}
+
 async function queryEvent(d, id) {
   return d.prepare(`SELECT id, name, description, start_at, end_at, location, url, ticket_key, user_status FROM events WHERE id = ?`).get(id);
 }
@@ -634,29 +650,26 @@ async function renderDashboardEvents(d, env) {
   // stable: surface RSVP'd ('going') events first within each section, so the
   // real events lead and a past one isn't buried below the cap by the browsed pile.
   const goingFirst = (arr) => arr.slice().sort((a, b) => Number(b.user_status === "going") - Number(a.user_status === "going"));
-  const upcoming = events.filter((e) => !e.start_at || new Date(e.start_at).getTime() >= now);
+  const upcoming = goingFirst(events.filter((e) => !e.start_at || new Date(e.start_at).getTime() >= now));
   const pastAll = events
     .filter((e) => e.start_at && new Date(e.start_at).getTime() < now)
     .sort((a, b) => new Date(b.start_at).getTime() - new Date(a.start_at).getTime());
   const past = goingFirst(pastAll).slice(0, PAST_CAP);
+  const shown = [...upcoming, ...past];
+  const counts = await readEventCounts(d, shown);
+  const card = (e, isPast) => eventCard({ ...e, ...counts.get(e.id) }, isPast);
   // sign the cover-proxy URL for every card we actually render (upcoming + the
   // capped past slice) — not all of pastAll. eventCard reads e._coverHref.
   await Promise.all(
-    [...upcoming, ...past]
+    shown
       .filter((e) => e.cover_url)
       .map(async (e) => {
         e._coverHref = await coverProxyUrl(e.cover_url, env);
       }),
   );
   return `<p class="lede">${events.length} event${events.length == 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount == 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
-      ${
-        upcoming.length
-          ? `<div class="grp" data-grp>Upcoming (${upcoming.length})</div>${goingFirst(upcoming)
-              .map((e) => eventCard(e, false))
-              .join("")}`
-          : ""
-      }
-      ${pastAll.length ? `<div class="grp" data-grp>Past ${pastAll.length > PAST_CAP ? `(${PAST_CAP} of ${pastAll.length})` : `(${pastAll.length})`}</div>${past.map((e) => eventCard(e, true)).join("")}` : ""}`;
+      ${upcoming.length ? `<div class="grp" data-grp>Upcoming (${upcoming.length})</div>${upcoming.map((e) => card(e, false)).join("")}` : ""}
+      ${pastAll.length ? `<div class="grp" data-grp>Past ${pastAll.length > PAST_CAP ? `(${PAST_CAP} of ${pastAll.length})` : `(${pastAll.length})`}</div>${past.map((e) => card(e, true)).join("")}` : ""}`;
 }
 
 function pendingDashboardEvents() {
@@ -2063,9 +2076,7 @@ async function handleBioPass(request, env, d, run: (d, env, limit: number) => Pr
   return jsonResponse({ ok: !("skipped" in r), ...r });
 }
 
-// The stored tags for a set of events, keyed by id. Its own query rather than a
-// join inside queryEvents, for two reasons: that GROUP BY is the dashboard's
-// whole cost and stays untouched, and a database where event_tags does not exist
+// Only MCP needs the stored tags. A database where event_tags does not exist
 // yet degrades to "no tags" here instead of failing every read of the pool.
 async function queryEventTags(d) {
   try {
@@ -3635,7 +3646,9 @@ async function mcpCallTool(d, name, args): Promise<McpToolResult> {
     else if (rsvp === "discovered") rows = rows.filter((e) => e.user_status !== "going");
     else rows = rows.slice().sort((a, b) => Number(b.user_status === "going") - Number(a.user_status === "going")); // stable: first-class first, date order kept within tier
     const total = rows.length;
-    const events = rows.slice(0, limit).map((e) => mcpEventSummary(e, tags));
+    const shown = rows.slice(0, limit);
+    const counts = await readEventCounts(d, shown);
+    const events = shown.map((e) => mcpEventSummary({ ...e, ...counts.get(e.id) }, tags));
     const out: {
       when: any;
       rsvp: any;
@@ -3727,7 +3740,11 @@ async function mcpCallTool(d, name, args): Promise<McpToolResult> {
     return out;
   }
   if (name === "stats") {
-    const [events, contributors, attRow] = await Promise.all([queryEvents(d), countContributors(d), d.prepare("SELECT COUNT(*) AS n FROM attendees").get()]);
+    const [events, contributors, attRow] = await Promise.all([
+      d.prepare("SELECT start_at FROM events").all(),
+      countContributors(d),
+      d.prepare("SELECT COUNT(*) AS n FROM attendees").get(),
+    ]);
     const now = Date.now();
     const upcoming = events.filter((e) => !e.start_at || new Date(e.start_at).getTime() >= now).length;
     return {
