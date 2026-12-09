@@ -14,10 +14,8 @@
 //                      with cloudflare.config.ts, and every declared `consumer` file
 //                      must exist. Catches the bimi.svg class of bug, where the
 //                      only thing referencing a file is a DNS record.
-//   dns   no secrets.  Public DoH. Every declared record, read from dns.google
-//                      with cloudflare-dns.com as the fallback (infra-ports.ts
-//                      resolveWithFallback). This is most of the value and it
-//                      runs in CI with no credential at all.
+//   dns   Public DoH plus live alias redirects. Proxied CNAME targets are
+//         flattened in public DNS and require a token with Zone Read and DNS Read.
 //   repo  no secrets.  GitHub repository rulesets, the branch half of the
 //                      release model. Public repo, public endpoint, so this
 //                      runs on every PR with no credential; GITHUB_TOKEN buys
@@ -70,6 +68,7 @@ import {
   compareAgentCoverage,
   compareD1Databases,
   compareDns,
+  compareDnsAlias,
   compareEdge,
   compareKvNamespaces,
   compareR2Buckets,
@@ -82,11 +81,13 @@ import {
   compareZoneSetting,
   dnsQueries,
 } from "./lib/infra-compare.ts";
-import type { ChainCertificate, EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
+import type { ChainCertificate, DnsAlias, EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
 import {
   cloudflareReader,
   edgeFetcher,
   githubReader,
+  readAliasCnames,
+  readAliasRedirect,
   readD1Databases,
   readDns,
   readEdge,
@@ -772,7 +773,17 @@ await checkTree(infra, wrangler, auxConfigs);
 if (OFFLINE) {
   warn("--offline: skipped the DNS and API tiers");
 } else {
-  report.add(compareDns(infra, await readDns(dnsQueries(infra))));
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  const aliases: DnsAlias[] = infra.dns.filter((record) => record.match === "alias");
+  const [dns, redirects, cnames] = await Promise.all([
+    readDns(dnsQueries(infra)),
+    Promise.all(aliases.map((alias) => readAliasRedirect(alias, fetchEdge))),
+    token && aliases.length ? readAliasCnames(cloudflareReader(token), infra.zone.name, aliases) : [],
+  ]);
+  report.add(compareDns(infra, dns));
+  for (const [i, alias] of aliases.entries()) {
+    report.add(compareDnsAlias(alias, cnames[i] ?? { ok: false, error: "set CLOUDFLARE_API_TOKEN with Zone Read and DNS Read for this zone" }, redirects[i]));
+  }
   report.add(
     compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData, probeTls, probeChain }), {
       hostedRunner: Boolean(process.env.GITHUB_ACTIONS),
@@ -786,7 +797,6 @@ if (OFFLINE) {
   }
   await checkAgentMarkdown();
 
-  const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!token) {
     warn("CLOUDFLARE_API_TOKEN unset: skipped the account tier (resource existence, Worker inventory)");
   } else {

@@ -18,6 +18,7 @@ import {
   compareAgentCoverage,
   compareD1Databases,
   compareDns,
+  compareDnsAlias,
   compareEdge,
   compareEdgeCheck,
   compareKvNamespaces,
@@ -45,6 +46,8 @@ import {
   edgeFetcher,
   githubReader,
   readAgentAnswers,
+  readAliasCnames,
+  readAliasRedirect,
   readD1Databases,
   readDns,
   readEdge,
@@ -153,7 +156,7 @@ function matchingDns() {
     else if (record.match === "proxied") {
       answer(record.name, "A", edge);
       answer(record.name, "AAAA", ["2606:4700::1"]);
-    } else if (record.match === "sameAs") answer(record.name, record.type, edge);
+    }
   }
   answer(infra.zone.name, "NS", infra.zone.nameservers);
   answer(infra.zone.name, "DS", [infra.zone.dnssec.ds]);
@@ -386,17 +389,88 @@ test("a DNS record that drifted fails, naming declared and live", () => {
   assert.ok(failed[0].endsWith("live:     10 mail.attacker.example."));
 });
 
-test("a subdomain off the apex's edge, a lost HTTPS parameter and a wrong DS each fail", () => {
+test("a lost HTTPS parameter and a wrong DS each fail", () => {
   const observed = matchingDns();
-  const same = infra.dns.find((r) => r.match === "sameAs");
-  observed.set(dnsKey(same.name, "A"), { answers: ["203.0.113.9"], authenticated: true, resolver: "fixture" });
   const https = infra.dns.find((r) => r.match === "contains");
   observed.set(dnsKey(https.name, https.type), { answers: [`1 . ${https.expect[0]}`], authenticated: true, resolver: "fixture" });
   observed.set(dnsKey(infra.zone.name, "DS"), { answers: ["1 13 2 deadbeef"], authenticated: true, resolver: "fixture" });
   const failed = fails(compareDns(infra, observed));
-  assert.ok(failed.some((m) => m.startsWith(`${same.name} no longer resolves to the same edge as ${same.expect}`)));
   assert.ok(failed.some((m) => m.startsWith(`${https.type} ${https.name} lost ${JSON.stringify(https.expect[1])}`)));
   assert.ok(failed.some((m) => m.startsWith("DNSSEC DS drifted")));
+});
+
+test("apex TXT requires exactly the declared SPF policy alongside independent verification records", () => {
+  const spf = infra.dns.find((r) => r.valuePrefix === "v=spf1");
+  const [policy] = spf.expect;
+  const observed = matchingDns();
+  const verification = ["google-site-verification=fixture", "mcptry-verify=fixture", "v=spf10 fixture"];
+  const findings = (policies: string[]) => {
+    observed.set(dnsKey(spf.name, spf.type), { answers: [...verification, ...policies], authenticated: true, resolver: "fixture" });
+    return compareDns(infra, observed);
+  };
+  assert.deepEqual(fails(findings([policy])), []);
+  for (const policies of [[], ["v=spf1 -all"], [policy, "V=SPF1 -all"], [policy, policy]]) {
+    const failed = fails(findings(policies));
+    assert.equal(failed.length, 1);
+    assert.match(failed[0], /TXT aadhar\.sh \(v=spf1\) drifted/);
+    assert.ok(!failed[0].includes("google-site-verification"));
+  }
+});
+
+test("proxied aliases check the configured target and the first HTTPS response for each host", async () => {
+  const aliases = infra.dns.filter((record) => record.match === "alias");
+  const cf = cloudflareReader("test-token", async (input) => {
+    const url = new URL(input);
+    if (url.pathname === "/client/v4/zones") {
+      assert.equal(url.searchParams.get("name"), infra.zone.name);
+      return json({ result: [{ id: "zone" }] });
+    }
+    assert.equal(url.pathname, "/client/v4/zones/zone/dns_records");
+    assert.equal(url.searchParams.get("type"), "CNAME");
+    assert.ok(aliases.some(({ name }) => name === url.searchParams.get("name.exact")));
+    return json({ result: [{ content: "AADHAR.SH.", proxied: true }] });
+  });
+  const cnames = await readAliasCnames(cf, infra.zone.name, aliases);
+  assert.equal(cnames.length, 2);
+  for (const [i, alias] of aliases.entries()) {
+    assert.ok(!dnsQueries(infra).some(({ name }) => name === alias.name));
+    const redirect = await readAliasRedirect(
+      alias,
+      edgeFetcher(async (url, init) => {
+        assert.equal(url, `https://${alias.name}${alias.redirect.path}`);
+        assert.equal(init?.redirect, "manual");
+        return edgeServed(
+          new Response(null, {
+            status: alias.redirect.status,
+            headers: { location: `https://${alias.expect}${alias.redirect.destination}` },
+          }),
+        );
+      }),
+    );
+    const findings = compareDnsAlias(alias, cnames[i], redirect);
+    assert.equal(passes(findings).length, 2);
+    assert.deepEqual(fails(findings), []);
+    assert.deepEqual(warns(findings), []);
+
+    for (const records of [[], [{ content: "elsewhere.example", proxied: true }], [{ content: alias.expect, proxied: false }]]) {
+      assert.equal(fails(compareDnsAlias(alias, ok(records), redirect)).length, 1);
+    }
+    for (const response of [
+      { status: 200, location: null },
+      { status: alias.redirect.status, location: "https://elsewhere.example/" },
+    ]) {
+      assert.equal(fails(compareDnsAlias(alias, cnames[i], ok(response))).length, 1);
+    }
+
+    const unmeasured = await readAliasRedirect(
+      alias,
+      edgeFetcher(async () => new Response(null, { status: 403 })),
+    );
+    const unavailable = compareDnsAlias(alias, { ok: false, error: "token lacks DNS Read" }, unmeasured);
+    assert.deepEqual(fails(unavailable), []);
+    assert.deepEqual(passes(unavailable), []);
+    assert.equal(warns(unavailable).length, 2);
+  }
 });
 
 test("a lookup nobody made is an advisory, never a missing record and never a pass", () => {
@@ -955,8 +1029,8 @@ for (const [how, respond] of Object.entries(refusals)) {
     const findings = compareDns(infra, await readDns(dnsQueries(infra), fetchImpl));
     assert.deepEqual(fails(findings), []);
     assert.deepEqual(passes(findings), []);
-    assert.equal(warns(findings).length, infra.dns.length + 2);
-    assert.ok(warns(findings).every((m) => m.startsWith("could not resolve ") || m.startsWith("could not compare ")));
+    assert.equal(warns(findings).length, infra.dns.filter((record) => record.match !== "alias").length + 2);
+    assert.ok(warns(findings).every((m) => m.startsWith("could not resolve ")));
   });
 
   test(`edge port, ${how}: a response that carries nothing asserted is never a pass by omission`, async () => {

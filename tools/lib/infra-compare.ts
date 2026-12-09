@@ -343,9 +343,53 @@ export type DnsObservations = Map<string, DnsObservation>;
 
 export const dnsKey = (name: string, type: string) => `${type} ${name}`;
 
+/** Select a declared subset of an RRset, such as SPF among verification TXT records. */
+export function dnsRecordValues(record: { valuePrefix?: string }, values: string[]) {
+  const prefix = record.valuePrefix?.toLowerCase();
+  if (prefix === undefined) return values;
+  return values.filter((value) => value.toLowerCase().split(/\s+/, 1)[0] === prefix);
+}
+
+export type DnsAlias = {
+  name: string;
+  expect: string;
+  redirect: { path: string; status: number; destination: string };
+};
+export type AliasCname = { content: string; proxied: boolean };
+export type AliasRedirect = { status: number; location: string | null };
+
+export function compareDnsAlias(alias: DnsAlias, cname: Read<AliasCname[]>, redirect: Read<AliasRedirect>): Finding[] {
+  const out = collector();
+  const fqdn = (name: string) => name.toLowerCase().replace(/\.$/, "");
+  if (!cname.ok) {
+    out.warn(`CNAME ${alias.name} unchecked: ${cname.error}`);
+  } else {
+    const [record] = cname.value;
+    if (cname.value.length === 1 && record.proxied && fqdn(record.content) === fqdn(alias.expect)) {
+      out.pass(`CNAME ${alias.name} is proxied to ${alias.expect}`);
+    } else {
+      const live = cname.value.map(({ content, proxied }) => `${content} (${proxied ? "proxied" : "DNS only"})`).join(", ");
+      out.fail(`CNAME ${alias.name} expected one proxied target ${alias.expect}; live: ${live || "(none)"}`);
+    }
+  }
+
+  const source = `https://${alias.name}${alias.redirect.path}`;
+  const destination = `https://${alias.expect}${alias.redirect.destination}`;
+  if (!redirect.ok) {
+    out.warn(`redirect ${source} unchecked: ${redirect.error}`);
+  } else if (redirect.value.status === alias.redirect.status && redirect.value.location === destination) {
+    out.pass(`redirect ${source} returns ${alias.redirect.status} to ${destination}`);
+  } else {
+    out.fail(
+      `redirect ${source} expected ${alias.redirect.status} to ${destination}; live: ${redirect.value.status} to ${redirect.value.location || "(no Location)"}`,
+    );
+  }
+  return out.list;
+}
+
 /** Every lookup compareDns will ask for, so the port can answer them up front.
- *  `proxied` wants the AAAA beside the A, `sameAs` wants the baseline's A, and
- *  the zone identity wants NS and DS. Deduplicated, in first-use order. */
+ *  `proxied` wants the AAAA beside the A, and the zone identity wants NS and DS.
+ *  Proxied aliases are read through the Cloudflare API because public DNS flattens them. */
 export function dnsQueries(infra): { name: string; type: string }[] {
   const seen = new Set<string>();
   const out: { name: string; type: string }[] = [];
@@ -356,9 +400,9 @@ export function dnsQueries(infra): { name: string; type: string }[] {
     out.push({ name, type });
   };
   for (const record of infra.dns) {
+    if (record.match === "alias") continue;
     want(record.name, record.type);
     if (record.match === "proxied") want(record.name, "AAAA");
-    if (record.match === "sameAs") want(record.expect, "A");
   }
   want(infra.zone.name, "NS");
   want(infra.zone.name, "DS");
@@ -375,6 +419,7 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
   for (const record of infra.dns) {
     const { name, type, match } = record;
+    if (match === "alias") continue;
     const got = look(name, type);
     if (got.unreachable) {
       out.warn(`could not resolve ${type} ${name} (${got.unreachable.join("; ")})`);
@@ -387,9 +432,11 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
     if (match === "exact") {
       const want = [...record.expect].sort(byCodeUnit);
-      const same = want.length === got.answers.length && want.every((v, i) => v === got.answers[i]);
-      if (same) out.pass(`${type} ${name} matches (${got.resolver})`);
-      else out.fail(`${type} ${name} drifted\n      declared: ${want.join(" | ") || "(none)"}\n      live:     ${got.answers.join(" | ") || "(none)"}`);
+      const live = dnsRecordValues(record, got.answers);
+      const same = want.length === live.length && want.every((v, i) => v === live[i]);
+      const label = `${type} ${name}${record.valuePrefix ? ` (${record.valuePrefix})` : ""}`;
+      if (same) out.pass(`${label} matches (${got.resolver})`);
+      else out.fail(`${label} drifted\n      declared: ${want.join(" | ") || "(none)"}\n      live:     ${live.join(" | ") || "(none)"}`);
     } else if (match === "present") {
       if (got.answers.length) out.pass(`${type} ${name} present (${got.answers.length} record${got.answers.length === 1 ? "" : "s"})`);
       else out.fail(`${type} ${name} is missing entirely — ${record.why?.split(".")[0] || "declared as required"}`);
@@ -409,18 +456,6 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
       if (!got.answers.length) out.fail(`${type} ${name} has no A records — the apex is not resolving`);
       else if (!v6.unreachable && !v6.answers.length) out.fail(`${name} has A records but no AAAA — the proxy should answer on both families`);
       else out.pass(`${name} proxied (${got.answers.length}x A, ${v6.answers?.length ?? "?"}x AAAA)`);
-    } else if (match === "sameAs") {
-      const base = look(record.expect, "A").answers;
-      if (!base?.length) {
-        out.warn(`could not compare ${name} against ${record.expect} (no baseline answers)`);
-        continue;
-      }
-      const same = base.length === got.answers.length && base.every((v, i) => v === got.answers[i]);
-      if (same) out.pass(`${name} resolves to the same edge as ${record.expect}`);
-      else
-        out.fail(
-          `${name} no longer resolves to the same edge as ${record.expect}\n      ${record.expect}: ${base.join(" | ")}\n      ${name}: ${got.answers.join(" | ") || "(none)"}`,
-        );
     } else {
       out.fail(`infra.json: unknown match mode ${JSON.stringify(match)} on ${type} ${name}`);
     }
