@@ -430,7 +430,7 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
     // chain broke or something is answering that should not be.
     if (!got.authenticated) out.warn(`${type} ${name} resolved but was not DNSSEC-authenticated (AD flag unset via ${got.resolver})`);
 
-    if (match === "exact") {
+    if (match === "exact" || match === "effective") {
       const want = [...record.expect].sort(byCodeUnit);
       const live = dnsRecordValues(record, got.answers);
       const same = want.length === live.length && want.every((v, i) => v === live[i]);

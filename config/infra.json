@@ -273,20 +273,24 @@
     {
       "name": "aadhar.sh",
       "type": "CAA",
-      "match": "contains",
+      "match": "effective",
       "expect": [
+        "0 iodef \"mailto:security@aadhar.sh\"",
+        "0 issue \"comodoca.com\"",
+        "0 issue \"digicert.com; cansignhttpexchanges=yes\"",
         "0 issue \"letsencrypt.org\"",
         "0 issue \"pki.goog; cansignhttpexchanges=yes\"",
         "0 issue \"sectigo.com\"",
         "0 issue \"ssl.com\"",
+        "0 issuewild \"comodoca.com\"",
+        "0 issuewild \"digicert.com; cansignhttpexchanges=yes\"",
         "0 issuewild \"letsencrypt.org\"",
         "0 issuewild \"pki.goog; cansignhttpexchanges=yes\"",
         "0 issuewild \"sectigo.com\"",
-        "0 issuewild \"ssl.com\"",
-        "0 iodef \"mailto:security@aadhar.sh\""
+        "0 issuewild \"ssl.com\""
       ],
-      "why": "Names the CAs that may issue for this zone, and where a CA reports a refused request. Absent until 2026-10-17 (the specification.website audit), which let any public CA issue for aadhar.sh. The owner created these nine that day: issue and issuewild for the four CAs Cloudflare's certificate-authorities reference lists for Universal SSL and backup certificates, in its exact strings, plus iodef. Google Trust Services issues today (WE1 for the ECDSA certificate, WR1 for the RSA one, both seen on the wire 2026-10-17). Sectigo only signs backup certificates, and a set that refuses it fails the day Cloudflare swaps one in.",
-      "gotcha": "Matched with `contains`, not `exact`, because Cloudflare owns part of this RRset. Once the zone held any CAA it added four records nobody wrote, hidden from the dashboard and the DNS API: issue and issuewild for comodoca.com and for \"digicert.com; cansignhttpexchanges=yes\". Both authoritative nameservers served all 13 on 2026-10-17, and that is not the set Cloudflare's CAA page says it adds. Exact-matching the 9 fails against 13; exact-matching all 13 would have infra:apply POST Cloudflare's own records. So this asserts ours are present and leaves Cloudflare's to Cloudflare, and infra:apply leaves CAA alone, as it does every `contains` record.",
+      "why": "Detects added or removed issuer permissions and changes to the violation reporting address in the DNS answers certificate authorities use.",
+      "gotcha": "Only iodef and the sectigo.com issue and issuewild entries are configured. Cloudflare supplies the other ten records. The December 2026 live test verified that both authoritative nameservers served this full set with only those three configured records. infra:apply leaves this mixed-ownership set outside its write scope.",
       "pairs_with": "public/.well-known/security.txt, whose Contact is the same mailbox the iodef reports to."
     }
   ],
@@ -500,6 +504,8 @@
       "  match: proxied   the apex. Cloudflare creates it with the Worker custom domain.",
       "  match: alias     the proxied www and cal CNAMEs and their redirects are",
       "                   managed separately from the DNS rebuild path.",
+      "  match: effective the published CAA set includes Cloudflare-generated",
+      "                   entries. The rebuild path does not write this set.",
       "  resources        KV/R2/D1 creation mints NEW ids that would have to be",
       "                   written back into cloudflare.config.ts by hand. Wrangler",
       "                   already creates these; see MAINTENANCE.md for the order.",
