@@ -131,7 +131,7 @@ skips it.
 25. **After changing a secret, don't ramp a version built before the change.**
     Secret versions carry no alias, so the ramp skips them; a version built
     later inherits the current secret set. Check with
-    `bun run wrangler:site versions view <id>`.
+    `bun run cf workers versions get <id> --worker aadhar-sh`.
     Checked by: nothing (judgment).
 
 26. **`run_worker_first` caps at 100 RAW rows.** Duplicates count. The list is
