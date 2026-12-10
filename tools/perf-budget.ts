@@ -132,8 +132,8 @@ const UNBUDGETED = unbudgetedAssets();
 //
 // Keep this number in DRY-RUN terms. `wrangler check startup` reports a smaller
 // total for the same commit (200.44 vs 204.24 KiB gzip on 2026-07-31), and the
-// value parsed below comes from `wrangler deploy --dry-run`, so the two are not
-// interchangeable.
+// value parsed below comes from cf's upload dry-run, which replaced
+// `wrangler deploy --dry-run` on 2026-12-06, so the two are not interchangeable.
 const WORKER_BASELINE_GZIP_KIB = 204.24;
 const WORKER_ALERT_GROWTH = 0.25;
 

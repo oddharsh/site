@@ -55,8 +55,7 @@ git clone git@github.com:oddharsh/site.git
 cd site
 bun install --frozen-lockfile
 bun run --filter cal-aadhar-sh test
-bun run build
-bun run wrangler:site deploy --dry-run
+bun run perf-budget
 ```
 
 The following are deliberately not committed and should be recreated rather
@@ -130,11 +129,11 @@ until you deploy the new one. See [Cloudflare's secrets documentation](https://d
 
 The command copies the code of the newest uploaded version, and every branch
 push uploads one, so the newest is often an unmerged PR. Before setting a
-secret, compare what serves with what is newest:
+secret, compare what serves with what is newest (both list newest first):
 
 ```bash
-bun run wrangler:site deployments status
-bun run wrangler:site versions list
+bun run cf workers deployments list --worker aadhar-sh
+bun run cf workers versions list --worker aadhar-sh --per-page 5
 ```
 
 If the newest version is the one serving 100%, the version the last
