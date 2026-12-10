@@ -117,7 +117,7 @@
     "playwright-core": "1.65.2",
     "spokeshave": "github:oddharsh/spokeshave#7fb02bdb3fb4a2e7b8d1d323aaefcde3b81139b9",
     "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
-    "workerd": "1.20261207.1",
+    "workerd": "1.20261208.1",
     "wrangler": "catalog:"
   },
   "engines": {
