@@ -440,7 +440,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- workerd 1.20261207.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261208.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
