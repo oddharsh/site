@@ -15,6 +15,7 @@ import { apiMethods } from "../lib/api-contract.ts";
 import { _resetSitemap } from "../lib/not-found.ts";
 import { handleSiteMcp } from "../mcp.ts";
 import { installTracing } from "../lib/trace.ts";
+import { noteFailure } from "../lib/failure-note.ts";
 
 // The Worker entry parses a request's URL once and hands it down; these stand in for it.
 const edgeCacheableAt = (request: Request) => isEdgeCacheable(request, new URL(request.url));
@@ -426,12 +427,53 @@ test("a handler that throws answers 500 in the caller's format, and the error is
       logged.every((args) => args.some((a) => a instanceof Error && a.message === "boom")),
       "with the error itself",
     );
+    assert.equal(logged[0][0], "HTTP 500 from GET route /reading: threw", "and the route that threw");
   } finally {
     console.error = realError;
   }
   // the control: a handler that doesn't throw is untouched
   const ok = await rig().serve("https://aadhar.sh/reading");
   assert.equal(ok.status, 200);
+});
+
+// Workers Issues alerts carry no route or ray (site 1947, 2092, 2177). Every
+// 5xx is console.errored with the route template and the handler's reason, so
+// Issues titles its error-log issue with them, and the log line carries the
+// ray. The message holds no ray or raw path: Issues groups error logs by text.
+test("a 5xx logs its route, reason and ray, and a 200 logs none of them", async () => {
+  const pool = new Error("D1_ERROR: daily read limit");
+  const refuse = (request) => {
+    noteFailure(request, "pool_read_threw", pool);
+    return new Response("down", { status: 503 });
+  };
+  const bare = () => new Response("bad gateway", { status: 502 });
+  const r = rig({
+    exact: { ...fakeHandlers().exact, "/reading": refuse },
+    prefix: { ...fakeHandlers().prefix, "/serendipity/<path>": bare },
+  });
+  const errors: any[][] = [];
+  const lines: any[] = [];
+  const realError = console.error;
+  const realLog = console.log;
+  console.error = (...args: any[]) => errors.push(args);
+  console.log = (line) => lines.push(JSON.parse(line));
+  try {
+    await r.serve("https://aadhar.sh/reading", { headers: { "cf-ray": "a6677581cd89a424-EWR" } });
+    await r.serve("https://aadhar.sh/serendipity/events.html");
+    await r.serve("https://aadhar.sh/lens/shot");
+  } finally {
+    console.error = realError;
+    console.log = realLog;
+  }
+  assert.deepEqual(errors, [["HTTP 503 from GET route /reading: pool_read_threw", pool], ["HTTP 502 from GET route /serendipity/<path>"]]);
+  assert.deepEqual(
+    lines.map((l) => [l.p, l.s, l.rt, l.why, l.ray]),
+    [
+      ["/reading", 503, "/reading", "pool_read_threw", "a6677581cd89a424-EWR"],
+      ["/serendipity/events.html", 502, "/serendipity/<path>", undefined, undefined],
+      ["/lens/shot", 200, undefined, undefined, undefined],
+    ],
+  );
 });
 
 // ── route.aborted, recorded when the visitor hangs up ───────────────────────
