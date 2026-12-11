@@ -5,8 +5,8 @@
     "": {
       "name": "aadhar-sh",
       "devDependencies": {
-        "@cloudflare/build-output-utils": "1.0.1",
-        "@cloudflare/config": "1.1.0",
+        "@cloudflare/build-output-utils": "1.0.2",
+        "@cloudflare/config": "1.1.1",
         "@jridgewell/sourcemap-codec": "1.6.0",
         "@types/bun": "1.4.5",
         "acorn": "8.19.0",
@@ -65,9 +65,9 @@
     "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@4bdaacb",
   },
   "packages": {
-    "@cloudflare/build-output-utils": ["@cloudflare/build-output-utils@1.0.1", "", { "dependencies": { "@cloudflare/config": "1.1.0" } }, "sha512-Xd0rKSw/KelBtRo49/ifucDtDiu7Oty9EwSCzeIKk85G0KjGHscwztplZwWRqB2u7ohZ9F9WonRCKKnH8iv2tg=="],
+    "@cloudflare/build-output-utils": ["@cloudflare/build-output-utils@1.0.2", "", { "dependencies": { "@cloudflare/config": "1.1.1" } }, "sha512-ieml+wOE2dVu+D5RhVF2cFMnEgR1ic+jZzEfrsYd2kUCJIeQYLJI/n35eLqMtneG+XNzNK2AQm/zvbzvWrOCpQ=="],
 
-    "@cloudflare/config": ["@cloudflare/config@1.1.0", "", { "dependencies": { "zod": "4.6.6" } }, "sha512-hcItHRDwhOmVdgiQ1ImzBhTk+SMbuIVECxZijpLmYpysX4j77XkddgO344BHDYbaKmI0dj6ABzUkZW5f28i5Ig=="],
+    "@cloudflare/config": ["@cloudflare/config@1.1.1", "", { "dependencies": { "zod": "4.6.6" } }, "sha512-5PrhlRNmpxgL8G/RYcnCARZrc0nYNaBncC02XaJcx/JZEl2d4NABXRLjbl2oOMs7OlTTNFOv/spD4iMli4jJmA=="],
 
     "@cloudflare/kv-asset-handler": ["@cloudflare/kv-asset-handler@https://pkg.pr.new/cloudflare/workers-sdk/@cloudflare/kv-asset-handler@4bdaacb", {}, "sha512-jYLYddFjrGDneqB1puIfO8zHCIrmGXCQdNydhasIJOjOU5q7LZSX2JasnI3uQZmMxXJZZp0J+QvkAzsAQJ3bZg=="],
 
