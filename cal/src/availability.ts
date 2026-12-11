@@ -403,7 +403,10 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
 
   // a slot is unbookable if it overlaps EITHER a real calendar event or an
   // existing coffee booking. limits, below, only count the coffee bookings.
-  const conflicts = [...busy, ...bookings];
+  // Slots advance in time. Once an interval ends before a slot it can
+  // never block a later one. The first remaining start decides overlap.
+  const conflicts = [...busy, ...bookings].sort((a, b) => a.start - b.start);
+  let nextConflict = 0;
 
   const slots: Interval[] = [];
   const dayCounts = {}; // YYYY-MM-DD → count of coffee bookings (pending+confirmed)
@@ -412,7 +415,8 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
   for (const b of bookings) {
     const k = ymd(b.start, tz);
     dayCounts[k] = (dayCounts[k] || 0) + 1;
-    weekCounts[yw(b.start, tz)] = (weekCounts[yw(b.start, tz)] || 0) + 1;
+    const week = yw(b.start, tz);
+    weekCounts[week] = (weekCounts[week] || 0) + 1;
   }
 
   let cursorDay = startOfDay(now, tz);
@@ -437,18 +441,12 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
       t += stepMs;
 
       if (slotStart < earliest || slotEnd > latest) continue;
-      if (intersectsAny(slotStart, slotEnd, conflicts)) continue;
+      while (nextConflict < conflicts.length && conflicts[nextConflict].end <= slotStart) nextConflict++;
+      if (nextConflict < conflicts.length && conflicts[nextConflict].start < slotEnd) continue;
       slots.push({ start: slotStart, end: slotEnd });
     }
   }
   return slots;
-}
-
-function intersectsAny(start, end, intervals) {
-  for (const i of intervals) {
-    if (start < i.end && end > i.start) return true;
-  }
-  return false;
 }
 
 // timezone helpers using Intl. enough for our purposes — we don't need

@@ -286,3 +286,18 @@ describe("timezone helpers — known offsets and day boundaries", () => {
     expect(icsZoneOffsetMinutes(at("2026-07-01T12:00:00Z"), TZ)).toBe(240);
   });
 });
+
+it("walks unsorted, overlapping and adjacent conflicts without mutating the calendars", () => {
+  const slots = generateSlots(baseEnv, []);
+  const busy = [
+    { start: slots[11].start, end: slots[14].end },
+    { start: slots[1].end, end: slots[3].start },
+    { start: slots[12].start, end: slots[13].end },
+    { start: slots[4].start, end: slots[6].start },
+  ];
+  const bookings = [slots[8], slots[7]];
+  const original = structuredClone({ busy, bookings });
+  const expected = slots.filter((slot) => ![...busy, ...bookings].some((other) => slot.start < other.end && slot.end > other.start));
+  expect(generateSlots(baseEnv, busy, bookings)).toEqual(expected);
+  expect({ busy, bookings }).toEqual(original);
+});
