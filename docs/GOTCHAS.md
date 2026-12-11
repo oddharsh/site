@@ -1615,3 +1615,15 @@ skips it.
     first frame until the element after the window is parsed. Every
     renderer that ships `DESKTOP_CHROME` needs it in `<head>`.
     Checked by: `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
+
+138. **A page on Workers Cache keeps the offer decision of whoever filled it.**
+    #1830 (2026-11-23) offers the page dictionary only to a visit that
+    continues, decided per request from `Sec-Fetch-Site`. The Workers Cache
+    key sees the path and nothing else, so a cached page such as `/` serves
+    the `Link: rel="compression-dictionary"` the filling request got: on
+    2026-12-11 Seattle's copy of `/` had no link for any visitor, and Newark's
+    lost it between two reads 12 minutes apart. The canary's dictionary probe
+    landed on `/` and read "never fetched the offered dictionary", which
+    failed its control from 2026-11-23 on. The probe now continues to
+    `DICTIONARY_HOP`, a page the Worker answers itself.
+    Checked by: `tools/tests/contract-the-dictionary-probe-continues-to-an-uncached-page.test.ts`.
