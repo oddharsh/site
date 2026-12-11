@@ -1627,3 +1627,16 @@ skips it.
     `-v "$store:$store:ro"`. A different target path doesn't work, because
     the links are absolute.
     Checked by: `tools/tests/contract-a-container-that-gets-node-modules-gets-the-store.test.ts`.
+
+138. **A page on Workers Cache keeps the offer decision of whoever filled it.**
+    #1830 (2026-11-23) offers the page dictionary only to a visit that
+    continues, decided per request from `Sec-Fetch-Site`. The Workers Cache
+    key sees the path and nothing else, so a cached page such as `/` serves
+    the `Link: rel="compression-dictionary"` the filling request got: on
+    2026-12-11 Seattle's copy of `/` had no link for any visitor, and Newark's
+    lost it between two reads 12 minutes apart. The canary's dictionary probe
+    landed on `/` and read "never fetched the offered dictionary", which
+    failed its control from 2026-11-23 on. #2191's same-origin hop back to
+    `/` still reads that colo's copy, so the probe now continues to
+    `DICTIONARY_HOP`, a page the Worker answers itself.
+    Checked by: `src/worker/tests/contract-the-dictionary-probe-continues-to-an-uncached-page.test.ts`.
