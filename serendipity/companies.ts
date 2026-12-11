@@ -105,3 +105,5 @@ export async function askClairic(
 // when p_null is high, so a new threshold applies without asking again.
 export const ATTENDEE_COMPANIES_DDL =
   "CREATE TABLE IF NOT EXISTS attendee_companies (attendee_id TEXT PRIMARY KEY REFERENCES attendees(id), company TEXT, p_null REAL NOT NULL, confidence REAL NOT NULL, model TEXT NOT NULL, input_hash TEXT NOT NULL, extracted_at TEXT NOT NULL DEFAULT (datetime('now')))";
+// The bio pass reads its oldest answers first (askOwedBios). Migration 0006.
+export const ATTENDEE_COMPANIES_STAMP_DDL = "CREATE INDEX IF NOT EXISTS idx_attendee_companies_stamp ON attendee_companies(extracted_at)";

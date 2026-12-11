@@ -5,9 +5,9 @@
 // has not reached yet still ranks by the tiers.
 import { readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
-import { ATTENDEE_ROLES_DDL, askRole, buildRoleRequest } from "../../serendipity/roles.ts";
+import { ATTENDEE_ROLES_DDL, ATTENDEE_ROLES_STAMP_DDL, askRole, buildRoleRequest } from "../../serendipity/roles.ts";
 import { tagInputHash } from "../../serendipity/event-tags.ts";
-import { attendeeScore, classifyRoles, dispatchBioPass, rolePoints, withCompanies, withRoles } from "../../serendipity/serendipity.ts";
+import { ATTENDEE_BIO_INDEX_DDL, attendeeScore, classifyRoles, dispatchBioPass, rolePoints, withCompanies, withRoles } from "../../serendipity/serendipity.ts";
 
 const answer = (role: string, confidence = 0.4) => ({ answers: { role: { type: "choice", choice: role, confidence, probabilities: { [role]: confidence } } } });
 
@@ -40,16 +40,15 @@ test("askRole calls clef through the gateway and names failures by cause", async
 
 function fakeDb(rows) {
   const writes: any[] = [];
-  let ddl = 0;
+  const ddl: string[][] = [];
   return {
     writes,
     ddl: () => ddl,
     raw: {
-      prepare: () => ({
-        run: async () => {
-          ddl++;
-        },
-      }),
+      prepare: (sql: string) => sql,
+      async batch(sqls: string[]) {
+        ddl.push(sqls);
+      },
     },
     stmt: (sql, ...args: any[]) => ({ sql, args }),
     async batch(stmts) {
@@ -78,7 +77,7 @@ test("classifyRoles asks only stale bios and stores the role with its probabilit
   const r = await classifyRoles(d, { AI }, 10);
   assert.deepEqual(asked, ["Growth at Corgi", "Espresso mornings, tennis afternoons", "Capacity says no"]);
   assert.deepEqual(r, { scanned: 4, asked: 3, classified: 2, stated: 1, failed: { "ai 3040": 1 }, remaining: 1 });
-  assert.equal(d.ddl(), 1);
+  assert.deepEqual(d.ddl(), [[ATTENDEE_ROLES_DDL, ATTENDEE_ROLES_STAMP_DDL, ATTENDEE_BIO_INDEX_DDL]]);
   assert.deepEqual(d.writes, [
     ["a1", "operator", 0.3, '{"operator":0.3}', "clef", await tagInputHash(buildRoleRequest("Growth at Corgi"))],
     ["a3", "not_stated", 0.6, '{"not_stated":0.6}', "clef", await tagInputHash(buildRoleRequest("Espresso mornings, tennis afternoons"))],
@@ -88,7 +87,7 @@ test("classifyRoles asks only stale bios and stores the role with its probabilit
 test("without the AI binding the role pass skips before touching D1", async () => {
   const d = fakeDb([{ id: "a1", bio_short: "x", input_hash: null }]);
   assert.deepEqual(await classifyRoles(d, {}, 10), { skipped: "no AI binding" });
-  assert.equal(d.ddl(), 0);
+  assert.deepEqual(d.ddl(), []);
 });
 
 test("a stored role sets the kind of work, and the bio's title tier its seniority", () => {
