@@ -36,7 +36,7 @@ test("every lens tab has its own idle primer", () => {
 
 test("a late Browser Run reply never lands on the next scan", () => {
   const browser = readFileSync("./src/client/lens-browser.ts", "utf8");
-  assert.match(client, /var stale = \(\) => !data \|\| \(data\.finalUrl \|\| data\.url\) !== targetUrl;/);
+  assert.match(client, /const owner = data;\s+const stale = \(\) => data !== owner;/, "even a rescan of the same URL invalidates a pending result");
   assert.equal((client.match(/if \(stale\(\)\) return/g) ?? []).length, 2, "both the success and the failure callback check it");
   assert.match(browser, /if \(onError\(error\) === false\) return;\s+body\.innerHTML = unavailable/, "the island asks before it paints a failure");
 });
