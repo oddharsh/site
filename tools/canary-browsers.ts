@@ -184,7 +184,12 @@ async function dictionaryTransport(browser: Browser): Promise<{ value: boolean; 
         () => true,
         () => false,
       );
-    await page.goto(`${LIVE_ORIGIN}/`, { waitUntil: "load", timeout: 30_000 });
+    // Production offers the dictionary only to a visit that continues
+    // (offersDictionary in src/worker/lib/security.ts, #1830). A typed `goto`
+    // lands with Sec-Fetch-Site: none, so land first, then navigate from the
+    // page, which sends same-origin.
+    await page.goto(`${LIVE_ORIGIN}/`, { waitUntil: "commit", timeout: 30_000 });
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30_000 }), page.evaluate(() => location.assign("/"))]);
     if (!(await dictSeen)) return { value: false, note: "never fetched the offered dictionary" };
     // The registration lands after the response body; a beat before the
     // second navigation keeps a fast engine from racing its own store.
