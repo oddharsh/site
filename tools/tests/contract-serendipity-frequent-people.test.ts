@@ -146,3 +146,35 @@ test("frequent_people agrees with the query it replaced on seeded pools", async 
     }
   }
 });
+
+test("dashboard card lookup returns only selected events, including empty rosters and distinct contributor labels", async () => {
+  const { dashboardCards, dashboardSchedule, db } = await import("../../serendipity/queries.ts");
+  const database = pool();
+  try {
+    seed(
+      database,
+      [
+        ["empty", null],
+        ["shown", "2026-01-01"],
+        ["hidden", "2025-01-01"],
+      ],
+      ["A"],
+      [["shown", "A"]],
+    );
+    database.exec(`INSERT INTO user_cookies(user_key, cookies_json, label) VALUES ('u','{}','A, B'), ('v','{}','A, B');
+      INSERT INTO event_contributions(event_id,user_key) VALUES ('empty','u'), ('empty','v'), ('hidden','u')`);
+    const d = db({ SERENDIPITY_DB: d1(database) });
+    const schedule = await dashboardSchedule(d);
+    assert.deepEqual(Object.keys(schedule[0]).sort(), ["id", "start_at", "user_status"]);
+    const cards = await dashboardCards(
+      d,
+      schedule.filter((e) => e.id !== "hidden"),
+    );
+    assert.equal(cards.size, 2);
+    assert.equal(cards.has("hidden"), false);
+    assert.equal(cards.get("empty").contributors, "A, B");
+    assert.equal(cards.get("shown").attendee_count, 1);
+  } finally {
+    database.close();
+  }
+});
