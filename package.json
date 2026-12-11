@@ -114,7 +114,7 @@
     "everystate": "0.4.8",
     "lightningcss": "1.33.0",
     "oxc-minify": "0.162.0",
-    "playwright-core": "1.65.2",
+    "playwright-core": "1.66.0",
     "spokeshave": "github:oddharsh/spokeshave#7fb02bdb3fb4a2e7b8d1d323aaefcde3b81139b9",
     "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
     "workerd": "1.20261209.1",
