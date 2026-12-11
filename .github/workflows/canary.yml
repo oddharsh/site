@@ -251,6 +251,9 @@ jobs:
         id: leg
         run: |
           set -euo pipefail
+          # node_modules links into bun's global store (bunfig.toml's
+          # globalStore) by absolute path, so the store mounts at the same path.
+          store=$(bun pm cache)
           set +e
           # The image supplies OS libraries and the three bundled engines.
           # Install rolling branded channels afresh, using our pinned CLI.
