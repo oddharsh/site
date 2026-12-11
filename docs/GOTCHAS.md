@@ -1616,18 +1616,7 @@ skips it.
     renderer that ships `DESKTOP_CHROME` needs it in `<head>`.
     Checked by: `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
 
-137. **A page on Workers Cache keeps the offer decision of whoever filled it.**
-    #1830 (2026-11-23) offers the page dictionary only to a visit that
-    continues, decided per request from `Sec-Fetch-Site`. The Workers Cache
-    key sees the path and nothing else, so a cached page such as `/` serves
-    the `Link: rel="compression-dictionary"` the filling request got: on
-    2026-12-11 Seattle's copy of `/` had no link for any visitor, and Newark's
-    lost it between two reads 12 minutes apart. The canary's dictionary probe
-    landed on `/` and read "never fetched the offered dictionary", which
-    failed its control from 2026-11-23 on. The probe now continues to
-    `DICTIONARY_HOP`, a page the Worker answers itself.
-    Checked by: `src/worker/tests/contract-the-dictionary-probe-continues-to-an-uncached-page.test.ts`.
-138. **A container that mounts the checkout gets dangling node_modules.**
+137. **A container that mounts the checkout gets dangling node_modules.**
     bunfig.toml's `globalStore` (#1809, 2026-11-22) makes each
     `node_modules/.bun/<pkg>` an absolute symlink into `bun pm cache` on the
     host. canary.yml's browser leg mounted only the checkout into the
@@ -1638,3 +1627,16 @@ skips it.
     `-v "$store:$store:ro"`. A different target path doesn't work, because
     the links are absolute.
     Checked by: `tools/tests/contract-a-container-that-gets-node-modules-gets-the-store.test.ts`.
+
+138. **A page on Workers Cache keeps the offer decision of whoever filled it.**
+    #1830 (2026-11-23) offers the page dictionary only to a visit that
+    continues, decided per request from `Sec-Fetch-Site`. The Workers Cache
+    key sees the path and nothing else, so a cached page such as `/` serves
+    the `Link: rel="compression-dictionary"` the filling request got: on
+    2026-12-11 Seattle's copy of `/` had no link for any visitor, and Newark's
+    lost it between two reads 12 minutes apart. The canary's dictionary probe
+    landed on `/` and read "never fetched the offered dictionary", which
+    failed its control from 2026-11-23 on. #2191's same-origin hop back to
+    `/` still reads that colo's copy, so the probe now continues to
+    `DICTIONARY_HOP`, a page the Worker answers itself.
+    Checked by: `src/worker/tests/contract-the-dictionary-probe-continues-to-an-uncached-page.test.ts`.
