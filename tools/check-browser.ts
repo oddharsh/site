@@ -45,7 +45,8 @@
 //
 // THE CONTROLS RUN EVERY TIME, before the sweep, on /search: a 600px block for
 // scroll, a 300px block pushed in above the content for shift, a number
-// formatted for intl, a thrown error for error, an inline onclick for csp. A reading that misses its
+// formatted for intl, a thrown error for error, an inline onclick for csp, and
+// a report-only policy csp must hear and not count. A reading that misses its
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
 import type { Browser, BrowserContext, Response } from "playwright-core";
@@ -135,16 +136,25 @@ const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p)
 const paths = values.changed === undefined ? every : await changedPages({ root, ref: values.changed, sample: values.sample, every, check: "browser" });
 
 declare global {
-  var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[] };
+  var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[]; reported: number };
 }
 
 /** Installed before any page script: counts layout shift and every Intl call. */
 function instrument() {
-  const seen: typeof globalThis.__seen = { shift: 0, moved: [], intl: [], csp: [] };
+  const seen: typeof globalThis.__seen = { shift: 0, moved: [], intl: [], csp: [], reported: 0 };
   globalThis.__seen = seen;
+  // Only the enforced policy counts. Cloudflare's script monitor adds a
+  // Content-Security-Policy-Report-Only header (script-src 'unsafe-inline',
+  // connect-src 'none') to a sample of production responses, and Chrome fires
+  // this event for it too: 6 of 48 phone loads on 2026-12-11, each a report on
+  // our own nav.js or /mcp that blocked nothing. Issue 1971 was those reports.
   document.addEventListener(
     "securitypolicyviolation",
-    (e) => seen.csp.push(`${e.violatedDirective} at ${e.sourceFile.split("/").pop() || "(inline)"}:${e.lineNumber}:${e.columnNumber}`),
+    (e) => {
+      if (e.disposition === "enforce")
+        seen.csp.push(`${e.violatedDirective} blocking ${e.blockedURI} at ${e.sourceFile.split("/").pop() || "(inline)"}:${e.lineNumber}:${e.columnNumber}`);
+      else seen.reported++;
+    },
     true,
   );
   const name = (node: Node | null) =>
@@ -189,6 +199,8 @@ type Reading = {
   moved: string[];
   intl: string[];
   csp: string[];
+  /** Report-only violations, never failures: read only by the control that proves they are skipped. */
+  reported: number;
   errors: string[];
   scroll: Record<number, string[]>;
   styled: boolean;
@@ -308,6 +320,19 @@ async function controls(browser: Browser, base: string) {
       ? null
       : await load(ctx, url, [], () => document.querySelector("main")?.insertAdjacentHTML("beforeend", '<b onclick="void 0"></b>'));
     if (handler && !handler.csp.some((s) => s.startsWith("script-src-attr"))) blind.push(`csp: an inline onclick parsed into /search went unreported at ${at}`);
+    if (reads("csp")) {
+      // The negative half: /search served with a report-only policy that
+      // refuses every script, the shape Cloudflare's script monitor adds. Its
+      // reports must reach the page (reported) and stay out of the csp reading.
+      await ctx.route(url, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy-report-only": "script-src 'none'; connect-src 'none'" } });
+      });
+      const monitored = await load(ctx, url, []);
+      await ctx.unroute(url);
+      if (!monitored.reported) blind.push(`csp: a report-only policy planted on /search raised no report at ${at}, so its skip went untested`);
+      if (monitored.csp.length) blind.push(`csp: a report-only policy planted on /search was counted as a failure at ${at}: ${monitored.csp.join("; ")}`);
+    }
     if (widths.length) {
       const widened = await load(ctx, url, widths, () => {
         document.querySelector("main")?.insertAdjacentHTML("beforeend", '<div id="planted" style="width:600px;height:1px"></div>');
