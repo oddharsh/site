@@ -258,9 +258,6 @@ jobs:
           # The image supplies OS libraries and the three bundled engines.
           # Install rolling branded channels afresh, using our pinned CLI.
           # Bun is the already-verified host binary, mounted read-only.
-          # bunfig.toml's globalStore makes node_modules/.bun/* absolute
-          # symlinks into bun's cache, so the cache mounts at its host path.
-          store=$(bun pm cache)
           docker run --rm --init --ipc=host \
             -v "$PWD:/work" -v "$HOME/.bun/bin/bun:/usr/local/bin/bun:ro" \
             -v "$store:$store:ro" \

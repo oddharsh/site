@@ -456,7 +456,7 @@ does not make a failed write safe to ignore.
   same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
   585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
   if `bun.lock` resolves a second workerd version.
-- @cloudflare/config 1.1.0 is the exact root pin for the helpers
+- @cloudflare/config 1.1.1 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -675,7 +675,7 @@ does not make a failed write safe to ignore.
   age floor elapsed. That delay needed no permanent package exemption:
   `minimumReleaseAgeExcludes` matches a package name across future versions,
   so adding one to bypass a same-day delay would outlive its reason.
-- playwright-core 1.65.2 is the exact root pin for the browser probes. It was
+- playwright-core 1.66.0 is the exact root pin for the browser probes. It was
   caret-ranged until 2026-09-10, on the reasoning that it drives the locally
   installed Google Chrome rather than a bundled browser, so there was no exact
   pin worth stating. That argument is about the BROWSER, and it left the half a
@@ -897,7 +897,7 @@ the reason, rather than written here with the caret quietly dropped.
   installation, and `wrangler:pin` changes the catalog once.
 
   **`cf` 1.1.0 is the exact root pin**, with
-  @cloudflare/build-output-utils 1.0.1 alongside it. The `cloudflare-toolchain` group
+  @cloudflare/build-output-utils 1.0.2 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with

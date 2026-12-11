@@ -56,11 +56,11 @@
 // TWO LIVE PROBES ride beside the page's own, since 2026-09-15, for the two
 // site features parked on a browser rather than on a card: a JXL `/i/` tier
 // (a 2x2 JPEG XL decoded from a data URI, with a PNG decoded the same way as
-// the control), and dictionary transport (a real visit to production, then a
-// second navigation, read for the `Available-Dictionary` the engine sends and
-// the `dcz` it gets back). Horizon marks jpeg-xl honest-false because no
-// synchronous probe exists, and nothing on the page can see a request header,
-// so neither could ever flip there. They are diffed exactly like the page's
+// the control), and dictionary transport (a real visit to production that
+// continues to a second page, then a third navigation, read for the
+// `Available-Dictionary` the engine sends and the `dcz` it gets back). Horizon
+// marks jpeg-xl honest-false because no synchronous probe exists, and nothing
+// on the page can see a request header, so neither could ever flip there. They are diffed exactly like the page's
 // probes: a prerelease answering true where stable answers false is the
 // feature arriving. `--offline` skips the production visit. The dictionary
 // probe's control is stable chromium, which has sent the header since 130: a
@@ -93,6 +93,10 @@ const pagePath = realpathSync(flag("--page") ?? join(ROOT, "src", "pages", "gara
 const jsonPath = flag("--json");
 const offline = argv.includes("--offline");
 const LIVE_ORIGIN = "https://aadhar.sh";
+// The page the dictionary probe continues to. It has to stay off Workers Cache
+// (routes.ts CACHEABLE_PATHS): a cached page carries the offer decision of
+// whichever request filled it, so its link says nothing about this visit.
+export const DICTIONARY_HOP = "/garage";
 const started = Date.now();
 
 type Probe = { value: boolean; honest: boolean };
@@ -163,12 +167,18 @@ async function decodes(page: Page, mime: string, b64: string): Promise<boolean> 
 
 /**
  * Does this engine fetch the dictionary production offers and send it back on
- * the next navigation? Two page loads against the live site: the first is
- * where the `Link: rel="compression-dictionary"` arrives, the second is where
- * `Available-Dictionary` would go out. An engine that never fetches the
- * dictionary answers false after a bounded wait, which is the honest reading
- * for firefox and webkit today. A network failure throws, and the caller
- * treats that as the instrument.
+ * the next navigation? Three page loads against the live site. Since #1830
+ * (2026-11-23) production offers the dictionary only to a visit that
+ * continues (offersDictionary in src/worker/lib/security.ts), and `goto` is a
+ * landing (`Sec-Fetch-Site: none`). So the probe lands on `/`, follows a
+ * same-origin link to DICTIONARY_HOP, where the
+ * `Link: rel="compression-dictionary"` arrives, and then navigates once more,
+ * which is where `Available-Dictionary` would go out. `/` sits on Workers
+ * Cache, so its landing may carry the link too; the listener takes the
+ * fetch from either load. An engine that never fetches the dictionary answers
+ * false after a bounded wait, which is the honest reading for firefox and
+ * webkit today. A network failure throws, and the caller treats that as the
+ * instrument.
  */
 async function dictionaryTransport(browser: Browser): Promise<{ value: boolean; note: string }> {
   const context = await browser.newContext();
@@ -184,15 +194,17 @@ async function dictionaryTransport(browser: Browser): Promise<{ value: boolean; 
         () => true,
         () => false,
       );
-    // Production offers the dictionary only to a visit that continues
-    // (offersDictionary in src/worker/lib/security.ts, #1830). A typed `goto`
-    // lands with Sec-Fetch-Site: none, so land first, then navigate from the
-    // page, which sends same-origin.
-    await page.goto(`${LIVE_ORIGIN}/`, { waitUntil: "commit", timeout: 30_000 });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30_000 }), page.evaluate(() => location.assign("/"))]);
+    await page.goto(`${LIVE_ORIGIN}/`, { waitUntil: "load", timeout: 30_000 });
+    // Set from the page, so the engine sends Sec-Fetch-Site: same-origin.
+    await Promise.all([
+      page.waitForURL(`${LIVE_ORIGIN}${DICTIONARY_HOP}`, { waitUntil: "load", timeout: 30_000 }),
+      page.evaluate((hop) => {
+        location.href = hop;
+      }, DICTIONARY_HOP),
+    ]);
     if (!(await dictSeen)) return { value: false, note: "never fetched the offered dictionary" };
     // The registration lands after the response body; a beat before the
-    // second navigation keeps a fast engine from racing its own store.
+    // checking navigation keeps a fast engine from racing its own store.
     await page.waitForTimeout(1000);
     const nav = page.waitForRequest((r) => r.isNavigationRequest() && r.url().startsWith(`${LIVE_ORIGIN}/garage`), { timeout: 15_000 });
     await page.goto(`${LIVE_ORIGIN}/garage`, { waitUntil: "commit", timeout: 30_000 });
