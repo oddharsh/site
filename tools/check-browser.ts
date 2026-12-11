@@ -142,9 +142,17 @@ declare global {
 function instrument() {
   const seen: typeof globalThis.__seen = { shift: 0, moved: [], intl: [], csp: [] };
   globalThis.__seen = seen;
+  // Only the enforced policy counts. Cloudflare's script monitor adds a
+  // Content-Security-Policy-Report-Only header (script-src 'unsafe-inline',
+  // connect-src 'none') to a sample of production responses, and Chrome fires
+  // this event for it too: 6 of 48 phone loads on 2026-12-11, each a report on
+  // our own nav.js or /mcp that blocked nothing. Issue 1971 was those reports.
   document.addEventListener(
     "securitypolicyviolation",
-    (e) => seen.csp.push(`${e.violatedDirective} at ${e.sourceFile.split("/").pop() || "(inline)"}:${e.lineNumber}:${e.columnNumber}`),
+    (e) => {
+      if (e.disposition !== "enforce") return;
+      seen.csp.push(`${e.violatedDirective} blocking ${e.blockedURI} at ${e.sourceFile.split("/").pop() || "(inline)"}:${e.lineNumber}:${e.columnNumber}`);
+    },
     true,
   );
   const name = (node: Node | null) =>
