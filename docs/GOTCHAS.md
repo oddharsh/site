@@ -1627,3 +1627,14 @@ skips it.
     `-v "$store:$store:ro"`. A different target path doesn't work, because
     the links are absolute.
     Checked by: `tools/tests/contract-a-container-that-gets-node-modules-gets-the-store.test.ts`.
+
+139. **A Workers Cache hit carries its filler's per-request headers.**
+    The cache answers before CachedPages runs and keys on the path alone, so
+    anything serveWorkerRequest decides from the request ships to every later
+    visitor of that colo's copy. #1830's dictionary offer did: on 2026-12-11
+    `/` returned one Link state for `Sec-Fetch-Site: none`, `same-origin` and
+    `cross-site` alike. The default entrypoint runs on hits too, so it
+    restamps the offer on what `ctx.exports.CachedPages.fetch` returns
+    (`withDictionaryOffer` in `lib/security.ts`). A new per-request header on
+    a cacheable route goes there too, or gets a bail in `isEdgeCacheable`.
+    Checked by: `src/worker/lib/tests/contract-a-cached-page-offers-the-dictionary-per-request.test.ts`.
