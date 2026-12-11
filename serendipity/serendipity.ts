@@ -22,6 +22,7 @@ import { island, islandResponse, islandScript } from "../src/worker/lib/island.t
 import { SUBREQUEST_CAP_FREE, createBudget, isSubrequestLimit, recordBudget } from "../src/worker/lib/budget.ts";
 import type { Budget } from "../src/worker/lib/budget.ts";
 import { setAttributes, span } from "../src/worker/lib/trace.ts";
+import { noteFailure } from "../src/worker/lib/failure-note.ts";
 import type { SpanAttrs } from "../src/worker/lib/span-vocabulary.ts";
 import { CACHE_EMPTY, CACHE_STATIC, mcpBatchRefusal, mcpCorsHeaders, mcpError, mcpHttpStatus, mcpRequest, mcpServer } from "../src/worker/lib/mcp-protocol.ts";
 import { mcpTool } from "../src/worker/lib/mcp-tools.ts";
@@ -3922,7 +3923,11 @@ export async function handleSerendipity(request, env, ctx, url = new URL(request
   if ((request.method === "GET" || request.method === "HEAD") && path === EVENTS_URL) {
     try {
       return await handleDashboardEvents(env, d, ctx, eventsKey);
-    } catch {
+    } catch (error) {
+      // The error reaches the dispatcher's 5xx line (lib/failure-note.ts). On
+      // 2026-12-07 it was D1's free-tier daily read cap, visible then only in a
+      // d1_all span (site 1947).
+      noteFailure(request, "pool_read_threw", error);
       return html(503, `<p class="note">The event pool hit a database error.</p>`);
     }
   }
