@@ -251,12 +251,16 @@ jobs:
         id: leg
         run: |
           set -euo pipefail
+          # node_modules links into bun's global store (bunfig.toml's
+          # globalStore) by absolute path, so the store mounts at the same path.
+          store=$(bun pm cache)
           set +e
           # The image supplies OS libraries and the three bundled engines.
           # Install rolling branded channels afresh, using our pinned CLI.
           # Bun is the already-verified host binary, mounted read-only.
           docker run --rm --init --ipc=host \
             -v "$PWD:/work" -v "$HOME/.bun/bin/bun:/usr/local/bin/bun:ro" \
+            -v "$store:$store:ro" \
             -w /work "$BROWSER_IMAGE" bash -c '
               bun node_modules/playwright-core/cli.js install chrome chrome-beta msedge msedge-dev || exit 2
               bun run canary:browsers -- --json canary.json
