@@ -1626,4 +1626,4 @@ skips it.
     landed on `/` and read "never fetched the offered dictionary", which
     failed its control from 2026-11-23 on. The probe now continues to
     `DICTIONARY_HOP`, a page the Worker answers itself.
-    Checked by: `tools/tests/contract-the-dictionary-probe-continues-to-an-uncached-page.test.ts`.
+    Checked by: `src/worker/tests/contract-the-dictionary-probe-continues-to-an-uncached-page.test.ts`.

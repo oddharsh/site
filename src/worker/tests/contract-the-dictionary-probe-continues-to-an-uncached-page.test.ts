@@ -4,9 +4,9 @@
 // same-origin hop has to land on a page the Worker answers itself. `/` is
 // cached, and the probe read "never fetched the offered dictionary" from
 // Seattle on 2026-12-11 because that colo's copy carried no link (gotcha 138).
-import { DICTIONARY_HOP } from "../canary-browsers.ts";
-import { CACHEABLE_PATHS } from "../../src/worker/routes.ts";
-import { assert, test } from "./contract-shared.ts";
+import { DICTIONARY_HOP } from "../../../tools/canary-browsers.ts";
+import { CACHEABLE_PATHS } from "../routes.ts";
+import { assert, test } from "../../../tools/tests/contract-shared.ts";
 
 test("the dictionary probe's hop is a page the Worker answers on every request", () => {
   assert.equal(
