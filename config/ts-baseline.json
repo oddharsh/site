@@ -26,7 +26,7 @@
     "src/worker/lib/tests/contract-the-luma-session-jar.test.ts": 18,
     "src/worker/lib/tui.ts": 6,
     "src/worker/lib/twins.ts": 1,
-    "src/worker/photos.ts": 10,
+    "src/worker/photos.ts": 4,
     "src/worker/radar.ts": 8,
     "src/worker/reading.ts": 7,
     "src/worker/rn.ts": 14,
