@@ -471,7 +471,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- everystate 0.4.7, a TLA+ model checker, is an exact root pin since
+- everystate 0.4.8, a TLA+ model checker, is an exact root pin since
   2026-12-01 for `bun run model:check` (`cal/model/`), which
   `.github/workflows/model.yml` runs when the models or the pin move. It
   lives in the root manifest because `cal/package.json` keeps no
@@ -675,7 +675,7 @@ does not make a failed write safe to ignore.
   age floor elapsed. That delay needed no permanent package exemption:
   `minimumReleaseAgeExcludes` matches a package name across future versions,
   so adding one to bypass a same-day delay would outlive its reason.
-- playwright-core 1.65.2 is the exact root pin for the browser probes. It was
+- playwright-core 1.66.0 is the exact root pin for the browser probes. It was
   caret-ranged until 2026-09-10, on the reasoning that it drives the locally
   installed Google Chrome rather than a bundled browser, so there was no exact
   pin worth stating. That argument is about the BROWSER, and it left the half a

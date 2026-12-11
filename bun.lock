@@ -13,10 +13,10 @@
         "av2-tone": "github:oddharsh/av2-tone#462f9ca175a5e4f9c1640ed6d8a47266e2590418",
         "cf": "1.0.0",
         "esbuild": "0.28.2",
-        "everystate": "0.4.7",
+        "everystate": "0.4.8",
         "lightningcss": "1.33.0",
         "oxc-minify": "0.162.0",
-        "playwright-core": "1.65.2",
+        "playwright-core": "1.66.0",
         "spokeshave": "github:oddharsh/spokeshave#7fb02bdb3fb4a2e7b8d1d323aaefcde3b81139b9",
         "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
         "workerd": "1.20261208.1",
@@ -343,7 +343,7 @@
 
     "event-target-shim": ["event-target-shim@5.0.1", "", {}, "sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ=="],
 
-    "everystate": ["everystate@0.4.7", "", { "bin": { "everystate": "bin/everystate.mjs" } }, "sha512-BEjcBxHysOQwt80Yw7QktdirU58KsztyOTr6c2jKKe7Qgy9bkYAS2V1vSdI5yMlKLHmRFrUvl6+Csto42+JmWg=="],
+    "everystate": ["everystate@0.4.8", "", { "bin": { "everystate": "bin/everystate.mjs" } }, "sha512-qt8IYnG5wEPFkkQhsZMWhy7HKYFKvfdTi5zQ/rkAiiIxQo9TielihYJGqVcE0l5Zf2+ibUfmHegKvVVI6rhaUw=="],
 
     "form-data": ["form-data@4.0.6", "", { "dependencies": { "asynckit": "^0.4.0", "combined-stream": "^1.0.8", "es-set-tostringtag": "^2.1.0", "hasown": "^2.0.4", "mime-types": "^2.1.35" } }, "sha512-vKatAh4SlVfgbv+YtmhiRjhEMJsYpsG1Y2rMQtR+SVSbytsSD1YGzDIcrAJmdFec88u/+VoGmxnl+80gL1tRCQ=="],
 
@@ -417,7 +417,7 @@
 
     "pathe": ["pathe@2.0.3", "", {}, "sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w=="],
 
-    "playwright-core": ["playwright-core@1.65.2", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA=="],
+    "playwright-core": ["playwright-core@1.66.0", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-VjAtmvoI0E5oNYeas7l4sVNybr2Q0fW67YLQGdXQgYvG4YV2DivtSDRaKnVuJuRYhqE6lBs/Mbq7B0FELupSjA=="],
 
     "semver": ["semver@7.8.5", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="],
 
