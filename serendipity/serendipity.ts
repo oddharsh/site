@@ -3343,28 +3343,43 @@ async function mcpResolvePerson(d, q) {
 }
 
 // who shows up across the most events (who you're seeing a lot); optional slice.
+//
+// The counts come from event_attendees alone, and only the top `window` of them
+// get a name and the per-person columns. Grouping the full join instead read
+// 253,515 D1 rows a call on 2026-12-11 (51,854 guest rows, 26,800 people), and
+// this shape read 79,810 for the same 25 people. The (event_id, attendee_id)
+// primary key makes COUNT(*) the distinct-event count, and the foreign key
+// keeps every counted id in attendees.
 async function mcpFrequentPeople(d, when, limit) {
-  let filter = "",
+  let from = "event_attendees ea",
     binds: any[] = [];
   if (when === "upcoming" || when === "past") {
     const nowIso = new Date().toISOString();
-    filter = when === "upcoming" ? `AND (e.start_at IS NULL OR e.start_at >= ?)` : `AND (e.start_at IS NOT NULL AND e.start_at < ?)`;
+    from += ` JOIN events e ON e.id = ea.event_id WHERE ${when === "upcoming" ? "(e.start_at IS NULL OR e.start_at >= ?)" : "(e.start_at IS NOT NULL AND e.start_at < ?)"}`;
     binds.push(nowIso);
   }
-  binds.push(limit);
-  const rows = await withCompanies((c) =>
-    d
-      .prepare(
-        `SELECT ${pubCols(c)}, COUNT(DISTINCT ea.event_id) AS events
-       FROM attendees a
-       JOIN event_attendees ea ON ea.attendee_id = a.id
-       JOIN events e ON e.id = ea.event_id
-       ${c.join}
-      WHERE 1=1 ${filter}
-      GROUP BY a.id ORDER BY events DESC, a.name ASC LIMIT ?`,
-      )
-      .all(...binds),
-  );
+  const read = (window: number) =>
+    withCompanies((c) =>
+      d
+        .prepare(
+          `WITH top AS MATERIALIZED (
+             SELECT ea.attendee_id AS id, COUNT(*) AS events FROM ${from}
+              GROUP BY ea.attendee_id ORDER BY events DESC LIMIT ?),
+           cut AS (SELECT events FROM top ORDER BY events DESC LIMIT 1 OFFSET ?)
+         SELECT ${pubCols(c)}, t.events,
+                (SELECT COUNT(*) FROM top) AS top_rows, (SELECT MIN(events) FROM top) AS top_min
+           FROM top t JOIN attendees a ON a.id = t.id
+           ${c.join}
+          WHERE t.events >= COALESCE((SELECT events FROM cut), 0)
+          ORDER BY t.events DESC, a.name ASC, a.id ASC LIMIT ?`,
+        )
+        .all(...binds, window, limit - 1, limit),
+    );
+  // Names break ties, so a window that ends inside the cut's tie can drop a
+  // name that sorts first. A full window means the tie may go on past it, and
+  // the read repeats without a window (LIMIT -1).
+  let rows = await read(Math.max(limit * 4, 100));
+  if (rows.length && rows[0].top_rows >= Math.max(limit * 4, 100) && rows[0].top_min >= rows[rows.length - 1].events) rows = await read(-1);
   return rows.map((r) => {
     const o = mcpAttendee(r);
     o.events = Number(r.events);
