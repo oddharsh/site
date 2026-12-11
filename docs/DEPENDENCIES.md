@@ -440,7 +440,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- workerd 1.20261208.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261209.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
@@ -456,7 +456,7 @@ does not make a failed write safe to ignore.
   same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
   585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
   if `bun.lock` resolves a second workerd version.
-- @cloudflare/config 1.0.0 is the exact root pin for the helpers
+- @cloudflare/config 1.1.0 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -471,7 +471,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- everystate 0.4.7, a TLA+ model checker, is an exact root pin since
+- everystate 0.4.8, a TLA+ model checker, is an exact root pin since
   2026-12-01 for `bun run model:check` (`cal/model/`), which
   `.github/workflows/model.yml` runs when the models or the pin move. It
   lives in the root manifest because `cal/package.json` keeps no
@@ -896,8 +896,8 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` 1.0.0 is the exact root pin**, with
-  @cloudflare/build-output-utils 1.0.0 alongside it. The `cloudflare-toolchain` group
+  **`cf` 1.1.0 is the exact root pin**, with
+  @cloudflare/build-output-utils 1.0.1 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
