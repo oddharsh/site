@@ -103,13 +103,13 @@
     "webmention:eval": "bun tools/webmention-sort-eval.ts"
   },
   "devDependencies": {
-    "@cloudflare/build-output-utils": "1.0.0",
-    "@cloudflare/config": "1.0.0",
+    "@cloudflare/build-output-utils": "1.0.1",
+    "@cloudflare/config": "1.1.0",
     "@jridgewell/sourcemap-codec": "1.6.0",
     "@types/bun": "1.4.5",
     "acorn": "8.19.0",
     "av2-tone": "github:oddharsh/av2-tone#462f9ca175a5e4f9c1640ed6d8a47266e2590418",
-    "cf": "1.0.0",
+    "cf": "1.1.0",
     "esbuild": "0.28.2",
     "everystate": "0.4.7",
     "lightningcss": "1.33.0",
@@ -117,7 +117,7 @@
     "playwright-core": "1.65.2",
     "spokeshave": "github:oddharsh/spokeshave#7fb02bdb3fb4a2e7b8d1d323aaefcde3b81139b9",
     "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
-    "workerd": "1.20261208.1",
+    "workerd": "1.20261209.1",
     "wrangler": "catalog:"
   },
   "engines": {
