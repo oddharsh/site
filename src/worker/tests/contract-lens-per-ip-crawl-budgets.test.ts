@@ -353,6 +353,10 @@ test("the pipeline caches what a lens reached and nothing it was refused", async
 
 test("a lens is refused at definition when its spec breaks a rule the order depends on", async () => {
   const { defineLens } = await import("../lens-pipeline.ts");
+  // The markdown lens owns `lens:md:`. Load it first, or under a random file
+  // order this test's spec claims the prefix and the real lens then fails to
+  // load in every later file (issue 1963).
+  await import("../lens-markdown.ts");
   // Deliberately malformed specs, so the type is widened on purpose.
 
   const base: any = { targets: () => "", run: async () => ({ ok: true, value: {} }) };
