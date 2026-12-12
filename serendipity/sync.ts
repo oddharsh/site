@@ -143,41 +143,13 @@ export async function dispatchEnrich(env, fetchImpl: EnrichFetch | null) {
   }
 }
 
-// The tag pass rides the same door for the same reason: up to TAG_MAX Clef calls
-// plus the scan and the write would not fit beside the roster sweep, and in its
-// own invocation they fit with room to spare. One subrequest here, covered by
-// CRON_BUDGET_HEADROOM. Reported, never thrown, like enrichment: a tick whose
-// sweep succeeded must not go red because tagging could not run.
-export async function dispatchTag(env, fetchImpl: EnrichFetch | null) {
-  if (!env || !env.SYNC_SECRET) return { skipped: "no SYNC_SECRET" };
-  if (!env.AI) return { skipped: "no AI binding" };
-  if (!fetchImpl) return { skipped: "no loopback binding" };
-  const base = asText(env.HOST_PUBLIC_URL) ?? "https://aadhar.sh";
-  try {
-    const res = await fetchImpl(`${base}/serendipity/tag`, {
-      method: "POST",
-      headers: { "x-sync-key": env.SYNC_SECRET },
-    });
-    if (!res.ok) return { error: `tag ${res.status}` };
-    const body = await res.json();
-    // The handler can skip too (tagEvents with no AI binding in ITS env), and a
-    // skip read as four nulls looks like a pass that found nothing to tag.
-    const skipped = asText(body?.skipped);
-    if (skipped) return { skipped };
-    // Counts only, for the cron log line. `failed` is keyed by cause, so a
-    // missing gateway or a spent allocation reads by its code rather than as zero tags.
-    return { asked: body?.asked ?? null, tagged: body?.tagged ?? null, failed: body?.failed ?? null, remaining: body?.remaining ?? null };
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : String(err) };
-  }
-}
+// Each AI pass needs its own invocation to stay within the subrequest
+// budget. Only counts and failures belong in the cron summary.
+const PASS_COUNT = { tag: "tagged", companies: "named", roles: "stated" } as const;
+type AiPass = keyof typeof PASS_COUNT;
 
-// The bio passes, through the same door for the same reasons as dispatchTag:
-// one subrequest each here, and each pass in its own invocation. `named` and
-// `stated` are each pass's count of answers the roster will use.
-const BIO_PASS_COUNT = { companies: "named", roles: "stated" } as const;
-export async function dispatchBioPass(env, fetchImpl: EnrichFetch | null, pass: keyof typeof BIO_PASS_COUNT) {
-  if (!env || !env.SYNC_SECRET) return { skipped: "no SYNC_SECRET" };
+async function dispatchAiPass(env, fetchImpl: EnrichFetch | null, pass: AiPass) {
+  if (!env?.SYNC_SECRET) return { skipped: "no SYNC_SECRET" };
   if (!env.AI) return { skipped: "no AI binding" };
   if (!fetchImpl) return { skipped: "no loopback binding" };
   const base = asText(env.HOST_PUBLIC_URL) ?? "https://aadhar.sh";
@@ -190,11 +162,19 @@ export async function dispatchBioPass(env, fetchImpl: EnrichFetch | null, pass: 
     const body = await res.json();
     const skipped = asText(body?.skipped);
     if (skipped) return { skipped };
-    const count = BIO_PASS_COUNT[pass];
+    const count = PASS_COUNT[pass];
     return { asked: body?.asked ?? null, [count]: body?.[count] ?? null, failed: body?.failed ?? null, remaining: body?.remaining ?? null };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+export function dispatchTag(env, fetchImpl: EnrichFetch | null) {
+  return dispatchAiPass(env, fetchImpl, "tag");
+}
+
+export function dispatchBioPass(env, fetchImpl: EnrichFetch | null, pass: Exclude<AiPass, "tag">) {
+  return dispatchAiPass(env, fetchImpl, pass);
 }
 
 export async function selectCronGuestEvents(D) {

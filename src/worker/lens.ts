@@ -16,7 +16,7 @@ import { lensRecipe, lensRecipeCatalog, lensRecipeIds, lensRecipeNonce, lensReci
 import { EXECUTION_META, executionChecks } from "./lib/agent-execution.ts";
 import type { ReadinessStatus } from "./lib/readiness-status.ts";
 import { asRecord, asText } from "./lib/parse.ts";
-import { analyzeLensDocument, lensText } from "./lens-document.ts";
+import { analyzeLensDocument, lensText, lensTextPreview } from "./lens-document.ts";
 export { lensBody, lensReplaceElements, LENS_ELEMENTS, lensMarkdown, lensText } from "./lens-document.ts";
 import { parseMcpBody } from "./lib/mcp-protocol.ts";
 import { subrequestLimitIn } from "./lib/budget.ts";
@@ -469,7 +469,7 @@ export async function handleLens(request, env, ctx, url = new URL(request.url)) 
 // One label per lens, shared by the SSR tabs, the SSR machine header, and the
 // client (LENS_LABEL in lens.js must match). These are phrased as the question
 // each lens answers, not practitioner nouns, so a first-time visitor can read
-// the tab row as a menu of questions. Change here + in src/client/lens.ts together.
+// the tab row as a menu of questions. The client reads these labels from the buttons.
 const LENS_TAB_LABELS = {
   readiness: "Agent-ready?",
   anatomy: "Raw response",
@@ -2713,8 +2713,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
       s.setAttribute("lens.markdown_bytes", out.ai.markdown.length);
     });
   } else if (isTextual && body) {
-    out.anatomy = { rawHtml: body.slice(0, 80000), rawBytes: body.length, text: lensText(body).slice(0, 24000), headings: [], imgTotal: 0, imgNoAlt: 0 };
-    out.anatomy.wordCount = out.anatomy.text ? out.anatomy.text.split(/\s+/).filter(Boolean).length : 0;
+    out.anatomy = { ...lensTextPreview(body, lensText(body)), rawBytes: body.length, headings: [], imgTotal: 0, imgNoAlt: 0 };
     out.cost = lensCost({ raw: body.length });
   }
 

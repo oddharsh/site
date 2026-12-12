@@ -2,6 +2,12 @@
 import { asRecord } from "./lib/parse.ts";
 import { stripTags } from "./lib/text.ts";
 
+// Display limits apply to both HTML and text. Pricing uses full lengths.
+export function lensTextPreview(html: string, plainText: string) {
+  const text = plainText.slice(0, 24000);
+  return { rawHtml: html.slice(0, 80000), text, wordCount: text ? text.split(/\s+/).filter(Boolean).length : 0 };
+}
+
 export async function analyzeLensDocument(parseable: string, finalUrl: string, rawBytes: number) {
   const attrs = await lensExtractAttrs(parseable);
   const jsonld = attrs.jsonld.map(lensParseJsonld);
@@ -9,9 +15,8 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
   // different elements, while headings and metadata see the whole input.
   const body = lensBody(parseable);
   const fullText = textFromBody(body);
-  const text = fullText.slice(0, 24000);
   const anatomy = {
-    rawHtml: parseable.length > 80000 ? parseable.slice(0, 80000) : parseable,
+    ...lensTextPreview(parseable, fullText),
     // rawBytes stays the TRUE length. We know it from the fetch even when we
     // decline to parse all of it, and reporting the prefix as the page's size
     // would be a straightforward lie about the thing being measured.
@@ -19,8 +24,6 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
     parsedBytes: parseable.length,
     parseTruncated: parseable.length < rawBytes,
     headings: lensHeadings(parseable),
-    text,
-    wordCount: text ? text.split(/\s+/).filter(Boolean).length : 0,
     imgTotal: attrs.imgTotal,
     imgNoAlt: attrs.imgNoAlt,
   };

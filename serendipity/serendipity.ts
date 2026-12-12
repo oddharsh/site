@@ -11,6 +11,7 @@
 import { DESKTOP_CHROME, DESKTOP_HOLD, DESKTOP_TOP } from "../src/worker/lib/desktop.ts";
 import { fetchFollowingPublicRedirects, privateHostBlocked } from "../src/worker/lib/public-fetch.ts";
 import { BOT_UA } from "../src/worker/lib/botauth.ts";
+import { asText } from "../src/worker/lib/parse.ts";
 import { cappedRequestBody, esc } from "../src/worker/lib/http.ts";
 import { shareMeta } from "../src/worker/lib/chrome.ts";
 import { sign, verify } from "../src/worker/lib/sign.ts";
@@ -652,24 +653,27 @@ export function parseCookies(raw) {
   return { cookiesJson: JSON.stringify({ cookies, capturedAt: new Date().toISOString() }), lumaUserId: u.startsWith("usr-") ? u : null };
 }
 
-// POST /serendipity/cookies — public contribute: save this uid's cookies + sync.
-async function handleCookies(request, env, d, uid) {
-  const back = (msg, toDash?) =>
-    new Response(null, { status: 303, headers: { location: `${PREFIX}${toDash ? "" : "/contribute"}?msg=${encodeURIComponent(msg)}` } });
+function contributionRedirect(msg: string, toDashboard = false) {
+  const path = toDashboard ? PREFIX : `${PREFIX}/contribute`;
+  return new Response(null, { status: 303, headers: { location: `${path}?msg=${encodeURIComponent(msg)}` } });
+}
+
+async function handleContribution(request, d, uid, submit: (form: FormData, d: ReturnType<typeof db>, uid: string) => Promise<Response>) {
   const capped = await cappedRequestBody(request);
-  if (!capped) return back("That form was too large");
-  let form;
-  try {
-    form = await capped.formData();
-  } catch {
-    return back("Couldn't read the form");
-  }
-  const label = (form.get("label") || "").toString().trim().slice(0, 40) || null;
+  if (!capped) return contributionRedirect("That form was too large");
+  const form = await capped.formData().catch(() => null);
+  if (!form) return contributionRedirect("Couldn't read the form");
+  return submit(form, d, uid);
+}
+
+// POST /serendipity/cookies — public contribute: save this uid's cookies + sync.
+async function handleCookies(form: FormData, d, uid) {
+  const label = asText(form.get("label"), "").trim().slice(0, 40) || null;
   let parsed;
   try {
-    parsed = parseCookies((form.get("cookies") || "").toString());
+    parsed = parseCookies(asText(form.get("cookies"), ""));
   } catch (e) {
-    return back(e instanceof Error ? e.message : "Invalid cookies");
+    return contributionRedirect(e instanceof Error ? e.message : "Invalid cookies");
   }
   await d
     .prepare(
@@ -679,8 +683,8 @@ async function handleCookies(request, env, d, uid) {
     )
     .run(uid, parsed.cookiesJson, parsed.lumaUserId, label, label);
   const r = await syncEvents(d, uid, parsed.cookiesJson);
-  if (r.error) return back("Saved, but the Luma sync failed: " + r.error);
-  return back(`Synced ${r.synced} events. Thanks for contributing!`, true);
+  if (r.error) return contributionRedirect("Saved, but the Luma sync failed: " + r.error);
+  return contributionRedirect(`Synced ${r.synced} events. Thanks for contributing!`, true);
 }
 
 // /serendipity/mcp-info is BAKED at deploy since 2026-09-25 (build.ts step 5b):
@@ -734,31 +738,21 @@ function renderMcpInfo(path) {
 }
 
 // POST /serendipity/add-event — public: add events to the pool by Luma link.
-async function handleAddEvent(request, env, d, uid) {
-  const back = (msg, toDash?) =>
-    new Response(null, { status: 303, headers: { location: `${PREFIX}${toDash ? "" : "/contribute"}?msg=${encodeURIComponent(msg)}` } });
-  const capped = await cappedRequestBody(request);
-  if (!capped) return back("That form was too large");
-  let form;
-  try {
-    form = await capped.formData();
-  } catch {
-    return back("Couldn't read the form");
-  }
-  const raw = (form.get("links") || "").toString();
-  if (!raw.trim()) return back("Paste at least one Luma event, calendar, or discovery-page link");
+async function handleAddEvent(form: FormData, d, uid) {
+  const raw = asText(form.get("links"), "");
+  if (!raw.trim()) return contributionRedirect("Paste at least one Luma event, calendar, or discovery-page link");
   let r;
   try {
     r = await addEventsByLink(d, uid, raw);
   } catch (e) {
-    return back("Add failed: " + (e instanceof Error ? e.message : String(e)));
+    return contributionRedirect("Add failed: " + (e instanceof Error ? e.message : String(e)));
   }
-  if (!r.added) return back("Couldn't resolve those. Make sure they're public Luma event, calendar, or discovery-page links");
+  if (!r.added) return contributionRedirect("Couldn't resolve those. Make sure they're public Luma event, calendar, or discovery-page links");
   let msg = `Added ${r.added} event${r.added === 1 ? "" : "s"} to the pool`;
   const bits = [...r.names.slice(0, 2), ...r.sources.slice(0, 2)];
   if (bits.length) msg += `: ${bits.join(", ")}${r.names.length + r.sources.length > bits.length ? " …" : ""}`;
   if (r.failed.length) msg += ` · ${r.failed.length} couldn't be resolved`;
-  return back(msg, true);
+  return contributionRedirect(msg, true);
 }
 
 // ── cover-proxy request signing ─────────────────────────────────────────────
@@ -901,7 +895,7 @@ const MCP = mcpServer({
 // so they are drivable with a null `d`. Same reason shouldUseWorkersCache was
 // pulled into lib/cache.ts: a dispatcher-private function is a function no
 // test can reach, and the bug that taught us that shipped through a green CI.
-export async function handleMcp(request, env, d) {
+export async function handleMcp(request, _env, d) {
   const cors = mcpCorsHeaders();
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   const respond = (obj, status = 200) =>
@@ -1051,8 +1045,8 @@ export async function handleSerendipity(request, env, ctx, url = new URL(request
 
   let res;
   try {
-    if (request.method === "POST" && path === `${PREFIX}/cookies`) res = await handleCookies(request, env, d, uid);
-    else if (request.method === "POST" && path === `${PREFIX}/add-event`) res = await handleAddEvent(request, env, d, uid);
+    if (request.method === "POST" && path === `${PREFIX}/cookies`) res = await handleContribution(request, d, uid, handleCookies);
+    else if (request.method === "POST" && path === `${PREFIX}/add-event`) res = await handleContribution(request, d, uid, handleAddEvent);
     // The plain GET is a built file served by index.ts (routeSerendipity), so this
     // arm renders a flash-message view, a HEAD, or local dev's missing bake.
     else if (path === PREFIX) res = await renderDashboard(d, path, msg, env);

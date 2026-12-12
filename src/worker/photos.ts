@@ -430,6 +430,10 @@ async function getStaticPhotoJson<T>(env, path, fallback: T): Promise<T> {
   }
 }
 
+function readPhotoMetadata(env) {
+  return getStaticPhotoJson<PhotoIndexMap>(env, "images/metadata.json", {});
+}
+
 function photoMetadata(record) {
   return Object.fromEntries(PHOTO_PUBLIC_FIELDS.filter((key) => record && record[key] !== undefined).map((key) => [key, record[key]]));
 }
@@ -512,7 +516,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
   const limit = clampParam(options.limit, PHOTO_QUERY_LIMITS.limitDefault, PHOTO_QUERY_LIMITS.limitMax);
   const offset = clampParam(options.offset, 0, PHOTO_QUERY_LIMITS.offsetMax, 0);
   const [metadata, altMap, hashes, semantics, bakedIndex] = await Promise.all([
-    getStaticPhotoJson<Record<string, PhotoRecord>>(env, "images/metadata.json", {}),
+    readPhotoMetadata(env),
     getAltMap(env),
     getThumbHashes(env),
     getStaticPhotoJson<Record<string, { terms?: unknown }> | null>(env, "images/semantics.json", null),
@@ -625,7 +629,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
 // archive outgrows the second one. Facets are also the one question where the
 // public-field projection doesn't apply: these are counts, not records.
 export async function photoFacets(env) {
-  const metadata = await getStaticPhotoJson<Record<string, PhotoRecord>>(env, "images/metadata.json", {});
+  const metadata = await readPhotoMetadata(env);
   const tally = { camera: new Map(), lens: new Map(), film: new Map(), year: new Map() };
   const bump = (map, key) => {
     if (key) map.set(key, (map.get(key) || 0) + 1);
@@ -649,7 +653,7 @@ export async function photoFacets(env) {
 // against 1.1 ms for this (median of 9 fresh processes each, Response warmed
 // first since workerd implements it natively, 2026-12-07).
 export async function photoCount(env): Promise<number> {
-  const metadata = await getStaticPhotoJson<Record<string, PhotoRecord>>(env, "images/metadata.json", {});
+  const metadata = await readPhotoMetadata(env);
   return Object.keys(metadata || {}).length;
 }
 
