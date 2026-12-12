@@ -15,7 +15,7 @@
 // a record 90 days after its last change.
 
 import type { Interval } from "./availability.ts";
-import { ymd, yw } from "./availability.ts";
+import { bookingKeys } from "./availability.ts";
 import { current, LEDGER_NAME } from "./ledger.ts";
 import { asRecord } from "../../src/worker/lib/parse.ts";
 import type { Answer, LedgerBooking, Limits, Reply, Slot } from "./ledger.ts";
@@ -116,8 +116,7 @@ const pendingTtlMs = (env) => (+env.PENDING_TTL_DAYS || 7) * 86_400_000;
 export const slotOf = (env, interval: Interval): Slot => ({
   start: interval.start,
   end: interval.end,
-  day: ymd(interval.start, env.HOST_TIMEZONE),
-  week: yw(interval.start, env.HOST_TIMEZONE),
+  ...bookingKeys(interval.start, env.HOST_TIMEZONE),
 });
 const ledgered = (env, booking: Booking): LedgerBooking => ({
   ...booking,

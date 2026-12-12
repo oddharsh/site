@@ -55,7 +55,13 @@
   var browserRecipeData: any = null;
   var view = "both"; // both | human | machine | browser | delta
   var lens = "anatomy"; // default = the raw observation; must match lensState() in _worker.js/lens.js
-  var counterfactuals = { markdown: false, semantic: false, contract: false, authority: false, receipt: false, dictionary: false, ech: false };
+  function emptySwitches() {
+    return { markdown: false, semantic: false, contract: false, authority: false, receipt: false, dictionary: false, ech: false };
+  }
+  var counterfactuals: ReturnType<typeof emptySwitches>;
+  function activeSwitches() {
+    return Object.keys(counterfactuals).filter((key) => counterfactuals[key]);
+  }
   // Only the full result becomes tab data. A preview can populate the
   // human pane without implying discovery has finished.
   type Scan = { url: string; phase: "page" | "discovery"; controller: AbortController };
@@ -71,21 +77,14 @@
 
   var lastShotUrl: any = null; // the live snapshot object URL, revoked before the next mint / on decode
 
-  // Must match LENS_TAB_LABELS in src/worker/lens.ts: the tab labels are
-  // phrased as the question each lens answers, so the tab row reads as a menu.
-  var LENS_LABEL = {
-    readiness: "Agent-ready?",
-    anatomy: "Raw response",
-    reader: "Reader's guess",
-    wire: "What it costs",
-    structured: "What it claims",
-    ai: "Model cost",
-    terms: "Who's allowed",
-    discovery: "Agent doors",
-    tools: "What it accepts",
-    nlweb: "What it answers",
-    markdown: "What agents get",
-  };
+  // The server-rendered tab strip owns the labels and the allowed deep links.
+  const tabButtons = document.querySelectorAll<HTMLButtonElement>(".lx-tab[data-lens]");
+  const LENS_LABEL: Record<string, string> = Object.create(null);
+  tabButtons.forEach((button) => {
+    const key = button.dataset.lens;
+    if (key) LENS_LABEL[key] = button.textContent.trim();
+  });
+  var lenses = Object.keys(LENS_LABEL);
 
   var readerData: any = null; // last /lens/read extraction, null until asked for
   var readerBusy = false;
@@ -360,30 +359,25 @@
     delta: "Delta toggles hypothetical infrastructure. Predict, flip, check.",
   };
 
+  const views = Object.keys(MODE_NOTE);
   function readUrlState() {
     var p = new URLSearchParams(location.search);
-    var views = ["both", "human", "machine", "browser", "delta"];
-    // DERIVED from LENS_LABEL rather than listed again. This was a hand-written
-    // array of six and the tab strip had grown to eight, so `?lens=reader` and
-    // `?lens=wire` silently fell back to Raw response — a deep link that looks
-    // like it worked, on the tabs most worth linking to. The label map is the
-    // client's own source of truth for which lenses exist, so reading its keys
-    // is the one spelling that cannot fall behind the strip again.
-    var lenses = Object.keys(LENS_LABEL);
+    const requestedView = p.get("view") || "";
+    const requestedLens = p.get("lens") || "";
     // Seed every key false, then flip the ones named in ?cf=. Both callers REPLACE
     // `counterfactuals` with this object, and the toggle handler guards on
     // hasOwnProperty — so returning only the keys ?cf= mentioned (i.e. none, on a
     // normal visit) left every Delta switch dead and the Readiness projection
     // banner permanently empty. The seed doubles as the allowlist.
-    var cf = { markdown: false, semantic: false, contract: false, authority: false, receipt: false, dictionary: false, ech: false };
+    var cf = emptySwitches();
     (p.get("cf") || "").split(",").forEach((key) => {
       if (Object.prototype.hasOwnProperty.call(cf, key)) cf[key] = true;
     });
     return {
       url: p.get("url") || "",
       vs: p.get("vs") || "",
-      view: views.indexOf(p.get("view")) >= 0 ? p.get("view") : "both",
-      lens: lenses.indexOf(p.get("lens")) >= 0 ? p.get("lens") : "anatomy",
+      view: views.includes(requestedView) ? requestedView : "both",
+      lens: lenses.includes(requestedLens) ? requestedLens : "anatomy",
       counterfactuals: cf,
     };
   }
@@ -409,9 +403,7 @@
     } else {
       if (view !== "both") u.searchParams.set("view", view);
       if (lens !== "anatomy") u.searchParams.set("lens", lens);
-      var cf = Object.keys(counterfactuals).filter((key) => {
-        return counterfactuals[key];
-      });
+      var cf = activeSwitches();
       if (cf.length) u.searchParams.set("cf", cf.join(","));
     }
     var next = u.pathname + (u.search || "") + (u.hash || "");
@@ -506,7 +498,7 @@
     // B). Only reset when we already hold data for a *different* URL, so a shared
     // /lens?url=X&cf=… deep link still lands with its switches intact on first load.
     if (data && (data.finalUrl || data.url) !== url) {
-      counterfactuals = { markdown: false, semantic: false, contract: false, authority: false, receipt: false, dictionary: false, ech: false };
+      counterfactuals = emptySwitches();
       updateDeltaCount();
     }
     // reflect the scanned URL in the address bar so every scan is a shareable link.
@@ -935,7 +927,7 @@
           renderBrowser();
           renderStatus();
         },
-        (e) => {
+        () => {
           // false tells the island this run is stale, so it paints nothing
           if (stale()) return false;
           browserBusy = false;
@@ -2415,6 +2407,20 @@
     );
   }
 
+  // A null prototype keeps inherited names out of tab dispatch.
+  const LENS_FN: Record<string, () => string> = Object.create(null);
+  LENS_FN.readiness = lensReadiness;
+  LENS_FN.anatomy = lensAnatomy;
+  LENS_FN.reader = lensReader;
+  LENS_FN.wire = lensWire;
+  LENS_FN.structured = lensStructured;
+  LENS_FN.ai = lensAI;
+  LENS_FN.terms = lensTerms;
+  LENS_FN.discovery = lensDiscovery;
+  LENS_FN.tools = lensTools;
+  LENS_FN.nlweb = lensNlweb;
+  LENS_FN.markdown = lensMarkdownTab;
+
   function renderMachine() {
     // Header no longer repeats the lens name: the tab strip inside the pane
     // carries it. Must match machineHeader in _worker.js/lens.js renderLensShell.
@@ -2434,28 +2440,7 @@
     if (!data) {
       return;
     }
-    // own-property lookup: `lens` comes off the tab strip and the URL, and a bare
-    // object literal still inherits Object.prototype, so lens="toString" or
-    // "constructor" resolves to a truthy inherited function that the || never
-    // sees and fn() then calls. Nothing dangerous comes back, just "[object
-    // Object]" where a lens should be — but the fallback exists precisely so an
-    // unknown lens name lands on lensAnatomy, and inheritance quietly voids it.
-    var LENS_FN = Object.create(null);
-    LENS_FN.readiness = lensReadiness;
-    LENS_FN.anatomy = lensAnatomy;
-    LENS_FN.reader = lensReader;
-    LENS_FN.wire = lensWire;
-    LENS_FN.structured = lensStructured;
-    LENS_FN.ai = lensAI;
-    LENS_FN.terms = lensTerms;
-    LENS_FN.discovery = lensDiscovery;
-    LENS_FN.tools = lensTools;
-    LENS_FN.nlweb = lensNlweb;
-    LENS_FN.markdown = lensMarkdownTab;
-    var candidate = Object.prototype.hasOwnProperty.call(LENS_FN, lens) ? LENS_FN[lens] : null;
-    // Capability probe on a caller-supplied callback, not a parsed value.
-    // oxlint-disable-next-line no-restricted-syntax
-    var fn = typeof candidate === "function" ? candidate : lensAnatomy;
+    var fn = LENS_FN[lens] || lensAnatomy;
     var body = view === "machine" ? lensFocus() + fn() : view === "delta" ? deltaView() : fn();
     // the dollar thesis rides above every scanned lens except Delta (which runs its
     // own no-score narrative). Machine view already leads with the briefing/trace.
@@ -2502,7 +2487,7 @@
     var scoreBtn = machineBody.querySelector(".lx-verdict-score") || (machineTop && machineTop.querySelector(".lx-verdict-score"));
     if (scoreBtn)
       scoreBtn.addEventListener("click", () => {
-        setLens("readiness");
+        selectPane(view, "readiness");
       });
     if (lens === "readiness" && view !== "delta") setTimeout(ensureReadinessSources, 0);
   }
@@ -2535,7 +2520,7 @@
   // paints over site B's. A wire trace takes long enough that a second URL
   // mid-run is the normal case. Each caller supplies only what differs: which
   // island, how to start it, and what a reply or a failure leaves behind.
-  // `current` is an extra check on top of the URL (NLWeb's question). A reply
+  // `current` is an extra check on top of scan identity (NLWeb's question). A reply
   // it rejects still releases the busy flag it set, then asks again for what is
   // current: lens_run_tab writes a new question mid-flight and its starter no-ops
   // while busy, so dropping the reply left the tab "asking…" until the next scan.
@@ -3528,7 +3513,6 @@
     if (activeScan) return;
     var primers = {
       readiness: {
-        title: "Readiness",
         note: "Three opinions, kept separate until the arithmetic: standards, observed access, and recovered content.",
         rows: [
           "Cloudflare's independent Agent Readiness level",
@@ -3537,12 +3521,10 @@
         ],
       },
       anatomy: {
-        title: "Anatomy",
         note: "The response surface a machine can read without interpreting the page.",
         rows: ["status, content type, and payload size", "headings, links, images, and readable text", "headers and accessibility clues"],
       },
       reader: {
-        title: "Reader's guess",
         note: "What a reader-mode extractor thinks this page is, and how much of it that costs.",
         rows: [
           "Readability's extraction, from its own Worker",
@@ -3551,12 +3533,10 @@
         ],
       },
       wire: {
-        title: "What it costs",
         note: "Every request the page makes, and how much of the weight belongs to somebody else.",
         rows: ["the third-party share of transfer bytes", "every host that received a request", "the load in order, recorded over CDP"],
       },
       structured: {
-        title: "Structured",
         note: "The entities and relationships a parser can lift from the markup.",
         // "RDFa, microdata" rather than "Microdata, RDFa": glossify matches
         // case-SENSITIVELY on purpose (it is what keeps Cloudflare's "Agent
@@ -3566,32 +3546,26 @@
         rows: ["JSON-LD and Schema.org entities", "RDFa, microdata, and microformats", "Open Graph and Twitter preview fields"],
       },
       ai: {
-        title: "AI view",
         note: "The compact representation and crawler signals available to a model.",
         rows: ["best-effort Markdown rendering", "robots and AI-specific directives", "token cost and a cleaner alternate surface"],
       },
       terms: {
-        title: "Terms",
         note: "What a site asks of crawlers, what it enforces, and whether access is priced.",
         rows: ["per-bot robots.txt verdicts", "Content-Signal and TDM reservations", "the observed AadharshBot fetch and any wall"],
       },
       discovery: {
-        title: "Discovery",
         note: "The doors an agent can find before it has to drive the human page.",
         rows: ["robots.txt, sitemap.xml, and llms.txt", "feeds and API/action descriptions", "MCP, NLWeb, WebMCP, and agent-card hints"],
       },
       tools: {
-        title: "What it accepts",
         note: "The MCP tools this origin lists, read and never called.",
         rows: ["each tool's name and inputSchema", "a form built from that schema", "the JSON-RPC call an agent would send"],
       },
       nlweb: {
-        title: "What it answers",
         note: "One real question to the origin's NLWeb /ask door, graded against NLWeb's result contract.",
         rows: ["the answer the door sends back", "whether its results are ones an agent can use", "a door that answers 200 with nothing usable"],
       },
       markdown: {
-        title: "What agents get",
         note: "The Accept header seven named agent clients send, replayed, and what each one got back.",
         rows: ["who gets Markdown and who gets HTML", "a bare text/markdown request against real clients' headers", "the content type each reply claims"],
       },
@@ -3607,7 +3581,7 @@
       // terms in eleven words. Same rule as section() captions, which is that
       // our own sentences carry their own definitions.
       "<h3>" +
-      esc(LENS_LABEL[lens] || p.title) +
+      esc(LENS_LABEL[lens] || LENS_LABEL.anatomy) +
       "</h3><p>" +
       glossify(esc(p.note)) +
       "</p><ul>" +
@@ -3636,9 +3610,7 @@
   function updateDeltaCount() {
     var el = document.getElementById("lx-delta-n");
     if (!el) return;
-    var n = Object.keys(counterfactuals).filter((key) => {
-      return counterfactuals[key];
-    }).length;
+    var n = activeSwitches().length;
     el.textContent = n ? String(n) : "";
   }
 
@@ -3654,8 +3626,7 @@
       b.setAttribute("aria-checked", active ? "true" : "false");
     });
     updateDeltaCount();
-    syncRoving();
-    if (humanH && !data) {
+    if (humanH && !humanPage) {
       humanH.innerHTML = view === "delta" ? "Human view &middot; baseline" : "Human view &middot; the live page";
     }
     if (machineH && !data) {
@@ -3663,46 +3634,32 @@
     }
   }
 
-  // View and lens switches only replace content inside the existing page window,
-  // so they apply it directly. A same-document View Transition was tried and
-  // dropped: it had to be defused case by case (setVsChrome flipped its flag
-  // outside the callback because syncUrl read it synchronously, and setLens
-  // turned the animation off outright), so every caller was already steering
-  // toward no transition.
-  function setView(v, writeHistory?: any) {
-    if (["both", "human", "machine", "browser", "delta"].indexOf(v) < 0) v = "both";
-    view = v;
-    try {
-      localStorage.setItem("lx-mode", v);
-    } catch (e) {
-      // Storage throws in private mode and when full; the choice then lasts this visit only.
-    }
-    if (writeHistory !== false) syncUrl(true);
-    panes.className = "lx-panes is-" + v;
-    updateModeUi();
-    if (data) {
-      renderMachine();
-      renderBrowser();
-      renderStatus();
-    } else {
-      renderIdleLens();
-      renderBrowser();
-    }
-  }
-  function setLens(l, writeHistory?: any) {
-    lens = l;
-    if (writeHistory !== false) syncUrl(true);
-    [].forEach.call(document.querySelectorAll(".lx-tab"), (b) => {
-      var active = b.getAttribute("data-lens") === l;
-      b.classList.toggle("is-on", active);
-      b.setAttribute("aria-selected", active ? "true" : "false");
+  // Commit a view and tab together. A tab click from Delta changes both
+  // and must create only one history entry and one machine-pane render.
+  function selectPane(nextView: string, nextLens: string, writeHistory = true) {
+    const updateView = !writeHistory || nextView !== view;
+    view = views.includes(nextView) ? nextView : "both";
+    lens = lenses.includes(nextLens) ? nextLens : "anatomy";
+    if (writeHistory) syncUrl(true);
+    tabButtons.forEach((button) => {
+      const active = button.dataset.lens === lens;
+      button.classList.toggle("is-on", active);
+      button.setAttribute("aria-selected", String(active));
     });
+    if (updateView) {
+      try {
+        localStorage.setItem("lx-mode", view);
+      } catch {
+        // A blocked storage write leaves the selection local to this visit.
+      }
+      panes.className = "lx-panes is-" + view;
+      updateModeUi();
+      renderBrowser();
+      if (humanPage) renderStatus(humanPage);
+    }
     syncRoving();
     if (data) renderMachine();
-    else {
-      updateModeUi();
-      renderIdleLens();
-    }
+    else renderIdleLens();
   }
 
   form.addEventListener("submit", (e) => {
@@ -3741,17 +3698,11 @@
     });
   [].forEach.call(document.querySelectorAll(".lx-seg"), (b) => {
     b.addEventListener("click", () => {
-      setView(b.getAttribute("data-view"));
+      selectPane(b.getAttribute("data-view"), lens);
     });
   });
-  [].forEach.call(document.querySelectorAll(".lx-tab"), (b) => {
-    b.addEventListener("click", () => {
-      // Delta ignores the lens (it runs its own no-score narrative), so picking a
-      // lens while in Delta looked like a dead click. Treat it as "show me that
-      // evidence": drop back to Compare with the chosen lens selected.
-      if (view === "delta") setView("both");
-      setLens(b.getAttribute("data-lens"));
-    });
+  tabButtons.forEach((button) => {
+    button.addEventListener("click", () => selectPane(view === "delta" ? "both" : view, button.dataset.lens || "anatomy"));
   });
 
   // Arrow keys, Home and End move through the view radios and the lens tabs, the
@@ -3851,10 +3802,9 @@
       var toLens = b.getAttribute("data-goto-lens");
       var toView = b.getAttribute("data-goto-view");
       if (toLens) {
-        if (view !== "both" && view !== "machine") setView("both");
-        setLens(toLens);
+        selectPane(view === "machine" ? view : "both", toLens);
       } else if (toView) {
-        setView(toView);
+        selectPane(toView, lens);
       }
     });
   });
@@ -3862,15 +3812,14 @@
   var urlState = readUrlState();
   try {
     var savedView = localStorage.getItem("lx-mode");
-    if (["both", "human", "machine", "browser", "delta"].indexOf(savedView) >= 0) view = savedView;
+    if (savedView && views.includes(savedView)) view = savedView;
   } catch (e) {
     // Storage throws in private mode and when blocked; the view keeps its default.
   }
   if (urlState.view !== "both") view = urlState.view;
   if (urlState.lens !== "anatomy") lens = urlState.lens;
   counterfactuals = urlState.counterfactuals;
-  setView(view, false);
-  setLens(lens, false);
+  selectPane(view, lens, false);
 
   window.addEventListener("popstate", () => {
     var state = readUrlState();
@@ -3896,14 +3845,9 @@
       // bare /lens reads exactly like arriving at one
       humanBody.innerHTML =
         '<div class="lx-empty">Paste any URL above.<span>You get the page a person sees, the raw file a machine gets instead, and what that difference costs.</span></div>';
-      machineBody.innerHTML =
-        '<div class="lx-empty">What the machine actually receives.<span>The raw file, the rules it is handed, and the bill for reading them.</span></div>';
-      if (machineTop) machineTop.innerHTML = "";
-      renderBrowser();
       statusBar.innerHTML = "<span>Idle. Nothing is fetched until you ask, and then just once, server-side, with no logging.</span>";
     }
-    setView(view, false);
-    setLens(lens, false);
+    selectPane(view, lens, false);
   });
 
   // deep link: /lens?url=… autoruns. Speculation safety: an autorun fires a
@@ -3989,9 +3933,7 @@
       machineTabAnswers: LENS_LABEL[lens] || lens,
       agentReadyScore: field && field.overall != null ? field.overall : null,
       comparing: vsMode ? { left: urlInput.value || null, right: vsInput ? vsInput.value : null, loaded: !!vsData } : null,
-      deltaSwitchesOn: Object.keys(counterfactuals).filter((k) => {
-        return counterfactuals[k];
-      }),
+      deltaSwitchesOn: activeSwitches(),
       // Which opt-in panes actually hold a result. An agent that skips this asks
       // for a reading the person has not paid for yet.
       tabsWithData: {
@@ -4007,7 +3949,6 @@
     };
   }
 
-  var tabs = Object.keys(LENS_LABEL);
   wmBridge.installHandlers({
     lens_scan: (args) => {
       var url = String((args && args.url) || "").trim();
@@ -4048,14 +3989,8 @@
       var tab = args && args.tab ? String(args.tab) : "";
       if (!pane && !tab) return wmErr("Give a pane, a tab, or both.");
       if (pane && WM_VIEWS.indexOf(pane) < 0) return wmErr("Unknown pane " + pane + ". Try one of: " + WM_VIEWS.join(", ") + ".");
-      if (tab && tabs.indexOf(tab) < 0) return wmErr("Unknown tab " + tab + ". Try one of: " + tabs.join(", ") + ".");
-      // Order matters: setView("both") is what Delta needs before a lens
-      // selection means anything, which is the same rule the tab row uses.
-      if (pane) setView(pane);
-      if (tab) {
-        if (view === "delta" && !pane) setView("both");
-        setLens(tab);
-      }
+      if (tab && lenses.indexOf(tab) < 0) return wmErr("Unknown tab " + tab + ". Try one of: " + lenses.join(", ") + ".");
+      selectPane(pane || (view === "delta" ? "both" : view), tab || lens);
       return wmOk(wmScreen());
     },
     lens_run_tab: (args) => {
@@ -4072,7 +4007,7 @@
         var box = machineBody.querySelector<HTMLInputElement>("#lx-nlweb-q");
         if (box) box.value = nlwebQuery;
       }
-      setLens(tab);
+      selectPane(view, tab);
       starter();
       var pending = {
         reader: () => {
@@ -4109,7 +4044,6 @@
       if (!data) return wmErr("Nothing is on screen yet. Call lens_scan first.");
       var on = args ? args.on : undefined;
       counterfactuals[key] = on === true || on === false ? on : !counterfactuals[key];
-      updateDeltaCount();
       syncUrl(true);
       renderMachine();
       return wmOk(wmScreen());

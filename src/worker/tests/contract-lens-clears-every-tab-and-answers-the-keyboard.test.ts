@@ -8,7 +8,7 @@
 // good. One clearScanResults() now covers every tab, and the first test fails
 // when a tab adds a result or busy flag the reset does not clear.
 import { assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
-import { renderLensShell } from "../lens.ts";
+import { LENS_TAB_ORDER, renderLensShell } from "../lens.ts";
 
 const client = readFileSync("./src/client/lens.ts", "utf8");
 
@@ -26,11 +26,9 @@ test("a new scan, an error and Back clear every tab's result and busy flag", () 
 });
 
 test("every lens tab has its own idle primer", () => {
-  const labelBlock = client.match(/var LENS_LABEL = \{([\s\S]*?)\};/)?.[1];
   const primers = client.match(/var primers = \{([\s\S]*?)\n {4}\};/)?.[1];
-  assert.ok(labelBlock && primers, "LENS_LABEL and the idle primers are where this test reads them");
-  const labels = [...labelBlock.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]);
-  const without = labels.filter((k) => !new RegExp(`^ {6}${k}: \\{`, "m").test(primers));
+  assert.ok(primers);
+  const without = LENS_TAB_ORDER.filter((k) => !new RegExp(`^ {6}${k}: \\{`, "m").test(primers));
   assert.deepEqual(without, [], "a tab with no primer shows Anatomy's");
 });
 
@@ -52,7 +50,11 @@ test("arrow keys, Home and End move through the views and the lens tabs", () => 
   for (const key of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"]) assert.ok(client.includes(`"${key}"`), `${key} is handled`);
   // roving tabindex: only the selected item is in the Tab order, after every change
   assert.match(client, /b\.setAttribute\("tabindex", b\.classList\.contains\("is-on"\) \? "0" : "-1"\)/);
-  assert.equal((client.match(/^\s+syncRoving\(\);$/gm) ?? []).length, 2, "updateModeUi() and setLens() keep the Tab order on the selection");
+  const selection = client.match(/function selectPane\([\s\S]*?\n {2}\}/)?.[0];
+  assert.ok(selection);
+  assert.match(selection, /aria-selected[\s\S]*updateModeUi\(\);[\s\S]*syncRoving\(\);/, "sync after setting both the tab and the view");
+  assert.equal((selection.match(/syncRoving\(\);/g) ?? []).length, 1);
+  assert.equal((selection.match(/renderMachine\(\);/g) ?? []).length, 1);
 });
 
 // The same pass folded five lazy-tab loaders into runLazyTab(). Each copy had

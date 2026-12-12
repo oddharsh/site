@@ -50,3 +50,14 @@ test("Lens shares body boundaries while preserving distinct text and Markdown ru
   assert.equal(lensText(html), "menu A B & C ' A &lt;");
   assert.equal(lensMarkdown(html, "https://example.com/"), "A B & C ' A &lt;");
 });
+
+test("Lens counts only the displayed text and caps the raw preview independently", async () => {
+  const { lensTextPreview } = await import("../lens-document.ts");
+  const raw = "x".repeat(80001);
+  const plain = "one ".repeat(6000) + "hidden";
+  const preview = lensTextPreview(raw, plain);
+  assert.equal(preview.rawHtml.length, 80000);
+  assert.equal(preview.text, plain.slice(0, 24000));
+  assert.equal(preview.wordCount, 6000);
+  assert.equal(lensTextPreview("", "").wordCount, 0);
+});

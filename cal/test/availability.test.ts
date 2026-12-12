@@ -8,7 +8,7 @@
 // fake timers, which were unreliable under the workers runtime and are not
 // worth reintroducing on the host.
 import { describe, it, expect, mock, afterEach, setSystemTime } from "bun:test";
-import { fetchBusySWR, generateSlots, CAL_FRESH_MS, TZ_HELPERS_FOR_TEST } from "../src/availability.ts";
+import { bookingKeys, fetchBusySWR, generateSlots, CAL_FRESH_MS, TZ_HELPERS_FOR_TEST } from "../src/availability.ts";
 import { routeFetch } from "../../tools/lib/fetch-routes.ts";
 
 const TZ = "America/New_York";
@@ -300,4 +300,14 @@ it("walks unsorted, overlapping and adjacent conflicts without mutating the cale
   const expected = slots.filter((slot) => ![...busy, ...bookings].some((other) => slot.start < other.end && slot.end > other.start));
   expect(generateSlots(baseEnv, busy, bookings)).toEqual(expected);
   expect({ busy, bookings }).toEqual(original);
+});
+
+it("uses the ledger's date and week keys across year and daylight-saving boundaries", () => {
+  const { ymd, yw } = TZ_HELPERS_FOR_TEST;
+  for (const tz of [TZ, "UTC", "Asia/Kathmandu"]) {
+    for (const stamp of ["2026-01-01T00:10:00Z", "2026-03-08T07:00:00Z", "2026-11-01T06:00:00Z", "2026-12-31T23:59:59Z"]) {
+      const ms = Date.parse(stamp);
+      expect(bookingKeys(ms, tz)).toEqual({ day: ymd(ms, tz), week: yw(ms, tz) });
+    }
+  }
 });

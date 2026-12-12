@@ -85,7 +85,7 @@ const rosterCounts = `SELECT event_id,
 export function queryEvents(d) {
   return d
     .prepare(
-      `SELECT e.id, e.name, e.start_at, e.location, e.url, e.user_status, e.cover_url,
+      `SELECT e.id, e.name, e.start_at, e.location, e.url, e.user_status,
       ${contributors} AS contributors FROM events e ORDER BY e.start_at ASC`,
     )
     .all();

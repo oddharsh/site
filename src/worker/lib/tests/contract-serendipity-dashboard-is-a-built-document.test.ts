@@ -248,3 +248,34 @@ test("event detail pages ship the same UTC time markup and client as the dashboa
   assert.match(body, /<script src="\/serendipity.js" defer><\/script>/);
   assert.match(await renderSerendipityPage().text(), /<script src="\/serendipity.js" defer><\/script>/);
 });
+
+test("both contribution forms reject oversized and malformed bodies before writing", async () => {
+  await withCache(async (_cache, ctx) => {
+    for (const path of ["cookies", "add-event"]) {
+      for (const [length, reason] of [
+        ["99999999", "That form was too large"],
+        ["1", "Couldn't read the form"],
+      ]) {
+        const request = new Request("https://aadhar.sh/serendipity/" + path, {
+          method: "POST",
+          body: "x",
+          headers: { "content-length": length, "content-type": "text/plain" },
+        });
+        const response = await handleSerendipity(request, { SERENDIPITY_DB: {} }, ctx);
+        assert.equal(response.status, 303);
+        assert.equal(response.headers.get("location"), "/serendipity/contribute?msg=" + encodeURIComponent(reason));
+      }
+    }
+  });
+});
+
+test("a file in the links field does not become a Luma URL", async () => {
+  await withCache(async (_cache, ctx) => {
+    const body = new FormData();
+    body.append("links", new Blob(["https://lu.ma/example"]), "links.txt");
+    const request = new Request("https://aadhar.sh/serendipity/add-event", { method: "POST", body });
+    const response = await handleSerendipity(request, { SERENDIPITY_DB: {} }, ctx);
+    assert.equal(response.status, 303);
+    assert.match(decodeURIComponent(response.headers.get("location") || ""), /Paste at least one Luma event/);
+  });
+});
