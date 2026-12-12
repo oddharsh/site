@@ -18,7 +18,7 @@
     "src/worker/image-tools.ts": 3,
     "src/worker/lens-nlweb.ts": 1,
     "src/worker/lens-wire.ts": 12,
-    "src/worker/lens.ts": 6,
+    "src/worker/lens.ts": 2,
     "src/worker/lib/assets.ts": 1,
     "src/worker/lib/photo-grid.ts": 1,
     "src/worker/lib/tests/contract-reading-somebody-else-s-site.test.ts": 1,
