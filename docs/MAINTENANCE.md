@@ -280,6 +280,29 @@ before the soonest `exp`. Either answer clears it:
    writes D1, because CI's Cloudflare token is read-only.
    [Release a change](#release-a-change) has the detail.
 
+### When a stacked PR blocks promotion
+
+After the parent merges, verify that the child targets `main` and its diff
+contains only the intended changes before merging it. In the
+[failed promotion after #2199 and #2205](https://github.com/oddharsh/site/actions/runs/48911999640),
+both commits reached `main`, but GitHub still listed the parent branch as
+the base of #2205.
+
+If promotion refuses a green CI commit, compare its SHA with the current
+tip and inspect the PRs GitHub associates with that tip.
+
+```sh
+git fetch origin main production
+git log --oneline origin/production..origin/main
+gh api "repos/oddharsh/site/commits/$(git rev-parse origin/main)/pulls" \
+  --jq '.[] | [.number, .base.ref, .merged_at]'
+```
+
+If `main` has advanced, follow CI for the newer commit. If the tip has no
+merged PR with base `main`, retries and manual dispatch hit the same guard.
+Review the full pending range before merging the next reviewed PR directly
+into `main`. Follow its CI and promotion through the live checks in step 4.
+
 ### Auxiliary Workers deploy themselves (from 2026-10-05)
 
 cf-garage, lwe-ask, lens-reader and aadhar-counter each get their own Workers
