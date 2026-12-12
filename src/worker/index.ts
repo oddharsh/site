@@ -27,7 +27,7 @@ import { serveBuiltPage } from "./lib/built-page.ts";
 import { repoTwinRedirect } from "./lib/repo-twins.ts";
 import { BOT_UA, handleSignatureDirectory, withBotPolicyCache } from "./lib/botauth.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
-import { HOMEPAGE_DISCOVERY_LINK } from "./lib/security.ts";
+import { HOMEPAGE_DISCOVERY_LINK, offersDictionary, withDictionaryOffer } from "./lib/security.ts";
 import { isLinkPreviewBot, previewCardHtml, WORK_CALENDAR_CARD } from "./lib/link-preview.ts";
 import { ogVideoFor, serveOgVideo, withOgVideo } from "./lib/og-video.ts";
 import { wantsMarkdown } from "./lib/http.ts";
@@ -93,6 +93,8 @@ export { CensusWorkflow } from "./census-workflow.ts";
 // The named entrypoint is the only one configured to consult Workers Cache in
 // production. A cache hit returns before this method runs; a miss gets the
 // exact same dispatcher, security headers, and observability as the gateway.
+// A hit carries the Link header of whichever request filled it, so the default
+// entrypoint restamps the dictionary offer for this request (gotcha 139).
 export class CachedPages extends WorkerEntrypoint<Env> {
   async fetch(request) {
     return serveWorkerRequest(request, this.env, this.ctx);
@@ -103,7 +105,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (isEdgeCacheable(request, url) && ctx.exports?.CachedPages) {
-      return ctx.exports.CachedPages.fetch(request);
+      return withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request));
     }
     return serveWorkerRequest(request, env, ctx, url);
   },

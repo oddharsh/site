@@ -281,6 +281,7 @@ export function derivePhotoPool(index: PhotoIndexMap, hashes: ThumbHashMap) {
 }
 
 export const PHOTO_POOL = derivePhotoPool(photoIndex, thumbHashes);
+const manifestByStem = new Map(PHOTO_POOL.map((photo) => [photo.stem, photo]));
 
 // The pool the homepage draws from and /photos lists: everything that is NOT in
 // an album. Album photos stay in PHOTO_POOL (the manifest, the query utility and
@@ -453,39 +454,61 @@ async function getPhotoSearchIndex(env): Promise<PhotoSearchIndex | null> {
   }
 }
 
+const photoDate = (record: PhotoRecord) =>
+  String(record.date || "")
+    .slice(0, 10)
+    .replaceAll(":", "-");
+
+function normalizePhotoQuery(options: PhotoQueryOptions) {
+  const { textMax, dateMax } = PHOTO_QUERY_LIMITS;
+  const bounded = (value: PhotoQueryValue | undefined, max: number) =>
+    String(value || "")
+      .trim()
+      .slice(0, max);
+  const text = (value?: PhotoQueryValue) => bounded(value, textMax).toLowerCase();
+  return {
+    q: text(options.q),
+    camera: text(options.camera),
+    lens: text(options.lens),
+    film: text(options.film),
+    recipe: text(options.recipe),
+    from: bounded(options.from, dateMax),
+    to: bounded(options.to, dateMax),
+  };
+}
+
+function matchesField(value: PhotoQueryValue | undefined, filter: string) {
+  return (
+    !filter ||
+    String(value || "")
+      .toLowerCase()
+      .includes(filter)
+  );
+}
+
+// Every structured filter must match. Only free text participates in ranking.
+function matchesPhoto(record: PhotoRecord, { camera, lens, film, recipe, from, to }: ReturnType<typeof normalizePhotoQuery>) {
+  if (!matchesField(record.camera, camera) || !matchesField(record.lens, lens) || !matchesField(record.film, film)) return false;
+  if (recipe) {
+    const card = Object.entries(record.recipe || {})
+      .map(([k, v]) => `${k}: ${asScalarText(v)}`)
+      .join("\n")
+      .toLowerCase();
+    if (!card.includes(recipe)) return false;
+  }
+  if (!from && !to) return true;
+  const date = photoDate(record);
+  if (from && date < from) return false;
+  if (to && date > to) return false;
+  return true;
+}
+
 // Shared photo query used by /photos/query.json and the site MCP tool. GPS and
 // other unlisted EXIF fields never cross this boundary, even if the source
 // metadata grows later.
 export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = null) {
-  const { textMax, dateMax } = PHOTO_QUERY_LIMITS;
-  const q = String(options.q || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const camera = String(options.camera || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const lens = String(options.lens || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const film = String(options.film || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  // `recipe` matches anywhere in the derived card ("DR400", "Acros", "+2 Red"),
-  // so one param answers "which shots used this look?" without a client-side scan.
-  const recipe = String(options.recipe || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const from = String(options.from || "")
-    .trim()
-    .slice(0, dateMax);
-  const to = String(options.to || "")
-    .trim()
-    .slice(0, dateMax);
+  const query = normalizePhotoQuery(options);
+  const { q } = query;
   const limit = clampParam(options.limit, PHOTO_QUERY_LIMITS.limitDefault, PHOTO_QUERY_LIMITS.limitMax);
   const offset = clampParam(options.offset, 0, PHOTO_QUERY_LIMITS.offsetMax, 0);
   const [metadata, altMap, hashes, semantics, bakedIndex] = await Promise.all([
@@ -495,53 +518,13 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
     getStaticPhotoJson<Record<string, { terms?: unknown }> | null>(env, "images/semantics.json", null),
     q ? getPhotoSearchIndex(env) : null,
   ]);
-  const manifestByStem = new Map(PHOTO_POOL.map((photo) => [photo.stem, photo]));
 
-  // The structured parameters are FILTERS and stay exact — a caller asking for
-  // lens "XF27mm" wants that lens, not the closest thing to it. Only `q` is
-  // ranked. Mixing the two would make a filter negotiable, which is the one
-  // property a filter has.
-  const kept = Object.entries(metadata || {}).filter(([, record]) => {
-    if (
-      camera &&
-      !String(record.camera || "")
-        .toLowerCase()
-        .includes(camera)
-    )
-      return false;
-    if (
-      lens &&
-      !String(record.lens || "")
-        .toLowerCase()
-        .includes(lens)
-    )
-      return false;
-    if (
-      film &&
-      !String(record.film || "")
-        .toLowerCase()
-        .includes(film)
-    )
-      return false;
-    if (recipe) {
-      const card = Object.entries(record.recipe || {})
-        .map(([k, v]) => `${k}: ${asScalarText(v)}`)
-        .join("\n")
-        .toLowerCase();
-      if (!card.includes(recipe)) return false;
-    }
-    const date = String(record.date || "")
-      .slice(0, 10)
-      .replaceAll(":", "-");
-    if (from && date < from) return false;
-    if (to && date > to) return false;
-    return true;
-  });
-
+  const kept = Object.entries(metadata || {}).filter(([, record]) => matchesPhoto(record, query));
   const { terms: queryTermList, dropped } = queryTerms(q);
-  let ranked = kept.map(([stem, record]) => ({ stem, record, scored: null }));
+  type Score = Omit<ReturnType<typeof rankPhotoRows>["scored"][number], "stem">;
+  let ranked: { stem: string; record: PhotoRecord; date: string; scored?: Score }[];
   let mode = "filters-only";
-  let common = [];
+  let common: string[] = [];
 
   if (q) {
     const index = bakedIndex ?? buildPhotoSearchIndex(metadata || {}, altMap, semantics);
@@ -557,7 +540,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
       ),
     );
     common = suppressed;
-    const scoredRows = scored.map(({ stem, ...score }) => ({ stem, record: metadata[stem], scored: score }));
+    const scoredRows = scored.map(({ stem, ...score }) => ({ stem, record: metadata[stem], date: photoDate(metadata[stem]), scored: score }));
     // Prefer photos that answer the WHOLE query. Falling straight to a bag of
     // terms would let one strong field on one term outrank a photo that matched
     // every term, which is how "classic chrome bridge" returns chrome bumpers.
@@ -570,19 +553,15 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
     // fact nothing matched at all — a caller deciding whether to broaden its
     // query needs those two apart.
     mode = !queryTermList.length ? "no-terms" : full.length ? "all-terms" : scoredRows.length ? "partial" : "no-match";
+  } else {
+    ranked = kept.map(([stem, record]) => ({ stem, record, date: photoDate(record) }));
   }
 
   // Score first, then newest, then stem. The old ordering was stem-alphabetical,
   // which is filename order — stable, and meaningless to a reader.
-  const dateOf = (record) =>
-    String(record.date || "")
-      .slice(0, 10)
-      .replaceAll(":", "-");
-  ranked.sort(
-    (a, b) => (b.scored?.score || 0) - (a.scored?.score || 0) || compareCodepoints(dateOf(b.record), dateOf(a.record)) || compareCodepoints(a.stem, b.stem),
-  );
+  ranked.sort((a, b) => (b.scored?.score || 0) - (a.scored?.score || 0) || compareCodepoints(b.date, a.date) || compareCodepoints(a.stem, b.stem));
 
-  const rows = ranked.map(({ stem, record, scored }) => {
+  const photos = ranked.slice(offset, offset + limit).map(({ stem, record, scored }) => {
     const manifestPhoto = manifestByStem.get(stem);
     const hash = hashes?.[stem] || {};
     const row: {
@@ -624,14 +603,14 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
   ranking.semantic = Boolean(semantics);
 
   return {
-    query: { q, camera, lens, film, recipe, from, to },
+    query,
     // How the result set was arrived at, so a caller can tell a precise answer
     // from a best-effort one without guessing from the scores.
     ranking,
-    total: rows.length,
+    total: ranked.length,
     offset,
     limit,
-    photos: rows.slice(offset, offset + limit),
+    photos,
   };
 }
 

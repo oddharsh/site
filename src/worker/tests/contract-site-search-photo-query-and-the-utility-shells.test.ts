@@ -420,3 +420,14 @@ test("coffee availability reuses the booking slot calculation and returns a safe
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") || "", /^application\/json/);
 });
+
+test("photo pagination preserves global rank, totals and filter-only response shape", async () => {
+  for (const options of [{ q: "classic chrome" }, { film: "classic" }, {}]) {
+    const all = await queryPhotos(rankingEnv(), options);
+    assert.ok(all.total >= 2);
+    for (const offset of [0, 1, all.total]) {
+      const page = await queryPhotos(rankingEnv(), { ...options, offset, limit: 1 });
+      assert.deepEqual(page, { ...all, limit: 1, offset, photos: all.photos.slice(offset, offset + 1) });
+    }
+  }
+});

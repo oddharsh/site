@@ -108,3 +108,5 @@ export async function askRole(request: ReturnType<typeof buildRoleRequest>, env:
 // 2026-10-31 the best one was none.
 export const ATTENDEE_ROLES_DDL =
   "CREATE TABLE IF NOT EXISTS attendee_roles (attendee_id TEXT PRIMARY KEY REFERENCES attendees(id), role TEXT NOT NULL, confidence REAL NOT NULL, probabilities TEXT, model TEXT NOT NULL, input_hash TEXT NOT NULL, classified_at TEXT NOT NULL DEFAULT (datetime('now')))";
+// The bio pass reads its oldest answers first (askOwedBios). Migration 0006.
+export const ATTENDEE_ROLES_STAMP_DDL = "CREATE INDEX IF NOT EXISTS idx_attendee_roles_stamp ON attendee_roles(classified_at)";
