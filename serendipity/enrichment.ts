@@ -1,8 +1,8 @@
 import { jsonResponse } from "../src/worker/lib/http.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { EVENT_TAGS_DDL, askClef, buildTagRequest, tagInputHash } from "./event-tags.ts";
-import { ATTENDEE_COMPANIES_DDL, COMPANY_MAX_P_NULL, COMPANY_MODEL, askClairic, buildCompanyRequest } from "./companies.ts";
-import { ATTENDEE_ROLES_DDL, ROLE_MODEL, askRole, buildRoleRequest } from "./roles.ts";
+import { ATTENDEE_COMPANIES_DDL, ATTENDEE_COMPANIES_STAMP_DDL, COMPANY_MAX_P_NULL, COMPANY_MODEL, askClairic, buildCompanyRequest } from "./companies.ts";
+import { ATTENDEE_ROLES_DDL, ATTENDEE_ROLES_STAMP_DDL, ROLE_MODEL, askRole, buildRoleRequest } from "./roles.ts";
 import { adminRefusal } from "./admin.ts";
 
 // ── event tags: Clef's topic + format, decided once and stored ──────────────
@@ -110,6 +110,12 @@ export async function handleTag(request, env, d) {
 const BIO_PASS_DEFAULT = 40;
 const BIO_PASS_MAX = 45;
 const BIO_PASS_SCAN = 300;
+
+// The people a bio pass can ask about, for askOwedBios. Its WHERE must match
+// the query's word for word, or SQLite won't use it. Migration 0006.
+export const ATTENDEE_BIO_INDEX_DDL =
+  "CREATE INDEX IF NOT EXISTS idx_attendees_bio ON attendees(id, bio_short) WHERE bio_short IS NOT NULL AND trim(bio_short) <> ''";
+
 // Eight in flight, the width the baseline tools measured with no failures.
 // clef.ts records "Capacity temporarily exceeded" at 29 concurrent calls.
 const BIO_PASS_WIDTH = 8;
@@ -127,18 +133,32 @@ async function askOwedBios<Q extends object, P>(
     ask: (request: Q) => Promise<{ prediction: P } | { error: string }>;
   },
 ) {
-  const rows = await d
+  // The three groups of the order above, each its own branch so each reads
+  // only its own rows: upcoming rosters from idx_events_start (the date bound
+  // lets the index narrow; the datetime test is the real one), never-asked
+  // bios from idx_attendees_bio, oldest answers from the stamp index. Sorting
+  // one join of the whole pool read 42,255 D1 rows a call on 2026-12-11; this
+  // read 6,738 on a copy of the same data, 14,981 once nothing is never-asked.
+  // The upcoming people come round again in the second branch, so the first
+  // copy wins.
+  const BIO = "a.bio_short IS NOT NULL AND trim(a.bio_short) <> ''";
+  const neverAsked = `NOT EXISTS (SELECT 1 FROM ${pass.table} c WHERE c.attendee_id = a.id)`;
+  const picked = await d
     .prepare(
-      `SELECT a.id, a.bio_short, c.input_hash
-       FROM attendees a LEFT JOIN ${pass.table} c ON c.attendee_id = a.id
-      WHERE a.bio_short IS NOT NULL AND trim(a.bio_short) <> ''
-      ORDER BY (c.attendee_id IS NULL) DESC,
-               (c.attendee_id IS NULL AND EXISTS (SELECT 1 FROM event_attendees ea JOIN events e ON e.id = ea.event_id
-                        WHERE ea.attendee_id = a.id AND datetime(e.start_at) >= datetime('now'))) DESC,
-               c.${pass.stamp} ASC
-      LIMIT ?`,
+      `SELECT id, bio_short, input_hash FROM (
+         SELECT * FROM (SELECT a.id, a.bio_short, NULL AS input_hash
+             FROM events e CROSS JOIN event_attendees ea ON ea.event_id = e.id CROSS JOIN attendees a ON a.id = ea.attendee_id
+            WHERE e.start_at >= date('now', '-1 day') AND datetime(e.start_at) >= datetime('now') AND ${BIO} AND ${neverAsked}
+            LIMIT ?1)
+         UNION ALL SELECT * FROM (SELECT a.id, a.bio_short, NULL FROM attendees a WHERE ${BIO} AND ${neverAsked} LIMIT ?1)
+         UNION ALL SELECT * FROM (SELECT a.id, a.bio_short, c.input_hash
+             FROM ${pass.table} c CROSS JOIN attendees a ON a.id = c.attendee_id
+            WHERE ${BIO} ORDER BY c.${pass.stamp} ASC LIMIT ?1))
+       LIMIT ?1`,
     )
     .all(BIO_PASS_SCAN);
+  type Picked = { id: string; bio_short: string; input_hash: string | null };
+  const rows = [...new Map<string, Picked>(picked.map((r: Picked) => [r.id, r])).values()];
   const owed: { id: string; request: Q; hash: string }[] = [];
   for (const r of rows) {
     const request = pass.build(r.bio_short);
@@ -162,7 +182,7 @@ async function askOwedBios<Q extends object, P>(
 
 export async function extractCompanies(d, env, limit) {
   if (!env?.AI) return { skipped: "no AI binding" };
-  await d.raw.prepare(ATTENDEE_COMPANIES_DDL).run();
+  await d.raw.batch([ATTENDEE_COMPANIES_DDL, ATTENDEE_COMPANIES_STAMP_DDL, ATTENDEE_BIO_INDEX_DDL].map((sql) => d.raw.prepare(sql)));
   const r = await askOwedBios(d, limit, {
     table: "attendee_companies",
     stamp: "extracted_at",
@@ -191,7 +211,7 @@ export async function extractCompanies(d, env, limit) {
 
 export async function classifyRoles(d, env, limit) {
   if (!env?.AI) return { skipped: "no AI binding" };
-  await d.raw.prepare(ATTENDEE_ROLES_DDL).run();
+  await d.raw.batch([ATTENDEE_ROLES_DDL, ATTENDEE_ROLES_STAMP_DDL, ATTENDEE_BIO_INDEX_DDL].map((sql) => d.raw.prepare(sql)));
   const r = await askOwedBios(d, limit, {
     table: "attendee_roles",
     stamp: "classified_at",

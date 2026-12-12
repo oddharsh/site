@@ -32,7 +32,7 @@ import { MCP_TOOLS, mcpCallTool } from "./mcp-tools.ts";
 export { ROLE_TIERS, roleTier, rolePoints, attendeeScore } from "./attendees.ts";
 export { type CompanySource, withCompanies, type RoleSource, withRoles } from "./queries.ts";
 export { cookieJar, SERENDIPITY_SYNC_LIMITS, fetchEventGuests, mayPruneRoster, parseGuestSyncMark, staleGuestIds } from "./luma.ts";
-export { tagEvents, extractCompanies, classifyRoles, enrichBatchLimit } from "./enrichment.ts";
+export { ATTENDEE_BIO_INDEX_DDL, tagEvents, extractCompanies, classifyRoles, enrichBatchLimit } from "./enrichment.ts";
 export { adminRefusal } from "./admin.ts";
 export {
   guestSweepBudget,
