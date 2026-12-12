@@ -51,7 +51,14 @@ function fakeDb(events: Array<Omit<(typeof EVENTS)[number], "start_at"> & { star
       return {
         bind: (ids?: string) => ({
           all: async () => {
+            if (/FROM events e/.test(sql) && /event_attendees/.test(sql)) {
+              assert.match(sql, /event_contributions/);
+              const selected: string[] = JSON.parse(ids ?? "[]");
+              counted.push(selected);
+              return { results: events.filter(({ id }) => selected.includes(id)) };
+            }
             if (/FROM events e/.test(sql)) {
+              if (!/event_contributions/.test(sql)) return { results: events.map(({ id, start_at, user_status }) => ({ id, start_at, user_status })) };
               assert.doesNotMatch(sql, /event_attendees/);
               return { results: events.map(({ attendee_count, host_count, ...event }) => event) };
             }
