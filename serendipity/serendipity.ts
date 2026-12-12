@@ -22,7 +22,7 @@ import { noteFailure } from "../src/worker/lib/failure-note.ts";
 import { CACHE_EMPTY, CACHE_STATIC, mcpBatchRefusal, mcpCorsHeaders, mcpError, mcpHttpStatus, mcpRequest, mcpServer } from "../src/worker/lib/mcp-protocol.ts";
 import { previewToolRefusal } from "../src/worker/lib/preview.ts";
 import { attendeeScore } from "./attendees.ts";
-import { db, queryEvents, readEventCounts, queryEvent, queryEventAttendees, queryContributors, countContributors } from "./queries.ts";
+import { db, dashboardSchedule, dashboardCards, queryEvent, queryEventAttendees, queryContributors, countContributors } from "./queries.ts";
 import { LIST_CAP, syncEvents, addEventsByLink } from "./luma.ts";
 import { handleTag, extractCompanies, classifyRoles, handleBioPass, handleEnrich } from "./enrichment.ts";
 import { handleSyncDescriptions, handleSync, readSyncHealth, syncHealthLine } from "./sync.ts";
@@ -422,7 +422,7 @@ async function renderDashboardEvents(d, env) {
   // The sync line rides the island rather than the baked shell, so a new
   // reading costs no page re-mint, and a failed read of it costs the line
   // alone rather than the whole list.
-  const [events, contribCount, health] = await Promise.all([queryEvents(d), countContributors(d), readSyncHealth(d).catch(() => null)]);
+  const [events, contribCount, health] = await Promise.all([dashboardSchedule(d), countContributors(d), readSyncHealth(d).catch(() => null)]);
   const sync = health ? syncHealthLine(health) : "";
   if (!events.length) {
     return `<div class="empty">
@@ -433,26 +433,30 @@ async function renderDashboardEvents(d, env) {
   }
   const now = Date.now();
   const PAST_CAP = 30; // past-event cards were ~88% of the payload, mostly unscrolled
-  // stable: surface RSVP'd ('going') events first within each section, so the
-  // real events lead and a past one isn't buried below the cap by the browsed pile.
-  const goingFirst = (arr) => arr.slice().sort((a, b) => Number(b.user_status === "going") - Number(a.user_status === "going"));
-  const upcoming = goingFirst(events.filter((e) => !e.start_at || new Date(e.start_at).getTime() >= now));
-  const pastAll = events
-    .filter((e) => e.start_at && new Date(e.start_at).getTime() < now)
-    .sort((a, b) => new Date(b.start_at).getTime() - new Date(a.start_at).getTime());
-  const past = goingFirst(pastAll).slice(0, PAST_CAP);
+  // Stay in schedule order within each RSVP tier. Invalid dates belong
+  // to neither section, while undated events are upcoming.
+  type ScheduledEvent = { id: string; start_at: string | null; user_status: string | null; _coverHref?: string };
+  const upcoming: ScheduledEvent[] = [];
+  const pastAll: (ScheduledEvent & { start: number })[] = [];
+  for (const event of events) {
+    const start = event.start_at ? Date.parse(event.start_at) : Infinity;
+    if (start >= now) upcoming.push(event);
+    else if (start < now) pastAll.push({ ...event, start });
+  }
+  const goingFirst = (a, b) => Number(b.user_status === "going") - Number(a.user_status === "going");
+  upcoming.sort(goingFirst);
+  pastAll.sort((a, b) => goingFirst(a, b) || b.start - a.start);
+  const past = pastAll.slice(0, PAST_CAP);
   const shown = [...upcoming, ...past];
-  const counts = await readEventCounts(d, shown);
-  const card = (e, isPast) => eventCard({ ...e, ...counts.get(e.id) }, isPast);
-  // sign the cover-proxy URL for every card we actually render (upcoming + the
-  // capped past slice) — not all of pastAll. eventCard reads e._coverHref.
+  const cards = await dashboardCards(d, shown);
   await Promise.all(
-    shown
-      .filter((e) => e.cover_url)
-      .map(async (e) => {
-        e._coverHref = await coverProxyUrl(e.cover_url, env);
-      }),
+    shown.map(async (e) => {
+      const details = cards.get(e.id);
+      if (details?.cover_url) e._coverHref = await coverProxyUrl(details.cover_url, env);
+    }),
   );
+  // A concurrent sync may have removed an event since the schedule read.
+  const card = (e, isPast) => (cards.has(e.id) ? eventCard({ ...e, ...cards.get(e.id) }, isPast) : "");
   return `<p class="lede">${events.length} event${events.length == 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount == 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
       ${upcoming.length ? `<div class="grp" data-grp>Upcoming (${upcoming.length})</div>${upcoming.map((e) => card(e, false)).join("")}` : ""}
       ${pastAll.length ? `<div class="grp" data-grp>Past ${pastAll.length > PAST_CAP ? `(${PAST_CAP} of ${pastAll.length})` : `(${pastAll.length})`}</div>${past.map((e) => card(e, true)).join("")}` : ""}`;

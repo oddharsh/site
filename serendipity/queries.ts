@@ -68,38 +68,51 @@ const WITH_ROLES = { role: "ar.role AS clef_role", join: "LEFT JOIN attendee_rol
 export type RoleSource = typeof WITH_ROLES;
 export const withRoles = (read: (r: RoleSource) => Promise<any>) => withTable("attendee_roles", WITH_ROLES, { role: "NULL AS clef_role", join: "" }, read);
 
-export async function queryEvents(d) {
-  return d
-    .prepare(
-      `SELECT e.id, e.name, e.start_at, e.location, e.url, e.user_status, e.cover_url,
-            (SELECT GROUP_CONCAT(label, char(31)) FROM (
+// MCP searches contributor labels. The dashboard needs them only after
+// it has selected its cards, including cards without any roster entries.
+const contributors = `(SELECT GROUP_CONCAT(label, char(31)) FROM (
                SELECT DISTINCT COALESCE(uc.label, 'unnamed-' || substr(ec.user_key,1,4)) AS label
                  FROM event_contributions ec
                  LEFT JOIN user_cookies uc ON uc.user_key = ec.user_key
-                WHERE ec.event_id = e.id)) AS contributors
-       FROM events e
-      ORDER BY e.start_at ASC`,
-    )
-    .all();
-}
-
-// Search and sort on event metadata, then count guests only for events the
-// caller returns. The event_id index makes that read proportional to those rosters.
-export async function readEventCounts(d, events) {
-  const counts = new Map<string, { attendee_count: number; host_count: number }>();
-  if (!events.length) return counts;
-  const rows = await d
-    .prepare(
-      `SELECT event_id,
+                WHERE ec.event_id = e.id))`;
+const rosterCounts = `SELECT event_id,
               SUM(CASE WHEN is_host = 0 THEN 1 ELSE 0 END) AS attendee_count,
               SUM(CASE WHEN is_host = 1 THEN 1 ELSE 0 END) AS host_count
          FROM event_attendees
         WHERE event_id IN (SELECT value FROM json_each(?))
-        GROUP BY event_id`,
+        GROUP BY event_id`;
+
+export function queryEvents(d) {
+  return d
+    .prepare(
+      `SELECT e.id, e.name, e.start_at, e.location, e.url, e.user_status, e.cover_url,
+      ${contributors} AS contributors FROM events e ORDER BY e.start_at ASC`,
     )
-    .all(JSON.stringify(events.map((e) => e.id)));
-  for (const row of rows) counts.set(row.event_id, row);
-  return counts;
+    .all();
+}
+
+export function dashboardSchedule(d) {
+  return d.prepare("SELECT e.id, e.start_at, e.user_status FROM events e ORDER BY e.start_at ASC").all();
+}
+
+export async function readEventCounts(d, events) {
+  if (!events.length) return new Map();
+  const rows = await d.prepare(rosterCounts).all(JSON.stringify(events.map((e) => e.id)));
+  return new Map(rows.map((row) => [row.event_id, row]));
+}
+
+export async function dashboardCards(d, events) {
+  if (!events.length) return new Map();
+  const ids = JSON.stringify(events.map((e) => e.id));
+  const rows = await d
+    .prepare(
+      `SELECT e.id, e.name, e.location, e.cover_url, ${contributors} AS contributors,
+        counts.attendee_count, counts.host_count
+    FROM events e LEFT JOIN (${rosterCounts}) counts ON counts.event_id = e.id
+    WHERE e.id IN (SELECT value FROM json_each(?))`,
+    )
+    .all(ids, ids);
+  return new Map(rows.map((row) => [row.id, row]));
 }
 
 export async function queryEvent(d, id) {
