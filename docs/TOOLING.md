@@ -12,6 +12,18 @@ command reports all failures without installing or regenerating anything.
 Git dependencies get a presence check only. The frozen install owns their
 resolution. Derivations without reproducible inputs remain advisory.
 
+Four tools, one job each (decided 2026-12-15):
+
+| Job | Owner |
+| --- | --- |
+| Build: bundle, test, typecheck, lint, format | Bun |
+| Deploy, and read what's deployed | cf |
+| Run Worker code, locally and in checks | workerd |
+| Maintenance cf can't do yet | Wrangler, at the [listed callers](../tools/tests/contract-wrangler-runs-only-where-cf-cannot.test.ts) only |
+
+When one of them can't do its job, reproduce the gap on a branch or fork and
+take the fix upstream before adding another tool.
+
 See the [Bun, cf and workerd roadmap](experiments/native-tooling.md) for
 measured removal candidates and the checks each migration needs.
 
