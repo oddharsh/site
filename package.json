@@ -8,6 +8,7 @@
     "build": "bun tools/build.ts",
     "build:equivalence": "bun tools/build-equivalence.ts",
     "dev": "bun tools/dev.ts",
+    "doctor": "bun tools/doctor.ts",
     "deploy:direct": "BUILD_CACHE=0 bun tools/build.ts && bun tools/lib/build-output.ts && cf deploy --prebuilt --provision=false",
     "deploy:version": "BUILD_CACHE=0 bun tools/build.ts && bun tools/lib/build-output.ts && cf workers versions create --prebuilt",
     "bundle:worker": "bun tools/lib/build-output.ts",

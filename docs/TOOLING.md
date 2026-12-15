@@ -4,6 +4,14 @@ Start with `package.json` for commands and dependency declarations. Shared
 Wrangler versions live in its default Bun `catalog`; the root and workspace
 manifests use `catalog:` references. A pin update changes one declaration.
 
+Run `bun run doctor` from the root to diagnose a new checkout. It checks
+the active Bun and Node, lint configuration, root installs, workspace
+Wrangler resolution and derived artifacts. A temporary Worker answers one
+loopback request to check the native binary and its control pipe. The
+command reports all failures without installing or regenerating anything.
+Git dependencies get a presence check only. The frozen install owns their
+resolution. Derivations without reproducible inputs remain advisory.
+
 ## Where a version belongs
 
 | Setting | Canonical source | How it moves |
