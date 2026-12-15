@@ -41,7 +41,6 @@ export const DOC_ALIASES = [
   // an argument about the BROWSER rather than about the library, and the library
   // is the half a lockfile can hold still.
   { prose: "playwright-core", pkg: "playwright-core" },
-  { prose: "everystate", pkg: "everystate" },
   { prose: "acorn", pkg: "acorn" },
   { prose: "@jridgewell/sourcemap-codec", pkg: "@jridgewell/sourcemap-codec" },
 ];
