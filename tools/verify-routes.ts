@@ -420,6 +420,10 @@ const ROUTES = [
   // carries no serendipity schema, so the pool read fails and the fragment
   // answers 503 without the island marker, which is the loader's failure arm.
   { path: "/serendipity", status: 200, ct: "text/html", marker: "data-island=/serendipity/events.html", fullPage: true },
+  // a local D1 has no serendipity tables, so a HEAD that renders live is a 500 here
+  { path: "/serendipity", method: "HEAD", status: 200, ct: "text/html" },
+  { path: "/serendipity", method: "DELETE", status: 405, ct: "application/json", marker: "method_not_allowed" },
+  { path: "/serendipity/mcp-info.src.html", method: "DELETE", status: 405, ct: "application/json", marker: "method_not_allowed" },
   { path: "/serendipity/", status: 301, location: "/serendipity" }, // the slashed-path rule, not a duplicate 200
   { path: "/serendipity/events.html", status: [200, 503], ct: "text/html" },
   // The agents page is a plain bake since 2026-09-25: a fixed tool list, no island.
