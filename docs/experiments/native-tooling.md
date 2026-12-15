@@ -9,15 +9,9 @@ Removing it today would break development and maintenance commands.
 
 ## Next PRs, in order
 
-1. **Move Reader's manual deploy to the existing prebuilt path.** Reuse
-   [the auxiliary bundle writer](../../tools/lib/build-output.ts) and
-   [the deploy wrapper](../../.github/deploy-cf.sh). From the root, test
-   `bun tools/lib/build-output.ts lens-reader`, then run the pinned
-   `cf deploy --prebuilt --dry-run --provision=false` from the Reader
-   directory. This passed at 40.19 KiB gzip. Without `--prebuilt`, the
-   same dry run refused the standalone project for lack of a dev server.
-   Preserve the current deploy's binding and provisioning protections.
-   Keep the separate Reader install and its DOM comparison tests.
+1. **Done: Reader's manual deploy uses the prebuilt path**
+   ([#2235](https://github.com/oddharsh/site/pull/2235)). Keep the separate
+   Reader install and its DOM comparison tests.
 2. **Adopt the next eligible Bun through the existing pin process.** The
    December 15 canary reproduced the build and passed the local gate.
    After the pin lands, replace the ZIP branch in
@@ -31,11 +25,12 @@ Removing it today would break development and maintenance commands.
    which bindings need remote services. The site already runs in bare
    workerd. Revisit the `config/dev` Wrangler declaration and its contract
    test alongside the remaining `cf dev` entry points.
-4. **Port [the Worker test harness](../../tools/test-workerd.ts) to
-   Bun.build.** Compare module edges, selected files, per-file results and
-   host-only stubs against esbuild. Exercise the per-module import.meta
-   rewrites and the planted failures. Removing only the esbuild declaration
-   saves zero lock entries because Wrangler also requires it.
+4. **Done: [the Worker test harness](../../tools/test-workerd.ts) bundles with
+   Bun.build.** On one tree it selected the same 176 test files as esbuild and
+   gave all 1,077 tests the same status. Bun's metafile needs one translation,
+   `importGraph` in [the lane's rules](../../tools/lib/workerd-lane.ts).
+   Dropping the esbuild declaration saves no package record, because Wrangler
+   requires it too.
 5. **Isolate Wrangler's remaining callers.** The
    [caller inventory](../../tools/tests/contract-wrangler-runs-only-where-cf-cannot.test.ts)
    covers the canary harness, version-only secrets, and three consumers

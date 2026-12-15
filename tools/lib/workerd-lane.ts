@@ -49,7 +49,31 @@ const WORKERD_HOST_ERROR =
 export const LOAD = "<load>";
 export const testKey = (file: string, name: string) => `${file} :: ${name}`;
 
-/** Every module reachable from the entries in an esbuild-style import graph. */
+const BUN_RUNTIME = "bun:wrap";
+
+/**
+ * Module to the modules it imports, from a Bun.build metafile. With `splitting`,
+ * a bundled dynamic import is `external` with its output chunk as `path`, and
+ * `entryPoint` names the source module (bun-types documents this; esbuild gives
+ * the source as `path`). Filtering on `external` alone drops every lazy edge,
+ * and with it the tests that reach Worker code only through one. `bun:wrap` is
+ * Bun's own runtime helper: as a node it joins every file that needs it to the
+ * Worker's modules.
+ */
+export function importGraph(metafile: Pick<Bun.BuildMetafile, "inputs">): Record<string, string[]> {
+  const graph: Record<string, string[]> = {};
+  for (const [path, input] of Object.entries(metafile.inputs)) {
+    if (path === BUN_RUNTIME) continue;
+    graph[path] = input.imports.flatMap((i) => {
+      if (i.path === BUN_RUNTIME) return [];
+      if (i.entryPoint !== undefined) return [i.entryPoint];
+      return i.external ? [] : [i.path];
+    });
+  }
+  return graph;
+}
+
+/** Every module reachable from the entries in an import graph. */
 export function reachable(graph: Record<string, string[]>, entries: string[]): Set<string> {
   const seen = new Set<string>();
   const queue = [...entries];

@@ -2,8 +2,11 @@
 // tools/test-workerd.ts runs the contract tests of shipped code a second time
 // inside workerd. These pin the two decisions it makes from tools/lib/workerd-lane.ts:
 // membership (which tests exercise Worker code) and the verdict on each result.
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { assert, test } from "./contract-shared.ts";
-import { inLane, namedImports, reachable, staleGaps, verdict } from "../lib/workerd-lane.ts";
+import { importGraph, inLane, namedImports, reachable, staleGaps, verdict } from "../lib/workerd-lane.ts";
 import type { Gap } from "../lib/workerd-lane.ts";
 
 const WORKER = new Set(["src/worker/index.ts", "src/worker/lib/html.ts"]);
@@ -22,6 +25,26 @@ test("reachable walks every import once, through a cycle, and stops at the graph
   const graph = { a: ["b"], b: ["c", "a"], c: ["missing"], d: ["a"] };
   assert.deepEqual([...reachable(graph, ["a"])], ["a", "b", "c", "missing"]);
   assert.deepEqual([...reachable(graph, ["d"])], ["d", "a", "b", "c", "missing"]);
+});
+
+test("importGraph keeps a lazy edge under code splitting, and drops externals and Bun's runtime", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "import-graph-")));
+  try {
+    writeFileSync(
+      join(dir, "entry.ts"),
+      'import "node:fs"; import { a } from "./eager.ts"; export const lazy = () => import("./lazy.ts"); export function f() { using x = a; return x; }',
+    );
+    writeFileSync(join(dir, "eager.ts"), "export const a = { [Symbol.dispose]() {} };");
+    writeFileSync(join(dir, "lazy.ts"), "export const b = 2;");
+    const built = await Bun.build({ entrypoints: [join(dir, "entry.ts")], splitting: true, external: ["node:*"], metafile: true });
+    assert.ok(built.metafile);
+    const raw = Object.values(built.metafile.inputs).flatMap((input) => input.imports.map((i) => i.path));
+    assert.ok(raw.includes("bun:wrap"), "control: lowering `using` imports Bun's runtime");
+    const graph = Object.fromEntries(Object.entries(importGraph(built.metafile)).map(([k, v]) => [basename(k), v.map((p) => basename(p)).sort()]));
+    assert.deepEqual(graph, { "entry.ts": ["eager.ts", "lazy.ts"], "eager.ts": [], "lazy.ts": [] });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("namedImports maps each local name to its resolved module, across lines, renames and types", () => {
