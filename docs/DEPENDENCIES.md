@@ -471,7 +471,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- Oxc Minify 0.162.0 and Lightning CSS 1.33.0 are exact root pins for the
+- Oxc Minify 0.163.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
   minifies the site Worker after Bun.build joins its modules (build step 9,
   `tools/lib/worker-bundle.ts`). Their platform-specific optional
