@@ -56,6 +56,7 @@ cases:
     source: PR 1088
 
   - name: pr-656
+    split: test
     base: d3b5af7cf95c283fd65c12cbf6d0be3e37e4a5ed
     head: 9b086051a1dca5f958b0c4ffc35e44b56a296e33
     expected_findings:
@@ -66,6 +67,7 @@ cases:
         failure_scenario: "The label example.com becomes census-20300107-example.com, and the create call is rejected."
     source: fixed in PR 952
   - name: pr-892
+    split: test
     base: 6917a59397266bfe5fc299230bdbb0136834319a
     head: 382582a247e64c54df7d7a9b3243003b82d2d5f9
     expected_findings:
@@ -76,6 +78,7 @@ cases:
         failure_scenario: "The cron syncs 5 new events, its call to /serendipity/tag gets a 522, and all 5 stay untagged."
     source: fixed in PR 1333
   - name: pr-1830
+    split: test
     base: 302cd2b745d98285a9de4ac77e71111ad1012ae0
     head: 81be6814fa060c4e9bbefb11ed4dd5e6f3eba04e
     expected_findings:
@@ -116,6 +119,7 @@ cases:
         failure_scenario: "On a slow phone the page paints with no 2px frame, then the text moves when luna.css loads."
     source: fixed in PR 1528
   - name: pr-1982
+    split: test
     base: 045f69af23279bd0c2f185ba34714e8599bb360e
     head: 736203132c172e9ab14822d9ee2fc97cd69c0fdc
     expected_findings:
@@ -146,6 +150,7 @@ cases:
         failure_scenario: "The container starts, and node_modules/playwright-core/cli.js is a link to a path it can't see."
     source: fixed in PR 2189 and PR 2191
   - name: pr-1493
+    split: test
     base: b4791cb0efe27d51e7cb0e367c0a1cb45f3f8710
     head: a4a0b2c1351d40d92fdefc2d830ba2a80b938a10
     expected_findings:
@@ -161,6 +166,7 @@ cases:
         failure_scenario: "An agent pushes from ../site-fix with a lint error, and no gate runs."
     source: fixed in PR 1961
   - name: pr-658
+    split: test
     base: 9218ef7ded9de8dcb9924e0fe1a201ce5c26271d
     head: 650b48c63e72e8796f89163ee53d2b3b50389ec7
     expected_findings: []
@@ -181,6 +187,7 @@ cases:
     expected_findings: []
     source: PR 1657
   - name: pr-575
+    split: test
     base: 58af42370f240d0f72b000eed8a76db9deea033a
     head: 2e156da7a788fd385218247a2d60e3e438e86452
     expected_findings: []
@@ -191,6 +198,7 @@ cases:
     expected_findings: []
     source: PR 1269
   - name: pr-1673
+    split: test
     base: 5e66745fc91cd3d2df7f9a1f07ae37e14e921d26
     head: 84ee03b4cda9c4a26de1f7c2bb2ba83e8f981dce
     expected_findings: []
@@ -201,6 +209,7 @@ cases:
     expected_findings: []
     source: PR 1495
   - name: pr-1221
+    split: test
     base: 974040423cfb56d219a45982783c09088bc2b25e
     head: 4e6fe2078a1faa7f69364fd2aff60e284ffb5f0e
     expected_findings: []
@@ -222,6 +231,7 @@ cases:
         failure_scenario: "You change `10` to `20` in the same clock tick as the last index write. The push goes out unchecked."
     source: fixed in PR 1818
   - name: pr-1899
+    split: test
     base: 2adbb7b9acdac78ae0f7a84a6502c428adb39fcf
     head: 3d1fc45b1458cff63af77dc3d2fd141da5bb1159
     expected_findings:
@@ -282,6 +292,7 @@ cases:
         failure_scenario: The cron job saves the playlist at 12:07. A visitor at 12:08 triggers another fetch.
     source: fixed in PR 1574
   - name: pr-316
+    split: test
     base: 0ab6fddb66a1234ec635e8af3522bdec1d27f84f
     head: db19023e2e6d2c0a5c2f7bf76aa0e1178cefa275
     expected_findings:
@@ -317,6 +328,7 @@ cases:
     expected_findings: []
     source: PR 1589
   - name: pr-1605
+    split: test
     base: 4c83b05d113c3518495d7a7dc2f3d987f465450f
     head: 1d60014b81fd50706470d475caef4f1fb5e846f4
     expected_findings: []
@@ -327,11 +339,13 @@ cases:
     expected_findings: []
     source: PR 923
   - name: pr-993
+    split: test
     base: baf5bdd5d3c4f738a45cbe765f7f1ca0a7cab7aa
     head: 0d0007d0b6f5cccc4f95555417b5bc03333a61fe
     expected_findings: []
     source: PR 993
   - name: pr-1120
+    split: test
     base: ff9ac1e9ab6a934adcda6b87248124677135c2ce
     head: dfc3c1bd9bf9784738b88d83f12456c9694890e7
     expected_findings: []
