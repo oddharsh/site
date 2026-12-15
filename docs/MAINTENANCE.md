@@ -268,11 +268,12 @@ before the soonest `exp`. Either answer clears it:
    auxiliary Worker dry-runs are workstation commands now.
 2. [Promote production](../.github/workflows/promote-production.yml) advances
    `production` after successful CI on current `main` and a merged PR.
-   Manual dispatch also requires a merged PR.
+   Manual dispatch requires a full SHA with successful main push CI and a merged PR.
 3. Cloudflare Workers Builds deploys that commit at 100% (`wrangler deploy`).
    Branch builds only upload a preview version and move no traffic.
 4. The promote workflow's `after-release` job waits for `/whoareyou.json` to
-   report the new version, runs the advisory `dcz:check`, and dispatches
+   report the promoted commit on one version across eight reads. A timeout
+   fails verification without rolling back. After verification it runs the advisory `dcz:check`, and dispatches
    `dictionary-roll.yml`. There is no automatic ramp or rollback since
    2026-09-28; roll back from a workstation with `bun run deploy:promote --rollback`.
 5. If the release carried a changelog entry, record it in D1 from a

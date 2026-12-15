@@ -14,6 +14,7 @@ on:
 permissions:
   contents: write
   pull-requests: read
+  actions: read
 
 concurrency:
   group: production-promotion
@@ -26,6 +27,7 @@ jobs:
       ${{
         github.event_name == 'workflow_dispatch' ||
         (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' &&
          github.event.workflow_run.head_branch == 'main')
       }}
     runs-on: ubuntu-latest
@@ -36,7 +38,7 @@ jobs:
     env:
       RELEASE_SHA: ${{ inputs.sha || github.event.workflow_run.head_sha || github.sha }}
     outputs:
-      before: ${{ steps.before.outputs.version }}
+      release: ${{ steps.promote.outputs.release }}
       before_commit: ${{ steps.before.outputs.commit }}
       promoted: ${{ steps.promote.outputs.promoted }}
 
@@ -60,6 +62,22 @@ jobs:
             echo "stale=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Require successful main CI for a manual release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Expected a full commit SHA"; exit 1; }
+          runs="$(gh api "/repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$RELEASE_SHA&per_page=1")"
+          if ! jq -e --arg sha "$RELEASE_SHA" '
+            .workflow_runs[0] | .head_sha == $sha and .head_branch == "main" and
+            .event == "push" and .conclusion == "success"
+          ' <<<"$runs" >/dev/null; then
+            echo "::error::No successful main push CI for $RELEASE_SHA"
+            exit 1
+          fi
+
       - name: Require a merged pull request into main
         if: steps.fresh.outputs.stale != 'true'
         env:
@@ -72,29 +90,10 @@ jobs:
             exit 1
           fi
 
-      # What production serves BEFORE the push, so the job below can tell when
-      # Workers Builds has put the new version live. Read over plain HTTPS; no
-      # credential. Empty on a failed read, and the job below then skips.
-      #
-      # SAMPLED, each read with its own Cloudflare-Workers-Version-Key. Version
-      # affinity pins a client IP to one side of a split, and the job below runs
-      # on a different runner, so one read each side compared two halves of the
-      # SAME split and called the release live after 7 seconds (2026-09-28, the
-      # first run, against the old ramp's 10/90). A per-request key is exempt from
-      # the affinity rule, so eight of them see every version that is serving.
-      - name: Record the versions serving now
+      - name: Record the previous commit for changed URL checks
         id: before
         if: steps.fresh.outputs.stale != 'true'
         run: |
-          v="$(for i in 1 2 3 4 5 6 7 8; do
-                curl -fsS --max-time 10 -H "Cloudflare-Workers-Version-Key: promote-$RANDOM-$i" https://aadhar.sh/whoareyou.json \
-                  | jq -r '[.groups[].fields[] | select(.k == "Serving version") | .v][0] // empty' || true
-              done | sort -u | paste -sd ' ' -)"
-          echo "serving before promotion: ${v:-unknown}"
-          echo "version=${v}" >> "$GITHUB_OUTPUT"
-          # The commit the previous release was built from, which is where the
-          # production branch points until the next step moves it. The post-release
-          # check compares only what changed since it (tools/check-served.ts --since).
           c="$(gh api "/repos/${GITHUB_REPOSITORY}/branches/production" --jq '.commit.sha' || true)"
           echo "production commit before promotion: ${c:-unknown}"
           echo "commit=${c}" >> "$GITHUB_OUTPUT"
@@ -120,6 +119,7 @@ jobs:
               -f ref="${ref}" \
               -f sha="${RELEASE_SHA}" >/dev/null
           fi
+          echo "release=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
           echo "promoted=true" >> "$GITHUB_OUTPUT"
           echo "Promoted ${RELEASE_SHA} to ${ref}."
           echo "Cloudflare Workers Builds will now deploy this commit at 100% ('wrangler deploy')."
@@ -145,62 +145,52 @@ jobs:
             echo "See [the release runbook](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${RELEASE_SHA}/docs/MAINTENANCE.md#cicd-release-path) for status and rollback commands."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # What the ramp's `verify` job did, moved here when the ramp was deleted on
-  # 2026-09-28. Workers Builds deploys at 100% a few minutes after the push
-  # above, so this waits for /whoareyou.json to report a different version,
-  # then checks the dictionary tiers against it and dispatches the roll, so a
-  # release that re-mints shell assets gets its dictionaries committed before
-  # the next one. No Cloudflare credential: both checks read production over
-  # HTTPS. workflow_dispatch is the one event the default token can create that
-  # still starts a run; the nightly schedule stays as the backstop.
   after-release:
     name: Post-release checks
     needs: promote
-    if: ${{ needs.promote.outputs.promoted == 'true' && needs.promote.outputs.before != '' }}
+    if: ${{ needs.promote.outputs.promoted == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      RELEASE_SHA: ${{ needs.promote.outputs.release }}
     permissions:
       contents: read
       actions: write
       attestations: read # served:check verifies CI's signature on the manifest
     steps:
       - name: Wait for Workers Builds to deploy the release
-        id: live
-        env:
-          BEFORE: ${{ needs.promote.outputs.before }}
-        # Deployed means EVERY sample agrees on one version, and it is not one
-        # of the versions serving before the push. A still-split production, or
-        # the other half of an old split, never satisfies both.
+        # Independent affinity keys sample splits. A failed read invalidates
+        # the whole round, even when every other response agrees.
         run: |
-          for attempt in $(seq 1 40); do
-            seen="$(for i in 1 2 3 4 5 6 7 8; do
-                      curl -fsS --max-time 10 -H "Cloudflare-Workers-Version-Key: after-$RANDOM-$i" https://aadhar.sh/whoareyou.json \
-                        | jq -r '[.groups[].fields[] | select(.k == "Serving version") | .v][0] // empty' || true
-                    done | sort -u)"
-            if [ "$(printf '%s\n' "$seen" | grep -c .)" = 1 ]; then
-              case " ${BEFORE} " in
-                *" ${seen} "*) ;;
-                *) echo "now serving ${seen} alone (was ${BEFORE})"
-                   echo "deployed=true" >> "$GITHUB_OUTPUT"
-                   exit 0 ;;
-              esac
+          set -euo pipefail
+          deadline=$((SECONDS + 1200))
+          while (( SECONDS < deadline )); do
+            if samples="$(for i in {1..8}; do
+              curl -fsS --max-time 10 -H "Cloudflare-Workers-Version-Key: after-$RANDOM-$i" https://aadhar.sh/whoareyou.json || exit 1
+              echo
+            done)" && jq -se --arg sha "$RELEASE_SHA" '
+              length == 8 and all(.[]; .build.commit == $sha and
+                (.build.version | type == "string" and length > 0)) and
+              (map(.build.version) | unique | length == 1)
+            ' <<<"$samples" >/dev/null; then
+              echo "Serving $RELEASE_SHA on $(jq -sr '.[0].build.version' <<<"$samples")"
+              exit 0
             fi
             sleep 30
           done
-          echo "::warning::production still serves ${BEFORE} after 20 minutes; the Workers Builds deploy may have failed. Skipping the dictionary checks."
+          echo "::error::Could not verify $RELEASE_SHA across eight production samples within 20 minutes"
+          exit 1
 
-      - name: Check out main
-        if: steps.live.outputs.deployed == 'true'
+      - name: Check out the promoted commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
 
       - name: Set up bun
-        if: steps.live.outputs.deployed == 'true'
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
-        if: steps.live.outputs.deployed == 'true'
         run: bun install --frozen-lockfile
 
       # Advisory, like the dictionary check: it reads production after the fact
@@ -210,12 +200,11 @@ jobs:
       # sweep is `bun run served:check` by hand; one per release would put about
       # 716 Worker invocations on the observability quota 13 times a day.
       - name: Production serves what CI built
-        if: steps.live.outputs.deployed == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           SINCE: ${{ needs.promote.outputs.before_commit }}
-        run: bun run served:check ${SINCE:+--since "$SINCE"}
+        run: bun run served:check ${SINCE:+--since "$SINCE"} --commit "$RELEASE_SHA"
 
       # Tells search engines which pages this release changed. CONTENT changed,
       # read off the pages' Markdown twins in the two signed manifests, never
@@ -224,7 +213,6 @@ jobs:
       # IndexNow engine; Google is not one. Advisory, and it submits nothing
       # when there is no previous manifest to diff against.
       - name: Submit changed pages to IndexNow
-        if: steps.live.outputs.deployed == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -233,12 +221,10 @@ jobs:
 
       # Advisory: a stale dictionary tier is a lost optimisation, not an outage.
       - name: Dictionary tiers against live production
-        if: steps.live.outputs.deployed == 'true'
         continue-on-error: true
         run: bun run dcz:check
 
       - name: Roll the dictionaries onto the release
-        if: steps.live.outputs.deployed == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
