@@ -15,8 +15,7 @@
 // because that section postdated build.ts's text-twin allowlist.
 //
 // WHAT IT CAN AND CANNOT SEE. It covers the static tree, documents included,
-// because a built document is served byte for byte (precompressed, so nothing
-// rewrites it on the way out). It cannot cover the Worker bundle, since no public
+// including a separate verdict for the verified AI Search insertion. It cannot cover the Worker bundle, since no public
 // URL returns those bytes, or a route the Worker renders per request. Say so
 // wherever its verdict is quoted.
 //
@@ -172,7 +171,7 @@ export function changedUrls(prev: ServedManifest, next: ServedManifest): string[
 
 // ── checking one against an origin ───────────────────────────────────────────
 
-export type Verdict = "match" | "mismatch" | "redirect" | "status" | "error";
+export type Verdict = "match" | "agent-metadata" | "mismatch" | "redirect" | "status" | "error";
 
 export interface UrlResult {
   url: string;
@@ -187,6 +186,23 @@ export interface CheckOptions {
   /** The one call this makes, so a test can stand in for the network. */
   fetch?: (url: URL, init: RequestInit) => Promise<Response>;
   headers?: Record<string, string>;
+}
+
+// Observed on 57 changed HTML responses in release 9abeabd2. Keep this exact:
+// a different endpoint, another tag or even changed spacing needs review.
+const marker = '<meta name="agent:instructions"';
+const metadataSize = 457;
+const metadataDigest = "8fc0b02ab8e75c0b8ee613646d7475864b2db501b89a451d4e4129417e86393e";
+
+function matchesWithAgentMetadata(body: Buffer, expected: string): boolean {
+  const start = body.indexOf(marker);
+  const head = body.indexOf("<head>");
+  const end = start + metadataSize;
+  if (head < 0 || start < head || body.indexOf(marker, end) !== -1) return false;
+  // The minifier omits </head>. Only accept an insertion among the opening meta tags.
+  if (!/^(?:\s*<meta [^>]+>)*\s*$/.test(body.toString("latin1", head + 6, start))) return false;
+  if (sha256(body.subarray(start, end)) !== metadataDigest) return false;
+  return createHash("sha256").update(body.subarray(0, start)).update(body.subarray(end)).digest("hex") === expected;
 }
 
 /**
@@ -205,12 +221,16 @@ export async function checkOrigin(manifest: ServedManifest, opts: CheckOptions):
     const want = manifest.files[url];
     if (!want) return { url, verdict: "error", detail: "not in the manifest" };
     try {
-      const r = await get(new URL(url, opts.origin), { redirect: "manual", headers: { accept: "*/*", ...opts.headers } });
-      const body = new Uint8Array(await r.arrayBuffer());
+      const target = new URL(url, opts.origin);
+      const r = await get(target, { redirect: "manual", headers: { accept: "*/*", ...opts.headers } });
+      const body = Buffer.from(await r.arrayBuffer());
       if (r.status >= 300 && r.status < 400) return { url, verdict: "redirect", detail: `${r.status} -> ${r.headers.get("location")}` };
       if (r.status !== 200) return { url, verdict: "status", detail: String(r.status) };
       const got = sha256(body);
-      return got === want ? { url, verdict: "match" } : { url, verdict: "mismatch", detail: `${body.length} B, ${r.headers.get("content-type") ?? "no type"}` };
+      if (got === want) return { url, verdict: "match" };
+      if (target.origin === "https://aadhar.sh" && /^text\/html(?:;|$)/i.test(r.headers.get("content-type") ?? "") && matchesWithAgentMetadata(body, want))
+        return { url, verdict: "agent-metadata" };
+      return { url, verdict: "mismatch", detail: `${body.length} B, ${r.headers.get("content-type") ?? "no type"}` };
     } catch (e) {
       return { url, verdict: "error", detail: (e as Error).message };
     }
