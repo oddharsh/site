@@ -41,7 +41,7 @@ async function wranglerConfigs() {
   const roots = ["."];
   for (const name of await readdir(new URL(".", ROOT), { withFileTypes: true })) {
     if (!name.isDirectory()) continue;
-    if (["node_modules", ".git", ".build", ".wrangler", ".claude"].includes(name.name)) continue;
+    if (["node_modules", ".git", ".build", ".cloudflare", ".wrangler", ".claude"].includes(name.name)) continue;
     roots.push(name.name);
   }
   for (const dir of roots) {

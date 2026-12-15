@@ -3,9 +3,23 @@ import { assert, test } from "./contract-shared.ts";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { accesses, changeSince, entry, inertConfig, lockPackages, mapArtifact, packageOf, sample, select, snapshot, suiteCommand } from "../test-inputs.ts";
+import { join, relative } from "node:path";
+import {
+  PRODUCERS,
+  accesses,
+  changeSince,
+  entry,
+  inertConfig,
+  lockPackages,
+  mapArtifact,
+  packageOf,
+  sample,
+  select,
+  snapshot,
+  suiteCommand,
+} from "../test-inputs.ts";
 import type { InputMap } from "../test-inputs.ts";
+import { getWorkerBundleDir } from "@cloudflare/build-output-utils";
 
 // tools/test-inputs.ts reads `strace -f -y` logs. These lines are that format,
 // trimmed: pid, syscall, args, and the result.
@@ -140,11 +154,39 @@ test("test-inputs: git is judged by the call and the repo it ran in", () => {
     "a temp repo of the test's own",
   );
   assert.equal(entry(accesses(git("/tmp/scratch", "-C", "/repo", "log"), ROOT), TRACKED, ROOT).always, "runs git log", "-C moves it back into this repo");
+  assert.equal(entry(accesses(git("/repo", "init", "--quiet", "/tmp/scratch"), ROOT), TRACKED, ROOT).always, undefined, "init makes the repo it names");
+  assert.equal(entry(accesses(git("/repo", "init", "--quiet"), ROOT), TRACKED, ROOT).always, "runs git init --quiet", "init with no directory is this repo");
   assert.equal(
     entry(accesses(`301 openat(AT_FDCWD, "/repo/.git/HEAD", O_RDONLY) = 3`, ROOT), TRACKED, ROOT).always,
     "reads .git",
     "a test reading .git itself",
   );
+});
+
+// symlink(target, link) opens nothing at target: it's the text the link holds.
+// Read as a path from the repo root, a fixture's symlink("real", ...) marked
+// two tests always-run in every map (traced 2026-12-15).
+test("test-inputs: a symlink counts as the link it makes, not the target it names", () => {
+  const paths = (line: string) => accesses(line, ROOT).map((a) => a.path);
+  assert.deepEqual(paths(`400 symlink("real", "/tmp/fixture/link") = 0`), ["/tmp/fixture/link"]);
+  assert.deepEqual(paths(`400 symlinkat("real", AT_FDCWD</repo>, "/tmp/fixture/link") = 0`), ["/tmp/fixture/link"]);
+  assert.deepEqual(paths(`400 symlinkat("real", 7</tmp/fixture>, "link") = 0`), ["/tmp/fixture/link"], "a relative link joins its directory fd");
+  assert.equal(entry(accesses(`400 symlink("real", "link") = 0`, ROOT), TRACKED, ROOT).always, "reads untracked link", "a link made in this repo still counts");
+});
+
+// A producer that reads back an output PRODUCERS doesn't name can't be mapped,
+// and then every test that uses it runs on every change. The Build Output tree
+// did that to @build's 15 users until 2026-12-15.
+test("test-inputs: the Build Output tree belongs to @build, and the counter's to its own test", () => {
+  const bundle = relative("/repo", getWorkerBundleDir("/repo"));
+  const read = (path: string) => entry(accesses(`401 openat(AT_FDCWD, "/repo/${path}/index.js", O_RDONLY) = 3`, ROOT), TRACKED, ROOT);
+  assert.ok(
+    PRODUCERS["@build"].dirs.some((d) => bundle.startsWith(`${d}/`)),
+    `${bundle} is under no @build dir`,
+  );
+  assert.deepEqual(read(bundle), { reads: [], lists: [], uses: ["@build"], packages: [] });
+  assert.deepEqual(read(`counter/${bundle}`), { reads: [], lists: [], uses: [], packages: [] });
+  assert.equal(read(`lens-reader/${bundle}`).always, `reads untracked lens-reader/${bundle}/index.js`, "another Worker's tree still can't be mapped");
 });
 
 test("test-inputs: a file a test reads but never imports selects it, and nothing else that doesn't read it", () => {

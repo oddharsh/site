@@ -61,8 +61,9 @@ export const GLOBAL = [
 // Outputs the suite reads but git doesn't hold. A read of one stands for the
 // inputs of the step that wrote it, traced as its own entry.
 export const PRODUCERS: Record<string, { dirs: string[]; command: string[] }> = {
-  // The build also writes the wrangler configs it derives from cloudflare.config.ts.
-  "@build": { dirs: [".build", ".wrangler.site.jsonc", ".wrangler.site.local.jsonc"], command: ["bun", "run", "perf-budget"] },
+  // The build also writes the wrangler configs it derives from cloudflare.config.ts,
+  // and perf-budget lays out the Build Output tree cf uploads (lib/build-output.ts).
+  "@build": { dirs: [".build", ".cloudflare", ".wrangler.site.jsonc", ".wrangler.site.local.jsonc"], command: ["bun", "run", "perf-budget"] },
   "@types": { dirs: ["config/.generated", "cf-garage/.cloudflare"], command: ["bun", "tools/gen-runtime-types.ts", "--force"] },
 };
 
@@ -74,8 +75,9 @@ export const PRODUCERS: Record<string, { dirs: string[]; command: string[] }> = 
  */
 export const RUNNER = ["bunfig.toml", "package.json", "tsconfig.json"];
 
-// State a test writes for itself and reads back: wrangler's local dev state.
-const SCRATCH = /(^|\/)\.wrangler(\/|$)/;
+// State a test writes for itself and reads back: wrangler's local dev state,
+// and the counter's Build Output tree, which only its contract test lays out here.
+const SCRATCH = /(^|\/)\.wrangler(\/|$)|^counter\/\.cloudflare(\/|$)/;
 
 // git calls whose answer depends on which files the tree holds, not on history
 // or content: a test that runs only these reruns when a file is added, removed
@@ -171,14 +173,16 @@ export function accesses(log: string, cwd: string, anchor?: string): Access[] {
       }
       continue;
     }
-    const strings = [...args.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, "$1"));
+    // symlink(target, link) opens nothing at target; the link is the path it touches.
+    const operands = /^symlink(at)?$/.test(name) ? args.replace(/^"(?:[^"\\]|\\.)*", /, "") : args;
+    const strings = [...operands.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1].replace(/\\(.)/g, "$1"));
     const [raw] = strings;
     if (raw === undefined) continue;
     // -y prints the kernel's cwd after AT_FDCWD. Trust it over the cwd map: a
     // vfork child's call can print before its parent's clone returns, while
     // the map still gives the child the starting directory.
-    const dirfd = /^(?:\d+|AT_FDCWD)<([^>]+)>,/.exec(args);
-    if (dirfd && args.startsWith("AT_FDCWD<")) {
+    const dirfd = /^(?:\d+|AT_FDCWD)<([^>]+)>,/.exec(operands);
+    if (dirfd && operands.startsWith("AT_FDCWD<")) {
       cwdOf(pid).dir = dirfd[1];
       for (const { access, moves } of unplaced.get(pid) ?? []) access.path = moves.reduce((at, move) => resolve(at, move), dirfd[1]);
       unplaced.delete(pid);
@@ -193,6 +197,9 @@ export function accesses(log: string, cwd: string, anchor?: string): Access[] {
         if (flag === "-C" && argv[0]) moves.push(argv.shift() ?? "");
         else if (flag === "-c") argv.shift();
       }
+      // `git init <dir>` makes the repo it names, wherever it was called from.
+      const last = argv.at(-1);
+      if (argv[0] === "init" && argv.length > 1 && last && !last.startsWith("-")) moves.push(last);
       // execve prints no directory, and the map can't know this one yet when
       // the child execs before its parent's clone returns: traced 2026-12-04,
       // 6 of 8 runs of contract-remote-photo-workflow under load put a fixture
