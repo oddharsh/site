@@ -168,22 +168,47 @@ export function reached(controls: readonly Control[], changed: readonly string[]
   );
 }
 
-/**
- * Shard `of` of `count`: whole checks, each with all of its controls, so no
- * baseline runs twice across runners. Checks go heaviest first to the
- * lightest shard. A check that runs a tool rather than a test file weighs 60
- * per control, plus 30 when validate doesn't prove its baseline (those run
- * serially before any control); a test file weighs 2 per control. Sorting by
- * command alone put all four slow tool baselines in one shard on the push run
- * of 2026-12-07 (312 s against 131 s); this weighting simulates 245 s and
- * 157 s on that run's timings. Each shard logs its own time.
- */
+// Rounded seconds from the baseline and CAUGHT lines in main CI 48903137397.
+// Only long checks need individual estimates. Refresh these when the shard
+// times diverge. Identical commands share their one serial baseline.
+export const slowControls: Readonly<Record<string, readonly [baseline: number, mutation: number]>> = {
+  "build-memo-key-forgets-an-input": [38, 125],
+  "coffee-availability-answers-503-with-slots": [0, 146],
+  "critical-css-adds-a-rule": [0, 38],
+  "guestbook-entry-text-unwrapped": [38, 58],
+  "hit-retries-a-lost-do-reply": [28, 6],
+  "inbox-mail-prints-the-author-unescaped": [0, 92],
+  "minify-diff-counts-a-stray-console-line-in-one-mutant-record": [2, 15],
+  "minify-diff-counts-a-stray-step-in-one-mutant-record": [2, 16],
+  "minify-diff-reads-a-running-page-clock": [25, 70],
+  "minify-diff-walks-an-empty-event-pool": [54, 104],
+  "minify-pick-key-ignores-annotations": [6, 1],
+  "minify-pick-keys-on-raw-source": [6, 1],
+  "new-type-error": [0, 12],
+  "origin-trial-stamped-on-the-wrong-type": [0, 38],
+  "photo-source-check-reads-a-prefix": [2, 10],
+  "run-error-echoes-the-command-unescaped": [0, 54],
+  "serendipity-min-sentinel-renamed": [0, 5],
+  "served-shell-unminified": [0, 41],
+  "untracked-module-outside-every-program": [0, 13],
+  "workerd-serve-cross-script-unbound": [0, 30],
+  "workerd-serve-gap-undeclared": [0, 27],
+};
+
+function estimate(c: Control): readonly [number, number] {
+  return slowControls[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
+}
+
+// Baselines are serial, then CI runs four mutations at once. Pack whole
+// checks by estimated wall time and start the longest mutations first.
 export function shard(controls: readonly Control[], of: number, count: number): Control[] {
+  if (count === 1) return [...controls];
   const cost = new Map<string, number>();
   for (const c of controls) {
     const check = c.run.join(" ");
-    const tool = !check.includes(" test ");
-    cost.set(check, (cost.get(check) ?? (tool && !PROVEN_BY_VALIDATE.has(check) ? 30 : 0)) + (tool ? 60 : 2));
+    const [baseline, mutation] = estimate(c);
+    const serial = PROVEN_BY_VALIDATE.has(check) ? 0 : baseline;
+    cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
   }
   const loads = new Array<number>(count).fill(0);
   const owner = new Map<string, number>();
@@ -192,5 +217,5 @@ export function shard(controls: readonly Control[], of: number, count: number): 
     loads[i] += w;
     owner.set(check, i + 1);
   }
-  return controls.filter((c) => owner.get(c.run.join(" ")) === of);
+  return controls.filter((c) => owner.get(c.run.join(" ")) === of).sort((a, b) => estimate(b)[1] - estimate(a)[1]);
 }
