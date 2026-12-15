@@ -1,0 +1,348 @@
+cases:
+  - name: pr-780
+    base: f9bbb99634010570e0e454dc0ec6e028eb233aeb
+    head: e14e2e2a40dcc9683e18dd29838177bcac8ba254
+    expected_findings:
+      - file: cal/src/index.ts
+        line: 479
+        severity: important
+        summary: "Cancelling a coffee releases the KV hold but keeps the Durable Object claim, so the freed slot shows as open and every booking for it is refused."
+        failure_scenario: "The host cancels a confirmed 10:00 coffee. The page offers 10:00 again, and the next guest to pick it gets a 409."
+      - file: cal/src/index.ts
+        line: 434
+        severity: important
+        summary: "Rescheduling holds the new slot without claiming it, so someone else can book it too, and the old slot stays claimed."
+        failure_scenario: "The host moves a coffee to 14:00 while a guest books 14:00. The guest's claim succeeds, so two bookings share the slot."
+    source: fixed in PR 1570
+  - name: pr-1183
+    base: 9f78e33aa7271527ba0226c6ec0a6b118c0b7440
+    head: 24543d2503caee8bfb414e6c3137b196347887d7
+    expected_findings:
+      - file: cal/src/email.ts
+        line: 38
+        severity: important
+        summary: "The colour sweep puts var(--ink-faint) and var(--ink-quiet) into email HTML (also in src/worker/webmention.ts), where no stylesheet defines them, so those borders and greys are lost."
+        failure_scenario: "A booking request email arrives, and its quote border and small print no longer show in grey."
+    source: fixed in PR 1197
+  - name: pr-1093
+    base: ea5ee3e7c5a98c4e54ad761a8ac9d94c01d506ff
+    head: de2bb23636141ca47a910e70861d0e089b4ae142
+    expected_findings:
+      - file: src/worker/lib/not-found.ts
+        line: 101
+        severity: important
+        summary: "A failed sitemap read is cached as [], which is truthy, so it's never retried and 404 recovery stays off for the isolate's life."
+        failure_scenario: "One sitemap read fails on a cold isolate. Every later 404 there suggests no pages, even after the sitemap is readable again."
+      - file: src/worker/lib/not-found.ts
+        line: 255
+        severity: important
+        summary: "The miss ledger records no hostname, though previews write to production's dataset, so preview 404s count as production's."
+        failure_scenario: "A crawler hits 500 dead URLs on an old preview, and the report shows 500 production misses."
+    source: "fixed in PR 1571, PR 1573, PR 1593"
+  - name: pr-1401
+    base: d843a98d3aa61b38fa8a58d9f2b58bce721ce584
+    head: 7ed83afb9d41346d52e475e83a160c907d18f08e
+    expected_findings: []
+    source: PR 1401
+  - name: pr-1180
+    base: 22ad14fefed8bb6e66e889801af1f06c54a2160a
+    head: b936601aefd055a25d7934c3e15661de9a8ae6ba
+    expected_findings: []
+    source: PR 1180
+  - name: pr-1088
+    base: 1aa21d341fb0d807f7063a902a43b073b0a49437
+    head: 84146d36c48dc591a7f066495076cf6ff06d922d
+    expected_findings: []
+    source: PR 1088
+
+  - name: pr-656
+    base: d3b5af7cf95c283fd65c12cbf6d0be3e37e4a5ed
+    head: 9b086051a1dca5f958b0c4ffc35e44b56a296e33
+    expected_findings:
+      - file: src/worker/census.ts
+        line: 185
+        severity: important
+        summary: "censusInstanceId keeps the dots in a hostname label. Workflow instance ids can't contain dots, so every CENSUS_WORKFLOW.create is refused and the census writes nothing."
+        failure_scenario: "The label example.com becomes census-20300107-example.com, and the create call is rejected."
+    source: fixed in PR 952
+  - name: pr-892
+    base: 6917a59397266bfe5fc299230bdbb0136834319a
+    head: 382582a247e64c54df7d7a9b3243003b82d2d5f9
+    expected_findings:
+      - file: serendipity/serendipity.ts
+        line: 1557
+        severity: important
+        summary: "dispatchTag calls this site's own /serendipity/tag with plain fetch. A Worker's fetch to its own zone never reaches the Worker, so the cron's tag pass never runs."
+        failure_scenario: "The cron syncs 5 new events, its call to /serendipity/tag gets a 522, and all 5 stay untagged."
+    source: fixed in PR 1333
+  - name: pr-1830
+    base: 302cd2b745d98285a9de4ac77e71111ad1012ae0
+    head: 81be6814fa060c4e9bbefb11ed4dd5e6f3eba04e
+    expected_findings:
+      - file: src/worker/dispatch.ts
+        line: 309
+        severity: important
+        summary: "offersDictionary(request) makes the Link header depend on the visitor, but Workers Cache stores CachedPages responses by path. One visitor's answer is served to everyone."
+        failure_scenario: "The first visitor lands from a search engine and is offered no dictionary. The next visitor, moving between pages, gets that cached header and no dictionary either."
+    source: fixed in PR 2196
+  - name: pr-1002
+    base: 049794771c1963f92dc5cbb09e4587ec556ce4c4
+    head: 9ffd0b99f2e5d783604789e93aab8090b623a4fc
+    expected_findings:
+      - file: .github/workflows/promote-production.yml
+        line: 114
+        severity: important
+        summary: "Releases now go straight to 100%, but the advertised deploy:promote --rollback needs a second active version. It refuses after every normal release."
+        failure_scenario: "A bad release serves all traffic. The owner runs the printed command and gets \"nothing to roll back to\"."
+    source: fixed in PR 1576
+  - name: pr-644
+    base: 47d5d3bb752b9882457f1086b921939e9515a3c6
+    head: 042df5b7c0679bedf620843f160715272bdba521
+    expected_findings:
+      - file: src/worker/webmention-send.ts
+        line: 36
+        severity: important
+        summary: "SUBREQUEST_BUDGET = 40 ignores the /around crawl that runs next in the same cron invocation. Together they can pass the 50-subrequest cap, and the crawl fails."
+        failure_scenario: "Webmention sending spends 38 subrequests, and the crawl is refused after 12 more."
+    source: fixed in PR 1334
+  - name: pr-1196
+    base: b4dc3c4d9e56740f656699c9c382708c4af4d04c
+    head: 1a5f79dace56a6d1d645e9d77902942af6dc46e3
+    expected_findings:
+      - file: src/pages/index.html
+        line: 254
+        severity: important
+        summary: "The window frame now uses --luna-44 and --luna-34, which the inline CSS never defines. luna.css loads without blocking paint, so the frame is missing at first and the page shifts when it arrives."
+        failure_scenario: "On a slow phone the page paints with no 2px frame, then the text moves when luna.css loads."
+    source: fixed in PR 1528
+  - name: pr-1982
+    base: 045f69af23279bd0c2f185ba34714e8599bb360e
+    head: 736203132c172e9ab14822d9ee2fc97cd69c0fdc
+    expected_findings:
+      - file: .github/workflows/minify-repick.yml
+        line: 128
+        severity: important
+        summary: "GitHub runs the step with bash -e, and set -uo pipefail leaves -e on. When the diff exits 1, the step dies before it records $?, so no PR opens."
+        failure_scenario: "One page differs after a re-pick. The job goes red, and the new picks are never proposed."
+    source: fixed in PR 2089
+  - name: pr-1134
+    base: 036cbd0b82761189f247dbdbc76b1e97b9bd0ebf
+    head: 2aa80e2c940884f8a2daba7a737ea17abcccc3ce
+    expected_findings:
+      - file: tools/lib/bun-gates.ts
+        line: 257
+        severity: important
+        summary: "suiteCounts only matches a summary at the start of a line, but bun run --filter prefixes each line with the package name. Both cal gates fail a passing suite."
+        failure_scenario: "The output says \"cal-aadhar-sh test:  12 pass\", and the gate reports 0 pass, -1 fail."
+    source: fixed in PR 1172
+  - name: pr-1809
+    base: be5fae4a5b9a7dee2f93030f2dc4ceb10095fdbe
+    head: 119380fb46ab78bc4d76a8ad2a82d2c6944ba48a
+    expected_findings:
+      - file: bunfig.toml
+        line: 30
+        severity: important
+        summary: "globalStore = true turns packages into links to a store outside the checkout. The canary browser container mounts only the checkout, so playwright-core can't be found."
+        failure_scenario: "The container starts, and node_modules/playwright-core/cli.js is a link to a path it can't see."
+    source: fixed in PR 2189 and PR 2191
+  - name: pr-1493
+    base: b4791cb0efe27d51e7cb0e367c0a1cb45f3f8710
+    head: a4a0b2c1351d40d92fdefc2d830ba2a80b938a10
+    expected_findings:
+      - file: tools/push-gate.ts
+        line: 95
+        severity: important
+        summary: "The gates run in root, even when the push comes from a worktree nested inside it, so they check the wrong files."
+        failure_scenario: "A nested worktree has a type error and the parent checkout is clean, so the push goes through."
+      - file: tools/push-gate.ts
+        line: 54
+        severity: important
+        summary: "A worktree beside root counts as outside the repo, so its pushes skip every gate."
+        failure_scenario: "An agent pushes from ../site-fix with a lint error, and no gate runs."
+    source: fixed in PR 1961
+  - name: pr-658
+    base: 9218ef7ded9de8dcb9924e0fe1a201ce5c26271d
+    head: 650b48c63e72e8796f89163ee53d2b3b50389ec7
+    expected_findings: []
+    source: PR 658
+  - name: pr-1111
+    base: 03fb8fcc109ea7a2f285f01ff34ab57f37852198
+    head: add39ac4d61ff05def517dfe49fd6d81274c2a50
+    expected_findings: []
+    source: PR 1111
+  - name: pr-1646
+    base: dfce21651ad4086a519213ff3400ebe6c1b52c61
+    head: dba93a29d39441e92f7474dddb125df073164361
+    expected_findings: []
+    source: PR 1646
+  - name: pr-1657
+    base: e1c69d79f5cfc207d6eb6b13947f9f07b2a3c738
+    head: 190bdddde50fb9a742c193a496f4c136c13eb8a1
+    expected_findings: []
+    source: PR 1657
+  - name: pr-575
+    base: 58af42370f240d0f72b000eed8a76db9deea033a
+    head: 2e156da7a788fd385218247a2d60e3e438e86452
+    expected_findings: []
+    source: PR 575
+  - name: pr-1269
+    base: 093a923ad708ce5f9ab50fc9f9f44b9c914744a3
+    head: c36eb08ceb2e836e926e2ef734a3fbf12899c91f
+    expected_findings: []
+    source: PR 1269
+  - name: pr-1673
+    base: 5e66745fc91cd3d2df7f9a1f07ae37e14e921d26
+    head: 84ee03b4cda9c4a26de1f7c2bb2ba83e8f981dce
+    expected_findings: []
+    source: PR 1673
+  - name: pr-1495
+    base: a4a0b2c1351d40d92fdefc2d830ba2a80b938a10
+    head: 8d5677dc2972ee993c7b90adf8765cbbaaf25b7a
+    expected_findings: []
+    source: PR 1495
+  - name: pr-1221
+    base: 974040423cfb56d219a45982783c09088bc2b25e
+    head: 4e6fe2078a1faa7f69364fd2aff60e284ffb5f0e
+    expected_findings: []
+    source: PR 1221
+  - name: pr-1579
+    base: 632539ea8a4889c576e9da960f4e653120321bfd
+    head: 153317f3bf0c93a528ff3815efe967a41362eb9f
+    expected_findings: []
+    source: PR 1579
+
+  - name: pr-1513
+    base: 4f5470feaf69bc4ec713c159a187bc0987079cb3
+    head: 8255e0dc1ccb8887ec6a1c60d880e129fda3bf2d
+    expected_findings:
+      - file: tools/push-gate.ts
+        line: 106
+        severity: important
+        summary: "Copying the git index gives it a new modified time, so `git add -A` can miss a same-size edit. The tree ID then matches one that already passed, and the gate skips its checks."
+        failure_scenario: "You change `10` to `20` in the same clock tick as the last index write. The push goes out unchecked."
+    source: fixed in PR 1818
+  - name: pr-1899
+    base: 2adbb7b9acdac78ae0f7a84a6502c428adb39fcf
+    head: 3d1fc45b1458cff63af77dc3d2fd141da5bb1159
+    expected_findings:
+      - file: tools/test-inputs.ts
+        line: 319
+        severity: important
+        summary: "`snapshot()` copies the git index, which gives it a new modified time, so `git add --all` can miss a same-size edit. The edit drops out of the change set and its tests don't run."
+        failure_scenario: "You change `10` to `20` in a source file in the same clock tick as the last index write, then run with `--since-last-run`. The test covering it is skipped."
+    source: fixed in PR 2099
+  - name: pr-1032
+    base: e5e7a567cb21bc7857482aed0ee95b0044d39bf3
+    head: 814094d4019efba915d0079ba13f762cb0261e06
+    expected_findings:
+      - file: src/client/nav-tray.js
+        line: 151
+        severity: important
+        summary: "Only a click clears `pressedOpen`. A press dragged off the icon leaves it set, so the next keyboard activation does nothing. `src/client/notepad.js` line 177 has the same flaw."
+        failure_scenario: "With the balloon open, press its icon, drag off and release, then close it with Escape. Pressing Enter on the icon doesn't open it."
+    source: fixed in PR 1580
+  - name: pr-721
+    base: fc9cf633615b1d54c1486ba1d910059817f93fd7
+    head: ed65dcc764e0339d17d7c46b665d9ea28477e6c3
+    expected_findings:
+      - file: tools/lib/mangle-custom-properties.ts
+        line: 87
+        severity: important
+        summary: "Short names are ranked by site-wide use. One more `var()` on one page can rename properties in `luna.css` and change every page's bytes."
+        failure_scenario: "One garage page gains a `var(--ink)`, two names swap, and visitors download every page again."
+    source: fixed in PR 918
+  - name: pr-1369
+    base: 6d71d441d8e5190c388e20bb377ae7e059a2741c
+    head: 3508810523cfe27c2312969be7e00ec700f71dc0
+    expected_findings:
+      - file: src/styles/luna.css
+        line: 436
+        severity: important
+        summary: "The height now uses `var(--taskbar-h)`, but the taskbar check in `tools/build.ts` matches only a pixel number. It compares nothing and only warns."
+        failure_scenario: "`luna.css` says 30px and the homepage's inline copy says 36px. The build still passes."
+    source: fixed in PR 1408
+  - name: pr-1069
+    base: ec3327aebb067c2e997af9c0cbf5ab5df08b95e1
+    head: bde651970323e146718d380f23e8a164cbd25df3
+    expected_findings:
+      - file: src/styles/nav-run.css
+        line: 11
+        severity: important
+        summary: "The tip became a tray balloon, but this sheet still centres `#axp-tips`. With both sheets loaded, load order decides where it appears."
+        failure_scenario: "Open the tip from Run's \"Tip of the Day\" row. It can land mid-screen, away from the clock."
+    source: fixed in PR 1406
+  - name: pr-631
+    base: 787fc4dcbe4591c2e51ee1795adbe88cb5603140
+    head: fcf60cea7d586f9a3ba688c5aad18b744a43408a
+    expected_findings:
+      - file: src/worker/rn.ts
+        line: 1033
+        severity: important
+        summary: "Freshness moved into KV metadata, but `cronEnrichTracks` still writes without it. Each enrichment write marks the playlist stale."
+        failure_scenario: The cron job saves the playlist at 12:07. A visitor at 12:08 triggers another fetch.
+    source: fixed in PR 1574
+  - name: pr-316
+    base: 0ab6fddb66a1234ec635e8af3522bdec1d27f84f
+    head: db19023e2e6d2c0a5c2f7bf76aa0e1178cefa275
+    expected_findings:
+      - file: holding/_worker.js/rn.js
+        line: 391
+        severity: important
+        summary: "One cached cover counts as proof that all are cached, so one hover can stop the rest from being warmed."
+        failure_scenario: A visitor hovers over the first of 12 covers. The other 11 are never warmed at that location.
+    source: fixed in PR 318
+  - name: pr-523
+    base: 9a754a86b02e609c4ec77e7dabec1c524d03471c
+    head: d2d818a610eef462f7390acb32af7703f9cf0b75
+    expected_findings:
+      - file: tools/build.mjs
+        line: 538
+        severity: important
+        summary: "`serendipity.js` became `.ts`, but the conflict-marker check still looks for `.js`. It scans no files in that folder and passes."
+        failure_scenario: "A leftover `<<<<<<<` line in `serendipity.ts` gets past this check."
+    source: fixed in PR 1390
+  - name: pr-1234
+    base: 074c8bf987f0f234c8334f9958fa2db4b5dbf7b4
+    head: 24bd987f2c235752155f98abcb4f29af179436af
+    expected_findings: []
+    source: PR 1234
+  - name: pr-1295
+    base: 4cbe82b70082e28c362c1545a87a174d1f7f77a5
+    head: 7d2e61d26029af4638079a5ed43c37ecae857695
+    expected_findings: []
+    source: PR 1295
+  - name: pr-1589
+    base: 275b5a070b3c007ef1d1ea656bccfc7645e41aae
+    head: 01a2c2eeb06b13be10c6f30f5a2bb2c4bd1ee3f0
+    expected_findings: []
+    source: PR 1589
+  - name: pr-1605
+    base: 4c83b05d113c3518495d7a7dc2f3d987f465450f
+    head: 1d60014b81fd50706470d475caef4f1fb5e846f4
+    expected_findings: []
+    source: PR 1605
+  - name: pr-923
+    base: 34fd4043ad05f1c21b341c06798a4592d63d1067
+    head: 66d8c3ff7520a06a8094f4c7ff3c2b61d8f44a76
+    expected_findings: []
+    source: PR 923
+  - name: pr-993
+    base: baf5bdd5d3c4f738a45cbe765f7f1ca0a7cab7aa
+    head: 0d0007d0b6f5cccc4f95555417b5bc03333a61fe
+    expected_findings: []
+    source: PR 993
+  - name: pr-1120
+    base: ff9ac1e9ab6a934adcda6b87248124677135c2ce
+    head: dfc3c1bd9bf9784738b88d83f12456c9694890e7
+    expected_findings: []
+    source: PR 1120
+  - name: pr-1581
+    base: b3d0a2c955059eab9e10c851784d6408a78dea0e
+    head: 632539ea8a4889c576e9da960f4e653120321bfd
+    expected_findings: []
+    source: PR 1581
+  - name: pr-672
+    base: 45ca648ba9d4bd6407ac750a2da8ab42e961aecb
+    head: 891a5750f54f39f5619c1d2ccaa81abff8df1019
+    expected_findings: []
+    source: PR 672
