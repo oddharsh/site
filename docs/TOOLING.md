@@ -12,6 +12,9 @@ command reports all failures without installing or regenerating anything.
 Git dependencies get a presence check only. The frozen install owns their
 resolution. Derivations without reproducible inputs remain advisory.
 
+See the [Bun, cf and workerd roadmap](experiments/native-tooling.md) for
+measured removal candidates and the checks each migration needs.
+
 ## Where a version belongs
 
 | Setting | Canonical source | How it moves |
