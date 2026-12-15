@@ -239,6 +239,10 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
   await page.addInitScript(() => {
     let t = 0;
     Object.defineProperty(performance, "now", { value: () => ++t, configurable: true });
+    // Verify before page code runs. A real click can span a clock tick and
+    // produce the same bar as the stepped clock, even with no override.
+    if (performance.now() !== 1 || performance.now() !== 2 || t !== 2) throw new Error("minify-diff: page clock did not step");
+    t = 0;
   });
   const snap = async (step: string) => {
     await page.waitForTimeout(STEP_MS);
