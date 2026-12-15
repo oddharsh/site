@@ -18,7 +18,6 @@ const TOOLS_THAT_REACH_WRANGLER: Record<string, string> = {
 
 const PACKAGE_SCRIPTS_THAT_RUN_WRANGLER: Record<string, string> = {
   "lens-reader/package.json dev": "lens-reader is outside the workspace, so cf finds no dev server there",
-  "lens-reader/package.json deploy": "same: cf refuses with no dev server installed in the project",
 };
 
 // The gateway module and the ways a tool reaches past it to the package.

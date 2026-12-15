@@ -33,7 +33,7 @@ function fixture(withEntry: boolean) {
     spawnSync("bash", [SCRIPT, ...args], { cwd: root, encoding: "utf8", env: { PATH: stub, HOME: root, RUNNER_TEMP: root, ...env } });
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
   const nodeRanIn = () => readFileSync(join(root, "node.pwd"), "utf8").trim();
-  return { root, run, calls, nodeRanIn };
+  return { root, run, calls, nodeRanIn, stub };
 }
 
 test("a branch build stages, bundles, then uploads with the pinned cf and --prebuilt", () => {
@@ -111,4 +111,20 @@ test("a tree without the pinned cf fails before building, and no arguments fails
 test("the wrapper never reaches for a registry fetcher", () => {
   const code = readFileSync(SCRIPT, "utf8").replace(/^\s*#.*$/gm, "");
   for (const fetcher of ["npx", "bunx", "dlx", "bun x"]) assert.ok(!code.includes(` ${fetcher} `), `deploy-cf.sh must not reach for ${fetcher}`);
+});
+
+test("Reader's manual deploy forwards dry runs to the prebuilt cf path with provisioning off", () => {
+  const { root, calls, nodeRanIn, stub } = fixture(true);
+  const cwd = join(root, "lens-reader");
+  mkdirSync(cwd);
+  symlinkSync(SCRIPT, join(root, ".github/deploy-cf.sh"));
+  const { scripts } = JSON.parse(readFileSync(new URL("lens-reader/package.json", ROOT), "utf8"));
+  const result = spawnSync("bash", ["-c", scripts.deploy + " --dry-run"], { cwd, env: { PATH: stub, HOME: root }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(calls(), [
+    "bun tools/lib/build-output.ts lens-reader",
+    "node --version",
+    `node ${root}/node_modules/cf/bin/cf deploy --provision=false --dry-run --prebuilt`,
+  ]);
+  assert.equal(nodeRanIn(), cwd);
 });
