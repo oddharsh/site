@@ -140,8 +140,8 @@
     "workerd": "$workerd"
   },
   "catalog": {
-    "miniflare": "https://pkg.pr.new/cloudflare/workers-sdk/miniflare@b9a6e42",
-    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@b9a6e42"
+    "miniflare": "https://pkg.pr.new/cloudflare/workers-sdk/miniflare@74b35d5",
+    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@74b35d5"
   },
   "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
 }
