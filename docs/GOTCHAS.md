@@ -1434,6 +1434,8 @@ skips it.
     file runs before (66.8%, median 338 a merge, 146 merges over 300),
     35,065 after (42.9%, median 70, 68 over 300). The control
     `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
+    `test-inputs-drops-a-tests-own-listing` plants the unsafe direction: a
+    startup that never ends, which drops a test's own listing with the walk.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
 125. **A page drawn from strangers' text is read empty locally, and unbroken
     text spills out of a box without moving it.** The local harness starts
