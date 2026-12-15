@@ -7,13 +7,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CONTROLS, shard } from "../lib/controls.ts";
+import { CONTROLS, shard, slowControls } from "../lib/controls.ts";
 import type { Control } from "../lib/controls.ts";
 
 const fixture = (id: string, run: string[]): Control => ({ id, plants: id, mutations: [], run, expect: /x/ });
 
 test("checks go heaviest first to the lightest shard, each with all of its controls", () => {
-  // tools/y.ts: 30 + 2 x 60 = 150; tools/x.ts: 30 + 60 = 90; each test file: 2.
+  // tools/y.ts: 1 + 2 / 4 + 2 / 4 = 2; tools/x.ts: 1 + 2 / 4; each test file: 1 / 4.
   const controls = [
     fixture("a", ["bun", "tools/x.ts"]),
     fixture("b", ["bun", "tools/y.ts"]),
@@ -70,4 +70,17 @@ test("ci.yml's push matrix names every shard of its count", () => {
     "the push matrix must list each shard 1..n of n once",
   );
   assert.match(ci, /\n {8}run: bun run controls -- --shard=\$\{\{ matrix\.shard \}\} \$PICK\n/);
+});
+
+test("CI timing estimates still refer to live controls and start costly mutations first", () => {
+  const ids = new Set(CONTROLS.map((c) => c.id));
+  for (const id of Object.keys(slowControls)) assert.ok(ids.has(id), "remove stale timing for " + id);
+  const [left, right] = [1, 2].map((n) => shard(CONTROLS, n, 2));
+  for (const group of [left, right]) {
+    const times = group.map((c) => slowControls[c.id]?.[1] ?? (c.run.includes("test") ? 1 : 2));
+    assert.deepEqual(
+      times,
+      [...times].sort((a, b) => b - a),
+    );
+  }
 });
