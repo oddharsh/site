@@ -471,7 +471,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- everystate 0.4.8, a TLA+ model checker, is an exact root pin since
+- everystate 0.4.11, a TLA+ model checker, is an exact root pin since
   2026-12-01 for `bun run model:check` (`cal/model/`), which
   `.github/workflows/model.yml` runs when the models or the pin move. It
   lives in the root manifest because `cal/package.json` keeps no
@@ -515,7 +515,7 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
-- acorn 8.19.0 is an exact root pin, since 2026-12-01, for the key a minify
+- acorn 8.19.2 is an exact root pin, since 2026-12-01, for the key a minify
   pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
   parsed program, so a comment edit keeps a pick fresh. It was already in the
   lockfile as terser's dependency and has none of its own. A bump that changes
