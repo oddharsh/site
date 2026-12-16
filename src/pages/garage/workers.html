@@ -58,153 +58,205 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
   <main id="main" class="content prose">
     <h1>Why move this site off Cloudflare Pages onto Workers?</h1>
     <p class="lede">
-      This site ran on <b><a class="term" data-t="cloudflare-pages" href="https://developers.cloudflare.com/pages/" title="Cloudflare's hosting service for static websites and front-end apps, deployed straight from a Git repository." rel="external">Cloudflare Pages</a></b> its whole life: a static
-      <code class="m">index.html</code> plus a <code class="m">_worker.js</code> in Pages
-      advanced mode. On <b>2026-06-30</b> it moved to <b><a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Cloudflare Workers</a> with static
-      assets</b>. Same <code class="m">www/</code> folder, same worker code, byte-for-byte
-      identical responses (I diffed them before flipping the domain). What changed is
-      everything <em>around</em> the bytes: how it deploys, what it can bind, and where its
-      configuration lives.
+      This site ran on <b><a class="term" data-t="cloudflare-pages" href="https://developers.cloudflare.com/pages/" title="Cloudflare's hosting service for static websites and front-end apps, deployed straight from a Git repository." rel="external">Cloudflare Pages</a></b> from the start, using a static
+      <code class="m">index.html</code> and a <code class="m">_worker.js</code> in Pages
+      advanced mode. On 2026-06-30, I moved that original <code class="m">www/</code> folder and
+      worker code to <b><a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Cloudflare Workers</a> with static
+      assets</b>.
+    </p>
+    <p class="lede">
+      I diffed the responses before flipping the domain and got the same bytes, so on day 1 only
+      the deploy model, <a class="term" data-t="binding" href="https://developers.cloudflare.com/workers/runtime-apis/bindings/" title="A named handle in a Worker's environment that connects its code to a resource, such as a database, a storage bucket or another Worker." rel="external">bindings</a>, and config changed. Since then, the repo added a
+      staging build, moved its config into TypeScript, and shipped the Cron Triggers, Workflows,
+      and brotli twins that sat unbuilt on day 1.
     </p>
 
-    <h2>Why it moved</h2>
-    <p>An outage forced it. A git-connected Pages build deployed the static files
-      but silently dropped the Function, so every static path answered <code class="m">200</code>
-      and every worker route answered <code class="m">404</code>. From the outside the site looked
-      up; underneath, half of it was gone. That failure is structural to how the Pages build
-      treated this repo, so rather than paper over it, I moved to Workers, where a deploy is
-      <b>atomic</b>: the worker and its assets ship together or not at all. There is no window
-      where the shell is live and the brain is missing.</p>
+    <h2>The Pages deploy outage</h2>
+    <p>An outage forced the move. A git-connected Pages build shipped the static files and dropped
+      the Function, so static paths returned <code class="m">200</code> while worker routes
+      returned <code class="m">404</code>.</p>
+    <p>Because the Pages build could split this repo's static files from its Function, I moved to
+      Workers. Workers deploys are <b>atomic</b>, so the worker and its assets ship together or they
+      don't ship at all.</p>
 
-    <h2>The real payoff: configuration as code</h2>
-    <p>On Pages, the project&apos;s wiring lived in the dashboard. The <a class="term" data-t="workers-kv" href="https://developers.cloudflare.com/kv/" title="Cloudflare's key-value store: values saved under names and copied worldwide, so reads are fast everywhere while a new write can take a minute to spread." rel="external">KV namespace</a>, the <a class="term" data-t="r2" href="https://developers.cloudflare.com/r2/" title="Cloudflare's object storage for files. It speaks Amazon S3's API and charges nothing for downloading data back out." rel="external">R2</a>
-      bucket, the <a class="term" data-t="d1" href="https://developers.cloudflare.com/d1/" title="Cloudflare's SQL database for Workers, built on SQLite." rel="external">D1 database</a>, the <a class="term" data-t="durable-object" href="https://developers.cloudflare.com/durable-objects/" title="A Cloudflare Workers object with its own built-in storage, where each named instance lives in one place so every request to it is coordinated." rel="external">Durable Object</a>, the environment variables: all clicked in
-      through a web UI, invisible to git, undocumented outside my own memory, impossible to diff
-      or review. Rebuilding the project meant remembering every toggle I had ever flipped.</p>
-    <p>On Workers, all of it is one checked-in file, <code class="m">wrangler.jsonc</code>. One
-      line needs a primer before you hit it: <code class="m">run_worker_first</code> opens with
-      <code class="m">"/*"</code>, meaning every request wakes the worker, and each entry starting
-      with <code class="m">!</code> carves that path back out to serve straight from the edge:</p>
-    <pre class="cf-code">{
-  "name": "aadhar-sh",
-  "main": ".build/src/worker/index.ts",
-  "assets": {
-    "directory": ".build/public",
-    "binding": "ASSETS",
-    "run_worker_first": ["/*", "!/nav.js", "!/garage/*", "!/images/*.avif", ...]
+    <h2>Bindings and config in git</h2>
+    <p>On Pages, this project's wiring sat in the dashboard. I clicked in the
+      <a class="term" data-t="workers-kv" href="https://developers.cloudflare.com/kv/" title="Cloudflare's key-value store: values saved under names and copied worldwide, so reads are fast everywhere while a new write can take a minute to spread." rel="external">KV namespace</a>,
+      <a class="term" data-t="r2" href="https://developers.cloudflare.com/r2/" title="Cloudflare's object storage for files. It speaks Amazon S3's API and charges nothing for downloading data back out." rel="external">R2</a> bucket,
+      <a class="term" data-t="d1" href="https://developers.cloudflare.com/d1/" title="Cloudflare's SQL database for Workers, built on SQLite." rel="external">D1 database</a>,
+      <a class="term" data-t="durable-object" href="https://developers.cloudflare.com/durable-objects/" title="A Cloudflare Workers object with its own built-in storage, where each named instance lives in one place so every request to it is coordinated." rel="external">Durable Object</a>,
+      and environment variables through a web UI.</p>
+    <p>You couldn't diff or review those settings in git. Rebuilding the project meant remembering
+      every toggle I'd ever flipped.</p>
+    <p>On 2026-06-30, all of those settings moved into 1 checked-in file,
+      <code class="m">wrangler.jsonc</code>, serving the existing <code class="m">www/</code> tree
+      with no build step. At first, <code class="m">run_worker_first</code> used a
+      <code class="m">"/*"</code> plus <code class="m">!</code> denylist to carve static paths out
+      to the edge.</p>
+    <p>On 2026-09-28, <code class="m">wrangler.jsonc</code> split into 2 TypeScript files:
+      <code class="m">cloudflare.config.ts</code> (bindings, triggers, and routes) and
+      <code class="m">wrangler.config.ts</code> (the <code class="m">tools/build.ts</code> staging
+      step into <code class="m">.build/</code>):</p>
+    <pre class="cf-code">// cloudflare.config.ts (replaced wrangler.jsonc on 2026-09-28)
+import { bindings, defineWorker, exports, triggers } from "@cloudflare/config/public";
+import { RUN_WORKER_FIRST } from "./src/worker/routes.ts";
+
+const worker = defineWorker({
+  name: "aadhar-sh",
+  entrypoint: ".build/src/worker/index.ts",
+  assets: { htmlHandling: "drop-trailing-slash", runWorkerFirst: [...RUN_WORKER_FIRST] },
+  observability: { enabled: true, traces: { enabled: true, headSamplingRate: 1 }, issues: { enabled: true } },
+  triggers: [/* 3 fetch routes + 5 scheduled crons */],
+  env: {
+    ASSETS: bindings.assets(),
+    RN_KV: bindings.kv({ id: "..." }),
+    PHOTOS_R2: bindings.r2({ name: "aadhar-photos" }),
+    RESTORE_DB: bindings.d1({ name: "aadhar-restore", id: "..." }),
+    COUNTER: bindings.durableObject({ worker: "aadhar-counter", exportName: "Counter" }),
+    BOOKING_WORKFLOW: bindings.workflow({ name: "cal-booking-expiry", worker: "aadhar-sh", exportName: "BookingWorkflow" }),
+    /* ...plus 10 bindings.secret() deploy gates */
   },
-  "kv_namespaces":  [{ "binding": "RN_KV",   "id": "..." }],
-  "r2_buckets":     [{ "binding": "PHOTOS_R2", "bucket_name": "aadhar-photos" }],
-  "d1_databases":   [{ "binding": "RESTORE_DB", "database_id": "..." }],
-  "durable_objects": { "bindings": [{ "name": "COUNTER", "class_name": "Counter" }] },
-  "migrations":      [{ "tag": "v1", "new_sqlite_classes": ["Counter"] }]
-}</pre>
-    <p>Changing a binding is now a code review. A clean checkout plus one
-      <code class="m">wrangler deploy</code> reconstructs the entire project. There is exactly one
-      honest exception: <b>secrets</b>. The signing key, the render token, and the cache-bust
-      secret stay out of git on purpose, set once with <code class="m">wrangler secret put</code>.
-      A checkout is reproducible; by design, it needs those three set by hand before it fully works.</p>
+  exports: { default: exports.worker({ cache: { enabled: false } }), CachedPages: exports.worker({ cache: { enabled: true } }) }
+});</pre>
+    <p>Changing a binding is now a code review. On day 1, only 3 secrets stayed out of git (the
+      signing key, render token, and cache-bust secret), set by hand with
+      <code class="m">wrangler secret put</code>.</p>
+    <p>Today, <code class="m">cloudflare.config.ts</code> declares 10 required secret names via
+      <code class="m">bindings.secret()</code> as deploy gates, while their values stay out of git.
+      Secrets update through <code class="m">wrangler versions secret put</code> (plain
+      <code class="m">wrangler secret put</code> is refused because it deploys directly).</p>
 
-    <h2>What it opened up</h2>
-    <p class="note">Given the constraint I care about most here (this site is frameworkless and
-      buildless, and staying that way), I wanted to know what the platform can do once the config is code. Four things I have already used,
-      and a few more now in reach.</p>
+    <h2>4 Workers features in use</h2>
+    <p class="note">This site stays frameworkless. On 2026-06-30, moving off Pages stayed buildless
+      and let me ship 4 platform features right away; later, <code class="m">tools/build.ts</code>
+      added deploy-time minification, hashing, and precompression.</p>
 
     <div class="cf-feat">
-      <h2>1 &middot; Granular routing (already shipped)</h2>
-      <p>That <code class="m">run_worker_first</code> array is a <a class="term" data-t="denylist" href="https://en.wikipedia.org/wiki/Blacklist_(computing)" title="A list of things to block, where anything not on the list is allowed through by default." rel="external">denylist</a>. The worker sees every
-        request except the paths I negate with <code class="m">!</code>, which serve straight from
-        the edge and never wake it. I just cut the <b><a class="term" data-t="avif" href="https://en.wikipedia.org/wiki/AVIF" title="An image format that stores a picture compressed with the AV1 video codec. Every current major browser can display it." rel="external">avif</a> thumbnails</b> loose: they are the
-        primary, highest-volume image format (every modern browser takes the avif
-        <code class="m">&lt;source&gt;</code>), so serving them edge-direct drops a worker
-        invocation off the busiest request on the site.</p>
-      <p>I proved it with <code class="m">wrangler tail</code>: fetched one avif and one jpg with
-        unique query strings and watched the live log. The avif logged <b>zero</b> invocations;
-        the jpg logged one. The jpg deliberately stays worker-first, because
-        <code class="m">/images/*.jpg</code> would deep-match the R2 originals at
-        <code class="m">/images/full/*.jpg</code> and starve that route. avif has no such twin, so
-        it is a clean cut. You can watch the same split live in the prober below.</p>
+      <h2>1 &middot; Per-path routing</h2>
+      <p>At migration time, <code class="m">run_worker_first</code> worked as a
+        <a class="term" data-t="denylist" href="https://en.wikipedia.org/wiki/Blacklist_(computing)" title="A list of things to block, where anything not on the list is allowed through by default." rel="external">denylist</a>.
+        The worker handled every request except paths prefixed with <code class="m">!</code>, which
+        bypassed it to serve straight from static assets.</p>
+      <p>I cut the <b><a class="term" data-t="avif" href="https://en.wikipedia.org/wiki/AVIF" title="An image format that stores a picture compressed with the AV1 video codec. Every current major browser can display it." rel="external">avif</a> thumbnails</b>
+        loose first, and checked the split with <code class="m">wrangler tail</code> using unique
+        query strings (forcing a cache MISS). The worker logged <b>0</b> invocations for the
+        <code class="m">.avif</code> and 1 for the <code class="m">.jpg</code>.</p>
+      <p>I kept <code class="m">.jpg</code> thumbnails worker-first back then because
+        <code class="m">!/images/*.jpg</code> would have deep-matched the R2 originals at
+        <code class="m">/images/full/*.jpg</code> and starved that route. Since
+        <code class="m">.avif</code> had no twin under <code class="m">/images/full/</code>, it
+        bypassed the worker safely.</p>
+      <p>Today, <code class="m">run_worker_first</code> is an allowlist derived from
+        <code class="m">src/worker/routes.ts</code> (capped at 100 rows): static assets skip the
+        worker by default, and only claimed routes invoke it. Content-hashed
+        <code class="m">/i/</code> thumbnails and <code class="m">/nav.js</code> bypass the worker
+        directly, while legacy <code class="m">/images/*.avif</code> and
+        <code class="m">/images/*.jpg</code> stay worker-first to 301 into
+        <code class="m">/i/</code> and clamp 404 caching.</p>
     </div>
 
     <div class="cf-feat">
-      <h2>2 &middot; Durable Objects, in-house (already shipped)</h2>
-      <p>Pages cannot host a Durable Object at all. The homepage visit counter (the little
-        odometer at the bottom of the front page) had to reach <em>across</em> to a separate
-        Worker, <code class="m">cf-garage</code>, and borrow its <code class="m">Counter</code>
-        class by cross-script binding. On Workers the class lives right here, in
-        <code class="m">src/worker/counter.ts</code>, exported from the entry, with its
-        migration in the same config. To keep the number honest across the move, the new object
-        self-seeds once from the count it had on the old one (about 2,375) instead of resetting to
-        zero. Same odometer, now wired into its own dashboard.</p>
-      <pre class="cf-code">export class Counter { async fetch(req){ /* atomic ++ in state.storage */ } }</pre>
+      <h2>2 &middot; Durable Objects</h2>
+      <p>Pages couldn't host a Durable Object. Before the move, I borrowed
+        <code class="m">Counter</code> from a separate Worker, <code class="m">cf-garage</code>,
+        through a cross-script binding to run the homepage visit odometer.</p>
+      <p>Right after moving to Workers, <code class="m">Counter</code> moved into this Worker's
+        <code class="m">src/worker/counter.ts</code> with a v1 migration, seeding itself once from
+        the old total (about 2,375). On 2026-09-29, I transferred <code class="m">Counter</code>
+        (storage intact) to a dedicated <code class="m">aadhar-counter</code> Worker
+        (<code class="m">counter/</code>) because exporting a Durable Object from
+        <code class="m">aadhar-sh</code> disables branch preview URLs.</p>
+      <pre class="cf-code">// counter/src/index.ts (bound from aadhar-sh as worker: "aadhar-counter")
+export class Counter { async fetch(req){ /* atomic ++ in state.storage */ } }</pre>
     </div>
 
     <div class="cf-feat">
-      <h2>3 &middot; Atomic deploys and versions (relying on it)</h2>
-      <p>A Worker deploy is all-or-nothing, and that is precisely what makes the avif cut safe.
-        The old Pages hazard was a deploy race: a real thumbnail could 404 for a blink during a
-        deploy, and Cloudflare&apos;s edge would then cache that 404 for hours. Atomic deploys
-        remove the blink, so a file that actually exists can't 404 mid-deploy. Workers
-        also supports versioned, <a class="term" data-t="gradual-deployments" href="https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/" title="Moving live traffic to a new version of a Worker a percentage at a time, so the old and new versions serve side by side." rel="external">gradual rollouts</a> (ship a version to 10% of traffic first), which
-        Pages never offered for production.</p>
+      <h2>3 &middot; Atomic deploys and versions</h2>
+      <p>On Pages, a real thumbnail could return 404 during a deploy, and Cloudflare's edge
+        would cache that 404 for hours. With atomic deploys, serving static thumbnails from the
+        edge won't trigger mid-deploy 404s.</p>
+      <p>Workers also supports
+        <a class="term" data-t="gradual-deployments" href="https://developers.cloudflare.com/workers/versions-and-deployments/gradual-deployments/" title="Moving live traffic to a new version of a Worker a percentage at a time, so the old and new versions serve side by side." rel="external">gradual rollouts</a>
+        and per-version preview URLs via <code class="m">versions upload</code>. Pages didn't offer
+        gradual rollouts for production.</p>
     </div>
 
     <div class="cf-feat">
-      <h2>4 &middot; Observability and tail (already using it)</h2>
-      <p>Structured logs are one line in the config
-        (<code class="m">"observability": { "enabled": true }</code>), and
-        <code class="m">wrangler tail</code> streams the live worker to my terminal. That is how I
-        verified the routing change against production without guessing, and how I confirmed the
-        counter migration ticked correctly. On Pages this was second-class; on Workers it is the
-        default.</p>
+      <h2>4 &middot; Logs, traces, and live tail</h2>
+      <p>Structured Workers Logs are opt-in via
+        <code class="m">observability: { enabled: true }</code> in
+        <code class="m">cloudflare.config.ts</code>, now paired with Workers Traces and Workers
+        Issues. Separately, <code class="m">wrangler tail</code> works out of the box with no
+        config, which is how I confirmed the initial <code class="m">.avif</code> routing split and
+        watched the migrated counter tick.</p>
     </div>
 
-    <h2>Still on the table</h2>
-    <p>Things the move makes reachable that I have not built yet, kept honest because none of them
+    <h2>Unbuilt on day 1, shipped since</h2>
+    <p>On 2026-06-30, moving to Workers opened 3 more options that weren't built yet. Most of them
       ship today:</p>
     <ul class="tight">
-      <li><b><a class="term" data-t="cron-triggers" href="https://developers.cloudflare.com/workers/configuration/cron-triggers/" title="Cloudflare's way to run a Worker on a schedule, like every hour, written in cron syntax." rel="external">Cron Triggers</a>.</b> A Worker can run on a schedule; Pages cannot. The Spotify
-        now-playing cache, the <a href="/around">/around</a> crawl, and the (undeployed)
-        <code class="m">cal/</code> booking sweep are all lazy-on-request today. Any of them could
-        move to a scheduled handler that warms the cache before a visitor ever asks.</li>
-      <li><b><a class="term" data-t="service-bindings" href="https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/" title="A Cloudflare link that lets one Worker call another directly, without a trip over the public internet." rel="external">Service bindings</a>, <a class="term" data-t="cloudflare-queues" href="https://developers.cloudflare.com/queues/" title="Cloudflare's message queue: one Worker drops tasks in, and another works through them later, in batches and with retries." rel="external">Queues</a>, <a class="term" data-t="cloudflare-workflows" href="https://developers.cloudflare.com/workflows/" title="A Cloudflare Workers feature for multi-step jobs that saves progress after each step and retries the ones that fail." rel="external">Workflows</a>, Containers.</b> All bindable from the same
-        config, none of which fit Pages advanced mode cleanly. I do not need them for a personal
-        site, but the ceiling moved.</li>
-      <li><b>Compression.</b> Left at the platform default in this move. The old plan to ship
-        precompressed <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a> twins died on Pages (it ignored uploaded <code class="m">.br</code>
-        siblings). On Workers it is revisitable, just not done.</li>
+      <li><b><a class="term" data-t="cron-triggers" href="https://developers.cloudflare.com/workers/configuration/cron-triggers/" title="Cloudflare's way to run a Worker on a schedule, like every hour, written in cron syntax." rel="external">Cron Triggers</a>.</b>
+        On day 1, the <a href="/around">/around</a> crawl and Spotify cache updated lazily on
+        request, and <code class="m">cal/</code> wasn't deployed yet. Today,
+        <code class="m">cloudflare.config.ts</code> runs 5 Cron Triggers: the weekly
+        <code class="m">/lens/census</code> sweep, daily <code class="m">/around</code> crawl,
+        daily outbound webmentions, 30-minute homepage perf probe, and 6-hour Serendipity sync.
+        (Pending <code class="m">cal/</code> bookings later moved off a cron onto per-booking
+        Workflow expiry timers.)</li>
+      <li><b><a class="term" data-t="service-bindings" href="https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/" title="A Cloudflare link that lets one Worker call another directly, without a trip over the public internet." rel="external">Service bindings</a>,
+        <a class="term" data-t="cloudflare-queues" href="https://developers.cloudflare.com/queues/" title="Cloudflare's message queue: one Worker drops tasks in, and another works through them later, in batches and with retries." rel="external">Queues</a>,
+        <a class="term" data-t="cloudflare-workflows" href="https://developers.cloudflare.com/workflows/" title="A Cloudflare Workers feature for multi-step jobs that saves progress after each step and retries the ones that fail." rel="external">Workflows</a>,
+        and Containers.</b> Pages advanced mode couldn't bind all 4. Today this Worker ships 2
+        Workflows (<code class="m">BookingWorkflow</code> for coffee booking expiry and
+        <code class="m">CensusWorkflow</code> for <code class="m">/lens/census</code> hosts), while
+        Queues and Containers still aren't needed here.</li>
+      <li><b>Compression.</b> During the move, compression stayed at the platform default because
+        Pages ignored uploaded <code class="m">.br</code> twins. Today,
+        <code class="m">tools/build.ts</code> writes precompressed
+        <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a>
+        q11 twins (plus zstd shared-dictionary deltas) for pages and hashed
+        <code class="m">/a/</code> shell assets, served through worker-first routes.</li>
     </ul>
 
     <div class="cf-feat">
-      <h2 id="prober">See the routing split yourself</h2>
-      <p>This fetches three live paths and prints their real response headers. The two static
-        paths come back <b>cacheable</b> (a long <code class="m">max-age</code>,
-        <code class="m">immutable</code>), which is exactly why they can serve from the edge without
-        the worker. The homepage comes back <b>no-cache</b>: the worker renders it on every
-        request (it re-randomizes the photo grid and reads the visit counter), so it can never be
-        an edge-cached file.</p>
+      <h2 id="prober">Live routing prober</h2>
+      <p>Clicking below fetches 3 live paths from your browser: a hashed <code class="m">.avif</code>
+        thumbnail under <code class="m">/i/</code>, <code class="m">/nav.js</code>, and the homepage
+        <code class="m">/</code>. It prints each route's <code class="m">cache-control</code> and
+        <code class="m">cf-cache-status</code> headers.</p>
+      <p>Static asset bypass and edge HTTP caching are 2 separate layers. Neither
+        <code class="m">/i/</code> nor <code class="m">/nav.js</code> is in
+        <code class="m">run_worker_first</code>, so both skip the Worker even on a cache
+        <code class="m">MISS</code>. A <code class="m">HIT</code> only means Cloudflare's edge
+        cache answered without hitting static storage or the Worker.</p>
+      <p>At migration time, <code class="m">/</code> returned <code class="m">no-cache</code>
+        because the Worker randomized photos and read the counter inline. Since 2026-07-31,
+        <code class="m">/</code> is a cached deterministic document
+        (<code class="m">s-maxage=86400</code>) served via <code class="m">CachedPages</code>,
+        while the random photo grid loads from a <code class="m">no-store</code> island at
+        <code class="m">/photos/grid.html</code>.</p>
       <button class="xp-button compact" id="probe-btn" type="button">probe the routing</button>
       <div class="cf-out" id="probe-out"></div>
     </div>
 
-    <h2>The honest scorecard</h2>
+    <h2>Pages vs. Workers scorecard</h2>
     <table class="cmp">
-      <thead><tr><th>&nbsp;</th><th>Pages (before)</th><th>Workers + assets (now)</th></tr></thead>
+      <thead><tr><th scope="col">&nbsp;</th><th scope="col">Pages (before)</th><th scope="col">Workers + assets (today)</th></tr></thead>
       <tbody>
         <tr><td>deploy</td><td>git build, could drop the Function</td><td class="y">atomic, all-or-nothing</td></tr>
-        <tr><td>config</td><td class="n">dashboard clicks, off git</td><td class="y">one <code>wrangler.jsonc</code>, in git</td></tr>
-        <tr><td>routing</td><td>worker saw everything</td><td class="y">per-path denylist, static skips it</td></tr>
-        <tr><td>Durable Objects</td><td class="n">not possible, cross-script only</td><td class="y">in-house class + migration</td></tr>
-        <tr><td>cron</td><td class="n">none</td><td class="y">scheduled handlers available</td></tr>
-        <tr><td>bytes served</td><td>identical</td><td>identical</td></tr>
-        <tr><td>secrets</td><td>dashboard</td><td>out of git, by hand (correct)</td></tr>
+        <tr><td>config</td><td class="n">dashboard clicks, off git</td><td class="y"><code>cloudflare.config.ts</code> + <code>wrangler.config.ts</code>, in git</td></tr>
+        <tr><td>routing</td><td>worker handled every path</td><td class="y">route-derived allowlist; static skips Worker by default</td></tr>
+        <tr><td>Durable Objects</td><td class="n">no hosting, cross-script only</td><td class="y">dedicated <code>aadhar-counter</code> Worker (preserves preview URLs)</td></tr>
+        <tr><td>cron &amp; workflows</td><td class="n">none</td><td class="y">5 Cron Triggers + 2 Workflows live</td></tr>
+        <tr><td>bytes served</td><td>same bytes on day 1</td><td class="y">precompressed brotli q11 + zstd deltas</td></tr>
+        <tr><td>secrets</td><td>dashboard</td><td>10 deploy gates in config; set via <code>wrangler versions secret put</code></td></tr>
       </tbody>
-      <caption>The old Pages project still exists, parked as a rollback.</caption>
+      <caption>The 2026-06-30 move kept byte-identical responses on day 1 before evolving into the TypeScript config and allowlist above.</caption>
     </table>
 
     <footer>
-      <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a> &middot; see also <a href="/garage/cloudflare">four free Cloudflare features</a></p>
-      <p><small>the prober hits production headers on this live Worker.</small></p>
+      <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a> &middot; see also <a href="/garage/cloudflare">4 free Cloudflare features</a></p>
+      <p><small>The prober reads live production headers from this Worker.</small></p>
     </footer>
 
     <hr>
@@ -215,7 +267,7 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
 <script>
 (function(){
   "use strict";
-  var PROBE_STEM = "XT507333";
+  var PROBE_AVIF = "/i/XT507333.1a02d9e9.avif";
   var btn = document.getElementById("probe-btn");
   var out = document.getElementById("probe-out");
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>]/g, function(c){ return c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;"; }); }
@@ -225,11 +277,11 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
   }
   if (btn) btn.addEventListener("click", async function(){
     btn.disabled = true;
-    out.innerHTML = "<p class=\"note\" style=\"margin:6px 0\">probing three live paths&hellip;</p>";
+    out.innerHTML = "<p class=\"note\" style=\"margin:6px 0\">probing 3 live paths&hellip;</p>";
     var targets = [
-      { label: "avif thumb (static)", path: "/images/" + PROBE_STEM + ".avif", method: "GET" },
-      { label: "nav.js (static)",     path: "/nav.js",                          method: "GET" },
-      { label: "homepage (worker)",   path: "/",                                method: "HEAD" }
+      { label: "avif thumb (static)",       path: PROBE_AVIF, method: "GET" },
+      { label: "nav.js (static)",           path: "/nav.js",  method: "GET" },
+      { label: "homepage (worker, cached)", path: "/",        method: "HEAD" }
     ];
     var rows = "";
     for (var i = 0; i < targets.length; i++){
@@ -244,7 +296,7 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
     out.innerHTML =
       "<table class=\"cmp\"><thead><tr><th>path</th><th>url</th><th>cache-control</th><th>cf-cache-status</th></tr></thead><tbody>" +
       rows + "</tbody></table>" +
-      "<p class=\"note\" style=\"margin:6px 0 0\">The static rows are cacheable, so the edge can answer them without waking the worker (a <code>cf-cache-status</code> of HIT means it did). The homepage row is <code>no-cache</code>: worker-rendered every time.</p>";
+      "<p class=\"note\" style=\"margin:6px 0 0\">The 2 static rows stay off <code>run_worker_first</code>, so they skip the Worker even on a cache MISS (a <code>cf-cache-status</code> of HIT means Cloudflare's edge cache answered directly). Since 2026-07-31, <code>/</code> is a cached deterministic document served through <code>CachedPages</code> rather than <code>no-cache</code>.</p>";
     btn.disabled = false;
   });
 })();
@@ -254,115 +306,115 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Quick check before you go: five questions on what the move actually changed. The page is right above if you need it.",
+  "intro": "Quick check before you go: 5 questions on what moved and what stayed the same. The page is right above if you need it.",
   "questions": [
     {
-      "q": "The site served byte-for-byte identical responses before and after the move. So what actually forced it off Pages?",
+      "q": "The site served the same bytes on 2026-06-30 before and after the move. What forced it off Pages?",
       "options": [
         {
-          "t": "A git-connected build shipped the static files but dropped the Function, so worker routes 404ed.",
+          "t": "A git-connected build shipped the static files and dropped the Function, so worker routes returned 404.",
           "ok": true,
-          "why": "Yes. From outside the site looked up while half of it was gone, and that failure was structural to how Pages built this repo, so I moved to a platform where a deploy is atomic."
+          "why": "Right. Static paths returned 200 while worker routes returned 404, so I moved to Workers for atomic deploys."
         },
         {
-          "t": "Pages served the same bytes measurably slower than Workers static assets could.",
-          "why": "The lede claims the opposite: responses stayed byte-for-byte identical, diffed before the domain flipped. What changed is everything around the bytes: how it deploys, what it binds, where config lives."
+          "t": "Pages served static files slower than Workers with static assets, which hurt homepage load times.",
+          "why": "The responses didn't change on day 1; I diffed them before flipping the domain and got the same bytes. Only the deploy model, bindings, and config changed."
         },
         {
-          "t": "Cloudflare deprecated Pages advanced mode, forcing projects like this one to migrate by a deadline.",
-          "why": "Pages still runs, and the old project is parked as a rollback (the scorecard caption says so). The move was my choice, made because of a deploy failure."
+          "t": "Cloudflare deprecated Pages advanced mode and set a hard cutoff date to migrate existing projects off it.",
+          "why": "No forced cutoff drove the move. I switched on 2026-06-30 because a Pages deploy shipped static files and dropped the Function."
         },
         {
-          "t": "The site needed scheduled cron triggers for the Spotify cache, which Pages never offered.",
-          "why": "Cron is real but still unbuilt: it sits in the Still on the table list. The page opens with the actual driver, an outage, and treats every capability gain as a consequence."
+          "t": "The site needed scheduled Cron Triggers for the Spotify cache, which Pages doesn't support.",
+          "why": "Cron Triggers came later (5 ship today). On 2026-06-30, an outage drove the move, and scheduled handlers followed after."
         }
       ]
     },
     {
-      "q": "After the move to Workers, where does this site's wiring (the KV namespace, R2 bucket, D1 database, Durable Object) live?",
+      "q": "How are this site's bindings and secrets managed in Workers today?",
       "options": [
         {
-          "t": "In one checked-in wrangler.jsonc, where a binding change becomes a code review.",
+          "t": "Bindings live in checked-in cloudflare.config.ts, while 10 secret names gate deploys and values stay out of git.",
           "ok": true,
-          "why": "Right. A clean checkout plus one wrangler deploy rebuilds the project, with only the three secrets set by hand. The binding list became a code review instead of dashboard clicks, which the page argues is the real payoff of the whole move."
+          "why": "Right. On 2026-09-28, wrangler.jsonc split into cloudflare.config.ts and wrangler.config.ts. Secret names are declared via bindings.secret(), and values update through wrangler versions secret put."
         },
         {
-          "t": "In the Cloudflare dashboard, with wrangler.jsonc kept as a read-only mirror of it.",
-          "why": "That describes the Pages era, where the wiring was invisible to git and impossible to diff or review. On Workers the checked-in file is the wiring itself."
+          "t": "Bindings stay in the Cloudflare dashboard, with cloudflare.config.ts kept only as a read-only export that git tracks.",
+          "why": "The old Pages setup relied on dashboard clicks. On Workers, config moved into wrangler.jsonc on day 1 and later into cloudflare.config.ts and wrangler.config.ts."
         },
         {
-          "t": "Entirely in git, secrets included, so a fresh checkout deploys with no manual steps.",
-          "why": "Close, but the page names one honest exception: the signing key, render token, and cache-bust secret stay out of git on purpose, set once with wrangler secret put."
+          "t": "Everything lives inside git, including all 10 secret values, so a fresh checkout deploys with 0 manual steps.",
+          "why": "Secret names are declared as deploy gates in cloudflare.config.ts, while their 10 values stay out of git and are updated with wrangler versions secret put."
         },
         {
-          "t": "Split between git for the routing rules and the dashboard for the storage bindings.",
-          "why": "The config listing shows kv_namespaces, r2_buckets, d1_databases, and durable_objects all sitting in the same wrangler.jsonc as the routing. There is no split."
+          "t": "Routing rules live in git, while KV, R2, D1, and Workflow bindings stay configured through dashboard toggles.",
+          "why": "cloudflare.config.ts declares KV, R2, D1, Workflows, Cron Triggers, and the route-derived run_worker_first allowlist together in git."
         }
       ]
     },
     {
-      "q": "The run_worker_first denylist lets some paths serve straight from the edge without waking the worker. The avif thumbnails got cut loose; why do the jpg thumbnails stay worker-first?",
+      "q": "At the 2026-06-30 move, !/images/*.avif bypassed the worker. Why did jpg thumbnails stay worker-first back then?",
       "options": [
         {
-          "t": "A jpg glob under /images/ would deep-match the R2 originals at /images/full/ and starve that route.",
+          "t": "A !/images/*.jpg glob would have deep-matched R2 originals at /images/full/*.jpg and starved that route.",
           "ok": true,
-          "why": "Right, and avif has no such twin under /images/full/, so cutting it loose is clean. It also happens to be the primary, highest-volume format, so the cut removes an invocation from the busiest request."
+          "why": "Right. Avif had no twin under /images/full/, so bypassing the worker for avif was safe. Today, run_worker_first is an allowlist and hashed /i/ thumbnails skip the worker by default."
         },
         {
-          "t": "The jpg files are too large for the edge cache, so the worker streams them out of R2 instead.",
-          "why": "Size never comes up; both thumbnail tiers are small static files. Section 1 gives the real reason: a jpg glob would deep-match the full-size originals under /images/full/."
+          "t": "The jpg thumbnails were too big for static assets, so the worker had to stream them out of R2 on each request.",
+          "why": "The jpg thumbnails stayed worker-first back then because a !/images/*.jpg glob would have deep-matched the full-size R2 originals under /images/full/."
         },
         {
-          "t": "Browsers request the jpg far more often, so it needs the worker's caching logic in front.",
-          "why": "Backwards: the avif is the primary, highest-volume format, since every modern browser takes the avif source. That volume is exactly why it was worth cutting loose."
+          "t": "Browsers requested jpg thumbnails far more often than avif, so they needed the worker's custom cache headers.",
+          "why": "Modern browsers picked the avif source, making avif the busiest thumbnail path to cut off the worker first."
         },
         {
-          "t": "The worker still has to re-encode each jpg on the fly before it can serve the file.",
-          "why": "The worker only routes; the wrangler tail proof in section 1 shows the difference is one invocation versus zero for the same kind of bytes. The jpg keeps its invocation purely for route matching."
+          "t": "The worker re-encoded each jpg thumbnail on the fly before sending the image bytes back to the browser.",
+          "why": "The worker only routed those requests. In wrangler tail, it logged 1 invocation for the jpg and 0 for the avif because of that glob rule."
         }
       ]
     },
     {
-      "q": "What did the move off Pages change for the homepage visit counter (the little odometer)?",
+      "q": "Where does the homepage visit counter's Durable Object live today, and why?",
       "options": [
         {
-          "t": "Its Durable Object class moved into this worker, with its migration in the same config.",
+          "t": "In a dedicated aadhar-counter Worker bound by name, because exporting a Durable Object here disables preview URLs.",
           "ok": true,
-          "why": "Right. Pages could host no Durable Object, so the counter borrowed the Counter class from the separate cf-garage worker by cross-script binding. Now it lives in src/worker/counter.ts, exported from the entry."
+          "why": "Right. Counter first moved into aadhar-sh from cf-garage on 2026-06-30 (seeding from about 2,375), then transferred to aadhar-counter on 2026-09-29 so branch preview URLs work."
         },
         {
-          "t": "It moved out of a Durable Object and into KV, which Workers binds from config.",
-          "why": "It stayed a Durable Object; hosting one in-house is the whole point of feature 2. What changed is where the Counter class is allowed to live."
+          "t": "It moved out of a Durable Object and into Workers KV so every region can increment the count locally.",
+          "why": "It stayed a Durable Object with its storage intact. Only its host Worker changed, transferring to aadhar-counter on 2026-09-29."
         },
         {
-          "t": "It reset to zero at the migration and started recounting from the 2026-06-30 move date.",
-          "why": "The page is specific that the new object self-seeds once from the count it had on the old one, about 2,375, to keep the number honest across the move."
+          "t": "It stays exported directly from aadhar-sh's entrypoint, with its v1 migration kept inside wrangler.jsonc.",
+          "why": "That was the day-1 setup after leaving Pages. Counter moved to aadhar-counter on 2026-09-29 because exporting a Durable Object disables preview URLs."
         },
         {
-          "t": "It kept the cross-script binding to cf-garage but gained a faster, in-region path to it.",
-          "why": "The cross-script binding is exactly what the move retired. The class now lives in this worker's own code, wired into its own dashboard, with no reach across to another worker."
+          "t": "It still runs inside cf-garage through the original Pages-era cross-script binding, unchanged since June 2026.",
+          "why": "Counter left cf-garage on 2026-06-30 (carrying over about 2,375 visits) and later transferred to its own aadhar-counter Worker on 2026-09-29."
         }
       ]
     },
     {
-      "q": "In the routing prober, the two static paths come back cacheable (long max-age, immutable) while the homepage comes back no-cache. What does that split demonstrate?",
+      "q": "In the live prober, how does static asset bypass differ from an edge cache HIT?",
       "options": [
         {
-          "t": "Static paths serve from the edge without waking the worker; the homepage is rendered every request.",
+          "t": "Paths off run_worker_first skip the Worker even on a cache MISS, while HIT only means the edge cache answered.",
           "ok": true,
-          "why": "Right. The homepage re-randomizes its photo grid and reads the live visit counter, so it can never be an edge-cached file. The cacheable static rows are the very paths the denylist cut loose."
+          "why": "Right. Static bypass is a routing decision before the Worker runs (0 invocations even with cache-busting query strings). Edge caching is a separate HTTP layer, and / itself is cached since 2026-07-31."
         },
         {
-          "t": "The homepage's no-cache is a leftover misconfiguration from Pages that the migration has yet to fix.",
-          "why": "The no-cache is deliberate: the worker renders the homepage fresh on every request for the random grid and the counter, so an edge-cached copy would serve stale state."
+          "t": "A cf-cache-status of HIT is the only thing that prevents a static asset request from invoking the Worker.",
+          "why": "Paths outside run_worker_first skip the Worker even on a cache MISS, as the cache-busted wrangler tail test showed. HIT only means Cloudflare's edge cache answered without hitting storage."
         },
         {
-          "t": "The prober prints canned example headers so the routing idea is easier to see at a glance.",
-          "why": "The page is emphatic that nothing is mocked: the button is your own browser fetching three production paths and printing the real response headers it gets back."
+          "t": "The homepage / still returns no-cache so the Worker can randomize photos and read the counter inline on every visit.",
+          "why": "That was true on day 1 before the 2026-07-31 change. Today, / is a cached deterministic document served via CachedPages, while the random photo grid loads from /photos/grid.html."
         },
         {
-          "t": "A cf-cache-status of HIT means the worker answered the request out of its KV namespace.",
-          "why": "HIT means the edge cache answered before the worker ever woke, which is the same split the wrangler tail test confirmed: zero invocations for the cut-loose paths."
+          "t": "The prober prints canned sample headers from a fixture so the routing split is easy to read without hitting production.",
+          "why": "Your browser fetches 3 live paths (/i/XT507333.1a02d9e9.avif, /nav.js, and /) and prints their real cache-control and cf-cache-status headers."
         }
       ]
     }

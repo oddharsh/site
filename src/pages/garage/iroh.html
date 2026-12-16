@@ -53,10 +53,10 @@
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
     <h1>Can we use iroh&apos;s public-key networking on a static site?</h1>
-    <p class="lede"><a href="https://github.com/n0-computer/iroh" rel="external">iroh</a> hit 1.0. It is a networking library where you reach another machine by its <a class="term" data-t="public-key-cryptography" href="https://en.wikipedia.org/wiki/Public-key_cryptography" title="Cryptography with a key pair: a public key anyone can see and a private key kept secret. What one key signs or locks, the other checks or opens." rel="external">public key</a> rather than its IP address: a 32-byte <a class="term" data-t="ed25519" href="https://en.wikipedia.org/wiki/EdDSA" title="A widely used digital signature scheme built on an elliptic curve, with 32-byte public keys and 64-byte signatures that are fast to make and check." rel="external">ed25519</a> identity that stays put while the network under it changes, with <a class="term" data-t="quic" href="https://www.rfc-editor.org/rfc/rfc9000.html" title="A transport protocol that runs fast, encrypted connections over UDP, with many streams sharing one connection. HTTP/3 is built on it." rel="external">QUIC</a> <a class="term" data-t="hole-punching" href="https://en.wikipedia.org/wiki/Hole_punching_(networking)" title="A trick that lets two devices behind home routers or firewalls connect directly, by having both send packets toward each other at the same time." rel="external">hole-punching</a> for a direct encrypted link and a relay only as a fallback. I went looking for a way to use it here. This is where I landed, plus a small piece of it you can run right now.</p>
+    <p class="lede"><a href="https://github.com/n0-computer/iroh" rel="external">iroh</a> hit 1.0: you reach another machine by its <a class="term" data-t="public-key-cryptography" href="https://en.wikipedia.org/wiki/Public-key_cryptography" title="Cryptography with a key pair: a public key anyone can see and a private key kept secret. What one key signs or locks, the other checks or opens." rel="external">public key</a>, a 32-byte <a class="term" data-t="ed25519" href="https://en.wikipedia.org/wiki/EdDSA" title="A widely used digital signature scheme built on an elliptic curve, with 32-byte public keys and 64-byte signatures that are fast to make and check." rel="external">ed25519</a> identity that stays fixed when IP addresses change. It opens a direct encrypted link by <a class="term" data-t="hole-punching" href="https://en.wikipedia.org/wiki/Hole_punching_(networking)" title="A trick that lets two devices behind home routers or firewalls connect directly, by having both send packets toward each other at the same time." rel="external">hole-punching</a> over <a class="term" data-t="quic" href="https://www.rfc-editor.org/rfc/rfc9000.html" title="A transport protocol that runs fast, encrypted connections over UDP, with many streams sharing one connection. HTTP/3 is built on it." rel="external">QUIC</a>, and falls back to a relay when direct packets can't get through. I looked for a way to run it here, built the native NodeId demo below, and left the library off the site.</p>
 
-    <h2>The core idea, natively</h2>
-    <p>An iroh <code>NodeId</code> is just an ed25519 public key, printed in <a class="term" data-t="base32" href="https://en.wikipedia.org/wiki/Base32" title="A way to write binary data using 32 characters, letters and digits, so it can be printed, typed or put in a URL safely." rel="external">base32</a>. Where you'd once dial <code>203.0.113.7</code>, you dial the key, and iroh finds a path to it. The browser can mint that identity with no library at all, and "no library at all" means three calls:</p>
+    <h2>Minting a NodeId in the browser</h2>
+    <p>An iroh <code>NodeId</code> is an ed25519 public key printed in <a class="term" data-t="base32" href="https://en.wikipedia.org/wiki/Base32" title="A way to write binary data using 32 characters, letters and digits, so it can be printed, typed or put in a URL safely." rel="external">base32</a>. You dial that string the way you'd dial <code>203.0.113.7</code>, and iroh finds a path to the machine. Your browser can mint a NodeId using <a class="term" data-t="web-crypto" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API" title="The browser's built-in cryptography toolkit for scripts, offering hashing, encryption and signatures." rel="external">Web Crypto</a> and a local base32 helper in 3 calls, with no external library:</p>
 
     <pre class="toy">const kp = await crypto.subtle.generateKey(
   { name: "Ed25519" }, true, ["sign", "verify"]);
@@ -64,7 +64,7 @@ const pub = new Uint8Array(
   await crypto.subtle.exportKey("raw", kp.publicKey));
 const nodeId = base32(pub);   // this string is the address</pre>
 
-    <p>Press the button to run it. Everything the real handler adds around those three lines is a different concern: a <code>try</code>/<code>catch</code> that falls back to 32 random bytes where the browser has no ed25519, which is why the label under the button tells you which of the two you got, and four DOM writes to put the result on screen. Neither one is about identity.</p>
+    <p>Press the button to run those 3 calls. If your browser doesn't support ed25519 in Web Crypto, the script catches the error and falls back to 32 random bytes so you still see the address shape. The status label shows which path ran, and the script puts the result on screen in 4 DOM writes.</p>
 
     <div class="idbox">
       <div class="row">
@@ -76,19 +76,20 @@ const nodeId = base32(pub);   // this string is the address</pre>
         <div class="idval" id="b32"></div>
         <div class="idlabel">the same key, in hex</div>
         <div class="idval" id="hex"></div>
-        <p class="idnote"><b>That string is the address.</b> A real iroh ticket wraps this NodeId with a relay URL and any known direct addresses, <a class="term" data-t="postcard" href="https://docs.rs/postcard/latest/postcard/" title="A compact binary format for Rust that turns data structures into short byte strings and back." rel="external">postcard-serialized</a>, so a peer can start dialing before discovery even finishes. Nothing left your machine to make this. <button class="idcopy" id="copy" type="button">copy NodeId</button></p>
+        <p class="idnote"><b>That string is the address.</b> A real iroh ticket bundles this NodeId with a relay URL and any known direct addresses in <a class="term" data-t="postcard" href="https://docs.rs/postcard/latest/postcard/" title="A compact binary format for Rust that turns data structures into short byte strings and back." rel="external">postcard</a> format, so a peer can dial before discovery finishes. Your browser generated this key locally; no request left your machine. <button class="idcopy" id="copy" type="button">copy NodeId</button></p>
       </div>
     </div>
 
-    <h2>Can it live on this site?</h2>
-    <p>Short version: not without weighing the place down, so it does not. The honest reasons:</p>
+    <h2>Why iroh stays off this site</h2>
+    <p>Shipping iroh here would break 4 constraints that this site runs on:</p>
     <ul>
-      <li><b>It needs a build this site does not have.</b> There is no drop-in browser package for iroh. You write a small Rust wrapper <a class="term" data-t="rust-crate" href="https://doc.rust-lang.org/book/ch07-01-packages-and-crates.html" title="Rust's name for a package: a unit of code that compiles together and can be published for other programs to use." rel="external">crate</a> and compile it with <code>wasm-bindgen</code> (the <code>wasm32-unknown-unknown</code> target, then a release build whose stated job is to <em>shrink the <a class="term" data-t="webassembly" href="https://developer.mozilla.org/en-US/docs/WebAssembly" title="A compact binary format for code that browsers and other runtimes run at near-native speed, usually compiled from languages like Rust or C++." rel="external">wasm</a></em>). aadhar.sh has no build step on purpose. Every page is hand-written and inlined.</li>
-      <li><b>The payload is a megabyte-class wasm blob.</b> The whole bet here is the opposite: pages around 20KB <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a>, zero font bytes, nothing loaded that the page does not use. A multi-MB binary, even lazy-loaded on one page, is the wrong shape for it.</li>
-      <li><b>It wants infrastructure the edge cannot host.</b> Browser endpoints cannot hole-punch on their own, so they lean on a relay. Cloudflare Workers are request-and-response with no long-lived QUIC socket, so the site cannot be its own relay. You would borrow iroh's public one or stand up a box elsewhere.</li>
-      <li><b>There is no second peer.</b> A personal homepage is one-to-many: you read it, the photos come from a <a class="term" data-t="cdn" href="https://en.wikipedia.org/wiki/Content_delivery_network" title="A content delivery network: servers spread around the world that keep copies of a site's files close to visitors so pages load faster." rel="external">CDN</a>, which is exactly what a CDN is for. <a class="term" data-t="peer-to-peer" href="https://en.wikipedia.org/wiki/Peer-to-peer" title="A network where devices talk directly to each other as equals, instead of each one going through a central server." rel="external">P2P</a> shines when two devices talk to each other; a thousand readers fetching the same gallery is the CDN's job.</li>
+      <li><b>Building from Rust:</b> iroh doesn't ship a drop-in browser package. You wrap it in a Rust <a class="term" data-t="rust-crate" href="https://doc.rust-lang.org/book/ch07-01-packages-and-crates.html" title="Rust's name for a package: a unit of code that compiles together and can be published for other programs to use." rel="external">crate</a>, compile with <code>wasm-bindgen</code> for <code>wasm32-unknown-unknown</code>, then run a release pass to shrink the <a class="term" data-t="webassembly" href="https://developer.mozilla.org/en-US/docs/WebAssembly" title="A compact binary format for code that browsers and other runtimes run at near-native speed, usually compiled from languages like Rust or C++." rel="external">wasm</a>. This site keeps its deploy build to minifying and hashing JS, CSS, and HTML, with no Rust-to-wasm step in the site build.</li>
+      <li><b>Megabyte-class wasm payload:</b> pages here target around 20KB with <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a>, 0 bytes of <a class="term" data-t="web-font" href="https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Text_styling/Web_fonts" title="A font file a site sends along with its pages, so text shows in that typeface even when the reader's device lacks it." rel="external">web fonts</a>, and no unused scripts. Even lazy-loaded on 1 page, a multi-MB binary blows past that per-page budget (and never belongs in the shared shell).</li>
+      <li><b>Relay hosting:</b> browser endpoints can't hole-punch on their own, so they depend on a relay. Because <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Cloudflare Workers</a> handle request and response traffic on <a class="term" data-t="edge" href="https://en.wikipedia.org/wiki/Edge_computing" title="A network of servers spread around the world close to users, so each request is answered from somewhere nearby." rel="external">the edge</a> with no long-lived QUIC socket, this site can't run its own relay. You'd borrow iroh's public relay or stand up a box elsewhere.</li>
+      <li><b>No second peer:</b> a personal homepage is one-to-many, serving pages and photos from a <a class="term" data-t="cdn" href="https://en.wikipedia.org/wiki/Content_delivery_network" title="A content delivery network: servers spread around the world that keep copies of a site's files close to visitors so pages load faster." rel="external">CDN</a>. <a class="term" data-t="peer-to-peer" href="https://en.wikipedia.org/wiki/Peer-to-peer" title="A network where devices talk directly to each other as equals, instead of each one going through a central server." rel="external">P2P</a> fits when 2 devices talk directly, while 1,000 readers fetching the same gallery is what a CDN is built for.</li>
     </ul>
-    <p>So iroh stays a library I admire from across the room. It is the right tool the day this becomes something genuinely peer-to-peer (a "beam this photo straight to your phone, no server in the middle" trick, or a private channel between two of my own machines) and the wrong tool for a lean content site. The garage rule holds: an experiment that would make every <em>other</em> page heavier does not get to ship. This page is plain HTML and a few lines of native crypto. It loads nothing iroh, and it changed nothing about how the rest of the site is served.</p>
+    <p>So iroh stays a library I admire from across the room. It fits the day I build a 2-device feature, like beaming a photo straight to a phone or linking 2 of my own machines privately.</p>
+    <p>Even scoped to 1 demo page, a multi-MB wasm download breaks this site's page budget, and adding it to the shared shell is out of the question. This page stays plain HTML plus a short Web Crypto script. It loads 0 bytes of iroh and leaves the rest of the site untouched.</p>
 
     <p style="margin-top:14px"><a href="/garage">&larr; back to the garage</a></p>
 
@@ -151,46 +152,46 @@ const nodeId = base32(pub);   // this string is the address</pre>
   "skin": "garage",
   "questions": [
     {
-      "q": "When you dial an iroh NodeId, what are you actually addressing?",
+      "q": "When you dial an iroh NodeId, what are you addressing?",
       "options": [
         {
-          "t": "The public key itself, a stable identity that iroh then finds a network path to",
+          "t": "The public key itself, a stable identity that iroh routes to across changing networks",
           "ok": true,
-          "why": "Right. The key is the address: the machine under it can change networks and the identity stays put, while iroh handles path-finding, direct via QUIC hole-punching when it can, relay when it cannot."
+          "why": "Right. The public key is the address, so the identity stays fixed while IP addresses change. It finds a path by QUIC hole-punching first, and falls back to a relay when direct packets fail."
         },
         {
           "t": "A registry entry that maps the key to the machine's current fixed IP address on file",
-          "why": "That would be DNS with extra steps, and a fixed IP is exactly what the lede drops. The identity carries no network location; iroh discovers a fresh path whenever the network underneath moves."
+          "why": "That describes DNS with extra steps. An iroh NodeId doesn't contain an IP address. It finds a fresh path whenever the network underneath changes."
         },
         {
-          "t": "The relay server, which forwards all traffic between any two iroh peers",
-          "why": "The relay is the fallback. QUIC hole-punching goes for a direct encrypted link first, and the relay only carries traffic when a direct path cannot be punched. Reread the lede's ordering."
+          "t": "A relay server that forwards every packet sent between any 2 iroh peers on the network",
+          "why": "The relay is a fallback. First, iroh tries QUIC hole-punching for a direct encrypted link, and it uses a relay only when direct packets can't get through."
         },
         {
-          "t": "A hardware fingerprint, so the identity follows the physical device around",
-          "why": "The identity is a keypair, so it belongs to whoever holds the private key. The demo mints one from pure randomness in your browser; no hardware, IP, or location goes into it."
+          "t": "A hardware fingerprint tied to the physical machine so the identity moves with it",
+          "why": "The identity is an ed25519 keypair, so it belongs to whoever holds the private key. The demo mints one from random bits in your browser, with 0 hardware or IP inputs."
         }
       ]
     },
     {
-      "q": "The Mint a NodeId button on this page produces a real NodeId-shaped identity. How?",
+      "q": "How does the Mint a NodeId button on this page produce a NodeId?",
       "options": [
         {
-          "t": "Native Web Crypto makes an ed25519 keypair; the page base32-encodes the public half",
+          "t": "Built-in Web Crypto creates an ed25519 keypair, and the script base32-encodes the public key",
           "ok": true,
-          "why": "That is the point of the demo: the identity layer needs zero library code. Where the browser lacks ed25519 in Web Crypto, it falls back to 32 random bytes, which shows the shape without being a signable key."
+          "why": "Right. Minting the identity takes 3 calls and 0 bytes of library code. When a browser lacks ed25519 support, the script falls back to 32 random bytes to show the shape."
         },
         {
-          "t": "A lazy-loaded slice of iroh's wasm bundle runs on this one page and mints it",
-          "why": "The page loads nothing iroh, and that is the verdict in miniature: minting the identity takes a few lines of native crypto, while the megabyte-class wasm blob is exactly the part that stayed off the site."
+          "t": "A lazy-loaded slice of iroh's wasm bundle downloads on click and mints a fresh keypair locally",
+          "why": "This page loads 0 bytes of iroh. Minting a NodeId takes a short native crypto script, with the megabyte-class wasm binary left out."
         },
         {
-          "t": "An iroh discovery server allocates a fresh identity and sends it back to the page",
-          "why": "Nothing left your machine to make it, as the note under the hex output says. iroh identities are self-generated keypairs; no server hands them out, and that self-generation is what makes the key honest as an address."
+          "t": "An iroh discovery server allocates a new identity and returns the base32 string to the browser",
+          "why": "No request leaves your machine when you click the button. Every iroh identity is a self-generated keypair, so no server hands one out."
         },
         {
-          "t": "The page derives a key from your IP address so peers can route straight to you",
-          "why": "That runs backwards from the design goal. The identity deliberately contains no network address, which is what lets it stay valid while the machine roams; deriving it from an IP would pin it to one network."
+          "t": "The page hashes your current IP address so nearby peers can route straight back to you",
+          "why": "Pinning the key to an IP breaks when your machine switches networks. A NodeId doesn't encode your location, so the address holds when you move."
         }
       ]
     },
@@ -198,43 +199,43 @@ const nodeId = base32(pub);   // this string is the address</pre>
       "q": "Why can't aadhar.sh act as its own iroh relay for browser peers?",
       "options": [
         {
-          "t": "Workers are request-and-response, with no long-lived QUIC socket for a relay",
+          "t": "Cloudflare Workers handle request and response traffic, with no open QUIC socket for relays",
           "ok": true,
-          "why": "Right. Browser endpoints cannot hole-punch on their own, so they lean on a relay, and a Worker cannot hold that socket open. The relay would be iroh's public one or a box running somewhere else."
+          "why": "Right. Browsers need a relay because they can't hole-punch directly, and a Worker can't keep a QUIC socket open for one. You'd borrow iroh's public relay or rent a separate box."
         },
         {
-          "t": "Only the iroh project is allowed to operate relays, so third parties cannot host one",
-          "why": "Anyone can stand up a relay on a box that keeps sockets open; the page even mentions standing up your own elsewhere. The blocker in that bullet is the shape of the edge platform."
+          "t": "Only the iroh project may run relays, so third-party sites can't legally host one themselves",
+          "why": "Anyone can run a relay on a server that keeps sockets open, such as a box rented elsewhere. The blocker here is that Cloudflare Workers don't keep QUIC sockets open."
         },
         {
-          "t": "Browsers can hole-punch on their own, so hosting a relay for them would be pointless",
-          "why": "The page states the opposite: browser endpoints cannot hole-punch on their own, which makes browsers lean on a relay harder than native peers do. That dependence is why relay hosting matters here at all."
+          "t": "Browsers already hole-punch directly on their own, so hosting a relay for them does no work",
+          "why": "Browsers can't hole-punch directly, so they depend on a relay more than native peers do. Because Workers can't keep a QUIC socket open, this site can't host that relay."
         },
         {
-          "t": "A relay would have to decrypt the traffic it forwards, which the site should never do",
-          "why": "The link stays encrypted end to end and a relay just forwards bytes when the direct path fails. What a relay needs is a long-lived connection, the one thing request-and-response Workers cannot hold."
+          "t": "A relay must decrypt all forwarded traffic, which breaks the site's end-to-end encryption",
+          "why": "iroh keeps traffic encrypted end to end, and a relay forwards encrypted bytes when direct links drop. Workers can't host a relay because they don't keep long-lived QUIC sockets."
         }
       ]
     },
     {
-      "q": "By this page's own verdict, what would make iroh the right tool for this site someday?",
+      "q": "Under the constraints on this page, what would make iroh the right fit for this site?",
       "options": [
         {
-          "t": "A genuinely two-device feature, like beaming a photo to a phone with no server between",
+          "t": "A 2-device feature, like beaming a photo to a phone with no server in the middle",
           "ok": true,
-          "why": "That is the stated fit: P2P earns its megabyte when two specific devices need to talk directly. A private channel between two of my own machines qualifies for the same reason."
+          "why": "Right. The wasm payload makes sense when 2 specific devices need a direct link. A private channel between 2 of my own machines fits for the same reason."
         },
         {
-          "t": "The photo gallery growing big enough that CDN bandwidth becomes the expensive part of hosting",
-          "why": "A thousand readers fetching the same gallery is exactly what a CDN is for, per the no-second-peer bullet. Growth in that direction argues for the CDN even harder, since readers still outnumber peers."
+          "t": "The photo gallery growing large enough that CDN bandwidth becomes the main hosting cost",
+          "why": "Serving 1,000 readers the same gallery is one-to-many traffic, which is what a CDN is built for. Higher gallery traffic makes a CDN more useful, because every reader pulls the same cached files."
         },
         {
-          "t": "The wasm blob shrinking until it fits inside the site's roughly 20KB page budget",
-          "why": "Size is one of four reasons, so shrinking fixes a quarter of the problem. A small blob still needs a build step the site refuses, relay infrastructure the edge cannot host, and a second peer that does not exist."
+          "t": "The wasm binary shrinking until it fits inside this site's 20KB page budget",
+          "why": "Payload size is only 1 of 4 blockers. Even a tiny binary still requires a Rust-to-wasm build step, relay hosting off the edge, and a second peer."
         },
         {
-          "t": "Switching page delivery to QUIC so readers connect to the site faster",
-          "why": "The homepage already ships fine over ordinary HTTPS. iroh's QUIC exists to link two peers directly; delivering pages to many readers is the one-to-many job the site already solves with a CDN."
+          "t": "Switching page delivery to QUIC so readers can open the homepage with lower latency",
+          "why": "The site already serves pages over HTTPS from a CDN. With QUIC, iroh links 2 peers directly, while serving 1 gallery to many readers belongs on a CDN."
         }
       ]
     }

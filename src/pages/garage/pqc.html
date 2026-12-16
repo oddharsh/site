@@ -61,33 +61,35 @@
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
 <h1>What does post-quantum signing actually cost on our crawler?</h1>
-<p class="garage-intro">Half of this site's <a class="term" data-t="tls-handshake" href="https://www.rfc-editor.org/rfc/rfc8446.html" title="The opening exchange of a secure web connection, where browser and server agree on encryption keys and the server proves its identity." rel="external">TLS handshake</a> is already <a class="term" data-t="post-quantum-cryptography" href="https://en.wikipedia.org/wiki/Post-quantum_cryptography" title="Cryptography designed to stay secure against large quantum computers, which could break the public-key schemes in common use today." rel="external">post-quantum</a> and I did nothing to make that happen. The other half, authentication, moves on a completely different schedule, because signatures live in certificates and registries that a personal site does not control. So I went looking for the signature I <em>do</em> control, and measured what it would cost to migrate it.</p>
+<p class="garage-intro">Half of this site's <a class="term" data-t="tls-handshake" href="https://www.rfc-editor.org/rfc/rfc8446.html" title="The opening exchange of a secure web connection, where browser and server agree on encryption keys and the server proves its identity." rel="external">TLS handshake</a> is already <a class="term" data-t="post-quantum-cryptography" href="https://en.wikipedia.org/wiki/Post-quantum_cryptography" title="Cryptography designed to stay secure against large quantum computers, which could break the public-key schemes in common use today." rel="external">post-quantum</a>, and I didn't change a setting to get it. Authentication moves on a separate timeline because certificate authorities and registries control those keys. I went looking for the 1 signature this site owns and measured what migrating it costs.</p>
 
-<h2>What is already done, and what it covers</h2>
-<p>Ask the live site what it negotiated:</p>
+<h2>The live TLS handshake</h2>
+<p>Here's what the live site negotiates over TLS 1.3:</p>
 <pre><code>$ openssl s_client -connect aadhar.sh:443 -groups X25519MLKEM768 -tls1_3
 
 Negotiated TLS1.3 group: X25519MLKEM768
 Peer signature type:     ecdsa_secp256r1_sha256
 Certificate:             ecdsa-with-SHA256, P-256</code></pre>
-<p>The <a class="term" data-t="key-agreement" href="https://en.wikipedia.org/wiki/Key-agreement_protocol" title="The step where two parties who share no secret yet create one together over an open network, then use it to encrypt what follows." rel="external">key agreement</a> is post-quantum. The certificate and the handshake signature are classical, and they will stay that way for a while: no public <a class="term" data-t="certificate-authority" href="https://en.wikipedia.org/wiki/Certificate_authority" title="An organization browsers trust to issue certificates that vouch a public key belongs to a given website." rel="external">CA</a> issues <a class="term" data-t="ml-dsa" href="https://csrc.nist.gov/pubs/fips/204/final" title="A post-quantum digital signature standard from NIST (FIPS 204), built on lattice math. Its keys and signatures are far larger than classical ones." rel="external">ML-DSA</a> certificates into the WebPKI. Cloudflare's own position is that ML-DSA chains add roughly 14KB per handshake, which is why they are pushing <a href="https://blog.cloudflare.com/ml-dsa-will-have-to-do/" target="_blank" rel="noopener">Merkle Tree Certificates</a> instead.</p>
-<p>That split matters more than it looks. Key agreement is where <strong><a class="term" data-t="harvest-now-decrypt-later" href="https://en.wikipedia.org/wiki/Harvest_now,_decrypt_later" title="An attack where encrypted traffic is recorded today and stored until a future quantum computer can decrypt it." rel="external">harvest now, decrypt later</a></strong> bites: an attacker recording today's ciphertext can decrypt it whenever a quantum computer arrives, so the migration had to happen years early. A signature has no such property. Forging a 2026 signature in 2035 proves nothing about 2026, because by then the request is long over and nobody is still trusting it. The urgency argument for key agreement simply does not transfer.</p>
+<p>The <a class="term" data-t="key-agreement" href="https://en.wikipedia.org/wiki/Key-agreement_protocol" title="The step where two parties who share no secret yet create one together over an open network, then use it to encrypt what follows." rel="external">key agreement</a> is already post-quantum, while the certificate and handshake signature stay classical. Public <a class="term" data-t="certificate-authority" href="https://en.wikipedia.org/wiki/Certificate_authority" title="An organization browsers trust to issue certificates that vouch a public key belongs to a given website." rel="external">CAs</a> don't issue <a class="term" data-t="ml-dsa" href="https://csrc.nist.gov/pubs/fips/204/final" title="A post-quantum digital signature standard from NIST (FIPS 204), built on lattice math. Its keys and signatures are far larger than classical ones." rel="external">ML-DSA</a> certificates for the WebPKI yet. Cloudflare estimates that ML-DSA chains add about 14KB per handshake, so it's backing <a href="https://blog.cloudflare.com/ml-dsa-will-have-to-do/" target="_blank" rel="noopener">Merkle Tree Certificates</a> for browsers.</p>
+<p>Key agreement had to migrate early because of <strong><a class="term" data-t="harvest-now-decrypt-later" href="https://en.wikipedia.org/wiki/Harvest_now,_decrypt_later" title="An attack where encrypted traffic is recorded today and stored until a future quantum computer can decrypt it." rel="external">harvest now, decrypt later</a></strong>. An attacker who records today's ciphertext can decrypt it once a large enough quantum computer exists.</p>
+<p>Breaking a signature later works differently. If an attacker forges a 2026 signature in 2035, the request is already over and no server checks it.</p>
 
-<h2>Three tiers of signature, and only one is mine</h2>
+<h2>The 4 signing surfaces on this site</h2>
 <table class="pqc-tiers">
   <thead><tr><th scope="col">Surface</th><th scope="col">Algorithm</th><th scope="col">Whose problem</th></tr></thead>
   <tr><td>TLS to visitors</td><td><a class="term" data-t="ecdsa" href="https://en.wikipedia.org/wiki/Elliptic_Curve_Digital_Signature_Algorithm" title="A widely used digital signature scheme built on elliptic curves. P-256 is a standard curve commonly paired with it." rel="external">ECDSA P-256</a></td><td>The CA and browser ecosystem</td></tr>
   <tr><td>DNSSEC on the zone</td><td>ECDSA P-256 SHA-256</td><td>The registry, plus DNS response sizes</td></tr>
-  <tr><td>Booking links, cover URLs</td><td><a class="term" data-t="hmac" href="https://en.wikipedia.org/wiki/HMAC" title="A way to tag a message using a shared secret key and a hash function, so anyone holding the key can check the message wasn't changed." rel="external">HMAC-SHA256</a></td><td>Already fine. Symmetric, so <a class="term" data-t="grovers-algorithm" href="https://en.wikipedia.org/wiki/Grover%27s_algorithm" title="A quantum search method that speeds up guessing a secret key, roughly halving its strength: a 256-bit key gives about 128 bits of security." rel="external">Grover</a> halves it to 128-bit</td></tr>
-  <tr class="mine"><td>AadharshBot request signing</td><td>Ed25519</td><td><strong>Mine.</strong> About 30 lines in one file</td></tr>
+  <tr><td>Booking links, cover URLs</td><td><a class="term" data-t="hmac" href="https://en.wikipedia.org/wiki/HMAC" title="A way to tag a message using a shared secret key and a hash function, so anyone holding the key can check the message wasn't changed." rel="external">HMAC-SHA256</a></td><td>Already fine: it's symmetric, so <a class="term" data-t="grovers-algorithm" href="https://en.wikipedia.org/wiki/Grover%27s_algorithm" title="A quantum search method that speeds up guessing a secret key, roughly halving its strength: a 256-bit key gives about 128 bits of security." rel="external">Grover</a> halves it to 128-bit</td></tr>
+  <tr class="mine"><td>AadharshBot request signing</td><td>Ed25519</td><td><strong>Mine.</strong> About 30 lines in 1 file</td></tr>
 </table>
-<p><a href="/bot">AadharshBot</a> signs every outbound request per <a href="https://www.rfc-editor.org/rfc/rfc9421" target="_blank" rel="noopener">RFC 9421</a> using the <a class="term" data-t="web-bot-auth" href="https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/" title="A proposed standard where a bot signs each HTTP request with its private key and publishes the public key, so websites can check which bot sent it." rel="external">Web Bot Auth</a> profile, so receiving sites can check that a request really came from here. That signature is the only asymmetric one this site owns end to end. The whole post-quantum question collapses to it.</p>
+<p><a href="/bot">AadharshBot</a> signs outbound requests per <a href="https://www.rfc-editor.org/rfc/rfc9421" target="_blank" rel="noopener">RFC 9421</a> using the <a class="term" data-t="web-bot-auth" href="https://developers.cloudflare.com/bots/reference/bot-verification/web-bot-auth/" title="A proposed standard where a bot signs each HTTP request with its private key and publishes the public key, so websites can check which bot sent it." rel="external">Web Bot Auth</a> profile, so receiving servers can verify the sender. Among the 4 surfaces above, it's the only asymmetric signature this site controls end to end.</p>
 
-<h2>What the candidates actually cost</h2>
-<p>When I first measured this in July, Cloudflare's runtime had no post-quantum algorithm in <a class="term" data-t="web-crypto" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API" title="The browser's built-in cryptography toolkit for scripts, offering hashing, encryption and signatures." rel="external">WebCrypto</a>. I checked the shipping binary rather than the docs: <code>workerd</code> 1.20260722 contained the strings <code>Ed25519</code>, <code>X25519</code>, and <code>ECDSA</code>, and no <code>ML-DSA</code> at any parameter size. So the blue bars are pure JavaScript, via <a href="https://github.com/paulmillr/noble-post-quantum" target="_blank" rel="noopener">@noble/post-quantum</a>, signing the site's real signature base on an M3 Max under Node 26. The amber bar arrived in October, and the <a href="#native">last section</a> explains it.</p>
+<h2>Signature sizes and signing times</h2>
+<p>When I first benchmarked these in July, Cloudflare's runtime had no post-quantum algorithms in <a class="term" data-t="web-crypto" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API" title="The browser's built-in cryptography toolkit for scripts, offering hashing, encryption and signatures." rel="external">WebCrypto</a>. Inspecting the shipping <code>workerd</code> 1.20260722 binary turned up <code>Ed25519</code>, <code>X25519</code>, and <code>ECDSA</code>, without any <code>ML-DSA</code> strings.</p>
+<p>Because of that gap, the blue bars measure pure JavaScript via <a href="https://github.com/paulmillr/noble-post-quantum" target="_blank" rel="noopener">@noble/post-quantum</a> signing this site's signature base on an M3 Max under Node 26. Cloudflare added native support in October, which produces the amber bar covered in the <a href="#native">last section</a>.</p>
 <div class="pqc-demo" id="pqc-demo">
   <div class="pqc-demo-head">
-    <span class="pqc-demo-title">Cost of one signature</span>
+    <span class="pqc-demo-title">Cost of 1 signature</span>
     <span class="pqc-toggle" role="group" aria-label="which cost to show">
       <button type="button" data-metric="bytes" class="on">header bytes</button>
       <button type="button" data-metric="sign">time to sign</button>
@@ -97,93 +99,101 @@ Certificate:             ecdsa-with-SHA256, P-256</code></pre>
   <p class="pqc-read"></p>
   <div class="pqc-native" hidden></div>
 </div>
-<p>Flip the toggle before you read on and predict where each bar lands. The point of the exercise is that the ordering <em>changes</em>. <a class="term" data-t="slh-dsa" href="https://csrc.nist.gov/pubs/fips/205/final" title="A post-quantum digital signature standard from NIST (FIPS 205) that relies only on hash functions. Its public keys are tiny; its signatures are large and slow to make." rel="external">SLH-DSA-128s</a> has the smallest public key of anything here at 32 bytes, and it takes 2.65 seconds to produce one signature. Its sibling 128f signs in <data value="132.34 ms">132ms</data> and spends <data value="22,784 bytes">22KB</data> of header doing it. No row is small on both axes, and that is the state of post-quantum signatures, whichever library computes them.</p>
+<p>Flip the toggle to see the bar rankings change between header bytes and signing time. <a class="term" data-t="slh-dsa" href="https://csrc.nist.gov/pubs/fips/205/final" title="A post-quantum digital signature standard from NIST (FIPS 205) that relies only on hash functions. Its public keys are tiny; its signatures are large and slow to make." rel="external">SLH-DSA-128s</a> has the smallest public key here at 32 bytes, yet it needs 2.65 seconds per signature.</p>
+<p>Its faster variant, SLH-DSA-128f, signs in <data value="132.34 ms">132ms</data> while putting <data value="22,784 bytes">22KB</data> into the request header. ML-DSA-44 sits in the middle at 3,228 header bytes and 8.58ms in JavaScript.</p>
 
-<h3>How much of that 8.58ms is the algorithm?</h3>
-<p>Less than it looks, and the panel above will prove it on your own hardware if it can. Chrome ships ML-DSA in WebCrypto behind <code>chrome://flags/#webcrypto-pqc</code>, implementing the same <a href="https://wicg.github.io/webcrypto-modern-algos/" target="_blank" rel="noopener">WICG proposal</a> whose JWK shape this site already publishes. If that flag is on, the panel offers a button that generates an ML-DSA-44 key in your browser, signs this page's signature base 200 times natively, and drops the result in beside the JavaScript number. The amber workerd bar answers the same question for Cloudflare's runtime.</p>
-<p>This matters for how you read the whole table. The 8.58ms is a <em>ceiling</em> set by running a <a class="term" data-t="lattice-cryptography" href="https://en.wikipedia.org/wiki/Lattice-based_cryptography" title="Cryptography built on hard problems about points in a grid with hundreds of dimensions, believed hard even for quantum computers. ML-KEM and ML-DSA use it." rel="external">lattice scheme</a> in a JIT, and the byte counts underneath it are properties of FIPS 204 that no implementation will improve. Sizes are the permanent cost. Speed is the temporary one, and it goes away on its own when the runtimes catch up.</p>
+<h3>JavaScript overhead vs. native signing</h3>
+<p>Chrome ships native ML-DSA in WebCrypto behind <code>chrome://flags/#webcrypto-pqc</code>, using the JWK format from the same <a href="https://wicg.github.io/webcrypto-modern-algos/" target="_blank" rel="noopener">WICG proposal</a> that this site publishes. Turn that flag on and the panel above shows a local benchmark button.</p>
+<p>The page generates an ML-DSA-44 key on load to check support. Clicking the button warms up with 20 signatures, times 200 concurrent signatures with <code>performance.now()</code>, and plots the average beside JavaScript. The amber <code>workerd</code> bar shows native speed on Cloudflare's runtime.</p>
+<p>Comparing the native and JavaScript bars separates temporary CPU overhead from permanent wire size. Running a <a class="term" data-t="lattice-cryptography" href="https://en.wikipedia.org/wiki/Lattice-based_cryptography" title="Cryptography built on hard problems about points in a grid with hundreds of dimensions, believed hard even for quantum computers. ML-KEM and ML-DSA use it." rel="external">lattice scheme</a> in JavaScript sets the 8.58ms ceiling, which drops once runtimes ship native code. FIPS 204 fixes the byte counts, so header size is constant across implementations.</p>
 
-<h2>Why the hash-based options lost</h2>
-<p>I wanted SLH-DSA to work. It rests on hash functions alone, so it survives even if lattices turn out to be broken, and its 32-byte public key is charming. It fails here twice over.</p>
-<p>The header is the harder failure. A 128f signature is 22,784 bytes once base64'd into a structured-fields value, and most servers cap total request headers around 8KB, so the crawl would start collecting 431s instead of pages. The latency is the other one: 2.65 seconds of single-threaded work per signature is not something to put in front of an HTTP request, and a Worker bills CPU time.</p>
-<p>Stateful hash-based signatures (LMS, XMSS) fix the size problem and introduce a worse one. Reusing a one-time index is total key compromise, and a <a class="term" data-t="worker-isolate" href="https://developers.cloudflare.com/workers/reference/how-workers-works/" title="A lightweight sandbox inside one runtime process where a Cloudflare Worker's code runs, walled off from other code and reused across requests." rel="external">Worker isolate</a> is close to the worst place to keep a monotonic counter. I would need a Durable Object doing nothing but handing out indices, and a single replay would end the key. ML-DSA-44 is the only candidate that survives contact with the constraints.</p>
+<h2>SLH-DSA and stateful hash-based schemes</h2>
+<p>I wanted SLH-DSA to work. It relies on hash functions alone, so a lattice break won't touch it, and its 32-byte public key is tiny. Both parameter sets break HTTP constraints.</p>
+<p>SLH-DSA-128f fails on header size. Base64-encoded into a structured-fields value, 1 signature takes 22,784 bytes. Common HTTP servers cap total request headers at 8KB, so outbound fetches would trigger HTTP 431 errors.</p>
+<p>SLH-DSA-128s fails on latency. Spending 2.65 seconds of single-threaded CPU per signature blocks HTTP requests and burns through a Worker's CPU budget.</p>
+<p>Stateful hash-based schemes (LMS and XMSS) shrink signatures, although they require a strict one-time signing index. Reusing an index compromises the key, and a <a class="term" data-t="worker-isolate" href="https://developers.cloudflare.com/workers/reference/how-workers-works/" title="A lightweight sandbox inside one runtime process where a Cloudflare Worker's code runs, walled off from other code and reused across requests." rel="external">Worker isolate</a> can't safely track a global monotonic counter.</p>
+<p>Running LMS or XMSS would require a dedicated Durable Object just to hand out indices. That leaves ML-DSA-44 as the only option that fits this Worker's constraints.</p>
 
-<h2>Shipping it without a codepoint</h2>
-<p>The <a href="https://www.iana.org/assignments/http-message-signature/http-message-signature.xhtml" target="_blank" rel="noopener">IANA HTTP Signature Algorithms registry</a> has exactly six entries, and every one of them is classical. Cloudflare's Web Bot Auth verifier accepts Ed25519 only and ignores other key types in your directory. An ML-DSA-only signature would be a header nobody on the internet checks.</p>
-<p>But <code>Signature-Input</code> and <code>Signature</code> are structured-fields <em>Dictionaries</em>. A second label appends rather than replaces, so both signatures ride the same request over the same covered components:</p>
+<h2>Shipping ML-DSA without an IANA codepoint</h2>
+<p>The <a href="https://www.iana.org/assignments/http-message-signature/http-message-signature.xhtml" target="_blank" rel="noopener">IANA HTTP Signature Algorithms registry</a> lists 6 entries, and all 6 are classical. Cloudflare's Web Bot Auth verifier accepts Ed25519 only and skips other key types in a bot's directory. Sending ML-DSA alone would produce a header that no public verifier checks.</p>
+<p>Because <code>Signature-Input</code> and <code>Signature</code> are structured-fields <em>Dictionaries</em>, a second label appends cleanly beside the first. Both signatures cover the same components on the same request:</p>
 <pre><code>Signature-Input: sig1=("@authority" "signature-agent");created=1785186311;
                    keyid="091z_BcIsuIgfzzKCKOie6JcSkz7UhVlbiakxjV5E8o";alg="ed25519";tag="web-bot-auth",
                  sig2=("@authority" "signature-agent");created=1785186311;
-                   keyid="rn-mldsa-2026-07-27";alg="ml-dsa-44";tag="web-bot-auth"</code></pre>
-<p>A verifier that only knows Ed25519 reads <code>sig1</code> and skips the label it does not recognise. Nothing breaks, and the cost of ignoring <code>sig2</code> is zero. That property is what makes it defensible to ship an algorithm the registry has not blessed. The token <code>ml-dsa-44</code> is this site's spelling, chosen to match the registry's existing convention so it slots in if a real registration lands, and <a href="/bot">/bot</a> says that you should verify <code>sig1</code> and ignore <code>sig2</code>.</p>
-<p>The public key is published under the same JWKS as an <code>AKP</code> key per <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener">RFC 9964</a>, which standardised ML-DSA for JOSE and COSE in May 2026. So the key format is a real standard even though the wire token is not:</p>
+                   keyid="8vJUr-EW2VwAKruXF4IebSnBfS1AXD8XQVGPelxkFmk";alg="ml-dsa-44";tag="web-bot-auth"</code></pre>
+<p>A verifier that only knows Ed25519 checks <code>sig1</code> and skips <code>sig2</code> at 0 verification cost. That backward compatibility lets this site ship an unregistered algorithm safely.</p>
+<p>The token <code>ml-dsa-44</code> is this site's own label, styled to match the registry's naming convention if an official codepoint lands. The <a href="/bot">/bot</a> page tells verifiers to check <code>sig1</code> and ignore <code>sig2</code>.</p>
+<p>The public key lives in the same JWKS as an <code>AKP</code> entry per <a href="https://www.rfc-editor.org/rfc/rfc9964.html" target="_blank" rel="noopener">RFC 9964</a>, which standardized ML-DSA for JOSE and COSE in May 2026. The key format follows a published standard even though the wire token is provisional:</p>
 <div class="pqc-live" id="pqc-live">
-  <div class="pqc-live-head">Live, from this site's key directory</div>
+  <div class="pqc-live-head">Live from this site's key directory</div>
   <div class="pqc-live-body">reading /.well-known/http-message-signatures-directory&hellip;</div>
 </div>
 
-<h2>What it costs in production</h2>
-<p>About <data value="8.58 ms">8.6ms</data> of CPU and 3,228 bytes of request header per signed fetch, plus 11.96KB gzip of lattice code in the Worker bundle, which is the price of carrying an implementation the runtime should be providing. Zero bytes reach a browser, because this is a server-to-server signature and no page loads it. The <a href="/around">/around</a> crawl signs roughly 21 origins per refresh, so a full cycle gains around 180ms of CPU on a cached background path.</p>
-<p>Two of those three costs are temporary. When <code>workerd</code> gains native ML-DSA, the bundle cost goes to zero and the signing cost drops to whatever the native bar in the panel above showed you. The 3,228 bytes of header stay forever. That asymmetry is the argument for migrating on the size budget now and letting the speed sort itself out.</p>
-<p>One implementation detail worth stealing: ML-DSA-44 keygen expands a 32-byte seed into a 2,560-byte secret key and costs about 1.4ms. Worker isolates outlive a request, so the expanded key is derived once and cached in module scope, keyed by the raw secret so a rotation inside a live isolate re-derives instead of signing with a retired key.</p>
+<h2>Production costs in JavaScript</h2>
+<p>With the JavaScript implementation, each signed fetch adds about <data value="8.58 ms">8.6ms</data> of CPU and 3,228 bytes of request header. Shipping that lattice library also adds 11.96KB gzip to the Worker bundle.</p>
+<p>Browsers download 0 bytes of that code because only outbound Worker fetches run it. The <a href="/around">/around</a> crawl signs about 21 origins per refresh, so a full cycle adds around 180ms of CPU on a cached background path.</p>
+<p>Of those 3 costs, 2 are temporary. Once <code>workerd</code> ships native ML-DSA, the bundle overhead drops to 0 and signing time falls to native speed. Only the 3,228-byte header is permanent under FIPS 204.</p>
+<p>ML-DSA-44 keygen expands a 32-byte seed into a 2,560-byte secret key in about 1.4ms. Because Worker isolates outlive a single request, the Worker caches the expanded key in module scope, keyed by the raw seed. When the secret rotates in a live isolate, the cache misses and derives the new key.</p>
 
-<h2>The objection I think is right</h2>
-<p>The strongest reading of this page is that it is theatre. Nothing verifies <code>sig2</code>. Signatures have no harvest-now-decrypt-later exposure, so there is no clock forcing the migration. By that argument the honest move was to write the analysis and ship nothing.</p>
-<p>I mostly agree, and it is why <code>sig2</code> is second rather than first, why a missing key degrades to Ed25519 alone instead of failing the request, and why <a href="/bot">/bot</a> tells verifiers to ignore it. What I get in exchange is a migration already paid for and measured, on a surface where being wrong costs a crawl rather than a login. When the registry does land a codepoint, the remaining work is renaming a string.</p>
-<p class="pqc-falsify">What would change my mind: a receiving server rejecting requests because the extra <data value="3,228 bytes">3.2KB</data> pushes headers past its limit, or a verifier that chokes on a dictionary label it does not know. Either result would mean a second label is not free after all, and <code>sig2</code> would come straight back out. The crawl logs are where that would show up first.</p>
+<h2>The case against shipping sig2 early</h2>
+<p>The sharpest critique of this experiment is that it's theater. No public verifier checks <code>sig2</code>, and request signatures have no harvest-now-decrypt-later deadline forcing an early switch. By that logic, I should've published the measurements and stopped there.</p>
+<p>I mostly agree with that critique. That's why <code>sig2</code> sits second, the Worker falls back to Ed25519 if the key is missing, and <a href="/bot">/bot</a> tells verifiers to skip it. In exchange, I get a measured migration path on a low-stakes crawler where renaming a string finishes the job once IANA assigns a codepoint.</p>
+<p class="pqc-falsify">I'll pull <code>sig2</code> out if either of 2 things happens: a receiving server rejects the extra <data value="3,228 bytes">3.2KB</data> header, or a verifier fails on an unknown dictionary label. Either failure would show up in the crawl logs first.</p>
 
-<h2>What actually happened: retired after 19 days</h2>
-<p>Neither of those things went wrong. No server rejected the headers, and no verifier choked on the extra label. The prediction above was accurate, but it was aimed in the wrong direction, because it priced the cost to <em>other people</em> and treated the cost to this site as a settled line item: 8.58ms, listed once, in a table.</p>
-<p>The number that mattered was 8.58ms <em>multiplied by fan-out, against a per-invocation budget</em>. This site runs on the Workers free plan, which allows <strong>10ms of CPU per request</strong>. So one signature spent most of a request's entire budget, and every surface that signs more than once had already blown it:</p>
+<h2>Retired after 19 days on CPU limits</h2>
+<p>Neither failure happened. No receiving server rejected the 3,228-byte header, and no verifier broke on <code>sig2</code>. My falsification test checked the wrong side: I measured the cost to remote servers and treated 8.58ms as a one-off cost.</p>
+<p>This site runs on the Workers free plan, which caps CPU at <strong>10ms per request</strong>. Signing 1 request in JavaScript burned 8.58ms of that 10ms cap, so every route with outbound fan-out blew past the limit:</p>
 <table class="pqc-tiers">
   <thead><tr><th scope="col">Surface</th><th scope="col">Signatures per request</th><th scope="col">ML-DSA CPU</th></tr></thead>
-  <tr><td>A single crawl of one origin</td><td>1</td><td>~8.5ms of a 10ms budget</td></tr>
-  <tr class="mine"><td>The <a href="/rn">/rn</a> playlist scrape</td><td>21, one per track</td><td><strong>~180ms</strong></td></tr>
+  <tr><td>Single origin crawl</td><td>1</td><td>~8.5ms of a 10ms budget</td></tr>
+  <tr class="mine"><td>The <a href="/rn">/rn</a> playlist scrape</td><td>21, 1 per track</td><td><strong>~180ms</strong></td></tr>
   <tr class="mine"><td><a href="/lens">/lens</a> discovery</td><td>28 probes</td><td><strong>~240ms</strong></td></tr>
 </table>
-<p>Both of those were dark and neither said so. The playlist scrape catches a failed track embed per track and degrades that one track to no cover, so 21 signatures timing out rendered as a tracklist that had quietly stopped showing album art. On <code>/lens</code> it was louder but no better attributed: sampling production logs on 2026-08-15, <strong>31 of 51 requests died <code>exceededCpu</code></strong>, nearly all of them <code>/lens/fetch</code> and <code>/lens/tools</code>.</p>
-<p>Removing <code>sig2</code> took the scrape from 379ms of CPU to 95ms, measured on the same 21-track playlist. The key is out of the JWKS too, because publishing a key nothing signs with is the dangling-pointer problem this site refuses elsewhere.</p>
-<p>The honest reading is that the objection above was right for a reason it did not name. Shipping the migration early was cheap to <em>build</em> and the build was never the risk. What it cost was a recurring tax on every outbound request, on the one axis a free-tier Worker has least of, and the page that measured the tax in isolation is the same page that missed it in aggregate. <strong>A per-request cost is only a number once you know how many requests, and how much budget.</strong></p>
-<p>None of this changes the sizing argument, which is the part worth keeping. The 3,228 bytes are still permanent, the speed is still temporary, and when <code>workerd</code> ships native ML-DSA the CPU objection evaporates and <code>sig2</code> can come back with no code to write beyond deleting this section. Until then the migration is measured, documented, and turned off.</p>
+<p>Both surfaces broke without raising an obvious alert. The playlist scraper catches failed track embeds individually and drops the cover art, so 21 timed-out signatures looked like missing album covers. In production logs sampled on 2026-08-15, <strong>31 of 51 requests died with <code>exceededCpu</code></strong>, concentrated on <code>/lens/fetch</code> and <code>/lens/tools</code>.</p>
+<p>Pulling <code>sig2</code> cut CPU on the same 21-track playlist scrape from 379ms down to 95ms. I also removed the ML-DSA key from the JWKS so the directory doesn't advertise an unused key.</p>
+<p>Writing the <code>sig2</code> code was cheap, and running pure-JS lattice math on every outbound fetch blew the free plan's 10ms CPU cap. Because I measured 8.58ms in isolation, I missed what happens when 1 request fires 21 or 28 fetches.</p>
+<p>The 3,228-byte header is fixed; the CPU penalty comes from JavaScript. When <code>workerd</code> ships native ML-DSA, the CPU problem goes away and <code>sig2</code> can return with no code to write beyond deleting this section. Until then, the feature stays turned off.</p>
 
-<h2 id="native">Then the runtime caught up</h2>
-<p>That last paragraph made a prediction, and on 2026-10-01 I got to check it. Cloudflare has put <a class="term" data-t="ml-kem" href="https://csrc.nist.gov/pubs/fips/203/final" title="A post-quantum standard from NIST (FIPS 203) for two parties to set up a shared secret key, built on lattice math." rel="external">ML-KEM</a> and ML-DSA into WebCrypto on Workers. They run on BoringSSL, and each Worker opts in with the <code>webcrypto_modern_algorithms</code> compatibility flag (<a href="https://blog.cloudflare.com/workers-ml-kem-ml-dsa-support/" target="_blank" rel="noopener">the announcement</a>). This site already pins a <code>workerd</code> build from 2026-09-26 that carries both, so I measured it on the same M3 Max that drew the JavaScript bars.</p>
+<h2 id="native">Native ML-DSA in workerd (October 2026)</h2>
+<p>On 2026-10-01, Cloudflare added <a class="term" data-t="ml-kem" href="https://csrc.nist.gov/pubs/fips/203/final" title="A post-quantum standard from NIST (FIPS 203) for two parties to set up a shared secret key, built on lattice math." rel="external">ML-KEM</a> and ML-DSA to WebCrypto on Workers (<a href="https://blog.cloudflare.com/workers-ml-kem-ml-dsa-support/" target="_blank" rel="noopener">announcement</a>). Both run on BoringSSL behind the <code>webcrypto_modern_algorithms</code> compatibility flag.</p>
+<p>Because this site already pins a 2026-09-26 <code>workerd</code> build carrying both algorithms, I benchmarked native signing on the same M3 Max used for the JavaScript runs:</p>
 <table class="pqc-tiers">
   <thead><tr><th scope="col">Same laptop, same signature base</th><th scope="col">JavaScript</th><th scope="col">workerd, native</th></tr></thead>
   <tr><td>Sign once with ML-DSA-44</td><td>8.58ms</td><td><strong>0.12ms</strong></td></tr>
   <tr><td>Expand the 32-byte seed into a signing key</td><td>~1.4ms</td><td>0.03ms</td></tr>
   <tr><td>Signature in the header</td><td>3,228 bytes</td><td>3,228 bytes</td></tr>
 </table>
-<p>Signing got 72 times faster, and the header didn't lose a single byte. That's the asymmetry this page bet on in July. Natively, one ML-DSA-44 signature costs about as much as 10 Ed25519 signatures (11.3&micro;s each on the same rig), where the JavaScript version cost as much as 170.</p>
-<p>Here is the table that retired <code>sig2</code>, repriced:</p>
+<p>Native signing ran 72x faster, and the header stayed at 3,228 bytes. A native ML-DSA-44 signature takes about the same CPU as 10 Ed25519 signatures (11.3&micro;s each on the same machine), down from 170 in JavaScript.</p>
+<p>Here's the August fan-out table repriced with native numbers:</p>
 <table class="pqc-tiers">
   <thead><tr><th scope="col">Surface</th><th scope="col">Signatures per request</th><th scope="col">JavaScript</th><th scope="col">Native, on the laptop</th></tr></thead>
-  <tr><td>A single crawl of one origin</td><td>1</td><td>~8.5ms</td><td>~0.12ms</td></tr>
+  <tr><td>Single origin crawl</td><td>1</td><td>~8.5ms</td><td>~0.12ms</td></tr>
   <tr class="mine"><td>The <a href="/rn">/rn</a> playlist scrape</td><td>21</td><td>~180ms</td><td><strong>~2.5ms</strong></td></tr>
   <tr class="mine"><td><a href="/lens">/lens</a> discovery</td><td>28</td><td>~240ms</td><td><strong>~3.4ms</strong></td></tr>
 </table>
-<p>On the laptop, one signature takes about 1% of a 10ms request budget, and the worst fan-out on the site would sign everything it needs in about a third of a single budget. Hold that projection loosely; production priced it at 3 times that.</p>
+<p>On a laptop, 1 signature takes about 1% of a 10ms request budget, and the 28-probe fan-out finishes in about 3.4ms. Production hardware ended up running 3x slower than those laptop numbers.</p>
 
-<h3>How I checked it</h3>
-<p>A 72x speedup deserves a control, so I ran three.</p>
-<p>Without the flag, the same runtime refuses outright: <code>Unrecognized key generation algorithm "ML-DSA-44" requested</code>. With it, a key shaped like the one still sitting in this site's secrets (a bare 32-byte seed in an <code>AKP</code> JWK, with no public half) imports and signs. And Node 26's WebCrypto, which runs on OpenSSL instead of BoringSSL, verifies workerd's signature and rejects it the moment one byte of the signed base changes.</p>
-<p>A Worker's clock only advances across I/O, so a Worker can't time its own crypto. The timings are wall-clock from outside instead: 2,000 signatures inside one request, minus an empty request so the dispatch cost cancels, median of 9 runs. The browser button above times yours the same way.</p>
+<h3>Timing method and controls</h3>
+<p>I ran 3 checks on the 72x speedup. Without the compatibility flag, <code>workerd</code> throws <code>Unrecognized key generation algorithm "ML-DSA-44" requested</code>.</p>
+<p>With the flag on, a bare 32-byte seed in an <code>AKP</code> JWK (matching this site's stored secret) imports and signs. Node 26's OpenSSL-backed WebCrypto verifies that BoringSSL signature and rejects it when 1 byte of the signed base changes.</p>
+<p>Because a Worker's clock only advances across I/O, the Worker can't time its own crypto. I measured external wall-clock time for 2,000 signatures in 1 request, subtracted an empty request to cancel dispatch overhead, and took the median of 9 runs. The browser button above times 1 batch directly with <code>performance.now()</code>: 20 warmup calls, then 200 concurrent <code>crypto.subtle.sign</code> calls divided by 200.</p>
 
-<h3>What it leaves open</h3>
-<p>The objection I think is right survives intact. Nothing on the internet verifies <code>sig2</code>, the IANA registry still lists six classical algorithms, and every signed request would still carry <data value="3,228 bytes">3.2KB</data> more header for a signature with no harvest-now clock behind it.</p>
-<p>The retirement section also promised <code>sig2</code> could return "with no code to write." That was wrong. The library left with the label, so bringing it back means a compatibility flag on the whole Worker plus a signing path through <code>crypto.subtle</code>. It's a small change, and a real one.</p>
-<h3>What production said</h3>
-<p>Those were laptop numbers, and production bills CPU on different hardware, under a clamp that tightens with load. That is exactly where this page went wrong the first time. So before <code>sig2</code> came back, I deployed it at 0% beside the live version and pinned six <code>/lens</code> scans to it, each against a fresh origin so no cache could skip the signing.</p>
+<h3>Registry status and code changes</h3>
+<p>Even at native speed, the earlier critique still holds. No public verifier checks <code>sig2</code>, and the IANA registry still lists 6 classical algorithms. Every signed request also carries an extra <data value="3,228 bytes">3.2KB</data> of header without a harvest-now deadline behind it.</p>
+<p>In the retirement section above, I wrote that <code>sig2</code> could return "with no code to write," which was wrong. Because I deleted the JS library when pulling the label, bringing <code>sig2</code> back required enabling the Worker-wide compatibility flag and writing a <code>crypto.subtle</code> signing path.</p>
+
+<h3>Production CPU measurements</h3>
+<p>Laptop timings don't match Cloudflare's production hardware, where CPU clamps tighten under load. Before restoring <code>sig2</code>, I deployed a preview version at 0% traffic beside live. I then ran 6 <code>/lens</code> scans against fresh origins on each version so caching couldn't skip signing:</p>
 <table class="pqc-tiers">
   <thead><tr><th scope="col">Version</th><th scope="col">/lens scan CPU, median of 6</th></tr></thead>
   <tr><td>Live, sig1 only</td><td>22ms</td></tr>
   <tr class="mine"><td>sig2 on every request</td><td><strong>32ms</strong></td></tr>
   <tr><td>sig2 on primary fetches only</td><td>22ms (live read 20ms in the same run)</td></tr>
 </table>
-<p>Signing everything cost 10ms a scan, about 0.33ms a signature, which is 3 times the laptop figure. August's lesson applied a second time: the per-signature price was right, but the price that mattered was that number on production's CPU, multiplied by fan-out.</p>
-<p>So <code>sig2</code> now rides on the requests that are this crawler's identity (the page being scanned, <a href="/around">/around</a>, the playlist) and skips the 28 discovery probes and the <code>robots.txt</code> reads that only look around. That costs about 2ms a scan, inside the noise between two runs of the live version.</p>
-<p>The flag carries its own risk, since Cloudflare gates it "while the specification is still moving." If the API breaks, this site loses the second label and nothing else: any ML-DSA failure drops <code>sig2</code>, logs once, and <code>sig1</code> ships alone.</p>
-<p>In July this page priced three costs: CPU, bundle size, and header bytes. Two belonged to the runtime, and the runtime has now paid them. The 3,228 bytes belong to FIPS 204, so they're the only number left to decide on. That's the rule I'd hand anyone timing a post-quantum migration: decide on the sizes, because the speeds come down on someone else's schedule.</p>
+<p>Signing every request added 10ms per scan, or about 0.33ms per signature. That's 3x the laptop figure, which again made fan-out the deciding factor on production CPU.</p>
+<p>Now <code>sig2</code> signs primary identity fetches only: the scanned page, <a href="/around">/around</a>, and the playlist. It skips the 28 discovery probes and <code>robots.txt</code> lookups, so overhead drops to about 2ms per scan (within run-to-run noise on live).</p>
+<p>Cloudflare gates the compatibility flag "while the specification is still moving," so the API could still change. If ML-DSA throws an error, the Worker drops <code>sig2</code>, logs once, and sends <code>sig1</code> alone.</p>
+<p>July's benchmarks tracked 3 costs: CPU, bundle size, and header bytes. Native runtime support removed the bundle overhead and brought primary-fetch CPU down to about 2ms per scan. FIPS 204 locks the header at 3,228 bytes, which is the only cost left to budget for.</p>
     <section id="luq" aria-label="understanding check"></section>
   </main>
   <div class="xp-statusbar"><span>garage</span><span>shipped</span><span>2026-07-27</span></div>
@@ -205,8 +215,8 @@ Certificate:             ecdsa-with-SHA256, P-256</code></pre>
     { n: "SLH-DSA-128f", bytes: 22784, sign: 132.34 }
   ];
   var NOTE = {
-    bytes: "Base64'd signature as it sits in the Signature header. Most servers cap total request headers near 8KB, which rules out both hash-based rows.",
-    sign: "Log scale. The blue bars are single-threaded JavaScript; the amber one is the same ML-DSA-44 native in Cloudflare's runtime, 72x faster on the same M3 Max at the same 3,228 bytes."
+    bytes: "Base64-encoded signature size inside the Signature header. Common HTTP servers cap total request headers at 8KB, so both hash-based rows fail.",
+    sign: "Log scale. Blue bars show single-threaded JavaScript on an M3 Max. The amber bar shows native ML-DSA-44 in workerd on the same machine: 72x faster at 3,228 bytes."
   };
   var host = document.getElementById("pqc-demo");
   if (!host) return;
@@ -264,8 +274,8 @@ Certificate:             ecdsa-with-SHA256, P-256</code></pre>
   function show(msg) { nativeBox.hidden = false; nativeBox.innerHTML = msg; }
 
   crypto.subtle.generateKey({ name: "ML-DSA-44" }, true, ["sign", "verify"]).then(function (key) {
-    show('<button type="button" class="xp-button compact pqc-run">Run ML-DSA-44 natively, here</button>' +
-         '<span class="pqc-native-note">Your browser has native ML-DSA. 200 signatures, on your hardware.</span>');
+    show('<button type="button" class="xp-button compact pqc-run">Run native ML-DSA-44 benchmark</button>' +
+         '<span class="pqc-native-note">Your browser supports native ML-DSA. Click to time 200 signatures on your hardware.</span>');
     nativeBox.querySelector(".pqc-run").addEventListener("click", function (e) {
       e.target.disabled = true;
       e.target.textContent = "signing\u2026";
@@ -289,17 +299,17 @@ Certificate:             ecdsa-with-SHA256, P-256</code></pre>
             });
             render();
             show('<span class="pqc-native-note"><b>' + (ms < 0.1 ? ms.toPrecision(2) : ms.toFixed(2)) +
-                 "ms</b> per signature natively, versus 8.58ms in JavaScript: about <b>" +
-                 Math.round(8.58 / ms) + "x</b>. Same " + commas(sigs[0].byteLength) +
-                 " bytes on the wire, because that part is FIPS 204 and no implementation gets to improve it.</span>");
+                 "ms</b> per native signature vs. 8.58ms in JavaScript (about <b>" +
+                 Math.round(8.58 / ms) + "x</b> faster). Wire size stays at " + commas(sigs[0].byteLength) +
+                 " raw bytes because FIPS 204 fixes it.</span>");
           });
         }).catch(function () { show('<span class="pqc-native-note">The native run failed partway.</span>'); });
       }, 30);
     });
   }).catch(function () {
-    show('<span class="pqc-native-note">Your browser has no native ML-DSA. Chrome hides it behind ' +
-         '<code>chrome://flags/#webcrypto-pqc</code>; turn it on and reload to benchmark the native ' +
-         'implementation against the JavaScript number above.</span>');
+    show('<span class="pqc-native-note">Your browser doesn\'t have native ML-DSA enabled. Chrome gates it behind ' +
+         '<code>chrome://flags/#webcrypto-pqc</code>; enable that flag and reload to compare native speed ' +
+         'against JavaScript.</span>');
   });
 
   // Read the site's own key directory so the page cannot drift from the key
@@ -324,138 +334,138 @@ Certificate:             ecdsa-with-SHA256, P-256</code></pre>
       "<br>" + akp.pub.slice(0, 96) + "&hellip; <span style='font-family:var(--font-ui)'>(" +
       commas(akp.pub.length) + " base64url chars)</span>";
   }).catch(function () {
-    live.textContent = "Could not read the key directory from here.";
+    live.textContent = "Couldn't read the key directory from here.";
   });
 })();
 </script>
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Before you close the hood: seven questions about why this shipped and what it does not buy.",
+  "intro": "7 questions on what this migration buys and where it breaks.",
   "questions": [
     {
-      "q": "Why can this site send an ML-DSA signature years before IANA registers a post-quantum algorithm?",
+      "q": "Why can this site send an ML-DSA signature before IANA registers a post-quantum algorithm?",
       "options": [
         {
-          "t": "A second Signature label appends to the dictionary, and an old verifier reads the label it knows.",
+          "t": "A second Signature label appends to the dictionary, so existing verifiers read sig1 and skip sig2.",
           "ok": true,
-          "why": "Right. Signature-Input and Signature are structured-fields Dictionaries, so sig2 rides beside sig1 over the same covered components. Ignoring an unregistered algorithm costs a verifier nothing."
+          "why": "Right. Signature-Input and Signature are structured-fields Dictionaries, so sig2 rides beside sig1 over the same components. Skipping an unknown label costs verifiers 0 extra work."
         },
         {
-          "t": "RFC 9421 lets a sender use any algorithm whose key is published in its JWKS.",
-          "why": "Publishing a key does not make an algorithm interoperable. The registry is what tells a verifier which token means which algorithm."
+          "t": "RFC 9421 allows a sender to use any unregistered algorithm as long as its key sits in the published JWKS.",
+          "why": "Publishing a key doesn't make an algorithm interoperable. Verifiers rely on the IANA registry to map each algorithm token to its verification math."
         },
         {
-          "t": "Cloudflare's Web Bot Auth verifier already checks ML-DSA, so a registry codepoint is no longer needed.",
-          "why": "Cloudflare's Web Bot Auth verifier accepts Ed25519 only and ignores other key types in the directory."
+          "t": "Cloudflare's Web Bot Auth verifier already validates ML-DSA keys, so a formal IANA codepoint is optional.",
+          "why": "Cloudflare's Web Bot Auth verifier only accepts Ed25519 and skips other key types in the directory."
         }
       ]
     },
     {
-      "q": "Both SLH-DSA parameter sets were rejected. What does comparing them tell you about hash-based signatures here?",
+      "q": "Both SLH-DSA parameter sets failed here. What limit did each one break?",
       "options": [
         {
-          "t": "128f is too large to fit in a header, and 128s is too slow to sign.",
+          "t": "SLH-DSA-128f overflows HTTP header limits at 22,784 bytes, and SLH-DSA-128s takes 2.65 seconds to sign.",
           "ok": true,
-          "why": "Right. 128f signs in 132ms but needs 22,784 bytes of header; 128s is compact by comparison and takes 2.65 seconds. Neither is small on both axes."
+          "why": "Right. 128f signs in 132ms while taking 22,784 header bytes, and 128s takes 2.65 seconds per signature. Neither variant fits both the header cap and the CPU budget."
         },
         {
-          "t": "Hash-based signatures carry large public keys, too big to publish in a JWKS.",
-          "why": "Their public keys are the smallest on the page at 32 bytes. The signatures are what fail."
+          "t": "Both variants carry public keys too large to fit inside a standard JWKS directory.",
+          "why": "SLH-DSA has the smallest public key on this page at 32 bytes. The signature size and signing time break the limits."
         },
         {
-          "t": "Both verify slower than ML-DSA, so receiving sites would reject them.",
-          "why": "Verification is in the same few-millisecond range for all of them. The binding constraints are signing time and signature size."
+          "t": "Both variants verify too slowly on receiving servers, so remote hosts time out on fetches.",
+          "why": "The binding limits here are signing time and header size."
         }
       ]
     },
     {
-      "q": "This site's TLS already negotiates X25519MLKEM768. What does that protect, and what does it leave open?",
+      "q": "This site's TLS already negotiates X25519MLKEM768. What does that cover, and what stays classical?",
       "options": [
         {
-          "t": "It protects confidentiality against traffic recorded today, and leaves authentication on a classical P-256 certificate.",
+          "t": "It protects recorded traffic's confidentiality, while server authentication stays on a classical P-256 certificate.",
           "ok": true,
-          "why": "Right. Key agreement had to migrate early because recorded ciphertext can be decrypted later. The certificate chain is a separate, slower migration."
+          "why": "Right. Key agreement had to move early because attackers can decrypt recorded ciphertext later. Certificate chains move on a separate, slower WebPKI timeline."
         },
         {
-          "t": "It makes the whole handshake post-quantum, certificate included, since the hybrid group covers every step.",
-          "why": "The handshake still reports ecdsa_secp256r1_sha256 and a P-256 certificate. Only the key agreement moved."
+          "t": "It upgrades the full TLS handshake to post-quantum, covering both key agreement and the server certificate.",
+          "why": "The openssl output still shows ecdsa_secp256r1_sha256 and a P-256 certificate. Only key agreement moved."
         },
         {
-          "t": "It protects the crawler's outbound request signatures, since those travel inside the same TLS connection.",
-          "why": "Those are application-layer RFC 9421 signatures. TLS key agreement has no bearing on them."
+          "t": "It protects AadharshBot's outbound RFC 9421 request signatures because those headers travel over the same TLS tunnel.",
+          "why": "AadharshBot signs requests at the HTTP application layer. TLS key agreement doesn't change those signatures."
         }
       ]
     },
     {
-      "q": "Why is there less urgency to migrate a request signature than to migrate key agreement?",
+      "q": "Why is migrating request signatures less urgent than migrating TLS key agreement?",
       "options": [
         {
-          "t": "A forged old request buys nothing, while recorded ciphertext can be decrypted once the hardware exists.",
+          "t": "Forging an old request gains an attacker little, while recorded ciphertext stays vulnerable to future decryption.",
           "ok": true,
-          "why": "Right. Harvest now, decrypt later applies to confidentiality. A recorded request cannot be retroactively forged into something anyone still trusts, because an ephemeral signature stops mattering once the request is served."
+          "why": "Right. Harvest now, decrypt later hits confidentiality. Once a request finishes, retroactively forging its signature years later can't change the past response."
         },
         {
-          "t": "Request signatures use stronger keys than TLS key agreement does, so they last longer.",
-          "why": "Ed25519 and X25519 sit at comparable classical strength. The difference is what an attacker gains by breaking each one later."
+          "t": "Ed25519 request signatures use longer keys than X25519 key agreement, so they hold out longer against quantum attacks.",
+          "why": "Ed25519 and X25519 have comparable classical security. The difference comes from what breaking each one later gives an attacker."
         },
         {
-          "t": "Signatures are verified locally on the receiving server, so a quantum attacker has no copy of one to break.",
-          "why": "A forger with the private key could sign anything. The reason the clock is slower is that a stale forgery buys nothing."
+          "t": "Receiving servers verify signatures locally, so an eavesdropper can't capture a copy of the signature to attack.",
+          "why": "An attacker with the private key could forge new requests anytime. Migration is less urgent because forging an old 2026 request changes 0 past responses."
         }
       ]
     },
     {
-      "q": "The page reports 8.58ms to sign and 2,420 bytes of signature. Which of those two numbers should you expect to improve, and why?",
+      "q": "The benchmarks report 8.58ms to sign and 2,420 raw signature bytes. Which number drops over time, and why?",
       "options": [
         {
-          "t": "The time, since 8.58ms measures JavaScript running a lattice scheme.",
+          "t": "Signing time drops because 8.58ms comes from running lattice math in JavaScript.",
           "ok": true,
-          "why": "Right, and it did. Cloudflare's runtime now signs natively in 0.12ms and emits the same 2,420 bytes, because FIPS 204 fixes the size. That is why the migration decision should rest on the size budget."
+          "why": "Right. It already dropped. Cloudflare's native runtime signs in 0.12ms while still emitting 2,420 raw bytes because FIPS 204 fixes signature size."
         },
         {
-          "t": "The size, because compression will shrink the signature once it travels as a header.",
-          "why": "Signature bytes are effectively random, so they do not compress. The base64 expansion makes the header larger rather than smaller."
+          "t": "Signature size drops because HTTP header compression shrinks the signature bytes on the wire.",
+          "why": "Signature bytes look random, so compression can't shrink them. Base64 encoding expands 2,420 raw bytes to 3,228 header bytes."
         },
         {
-          "t": "Neither, because FIPS 204 fixes both the signing time and the signature size.",
-          "why": "Only the sizes are standardised. The 8.58ms belongs to this implementation on this hardware, which the in-browser native run and the workerd measurement both demonstrate."
+          "t": "Neither number drops because the FIPS 204 specification fixes both signing speed and output size.",
+          "why": "FIPS 204 fixes only the byte sizes. The 8.58ms figure came from JavaScript, as the browser and workerd native benchmarks show."
         }
       ]
     },
     {
-      "q": "Which result would falsify this page's claim that the second signature is free to ignore?",
+      "q": "Which outcome would falsify the claim that adding sig2 is safe for receiving servers?",
       "options": [
         {
-          "t": "A receiving server rejecting the crawl because the extra 3.2KB pushes the request past its header limit.",
+          "t": "A receiving server rejects fetches because the extra 3.2KB pushes request headers past its limit.",
           "ok": true,
-          "why": "Right, and that is the check the page committed to. It never fired: no server rejected the headers. sig2 came out anyway on 2026-08-15, for a cost this page measured once and never multiplied, which is ~8.5ms of signing CPU per request against a 10ms per-invocation budget. Read the retirement section."
+          "why": "Right. That's the test the page set up. No remote server rejected the headers, yet sig2 still came out on 2026-08-15 because ~8.5ms of JS CPU multiplied by fan-out blew the 10ms Worker budget."
         },
         {
-          "t": "A verifier reading sig1 and ignoring sig2, so nobody on the internet checks the ML-DSA signature.",
-          "why": "That is the predicted behaviour, so it supports the model rather than challenging it."
+          "t": "Verifiers check sig1 and ignore sig2, so public sites don't validate the ML-DSA signature.",
+          "why": "That's how the dual-label setup is meant to work for an unregistered algorithm."
         },
         {
-          "t": "IANA registering a token other than ml-dsa-44 for ML-DSA in the HTTP signature algorithms registry.",
-          "why": "That would mean renaming a string. The page already treats its own token as provisional."
+          "t": "IANA registers an official token for HTTP message signatures with a spelling different from ml-dsa-44.",
+          "why": "That only requires renaming a string. The page already treats ml-dsa-44 as a provisional label."
         }
       ]
     },
     {
-      "q": "Native ML-DSA-44 signed in 0.12ms on a laptop. Why did sig2 wait for a production measurement before coming back?",
+      "q": "Native ML-DSA-44 signed in 0.12ms on a laptop. Why did sig2 wait for production tests before returning?",
       "options": [
         {
-          "t": "Laptop wall-clock and production CPU differ, and the page had already underpriced fan-out once.",
+          "t": "CPU clamps in production differ from wall-clock times on a laptop, and fan-out had already caused an outage once.",
           "ok": true,
-          "why": "Right, and the wait paid for itself. August priced 8.58ms in isolation from fan-out and load. In production, signing every request took a /lens scan from 22ms to 32ms of CPU, 3 times the laptop projection, so sig2 now skips the fan-out and costs about 2ms a scan."
+          "why": "Right. Production tests showed a 3x gap. Signing every request took a /lens scan from 22ms to 32ms in production, so sig2 now signs primary fetches only at about 2ms per scan."
         },
         {
-          "t": "A native signature is a different size, so headers could break where the JavaScript ones did fine.",
-          "why": "The size is fixed by FIPS 204. Native and JavaScript ML-DSA-44 signatures are both 2,420 bytes."
+          "t": "Native ML-DSA-44 outputs larger signatures than JavaScript does, so headers would fail on remote hosts.",
+          "why": "FIPS 204 fixes signature size at 2,420 raw bytes (3,228 base64 bytes) in both JavaScript and native code."
         },
         {
-          "t": "Other libraries could not yet verify signatures from the native BoringSSL implementation.",
-          "why": "Node's OpenSSL-backed WebCrypto verified a workerd signature, and rejected it once the signed bytes changed."
+          "t": "External libraries couldn't verify signatures generated by workerd's BoringSSL implementation yet.",
+          "why": "Node 26's OpenSSL-backed WebCrypto verified workerd's signature and rejected it when 1 byte of the signed base changed."
         }
       ]
     }

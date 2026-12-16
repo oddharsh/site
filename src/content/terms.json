@@ -94,6 +94,11 @@
     "plain": "A fully homomorphic encryption scheme by Brakerski, Gentry and Vaikuntanathan that computes exactly on encrypted integers and runs fixed-depth circuits without bootstrapping.",
     "src": "https://eprint.iacr.org/2011/277"
   },
+  "binding": {
+    "label": "binding",
+    "plain": "A named handle in a Worker's environment that connects its code to a resource, such as a database, a storage bucket or another Worker.",
+    "src": "https://developers.cloudflare.com/workers/runtime-apis/bindings/"
+  },
   "bittorrent": {
     "label": "BitTorrent",
     "plain": "A file sharing protocol that splits a file into pieces so many computers each upload and download parts of it at once.",
@@ -244,6 +249,11 @@
     "plain": "A Cloudflare Workers feature for multi-step jobs that saves progress after each step and retries the ones that fail.",
     "src": "https://developers.cloudflare.com/workflows/"
   },
+  "cls": {
+    "label": "Cumulative Layout Shift",
+    "plain": "A score for how much visible content jumps around while a page loads; lower is better, and 0 means nothing moved.",
+    "src": "https://developer.mozilla.org/en-US/docs/Glossary/CLS"
+  },
   "collatz-conjecture": {
     "label": "Collatz conjecture",
     "plain": "An unproven claim that repeatedly halving even numbers and turning odd n into 3n + 1 always reaches 1, from any positive starting number.",
@@ -278,6 +288,11 @@
     "label": "Content-defined chunking",
     "plain": "Splitting a file wherever its own bytes match a pattern, so an insertion only moves the boundaries near it and the other chunks stay identical.",
     "src": "https://en.wikipedia.org/wiki/Rolling_hash#Content-based_slicing_using_a_rolling_hash"
+  },
+  "content-negotiation": {
+    "label": "content negotiation",
+    "plain": "The HTTP mechanism where one URL can answer in different formats, such as HTML or Markdown, depending on what the client says it accepts.",
+    "src": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Content_negotiation"
   },
   "context-window": {
     "label": "Context window",
@@ -399,6 +414,11 @@
     "plain": "A widely used digital signature scheme built on an elliptic curve, with 32-byte public keys and 64-byte signatures that are fast to make and check.",
     "src": "https://en.wikipedia.org/wiki/EdDSA"
   },
+  "edge": {
+    "label": "the edge",
+    "plain": "A network of servers spread around the world close to users, so each request is answered from somewhere nearby.",
+    "src": "https://en.wikipedia.org/wiki/Edge_computing"
+  },
   "entropy": {
     "label": "entropy",
     "plain": "A measure of how unpredictable data is. The less predictable the bytes, the less a compressor can shrink them.",
@@ -448,6 +468,11 @@
     "label": "firmware",
     "plain": "Low-level software stored on a device's chips that starts and controls the hardware, beneath the operating system.",
     "src": "https://en.wikipedia.org/wiki/Firmware"
+  },
+  "first-paint": {
+    "label": "first paint",
+    "plain": "The moment the browser first draws anything on screen after it starts loading a page.",
+    "src": "https://developer.mozilla.org/en-US/docs/Glossary/First_paint"
   },
   "fixed-point": {
     "label": "fixed point",
@@ -583,6 +608,11 @@
     "label": "403 Forbidden",
     "plain": "The HTTP status code meaning the server understood the request and refuses to serve it.",
     "src": "https://www.rfc-editor.org/rfc/rfc9110.html#status.403"
+  },
+  "http-cache": {
+    "label": "HTTP cache",
+    "plain": "The browser's store of earlier responses, which it reuses instead of downloading again for as long as the server's cache headers allow.",
+    "src": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching"
   },
   "http-message-signatures": {
     "label": "HTTP Message Signatures",
@@ -894,6 +924,11 @@
     "plain": "A JPEG saved as several passes over the whole image, coarse first, so a browser can show a rough picture before the download finishes.",
     "src": "https://en.wikipedia.org/wiki/JPEG#JPEG_compression"
   },
+  "pseudo-class": {
+    "label": "pseudo-class",
+    "plain": "A CSS selector keyword starting with a colon that matches elements in a certain state, like :hover or :popover-open.",
+    "src": "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/Pseudo-classes"
+  },
   "pseudo-element": {
     "label": "pseudo-element",
     "plain": "A CSS selector for a part of an element that has no tag of its own, such as ::before or a dropdown's picker icon, so it can be styled.",
@@ -1008,6 +1043,11 @@
     "label": "Safari Technology Preview",
     "plain": "Apple's early-release Safari for developers, updated every few weeks with web features that haven't reached regular Safari yet.",
     "src": "https://developer.apple.com/safari/technology-preview/"
+  },
+  "same-origin": {
+    "label": "same-origin policy",
+    "plain": "The browser rule that treats a page's own scheme, host and port as one site, and limits what pages from other origins can read.",
+    "src": "https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy"
   },
   "sample": {
     "label": "sample",
@@ -1144,6 +1184,11 @@
     "plain": "Building a page's HTML on the server for each request, so the browser receives finished markup ready to display.",
     "src": "https://developer.mozilla.org/en-US/docs/Glossary/SSR"
   },
+  "stale-while-revalidate": {
+    "label": "stale-while-revalidate",
+    "plain": "A caching rule: hand out the saved copy right away even after it expires, then fetch a fresh one in the background for next time.",
+    "src": "https://www.rfc-editor.org/rfc/rfc5861.html"
+  },
   "standard-streams": {
     "label": "stdin",
     "plain": "A program's standard input, the stream it reads from by default. A tool that talks over stdin and stdout can be driven by another program.",
@@ -1273,6 +1318,11 @@
     "label": "Web Crypto",
     "plain": "The browser's built-in cryptography toolkit for scripts, offering hashing, encryption and signatures.",
     "src": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API"
+  },
+  "web-font": {
+    "label": "web font",
+    "plain": "A font file a site sends along with its pages, so text shows in that typeface even when the reader's device lacks it.",
+    "src": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Text_styling/Web_fonts"
   },
   "webassembly": {
     "label": "WebAssembly",

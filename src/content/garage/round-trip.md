@@ -9,42 +9,57 @@ source: "https://aadhar.sh/garage/round-trip"
 
 # Can HTML -\> Markdown be extended to HTML \<-\> Markdown?
 
-Every page on this site has a [Markdown][markdown] twin for agents, listed in [llms.txt](https://aadhar.sh/llms.txt), and the build writes most of them by pressing the HTML down with `html-to-md.ts`. This page runs the other direction. It takes a twin, rebuilds HTML from it with a 250-line parser, and shows what came home. On 2026-10-13 I ran 59 twins through the trip, and it found five bugs in the converter that writes them, all fixed in [#1309](https://github.com/oddharsh/site/pull/1309).
+Every page on this site has a [Markdown][markdown] twin for agents, listed in [llms.txt](https://aadhar.sh/llms.txt). When this check first ran on 2026-10-13, the build generated 46 twins from HTML with `html-to-md.ts` and served 13 hand-written twins from `src/content/md/`. Today the repo holds 50 HTML pages in `src/pages/`, 14 hand-written twins in `src/content/md/`, and this page's own Markdown source.
+
+This page runs the conversion in reverse with a hand-rolled parser that rebuilds HTML from any twin, then feeds that HTML back into `html-to-md.ts`. On 2026-10-13, pairing that round-trip loop with a word-count check against the source HTML caught 5 bugs in `html-to-md.ts`, all fixed in [#1309](https://github.com/oddharsh/site/pull/1309).
 
 ## Take a page on the trip
 
-Pick a page. Your browser fetches the page and its twin from this site, rebuilds the twin as HTML with [`md-to-html.js`](https://aadhar.sh/garage/md-to-html.src.js), and counts what each leg kept.
+Pick a page from the menu. Your browser [fetches][fetch-api] the served HTML and its Markdown twin, rebuilds the twin with [`md-to-html.js`](https://aadhar.sh/garage/md-to-html.src.js), and measures what came through.
 
-## The test is a fixed point
+## The fixed-point test
 
-A twin is written in a small language: headings, paragraphs, lists, quotes, code fences, tables, links, images and three kinds of emphasis. If the parser reads that language exactly, then pressing its output down again has to hand back the same twin, byte for byte. That gives the trip a pass condition, and either converter can fail it.
+Each twin uses a small subset of Markdown: headings, paragraphs, lists, quotes, code fences, tables, links, images, and 3 emphasis styles. The parser also reconstructs definition lists and table-cell `<br>` breaks so those structures close the loop too. When `md-to-html.js` parses that subset and `html-to-md.ts` converts the result back, the output must equal the input twin.
 
-Of the 46 twins the build writes from pages in `src/pages/`, all 46 now come back byte for byte. Before the fixes below, 42 did. The 13 hand-written twins in `src/content/md/` each settle after one trip, and every change is one of form: an autolink like `<https://…>` comes back as a bracketed link, a table rule gains spaces, and a fence loses its `json` label because the generator never writes one. No hand twin lost a word.
+That makes each twin a [fixed point][fixed-point] of the round trip that either converter can break. Before the fixes below, 42 of the 46 generated twins matched their input after 1 loop; now every generated twin in `src/pages/` matches byte for byte.
 
-## What the trip caught
+The hand-written twins in `src/content/md/` (13 then, 14 now) settle after 1 loop, with formatting changes only. `html-to-md.ts` turns autolinks like `<https://…>` into bracketed links, pads table dividers with spaces, and drops language labels like `json` from code fences. None of those hand-written twins lost a word.
 
-The trip carries two checks, and between them they found five bugs in the converter that writes twins. Each read like ordinary text, so a person reading the twin would not notice, and every agent that read one got it.
+## 5 converter bugs from the first run
 
-The [fixed point][fixed-point] failed on four twins, and three of those failures were one bug. The escaper treated any text run that started like a list marker as the start of a line, even mid-sentence. On /garage/horizon and /lwe/fhe that wrote `\+`, which Markdown reads back as a plus sign. On /garage/octane it wrote `Next.js \16.`, and a backslash before a digit is not an escape, so readers saw the backslash. The fourth failure was on /garage/wire, where a line break inside a table cell became three spaces.
+The test suite runs 2 checks: the fixed-point check and a word-count check against the source HTML. Together they found 5 bugs in `html-to-md.ts` whose broken output looked like normal prose, so I missed them when spot-checking twins.
 
-The word count catches what the fixed point cannot, because a twin that already lost something still closes. /garage/wire and /garage/workers each lost a table caption, 197 words on wire, because the table renderer walked the rows and never visited `<caption>`. /garage/iroh read `QUIChole-punching`, because the converter dropped a text node that held only a space, and that one bug fused 33 pairs of words across 17 pages. The /lwe heading read `**Learning With Errors**explaining`, because its CSS sets the tagline apart as a block and the heading path never asked.
+The fixed-point check failed on 4 twins, and 3 of those failures came from 1 bug. The escaper treated any text run starting like a list marker as a line start, even mid-sentence.
 
-The trip also caught my first fix. Keeping that lone space made the homepage twin read `2026  · You`, where an HTML comment split two runs of whitespace, and the fixed point failed on it before the fix shipped.
+On `/garage/horizon` and `/lwe/fhe`, the escaper wrote `\+`, which Markdown parsers read back as a plus sign. On `/garage/octane`, it wrote `Next.js \16.`, and because Markdown parsers don't treat a backslash before a digit as an escape, readers saw the backslash. The 4th failure happened on `/garage/wire`, where a line break inside a table cell turned into 3 spaces.
 
-## What never makes the trip
+The word-count check catches dropped text that the fixed-point check misses, because a twin without those words still passes the loop. `/garage/wire` and `/garage/workers` each lost a table caption (197 words on `/garage/wire`) because the table renderer looped over rows and skipped `<caption>`.
 
-Across those 46 pages the HTML weighs 2.6 MB. The twins weigh 746 KB, and the rebuilt HTML weighs 836 KB. The difference is the part of a page that does something: 198 scripts, 358 buttons, 68 form controls, 21 canvases and 57 style blocks. The converter drops all of them on purpose, because a button's label without its behavior would read to an agent as a claim.
+On `/garage/iroh`, the converter dropped a text node holding only a space and wrote `QUIChole-punching`. That bug fused 33 word pairs across 17 pages. On `/lwe`, the heading came out as `**Learning With Errors**explaining` because the heading code didn't check CSS that renders the tagline as a block.
 
-The words come through. Against the page's own reading text, the rebuilt HTML keeps every word on 44 of the 46 pages. The other two lose only superscripts: `2^n` three times on /lwe/dac and `2^256` on /lwe/lean.
+The fixed-point check also caught a regression in my first patch for the dropped space. Keeping the space made the homepage twin read `2026  · You` where an HTML comment split 2 runs of whitespace, and the check failed before that patch shipped.
 
-Two marks cannot come back. A [superscript][superscript] becomes `^2` and a subscript becomes `_2`, and neither has a closing mark, so the parser cannot tell them from a caret or an underscore in prose. It leaves both as text.
+## Markup the converter drops
 
-## The page you just read
+Across the 46 generated pages from that 2026-10-13 run, the served HTML totaled 2.6 MB, the Markdown twins totaled 746 KB, and the rebuilt HTML totaled 836 KB. The missing bytes came from interactive and styling markup: 198 scripts, 358 buttons, 68 form controls, 21 [canvases][canvas-api], and 57 style blocks.
 
-Everything above came out of a Markdown file. The HTML your browser loaded for this address holds the window, the quiz and the scripts, and none of these paragraphs. The words arrived as [/garage/round-trip.md](https://aadhar.sh/garage/round-trip.md), the same file an agent gets when it asks this address for Markdown, and the parser from the demo built this page out of it when you opened it. The dotted terms came out of it too: each one is a reference link, defined in a glossary at the end of the file, and it comes back with the same markup every hand-written page here gives a term.
+`html-to-md.ts` strips those elements on purpose. A button label without its click behavior looks like a factual claim to an agent reading the twin.
 
-So this page has no generated twin that could drift. The twin is the source, and a test holds it to the fixed point: pressing the rendered page down again has to hand back the file byte for byte. The page a person reads and the twin an agent reads cannot disagree, because one is made from the other on every visit.
+Compared against each page's visible text in that run, the rebuilt HTML kept every word token on 44 of the 46 pages. The remaining 2 pages differed only on superscript markup: `2^n` appeared 3 times on `/lwe/dac`, and `2^256` appeared once on `/lwe/lean`. Inserting `^` splits the original `2n` and `2256` word tokens.
+
+`md-to-html.js` can't convert 2 inline marks back to HTML tags. A [superscript][superscript] becomes `^2` and a subscript becomes `_2`. Because neither form has a closing delimiter, `md-to-html.js` can't tell them from a caret or underscore in prose, so it leaves both as plain text.
+
+## How this page renders from its twin
+
+Everything above came from 1 Markdown file (`src/content/garage/round-trip.md`), written directly in the canonical subset so it already equals its round-trip output with 0 formatting changes. The HTML your browser loaded at this URL holds only the window chrome, the demo's page picker, a no-script fallback link, the quiz, and the scripts.
+
+Your browser fetched [/garage/round-trip.md](https://aadhar.sh/garage/round-trip.md), the same file that an agent receives for this address via [content negotiation][content-negotiation], and ran `md-to-html.js` to build the page on load. Each dotted glossary term is a reference link at the bottom of that file. `md-to-html.js` turns each one into the same link tag that hand-written pages use.
+
+Because the twin is the source, there's no generated copy to drift out of sync. A contract test converts the rendered HTML back through `html-to-md.ts` and checks that the output equals `/garage/round-trip.md`.
 
 [markdown]: https://commonmark.org/ "A plain-text writing format where # starts a heading, two asterisks make text bold and [text](url) makes a link. CommonMark is its precise specification."
+[fetch-api]: https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API "The browser's JavaScript function for requesting a URL from a script and reading the reply."
 [fixed-point]: https://en.wikipedia.org/wiki/Fixed_point_(mathematics) "A value a function hands back unchanged. A twin that converts to HTML and back to the same bytes is a fixed point of the round trip."
+[canvas-api]: https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API "The browser's drawing surface for scripts. Its drawImage call can copy an image onto it at a new size."
 [superscript]: https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/sup "Text set slightly above the line in smaller type, like the 2 in x squared. HTML marks it with the sup element."
+[content-negotiation]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Content_negotiation "The HTTP mechanism where one URL can answer in different formats, such as HTML or Markdown, depending on what the client says it accepts."

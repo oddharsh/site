@@ -82,18 +82,21 @@
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
 <h1>Can chunkwise caching help content load more lazily?</h1>
-<p class="garage-intro">On 2026-10-23 Cloudflare shipped <a href="https://blog.cloudflare.com/origin-range-requests/">Origin Range Requests</a>, a <a class="term" data-t="cache-rules" href="https://developers.cloudflare.com/cache/how-to/cache-rules/" title="A Cloudflare zone setting that changes how the cache treats requests matching a filter, such as whether to cache them and for how long." rel="external">Cache Rule</a> switch for big files. When a client asks for a slice of a file the edge doesn't hold, the edge now fetches only the chunks that slice touches, keeps them, and builds later answers from whatever chunks it has. Three demos below: the chunk arithmetic, ten viewers sharing one fetch, and a live probe of the one place this site serves big files. That place can't use the switch, and why is half the story.</p>
+<p class="garage-intro">On 2026-10-23, Cloudflare shipped <a href="https://blog.cloudflare.com/origin-range-requests/">Origin Range Requests</a>, a <a class="term" data-t="cache-rules" href="https://developers.cloudflare.com/cache/how-to/cache-rules/" title="A Cloudflare zone setting that changes how the cache treats requests matching a filter, such as whether to cache them and for how long." rel="external">Cache Rule</a> switch for big files. When a client requests a byte slice that the edge lacks, the edge fetches only the chunks that the slice touches.</p>
+<p>The edge caches those chunks and stitches later responses from them. The first 2 demos below model chunk sizing and 10 viewers sharing in-flight fetches. A live probe then walks 1 photo original at a time from a 40-photo picker, where range reads skip Workers Cache and hit R2 directly.</p>
 
-<h2>What the old cache did</h2>
-<p>A <a class="term" data-t="http-range-requests" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests" title="An HTTP request with a Range header that asks for only some bytes of a file. The server answers 206 Partial Content with just those bytes." rel="external">range request</a> asks for bytes <code>a</code> through <code>b</code> of a file and gets back a <code>206 Partial Content</code>. A video player seeking to minute 40 sends one. So does a download manager resuming at 61%.</p>
-<p>Before this change, a zone that wanted ranges cached set one fixed range size and a list of file extensions, close to nginx's slice module. Every request mapped onto those fixed slices. <a class="term" data-t="r2" href="https://developers.cloudflare.com/r2/" title="Cloudflare's object storage for files. It speaks Amazon S3's API and charges nothing for downloading data back out." rel="external">R2</a>, the biggest internal user, ran at 64 MiB, so a 1 KiB read that straddled a slice edge pulled two slices, 128 MiB, between data centers. A slice had to finish downloading before anyone could read from it. The size was part of the cache key, too, so changing it threw the cache away.</p>
-<p>Now the slice is the chunk that <a class="term" data-t="pingora" href="https://github.com/cloudflare/pingora" title="Cloudflare's open-source Rust framework for building network proxies. Cloudflare's own cache is built on it." rel="external">Pingora</a> already writes to disk, and customers don't pick its size. Metadata records which byte ranges landed. One response can stitch together bytes from disk, bytes from a download still in flight, and bytes from a new origin fetch. Before it stitches, the edge checks that every origin piece reports the same total size and the same <a class="term" data-t="etag" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag" title="An HTTP response header that names one exact version of a file, so a cache can ask whether its copy is still current." rel="external">ETag</a>, so two versions of a file never share a response. Cloudflare reports that R2's p99 <a class="term" data-t="ttfb" href="https://en.wikipedia.org/wiki/Time_to_first_byte" title="Time to first byte: how long a browser waits after sending a request before the first byte of the response arrives." rel="external">time to first byte</a> roughly halved, and traffic between its cache tiers fell about 6% week over week.</p>
+<h2>Fixed slices and Pingora chunks</h2>
+<p>With a <a class="term" data-t="http-range-requests" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Range_requests" title="An HTTP request with a Range header that asks for only some bytes of a file. The server answers 206 Partial Content with just those bytes." rel="external">range request</a>, a client asks for bytes <code>a</code> through <code>b</code> of a file and gets back <code>206 Partial Content</code>. A video player seeking to minute 40 sends one, and so does a download manager resuming at 61%.</p>
+<p>Before this change, operators configured 1 fixed slice size and a list of file extensions, similar to nginx's slice module. The cache mapped every range read onto those fixed slices, and each slice had to finish downloading before any client could read from it.</p>
+<p><a class="term" data-t="r2" href="https://developers.cloudflare.com/r2/" title="Cloudflare's object storage for files. It speaks Amazon S3's API and charges nothing for downloading data back out." rel="external">R2</a>, Cloudflare's largest internal user, ran with 64 MiB slices, so a 1 KiB read across a slice edge pulled 2 slices (128 MiB) between data centers. Because the slice size was part of the cache key, changing it cleared the cache.</p>
+<p>Now the cache uses the chunks that <a class="term" data-t="pingora" href="https://github.com/cloudflare/pingora" title="Cloudflare's open-source Rust framework for building network proxies. Cloudflare's own cache is built on it." rel="external">Pingora</a> already writes to disk, so customers don't pick a slice size. Pingora tracks stored byte ranges in metadata. The edge can stitch 1 response from disk chunks, an in-flight download, and a new origin fetch.</p>
+<p>Before stitching, the edge checks that every origin piece reports the same total size and <a class="term" data-t="etag" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag" title="An HTTP response header that names one exact version of a file, so a cache can ask whether its copy is still current." rel="external">ETag</a> so it won't mix 2 versions of a file. Cloudflare reports that R2's p99 <a class="term" data-t="ttfb" href="https://en.wikipedia.org/wiki/Time_to_first_byte" title="Time to first byte: how long a browser waits after sending a request before the first byte of the response arrives." rel="external">time to first byte</a> dropped by about half, and traffic between cache tiers fell around 6% week over week.</p>
 
 <h2>Fill the chunks</h2>
 <p>Pick a file and a chunk size, then send reads. Click anywhere on the strip to read 1 MiB from that spot. Blue squares are cached, green ones arrived from the origin on the last read, and the outline marks what the last read touched.</p>
 <div id="rg-sim" class="rg-box" hidden>
 <div class="rg-controls">
-<label>File <select id="rg-file"><option value="photo">a 9.27 MB photo original</option><option value="video" selected>a 500 MiB video</option><option value="disk">a 4 GiB disk image</option></select></label>
+<label>File <select id="rg-file"><option value="photo">an 8.84 MiB photo original</option><option value="video" selected>a 500 MiB video</option><option value="disk">a 4 GiB disk image</option></select></label>
 <label>Chunk <select id="rg-chunk"><option value="65536">64 KiB</option><option value="1048576" selected>1 MiB</option><option value="8388608">8 MiB</option><option value="67108864">64 MiB (old R2)</option></select></label>
 </div>
 <div class="rg-controls">
@@ -109,11 +112,12 @@
 <ol id="rg-log" class="rg-log"></ol>
 </div>
 <noscript><p class="rg-box rg-pad">The simulator needs JavaScript.</p></noscript>
-<p>Two costs pull against each other. A read of <i>n</i> bytes makes the origin send at most <i>n</i> plus two chunks, one partly wasted at each end, so smaller chunks waste less. Every chunk is also a cache entry to track. On the 500 MiB video, the 8 seeks ask for 8 MiB: at 64 KiB the origin sends exactly 8 MiB as 128 chunks, at 8 MiB it sends 80 MiB as 10 chunks, and at 64 MiB it sends the whole file. The post doesn't say what size Pingora's chunks are, so read the menu as a spread of guesses.</p>
-<p>The photo shows the blunt end. At 64 MiB the file fits in one chunk, so the first read of any byte pulls all 9.27 MB.</p>
+<p>Picking a chunk size trades extra origin bytes against cache bookkeeping. A read of <i>n</i> bytes pulls at most <i>n</i> plus 2 chunks (with partial waste at each end). Each chunk is still a separate cache entry to track.</p>
+<p>On the 500 MiB video, 8 seeks ask for 8 MiB total. At 64 KiB chunks, the origin sends 8 MiB in 128 chunks; at 8 MiB chunks, it sends 80 MiB in 10 chunks. At 64 MiB chunks, the origin sends the entire 500 MiB file.</p>
+<p>Because Cloudflare's post doesn't disclose Pingora's chunk size, the menu above is a spread of guesses. With the 8.84 MiB photo (9,270,366 bytes), a 64 MiB chunk holds the whole file. Reading any byte pulls all 8.84 MiB.</p>
 
-<h2>Ten viewers, one fetch</h2>
-<p>A popular file misses in bursts. A video premieres, and the players all seek to the same opening seconds within a few hundred milliseconds of each other, before the first origin fetch has come back. Here, viewers arrive about 30 ms apart, each wants 2 MiB near the same spot of a cold file, and the origin takes 300 ms per fetch.</p>
+<h2>10 viewers sharing in-flight fetches</h2>
+<p>When a video premieres, players seek to the same opening seconds within a few hundred milliseconds, before the first origin fetch returns. In this simulation, viewers arrive about 30 ms apart, and each requests 2 MiB near the same offset of a cold file. Every origin fetch takes 300 ms.</p>
 <div id="rg-share" class="rg-box" hidden>
 <div class="rg-controls">
 <label>Viewers <input id="rg-viewers" type="range" min="2" max="20" value="10"> <span id="rg-viewers-n" class="n">10</span></label>
@@ -124,16 +128,18 @@
 <p class="rg-cap">The track spans the first second after the first viewer arrives.</p>
 <p id="rg-share-stats" class="rg-sum"></p>
 </div>
-<p>At ten viewers, sharing turns 20 origin fetches into 4 and cuts the median wait from 300 ms to 178 ms, because a viewer that attaches late waits only for the rest of a fetch already running. Past 300 ms the first fetches land, and from then on everyone hits the cache with or without sharing. The burst is the only window where sharing matters, and it's the window when the origin is busiest.</p>
+<p>With 10 viewers across overlapping 2-chunk pairs, sharing cuts origin fetches from 20 to 4 (1 per unique chunk) and drops median wait time from 300 ms to 178 ms. Later viewers wait only for the rest of an in-flight fetch. Once a chunk's 300 ms fetch completes (at 300 ms for the first pair and 349 ms for the second), later viewers hit the cache either way.</p>
 
-<h2>Why this site can't switch it on</h2>
-<p>The big files here are 165 photo originals: <a class="term" data-t="jpeg-xl" href="https://en.wikipedia.org/wiki/JPEG_XL" title="A newer image format from the JPEG committee. It compresses well, decodes in parallel, and can repack an existing JPEG losslessly into a smaller file." rel="external">JPEG XL</a> files from 7.2 MB to 30.8 MB, 3.26 GB in all. Everything else the site ships fits in 31 MB, and its largest single file is a 1.7 MB AV2 decoder.</p>
-<p>A Cache Rule governs requests that pass through Cloudflare's cache on their way to an origin. On this site the <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Worker</a> is the origin, and it reads originals through an R2 binding, which never passes a cache. No rule sees that read, so the switch has nothing to act on.</p>
-<p>Full reads still come out of a cache, two of them in fact. Workers Cache sits in front of the Worker and answers a repeat <code>GET</code> of <code>/images/full/</code> before the Worker runs, with <code>cf-cache-status: HIT</code> and an <code>age</code>. Behind it, the photo route keeps its own copy in the <a class="term" data-t="workers-cache-api" href="https://developers.cloudflare.com/workers/runtime-apis/cache/" title="The interface a Cloudflare Worker uses to store responses in the local data center's cache and serve them on later requests." rel="external">Cache API</a> for the <a class="term" data-t="colo" href="https://en.wikipedia.org/wiki/Colocation_centre" title="Short for colocation center, a shared data center. At Cloudflare it means one of the data centers that answers visitors nearby." rel="external">colo</a>.</p>
-<p>A range read skips both. The dispatcher sends any request with a <code>Range</code> header around Workers Cache, and the photo route skips the Cache API, because a 1 KiB body must never land in the slot that holds the whole file. The route then turns <code>Range: bytes=a-b</code> into an R2 read with an offset and a length, and writes the <code>206</code> and its <code>Content-Range</code> itself. So every range read runs the Worker and reads R2, even when both caches hold every byte it asks for.</p>
+<h2>Why this site can't use Origin Range Requests</h2>
+<p>The big files here are 165 photo originals: <a class="term" data-t="jpeg-xl" href="https://en.wikipedia.org/wiki/JPEG_XL" title="A newer image format from the JPEG committee. It compresses well, decodes in parallel, and can repack an existing JPEG losslessly into a smaller file." rel="external">JPEG XL</a> files from 7.2 MB to 30.8 MB, 3.06 GB in all (down from 3.26 GB before HIF re-encoding). Everything else the site ships fits in 31 MB, and its largest single file is a 1.7 MB AV2 decoder.</p>
+<p>A Cache Rule applies only to requests that pass through Cloudflare's cache to an origin. Behind this site's <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Worker</a>, the photo route reads originals from R2 through a binding, which skips Cloudflare's cache so no Cache Rule can apply to that R2 read.</p>
+<p>In front of the Worker, full reads still hit 2 caches. First, Workers Cache answers repeat <code>GET</code> requests to <code>/images/full/</code> with <code>cf-cache-status: HIT</code> and an <code>age</code> header before the Worker runs. Behind it, the photo route stores a copy in the <a class="term" data-t="workers-cache-api" href="https://developers.cloudflare.com/workers/runtime-apis/cache/" title="The interface a Cloudflare Worker uses to store responses in the local data center's cache and serve them on later requests." rel="external">Cache API</a> for that <a class="term" data-t="colo" href="https://en.wikipedia.org/wiki/Colocation_centre" title="Short for colocation center, a shared data center. At Cloudflare it means one of the data centers that answers visitors nearby." rel="external">colo</a>.</p>
+<p>Range requests bypass both caches today. The dispatcher routes any request with a <code>Range</code> header around Workers Cache. Inside the Worker, the photo route also skips the Cache API so a 1 KiB partial body doesn't overwrite the full cached file.</p>
+<p>The photo route translates <code>Range: bytes=a-b</code> into an R2 read with an offset and length, then builds the <code>206</code> response and <code>Content-Range</code> header itself. Every range read runs the Worker and hits R2, even when both caches already hold the whole file.</p>
 
-<h2>Read a photo original, 32 bytes at a time</h2>
-<p>A JPEG XL file is a stack of boxes, and each opens with its length and a four-letter type. Read one box header, add the length, and you land on the next. The script below walks a real original that way, one range request per box. It also reads the image's width and height out of the first codestream bytes, so it learns the layout and the size of a 15 MB file from a few hundred bytes.</p>
+<h2>Probing a photo original in 32-byte hops</h2>
+<p>A JPEG XL file is a stack of boxes, each starting with a byte length and a 4-letter type. If you read 1 box header and add its length, you land on the next box.</p>
+<p>The probe below loads 40 recent originals and walks whichever 1 you pick with 1 range request per box. It also parses width and height from the first codestream bytes, so it maps a 15 MB file after reading only a few hundred bytes.</p>
 <div id="rg-live" class="rg-box" hidden>
 <div class="rg-controls">
 <label>Original <select id="rg-photo"></select></label>
@@ -147,14 +153,15 @@
 <div id="rg-race-out" class="rg-race"></div>
 </div>
 <p id="rg-live-off" class="rg-box rg-pad">The live probe needs JavaScript and this site's photo list.</p>
-<p>No hop carries <code>cf-cache-status</code>, which means none of them touched a cache: each one ran the Worker and read R2. The race puts the two paths side by side: a full request, cut off once its headers arrive, against a 1 KiB range of the same file. On 2026-10-24 from New York, 5 rounds each, the full request's headers took a median 27 ms, all from Workers Cache, and the range's took 69 ms.</p>
-<p>One trap cost me a wrong draft of this section. The photo route stamped <code>x-photo-cache: hit</code> or <code>miss</code> on what it returned, and Workers Cache stored that response whole, header included. A repeat request then got <code>x-photo-cache: miss</code> out of a cache hit with an <code>age</code> of nine minutes. Four of 13 originals I sampled answered that way on every request. The route now sets the header only where Workers Cache won't store it, such as a request with a query string, so a clean URL carries none. Read <code>cf-cache-status</code> and <code>age</code> first.</p>
+<p>Because each hop goes straight to the Worker and R2, the response omits <code>cf-cache-status</code>. The race compares a full request aborted right after headers arrive against a 1 KiB range read of the same file. Across 5 rounds from New York on 2026-10-24, full headers took a median 27 ms from Workers Cache, while the 1 KiB range took 69 ms.</p>
+<p>An earlier version of the photo route stamped <code>x-photo-cache: hit</code> or <code>miss</code> on responses, and Workers Cache stored that header with the body. Repeat requests then returned <code>x-photo-cache: miss</code> alongside a cache hit with an <code>age</code> of 9 minutes. That happened on 4 of the 13 originals I sampled, which threw off my first draft of this section.</p>
+<p>The photo route now sets <code>x-photo-cache</code> only on requests that Workers Cache won't store, such as URLs with a query string. Clean URLs omit it, so check <code>cf-cache-status</code> and <code>age</code> first.</p>
 
-<h2>What would close the gap</h2>
+<h2>Options for caching photo ranges</h2>
 <ul>
-<li><b>Let ranges into Workers Cache.</b> The front tier is Cloudflare's cache, and the Worker behind it already answers ranges, which is the shape Origin Range Requests wants. Two things I haven't tested decide it: whether Workers Cache answers a range out of a stored full response, and whether a Cache Rule reaches Workers Cache at all.</li>
-<li><b>Answer ranges from the Cache API.</b> If <code>cache.match()</code> can serve a range out of a stored full response, the fix is a few lines in the photo route, and the read stops reaching R2.</li>
-<li><b>Leave it.</b> As far as I know, browsers don't send ranges for an <code>&lt;img&gt;</code>. Video players and resumable downloads do, and this site serves neither. I haven't counted how many range requests <code>/images/full/</code> gets, and that count decides whether either fix earns a change.</li>
+<li><b>Let ranges into Workers Cache.</b> Workers Cache sits in front of a Worker that already serves byte ranges, which is the 1 place a cache sits in front of an origin here. I haven't tested whether Workers Cache serves a range from a cached full response, or whether a zone Cache Rule reaches Workers Cache.</li>
+<li><b>Answer ranges from the Cache API.</b> If <code>cache.match()</code> can serve a byte range from a stored full response, a few lines in the photo route will stop those reads from hitting R2.</li>
+<li><b>Leave it alone.</b> As far as I know, browsers don't send range requests for <code>&lt;img&gt;</code> tags, and this site serves no streaming video or resumable downloads. I haven't counted range requests to <code>/images/full/</code>, so I don't know yet whether either fix is worth the code.</li>
 </ul>
     <section id="luq" aria-label="understanding check"></section>
   </main>
@@ -239,7 +246,7 @@
         '<div><span class="n">' + commas(st.reqs) + '</span><span class="lbl">origin requests</span></div>' +
         '<div><span class="n">' + commas(held) + " / " + commas(st.n) + '</span><span class="lbl">chunks cached</span></div>';
       $("rg-geom").textContent = commas(st.size) + " bytes in " + commas(st.n) + (st.n === 1 ? " chunk" : " chunks") + " of " + human(st.chunk) +
-        (st.n > CELLS ? ", about " + commas(Math.round(st.n / CELLS)) + " chunks per square" : ", one per square") + ".";
+        (st.n > CELLS ? ", about " + commas(Math.round(st.n / CELLS)) + " chunks per square" : ", 1 per square") + ".";
     }
     var READS = {
       head: function(){ read(0, KiB, "Header"); },
@@ -324,8 +331,7 @@
     var four = function(u, o){ return String.fromCharCode(u[o], u[o + 1], u[o + 2], u[o + 3]); };
     var photos = {};
 
-    // A range read that refuses to turn into a 30 MB download: a server that
-    // ignores Range answers 200, and this aborts before reading that body.
+    // Abort before reading the body if the server ignores Range and answers 200.
     async function ranged(url, a, b){
       var ctrl = new AbortController(), t0 = performance.now();
       var r = await fetch(url, { headers: { Range: "bytes=" + a + "-" + b }, cache: "no-store", signal: ctrl.signal });
@@ -417,7 +423,7 @@
           '<div class="leg"><span class="n">' + Math.round(median(full.map(function(r){ return r.ms; }))) + ' ms</span><span class="lbl">full GET to headers, median of ' + ROUNDS + ". " +
           hits + " of " + ROUNDS + " answered cf-cache-status: HIT" + (ages.length ? ", the copy " + commas(Math.max.apply(null, ages)) + " s old" : "") + "</span></div>" +
           '<div class="leg"><span class="n">' + Math.round(median(part.map(function(r){ return r.ms; }))) + ' ms</span><span class="lbl">1 KiB range to headers, median of ' + ROUNDS + ". " +
-          (partTagged ? partTagged + " carried cf-cache-status" : "none carried cf-cache-status, so every one ran the Worker and read R2") + "</span></div>";
+          (partTagged ? partTagged + " of " + ROUNDS + " carried cf-cache-status" : "0 of " + ROUNDS + " carried cf-cache-status, so every one ran the Worker and read R2") + "</span></div>";
       } catch (e) {
         raceEl.textContent = "The race stopped: " + e.message + ".";
       }
@@ -447,77 +453,77 @@
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Before you close the hood, rebuild the mechanism in four questions.",
+  "intro": "Check how the mechanism works in 4 questions.",
   "questions": [
     {
       "q": "A cold file is cached in 64 MiB chunks. A client reads 1 KiB that straddles a chunk edge. What does the origin send?",
       "options": [
         {
-          "t": "128 MiB, because both chunks it touches are fetched whole.",
+          "t": "128 MiB, because the edge fetches both touched chunks whole.",
           "ok": true,
-          "why": "Right. The edge fetches every chunk the read touches and keeps each one whole, so two chunks cross the wire for 1 KiB. That's the post's worst case for R2's old 64 MiB range."
+          "why": "Right. The edge fetches every chunk that the read touches and stores each whole, so 2 chunks cross the wire for 1 KiB. That's the post's worst case for R2's old 64 MiB slices."
         },
         {
-          "t": "1 KiB, since the edge forwards the client's exact range.",
-          "why": "Forwarding the exact range would leave the edge with a fragment nobody else can reuse. It fetches aligned chunks so the next reader of nearby bytes hits the cache."
+          "t": "1 KiB, because the edge forwards the client's exact byte range.",
+          "why": "Forwarding the exact range would cache a tiny fragment that other readers can't reuse. The edge fetches aligned chunks so later reads of nearby bytes hit the cache."
         },
         {
-          "t": "64 MiB, since the edge fetches the chunk the read starts in.",
-          "why": "The read's last 512 bytes sit in the next chunk, and the edge needs them too. Any byte the read touches brings its whole chunk."
+          "t": "64 MiB, because the edge fetches only the chunk where the read starts.",
+          "why": "Part of the read sits in the next chunk, and the edge needs those bytes too. Any byte that a read touches pulls its whole chunk."
         }
       ]
     },
     {
-      "q": "Why can't a Cache Rule switch Origin Range Requests on for /images/full/ here?",
+      "q": "Why doesn't a Cache Rule switch Origin Range Requests on for /images/full/ range reads today?",
       "options": [
         {
-          "t": "R2 can't serve byte ranges, so the edge has nothing to chunk.",
-          "why": "R2 serves ranges fine: the photo route passes an offset and a length to R2 and gets just those bytes back."
+          "t": "R2 can't serve byte ranges, so the edge has no slices to cache.",
+          "why": "R2 serves byte ranges directly. The photo route passes an offset and a length to R2 and gets only those bytes back."
         },
         {
-          "t": "The Worker reads R2 through a binding, and that skips the cache.",
+          "t": "Range requests skip Workers Cache, and the Worker reads R2 via a binding.",
           "ok": true,
-          "why": "Right. A Cache Rule acts on requests passing through the cache to an origin. A binding read never passes it, so the rule has nothing to see."
+          "why": "Right. The dispatcher routes Range requests around Workers Cache, and the Worker's R2 binding skips Cloudflare's cache entirely."
         },
         {
-          "t": "JPEG XL is compressed, and the edge won't range compressed files.",
-          "why": "The limit covers responses the edge itself decompresses, like gzip or brotli transfer encodings. A JPEG XL file is opaque bytes to the cache."
+          "t": "JPEG XL files are already compressed, and Cloudflare won't serve ranges for compressed bodies.",
+          "why": "That limit applies to transfer encodings that the edge decompresses, like gzip or brotli. To Cloudflare's cache, a JPEG XL file is opaque bytes."
         }
       ]
     },
     {
-      "q": "Ten viewers miss on the same cold chunk within 100 ms, and an origin fetch takes 300 ms. With in-flight sharing on, how many origin fetches go out for that chunk?",
+      "q": "10 viewers miss on the same cold chunk within 100 ms, and an origin fetch takes 300 ms. With in-flight sharing on, how many origin fetches go out for that chunk?",
       "options": [
         {
-          "t": "Ten, because no viewer can read a chunk until its fetch ends.",
-          "why": "They all wait, but waiting is the point: with sharing they wait on the one fetch already running instead of starting their own."
+          "t": "10 fetches, because viewers can't read a chunk until its fetch ends.",
+          "why": "They all wait, and with sharing on, the later 9 wait on the 1 fetch already in flight. They don't start duplicate fetches."
         },
         {
-          "t": "Zero, because the edge prefetches popular files before a miss.",
-          "why": "Nothing in the feature prefetches. The first miss starts the fetch, and the other nine attach to it."
+          "t": "0 fetches, because the edge prefetches popular files before a miss.",
+          "why": "Origin Range Requests doesn't prefetch. The first miss starts 1 fetch, and the other 9 viewers attach to it."
         },
         {
-          "t": "One, because the other nine attach to the fetch in progress.",
+          "t": "1 fetch, because the other 9 viewers attach to the fetch in progress.",
           "ok": true,
-          "why": "Right. The first miss starts a fetch, and later viewers find that chunk in flight and wait on it. The demo's 4 fetches come from viewers asking for different chunk pairs."
+          "why": "Right. The first miss starts 1 fetch, and later viewers see that chunk in flight and wait on it. The demo's 4 fetches happen because viewers request overlapping chunk pairs."
         }
       ]
     },
     {
-      "q": "The edge builds one response from a chunk cached yesterday and a chunk fetched now. What keeps it from mixing two versions of the file?",
+      "q": "The edge builds 1 response from a chunk cached yesterday and a chunk fetched now. What keeps it from mixing 2 versions of the file?",
       "options": [
         {
           "t": "Every origin piece has to report the same total size and ETag.",
           "ok": true,
-          "why": "Right. The edge checks each origin response against the version it already holds, and an If-Range that no longer matches gets the full file instead of a stitched one."
+          "why": "Right. The edge checks that every origin piece reports the same total size and ETag as the chunks it already holds, so it won't mix 2 versions of a file."
         },
         {
-          "t": "Chunks expire within the hour, so yesterday's chunk is gone.",
-          "why": "Chunks live as long as the file's cache rules allow, which can be days. The version check is what keeps old and new apart."
+          "t": "Chunks expire after 1 hour, so yesterday's chunk is gone.",
+          "why": "Chunks stay cached as long as the file's cache rules allow, which can be days. The version check keeps old and new bytes separate."
         },
         {
-          "t": "The browser checks each 206 body against a hash in its headers.",
-          "why": "HTTP has no such per-range hash check. The browser trusts the 206, so the edge has to get the version right before it answers."
+          "t": "The browser verifies each 206 body against a checksum in its headers.",
+          "why": "HTTP doesn't include a per-range checksum for 206 responses. Because browsers trust the 206 body, the edge has to check the version before answering."
         }
       ]
     }

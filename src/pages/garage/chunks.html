@@ -70,44 +70,41 @@
   <main id="main" class="content prose">
     <h1>Can we do Content-addressed chunking in the site, and is it helpful? <span class="badge review">in review</span></h1>
     <p class="lede">
-      How systems store and sync big files by their <em>content</em>, and why a one-byte edit re-sends the whole file under
-      naïve chunking, but almost nothing under <a class="term" data-t="content-defined-chunking" href="https://en.wikipedia.org/wiki/Rolling_hash#Content-based_slicing_using_a_rolling_hash" title="Splitting a file wherever its own bytes match a pattern, so an insertion only moves the boundaries near it and the other chunks stay identical." rel="external">content-defined chunking</a>.
+      Insert 1 byte at the top of a file, and fixed-size chunking shifts every later boundary so you re-send the whole file.
+      <a class="term" data-t="content-defined-chunking" href="https://en.wikipedia.org/wiki/Rolling_hash#Content-based_slicing_using_a_rolling_hash" title="Splitting a file wherever its own bytes match a pattern, so an insertion only moves the boundaries near it and the other chunks stay identical." rel="external">Content-defined chunking</a> cuts on byte patterns, so you only re-send the chunks around your edit.
     </p>
 
     <hr>
 
     <p class="note">
-      This site already runs on <a class="term" data-t="content-addressing" href="https://en.wikipedia.org/wiki/Content-addressable_storage" title="Naming each piece of data by a hash of its bytes, so the same content always gets the same name and any change gets a new one." rel="external">content-addressing</a>: every photo is served at a
-      content-stable URL with a <code>?v=N</code> cache-bust, the <a class="term" data-t="service-worker" href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API" title="A script a site installs in the browser that sits between its pages and the network and can answer requests from a local cache." rel="external">service worker</a>
-      treats <code>/images/*</code> as immutable (cache-first), and the originals
-      live in <a class="term" data-t="r2" href="https://developers.cloudflare.com/r2/" title="Cloudflare's object storage for files. It speaks Amazon S3's API and charges nothing for downloading data back out." rel="external">R2</a>. That's the <em>idea</em>. The systems-grade version (chunk a
-      file by content, address each chunk by its <a class="term" data-t="cryptographic-hash-function" href="https://en.wikipedia.org/wiki/Cryptographic_hash_function" title="A short fingerprint computed from data. The same data always gives the same hash, and any change, even one byte, gives a different one." rel="external">hash</a>, ship only the chunks that
-      changed, and verify a slice without the whole) is what
-      <a href="https://github.com/officialunofficial/mkit" rel="external">mkit</a>
-      does. Everything below re-creates those primitives, self-contained and
-      dependency-free, right in your browser.
+      This site already uses <a class="term" data-t="content-addressing" href="https://en.wikipedia.org/wiki/Content-addressable_storage" title="Naming each piece of data by a hash of its bytes, so the same content always gets the same name and any change gets a new one." rel="external">content-addressing</a> at the file level.
+      Thumbnails ship at hashed <code>/i/</code> URLs, and <code>tools/build.ts</code> hashes shell assets into <code>/a/</code> so the browser caches them as immutable.
+      That replaced the old <code>?v=N</code> query strings and cache-first <a class="term" data-t="service-worker" href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API" title="A script a site installs in the browser that sits between its pages and the network and can answer requests from a local cache." rel="external">service worker</a>, while full-res originals live in <a class="term" data-t="r2" href="https://developers.cloudflare.com/r2/" title="Cloudflare's object storage for files. It speaks Amazon S3's API and charges nothing for downloading data back out." rel="external">R2</a>.
+    </p>
+    <p class="note">
+      <a href="https://github.com/officialunofficial/mkit" rel="external">mkit</a> pushes that model inside each file: it splits bytes by content, names each chunk by its <a class="term" data-t="cryptographic-hash-function" href="https://en.wikipedia.org/wiki/Cryptographic_hash_function" title="A short fingerprint computed from data. The same data always gives the same hash, and any change, even one byte, gives a different one." rel="external">hash</a>, ships only changed chunks, and verifies partial slices.
+      The demos below rebuild those primitives in plain browser JavaScript with no dependencies.
     </p>
 
     <h2>1 · The boundary problem</h2>
     <p class="note">
-      Type in the box, then hit <strong>Snapshot as v1</strong> to freeze the
-      current chunks. Now edit, especially <strong>Insert a line at the
-      top</strong>. Watch the two strategies diverge: under
-      <strong>fixed-size</strong> chunks every boundary shifts and almost every
-      chunk's hash changes (so you'd re-upload the whole file); under
-      <strong><a class="term" data-t="fastcdc" href="https://www.usenix.org/conference/atc16/technical-sessions/presentation/xia" title="A fast content-defined chunking algorithm from a 2016 USENIX paper. It uses a cheap gear hash and tuned masks to pick cut points." rel="external">FastCDC</a></strong> the boundaries ride the content, so only the
-      chunks near your edit change.
+      Edit the text below, then click <strong>Snapshot as v1</strong> to record the current chunk hashes.
+      Next, click <strong>Insert a line at the top</strong> to watch the 2 chunkers diverge.
+    </p>
+    <p class="note">
+      <strong>Fixed-size</strong> chunking counts from byte 0, so a top insert shifts every boundary and changes every hash (unless the insert is a multiple of 40 bytes).
+      <strong><a class="term" data-t="fastcdc" href="https://www.usenix.org/conference/atc16/technical-sessions/presentation/xia" title="A fast content-defined chunking algorithm from a 2016 USENIX paper. It uses a cheap gear hash and tuned masks to pick cut points." rel="external">FastCDC</a></strong> picks cut points from the bytes, and chunks away from your edit keep their hashes.
     </p>
 
     <div class="cas-controls">
-      <button class="xp-button compact" id="snap">Snapshot as v1</button>
-      <button class="xp-button compact" id="insert">Insert a line at the top</button>
-      <button class="xp-button compact" id="reset">Reset text</button>
+      <button type="button" class="xp-button compact" id="snap">Snapshot as v1</button>
+      <button type="button" class="xp-button compact" id="insert">Insert a line at the top</button>
+      <button type="button" class="xp-button compact" id="reset">Reset text</button>
     </div>
     <textarea class="cas-ta" id="ta" aria-label="Text to split into content-addressed chunks" spellcheck="false"></textarea>
 
     <div class="method">
-      <h3>Fixed-size chunks <small>every 40 bytes: the naïve approach</small></h3>
+      <h3>Fixed-size chunks <small>every 40 bytes from byte 0</small></h3>
       <div class="chunks" id="fixed-chunks"></div>
       <p class="stats" id="fixed-stats"></p>
     </div>
@@ -119,19 +116,19 @@
     </div>
 
     <div class="legend">
-      <span class="nu">unhashed yet / no snapshot</span>
+      <span class="nu">no v1 snapshot yet</span>
       <span class="sh">shared with v1 (free to skip)</span>
-      <span class="ch">changed (must re-send)</span>
+      <span class="ch">changed (re-send)</span>
     </div>
 
     <div class="callout" id="insight">
-      Snapshot, then insert at the top: that's the whole argument for
-      content-defined chunking in one gesture.
+      Click <strong>Snapshot as v1</strong>, then <strong>Insert a line at the top</strong>.
+      Fixed-size chunking marks the shifted chunks orange, while FastCDC keeps the untouched tail green.
     </div>
 
-    <h2>2 · FastCDC, briefly</h2>
+    <h2>2 · How FastCDC picks cuts</h2>
     <p class="note">
-      Here is FastCDC with every operational concern taken back out:
+      Strip out size caps and distribution tuning, and FastCDC boils down to 8 lines:
     </p>
     <pre class="toy">function cut(bytes, avg) {
   var mask = avg - 1, hash = 0, cuts = [];
@@ -142,33 +139,30 @@
   return cuts;
 }</pre>
     <p class="note">
-      A rolling <em><a class="term" data-t="gear-hash" href="https://en.wikipedia.org/wiki/Rolling_hash#Gear_hashing" title="A rolling hash that updates with one shift and one table lookup per byte, cheap enough to run over every byte of a file." rel="external">gear hash</a></em> slides over the bytes, and wherever its low
-      bits come up zero, that is a boundary. Because the cut points follow the
-      <em>data</em>, inserting or deleting bytes only disturbs the boundaries
-      you touched. The rest line up exactly as before.
+      A rolling <a class="term" data-t="gear-hash" href="https://en.wikipedia.org/wiki/Rolling_hash#Gear_hashing" title="A rolling hash that updates with one shift and one table lookup per byte, cheap enough to run over every byte of a file." rel="external">gear hash</a> updates once per byte, and the loop cuts wherever its low bits come up 0.
+      Because each cut depends on local bytes, an edit disturbs nearby boundaries while later cuts re-align.
     </p>
     <p class="note">
-      Everything the shipping version adds is a separate concern wearing this
-      function's clothes. <code>min</code>/<code>max</code> clamp pathological
-      sizes, which is a memory budget, separate from the question of where a chunk belongs. "Normalized" chunking swaps a tighter mask in before the average
-      and a looser one after, so sizes cluster near the target, which is a knob
-      on the distribution. The <code>&gt;&gt;&gt; 0</code> after every shift is
-      JavaScript keeping 32-bit arithmetic honest. Peel those three off and the
-      60-line function is the 8 lines above, which is the version worth carrying
-      in your head. The real one runs this page's demos: View Source and find
-      <code>fastcdc</code>.
+      The live <code>fastcdc</code> function bolts 3 additions onto that loop.
+      <code>min</code> and <code>max</code> cap chunk sizes to bound memory.
+      Normalized chunking uses a stricter mask before the target average and a looser mask after it so chunk sizes cluster near that size.
+    </p>
+    <p class="note">
+      The 3rd addition puts <code>&gt;&gt;&gt; 0</code> after each update so JavaScript stays in unsigned 32-bit integers.
+      Open View Source and search for <code>fastcdc</code> to read the live function running these demos.
     </p>
 
     <h2>3 · Big files</h2>
     <p class="note">
-      Content-addressing pays off on large blobs. Drop any file (it
-      never leaves your machine) and your browser FastCDC-chunks it locally
-      (avg 8&nbsp;KB), then <a class="term" data-t="sha-256" href="https://en.wikipedia.org/wiki/SHA-2" title="A hash function that turns any input into a 256-bit fingerprint. Change one byte of the input and the fingerprint changes completely." rel="external">SHA-256</a>'s each chunk into a content ID. The blocks
-      run proportional to size so you can see the variable-length cuts; the
-      demo counts out identical chunks (a <code>ChunkedBlob</code>'s <a class="term" data-t="data-deduplication" href="https://en.wikipedia.org/wiki/Data_deduplication" title="Storing identical pieces of data once and pointing to that one copy wherever else they appear." rel="external">dedup</a> win).
+      Content-addressing pays off most on large files.
+      Drop any file below (it stays on your machine) and your browser splits it locally with FastCDC, targeting an average of <data value="8,192 bytes (min 2,048, max 32,768)">8&nbsp;KB</data>.
+    </p>
+    <p class="note">
+      It then hashes each chunk with <a class="term" data-t="sha-256" href="https://en.wikipedia.org/wiki/SHA-2" title="A hash function that turns any input into a 256-bit fingerprint. Change one byte of the input and the fingerprint changes completely." rel="external">SHA-256</a> to build a content ID.
+      Block widths scale with chunk size so you can see the variable cuts, and the stats line tallies repeated chunks (the <a class="term" data-t="data-deduplication" href="https://en.wikipedia.org/wiki/Data_deduplication" title="Storing identical pieces of data once and pointing to that one copy wherever else they appear." rel="external">dedup</a> saving on a <code>ChunkedBlob</code>).
     </p>
     <label class="drop" id="drop" for="file" tabindex="0" role="button">
-      Drop a file here, or click to choose. Stays local.
+      Drop a file here, or click to choose. It stays local.
       <input type="file" id="file" tabindex="-1">
     </label>
     <div class="chunks" id="file-chunks" style="margin-top:10px;display:none"></div>
@@ -176,31 +170,31 @@
 
     <h2>4 · Delta wire format &amp; verified slices</h2>
     <p class="note">
-      Once both sides address chunks by hash, sync is a set difference: the
-      sender lists its chunk IDs, the receiver names the few it lacks, and only
-      those bytes cross the wire: the <strong>delta wire format</strong>.
-      The last piece is trust: <strong><a class="term" data-t="bao" href="https://github.com/oconnor663/bao" title="A format and tool built on BLAKE3 that lets you verify any slice of a file against its root hash while streaming it." rel="external">Bao</a> verified slices</strong> wrap a
-      <a class="term" data-t="blake3" href="https://github.com/BLAKE3-team/BLAKE3" title="A fast cryptographic hash function. It hashes a file as a tree of chunks, so work runs in parallel and parts can be verified alone." rel="external">BLAKE3</a> <a class="term" data-t="merkle-tree" href="https://en.wikipedia.org/wiki/Merkle_tree" title="A tree of hashes where each parent hashes its children, so one root hash vouches for every piece below it." rel="external">tree</a> so you can stream-verify <em>any</em> byte range against the
-      root hash without fetching the whole file. <code>crypto.subtle</code> has
-      no BLAKE3, so the demos above use SHA-256 for the content IDs; the shape of
-      the argument is identical, and mkit uses BLAKE3 + Bao for the real thing.
+      Once both machines name chunks by hash, syncing becomes a set difference.
+      The sender lists its chunk IDs, the receiver asks for the ones it's missing, and only those bytes cross the wire in a <strong><a class="term" data-t="delta-encoding" href="https://en.wikipedia.org/wiki/Delta_encoding" title="Storing or sending only the differences between two versions of data, instead of the whole new version." rel="external">delta</a> wire format</strong>.
+    </p>
+    <p class="note">
+      To verify partial transfers, <strong><a class="term" data-t="bao" href="https://github.com/oconnor663/bao" title="A format and tool built on BLAKE3 that lets you verify any slice of a file against its root hash while streaming it." rel="external">Bao</a> verified slices</strong> wrap a <a class="term" data-t="blake3" href="https://github.com/BLAKE3-team/BLAKE3" title="A fast cryptographic hash function. It hashes a file as a tree of chunks, so work runs in parallel and parts can be verified alone." rel="external">BLAKE3</a> <a class="term" data-t="merkle-tree" href="https://en.wikipedia.org/wiki/Merkle_tree" title="A tree of hashes where each parent hashes its children, so one root hash vouches for every piece below it." rel="external">tree</a>.
+      The tree lets you check any byte range against 1 root hash as it streams in, without downloading the rest of the file.
+    </p>
+    <p class="note">
+      Because <code>crypto.subtle</code> doesn't support BLAKE3, these demos hash chunks with SHA-256.
+      The chunking and sync logic stay the same, while mkit uses BLAKE3 and Bao.
     </p>
 
     <p class="replaces">
-      On the site: this is the same instinct as the <code>?v=N</code> immutable
-      image URLs and the cache-first service worker: identity by content. If the photo originals ever needed incremental sync to R2,
-      content-defined chunking is how you'd ship only what changed.
+      On this site, hashed <code>/i/</code> thumbnails and <code>/a/</code> shell assets follow that rule: naming files by their bytes makes them immutable without <code>?v=N</code>.
+      If the photo originals ever needed incremental sync to R2, content-defined chunking is how I'd ship only the changed bytes.
     </p>
 
     <p class="note" style="margin-top:14px">
-      Inspired by <a href="https://mkit.makechain.net/streaming" rel="external">mkit's streaming demo</a>
-      and <a href="https://docs.makechain.net/" rel="external">MakeChain</a>:
-      a protocol for cryptographically-signed, permissionless version control.
+      This page draws on <a href="https://mkit.makechain.net/streaming" rel="external">mkit's streaming demo</a>
+      and <a href="https://docs.makechain.net/" rel="external">MakeChain</a>, a protocol for cryptographically signed, permissionless version control.
     </p>
 
     <footer>
       <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a></p>
-      <p><small>FastCDC + content-addressing re-created in pure JS + <a class="term" data-t="web-crypto" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API" title="The browser's built-in cryptography toolkit for scripts, offering hashing, encryption and signatures." rel="external">Web Crypto</a> · concepts credit officialunofficial/mkit</small></p>
+      <p><small>FastCDC + content-addressing rebuilt in plain JS + <a class="term" data-t="web-crypto" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API" title="The browser's built-in cryptography toolkit for scripts, offering hashing, encryption and signatures." rel="external">Web Crypto</a> · concepts from officialunofficial/mkit</small></p>
     </footer>
     <hr>
     <section id="luq" aria-label="understanding check"></section>
@@ -216,9 +210,9 @@
     "A resto-mod keeps the soul and swaps the guts: a 1973 air-cooled body over " +
     "a modern flat-six, period dials lit by hidden LEDs. This site is the same " +
     "idea applied to a personal homepage, a 2003 Outlook-Express shell over a " +
-    "2026 edge runtime. Content-addressing is the quiet engine underneath: every " +
-    "photo is named by what it is, not where it lives, so the cache can trust it " +
-    "forever and an edit only touches what actually changed.";
+    "2026 edge runtime. Content-addressing names every photo by its bytes, so " +
+    "the cache keeps it as long as those bytes match and an edit only re-sends " +
+    "what changed.";
 
   // deterministic 256-entry gear table (xorshift32), no Math.random (stable build)
   var GEAR = (function () {
@@ -397,27 +391,27 @@
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Snapshot, insert, drop a file: if you actually ran the demos, this is quick. 5 questions on the mechanism; a miss points back at the section to reopen.",
+  "intro": "5 questions on the chunking, dedup, and verification mechanics above. A miss points you back to the section to re-read.",
   "questions": [
     {
-      "q": "You snapshot v1, then insert one line at the top of the text. Why does fixed-size chunking mark nearly every chunk as changed?",
+      "q": "You snapshot v1, then insert 1 line at the top of the text. Why does fixed-size chunking mark every downstream chunk as changed?",
       "options": [
         {
-          "t": "The insert shifts every later boundary, so each chunk covers different bytes and a new hash.",
+          "t": "The insert shifts every later boundary, so each chunk wraps different bytes and gets a new hash.",
           "ok": true,
-          "why": "Right. Fixed boundaries are counted from byte 0, so one insert up top slides them all; every downstream chunk re-hashes even though its text never moved relative to its neighbors."
+          "why": "Right. Fixed-size chunking counts from byte 0, so a top insert slides every later cut. Downstream chunks wrap new byte ranges and get new hashes."
         },
         {
-          "t": "Moving bytes to a new offset changes their SHA-256, even when the bytes themselves are identical.",
-          "why": "A hash only sees the bytes it is fed, never their offset in the file. The IDs change because the sliding boundaries put different bytes into each chunk. Hover the chunk tiles in section 1 to compare."
+          "t": "Moving bytes to a later offset changes their SHA-256 hash, even when those exact bytes stay identical.",
+          "why": "A hash depends only on the byte sequence passed into it and ignores file offsets. The IDs change because sliding boundaries pack different bytes into each chunk (hover the tiles in section 1 to check)."
         },
         {
-          "t": "40-byte chunks are too small for this text, so any single edit inevitably lands in most of them.",
-          "why": "The FastCDC row in the same demo averages 40 bytes too and still keeps most chunks green after the insert. The difference is where boundaries come from: counted from byte 0 versus read out of the content."
+          "t": "40-byte chunks are too small for this sample text, so almost any single edit lands inside most of them.",
+          "why": "FastCDC in the same demo also averages 40 bytes and still keeps untouched chunks green after the insert. Boundaries depend on byte patterns in FastCDC and on byte offsets in fixed-size chunking."
         },
         {
-          "t": "The v1 snapshot goes stale the moment the text changes, so every comparison fails.",
-          "why": "The snapshot is a plain set of chunk hashes and stays valid forever; any chunk whose hash is still in that set renders green as shared. Under fixed-size, almost no hash survives the shift."
+          "t": "The v1 snapshot expires as soon as you edit the box, so every comparison against it fails.",
+          "why": "The snapshot is a plain set of chunk hashes that remains valid as you edit. Any chunk whose hash stays in that set renders green, while fixed-size chunking shifts every boundary and changes the hashes."
         }
       ]
     },
@@ -425,87 +419,87 @@
       "q": "What decides where FastCDC places a chunk boundary?",
       "options": [
         {
-          "t": "A rolling gear hash cuts wherever its low bits match a target pattern.",
+          "t": "A rolling gear hash triggers a cut wherever its low bits match a target mask.",
           "ok": true,
-          "why": "That's the mechanism from section 2: the gear hash slides over the bytes, and the cut condition depends only on the bytes just behind the window, so boundaries ride the content and line back up after a local edit."
+          "why": "Section 2 shows the loop: a gear hash slides over the bytes, and each cut depends only on nearby bytes. Boundaries away from an edit then re-align on the same byte patterns."
         },
         {
-          "t": "It looks for newlines and other natural delimiters in the text and cuts just after them.",
-          "why": "The gear hash reads raw bytes and has no idea what a newline means, which is exactly why the same 60 lines chunk any dropped binary in section 3."
+          "t": "It scans for newlines and punctuation in the text and places a cut right after them.",
+          "why": "The gear hash runs on raw bytes and ignores newlines or text delimiters, so the same fastcdc loop splits any dropped binary in section 3."
         },
         {
-          "t": "It reads the whole file first, then divides it into pieces near the average size.",
-          "why": "Each cut is decided locally as the hash streams past, with no whole-file pass. That local decision is what lets boundaries far from an edit land in exactly the same places as before."
+          "t": "It reads the entire file into memory first, then splits it into pieces near the average.",
+          "why": "FastCDC decides each cut on the fly as bytes stream past, with no whole-file pass. Because each cut is local, boundaries away from an edit land in the same spots."
         },
         {
-          "t": "It diffs the current text against the v1 snapshot and cuts where the bytes differ.",
-          "why": "Chunking runs on one version alone; the snapshot comparison happens afterwards, on the finished chunk hashes. That is what lets two machines that have never exchanged files agree on boundaries."
+          "t": "It diffs the current text against v1 and places cuts where bytes differ.",
+          "why": "FastCDC chunks each version on its own, and the snapshot check happens afterward on the finished hashes. That lets 2 machines agree on boundaries before they ever exchange a file."
         }
       ]
     },
     {
-      "q": "The big-file demo chunks a dropped file locally, hashes each chunk, and sometimes reports a dedup saving. Where does that saving come from?",
+      "q": "The big-file demo splits a dropped file locally, hashes each chunk, and sometimes reports a dedup saving. Where does that saving come from?",
       "options": [
         {
-          "t": "Identical chunks hash to the same content ID, so repeated data is stored and sent once.",
+          "t": "Identical chunks produce the same content ID, so repeated data only needs 1 stored copy.",
           "ok": true,
-          "why": "That's the dedup win: the ID is derived from the bytes, so equal IDs mean equal content, and one stored copy stands in for every repeat."
+          "why": "Because the content ID comes from the bytes, matching IDs guarantee matching chunks. Storage keeps 1 copy and points every repeat at it."
         },
         {
-          "t": "Each chunk gets compressed before it is hashed, which shrinks the stored file.",
-          "why": "The demo leaves every byte untouched; no compression runs anywhere. The counter tallies chunks whose hash it has already seen, and those repeats are the entire saving."
+          "t": "Each chunk gets compressed in the browser before it's hashed, which shrinks the total stored size.",
+          "why": "The demo leaves every byte uncompressed. The saving comes from counting chunks whose SHA-256 hash has already appeared in the same file."
         },
         {
-          "t": "The file is uploaded once and diffed server-side against files other people dropped.",
-          "why": "The file never leaves your machine; chunking and hashing run in your browser. The dedup count comes from repeated chunk IDs inside the one file you dropped."
+          "t": "The browser uploads the file once and diffs it on a server against files other visitors dropped.",
+          "why": "The file stays on your machine because chunking and hashing run in your browser. The dedup counter only tallies repeated chunk IDs inside the single file you dropped."
         },
         {
-          "t": "Chunks under the minimum size get discarded as padding before anything is stored.",
-          "why": "The min bound only stops the chunker from cutting too early; every byte lands in exactly one chunk and nothing is thrown away. Repeated chunks counted once are the saving."
+          "t": "Chunks shorter than the minimum size get dropped as padding before storage.",
+          "why": "The min bound only stops FastCDC from cutting too early, so every byte still lands in a chunk. Counting repeated chunks once produces the dedup saving."
         }
       ]
     },
     {
-      "q": "Two machines both chunk by content and address chunks by hash. Under the delta wire format, what actually crosses the wire on sync?",
+      "q": "When 2 machines chunk by content and address chunks by hash, what crosses the wire under the delta wire format?",
       "options": [
         {
-          "t": "Chunk-ID lists first, then the bytes of only the chunks the receiver says it lacks.",
+          "t": "Chunk-ID lists first, then the bytes for only the chunks that the receiver lacks.",
           "ok": true,
-          "why": "Sync collapses to a set difference over IDs: the sender lists what it has, the receiver names the missing few, and those bytes are the whole payload."
+          "why": "Sync reduces to a set difference over IDs. The sender lists its hashes, the receiver names the missing ones, and only those bytes cross the wire."
         },
         {
-          "t": "The full new file, with the chunk hash list attached so the receiver can verify each piece.",
-          "why": "Shipping the full file is the cost this whole page is built to avoid. The hash lists exist so both sides can compute which chunks are missing, and only those bytes move."
+          "t": "The full updated file plus its list of chunk hashes, so the receiver can check every piece.",
+          "why": "Shipping the full file is the transfer cost that content-addressed chunking avoids. Both sides trade hash lists so they only send the missing chunks."
         },
         {
-          "t": "A byte-level diff the sender computes against the receiver's copy of the file.",
-          "why": "The sender only ever sees the receiver's chunk-ID list, never its bytes. Addressing by hash is what lets a set difference stand in for a diff."
+          "t": "A byte-level diff that the sender builds from the receiver's copy.",
+          "why": "The sender only gets the receiver's chunk-ID list and can't read the file bytes on that machine. Addressing chunks by hash lets a set difference replace a byte-level diff."
         },
         {
-          "t": "Every chunk whose hash changed since the last snapshot, whether or not the receiver has it.",
-          "why": "The receiver names which IDs it lacks, so a chunk it already holds, even from some other file, stays off the wire. Dedup keeps working across machines, and that is part of the point."
+          "t": "Every chunk whose hash changed since the last snapshot, even if the receiver already holds it.",
+          "why": "The receiver lists every ID it lacks, so any chunk it already holds (even from another file) stays off the wire. That extends dedup across machines too."
         }
       ]
     },
     {
-      "q": "The demos use SHA-256 for chunk IDs, but mkit's real trust story is Bao verified slices over BLAKE3. What does that tree structure add?",
+      "q": "The demos use SHA-256 for chunk IDs, while mkit pairs BLAKE3 with Bao verified slices. What does that tree structure add?",
       "options": [
         {
-          "t": "Any byte range verifies against the file's single root hash without fetching the whole file.",
+          "t": "You can verify any byte range against 1 root hash without fetching the whole file.",
           "ok": true,
-          "why": "That's the last piece from section 4: the tree hands you just the branch covering your range, so a streamed slice proves itself against one root hash as it arrives."
+          "why": "Section 4 covers this step. With a Merkle tree, the sender ships just the hash branch covering your byte range, so you can verify a streamed slice against 1 root hash."
         },
         {
-          "t": "A faster hash, since SHA-256 is too slow to keep up with multi-gigabyte files.",
-          "why": "BLAKE3 is quick, but the demos run fine on SHA-256 and the argument is unchanged. The tree earns its place by making a partial fetch verifiable against the root."
+          "t": "A faster hash function, because SHA-256 can't keep up with multi-gigabyte files.",
+          "why": "BLAKE3 is fast, yet the demos work fine on SHA-256 with the same chunking model. The tree lets you verify a partial download against 1 root hash."
         },
         {
-          "t": "Encryption of each slice, so chunks intercepted in transit stay unreadable to an eavesdropper.",
-          "why": "Hashes prove integrity and say nothing about secrecy; nothing on this page encrypts. Bao's job is letting you trust that a slice you streamed matches the root hash."
+          "t": "Per-slice encryption, so chunks intercepted in transit stay unreadable to eavesdroppers.",
+          "why": "Hashes verify integrity without encrypting the bytes. Bao checks that a streamed slice matches the file's root hash."
         },
         {
-          "t": "Per-chunk verification, where each chunk gets checked against its own content ID as it arrives.",
-          "why": "Plain content IDs already give you that, and it requires holding the full ID list. The tree collapses trust into one root hash that vouches for any range on demand."
+          "t": "Per-chunk verification, where the client checks each chunk against its own content ID as it arrives.",
+          "why": "Plain content IDs already check whole chunks if you hold the full ID list. A Merkle tree shrinks that trust anchor to 1 root hash for any byte range."
         }
       ]
     }

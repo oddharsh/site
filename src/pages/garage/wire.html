@@ -92,140 +92,96 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
   <main id="main" class="content prose">
     <h1>Can a no-build site justify taking on its first build step?</h1>
     <p class="lede">
-      This site was no-build on principle: every page inline, every byte committed
-      the way it ships. This page covers the first build step it took on anyway,
-      and the <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a> rabbit hole that led there. It also covers the
+      This site started with no build step: every page sat inline, and every byte in git matched what shipped.
+      Then I checked Cloudflare's <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a> compression and found a 12% to 16% gap against local q11.
+    </p>
+    <p class="lede">
+      Closing that gap led to a deploy-time pass with
       <a href="https://github.com/oxc-project/oxc" rel="external">Oxc</a> and
-      <a href="https://github.com/parcel-bundler/lightningcss" rel="external">Lightning CSS</a>
-      knobs that survived contact with the real site, and the cache layer that finally
-      made a header the site had been sending for months actually do something.
-      Every number below was measured on this site, most of them twice.
+      <a href="https://github.com/parcel-bundler/lightningcss" rel="external">Lightning CSS</a>,
+      plus a Cache API layer for Worker responses.
+      Every number below was measured on this site.
     </p>
 
-    <h2>Where compression actually happens</h2>
-    <p>The naive model says "Cloudflare serves brotli, so the bytes are as small as
-      brotli gets." The real model has tiers. Brotli has quality levels 0 to 11:
-      level 11 is the slow, offline, squeeze-everything setting, and no <a class="term" data-t="cdn" href="https://en.wikipedia.org/wiki/Content_delivery_network" title="A content delivery network: servers spread around the world that keep copies of a site's files close to visitors so pages load faster." rel="external">CDN</a> runs it
-      on the fly, because compressing at q11 costs more time than it saves.
-      Cloudflare's edge compresses dynamic and pass-through responses at roughly
-      <strong><a class="term" data-t="gzip" href="https://en.wikipedia.org/wiki/Gzip" title="The oldest compression format every browser accepts for web pages. It's fast and universal, and its files come out larger than brotli's or zstd's." rel="external">gzip</a> quality</strong>. Measured on the homepage: the edge served
-      <code class="m">31,360</code> bytes as brotli and <code class="m">31,188</code>
-      as gzip, nearly identical. A local brotli q11 of the same document:
-      <code class="m">25,099</code>. That gap, roughly 12 to 16% on every text asset,
-      is the room between what the edge does in microseconds and what q11 does
-      offline.</p>
+    <h2>Edge brotli versus local q11</h2>
+    <p>Cloudflare serves brotli, just at a fast, low quality setting.
+      Brotli has 12 quality levels (0 to 11), and q11 is an offline pass.
+      No <a class="term" data-t="cdn" href="https://en.wikipedia.org/wiki/Content_delivery_network" title="A content delivery network: servers spread around the world that keep copies of a site's files close to visitors so pages load faster." rel="external">CDN</a> runs q11 per request because the CPU time outweighs the bytes saved.</p>
+    <p>Cloudflare's edge compresses dynamic and pass-through responses near
+      <strong><a class="term" data-t="gzip" href="https://en.wikipedia.org/wiki/Gzip" title="The oldest compression format every browser accepts for web pages. It's fast and universal, and its files come out larger than brotli's or zstd's." rel="external">gzip</a> size</strong>.
+      On this homepage, the edge sent <code class="m">31,360</code> bytes as brotli and <code class="m">31,188</code> bytes as gzip.
+      Local brotli q11 packed that same HTML down to <code class="m">25,099</code> bytes (a 12% to 16% gap across text assets here).</p>
 
     <div class="callout">
-      The lesson that reframed the whole exercise: <strong>on this stack you choose
-      your bytes, and the edge chooses the compressor.</strong> The edge compresses
-      everything at its own fixed quality. The only lever the origin really owns is
-      how many bytes go INTO the compressor.
+      <strong>Cloudflare fixes the compression level on dynamic output.</strong>
+      Your main lever is how many bytes you hand the edge.
     </div>
 
-    <h2>Four roads to q11, all closed</h2>
+    <h2>4 rejected paths to q11</h2>
     <ul class="tight">
-      <li><strong>Native brotli in the Worker.</strong> There is none. Workers'
-        <code>CompressionStream</code> speaks gzip and deflate only. Dead end by
-        platform design.</li>
-      <li><strong>wasm brotli at q11, per request.</strong> The homepage re-rendered
-        per visit then (random photo grid + live counter), so it would compress on the hot
-        path: multi-ms of CPU per request plus a wasm blob in the bundle to save
-        ~6KB. Rejected on arithmetic, and later made moot by the fifth road below.</li>
-      <li><strong>Worker-side gzip level 9.</strong> Measured a local gzip-9 of the
-        homepage at <code class="m">31,204</code> bytes vs the edge's
-        <code class="m">31,207</code>. Three bytes. The edge's gzip is already at the
-        ceiling; only brotli has headroom, and see above. Rejected as a no-op.</li>
-      <li><strong>Precompressed .br twins.</strong> The interesting one. Pages
-        ignored uploaded <code class="m">.br</code> files (tested, it served the
-        plain twin). Workers CAN do it: fetch the twin from assets and return it with
-        <code class="m">content-encoding: br</code> and
-        <code class="m">encodeBody: "manual"</code>, which tells the runtime the body
-        is already compressed. But the asset then goes back through the worker
-        (undoing the zero-invocation edge-direct routing) and needs <a class="term" data-t="accept-encoding" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Accept-Encoding" title="The HTTP request header where a browser lists the compression formats it can decode, such as gzip, br and zstd." rel="external">Accept-Encoding
-        negotiation</a> and <a class="term" data-t="vary" href="https://www.rfc-editor.org/rfc/rfc9110.html#field.vary" title="A response header telling caches which request headers changed the answer, so they keep a separate copy for each variant." rel="external">Vary</a> correctness. All that to beat the edge's own brotli by ~3KB on a
-        file that was about to get much smaller anyway. Rejected, narrowly, with the
-        next section as the reason.</li>
+      <li><strong>Native brotli in the Worker.</strong> Cloudflare Workers don't include a brotli encoder.
+        <code>CompressionStream</code> supports gzip and deflate only.</li>
+      <li><strong>Per-request wasm brotli at q11.</strong> The homepage used to render fresh on every visit for its random photo grid and live counter.
+        Running wasm q11 on that hot path would add a wasm blob and several milliseconds of CPU per visit to save <data value="6,261 bytes (31,360 to 25,099)">~6KB</data>.</li>
+      <li><strong>Worker-side gzip level 9.</strong> Local gzip-9 compressed the homepage to <code class="m">31,204</code> bytes, compared to <code class="m">31,207</code> from the edge.
+        Spending Worker CPU to save 3 bytes isn't worth it.</li>
+      <li><strong>Precompressed .br twins.</strong> Cloudflare Pages ignored uploaded <code class="m">.br</code> files in my test and served the plain file.
+        Workers can return a <code class="m">.br</code> asset with <code class="m">content-encoding: br</code> and <code class="m">encodeBody: "manual"</code>, yet that pulls static files back through the Worker (giving up zero-invocation routing) and adds
+        <a class="term" data-t="accept-encoding" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Accept-Encoding" title="The HTTP request header where a browser lists the compression formats it can decode, such as gzip, br and zstd." rel="external">Accept-Encoding</a> and
+        <a class="term" data-t="vary" href="https://www.rfc-editor.org/rfc/rfc9110.html#field.vary" title="A response header telling caches which request headers changed the answer, so they keep a separate copy for each variant." rel="external">Vary</a> logic for ~3KB.</li>
     </ul>
 
-    <h2>The build step that earned its place</h2>
-    <p>The shell scripts are the one external asset class: <code class="m">nav.js</code>
-      (the whole XP desktop: taskbar, draggable windows, Run palette) rides on every
-      page. It is written the way this site writes everything: essay-grade comments,
-      because the comments are the documentation and half the voice. That costs
-      nothing in git and a meaningful part of the 82.8KB source file. Compression
-      does not forgive all of that prose.</p>
-    <p>So the split, and the compromise that finally justified a build: <strong>the
-      authoring stays buildless, the serving gets <a class="term" data-t="minification" href="https://en.wikipedia.org/wiki/Minification_(programming)" title="Stripping spaces, comments and long names out of code so it downloads smaller and still runs the same." rel="external">minified</a>.</strong> One script
-      (<code class="m">build.ts</code>) stages a copy of the site, runs Oxc Minify
-      <code class="m">0.140.0</code> over six independent client scripts, runs Lightning
-      CSS <code class="m">1.32.0</code> over the shared stylesheet and marked Worker
-      CSS literals, and deploys from the copy. The repo never changes; local dev still
-      serves the readable versions directly.</p>
+    <h2>Deploy-time minification</h2>
+    <p>The client scripts are the biggest shared text payload: <code class="m">nav.js</code> (taskbar, draggable windows, Run palette) loads on every page.
+      I write comments like short essays so I can follow my own code months later.
+      Those comments are free in git, yet they bloat an <data value="82,800 bytes">82.8KB</data> file that brotli can't shrink down to zero.</p>
+    <p>To keep <strong>authoring buildless and serving <a class="term" data-t="minification" href="https://en.wikipedia.org/wiki/Minification_(programming)" title="Stripping spaces, comments and long names out of code so it downloads smaller and still runs the same." rel="external">minified</a></strong>, <code class="m">build.ts</code> stages a copy of the site at deploy.
+      It runs Oxc Minify <code class="m">0.140.0</code> on 6 client scripts and Lightning CSS <code class="m">1.32.0</code> on the shared stylesheet and marked Worker CSS literals.</p>
+    <p>The repo keeps the authored source, and local dev serves readable files straight off disk.</p>
 
     <div class="bars" aria-label="current nav.js build sizes, bytes">
       <div class="bar-row dead"><span class="lbl">nav.js source</span><span class="track"><span class="fill" style="width:100%"></span></span><span class="val">82,800</span></div>
       <div class="bar-row"><span class="lbl">source, local brotli</span><span class="track"><span class="fill" style="width:27.5%"></span></span><span class="val">22,772</span></div>
       <div class="bar-row win"><span class="lbl">Oxc output, raw</span><span class="track"><span class="fill" style="width:55.7%"></span></span><span class="val">46,152</span></div>
       <div class="bar-row win"><span class="lbl">Oxc output, local brotli</span><span class="track"><span class="fill" style="width:15.6%"></span></span><span class="val">12,950</span></div>
-      <p class="bar-cap">These are local build measurements: they show what the origin wins before
-        the edge gets involved, whatever quality the edge then runs at. Six scripts together go from 230.4KB raw to
-        128.2KB, with readable source twins beside the deployed files.</p>
+      <p class="bar-cap">Local build numbers show what shrinking the source saves before the edge touches it.
+        All 6 scripts drop from 230.4KB raw to 128.2KB, with readable source twins deployed beside them.</p>
     </div>
 
-    <p>The other five shells are <code class="m">notepad.js</code>, <code class="m">lens.js</code>,
-      <code class="m">lens-browser.js</code>, <code class="m">quiz.js</code>, and
-      <code class="m">tooltip.js</code>. <code class="m">sw.js</code> is now a tiny
-      unregister stub and stays readable. Garage pages remain deliberately untouched:
-      View Source on this site is supposed to read like source. The homepage now gets
-      the same authoring/serving split, but only in the staged copy, with its readable
-      original kept as <code class="m">/index.src.html</code>.</p>
+    <p>The other 5 client scripts are <code class="m">notepad.js</code>, <code class="m">lens.js</code>,
+      <code class="m">lens-browser.js</code>, <code class="m">quiz.js</code>, and <code class="m">tooltip.js</code>.
+      <code class="m">sw.js</code> is an unregister stub, so the build skips it.</p>
+    <p>The build also skips garage pages so View Source reads like authored code.
+      It minifies the homepage in the staged copy and writes the readable original to <code class="m">/index.src.html</code>.</p>
 
     <div class="cf-feat">
-      <h2>Keeping View Source honest</h2>
-      <p>Minified JS is hostile to the one person a personal site should welcome: the
-        curious reader. So the build deploys every readable original alongside as
-        <code class="m">/&lt;name&gt;.src.js</code>, and the minified file opens with a
-        pointer:</p>
+      <h2>Readable .src.js twins</h2>
+      <p>Minified JavaScript ruins View Source.
+        To fix that, the build uploads each readable original as <code class="m">/&lt;name&gt;.src.js</code>, and every minified script opens with a pointer:</p>
       <pre class="cf-code">/*! minified at deploy - readable source: /nav.src.js */</pre>
-      <p>Two details I did not expect to enjoy this much. The build has
-        <strong>tripwires</strong>: it fails the deploy if CSS emits a warning,
-        loses a required route marker, or breaks the stylesheet's known-good rules, so
-        the transform can't break any of those three silently. And
-        Cloudflare's asset storage is <a class="term" data-t="content-addressing" href="https://en.wikipedia.org/wiki/Content-addressable_storage" title="Naming each piece of data by a hash of its bytes, so the same content always gets the same name and any change gets a new one." rel="external">content-addressed</a>, so on the first minified
-        deploy the six <code class="m">.src.js</code> twins uploaded as "already
-        uploaded": their bytes were identical to the shells the previous deploy had
-        shipped. The readable originals were already in storage, just under a
-        different name.</p>
+      <p>The build runs <strong>tripwires</strong> before upload.
+        It aborts the deploy if Lightning CSS emits a warning, a minified script drops a required route marker, or a known-good stylesheet rule breaks.</p>
+      <p>Because Cloudflare's asset store is <a class="term" data-t="content-addressing" href="https://en.wikipedia.org/wiki/Content-addressable_storage" title="Naming each piece of data by a hash of its bytes, so the same content always gets the same name and any change gets a new one." rel="external">content-addressed</a>, the 6 <code class="m">.src.js</code> twins showed up as "already uploaded" on the first minified deploy.
+        Their bytes matched the unminified scripts from the previous deploy, just under new filenames.</p>
     </div>
 
-    <h2>The inline-block wrinkle</h2>
-    <p>External <code class="m">nav.js</code> and <code class="m">luna.css</code> have an obvious
-      place to put smaller bytes. The homepage also carries a large inline
-      <code class="m">&lt;style&gt;</code> block and several inline
-      <code class="m">&lt;script&gt;</code> blocks. That code lives inside the HTML document
-      itself, so minifying the shells and stylesheet never touched it.</p>
-    <p>The new profile closes that hole conservatively. Rust-backed
-      <code class="m">@minify-html/node</code> handles document structure with its own
-      JavaScript and CSS transforms disabled. Before that pass, homepage inline CSS goes
-      through the existing Lightning CSS settings and executable inline JavaScript goes
-      through the existing Oxc settings. JSON-LD and <a class="term" data-t="speculation-rules" href="https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API" title="A browser API where a page lists links the browser may fetch or fully render ahead of time, so the next page appears instantly on click." rel="external">speculation rules</a> are data, so
-      they remain untouched.</p>
+    <h2>Minifying homepage inline blocks</h2>
+    <p>External <code class="m">nav.js</code> and <code class="m">luna.css</code> were obvious targets for minification.
+      The homepage also embeds an inline <code class="m">&lt;style&gt;</code> block and inline <code class="m">&lt;script&gt;</code> blocks that external minification missed.</p>
+    <p>The build shrinks them in 3 passes.
+      Inline CSS goes through the same Lightning CSS config, and executable inline JavaScript goes through the same Oxc config.
+      Then Rust-backed <code class="m">@minify-html/node</code> compacts the HTML markup with its own JS and CSS transforms off.</p>
+    <p>JSON-LD and <a class="term" data-t="speculation-rules" href="https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API" title="A browser API where a page lists links the browser may fetch or fully render ahead of time, so the next page appears instantly on click." rel="external">speculation rules</a> are data blocks, so the build leaves them alone.</p>
     <div class="callout">
-      <strong>Structure gets smaller; meaning stays put.</strong> The served copy may lose
-      comments and formatting whitespace and normalize attribute spelling, but it keeps
-      the content, links, scripts, and semantic markers that crawlers and browsers use.
-      The readable authoring file is still one request away at
-      <code class="m">/index.src.html</code>. The current homepage build is
-      <code class="m">75.9KB &rarr; 46.3KB</code> raw, or
-      <code class="m">11.5KiB</code> gzip / <code class="m">9.9KiB</code> Brotli.
+      <strong>The HTML drops from 75.9KB to 46.3KB raw</strong> (<code class="m">11.5KiB</code> gzip / <code class="m">9.9KiB</code> brotli).
+      The build strips comments and formatting whitespace without changing links, scripts, or JSON-LD blocks.
+      You can still read the authored version at <code class="m">/index.src.html</code>.
     </div>
 
-    <h2>What about the CSS?</h2>
-    <p>Minifying CSS is the same idea as minifying JS, and worth seeing side by side,
-      because the two languages do not shrink the same way. Both snippets below are real
-      code from this site (the scroll-remember helper from <code class="m">nav.js</code>,
-      and this very page's Luna close-button gel), run through their native minifiers.
-      Byte counts are for the full block; the excerpts are trimmed to fit.</p>
+    <h2>Why JS shrinks more than CSS</h2>
+    <p>JavaScript and CSS don't shrink at the same rate when you minify them.
+      Both snippets below come straight from this site: the scroll-remember helper from <code class="m">nav.js</code> and this page's Luna close-button CSS.
+      The byte counts cover each full block, while the code excerpts are trimmed to fit.</p>
 
     <div class="diff">
       <figure class="before"><figcaption>JS before &middot; 1,105 bytes</figcaption><pre>function rememberScroll(sc) {
@@ -237,7 +193,7 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
   var nav = (performance.getEntriesByType &amp;&amp;
     performance.getEntriesByType("navigation")[0]) || {};
   if (nav.type === "reload") { <span class="c">/* ... */</span> }</pre></figure>
-      <figure class="after"><figcaption>JS after &middot; 622 bytes (44% smaller)</figcaption><pre>function rememberScroll(e){var t="axp-scroll:"
+      <figure class="after"><figcaption>JS after &middot; 622 bytes (<data value="43.7% (483 of 1,105 bytes)">44%</data> smaller)</figcaption><pre>function rememberScroll(e){var t="axp-scroll:"
 +location.pathname,r=function(){try{
 sessionStorage.setItem(t,String(e.scrollTop))}
 catch{}},s=performance.getEntriesByType&amp;&amp;
@@ -255,7 +211,7 @@ performance.getEntriesByType("navigation")[0]
     #e2552a 80%, #ae3110 100%);
   transition: filter 60ms ease-out;
 }</pre></figure>
-      <figure class="after"><figcaption>CSS after &middot; 2,167 bytes (15% smaller)</figcaption><pre>.title-bar .controls .close{position:relative;
+      <figure class="after"><figcaption>CSS after &middot; 2,167 bytes (<data value="14.8% (377 of 2,544 bytes)">15%</data> smaller)</figcaption><pre>.title-bar .controls .close{position:relative;
 box-sizing:border-box;width:21px;height:21px;
 padding:0;border:1px solid #6696eb;
 border-radius:3px;background-image:
@@ -264,133 +220,97 @@ linear-gradient(180deg,#e8795f,#e45f40 30%,
 transition:filter 60ms ease-out}</pre></figure>
     </div>
 
-    <p>JS shrinks 44% because a minifier can <em>rename</em>
-      things: every local variable collapses to one letter, information genuinely leaves
-      the file. CSS shrinks 15% because nothing in it is renamable: selectors and
-      properties are the page's public API, so all a CSS minifier can remove is
-      whitespace, comments, and micro-slack (note it dropped the redundant
-      <code class="m">0%</code> and <code class="m">100%</code> gradient stops). And
-      whitespace is exactly the thing brotli already compresses to almost nothing.</p>
-
-    <p>So what I needed to know was whether the WIRE gets smaller after brotli. This site's CSS lives in four habitats, and I measured all
-      four:</p>
+    <p>JS shrinks <data value="43.7% (1,105 to 622 bytes)">44%</data> because Oxc renames every local variable to 1 letter, removing identifier bytes that brotli can't discard on its own.
+      CSS shrinks <data value="14.8% (2,544 to 2,167 bytes)">15%</data> because selectors and properties are public names that a minifier can't rename.</p>
+    <p>All Lightning CSS can strip is whitespace, comments, and redundant tokens (like the <code class="m">0%</code> and <code class="m">100%</code> gradient stops).
+      Brotli already collapses whitespace to almost zero on its own.</p>
+    <p>To check whether CSS minification still helped on the wire, I measured all 4 places CSS appears on this site after brotli:</p>
 
     <table class="cmp">
-      <thead><tr><th>habitat</th><th>raw</th><th>on the wire (brotli)</th><th>verdict</th></tr></thead>
+      <thead><tr><th>habitat</th><th>raw</th><th>on the wire (brotli)</th><th>decision</th></tr></thead>
       <tbody>
         <tr><td>homepage inline <code>&lt;style&gt;</code></td><td>source block</td><td class="y">minified in the staged HTML</td><td>Lightning CSS; readable <code>/index.src.html</code> twin</td></tr>
-        <tr><td>worker-rendered chrome (xpChromeCss)</td><td>9.4KB &rarr; 6.4KB</td><td>84 bytes saved in page context</td><td class="n">brotli already did the job</td></tr>
+        <tr><td>worker-rendered chrome (xpChromeCss)</td><td>9.4KB &rarr; 6.4KB</td><td>84 bytes saved in page context</td><td class="n">skipped; brotli covered it</td></tr>
         <tr><td>shared external <code>luna.css</code></td><td>64.2KB &rarr; 36.0KB</td><td class="y">16.3KB &rarr; 7.4KB</td><td class="y">shipped: render-blocking + comment-heavy</td></tr>
-        <tr><td>the CSS strings inside nav.js</td><td>&minus;703 bytes</td><td class="n">GREW by 44 bytes</td><td class="n">rejected by the measurement itself</td></tr>
+        <tr><td>the CSS strings inside nav.js</td><td>&minus;703 bytes</td><td class="n">grew by 44 bytes</td><td class="n">skipped; larger after brotli</td></tr>
       </tbody>
-      <caption>The CSS-in-JS row is the fun one: minified CSS is <a class="term" data-t="entropy" href="https://en.wikipedia.org/wiki/Entropy_(information_theory)" title="A measure of how unpredictable data is. The less predictable the bytes, the less a compressor can shrink them." rel="external">higher-entropy</a> per byte, and inside
-        an already-minified JS file it compresses WORSE than the verbose original. Brotli voted no.</caption>
+      <caption>Minifying CSS strings inside <code>nav.js</code> raised their <a class="term" data-t="entropy" href="https://en.wikipedia.org/wiki/Entropy_(information_theory)" title="A measure of how unpredictable data is. The less predictable the bytes, the less a compressor can shrink them." rel="external">entropy</a> per byte. Inside an already-minified JS file, they compressed 44 bytes worse than the verbose strings.</caption>
     </table>
 
     <div class="callout">
-      <strong>The moral: minification and compression are fighting over the same bytes.</strong>
-      Minify-then-compress only wins where minification removes <em>information</em>, comments
-      and long identifiers, which is why the JS build pays for itself. Where it only removes
-      <em>redundancy</em>, whitespace and repeated patterns, brotli was going to erase that
-      anyway. The exceptions are the external <code class="m">luna.css</code> and the homepage
-      staged copy: the sheet is shared, render-blocking, and carries a large readable comment
-      layer, so stripping that at deploy saves about 9KB of local brotli without touching the
-      source exhibit. Homepage inline CSS now goes through the same Lightning CSS pass; garage
-      HTML and CSS-in-JS that became larger after brotli are still protected.
+      <strong>Minify-then-compress wins when minification removes comments or long identifiers that brotli can't discard.</strong>
+      When a minifier only strips whitespace and repeated syntax, brotli would've compressed that anyway.
+      External <code class="m">luna.css</code> still pays off because stripping its 28.2KB of raw comments and whitespace cuts 8.9KB of local brotli on a render-blocking file.
     </div>
 
-    <h2>The knobs are part of the contract</h2>
-    <p>"Minify it" hides a stack of separate switches. The useful part of today's work was deciding which
-      transformations are safe for this site, which are intentionally absent, and where a
-      warning becomes a failed deploy. The two panels below are the actual policy behind
-      <code class="m">build.ts</code>.</p>
+    <h2>Oxc and Lightning CSS settings</h2>
+    <p><code class="m">build.ts</code> passes these exact options to Oxc and Lightning CSS:</p>
 
     <div class="knob-grid">
       <section class="knob-panel" aria-labelledby="js-knobs">
         <h3 id="js-knobs">JavaScript · Oxc Minify</h3>
         <dl>
           <dt><code>module: false</code></dt>
-          <dd>These are classic script islands, so top-level behavior stays compatible with the
-            existing page shell; there is no accidental module wrapper.</dd>
+          <dd>Classic scripts only. Top-level scope remains global with no module wrapper.</dd>
           <dt><code>compress.target: "esnext"</code></dt>
-          <dd>Compress for the modern browsers the site already targets. No downlevel transpilation
-            or compatibility runtime is smuggled into the payload.</dd>
+          <dd>Modern browsers only, so Oxc doesn't inject downlevel transforms or polyfill helpers.</dd>
           <dt><code>dropDebugger · unused · joinVars · sequences</code></dt>
-          <dd>Remove dead local work and syntax slack, while keeping the transformation set small
-            enough to reason about on independently loaded files.</dd>
+          <dd>Drops dead local code, merges <code>var</code> declarations, and chains statements across independent files.</dd>
           <dt><code>mangle.toplevel: false</code></dt>
-          <dd>Local names may collapse; top-level names do not. That protects the globals and
-            discovery markers other site code still knows by name.</dd>
+          <dd>Local names collapse to 1 letter. Top-level names keep their original spellings for globals and route markers.</dd>
           <dt><code>removeWhitespace: true · legalComments: "none"</code></dt>
-          <dd>Strip the serving prose, then add back one hand-written banner pointing to the
-            readable twin. The source remains one click away.</dd>
-          <dt><code>scope: six shells + inline scripts</code></dt>
-          <dd>The six external client files and executable homepage inline scripts use Oxc.
-            JSON-LD, speculation rules, and garage-page scripts remain data or authored source.</dd>
+          <dd>Oxc strips all comments, then the build prepends a 1-line banner pointing to the readable <code>.src.js</code> twin.</dd>
+          <dt><code>scope: 6 client scripts + inline scripts</code></dt>
+          <dd>Applies to the 6 external scripts and executable inline scripts on the homepage. Data blocks and garage scripts are skipped.</dd>
         </dl>
-        <p class="knob-foot"><span class="tag">guarded</span> Oxc parse errors and missing per-file
-          markers stop the build; the client scripts remain separate and unbundled.</p>
+        <p class="knob-foot"><span class="tag">guarded</span> Any Oxc parse error or missing file marker aborts the build. All 6 scripts ship unbundled.</p>
       </section>
 
       <section class="knob-panel" aria-labelledby="css-knobs">
         <h3 id="css-knobs">CSS · Lightning CSS</h3>
         <dl>
           <dt><code>minify: true</code></dt>
-          <dd>Let a CSS parser remove comments, whitespace, redundant gradient stops, and other
-            syntax slack while preserving selectors and properties as the public API.</dd>
+          <dd>Strips comments, whitespace, and redundant gradient stops, leaving selectors and properties as written.</dd>
           <dt><code>targets: unset</code></dt>
-          <dd>No browser-target rewrite is requested. That means no surprise prefixing or syntax
-            lowering: the stylesheet keeps the modern CSS the site deliberately authors.</dd>
+          <dd>Without browser targets, Lightning CSS skips vendor prefixes and syntax lowering.</dd>
           <dt><code>filename: ...</code></dt>
-          <dd>Every transform gets a real source name, so a warning points back to the stylesheet
-            or Worker module that caused it instead of becoming anonymous build noise.</dd>
+          <dd>Passing the real file path ties every warning back to the stylesheet or Worker module that triggered it.</dd>
           <dt><code>scope: luna.css + inline + /*min*/ literals</code></dt>
-          <dd>The shared external sheet, homepage inline style, and five static Worker CSS
-            literals are eligible. Dynamic CSS, interpolated templates, and garage HTML are not.</dd>
+          <dd>Runs on <code>luna.css</code>, homepage inline CSS, and 5 static Worker CSS literals. Dynamic CSS, interpolated templates, and garage HTML are skipped.</dd>
           <dt><code>source maps · CSS Modules · bundling</code></dt>
-          <dd>Not enabled. There is no stylesheet graph to assemble and no transformed source that
-            needs a separate map; the readable twin is the debugging surface.</dd>
+          <dd>All 3 are off. There's no <code>@import</code> chain to bundle, and <code>/luna.src.css</code> covers debugging.</dd>
         </dl>
-        <p class="knob-foot"><span class="tag">fail closed</span> Lightning CSS warnings and parse
-          failures block deploy; marked Worker literals are then parsed again as JavaScript.</p>
+        <p class="knob-foot"><span class="tag">fail closed</span> Any Lightning CSS warning or parse error aborts the deploy, and marked Worker literals get reparsed as JavaScript.</p>
       </section>
     </div>
 
     <table class="cmp">
       <thead><tr><th>layer</th><th>source</th><th>built output</th><th>policy</th></tr></thead>
       <tbody>
-        <tr><td>six JS shells</td><td>230.4KB raw</td><td class="y">128.2KB raw<br><small>64.2KB &rarr; 39.5KB local brotli</small></td><td>Oxc Minify; six readable <code>.src.js</code> twins</td></tr>
+        <tr><td>6 client scripts</td><td>230.4KB raw</td><td class="y">128.2KB raw<br><small>64.2KB &rarr; 39.5KB local brotli</small></td><td>Oxc Minify; 6 readable <code>.src.js</code> twins</td></tr>
         <tr><td>shared <code>luna.css</code></td><td>64.2KB raw<br><small>16.3KB local brotli</small></td><td class="y">36.0KB raw<br><small>7.4KB local brotli</small></td><td>Lightning CSS; <code>/luna.src.css</code> twin</td></tr>
-        <tr><td>Worker CSS</td><td>static template literals</td><td class="y">~3.8KB raw saved</td><td>only literals marked <code>/*min*/</code></td></tr>
-        <tr><td>homepage HTML + inline CSS/JS</td><td>75.9KB raw</td><td class="y">46.3KB raw<br><small>11.5KiB gzip &rarr; 9.9KiB Brotli</small></td><td><code>minify-html</code> structure; existing Oxc/Lightning CSS; <code>/index.src.html</code> twin</td></tr>
-        <tr><td>garage HTML</td><td>readable source</td><td>unchanged</td><td>View Source is the exhibit</td></tr>
+        <tr><td>Worker CSS</td><td>static template literals</td><td class="y">~3.8KB raw saved</td><td>only <code>/*min*/</code> literals</td></tr>
+        <tr><td>homepage HTML + inline CSS/JS</td><td>75.9KB raw</td><td class="y">46.3KB raw<br><small>11.5KiB gzip / 9.9KiB brotli</small></td><td><code>minify-html</code> structure; existing Oxc/Lightning CSS; <code>/index.src.html</code> twin</td></tr>
+        <tr><td>garage HTML</td><td>readable source</td><td>unchanged</td><td>View Source reads as authored</td></tr>
       </tbody>
-      <caption>The build is deliberately asymmetric: minify the shared, render-blocking asset and
-        the JS islands and homepage's inline code; leave garage pages and readable twins in their
-        authored form.</caption>
+      <caption>The build minifies <code>luna.css</code>, the 6 client scripts, and homepage inline code, and uploads readable twins beside them.</caption>
     </table>
 
     <div class="cf-feat">
-      <h2>Sidebar: Oxc without the bundler cosplay</h2>
-      <p>The earlier four-shell head-to-head still explains why the switch was attractive:
-        Oxc was about six times faster than
-        <a href="https://github.com/evanw/esbuild" rel="external">esbuild</a>, while the brotli output differed by only
-        40 bytes. But the thing now shipped is narrower than "the Rust toolchain": this repo
-        uses Oxc Minify directly. It does not add Rolldown, and it does not bundle the six
-        client islands together.</p>
+      <h2>Oxc Minify versus esbuild</h2>
+      <p>In an earlier 4-script benchmark, Oxc ran <data value="5.8x (21.9 ms vs 3.8 ms)">~6x</data> faster than
+        <a href="https://github.com/evanw/esbuild" rel="external">esbuild</a> (3.8ms versus 21.9ms) and differed by 40 bytes after brotli.
+        This repo calls Oxc Minify directly, with no Rolldown and no bundling across the 6 scripts.</p>
       <table class="cmp">
         <thead><tr><th>&nbsp;</th><th>raw out</th><th>brotli out</th><th>time</th></tr></thead>
         <tbody>
           <tr><td>esbuild</td><td>89,512</td><td>24,421</td><td>21.9ms</td></tr>
           <tr><td>oxc-minify</td><td>90,131</td><td class="y">24,381</td><td class="y">3.8ms</td></tr>
         </tbody>
-        <caption>Historical four-shell comparison. Oxc is ~6x faster; the byte difference is 40
-          bytes of brotli, 0.16%, inside the noise.</caption>
+        <caption>Earlier 4-script comparison. Oxc ran 5.8x faster and beat esbuild by 40 bytes (0.16%) after brotli.</caption>
       </table>
-      <p>Verdict: Oxc is now the right small knife, and Lightning CSS is the matching CSS parser.
-        Wrangler may still bring a nested esbuild for Worker bundling, but that is a separate
-        platform build step. The authored site remains a set of readable, independently
-        inspectable islands.</p>
+      <p>Wrangler still bundles the Worker itself with its own copy of esbuild, which runs as a separate step.
+        On the client side, Oxc and Lightning CSS keep each script and stylesheet independent and inspectable.</p>
     </div>
 
     <h2>Then I built my own minifier anyway</h2>
@@ -445,64 +365,44 @@ transition:filter 60ms ease-out}</pre></figure>
       render from data the local harness doesn't have.
     </div>
 
-    <h2>Making s-maxage true</h2>
-    <p>The second shipment in this batch fixed a quieter embarrassment. Worker-rendered
-      pages here sent <code class="m">s-maxage=300</code>, and the edge ignored it:
-      Cloudflare does not automatically cache worker output, so
-      <code class="m">cf-cache-status</code> read <code class="m">none</code> and the
-      header was decorative. Every visit to <a href="/lens">/lens</a> re-assembled a
-      byte-identical shell; every visit to <a href="/writing">/writing</a> re-fetched
-      every post's text just to print character counts.</p>
-    <p>The fix is the <a class="term" data-t="workers-cache-api" href="https://developers.cloudflare.com/workers/runtime-apis/cache/" title="The interface a Cloudflare Worker uses to store responses in the local data center's cache and serve them on later requests." rel="external">Workers Cache API</a>, <code class="m">caches.default</code>: on miss,
-      render and store; on hit, serve from the <a class="term" data-t="colo" href="https://en.wikipedia.org/wiki/Colocation_centre" title="Short for colocation center, a shared data center. At Cloudflare it means one of the data centers that answers visitors nearby." rel="external">colo</a>. Three rules carried over from
-      this site's scar tissue: <strong>only status 200 is ever stored</strong> (this
-      site once served homepage HTML at thumbnail URLs with a year-long cache header,
-      and does not repeat mistakes it has written down), TTLs stay short and honest
-      because deploys do NOT flush this cache, and every response says which path it
-      took in an <code class="m">x-edge-cache</code> header. The reading page also
-      dropped its <code class="m">no-store</code> (pure conservatism; nothing
-      needed it), and the manual refresh hook evicts the edge copy too, so a bust
-      still busts.</p>
+    <h2>Caching Worker output with caches.default</h2>
+    <p>Worker-rendered pages here sent <code class="m">s-maxage=300</code> for months, yet Cloudflare's edge ignored it.
+      Cloudflare doesn't cache Worker output automatically, so <code class="m">cf-cache-status</code> returned <code class="m">none</code> on every request.</p>
+    <p>As a result, every visit to <a href="/lens">/lens</a> rebuilt an identical HTML shell, and every visit to <a href="/writing">/writing</a> re-read every post just to print character counts.</p>
+    <p>I fixed that with the <a class="term" data-t="workers-cache-api" href="https://developers.cloudflare.com/workers/runtime-apis/cache/" title="The interface a Cloudflare Worker uses to store responses in the local data center's cache and serve them on later requests." rel="external">Workers Cache API</a> (<code class="m">caches.default</code>): render and store on a miss, serve from the local <a class="term" data-t="colo" href="https://en.wikipedia.org/wiki/Colocation_centre" title="Short for colocation center, a shared data center. At Cloudflare it means one of the data centers that answers visitors nearby." rel="external">colo</a> on a hit.
+      3 guardrails keep it safe:</p>
+    <ul class="tight">
+      <li><strong>Store HTTP 200 responses only.</strong> Earlier, this site accidentally cached homepage HTML at thumbnail URLs for a year.</li>
+      <li><strong>Keep TTLs short.</strong> Deploys don't flush <code class="m">caches.default</code>, so stale responses remain until their TTL expires.</li>
+      <li><strong>Stamp <code class="m">x-edge-cache</code> on every response.</strong> That lets you see whether a request hit or missed the colo cache.</li>
+    </ul>
+    <p>I also dropped <code class="m">no-store</code> from <a href="/reading">/reading</a> and wired the manual refresh hook to evict the cached edge copy.</p>
 
     <div class="cf-feat">
-      <h2>Watch it happen</h2>
-      <p>This fetches <code class="m">/reading</code> and <code class="m">/ledger/lines.html</code>
-        (the fragment behind <a href="/ledger">/ledger</a>) twice each and prints the <code class="m">x-edge-cache</code> header from
-        your nearest Cloudflare colo. A fresh colo shows <code class="m">miss</code>
-        then <code class="m">hit</code>; a warm one may say
-        <code class="m">hit</code> twice.</p>
+      <h2>Live edge-cache probe</h2>
+      <p>Click below to send 2 GET requests each to <code class="m">/reading</code> and <code class="m">/ledger/lines.html</code> (the fragment behind <a href="/ledger">/ledger</a>).
+        The table prints <code class="m">x-edge-cache</code> from your nearest Cloudflare colo: a cold colo returns <code class="m">miss</code> then <code class="m">hit</code>, while a warm one may return <code class="m">hit</code> twice.</p>
       <button class="xp-button compact" id="probe-btn" type="button">probe the edge cache</button>
       <div id="probe-out"></div>
     </div>
 
-    <h2>The fifth road: stop rendering per request</h2>
-    <p>All four roads assumed the page had to be assembled per visit, so the compressor
-      would always sit on the hot path. The fifth drops that assumption. Bake the page once
-      at deploy, where q11 costs nothing, and fetch only the part that actually changes, as
-      a small fragment after load.</p>
-    <p>A document built at deploy gets four things a Worker response can't have: a q11 twin,
-      a <a href="/garage/compression">dcz delta</a> against the family dictionary, an <a class="term" data-t="etag" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag" title="An HTTP response header that names one exact version of a file, so a cache can ask whether its copy is still current." rel="external">ETag</a>
-      that turns a return visit into a <a class="term" data-t="http-304" href="https://www.rfc-editor.org/rfc/rfc9110.html#status.304" title="The HTTP status code saying the browser's cached copy is still current, so the server sends no body." rel="external">304</a> with no body, and <a class="term" data-t="sha-256" href="https://en.wikipedia.org/wiki/SHA-2" title="A hash function that turns any input into a 256-bit fingerprint. Change one byte of the input and the fingerprint changes completely." rel="external">sha256</a> hashes in its script
-      policy. The fragment loses nothing, because the whole page was already going out at
-      the edge's quality.</p>
-    <p>The homepage took this road first, on 2026-08-31. Its random photo grid and its
-      now-playing list became two fragments (<code class="m">/photos/grid.html</code> and
-      <code class="m">/rn/tracks.html</code>), and the document itself became a built file.
-      That retired the trade the scorecard below used to end on: randomization and q11 were
-      separable all along.</p>
+    <h2>Prebuilt shells with dynamic fragments</h2>
+    <p>I rejected those 4 q11 paths while assuming the Worker had to build the whole page per request.
+      There's a 5th option: bake the HTML shell once at deploy (when q11 is free) and fetch only the changing part as a small fragment after load.</p>
+    <p>Because these routes already run through the Worker, baking the shell adds 4 upgrades with no routing trade-off.
+      Each shell gets a brotli q11 twin, a <a href="/garage/compression">dcz delta</a>, an <a class="term" data-t="etag" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/ETag" title="An HTTP response header that names one exact version of a file, so a cache can ask whether its copy is still current." rel="external">ETag</a> for empty <a class="term" data-t="http-304" href="https://www.rfc-editor.org/rfc/rfc9110.html#status.304" title="The HTTP status code saying the browser's cached copy is still current, so the server sends no body." rel="external">304</a> responses, and <a class="term" data-t="sha-256" href="https://en.wikipedia.org/wiki/SHA-2" title="A hash function that turns any input into a 256-bit fingerprint. Change one byte of the input and the fingerprint changes completely." rel="external">sha256</a> hashes for inline scripts.
+      The dynamic fragment still ships at edge quality, same as the whole page used to.</p>
+    <p>The homepage moved to this split on 2026-08-31.
+      Its random photo grid and now-playing list became 2 fragments (<code class="m">/photos/grid.html</code> and <code class="m">/rn/tracks.html</code>), while the outer document became a prebuilt file.</p>
 
     <div class="callout">
-      The shape lives in one module, <code class="m">lib/island.ts</code>. The placeholder
-      comes from the same renderer as the fragment, so the swap moves nothing. The fragment
-      is <a class="term" data-t="preload" href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preload" title="A link hint that tells the browser to start downloading a file it will need soon, before it would otherwise discover it." rel="external">preloaded</a> from <code class="m">&lt;head&gt;</code> with
-      <code class="m">crossorigin</code>, which is required even same-origin: without it
-      the preload can't satisfy the script's fetch and the fragment downloads twice. The
-      loader refuses any response missing an <code class="m">x-island</code> marker, since an
-      edge 5xx is HTML too. A failed fetch leaves the placeholder and says so.
+      <code class="m">lib/island.ts</code> renders both the static placeholder and the live fragment, so swapping them doesn't shift the layout.
+      The shell <a class="term" data-t="preload" href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preload" title="A link hint that tells the browser to start downloading a file it will need soon, before it would otherwise discover it." rel="external">preloads</a> the fragment in <code class="m">&lt;head&gt;</code> with <code class="m">crossorigin</code> (even same-origin, or Chrome downloads the fragment twice).
+      The loader ignores any response without an <code class="m">x-island</code> header so a 5xx HTML error page from the edge can't overwrite the slot, and it leaves the placeholder visible on failure.
     </div>
 
-    <p>Eight more pages moved on 2026-09-25, seven of them with a fragment. Brotli bytes on
-      the wire, measured against production the same day:</p>
+    <p>8 more pages moved on 2026-09-25, 7 of them with a fragment.
+      Here are their brotli wire sizes measured against production that day:</p>
     <table class="cmp">
       <thead><tr><th>page</th><th>per request</th><th>built shell</th><th>fragment</th><th>first visit</th></tr></thead>
       <tbody>
@@ -515,47 +415,34 @@ transition:filter 60ms ease-out}</pre></figure>
         <tr><td><a href="/serendipity">/serendipity</a></td><td class="n">15,258</td><td>5,260</td><td>7,428</td><td class="y">12,688</td></tr>
         <tr><td><a href="/serendipity/mcp-info">/serendipity/mcp-info</a></td><td class="n">7,587</td><td>4,976</td><td>none</td><td class="y">4,976</td></tr>
       </tbody>
-      <caption>"Per request" is the whole page as the edge served it before the move. A
-        return visit revalidates the shell to a 304 with no body and fetches the fragment,
-        which the browser may reuse for 1 to 5 minutes on every page but /whoareyou. After a
-        deploy the shell arrives as a family-dictionary delta of 1,889 to 4,490 bytes.</caption>
+      <caption>"Per request" is the edge-compressed page before the move. Return visits revalidate the shell to a 304 and fetch only the fragment (cached 1 to 5 minutes on every page except <code>/whoareyou</code>). After a deploy, the shell ships as a dictionary delta of 1,889 to 4,490 bytes.</caption>
     </table>
 
-    <p>The first visit comes out close to even, and that's the honest headline. The fragment
-      still ships at the edge's quality, and the dyno's chart is half its page, so that one
-      lands 110 bytes heavier. The inbox lands 82 heavier, which is what a second response
-      costs to carry 479 bytes of mail. Serendipity gains the most because 12KB of it was CSS that
-      never changes between visits. Its agents page needed no fragment at all: nothing on it is
-      read per request, yet it went out marked <code class="m">no-store</code>, so baking it
-      took 34% off a first visit outright.</p>
-    <p>The return visit is where it pays: a 304 for the shell, then a fragment of 479 bytes to
-      <data value="7,428 bytes">7KB</data>, against the whole page again. The quieter win is latency. The dyno used to hold its
-      entire response behind a fetch to GitHub, with a 3-second budget, on every cold cache;
-      now only the chart waits.</p>
-    <p>Some pages don't fit, and the build names them. <a href="/reading">/reading</a> stays
-      per request because its Curius list is nearly the whole page, so the fragment would carry
-      almost every byte. <a href="/coffee">/coffee</a> belongs to a module that can't import
-      the helper. The build fails on any registered page that is neither built nor named, with
-      a reason, in <code class="m">config/per-request-pages.json</code>, so the next page
-      arrives built by default.</p>
+    <p>First visits come out close to even on 6 of the 7 fragment pages because fragments still compress at edge quality.
+      <a href="/garage/dyno">/garage/dyno</a> grows by 110 bytes since its chart is half the page, and <a href="/inbox">/inbox</a> adds 82 bytes for its 479-byte mail fragment.</p>
+    <p><a href="/serendipity">/serendipity</a> saves 2,570 bytes on a first visit because 12KB of it is static CSS.
+      <a href="/serendipity/mcp-info">/serendipity/mcp-info</a> had no per-request data yet still shipped <code class="m">no-store</code>, so baking it cut first-visit bytes by <data value="34.4% (2,611 of 7,587 bytes)">34%</data>.</p>
+    <p>Return visits are where the split pays off: a 304 for the shell plus a 479-byte to <data value="7,428 bytes">7.4KB</data> fragment instead of the whole page.
+      It also cuts cold-cache latency: <a href="/garage/dyno">/garage/dyno</a> used to block the entire HTML response on a 3-second GitHub fetch, whereas now only the chart waits.</p>
+    <p>2 pages don't fit this split.
+      <a href="/reading">/reading</a> still renders per request because its Curius list is most of the page, and <a href="/coffee">/coffee</a> belongs to a module that can't import <code class="m">lib/island.ts</code>.
+      The build fails on any new route unless it's prebuilt or explicitly listed with a reason in <code class="m">config/per-request-pages.json</code>.</p>
 
-    <h2>The honest scorecard</h2>
+    <h2>Before and after</h2>
     <table class="cmp">
       <thead><tr><th>&nbsp;</th><th>before</th><th>after</th><th>mechanism</th></tr></thead>
       <tbody>
-        <tr><td>six JS shells</td><td class="n">230.4KB raw</td><td class="y">128.2KB raw</td><td>Oxc at deploy; 6 independent files</td></tr>
+        <tr><td>6 JS shells</td><td class="n">230.4KB raw</td><td class="y">128.2KB raw</td><td>Oxc at deploy; 6 independent files</td></tr>
         <tr><td>27 client scripts</td><td class="n">131,537 B brotli, Oxc</td><td class="y">128,862 B brotli</td><td>spokeshave picks + renames, committed and replayed</td></tr>
         <tr><td>luna.css</td><td class="n">64.2KB raw</td><td class="y">36.0KB raw</td><td>Lightning CSS at deploy; readable twin</td></tr>
-        <tr><td>Worker CSS literals</td><td class="n">5 static blocks</td><td class="y">~3.8KB raw saved</td><td>only <code>/*min*/</code> is eligible</td></tr>
+        <tr><td>Worker CSS literals</td><td class="n">5 static blocks</td><td class="y">~3.8KB raw saved</td><td>only <code>/*min*/</code> literals</td></tr>
         <tr><td>repeat /lens, /writing, /reading</td><td class="n">full re-render</td><td class="y">colo cache hit</td><td>caches.default, 200-only, short TTLs</td></tr>
         <tr><td>readable source</td><td>served as written</td><td class="y">source twins</td><td><code>/&lt;name&gt;.src.js</code> + <code>/luna.src.css</code> + <code>/index.src.html</code></td></tr>
-        <tr><td>authoring workflow</td><td>no build</td><td>no build</td><td>the transform lives in deploy; writing stays as authored</td></tr>
-        <tr><td>homepage bytes</td><td>75.9KB raw source</td><td class="y">46.3KB raw<br><small>11.5KiB gzip / 9.9KiB Brotli</small></td><td>structure + inline CSS/JS transform; a built document since 2026-08-31, with the grid and tracklist as fragments</td></tr>
-        <tr><td>per-request pages</td><td class="n">whole page at edge quality</td><td class="y">built shell + fragment</td><td><code>lib/island.ts</code>; a 304 on return</td></tr>
+        <tr><td>authoring workflow</td><td>no build</td><td>no build</td><td>transforms run at deploy; repo holds readable source</td></tr>
+        <tr><td>homepage bytes</td><td>75.9KB raw source</td><td class="y">46.3KB raw<br><small>11.5KiB gzip / 9.9KiB brotli</small></td><td>structure + inline CSS/JS transform; prebuilt since 2026-08-31, with grid and tracklist fragments</td></tr>
+        <tr><td>per-request pages</td><td class="n">whole page at edge quality</td><td class="y">built shell + fragment</td><td><code>lib/island.ts</code>; 304 on return</td></tr>
       </tbody>
-      <caption>The homepage line used to be the point of the whole page: per-visit randomization and
-        a live counter looked worth more than 6KB of q11. The fifth road showed the two were never in
-        tension. The part that changes per visit only had to move into its own request.</caption>
+      <caption>Baking the outer shell at deploy and fetching dynamic slots as fragments lets q11 static assets coexist with per-visit content.</caption>
     </table>
 
     <footer>
@@ -576,7 +463,7 @@ transition:filter 60ms ease-out}</pre></figure>
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>]/g, function(c){ return c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;"; }); }
   if (btn) btn.addEventListener("click", async function(){
     btn.disabled = true;
-    out.innerHTML = "<p class=\"note\" style=\"margin:6px 0\">two GETs each against /reading and /ledger/lines.html&hellip;</p>";
+    out.innerHTML = "<p class=\"note\" style=\"margin:6px 0\">2 GETs each against /reading and /ledger/lines.html&hellip;</p>";
     var rows = "";
     for (var path of ["/reading", "/ledger/lines.html"]) {
       var vals = [];
@@ -590,7 +477,7 @@ transition:filter 60ms ease-out}</pre></figure>
       rows += "<tr><td class=\"m\">" + esc(path) + "</td><td class=\"m\">" + esc(vals[0]) + "</td><td class=\"m\">" + esc(vals[1]) + "</td></tr>";
     }
     out.innerHTML = "<table class=\"cmp\"><thead><tr><th>path</th><th>1st GET</th><th>2nd GET</th></tr></thead><tbody>" + rows + "</tbody></table>" +
-      "<p class=\"note\" style=\"margin:6px 0 0\">On a hit the worker never re-rendered the page; the colo answered. The header is set by the site's <code>cachedRender</code> wrapper, so <code>(none)</code> means a route outside the cache layer.</p>";
+      "<p class=\"note\" style=\"margin:6px 0 0\">On a hit, the colo answered without re-rendering in the Worker. The <code>cachedRender</code> wrapper sets <code>x-edge-cache</code>, so <code>(none)</code> marks a route outside that cache layer.</p>";
     btn.disabled = false;
   });
 })();
@@ -600,159 +487,159 @@ transition:filter 60ms ease-out}</pre></figure>
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "The numbers above got measured twice; check your model once. 7 questions, every answer is somewhere upstream.",
+  "intro": "7 questions covering the compression measurements, minifiers, and caching rules above.",
   "questions": [
     {
-      "q": "The edge served the homepage at ~31KB while a local brotli q11 of the same document came out ~25KB. Where does that gap come from?",
+      "q": "The edge served the homepage at ~31KB while local brotli q11 produced ~25KB. Where does that 6KB gap come from?",
       "options": [
         {
-          "t": "The edge compresses on the fly at roughly gzip quality; q11 is too slow per request.",
+          "t": "The edge compresses per request near gzip quality because q11 is too slow to run on the fly.",
           "ok": true,
-          "why": "Right. q11 is the offline squeeze-everything setting; no CDN runs it on the hot path because it costs more time than it saves. The one lever the origin owns is how many bytes go INTO the compressor."
+          "why": "Right. q11 is an offline pass that burns too much CPU per request, so CDNs run a faster, lower quality level on dynamic output."
         },
         {
-          "t": "Cloudflare fell back to gzip because brotli was never switched on for this zone at all.",
-          "why": "The edge did serve brotli: the measured 31,360 bytes were a brotli response, within 200 bytes of its gzip. The shortfall lives in the quality level the edge runs at; the first section's numbers show it."
+          "t": "Cloudflare fell back to gzip because brotli wasn't enabled for this zone on dynamic responses.",
+          "why": "The edge served brotli: the 31,360-byte response was brotli, just within 200 bytes of gzip because of the lower quality setting."
         },
         {
-          "t": "The per-visit re-render keeps the edge from compressing worker output at all.",
-          "why": "Dynamic and pass-through responses both get edge compression. The re-render is why per-request wasm q11 lost on CPU arithmetic, a separate dead end in the four-roads list."
+          "t": "Per-visit rendering stops Cloudflare's edge from compressing any Worker response at all.",
+          "why": "Cloudflare compresses both dynamic and pass-through responses. Per-visit rendering only ruled out running wasm q11 inside the Worker."
         },
         {
-          "t": "Brotli only pulls ahead of gzip on files several times larger than this homepage.",
-          "why": "Size never gated it: local q11 beat the edge by ~6KB on this same ~31KB document. The gap is quality-level headroom, which the opening section measures directly."
+          "t": "Brotli only beats gzip on payloads several times larger than this 31KB homepage.",
+          "why": "File size wasn't the bottleneck: local q11 cut ~6KB off the same document. The difference is the brotli quality level."
         }
       ]
     },
     {
-      "q": "Precompressed .br twins were the closest call of the four rejected roads to q11. What killed them?",
+      "q": "Why did I reject precompressed .br twins even though Cloudflare Workers can serve them?",
       "options": [
         {
-          "t": "Serving them drags the asset back through the worker, all to save ~3KB.",
+          "t": "Serving them pulls static files back through the Worker and adds negotiation to save ~3KB.",
           "ok": true,
-          "why": "Right. The twin has to go back through the worker, which undoes zero-invocation edge-direct routing. Add Accept-Encoding negotiation and Vary correctness on top, and a second serving path cost more than the last ~3KB was worth once minification had captured ~80% of the win."
+          "why": "Right. Routing .br twins through the Worker gives up zero-invocation asset serving and adds Accept-Encoding and Vary logic for ~3KB."
         },
         {
-          "t": "Workers offer no supported way to return a body that is already brotli-compressed.",
-          "why": "Workers CAN do it: fetch the twin from assets and return it with content-encoding: br plus encodeBody set to manual. The platform gap belonged to Pages, which ignored uploaded .br files outright."
+          "t": "Workers don't let you return a body that's already brotli-compressed without recompressing it.",
+          "why": "Workers support it via content-encoding: br and encodeBody set to manual. Pages was the platform that ignored uploaded .br files."
         },
         {
-          "t": "The q11 twins measured larger on the wire than the edge's own on-the-fly brotli.",
-          "why": "They were genuinely smaller in the old probe, but only by roughly 3KB after deploy-time minification. They lost on serving complexity per byte saved, with the raw bytes firmly in their favor."
+          "t": "The precompressed q11 twins came out larger on the wire than Cloudflare's on-the-fly brotli.",
+          "why": "The q11 twins were ~3KB smaller after minification. They lost because ~3KB didn't justify a second serving path."
         },
         {
-          "t": "Browsers that only accept gzip would have received bytes they could never decode.",
-          "why": "Content negotiation covers that case; the bullet counts Accept-Encoding and Vary correctness among the chores of the approach, one more moving part rather than an unsolvable breakage."
+          "t": "Browsers that only accept gzip would get brotli bytes they couldn't decode from the Worker.",
+          "why": "Accept-Encoding negotiation handles gzip-only clients. Maintaining a second serving path wasn't worth ~3KB."
         }
       ]
     },
     {
-      "q": "Run through their native minifiers, the JS sample shrank 44% and the CSS sample 15%. Why the gap?",
+      "q": "The JS sample shrank 44% under Oxc while the CSS sample shrank 15% under Lightning CSS. Why the difference?",
       "options": [
         {
-          "t": "JS minification renames locals, so information leaves; CSS can only shed whitespace and slack.",
+          "t": "Oxc renames local JS variables, while Lightning CSS can only strip whitespace, comments, and redundant tokens.",
           "ok": true,
-          "why": "Right. Selectors and properties are the page's public API, so nothing in CSS is renamable. And whitespace is exactly what brotli erases for free, which is why the minified CSS strings inside nav.js came back 44 bytes BIGGER on the wire. The JS build pays because it removes information brotli cannot."
+          "why": "Right. CSS selectors and properties are public names that can't be renamed, and brotli already collapses whitespace on its own."
         },
         {
-          "t": "CSS minifiers are a less mature class of tooling and skip most of the safe rewrites.",
-          "why": "The ceiling is structural: selectors and properties are the page's public API, so a perfect tool still only strips whitespace, comments, and redundant gradient stops."
+          "t": "CSS minifiers are less mature than JS minifiers and skip most safe structural rewrites.",
+          "why": "The limit is in CSS itself: because selectors and properties are public APIs, even an ideal minifier can't shorten them."
         },
         {
-          "t": "Brotli happens to compress JavaScript syntax better than it compresses CSS syntax.",
-          "why": "The compressor treats both as bytes. The 'what about the CSS' section pins the gap on what minification removes BEFORE compression: renamed identifiers in JS, whitespace alone in CSS."
+          "t": "Brotli compresses JavaScript syntax tokens much better than it compresses CSS syntax tokens.",
+          "why": "Brotli sees raw bytes either way. The gap comes from what each minifier strips before compression runs."
         },
         {
-          "t": "The JS sample carried far more comment text than the CSS sample, and comments go first.",
-          "why": "Both snippet cards are comment-light; renaming drives the 44%. Comments star in the separate nav.js story, where prose was ~23KB of the raw file, and minification removed that too."
+          "t": "The JS snippet carried far more comment lines than the CSS snippet, and comments shrink fastest.",
+          "why": "Both snippets had almost no comments. Renaming local identifiers drove the 44% JS drop."
         }
       ]
     },
     {
-      "q": "What happens to the homepage's inline CSS and JavaScript in the new deploy-time profile?",
+      "q": "How does the deploy build minify the homepage's inline CSS and JavaScript?",
       "options": [
         {
-          "t": "minify-html shrinks the structure, Lightning CSS and Oxc minify the inline code, and JSON-LD stays as is",
+          "t": "Lightning CSS and Oxc minify the inline code, minify-html shrinks the markup, and data blocks remain raw.",
           "ok": true,
-          "why": "Right. The HTML tool owns the conservative structural pass, but it does not smuggle in a second JS or CSS policy. Inline executable code uses the same minifiers as the external assets, while data blocks remain untouched."
+          "why": "Right. Inline executable code reuses the same Lightning CSS and Oxc configs, minify-html handles structure only, and JSON-LD is skipped."
         },
         {
-          "t": "The inline blocks become pointers to /nav.js and /luna.css, so the browser downloads no code from the document",
-          "why": "They are still inline because they are homepage-specific code and data. The build shrinks those bodies in place; it does not create a second network dependency or rewrite the document's architecture."
+          "t": "The build extracts both inline blocks into /nav.js and /luna.css so the HTML carries no inline code.",
+          "why": "Both blocks remain inline because they're specific to the homepage. The build shrinks them in place without adding extra requests."
         },
         {
-          "t": "minify-html's bundled JavaScript and CSS minifiers handle every code block automatically",
-          "why": "That would create a second minifier policy. The profile explicitly disables those bundled transforms and calls the existing Oxc and Lightning CSS functions instead."
+          "t": "minify-html runs its own built-in JS and CSS minifiers across every tag inside the homepage HTML.",
+          "why": "Its bundled JS and CSS transforms are off so the site keeps 1 Oxc config and 1 Lightning CSS config everywhere."
         },
         {
-          "t": "The inline blocks stay verbatim because only external files like nav.js can be minified safely",
-          "why": "That was the hole in the first pass. The new transform is careful about executable script types and leaves JSON-LD/speculation data alone, so inline code can shrink without treating data as JavaScript."
+          "t": "The build skips inline blocks completely because only external files can be minified safely at deploy.",
+          "why": "Skipping inline blocks was the gap in the first version. Now executable inline tags get minified while JSON-LD and speculation rules are skipped."
         }
       ]
     },
     {
-      "q": "Worker-rendered pages here sent s-maxage=300 for months. What was that header doing before the Cache API layer landed?",
+      "q": "Worker pages sent s-maxage=300 for months before the Cache API change. What did that header do?",
       "options": [
         {
-          "t": "Nothing: Cloudflare doesn't cache worker output on its own, so every visit re-rendered.",
+          "t": "Nothing, because Cloudflare doesn't automatically cache Worker output, so every visit ran the Worker.",
           "ok": true,
-          "why": "Right. cf-cache-status read none on every request. The header only became true once cachedRender began storing 200s in caches.default and serving hits from the colo, with TTLs kept short because deploys leave this cache standing."
+          "why": "Right. cf-cache-status returned none until the Worker started storing 200 responses in caches.default itself."
         },
         {
-          "t": "It cached the pages at the edge for five minutes, exactly as the header advertised to Cloudflare.",
-          "why": "That is the skim-level read the section corrects: worker output skips the edge cache unless the worker stores it itself, so the header stayed decorative until caches.default made it real."
+          "t": "It cached each Worker page at Cloudflare's edge for 5 minutes until the header expired.",
+          "why": "Cloudflare skips automatic edge caching for Worker responses unless your Worker explicitly writes them to caches.default."
         },
         {
-          "t": "It told each visitor's browser to keep its own copy of the page for five minutes before refetching.",
-          "why": "s-maxage addresses shared caches; browsers follow max-age. The quiet embarrassment was that the one audience the header spoke to, the edge, was ignoring it completely."
+          "t": "It told each visitor's browser to reuse its own local copy for 5 minutes before revalidating.",
+          "why": "s-maxage targets shared caches like a CDN edge, while browsers follow max-age. The edge was ignoring it."
         },
         {
-          "t": "It worked as intended until each deploy flushed the edge copy and reset the five-minute clock.",
-          "why": "Deploys do NOT flush this cache, which is exactly why the TTLs stay short and honest. Before the fix there was no edge copy to flush in the first place."
+          "t": "It cached responses for 5 minutes, and every new Worker deploy flushed the stale edge copies.",
+          "why": "There was no edge copy to flush before caches.default, and deploys still don't flush caches.default today."
         }
       ]
     },
     {
-      "q": "In the 'watch it happen' probe, a fresh colo shows miss then hit on the second GET of /reading. What does that hit prove?",
+      "q": "In the live edge-cache probe, a cold colo returns miss then hit on /reading. What does that hit show?",
       "options": [
         {
-          "t": "The colo answered from caches.default, so the worker never rendered that request.",
+          "t": "The local colo served the cached 200 from caches.default, so the Worker skipped rendering.",
           "ok": true,
-          "why": "Right. The stored 200 came straight off the colo, and the x-edge-cache header stamped by cachedRender is what lets you watch which path answered. That skipped render is the entire point of the layer."
+          "why": "Right. cachedRender stored the 200 on the first miss, and the second request came straight from that colo's cache."
         },
         {
-          "t": "Your browser quietly answered the second request from its own local HTTP cache.",
-          "why": "The probe fetches with cache set to no-store precisely to keep the browser cache out of the measurement; the x-edge-cache header comes back from Cloudflare's colo either way."
+          "t": "Your browser served the second request from its own local HTTP cache without hitting Cloudflare.",
+          "why": "The probe passes cache: no-store to bypass the browser cache, and x-edge-cache comes back from Cloudflare's colo."
         },
         {
-          "t": "The response is now cached globally, so visitors at every colo will see a hit at once.",
-          "why": "The store is per-colo, which is why a fresh colo opens with miss while a warm one may answer hit twice. Each colo earns its own copy on its own first miss."
+          "t": "The cached response synced globally, so visitors in every Cloudflare colo will now get a hit.",
+          "why": "caches.default is per-colo. A cold colo still misses on its first request and caches its own copy."
         },
         {
-          "t": "The worker rendered faster on the second pass because its KV reads were warm.",
-          "why": "A hit means the render never ran at all; warm KV would only speed up a miss. Distinguishing exactly those two paths is what the x-edge-cache header exists for."
+          "t": "The Worker rendered faster on the second request because its KV reads were already warm.",
+          "why": "A hit means the render function never ran. Warm KV reads would only speed up a cache miss."
         }
       ]
     },
     {
-      "q": "Seven pages moved to a built shell plus a fragment and came out roughly even on a first visit. Where does the win land?",
+      "q": "6 of the 7 fragment pages landed within 500 bytes of even on first visits. Where does the split pay off?",
       "options": [
         {
-          "t": "On the return visit: the shell revalidates to a 304, and only the fragment is fetched again.",
+          "t": "Return visits revalidate the shell to an empty 304 and download only the small fragment.",
           "ok": true,
-          "why": "Right. The 304 carries no body. The fragment still ships at the edge's quality, so a first visit barely moves; the ETag and the dictionary delta a built document earns only pay off for someone who comes back."
+          "why": "Right. Fragments still compress at edge quality on visit 1, while return visits skip the shell body and fetch 479 bytes to 7.4KB."
         },
         {
-          "t": "The build precompresses the fragment at q11 too, so the first visit ships fewer bytes.",
-          "why": "The fragment is rendered per request, and the runtime ships no brotli encoder, so it goes out at the edge's quality. That's the reason the first-visit column in the table barely moves."
+          "t": "The deploy build precompresses each fragment at brotli q11 so first visits shrink too.",
+          "why": "Fragments render per request and Workers have no brotli encoder, so fragments still go out at edge quality."
         },
         {
-          "t": "The edge now caches the whole built page, so the Worker stops running on most visits.",
-          "why": "The Worker still answers, serving the built shell's q11 twin or its delta from the asset store. What changed is which bytes it sends, which the table measures."
+          "t": "Cloudflare's edge caches the entire built page, so the Worker stops running on most visits.",
+          "why": "The Worker still serves the shell's q11 twin or dictionary delta from assets. Return visits skip transferring the full page."
         },
         {
-          "t": "A reader without scripts skips the fragment request and saves its bytes outright.",
-          "why": "Without scripts the fragment never loads, and a link in the page points to it instead. The table's numbers are for a browser that runs the loader."
+          "t": "Visitors without JavaScript skip the fragment request and always save those bytes.",
+          "why": "Without JS the placeholder links to the fragment instead, and the table's numbers come from a normal browser running the loader."
         }
       ]
     }

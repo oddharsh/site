@@ -59,18 +59,19 @@
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
 <h1>Can we predict your next click before you hover a link?</h1>
-<p class="garage-intro"><a href="https://foresightjs.com/" rel="external">ForesightJS</a> predicts which link a visitor is about to click from the path of the cursor, and <a href="https://tanstack.com/router/latest/docs/framework/react/guide/preloading" rel="external">TanStack Router</a> gives it something cheap to do with the guess. This site already guesses: one <a href="https://developer.chrome.com/docs/web-platform/prerender-pages" rel="external">Speculation Rules</a> entry prerenders a page once the pointer rests on its link. This page runs five strategies over the same 65 cursor paths to find out whether guessing earlier helps, and what each wrong guess costs. The predictor here is 965 bytes of plain JavaScript; the library ships about 32 KB.</p>
+<p class="garage-intro"><a href="https://foresightjs.com/" rel="external">ForesightJS</a> predicts which link you'll click from your cursor's path, and <a href="https://tanstack.com/router/latest/docs/framework/react/guide/preloading" rel="external">TanStack Router</a> gives that guess something cheap to load. This site already speculates with 1 <a href="https://developer.chrome.com/docs/web-platform/prerender-pages" rel="external">Speculation Rules</a> entry that prerenders a page once your pointer rests on a link.</p>
+<p>I ran 5 strategies over the same 65 cursor paths to measure each strategy's head start and the cost of each wrong guess. The predictor here is 965 bytes of plain JavaScript, while ForesightJS ships about 32 KB.</p>
 
-<h2>What the site does today</h2>
-<p>The shell sends one rule in a <code>Speculation-Rules</code> header: prerender any same-origin link at eagerness <code>moderate</code>, minus six paths that can't produce a reusable document. Chrome starts a moderate prerender once the pointer has rested on a link for 200 ms, or at pointerdown if that comes first. In the 30 days to 2026-11-13 the speculation ledger counted 363 speculated documents and 123 activations, so about 1 prerender in 3 got used.</p>
+<h2>The baseline rule</h2>
+<p>The shell sends 1 rule in a <code>Speculation-Rules</code> header: prerender any <a class="term" data-t="same-origin" href="https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy" title="The browser rule that treats a page's own scheme, host and port as one site, and limits what pages from other origins can read." rel="external">same-origin</a> link at eagerness <code>moderate</code>, minus 6 paths that can't produce a reusable document. Chrome starts a moderate prerender after your pointer rests on a link for 200 ms, or at pointerdown if that happens first. Over the 30 days ending 2026-11-13, the speculation ledger recorded 363 speculated documents and 123 activations (<data value="33.9% (123 of 363)">34%</data>, or about 1 in 3).</p>
 
-<h2>Five strategies</h2>
-<div class="sp-scroll"><table class="sp-table"><thead><tr><th>arm</th><th>what triggers it</th><th>what it fetches</th></tr></thead><tbody><tr><td>moderate (today)</td><td>pointer rests 200 ms, or pointerdown</td><td>the page</td></tr><tr><td>predictor</td><td>the cursor's path, projected 120 ms ahead, lands on the link</td><td>the page</td></tr><tr><td>prefetch tier</td><td>predictor fires; moderate still prerenders later</td><td>HTML early, the page at moderate</td></tr><tr><td>50 ms hover</td><td>pointer rests 50 ms, or pointerdown</td><td>the page</td></tr><tr><td>combo</td><td>predictor fetches HTML; a 50 ms hover prerenders</td><td>HTML early, the page at 50 ms</td></tr></tbody></table></div>
-<p>The four new arms share one trick. A script tags the chosen link with an attribute, and a second rule at eagerness <code>immediate</code> matches the tag:</p>
+<h2>5 strategies</h2>
+<div class="sp-scroll"><table class="sp-table"><thead><tr><th>strategy</th><th>what triggers it</th><th>what it fetches</th></tr></thead><tbody><tr><td>moderate (today)</td><td>pointer rests 200 ms, or pointerdown</td><td>the page</td></tr><tr><td>predictor</td><td>the cursor's path, projected 120 ms ahead, lands on the link</td><td>the page</td></tr><tr><td>prefetch tier</td><td>predictor fires; moderate still prerenders later</td><td>HTML early, the page at moderate</td></tr><tr><td>50 ms hover</td><td>pointer rests 50 ms, or pointerdown</td><td>the page</td></tr><tr><td>combo</td><td>predictor fetches HTML; a 50 ms hover prerenders</td><td>HTML early, the page at 50 ms</td></tr></tbody></table></div>
+<p>All 4 new strategies add a data attribute to the chosen link and match it with a second rule at eagerness <code>immediate</code>:</p>
 <pre class="sp-code"><code>{ "prerender": [{
     "where": { "and": [ &lt;the shell rule's where&gt;, { "selector_matches": "[data-intent]" } ] },
     "eagerness": "immediate" }] }</code></pre>
-<p>Chrome then does the rest: it fetches, merges the speculation with the moderate one for the same URL, and drops it when the tag comes off. Each arm keeps at most 2 tags, the same cap Chrome puts on moderate. The 50 ms hover is the whole of this:</p>
+<p>Chrome handles the fetch, merges it with any moderate speculation for the same URL, and drops it when the tag comes off. Each strategy keeps at most 2 tags, matching Chrome's cap on moderate. Here's the entire 50 ms hover script:</p>
 <pre class="sp-code"><code>let timer = 0, over = null;
 addEventListener("pointerover", (e) =&gt; {
   const a = e.target.closest?.("a[href]");
@@ -79,7 +80,7 @@ addEventListener("pointerover", (e) =&gt; {
   over = a;
   if (a) timer = setTimeout(() =&gt; mark(a), 50); // sets data-intent
 });</code></pre>
-<p>The predictor follows ForesightJS: 8 points of history, a straight line projected 120 ms ahead, and a hit test along it. ForesightJS clips that line against every registered element's rectangle, which means tracking each rectangle with observers. <code>elementFromPoint</code> asks the browser to hit-test instead, so nothing needs tracking:</p>
+<p>The predictor copies ForesightJS's approach: 8 cursor samples, a straight line projected 120 ms ahead, and a hit test along that line. ForesightJS clips that line against each registered element's rectangle, so it needs observers to track every rectangle. My version calls <code>elementFromPoint</code> so the browser runs the hit test directly, without tracking any element rectangles:</p>
 <pre class="sp-code"><code>// keep the last 8 pointer positions; velocity from the oldest to the newest
 const [x0, y0, t0] = pts[0], [x1, y1, t1] = pts[pts.length - 1];
 const vx = (x1 - x0) / (t1 - t0), vy = (y1 - y0) / (t1 - t0);
@@ -90,7 +91,7 @@ for (const f of [0, 1 / 3, 2 / 3, 1]) {
 }</code></pre>
 
 <h2>Try it</h2>
-<p>Move the cursor to one of the links below and click it. The dot marks where the predictor thinks the cursor will be in 120 ms. Nothing is fetched: the demo times each strategy's trigger against your click and draws the head start each would have had.</p>
+<p>Move your cursor to a link below and click it. The dot shows where the predictor projects your cursor 120 ms ahead. The demo times each strategy's trigger against your click and charts the head start without making network requests.</p>
 <div class="sp-demo">
   <div class="sp-pad" id="sp-pad">
     <button type="button" class="sp-link sp-at0" data-sp="/about">/about</button>
@@ -101,27 +102,33 @@ for (const f of [0, 1 / 3, 2 / 3, 1]) {
     <button type="button" class="sp-link sp-at5" data-sp="/coffee">/coffee</button>
     <span class="sp-dot" id="sp-dot" hidden></span>
   </div>
-  <div class="sp-out" id="sp-out"><p class="sp-hint" id="sp-hint">Waiting for a click. On a touch screen the only signal is the tap itself, so every strategy ties.</p></div>
+  <div class="sp-out" id="sp-out"><p class="sp-hint" id="sp-hint">Waiting for a click. On a touch screen, only the tap fires, so all 5 strategies tie.</p></div>
 </div>
 
 <h2>Results</h2>
-<p>Each trial loads the page in Chrome 157, picks a link with a seeded random number generator, and moves the cursor there along a minimum-jerk path with a slight bow and 1 px of jitter, timed by Fitts's law. The cursor rests 80 to 250 ms, then clicks. Every arm replays identical paths, so each comparison is paired: 40 trials on <code>/</code> and 25 on <code>/garage</code>. Chrome's <code>Preload</code> protocol events timestamp when each speculation starts.</p>
-<div class="sp-scroll"><table class="sp-table"><thead><tr><th>arm</th><th>HTML head start, ms</th><th>render head start, ms</th><th>wasted prerenders per click</th><th>wasted prefetches per click</th></tr></thead><tbody><tr><td>moderate (today)</td><td class="sp-n">87 / 105</td><td class="sp-n">87 / 104</td><td class="sp-n">0.05 / 0.04</td><td class="sp-n">0 / 0</td></tr><tr><td>predictor</td><td class="sp-n">352 / 380</td><td class="sp-n">352 / 380</td><td class="sp-n">0.53 / 0.84</td><td class="sp-n">0 / 0</td></tr><tr><td>prefetch tier</td><td class="sp-n">378 / 396</td><td class="sp-n">99 / 96</td><td class="sp-n">0.03 / 0.00</td><td class="sp-n">0.47 / 0.76</td></tr><tr><td>50 ms hover</td><td class="sp-n">271 / 271</td><td class="sp-n">271 / 271</td><td class="sp-n">0.10 / 0.20</td><td class="sp-n">0 / 0</td></tr><tr><td>combo</td><td class="sp-n">360 / 390</td><td class="sp-n">263 / 278</td><td class="sp-n">0.13 / 0.32</td><td class="sp-n">0.42 / 0.52</td></tr></tbody></table></div>
-<p class="sp-note">Medians, <code>/</code> then <code>/garage</code>. No arm missed the clicked link in any trial. The predictor and prefetch-tier rows come from a first run, the others from a second on the same paths; moderate's medians moved 2 to 13 ms between the runs and the 50 ms hover's 5 to 6 ms, which sets the noise floor for every row.</p>
-<p>Moderate's head start comes out about one click long because the cursor rarely rests 200 ms before a click, so pointerdown fires it. The 50 ms hover catches the slowdown at the end of the reach instead, and gains about 150 ms for 0.1 to 0.2 extra prerenders per click. The predictor gains about 230 ms more, and pays with roughly one wasted prerender for every two clicks. The prefetch tier splits the difference: the HTML leaves about 245 ms early while rendering waits for moderate, so its head start depends on what the page is waiting for. The combo stacks the two halves, and each keeps its own timing.</p>
+<p>For each trial, the test script loads the page in Chrome 157 and picks a link with a seeded random number generator. It then moves the cursor along a minimum-jerk path with a slight bow and 1 px of jitter, timed by Fitts's law.</p>
+<p>The cursor rests for 80 to 250 ms before clicking, and all 5 strategies replay the same paired paths: 40 trials on <code>/</code> and 25 on <code>/garage</code>. Chrome's <code>Preload</code> protocol events record when each speculation starts.</p>
+<div class="sp-scroll"><table class="sp-table"><thead><tr><th>strategy</th><th>HTML head start, ms</th><th>render head start, ms</th><th>wasted prerenders per click</th><th>wasted prefetches per click</th></tr></thead><tbody><tr><td>moderate (today)</td><td class="sp-n">87 / 105</td><td class="sp-n">87 / 104</td><td class="sp-n">0.05 / 0.04</td><td class="sp-n">0 / 0</td></tr><tr><td>predictor</td><td class="sp-n">352 / 380</td><td class="sp-n">352 / 380</td><td class="sp-n">0.53 / 0.84</td><td class="sp-n">0 / 0</td></tr><tr><td>prefetch tier</td><td class="sp-n">378 / 396</td><td class="sp-n">99 / 96</td><td class="sp-n">0.03 / 0.00</td><td class="sp-n">0.47 / 0.76</td></tr><tr><td>50 ms hover</td><td class="sp-n">271 / 271</td><td class="sp-n">271 / 271</td><td class="sp-n">0.10 / 0.20</td><td class="sp-n">0 / 0</td></tr><tr><td>combo</td><td class="sp-n">360 / 390</td><td class="sp-n">263 / 278</td><td class="sp-n">0.13 / 0.32</td><td class="sp-n">0.42 / 0.52</td></tr></tbody></table></div>
+<p class="sp-note">Values are medians (<code>/</code> then <code>/garage</code>), and no strategy missed the clicked link in any of the 65 trials. Run 1 produced the predictor and prefetch-tier rows, and run 2 produced the other 3 on the same paths. Between runs, moderate's medians shifted 2 to 13 ms and 50 ms hover shifted 5 to 6 ms (the noise floor).</p>
+<p>Because most trials finish before a 200 ms hover elapses, pointerdown triggers moderate with a head start of <data value="87 ms on /, 104 to 105 ms on /garage">about 1 click</data>. The 50 ms hover fires while the cursor slows down over the link and adds 166 to 184 ms over moderate, at 0.10 to 0.20 wasted prerenders per click (0.05 to 0.16 above moderate). The predictor adds another 81 to 109 ms over 50 ms hover (265 to 276 ms over moderate), at a cost of <data value="0.53 on /, 0.84 on /garage">0.53 to 0.84 wasted prerenders per click</data>.</p>
+<p>The prefetch tier splits fetching HTML from rendering the page: Chrome starts the HTML prefetch 378 to 396 ms before the click, while moderate triggers rendering at 96 to 99 ms. How much time that saves depends on whether the page is waiting on HTML or on rendering. The combo pairs the predictor's HTML prefetch with the 50 ms hover prerender, and each keeps its own timing.</p>
 
-<h2>What a wrong guess costs</h2>
+<h2>Cost of a wrong guess</h2>
 <div class="sp-scroll"><table class="sp-table"><thead><tr><th>page</th><th>HTML, KiB</th><th>whole page, KiB</th></tr></thead><tbody><tr><td><code>/</code></td><td class="sp-n">11.0</td><td class="sp-n">219.1</td></tr><tr><td><code>/about</code></td><td class="sp-n">1.6</td><td class="sp-n">34.6</td></tr><tr><td><code>/writing</code></td><td class="sp-n">3.8</td><td class="sp-n">40.3</td></tr><tr><td><code>/garage</code></td><td class="sp-n">19.4</td><td class="sp-n">112.8</td></tr><tr><td><code>/lwe</code></td><td class="sp-n">2.6</td><td class="sp-n">37.1</td></tr><tr><td><code>/reading</code></td><td class="sp-n">1.5</td><td class="sp-n">55.1</td></tr><tr><td><code>/coffee</code></td><td class="sp-n">3.5</td><td class="sp-n">38.0</td></tr><tr><td><code>/serendipity</code></td><td class="sp-n">3.2</td><td class="sp-n">46.0</td></tr><tr><td><code>/around</code></td><td class="sp-n">1.9</td><td class="sp-n">37.4</td></tr><tr><td><code>/dotfiles</code></td><td class="sp-n">8.5</td><td class="sp-n">42.7</td></tr></tbody></table></div>
-<p>A wasted prefetch costs the HTML, a median of about 3 KiB on these pages. A wasted prerender costs the whole page plus its render. The page totals come from an empty cache, so they overstate a prerender's bytes, since <code>nav.js</code> and <code>luna.css</code> are usually cached already, and they leave out render CPU. Even so, a wrong prerender runs about 10 times the price of a wrong prefetch.</p>
+<p>A wasted prefetch costs only the HTML, which is a median of <data value="3.35 KiB (1.5 to 19.4 KiB)">about 3 KiB</data> across these 10 pages. A wasted prerender costs the whole page (median <data value="41.5 KiB (34.6 to 219.1 KiB)">about 42 KiB</data> on an empty cache, about 12x the HTML median) plus the work to render it.</p>
+<p>Those empty-cache totals overstate a repeat visit's bytes because <code>nav.js</code> and <code>luna.css</code> are usually <a class="term" data-t="http-cache" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching" title="The browser's store of earlier responses, which it reuses instead of downloading again for as long as the server's cache headers allow." rel="external">cached</a> already, while leaving out the CPU time spent rendering. Even with those shared assets cached, a wrong prerender stays far pricier than a wrong prefetch.</p>
 
-<h2>The debugger switches prerender off</h2>
-<p>Chrome 157 refuses to prerender while any DevTools Protocol session is attached to the page, Playwright's included, and says so with <code>PrerenderingDisabledByDevTools</code>. The speculation falls back to a prefetch, and the page's timing entry reads <code>deliveryType: "navigational-prefetch"</code> with <code>activationStart</code> 0, exactly like an ordinary prefetch. The results above therefore time when each speculation starts. A separate run checked readiness: schedule the prerender from page JavaScript, detach, let the page navigate on its own, then reattach to read the timing entry. A prerendered page reports <code>"navigational-prefetch"</code> too, so only a nonzero <code>activationStart</code> tells the two apart.</p>
+<h2>DevTools disables prerendering</h2>
+<p>Chrome 157 disables prerendering whenever a <a class="term" data-t="cdp" href="https://chromedevtools.github.io/devtools-protocol/" title="The message protocol Chrome's developer tools use to inspect and control the browser. Automation libraries like Puppeteer use it too." rel="external">DevTools Protocol</a> session is attached, Playwright's included, and reports <code>PrerenderingDisabledByDevTools</code>. Each speculation falls back to a prefetch, so the timing entry shows <code>deliveryType: "navigational-prefetch"</code> with <code>activationStart</code> set to 0. Because DevTools blocks prerendering, the results above only time when each speculation starts.</p>
+<p>I ran a separate check for readiness by scheduling the prerender from page JavaScript, detaching DevTools, letting the page navigate, and reattaching to read the timing entry. Prerendered pages also report <code>"navigational-prefetch"</code>, so only a nonzero <code>activationStart</code> separates a prerender from a prefetch.</p>
 
-<h2>What TanStack contributes</h2>
-<p>TanStack Router preloads a route's code and loader data after 50 ms of hover (<code>defaultPreloadDelay</code>) and treats the result as fresh for 30 s (<code>preloadStaleTime</code>). A wrong guess there costs one JSON request, which is why pairing it with an eager predictor works. A wrong prerender costs a page. The prefetch tier and the combo carry the idea down to the platform: spend a few KiB on a weak signal, and save the render for a strong one. The 30 s window isn't copied here yet; removing a tag after 30 s would copy it.</p>
+<h2>TanStack Router's preload model</h2>
+<p>TanStack Router preloads a route's code and loader data after 50 ms of hover (<code>defaultPreloadDelay</code>) and keeps the result fresh for 30 s (<code>preloadStaleTime</code>). Because a wrong guess there costs 1 JSON request, pairing it with an eager predictor stays cheap. A wrong prerender costs a whole page.</p>
+<p>The prefetch tier and combo apply that split to <a class="term" data-t="speculation-rules" href="https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API" title="A browser API where a page lists links the browser may fetch or fully render ahead of time, so the next page appears instantly on click." rel="external">Speculation Rules</a>: prefetch <data value="median 3.35 KiB (1.5 to 19.4 KiB)">about 3 KiB</data> of HTML on a weak signal, and prerender on a strong one. I haven't replicated the 30 s freshness window yet, though removing the tag after 30 s would match it.</p>
 
-<h2>What production still has to say</h2>
-<p>Lab paths are smoother than hands, and every lab trial ends in a click, which is why moderate wastes almost nothing here and leaves 2 prerenders in 3 unused in the ledger. The lab also can't say whether today's prerenders finish before the click. <a href="https://github.com/oddharsh/site/pull/1671" rel="external">PR 1671</a> makes <code>nav.js</code> report how far each prerender got at activation: <code>complete</code>, <code>interactive</code>, <code>early</code> or <code>prefetch</code>. If most read <code>complete</code>, moderate already starts in time and every arm here only adds waste. A real share of <code>early</code> or <code>interactive</code> points at the 50 ms hover first, since it buys about 150 ms with the fewest extra prerenders.</p>
+<h2>Checking readiness in production</h2>
+<p>Cursor paths in the lab are smoother than real mouse movement, and every trial ends in a click. In the lab, moderate wastes 0.04 to 0.05 prerenders per click; in the production ledger, <data value="240 of 363 (66.1%)">2 in 3</data> go unused. These lab runs also don't measure whether today's prerenders finish before the click.</p>
+<p><a href="https://github.com/oddharsh/site/pull/1671" rel="external">PR 1671</a> updated <code>nav.js</code> to report each prerender's state at activation: <code>complete</code>, <code>interactive</code>, <code>early</code>, or <code>prefetch</code>. If most activations report <code>complete</code>, moderate already starts early enough and any new strategy only adds waste. If <code>early</code> or <code>interactive</code> shows up often, I'll test the 50 ms hover first because it adds 166 to 184 ms with the fewest extra prerenders.</p>
     <section id="luq" aria-label="understanding check"></section>
   </main>
   <div class="xp-statusbar"><span>garage</span><span>watching</span><span>2026-11-14</span></div>
@@ -204,95 +211,95 @@ for (const f of [0, 1 / 3, 2 / 3, 1]) {
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Five questions on where the head start comes from, and one on the trap in measuring it.",
+  "intro": "5 questions on how these strategies buy time, what wrong guesses cost, and how DevTools skews lab runs.",
   "questions": [
     {
-      "q": "Why does moderate's head start come out at about one click's length?",
+      "q": "Why is moderate's head start only about 1 click long?",
       "options": [
         {
-          "t": "The cursor rarely rests 200 ms before a click, so pointerdown fires it.",
+          "t": "Most clicks finish before a 200 ms hover elapses, so pointerdown triggers it.",
           "ok": true,
-          "why": "Right. People slow down onto a link and click, so the 200 ms hover rarely completes and moderate starts at pointerdown, about 70 to 100 ms before the click."
+          "why": "Right. Visitors usually click before 200 ms is up, so moderate starts at pointerdown, 87 to 105 ms before the click in the lab."
         },
         {
-          "t": "Chrome holds every moderate prerender until the main thread has gone idle.",
-          "why": "Moderate has no idle gate. Its two triggers are a 200 ms hover and pointerdown, and the lab saw the second one."
+          "t": "Chrome holds every moderate prerender until the browser's main thread goes idle.",
+          "why": "Moderate has no idle gate. Its 2 triggers are a 200 ms hover and pointerdown, and the lab hit pointerdown."
         },
         {
-          "t": "A moderate prerender waits for the current page's images to finish.",
-          "why": "Speculation doesn't wait on the current page's images. The trigger is pointer behavior on the link itself."
+          "t": "A moderate prerender waits for images on the current page to load.",
+          "why": "Speculation doesn't wait for images on the current page. It triggers from pointer activity on the link."
         }
       ]
     },
     {
-      "q": "In the prefetch-tier arm the HTML leaves 378 ms early but rendering starts 99 ms early. Why the gap?",
+      "q": "On /, the prefetch-tier HTML prefetch starts 378 ms early while rendering starts 99 ms early. Why do those 2 numbers differ?",
       "options": [
         {
-          "t": "Chrome throttles any prerender that starts from an already existing prefetch.",
-          "why": "Chrome reuses the prefetched HTML when the prerender starts. The prerender's start time is set by its own trigger."
+          "t": "Chrome delays any prerender that upgrades from an existing HTML prefetch.",
+          "why": "Chrome reuses the prefetched HTML once the prerender starts. The prerender's own trigger sets when rendering begins."
         },
         {
-          "t": "The predictor's rule only fetches HTML, and the render waits for moderate.",
+          "t": "The predictor rule only prefetches HTML, while rendering waits for moderate.",
           "ok": true,
-          "why": "Right. Two rules at two strengths: the weak signal pays for a download and the strong one for the render."
+          "why": "Right. The prefetch tier pairs 2 rules: the predictor prefetches HTML on a weak signal, and moderate prerenders on a strong one."
         },
         {
-          "t": "Parsing the prefetched HTML took the remaining 279 ms on this machine.",
-          "why": "Both numbers are trigger times measured from Chrome's Preload events. Parsing time doesn't enter either one."
+          "t": "Parsing the prefetched HTML took the remaining 279 ms on that machine.",
+          "why": "Both numbers are trigger timestamps from Chrome's Preload events. Parsing the HTML isn't part of either number."
         }
       ]
     },
     {
-      "q": "Why does an eager predictor suit TanStack Router better than it suits a prerender?",
+      "q": "Why does an eager cursor predictor fit TanStack Router better than full-page prerendering?",
       "options": [
         {
-          "t": "TanStack cancels a wrong preload before any of its bytes leave the browser.",
-          "why": "A TanStack preload runs the route's loader, which makes real requests. It just keeps them small."
+          "t": "TanStack cancels a wrong preload before any bytes leave the visitor's browser.",
+          "why": "A TanStack preload runs the route's loader and makes real network requests. Those requests are small."
         },
         {
-          "t": "TanStack only preloads routes that the visitor has opened before.",
-          "why": "TanStack's intent strategy fires on hover after 50 ms, whether or not the route was visited."
+          "t": "TanStack only preloads routes that you've already opened.",
+          "why": "TanStack's intent strategy fires after 50 ms of hover whether you've visited the route or not."
         },
         {
-          "t": "A wrong preload costs a JSON request, and a wrong prerender a whole page.",
+          "t": "A wrong preload costs 1 JSON request, while a wrong prerender costs a page.",
           "ok": true,
-          "why": "Right. The predictor makes the same mistakes in both setups. What differs is the price of each one."
+          "why": "Right. The predictor makes the same wrong guesses in both setups; the difference is what each miss costs."
         }
       ]
     },
     {
-      "q": "A lab run shows every speculated page delivered as a prefetch, never a prerender. What do you suspect first?",
+      "q": "A lab run reports every speculated page as a prefetch with activationStart 0. What should you check first?",
       "options": [
         {
-          "t": "A DevTools Protocol session on the page, which turns prerender off.",
+          "t": "An attached DevTools Protocol session, which disables prerendering.",
           "ok": true,
-          "why": "Right. Chrome 157 reports PrerenderingDisabledByDevTools and falls back to the prefetch, so the timing entry looks like an ordinary one."
+          "why": "Right. Chrome 157 logs PrerenderingDisabledByDevTools and falls back to a prefetch, so the timing entry matches a normal prefetch."
         },
         {
-          "t": "The pages arrived without a Cache-Control header the browser could use.",
-          "why": "Speculation doesn't need a cache header to prerender a same-origin page. The fallback here comes from the browser's own policy."
+          "t": "The pages arrived without a Cache-Control header that Chrome accepts.",
+          "why": "Chrome doesn't need a Cache-Control header to prerender a same-origin page. Attaching DevTools triggers the fallback."
         },
         {
-          "t": "The rule's eagerness is set to moderate where it should read eager.",
-          "why": "Eagerness changes when a speculation starts. It doesn't turn a prerender into a prefetch."
+          "t": "The rule's eagerness is set to moderate when it needs to be set to eager.",
+          "why": "Eagerness changes when a speculation starts. It doesn't downgrade a prerender into a prefetch."
         }
       ]
     },
     {
-      "q": "Which production result would make every new arm here a loss?",
+      "q": "Which production result from PR 1671 would make all 4 new strategies a net loss?",
       "options": [
         {
-          "t": "Most activations read early, with nav.js still unparsed at the click.",
-          "why": "That result says prerenders start too late, which is the case an earlier trigger helps."
+          "t": "Most activations report early, meaning that nav.js wasn't parsed before the click.",
+          "why": "That means prerenders are starting too late, which is when an earlier trigger helps."
         },
         {
-          "t": "The ledger's activation rate climbs from about 34% to 50% on its own.",
-          "why": "A higher rate means the current guesses get used more often. It says nothing about whether they finish in time."
+          "t": "The ledger's activation rate climbs from 34% to 50% on its own.",
+          "why": "A higher activation rate means more guesses get used, without showing whether those prerenders finish before the click."
         },
         {
-          "t": "Nearly every activation reads complete under today's moderate rule.",
+          "t": "Most activations already report complete under today's moderate rule.",
           "ok": true,
-          "why": "Right. If prerenders already finish before the click, starting earlier only adds wasted speculations."
+          "why": "Right. If moderate prerenders already finish before the click, starting earlier only adds wasted speculations."
         }
       ]
     }
