@@ -228,6 +228,7 @@ export const EXACT_ROUTES = [
   { path: "/bot", cacheable: true },
   // the trust pages (trust.ts): fixed documents baked at deploy, one row each
   { path: "/about", cacheable: true },
+  { path: "/now", cacheable: true },
   { path: "/contact", cacheable: true },
   { path: "/privacy", cacheable: true },
   { path: "/developers", cacheable: true },

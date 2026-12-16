@@ -391,6 +391,12 @@ export const AGENT_SURFACES = [
     "description": "Who runs aadhar.sh: Aadharsh Pannirselvam, researcher and investor at Archetype, and what the site holds."
   },
   {
+    "path": "/now",
+    "title": "Now",
+    "mimeType": "text/html",
+    "description": "What Aadharsh Pannirselvam is doing now: tinkering, open source, tooling and investing, with the date it was last true."
+  },
+  {
     "path": "/contact",
     "title": "Contact",
     "mimeType": "text/html",

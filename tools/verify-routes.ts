@@ -573,6 +573,7 @@ const ROUTES = [
   { path: "/about/", status: 301, location: "/about" },
   // a slashed miss gets one 404, not a 301 to a second one
   { path: "/no-such-page/", status: 404 },
+  { path: "/now", status: 200, ct: "text/html", marker: "nownownow.com" },
   { path: "/contact", status: 200, ct: "text/html", marker: "coffee@aadhar.sh" },
   { path: "/privacy", status: 200, ct: "text/html", marker: "serendipity-uid" },
   { path: "/developers", status: 200, ct: "text/html", marker: "/openapi.json" },

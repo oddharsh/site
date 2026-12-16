@@ -356,6 +356,8 @@ Errors are JSON with at least an `error` sentence, and most add a `code`.
 ## Identity
 
 - [/about](https://aadhar.sh/about): Who runs the site, and what it holds.
+- [/now](https://aadhar.sh/now): What I'm working on, and the date that was
+  last true.
 - [/contact](https://aadhar.sh/contact): Email, coffee, security reports, and
   the crawler's opt-out.
 - [/privacy](https://aadhar.sh/privacy): What a visit leaves behind, read from

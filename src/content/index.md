@@ -5,7 +5,8 @@ NY based venture firm focused on all things programmable. I'm broadly interested
 in how machines access, browse, and learn from the internet and its resources, as
 well as applied cryptography and privacy tech: FHE, MPC, zero-knowledge proofs and
 TEEs. [This site](https://aadhar.sh) is where I keep my photos, my writing, demos,
-and explainers I build, generate, and play with to learn stuff. More [about me](https://aadhar.sh/about).
+and explainers I build, generate, and play with to learn stuff. More [about me](https://aadhar.sh/about),
+and what I'm doing [now](https://aadhar.sh/now).
 
 **Always under construction.**
 
@@ -62,6 +63,7 @@ archive is browsable at `/photos`, and machine-readable at
 ---
 
 © 2026 Aadharsh Pannirselvam · [about](https://aadhar.sh/about) ·
+[now](https://aadhar.sh/now) ·
 [contact](https://aadhar.sh/contact) · [privacy](https://aadhar.sh/privacy) ·
 [developers](https://aadhar.sh/developers) · Best viewed in any browser made
 since 2001.

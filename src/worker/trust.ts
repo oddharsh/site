@@ -1,6 +1,11 @@
-// trust.ts: /about, /contact, /privacy and /developers.
+// trust.ts: /about, /now, /contact, /privacy and /developers.
 //
-// The four pages an agent (or a person) checks before trusting a site: who runs
+// /now is the odd one out: what the owner is doing, which goes stale where the
+// others don't. Its date is the now-page record in claims.json, so
+// contract-every-claim-has-a-fresh-record fails once nobody has re-read it for
+// 180 days. Only the owner can say it's still true; don't bump the date for them.
+//
+// The other four are the pages an agent (or a person) checks before trusting a site: who runs
 // it, how to reach them, what a visit leaves behind, and how to call it from
 // code. Each is a fixed document, rendered at deploy by build.ts beside
 // /bot.html and served through serveBuiltPage.
@@ -11,6 +16,7 @@
 // generated from these pages at build (gen-md-twins.ts, generated tier), so
 // there is no second copy to drift. A claim on /privacy with no constant
 // behind it names the module that makes it true.
+import { CLAIMS, claimTitle } from "./claims.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { html } from "./lib/html.ts";
 import type { Html } from "./lib/html.ts";
@@ -35,7 +41,7 @@ function years(seconds: number): string {
   return words[n];
 }
 
-// The /bot page's document style, shared by all four.
+// The /bot page's document style, shared by all five.
 const CSS = `/*min*/
   h2 { font-family: var(--font-caption); font-size: var(--text-h2); color: var(--blue-40); margin: 16px 0 6px; font-weight: bold; line-height: 1.3; }
   h2::after { content: ""; display: block; height: 1px; background: var(--rule); margin-top: 8px; }
@@ -56,6 +62,7 @@ const FOOTER = html`
     <footer>
       &larr; <a href="/">aadhar.sh</a> &middot;
       <a href="/about">about</a> &middot;
+      <a href="/now">now</a> &middot;
       <a href="/contact">contact</a> &middot;
       <a href="/privacy">privacy</a> &middot;
       <a href="/developers">developers</a> &middot;
@@ -91,7 +98,7 @@ export function renderAboutPage() {
       <a href="https://www.archetype.fund/" rel="external">Archetype</a>, a venture firm
       focused on all things programmable, and I build this site by hand (and prompt) in
       the meantime as a way of learning about web technologies and where engineering is
-      culturally heading.
+      culturally heading. What I'm working on this season is at <a href="/now">/now</a>.
     </p>
 
     <h2>Work</h2>
@@ -136,6 +143,82 @@ export function renderAboutPage() {
       <a href="https://open.spotify.com/user/aadharsh2010" rel="external me">Spotify</a>
       and <a href="https://app.ens.domains/aadharsh.eth" rel="external me">aadharsh.eth</a>.
       To reach me, see <a href="/contact">/contact</a>.
+    </p>
+`,
+  });
+}
+
+const NOW_CLAIM = "now-page";
+
+/** /now's record in claims.json, and the day it was last true, YYYY-MM-DD. */
+export function nowPageRecord() {
+  const record = CLAIMS.get(NOW_CLAIM);
+  if (record?.check.kind !== "measured") throw new Error(`trust: ${NOW_CLAIM} needs a measured record in claims.json, because /now prints its date`);
+  return { record, day: record.check.on };
+}
+
+export function renderNowPage() {
+  const { record, day } = nowPageRecord();
+  const shown = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+  return page({
+    route: "/now",
+    title: "What Aadharsh Pannirselvam is doing now",
+    description: "What Aadharsh Pannirselvam is doing now: tinkering, open source, tooling and investing, with the date it was last true.",
+    body: html`
+    <h1>Now</h1>
+    <p class="lede">
+      What I'm doing <span class="claim" data-claim="${record.id}" title="${claimTitle(record)}">right now</span> is a whole lot of
+      tinkering, open source work, building tooling, and investing in the smartest people I
+      meet doing things that seem interesting or valuable!
+    </p>
+    <p>From New York, updated <time datetime="${day}">${shown}</time>.</p>
+
+    <h2>Tinkering</h2>
+    <ul>
+      <li>JavaScript and CSS minifiers, to learn what each engine knows that the others don't.</li>
+      <li>AV2, the image and video codec after AV1. <a href="/garage/av2">/garage/av2</a> decodes its stills in your browser.</li>
+      <li>Shared compression dictionaries, which started with <a href="/garage/dictionary">one that workerd dropped</a>.</li>
+      <li>Model checkers. I pointed one at my own coffee bookings and <a href="/garage/coffee-races">it found races</a>.</li>
+      <li><a href="/lwe/dac">DACs</a> and tube amps.</li>
+    </ul>
+
+    <h2>Open source</h2>
+    <p>
+      Mostly <a href="https://github.com/cloudflare/workerd" rel="external">workerd</a>,
+      <a href="https://github.com/oven-sh/bun" rel="external">Bun</a>,
+      <a href="https://github.com/paradigmxyz/centaur" rel="external">Centaur</a> and
+      <a href="https://github.com/driceroland/Search" rel="external">Search</a>, a browser.
+      The rest is on <a href="https://github.com/oddharsh" rel="external me">GitHub</a>.
+    </p>
+    <p>
+      I'm also, technically, the first author on Chromium. Its
+      <a href="https://chromium.googlesource.com/chromium/src/+/refs/heads/main/AUTHORS" rel="external">AUTHORS file</a>
+      is alphabetical.
+    </p>
+
+    <h2>Tooling</h2>
+    <ul>
+      <li>Archie, Archetype's Slack agent, built on Centaur.</li>
+      <li><a href="https://github.com/oddharsh/houseguest" rel="external">houseguest</a>, which helps coding agents send pull requests that fit the repo they're visiting.</li>
+      <li>This site, and the checks that keep it honest. <a href="/garage/controls">/garage/controls</a> shows each one can still fail.</li>
+    </ul>
+
+    <h2>Investing</h2>
+    <p>
+      At <a href="https://www.archetype.fund/" rel="external">Archetype</a>. If you're making
+      something interesting or valuable, <a href="/coffee">grab a coffee</a> with me.
+    </p>
+
+    <h2>Between updates</h2>
+    <p>
+      These move on their own: what I'm <a href="/reading">reading</a>, what I'm
+      <a href="/rn">listening to</a>, <a href="/photos">photos</a>, and
+      <a href="/updates">changes to this site</a>.
+    </p>
+
+    <p>
+      This is a <a href="https://nownownow.com/about" rel="external">now page</a>.
+      <a href="/about">/about</a> covers who I am the rest of the time.
     </p>
 `,
   });

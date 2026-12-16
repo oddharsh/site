@@ -1123,6 +1123,23 @@
       }
     },
     {
+      "path": "/now",
+      "title": "Now",
+      "section": "identity",
+      "kind": "page",
+      "description": "What Aadharsh Pannirselvam is doing now: tinkering, open source, tooling and investing, with the date it was last true.",
+      "hint": "what I'm working on, and when that was last true",
+      "flags": {
+        "run": false,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": false,
+        "agents": true,
+        "searchIndex": true,
+        "webmention": false
+      }
+    },
+    {
       "path": "/contact",
       "title": "Contact",
       "section": "identity",
