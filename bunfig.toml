@@ -178,6 +178,7 @@ ignorePatterns = [
   "src/client/lwe/ask.ts",
   "lwe-ask/src/passages.ts",
   "tools/fixtures/twins/**",
+  ".claude/code-review/eval/**",
   "**/bun.lock",
 ]
 
