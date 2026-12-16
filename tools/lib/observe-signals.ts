@@ -42,7 +42,7 @@
 export type Reading = { kind: "read"; count: number; last: string | null; recent?: number } | { kind: "unreadable"; reason: string };
 
 // The Issues route as three Cloudflare lists, in the shapes the API returns:
-// `cf observability issues automations list`, `cf alerting policies list` and
+// `cf o11y issues automations list`, `cf alerting policies list` and
 // `cf alerting destinations webhooks list`.
 // Read 2026-11-28 from the first dashboard-made route: the automation names its
 // policy as `ansPolicyId`, and the Issues dashboard's Claude Code destination

@@ -291,8 +291,8 @@ skips it.
     Checked by: `tools/tests/contract-the-bun-pin-is-declared-once.test.ts`.
 
 50. **`cf workers versions create` provisions, and no flag turns it off.**
-    Audited on cf 1.0.0-beta.12 (2026-10-05), re-audited on the tree pin
-    1.0.0-rc.7 (2026-12-06). The site publishes through cf since 2026-12-06:
+    Audited first on 2026-10-05, last on the tree pin 1.1.0 (2026-12-15).
+    The site publishes through cf since 2026-12-06:
     `tools/build.ts` step 9 bundles the Worker, `tools/lib/build-output.ts`
     lays it out as the Build Output tree, and `cf ... --prebuilt` uploads it, so cf never
     delegates to wrangler on that path. `cf deploy` takes
@@ -304,18 +304,18 @@ skips it.
     bucket `config/infra.json` declares, and a binding type it has no rule for
     fails. What it can't see: an r2 bucket declared in infra.json but deleted
     from the account gets re-created by a branch upload.
-    `cf build` and `cf dev` still delegate to wrangler, and the tests and
-    `routes:check` still use wrangler as a library, so the wrangler pin stays.
-    `gen-runtime-types` left it on 2026-12-07: the runtime types come from the
-    root workerd pin and cf-garage's `Env` from `@cloudflare/config`. Account work goes through `tools/lib/cf.ts` on
-    beta.12 (rc.7 dropped 5 subcommands it calls), with two exceptions. The photo
-    upload stays on `wrangler r2 object put`, because `cf r2 objects put
-    --dry-run` shows `/` in a key sent as `%2F`, and R2's API says slashes
-    must go literally.
+    Publishing and account work both run the one cf that `bun.lock` pins,
+    through `tools/lib/cf.ts`. cf renames subcommands between releases (rc.7
+    dropped 5 that beta.12 had), so a test reads the installed cf's command
+    manifest and fails when a caller names a command or flag it lacks.
+    The wrangler pin stays for the callers
+    `contract-wrangler-runs-only-where-cf-cannot.test.ts` lists, and for the
+    photo upload: `cf r2 objects put --dry-run` still shows `/` in a key sent
+    as `%2F` (1.1.0, 2026-12-15), and R2's API says slashes must go literally.
     The Workers AI evals keep `wrangler auth token`, because cf has no command
     that prints its token. Re-audit when `versions create` ships a
     no-provision switch.
-    Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`.
+    Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`, `tools/tests/contract-the-cf-helper-reads-what-the-config-declares.test.ts`.
 
 51. **A Rust compiler bump can fail strict Clippy on unchanged source.**
     Rust 1.99 adds `chunks_exact_to_as_chunks`; fixed-size pixel loops use

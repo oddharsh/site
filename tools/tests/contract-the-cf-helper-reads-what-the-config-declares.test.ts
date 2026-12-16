@@ -1,5 +1,5 @@
 // ── tools/lib/cf.ts names the same resources the site config does ───────────
-import { ROOT, assert, readFile, test } from "./contract-shared.ts";
+import { ROOT, assert, readFile, readdir, test } from "./contract-shared.ts";
 import { CF_ACCOUNT, CF_ENTRY, D1, installedCfCommand } from "../lib/cf.ts";
 
 // `cf d1 query` takes a database id where wrangler took the name, so the helper
@@ -26,4 +26,52 @@ test("cf runs the root's exact, lockfile-pinned CLI under node", async () => {
   assert.equal(cmd, process.versions.bun ? "node" : process.execPath);
   assert.equal(CF_ENTRY, new URL("node_modules/cf/bin/cf", ROOT).pathname);
   assert.deepEqual(argv, [CF_ENTRY, "schema", "builds", "workers", "get"]);
+});
+
+// Gotcha 50. cf renames subcommands between releases: 1.0.0-rc.7 dropped 5 that the
+// account tools called on beta.12, and a workstation tool finds out only when
+// somebody runs it. cf publishes its command tree as JSON, so a cf bump that
+// breaks a caller fails here instead.
+type CfCall = { path: string; flags: string[] };
+
+/** Every cf call written as an array literal: its leading words and its flags. */
+function cfCalls(source: string): CfCall[] {
+  return [...source.matchAll(/\b(?:cf|cfOrDie|installedCfCommand)\(\[((?:\s*"[a-z0-9-]+",?)+)([^\n]*)/g)].map(([, head, rest]) => {
+    const words = [...head.matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
+    const firstFlag = words.findIndex((w) => w.startsWith("--"));
+    const path = firstFlag === -1 ? words : words.slice(0, firstFlag);
+    const flags = [...(head + rest).matchAll(/"--([a-z0-9-]+)(?:=[^"]*)?"/g)].map((m) => m[1]);
+    return { path: path.join(" "), flags };
+  });
+}
+
+test("the cf call matcher reads the shapes tools use", () => {
+  assert.deepEqual(cfCalls(`await cf(["d1", "query", databaseId, "--sql", sql]);`), [{ path: "d1 query", flags: ["sql"] }]);
+  assert.deepEqual(cfCalls(`...installedCfCommand(["workers", "types", "--include-runtime=false"])`), [{ path: "workers types", flags: ["include-runtime"] }]);
+  assert.deepEqual(cfCalls(`await cf("/accounts")`), []);
+});
+
+test("every cf command and flag a tool passes exists in the pinned cf", async () => {
+  const manifest = JSON.parse(await readFile(new URL("node_modules/cf/dist/_meta/commands.json", ROOT), "utf8"));
+  const flagsOf = new Map<string, Set<string>>(
+    manifest.commands.map((c: { fullPath: string[]; options?: { name: string; alias?: string | string[] }[] }) => [
+      c.fullPath.join(" "),
+      new Set((c.options ?? []).flatMap((o) => [o.name, ...[o.alias ?? []].flat()])),
+    ]),
+  );
+  const checked = new Set<string>();
+  const missing: string[] = [];
+  for (const dir of ["tools", "tools/lib"]) {
+    for (const name of await readdir(new URL(`${dir}/`, ROOT))) {
+      if (!name.endsWith(".ts")) continue;
+      for (const { path, flags } of cfCalls(await readFile(new URL(`${dir}/${name}`, ROOT), "utf8"))) {
+        checked.add(path);
+        const known = flagsOf.get(path);
+        if (!known) missing.push(`${dir}/${name}: cf ${path}`);
+        else for (const flag of flags) if (!known.has(flag)) missing.push(`${dir}/${name}: cf ${path} --${flag}`);
+      }
+    }
+  }
+  assert.ok(checked.has("workers deployments create") && checked.has("d1 query"), "control: the scan found deploy:promote's and d1Rows' calls");
+  assert.deepEqual(missing, [], "the pinned cf has no such command or flag. Find the new name with `bun run cf cli search` and update the caller.");
 });
