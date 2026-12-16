@@ -679,6 +679,8 @@ const ROUTES = [
   { path: "/dotfiles", status: 200, ct: "text/html", marker: "Advanced settings:" },
   { path: "/dotfiles.md", status: 200, ct: "text/markdown", marker: "How this list was made", encoding: "br" },
   { path: "/dotfiles/macos.sh", status: 200, ct: "text/plain", marker: "log out and back in for the rest" },
+  { path: "/friends", status: 200, ct: "text/html", marker: "Go click around their sites" },
+  { path: "/friends.md", status: 200, ct: "text/markdown", marker: "Go click around their sites", encoding: "br" },
   // The brotli q11 twins for static text assets, one row per routing shape that
   // reaches servePrecompressedAsset, since each is a different way for a twin to be
   // built and then not served. feed.xml is the control for the design decision in

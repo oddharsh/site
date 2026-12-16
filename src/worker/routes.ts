@@ -207,10 +207,13 @@ export const EXACT_ROUTES = [
   { path: "/rn" },
   // carries an extension, so the asset layer would answer first and 404 it
   { path: "/rn.md" },
-  { path: "/rn/tracks", cacheable: true },
-  { path: "/rn/tracks.html", cacheable: true },
-  { path: "/rn/admin" },
-  { path: "/rn/set", methods: ["GET", "POST"] },
+  // "/rn/*" FOLDED these four and /rn/art/* 2026-12-15, five rows to one, when
+  // /friends and /now landed together and made 101. Nothing static lives under
+  // /rn/ (no public/rn, no src/pages/rn).
+  { path: "/rn/tracks", claim: ["/rn/*"], cacheable: true },
+  { path: "/rn/tracks.html", claim: ["/rn/*"], cacheable: true },
+  { path: "/rn/admin", claim: ["/rn/*"] },
+  { path: "/rn/set", methods: ["GET", "POST"], claim: ["/rn/*"] },
 
   // Pixel Peeper's pooled picks (pixel-peeper-crowd.ts). Both sit under the
   // section's own "/pixel-peeper/*" claim, so they cost no allowlist row. The
@@ -336,7 +339,7 @@ export const PREFIX_ROUTES = [
     label: "/rn/art/<hash>-<width>-<v>.<ext>",
     match: (pathname: string) => pathname.startsWith("/rn/art/"),
     probe: "/rn/art/0123456789abcdef-160-1.jpg",
-    claim: ["/rn/art/*"],
+    claim: ["/rn/*"],
   },
   {
     label: "/images/meta/<stem>.json",
@@ -433,6 +436,12 @@ export const PREFIX_ROUTES = [
     match: (pathname: string) => pathname === "/dotfiles" || pathname.startsWith("/dotfiles/"),
     probe: "/dotfiles",
     claim: ["/dotfiles", "/dotfiles/*"],
+  },
+  {
+    label: "/friends",
+    match: (pathname: string) => pathname === "/friends" || pathname.startsWith("/friends/"),
+    probe: "/friends",
+    claim: ["/friends", "/friends/*"],
   },
   {
     // the content-hashed shell, worker-first to hand out the q11 twin. The `.br`
