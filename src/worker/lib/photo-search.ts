@@ -84,6 +84,13 @@ type FieldIndex = {
 // `fields` is in PHOTO_FIELD_WEIGHTS order; row i is stems[i].
 export type PhotoSearchIndex = { stems: string[]; words: number; fields: FieldIndex[] };
 
+const EXPANSION_FIELD_INDEX = 4; // ["expansion", 3] in PHOTO_FIELD_WEIGHTS
+const ENCODER = new TextEncoder();
+const DECODER = new TextDecoder();
+
+/** Whether the index carries offline semantic expansion terms (images/semantics.json). */
+export const indexHasSemantic = (index: PhotoSearchIndex): boolean => (index.fields[EXPANSION_FIELD_INDEX]?.tokens.length ?? 0) > 0;
+
 // terms() in lib/text.ts splits a query on the same class.
 const NON_WORD_RUN = /[^\p{L}\p{N}]+/u;
 
@@ -135,7 +142,7 @@ export function encodePhotoSearchIndex(index: PhotoSearchIndex): Uint8Array<Arra
   const strings = [...index.stems, ...index.fields.flatMap((field) => [...field.tokens, ...field.values])];
   const head = [index.stems.length, ...index.fields.flatMap((field) => [field.tokens.length, field.values.length]), ...strings.map((s) => s.length)];
   const rowWords = index.fields.reduce((n, field) => n + field.tokenRows.length + field.valueRows.length, 0);
-  const text = new TextEncoder().encode(strings.join(""));
+  const text = ENCODER.encode(strings.join(""));
   const out = new Uint8Array((head.length + rowWords) * 4 + text.length);
   const u32 = new Uint32Array(out.buffer, 0, head.length + rowWords);
   u32.set(head);
@@ -158,10 +165,14 @@ export function decodePhotoSearchIndex(buffer: ArrayBuffer): PhotoSearchIndex {
   const counts = PHOTO_FIELD_WEIGHTS.map(() => [u32[at++], u32[at++]]);
   const lengths = u32.subarray(at, (at += counts.reduce((n, [tokens, values]) => n + tokens + values, photos)));
   const rows = counts.map(([tokens, values]) => [u32.subarray(at, (at += tokens * words)), u32.subarray(at, (at += values * words))]);
-  const text = new TextDecoder().decode(new Uint8Array(buffer, at * 4));
+  const text = DECODER.decode(new Uint8Array(buffer, at * 4));
   let cursor = 0;
   let next = 0;
-  const take = (n: number) => Array.from({ length: n }, () => text.slice(cursor, (cursor += lengths[next++])));
+  const take = (n: number) => {
+    const out = new Array<string>(n);
+    for (let i = 0; i < n; i++) out[i] = text.slice(cursor, (cursor += lengths[next++]));
+    return out;
+  };
   const stems = take(photos);
   const fields = counts.map(([tokens, values], f) => ({ tokens: take(tokens), tokenRows: rows[f][0], values: take(values), valueRows: rows[f][1] }));
   return { stems, words, fields };
@@ -286,12 +297,14 @@ export function rankPhotoRows(index: PhotoSearchIndex, queryTermList: string[], 
     return perField;
   });
   const scored: { stem: string; score: number; hits: number; matched: FieldName[] }[] = [];
-  index.stems.forEach((stem, row) => {
-    if (!has(candidates, row)) return;
+  const stems = index.stems;
+  for (let row = 0; row < stems.length; row++) {
+    if (!has(candidates, row)) continue;
     let score = 0;
     let hits = 0;
     const matched: FieldName[] = [];
-    for (const perField of termRows) {
+    for (let t = 0; t < termRows.length; t++) {
+      const perField = termRows[t];
       let best = 0;
       let bestField: FieldName | null = null;
       for (let f = 0; f < perField.length; f++) {
@@ -307,17 +320,27 @@ export function rankPhotoRows(index: PhotoSearchIndex, queryTermList: string[], 
       hits += 1;
       if (!matched.includes(bestField)) matched.push(bestField);
     }
-    if (hits) scored.push({ stem, score, hits, matched });
-  });
+    if (hits) scored.push({ stem: stems[row], score, hits, matched });
+  }
   return { scored, common };
+}
+
+// Every row in the index marked as a candidate (avoids allocating a Set when no structured filters ran).
+export function allRows(index: PhotoSearchIndex): Uint32Array {
+  const rows = new Uint32Array(index.words);
+  const fullWords = index.stems.length >>> 5;
+  for (let w = 0; w < fullWords; w++) rows[w] = 0xffffffff;
+  const rem = index.stems.length & 31;
+  if (rem) rows[fullWords] = (1 << rem) - 1;
+  return rows;
 }
 
 // The candidate row set for a list of stems, e.g. the ones queryPhotos' filters kept.
 export function rowsOf(index: PhotoSearchIndex, stems: Iterable<string>): Uint32Array {
   const wanted = new Set(stems);
   const rows = new Uint32Array(index.words);
-  index.stems.forEach((stem, row) => {
-    if (wanted.has(stem)) rows[row >>> 5] |= 1 << (row & 31);
-  });
+  for (let row = 0; row < index.stems.length; row++) {
+    if (wanted.has(index.stems[row])) rows[row >>> 5] |= 1 << (row & 31);
+  }
   return rows;
 }

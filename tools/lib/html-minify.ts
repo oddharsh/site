@@ -163,14 +163,14 @@ const OMIT_BEFORE: Record<string, (next: string) => boolean> = {
   p: (n) => P_CLOSERS.has(n),
   option: (n) => n === "option" || n === "optgroup",
   optgroup: (n) => n === "optgroup",
-  tr: (n) => n === "tr",
-  td: (n) => n === "td" || n === "th",
-  th: (n) => n === "td" || n === "th",
+  tr: (n) => n === "tr" || n === "thead" || n === "tbody" || n === "tfoot",
+  td: (n) => n === "td" || n === "th" || n === "tr" || n === "thead" || n === "tbody" || n === "tfoot",
+  th: (n) => n === "td" || n === "th" || n === "tr" || n === "thead" || n === "tbody" || n === "tfoot",
   thead: (n) => n === "tbody" || n === "tfoot",
   tbody: (n) => n === "tbody" || n === "tfoot",
   head: (n) => n === "body",
 };
-const OMIT_AT_END = new Set(["li", "dt", "dd", "option", "optgroup", "tr", "td", "th", "tbody", "body", "html"]);
+const OMIT_AT_END = new Set(["li", "dt", "dd", "option", "optgroup", "tr", "td", "th", "tbody", "tfoot", "body", "html"]);
 const P_KEEPS_END_IN = new Set(["a", "audio", "del", "ins", "map", "noscript", "video"]);
 
 // Every named reference the site's pages use, so each decodes to its character
@@ -212,6 +212,28 @@ const ENTITIES: Record<string, string> = {
   boxbox: "⧉",
   blacktriangle: "▴",
   approx: "≈",
+  dagger: "†",
+  Dagger: "‡",
+  check: "✓",
+  reg: "®",
+  trade: "™",
+  laquo: "«",
+  raquo: "»",
+  eacute: "é",
+  agrave: "à",
+  ccedil: "ç",
+  uuml: "ü",
+  ouml: "ö",
+  auml: "ä",
+  szlig: "ß",
+  ntilde: "ñ",
+  frac12: "½",
+  sup3: "³",
+  infin: "∞",
+  ne: "≠",
+  asymp: "≈",
+  bull: "•",
+  colon: ":",
 };
 // ── the scanner: replaces the TOKEN and ATTR regexes ─────────────────────────
 // One pass over char codes. Each branch is one alternative of the old TOKEN
@@ -457,8 +479,10 @@ export function minifyHtml(src: string): string {
     settle(null);
   }
 
-  // Whitespace: trim at the edges of layout and content elements, drop
-  // whitespace-only runs between a layout element's children.
+  // Whitespace: trim at the edges of layout and content elements (and adjacent
+  // to blockish siblings, where HTML/CSS collapses whitespace to zero), and
+  // drop whitespace-only runs between a layout element's children.
+  const isBlockish = (tag: string | undefined) => !tag || LAYOUT.has(tag) || CONTENT.has(tag);
   let html = "";
   for (let k = 0; k < out.length; k++) {
     const tok = out[k];
@@ -466,13 +490,18 @@ export function minifyHtml(src: string): string {
       html += tok.s;
       continue;
     }
-    const block = !tok.parent || LAYOUT.has(tok.parent) || CONTENT.has(tok.parent);
     let s = tok.s;
     if (s === " " && (!tok.parent || LAYOUT.has(tok.parent))) continue;
     const prev = out[k - 1],
       next = out[k + 1];
-    if (block && (!prev || (prev.kind === "open" && prev.tag === tok.parent)) && s.charCodeAt(0) === 32) s = s.slice(1);
-    if (block && (!next || next.kind === "close") && s.charCodeAt(s.length - 1) === 32) s = s.slice(0, -1);
+    const trimStart = !prev
+      ? isBlockish(tok.parent)
+      : prev.kind === "open"
+        ? prev.tag === tok.parent && isBlockish(tok.parent)
+        : prev.kind === "close" && isBlockish(prev.tag);
+    const trimEnd = !next ? isBlockish(tok.parent) : next.kind === "close" ? isBlockish(tok.parent) : next.kind === "open" && isBlockish(next.tag);
+    if (trimStart && s.charCodeAt(0) === 32) s = s.slice(1);
+    if (trimEnd && s.length > 0 && s.charCodeAt(s.length - 1) === 32) s = s.slice(0, -1);
     html += s;
   }
   return html;
@@ -488,6 +517,7 @@ const isJs = (attrs: string) => {
 const LEGACY =
   /^(?:#|\w+;|(?:amp|lt|gt|quot|nbsp|copy|reg|not|shy|deg|micro|para|middot|times|divide|sect|uml|cent|pound|yen|laquo|raquo|plusmn|sup[123]|frac\d\d|[A-Za-z](?:grave|acute|circ|tilde|uml|ring|cedil)|szlig|eth|thorn|aelig)(?!\w))/i;
 function references(s: string): string {
+  if (s.indexOf("&") < 0) return s;
   return s.replace(
     /&(?:#(\d+)|#[xX]([\da-fA-F]+)|(\w+));/g,
     (m: string, dec: string | undefined, hex: string | undefined, name: string | undefined, at: number) => {

@@ -68,8 +68,8 @@ test("a body that is not JSON fails the build by label rather than shipping as-i
 });
 
 test("build.ts routes the JSON script types through the shared module", async () => {
-  const build = await readFile(new URL("../build.ts", import.meta.url), "utf8");
-  assert.match(build, /import \{ isJsonScriptType, minifyJsonScript \} from "\.\/lib\/json-script\.ts"/);
+  const build = await readFile(new URL("../build/context.ts", import.meta.url), "utf8");
+  assert.match(build, /import \{ isJsonScriptType, minifyJsonScript \} from "\.\.\/lib\/json-script\.ts"/);
   assert.match(build, /isJsonScriptType\(scriptType\(token\)\)/, "the inline transform asks the module which types are JSON");
   assert.match(build, /minifyJsonScript\(`\$\{label\} inline <script type=\$\{scriptType\(token\)\}>`, body\)/);
   // The self-test beside the transform asserts the minified shape, not the old

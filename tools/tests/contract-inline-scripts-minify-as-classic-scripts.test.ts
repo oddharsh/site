@@ -61,8 +61,8 @@ test("an inline type=module script still parses as a module under the inline lab
 });
 
 test("build.ts minifies inline scripts through this wrapper, parsed as the tag's type says", () => {
-  const build = readFileSync(new URL("../build.ts", import.meta.url), "utf8");
-  assert.match(build, /import \{ minifyJavaScript, OXC_MINIFY_OPTIONS \} from "\.\/lib\/oxc-minify-options\.ts"/);
+  const build = readFileSync(new URL("../build/context.ts", import.meta.url), "utf8");
+  assert.match(build, /import \{ minifyJavaScript, OXC_MINIFY_OPTIONS \} from "\.\.\/lib\/oxc-minify-options\.ts"/);
   assert.match(build, /const options = \{ \.\.\.OXC_MINIFY_OPTIONS, module: scriptType\(token\) === "module" \};/);
   assert.match(build, /cache\.memo\(INLINE_JS, \[JSON\.stringify\(options\), body\]/);
   assert.match(build, /minifyJavaScript\(`\$\{label\} inline <script>`, body, options\)/);

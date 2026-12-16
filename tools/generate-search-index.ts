@@ -6,7 +6,9 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { stripRawText } from "./lib/html-raw-text.ts";
 import { readDocument } from "./lib/html-to-md.ts";
 import type { SearchRecord } from "../src/worker/search.ts";
+import { encodeSearchIndexBin } from "../src/worker/lib/search-index-bin.ts";
 export type { SearchRecord } from "../src/worker/search.ts";
+export { encodeSearchIndexBin } from "../src/worker/lib/search-index-bin.ts";
 
 // THE INDEX IS BUILD OUTPUT AND IS NEVER COMMITTED. It froze twice while it was
 // a checked-in file, and the two causes were different, which is the argument
@@ -250,6 +252,7 @@ async function main() {
   const payload = await buildSearchIndex(".");
   await mkdir(outDir, { recursive: true });
   const out = join(outDir, "search-index.json");
+  const binOut = join(outDir, "search-index.bin");
 
   // Resolve SYMLINKS before writing, because the dev farm is made of them and
   // one of them points here. .dev-assets/search-index.json was staged while the
@@ -260,22 +263,25 @@ async function main() {
   // because it resolved the parent DIRECTORY (a real directory) when the symlink
   // is the FILE. realpath() is no use either: it throws on a dangling link, and
   // dangling is precisely the state the farm leaves behind. So walk the chain.
-  const target = await linkTarget(out);
-  for (const forbidden of ["public", "src"]) {
-    const root = resolve(forbidden);
-    if (target === root || target.startsWith(root + sep)) {
-      throw new Error(
-        `search index: refusing to write into the source tree (${relative(".", target)}). ` +
-          "The index is build output; it is staged into .build/ by build.ts step 1i and has no committed copy. " +
-          (outDir.includes(".dev-assets")
-            ? "This is the dev farm's stale symlink from the committed era — re-run `bun run dev` to re-stage it."
-            : "Pass a staged tree instead."),
-      );
+  for (const path of [out, binOut]) {
+    const target = await linkTarget(path);
+    for (const forbidden of ["public", "src"]) {
+      const root = resolve(forbidden);
+      if (target === root || target.startsWith(root + sep)) {
+        throw new Error(
+          `search index: refusing to write into the source tree (${relative(".", target)}). ` +
+            "The index is build output; it is staged into .build/ by build.ts step 1i and has no committed copy. " +
+            (outDir.includes(".dev-assets")
+              ? "This is the dev farm's stale symlink from the committed era — re-run `bun run dev` to re-stage it."
+              : "Pass a staged tree instead."),
+        );
+      }
     }
   }
 
-  await writeFile(out, JSON.stringify(payload, null, 2) + "\n");
-  console.log(`search index: ${payload.records.length} records -> ${out}`);
+  const bin = encodeSearchIndexBin(payload.records);
+  await Promise.all([writeFile(out, JSON.stringify(payload, null, 2) + "\n"), writeFile(binOut, bin)]);
+  console.log(`search index: ${payload.records.length} records -> ${out}, ${bin.length} bytes -> ${binOut}`);
 }
 
 if (import.meta.main) await main();

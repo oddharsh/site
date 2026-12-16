@@ -41,6 +41,54 @@ const ANNEX_K_LUMA = [
   77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
 ];
 
+export type QualityEstimate = {
+  quality: number | null;
+  mad: number;
+  standard: boolean;
+};
+
+export type JpegTable = {
+  id: number;
+  precision: number;
+  values: number[];
+};
+
+export type JpegInfo = {
+  format: "jpeg";
+  width: number | null;
+  height: number | null;
+  progressive: boolean | null;
+  scans: number;
+  subsampling: string | null;
+  components: number | null;
+  precision: number | null;
+  tables: JpegTable[];
+  icc: boolean;
+  exif: boolean;
+  xmp: boolean;
+  jfif: boolean;
+  restartInterval: number | null;
+  truncated: boolean;
+  comments: string[];
+};
+
+export type AvifInfo = {
+  format: "avif";
+  brand: string | null;
+  bitDepth: 8 | 10 | 12 | null;
+  subsampling: "4:2:0" | "4:2:2" | "4:4:4" | "grayscale" | null;
+  monochrome: boolean | null;
+  alpha: boolean;
+  width?: number | null;
+  height?: number | null;
+  truncated?: boolean;
+};
+
+export type ImageInfo = JpegInfo | AvifInfo;
+
+export type FetchImageResult =
+  { ok: true; bytes: Uint8Array; type: string; truncated: boolean; declaredLength: number } | { ok: false; unreadable?: boolean; why: string };
+
 /**
  * Estimate quality by asking which Annex K scaling best explains this table.
  *
@@ -49,8 +97,8 @@ const ANNEX_K_LUMA = [
  * the residual is large the table is custom, and the honest answer is to say so
  * rather than print a confident number derived from the wrong model.
  */
-export function estimateQuality(table) {
-  let best = { quality: null, residual: Infinity };
+export function estimateQuality(table: number[]): QualityEstimate {
+  let best: { quality: number | null; residual: number } = { quality: null, residual: Infinity };
   for (let q = 1; q <= 100; q++) {
     const scale = q < 50 ? 5000 / q : 200 - q * 2;
     let residual = 0;
@@ -66,7 +114,7 @@ export function estimateQuality(table) {
   return { quality: best.quality, mad, standard: mad < 1.0 };
 }
 
-const SUBSAMPLING = { "2,2": "4:2:0", "2,1": "4:2:2", "1,1": "4:4:4", "1,2": "4:4:0", "4,1": "4:1:1" };
+const SUBSAMPLING: Record<string, string> = { "2,2": "4:2:0", "2,1": "4:2:2", "1,1": "4:4:4", "1,2": "4:4:0", "4,1": "4:1:1" };
 
 /**
  * Walk JPEG markers. Pure byte reading — no decode, no allocation per pixel.
@@ -74,8 +122,8 @@ const SUBSAMPLING = { "2,2": "4:2:0", "2,1": "4:2:2", "1,1": "4:4:4", "1,2": "4:
  * Returns what the container SAYS. Anything it cannot determine is left null
  * rather than guessed, the same discipline the photo pipeline applies to EXIF.
  */
-export function parseJpeg(bytes) {
-  const out = {
+export function parseJpeg(bytes: Uint8Array): JpegInfo {
+  const out: JpegInfo = {
     format: "jpeg",
     width: null,
     height: null,
@@ -174,17 +222,16 @@ export function parseJpeg(bytes) {
  * pixels. Deliberately shallow — brand, bit depth, subsampling, alpha — because
  * anything deeper starts wanting a real parser and this is a lint, not a demuxer.
  */
-export function parseAvif(bytes) {
-  const out = { format: "avif", brand: null, bitDepth: null, subsampling: null, monochrome: null, alpha: false };
-  const ascii = (at, n) => String.fromCharCode(...bytes.slice(at, at + n));
-  if (ascii(4, 4) !== "ftyp") return null;
-  out.brand = ascii(8, 4);
+export function parseAvif(bytes: Uint8Array): AvifInfo | null {
+  const out: AvifInfo = { format: "avif", brand: null, bitDepth: null, subsampling: null, monochrome: null, alpha: false };
+  if (bytes.length < 12 || bytes[4] !== 0x66 || bytes[5] !== 0x74 || bytes[6] !== 0x79 || bytes[7] !== 0x70) return null; // "ftyp"
+  out.brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
 
   // Scan for the av1C box rather than walking the full tree: it is a leaf deep
   // inside meta/iprp/ipco, and locating it by signature is honest here because a
   // false positive would have to be four exact bytes followed by a valid record.
   for (let i = 0; i < bytes.length - 8; i++) {
-    if (ascii(i, 4) !== "av1C") continue;
+    if (bytes[i] !== 0x61 || bytes[i + 1] !== 0x76 || bytes[i + 2] !== 0x31 || bytes[i + 3] !== 0x43) continue; // "av1C"
     const p = i + 4;
     // av1C: marker+version, seq_profile+seq_level_idx_0, then the flags byte
     const b2 = bytes[p + 2];
@@ -197,13 +244,11 @@ export function parseAvif(bytes) {
     out.subsampling = out.monochrome ? "grayscale" : subX && subY ? "4:2:0" : subX ? "4:2:2" : "4:4:4";
     break;
   }
-  if (bytes.length) {
-    // An alpha plane shows up as an auxiliary item; the tag is enough for a lint.
-    for (let i = 0; i < bytes.length - 4; i++) {
-      if (ascii(i, 4) === "auxC") {
-        out.alpha = true;
-        break;
-      }
+  // An alpha plane shows up as an auxiliary item; the "auxC" tag is enough for a lint.
+  for (let i = 0; i < bytes.length - 4; i++) {
+    if (bytes[i] === 0x61 && bytes[i + 1] === 0x75 && bytes[i + 2] === 0x78 && bytes[i + 3] === 0x43) {
+      out.alpha = true;
+      break;
     }
   }
   return out.bitDepth === null ? null : out;
@@ -330,7 +375,7 @@ export function encodeReadout(info, byteLength) {
  * needs a binary reader, and the failure mode of getting this wrong is a
  * confident wrong verdict rather than an error.
  */
-export async function fetchImageBytes(url, env, lensFetch) {
+export async function fetchImageBytes(url, env, lensFetch): Promise<FetchImageResult> {
   const deadline = AbortSignal.timeout(8000);
   try {
     const res = await lensFetch(url, env, deadline, "image/avif,image/jpeg,image/*;q=0.8");
