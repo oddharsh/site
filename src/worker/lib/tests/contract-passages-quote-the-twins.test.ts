@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import { PASSAGES_MAX, PASSAGE_CHARS, buildPassagePack, pickPassages, readPassagePack, splitPassages, twinBody } from "../passages.ts";
 import { STOPWORDS } from "../text.ts";
 
@@ -81,9 +82,12 @@ test("a pack whose lengths do not cover it is refused", () => {
 });
 
 const PACK = ".build/public/passages.pack";
-const built = existsSync(PACK);
+// Looked for inside each test, since a relative path misses at the top level of
+// a module in workerd (cloudflare/workerd#8786) and both would skip there.
+const needsBuild = (t: TestContext) => !existsSync(PACK) && (t.skip("needs a build"), true);
 
-test("every built passage is verbatim in the Markdown its page serves", { skip: !built && "needs a build" }, () => {
+test("every built passage is verbatim in the Markdown its page serves", (t) => {
+  if (needsBuild(t)) return;
   const { passages, bytes } = readPassagePack(readFileSync(PACK));
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   const served = new Map<string, string>();
@@ -98,7 +102,8 @@ test("every built passage is verbatim in the Markdown its page serves", { skip: 
   for (const url of ["/", "/about", "/resume.md", "/garage/round-trip", "/writing/colophon"]) assert.ok(served.has(url), `${url} has no passages`);
 });
 
-test("the binary search finds what a scan of the built index finds", { skip: !built && "needs a build" }, () => {
+test("the binary search finds what a scan of the built index finds", (t) => {
+  if (needsBuild(t)) return;
   const index = readPassagePack(readFileSync(PACK));
   const lines = index.words
     .trimEnd()
