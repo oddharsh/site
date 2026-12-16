@@ -279,3 +279,50 @@ test("a file in the links field does not become a Luma URL", async () => {
     assert.match(decodeURIComponent(response.headers.get("location") || ""), /Paste at least one Luma event/);
   });
 });
+
+// Until 2026-12-15 only the POST arms looked at the method, so DELETE rendered
+// the dashboard from D1: a 200 in production, a 500 wherever D1 has no tables.
+test("a method serendipity does not serve is a 405 that never reaches D1", async () => {
+  const env = {
+    SERENDIPITY_DB: {
+      prepare() {
+        throw new Error("no such table: events");
+      },
+    },
+  };
+  const ask = (path: string, method: string) => handleSerendipity(new Request("https://aadhar.sh" + path, { method }), env, { waitUntil() {} });
+  const page = "GET, HEAD";
+  const pages = [
+    "/serendipity",
+    "/serendipity/",
+    "/serendipity?msg=x",
+    "/serendipity/contribute",
+    "/serendipity/mcp-info",
+    "/serendipity/event/e1",
+    "/serendipity/cover",
+    EVENTS_URL,
+  ];
+  for (const path of pages) {
+    for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+      const refused = await ask(path, method);
+      assert.equal(refused.status, 405, `${method} ${path}`);
+      assert.equal(refused.headers.get("allow"), page, `${method} ${path}`);
+      assert.equal(refused.headers.get("set-cookie"), null, "a refusal mints no uid");
+    }
+  }
+  const writes = ["sync", "sync-descriptions", "enrich", "tag", "companies", "roles", "cookies", "add-event"];
+  for (const name of writes) {
+    for (const method of ["GET", "HEAD", "DELETE"]) {
+      const refused = await ask("/serendipity/" + name, method);
+      assert.equal(refused.status, 405, `${method} ${name}`);
+      assert.equal(refused.headers.get("allow"), "POST", `${method} ${name}`);
+    }
+  }
+  // The controls: a served method gets past the guard, an unknown path stays a
+  // 404 whatever the method, and /mcp keeps its own protocol answers.
+  assert.equal((await ask("/serendipity/mcp-info", "HEAD")).status, 200);
+  await withCache(async () => assert.equal((await ask("/serendipity/sync", "POST")).status, 403, "the secret gate answers"));
+  assert.equal((await ask("/serendipity/nope", "GET")).status, 404);
+  assert.equal((await ask("/serendipity/nope", "DELETE")).status, 404);
+  assert.equal((await ask("/serendipity/mcp", "OPTIONS")).status, 204);
+});
