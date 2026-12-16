@@ -1549,6 +1549,9 @@ phase("1g markdown twins");
 // generated only as the last resort.
 // Handed to 1g2 below, which may only advertise a twin the build really wrote.
 let twinFiles;
+// Every twin path the tree holds, the committed ones (/index.md) included, for
+// the passage pack at 1i.
+let twinPathsHeld: string[] = [];
 {
   const { agentSurfacesWithoutTwin, buildTwins, checkTwinFacts, readManifest } = await import("./gen-md-twins.ts");
   const drift = checkTwinFacts(".");
@@ -1569,6 +1572,7 @@ let twinFiles;
     );
   }
   twinFiles = files;
+  twinPathsHeld = [...files.keys(), ...committed].filter((rel) => rel.endsWith(".md"));
   await Promise.all(
     [...files].map(async ([rel, body]) => {
       const dest = `${OUT}/public${rel}`;
@@ -1929,15 +1933,14 @@ phase("1i search index");
 // the source it derives from. Generating it here retires the shape rather than
 // the cause, which is why this is not a third fix to the generator.
 //
-// The walk reads SOURCE, never the staged tree, so this may sit anywhere in
-// step 1. That is deliberate and is NOT the ordering bug 1g records: a page
-// rendered at 1e/1f has no prose file to index, and the surface registry's
-// `searchIndex` flag is the declared way in for exactly those (15 on
-// 2026-10-16), which is what MANUAL injects. A generated page is missing from search
-// because nobody set its flag, never because this step ran too early.
+// The walk reads SOURCE, but this has to run after 1g: a page rendered at 1e/1f
+// has no prose file to index, the surface registry's `searchIndex` flag is the
+// declared way in for exactly those (16 on 2026-12-15), and their text is the
+// Markdown twin 1g staged. A generated page is missing from search because
+// nobody set its flag, never because this step ran too early.
 {
-  const { buildSearchIndex } = await import("./generate-search-index.ts");
-  const index = await buildSearchIndex(".", { read: readDocumentMemo });
+  const { buildSearchIndex, passageSources, stagedTwins } = await import("./generate-search-index.ts");
+  const index = await buildSearchIndex(".", { read: readDocumentMemo, twin: stagedTwins(`${OUT}/public`) });
   // Both floors guard a SILENT failure, which is the only kind this artifact
   // has. getSearchIndex() in search.ts falls back to an empty list on a
   // missing or unreadable file, so a collapsed index renders /search perfectly
@@ -1967,6 +1970,15 @@ phase("1i search index");
   console.log(
     `search index: ${index.records.length} records staged (${manual} from the surface registry), pack header ${pack.indexOf("\n")} of ${pack.length} characters`,
   );
+
+  // The passages /ask and search_site quote (src/worker/lib/passages.ts), cut
+  // from the twins 1g staged.
+  const { buildPassagePack, readPassagePack } = await import("../src/worker/lib/passages.ts");
+  const passagePack = buildPassagePack(await passageSources(`${OUT}/public`, twinPathsHeld));
+  const { length: passages } = readPassagePack(passagePack).passages;
+  if (passages < 400) throw new Error(`passage pack: only ${passages} passages (expected 400+, 641 on 2026-12-15); did step 1g stop writing twins?`);
+  await writeFile(`${OUT}/public/passages.pack`, passagePack);
+  console.log(`passage pack: ${passages} passages, ${passagePack.length} bytes`);
 }
 
 // 1g4) schema.org Article on every Garage and LWE page: author, date, headline.

@@ -209,7 +209,7 @@
       },
       "regenerate": "bun tools/gen-llms-api.ts",
       "recorded": {
-        "inputs": "5c1351701772c39d9e80b9df5b884dcfaec82fd41409c5fdffa7f17abd835518",
+        "inputs": "12beef5d4c0623a8e8e99c35b3e8f8bd27ccf3347244814302a0a6cf43d1aea8",
         "count": 2
       }
     },
@@ -230,7 +230,7 @@
       },
       "regenerate": "bun tools/gen-tool-schemas.ts",
       "recorded": {
-        "inputs": "ee17dbd5060e7c11610ef764dd7c7ce41748cb3365dedf75a6ceb85d16663430",
+        "inputs": "18e2e9b791ef9431df77b0d773140f180e5f8482e972cd3c5e1608fc6ca9a0be",
         "count": 4
       }
     },

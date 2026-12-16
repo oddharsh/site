@@ -87,6 +87,27 @@
             ]
           }
         },
+        "passages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri-reference",
+                "description": "The page it came from, which may be outside `results`."
+              },
+              "text": {
+                "type": "string",
+                "description": "Markdown quoted from the page, up to 1,800 characters."
+              }
+            },
+            "required": [
+              "url",
+              "text"
+            ]
+          }
+        },
         "_meta": {
           "type": "object",
           "properties": {
@@ -178,6 +199,28 @@
               "kind"
             ]
           }
+        },
+        "passages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri-reference",
+                "description": "The page it came from, which may be outside `results`."
+              },
+              "text": {
+                "type": "string",
+                "description": "Markdown quoted from the page, up to 1,800 characters."
+              }
+            },
+            "required": [
+              "url",
+              "text"
+            ]
+          },
+          "description": "From the MCP search_site tool only; /search.json leaves it out."
         }
       },
       "required": [

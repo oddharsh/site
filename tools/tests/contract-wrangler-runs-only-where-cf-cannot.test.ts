@@ -9,6 +9,7 @@ import { ROOT, assert, readFile, readdir, test } from "./contract-shared.ts";
 // the cf command beside it and write down what differed.
 const TOOLS_THAT_REACH_WRANGLER: Record<string, string> = {
   "tools/ask-rank-eval.ts": "reports Workers AI latency; a cf spawn adds ~350 ms per call (618 vs 265 ms median, 8 paired calls)",
+  "tools/ask-facts-eval.ts": "one Workers AI call a question under --clef; same spawn cost as ask-rank-eval",
   "tools/webmention-sort-eval.ts": "reports Workers AI latency; same spawn cost as ask-rank-eval",
   "tools/observe-check.ts": "reads invocations over up to 30 days from GraphQL; cf's SQL dataset starts 27 days back, and cf has no GraphQL command",
   "tools/wrangler-site.ts": "`versions secret put` makes a version without deploying it; `cf workers secrets update` calls the script-level endpoint",

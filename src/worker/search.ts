@@ -7,6 +7,8 @@ import { lunaPage } from "./lib/chrome.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { esc, publicJsonResponse } from "./lib/http.ts";
 import { unpackSearchIndex } from "./lib/search-pack.ts";
+import { pickPassages, readPassagePack } from "./lib/passages.ts";
+import type { Passage, PassageIndex } from "./lib/passages.ts";
 import { compareCodepoints, queryTerms as queryTermsOf, terms } from "./lib/text.ts";
 
 export type SearchRecord = {
@@ -34,6 +36,7 @@ let indexCache: PreparedRecord[] | null = null;
 // reshuffled which files share a worker.
 export function _resetSearchIndex() {
   indexCache = null;
+  passageCache = null;
 }
 
 // The pack where the build wrote one (lib/search-pack.ts says what it saves),
@@ -199,6 +202,48 @@ export async function searchSite(env, query: string, limit: string | number | nu
     returned: ranked.returned,
     results: ranked.results.map(({ url, title, description, kind, snippet: excerpt }) => ({ url, title, description, kind, snippet: excerpt })),
   };
+}
+
+let passageCache: PassageIndex | null = null;
+
+/**
+ * The passages that answer `query` (lib/passages.ts). `ranked` is the page
+ * ranking the caller settled on, Clef's or the lexical one. Passages are build
+ * output, so where there is no build (`bun run dev`) there are none, and a
+ * failure to read them leaves the page list standing on its own.
+ */
+export async function answerPassages(env, query: string, ranked: readonly string[]): Promise<Passage[]> {
+  const q = String(query || "")
+    .trim()
+    .slice(0, SEARCH_LIMITS.queryMax);
+  if (!q) return [];
+  try {
+    if (!passageCache) {
+      const response = await env.ASSETS.fetch("https://assets.local/passages.pack");
+      if (!response.ok) {
+        await response.body?.cancel();
+        return [];
+      }
+      passageCache = readPassagePack(new Uint8Array(await response.arrayBuffer()));
+    }
+    return pickPassages(q, passageCache, ranked);
+  } catch (error) {
+    console.error(`search: no passages for this answer, /passages.pack is unreadable: ${error}`);
+    return [];
+  }
+}
+
+/** searchSite plus the passages, which is what the search_site tool answers.
+ *  /search.json, the /search page and the terminal list pages, so they don't
+ *  pay for a second read; /ask is the REST route that quotes. */
+export async function searchSiteWithPassages(env, query: string, limit: string | number | null = 20) {
+  const found = await searchSite(env, query, limit);
+  const passages = await answerPassages(
+    env,
+    query,
+    found.results.map((r) => r.url),
+  );
+  return { ...found, passages };
 }
 
 export async function handleSearchJson(request, env, _ctx?, url = new URL(request.url)) {
