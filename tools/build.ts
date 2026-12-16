@@ -13,7 +13,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { resolve } from "node:path";
@@ -24,7 +24,7 @@ import { familyDictionaryName, pageDeltaName, pageSlug, parsePageSnapshot, parse
 import { taskRow } from "../src/worker/lib/explorer.ts";
 import { buildCache, buildCacheEnabled } from "./lib/build-cache.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
-import { browserJavaScripts } from "./lib/browser-source.ts";
+import { browserJavaScripts, eraserVersionPath } from "./lib/browser-source.ts";
 import { clientScriptProblems, minifiedScripts, shellRankedFiles } from "./lib/client-assets.ts";
 import { parseCss } from "./lib/css-parse.ts";
 import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
@@ -112,10 +112,8 @@ await Promise.all([
   mkdir(`${OUT}/serendipity`, { recursive: true }),
 ]);
 
-const nodeBinary = realpathSync(Bun.which("node") ?? "node");
-const { size: nodeSize, mtimeMs: nodeMtime } = statSync(nodeBinary);
-const eraserSource = ["tools/lib/browser-source.ts", "tools/lib/browser-source-node.ts"].map((p) => createHash("sha256").update(readFileSync(p)).digest("hex"));
-const ERASE = `browser-source ${eraserSource.join(" ")} node ${nodeBinary} ${nodeSize} ${nodeMtime}`;
+const eraserSource = ["tools/lib/browser-source.ts", eraserVersionPath()].map((p) => createHash("sha256").update(readFileSync(p)).digest("hex"));
+const ERASE = `browser-source ${eraserSource.join(" ")}`;
 const erase = async (sources: ReadonlyMap<string, string>): Promise<Map<string, string>> => {
   const islands = [...sources];
   const texts = await cache.memoBatch(ERASE, islands, async (missed) => {

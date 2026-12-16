@@ -28,7 +28,6 @@ import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { crossScriptBindings, siteCapnp, workerdBin } from "./workerd-serve.ts";
 import type { Owner } from "./workerd-serve.ts";
 import type * as SiteConfig from "./site-config.ts";
-import type * as WranglerBin from "./wrangler-bin.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const LISTEN_MS = 30_000;
@@ -54,11 +53,7 @@ export async function bootSite(opts: { root?: string; bundle?: string; seed: boo
   const scratch = mkdtempSync(join(tmpdir(), "workerd-site-"));
   try {
     const config: typeof SiteConfig = await import(join(root, "tools/lib/site-config.ts"));
-    const out = join(scratch, "dry-run");
-    const bundleDir =
-      opts.bundle === undefined
-        ? await dryRun(root, await config.siteWranglerArgs(["deploy", "--dry-run", "--outdir", out]), out, "index.js")
-        : resolve(root, opts.bundle);
+    const bundleDir = opts.bundle === undefined ? await buildSiteBundle(root, join(scratch, "bundle")) : resolve(root, opts.bundle);
     const configured = config.withoutRemoteOnly(await config.siteConfig());
     const site = opts.secrets === undefined ? configured : { ...configured, vars: { ...asRecord(configured.vars), ...opts.secrets } };
     const capnp = await writeConfig(scratch, root, site, join(bundleDir, "index.js"), { seed: opts.seed });
@@ -100,12 +95,10 @@ export async function bootWorker(opts: { config: Record<string, unknown>; trigge
   // At least 1 ms: spawnSync reads a timeout of 0 as none at all.
   const left = () => Math.max(1, deadline - Date.now());
   try {
-    const configPath = join(scratch, "wrangler.json");
-    writeFileSync(configPath, JSON.stringify(opts.config));
     const main = asText(opts.config.main, "?");
-    const out = join(scratch, "dry-run");
+    const out = join(scratch, "bundle");
     const entry = `${basename(main, extname(main))}.js`;
-    await dryRun(ROOT, ["deploy", "--dry-run", "--outdir", out, "--config", configPath], out, entry, left());
+    await bundleEntry(main, out, entry, left());
     const capnp = await writeConfig(scratch, ROOT, opts.config, join(out, entry), { seed: false, trigger: opts.trigger });
     const sockets = opts.trigger ? ["http", "trigger"] : ["http"];
     const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(), left());
@@ -170,17 +163,65 @@ export function d1Seeder(seed: string, binding: string) {
   };
 }
 
-// wrangler's dry run, the bytes a deploy uploads; the site config's build
-// command restages .build/public first.
-async function dryRun(root: string, args: string[], outdir: string, entry: string, timeoutMs?: number): Promise<string> {
-  const wrangler: typeof WranglerBin = await import(join(root, "tools/lib/wrangler-bin.ts"));
-  const [cmd, argv] = wrangler.wranglerCommand(args);
-  const run = spawnSync(cmd, argv, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28, timeout: timeoutMs });
+// Bundle a fixture Worker entry with Bun.build (no Wrangler or Node subprocess).
+// Falls back to `bun build` only when imported from a Node host (test:node).
+async function bundleEntry(main: string, outdir: string, entry: string, timeoutMs?: number): Promise<string> {
+  mkdirSync(outdir, { recursive: true });
+  if (process.versions.bun) {
+    const built = await Bun.build({
+      entrypoints: [main],
+      outdir,
+      naming: entry,
+      target: "browser",
+      format: "esm",
+      external: ["cloudflare:*", "node:*"],
+      conditions: ["workerd", "worker", "browser"],
+    });
+    if (!built.success || !existsSync(join(outdir, entry))) {
+      throw new Error(`workerd-boot: Bun.build failed for ${main}: ${built.logs.map((l) => l.message).join("\n")}`);
+    }
+    return outdir;
+  }
+  const run = spawnSync(
+    "bun",
+    [
+      "build",
+      main,
+      "--outdir",
+      outdir,
+      "--entry-naming",
+      entry,
+      "--target",
+      "browser",
+      "--format",
+      "esm",
+      "--external",
+      "cloudflare:*",
+      "--external",
+      "node:*",
+    ],
+    { encoding: "utf8", maxBuffer: 1 << 28, timeout: timeoutMs },
+  );
   if (run.status !== 0 || !existsSync(join(outdir, entry))) {
     const why = run.error ? run.error.message : `exited ${run.status}`;
-    throw new Error(`workerd-boot: wrangler's dry run ${why}: ${(run.stderr || run.stdout).slice(-2000)}`);
+    throw new Error(`workerd-boot: bun build ${why}: ${(run.stderr || run.stdout).slice(-2000)}`);
   }
   return outdir;
+}
+
+// Restage .build/public and bundle the site Worker via `bun tools/build.ts`
+// (which emits .build/worker/index.js in step 9 without Wrangler or Node).
+async function buildSiteBundle(root: string, fallbackOutdir: string): Promise<string> {
+  const cmd = process.versions.bun ? process.execPath : "bun";
+  const run = spawnSync(cmd, ["tools/build.ts"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (run.status !== 0) {
+    const why = run.error ? run.error.message : `exited ${run.status}`;
+    throw new Error(`workerd-boot: bun tools/build.ts ${why}: ${(run.stderr || run.stdout).slice(-2000)}`);
+  }
+  const builtDir = join(root, ".build", "worker");
+  if (existsSync(join(builtDir, "index.js"))) return builtDir;
+  // Older checkouts (e.g. paint:diff merge base prior to step 9) only staged .build/src/worker/index.ts.
+  return bundleEntry(join(root, ".build", "src", "worker", "index.ts"), fallbackOutdir, "index.js");
 }
 
 async function writeConfig(
