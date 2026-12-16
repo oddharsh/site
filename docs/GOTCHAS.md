@@ -1394,7 +1394,7 @@ skips it.
     That guess runs the other way for `<script type="module">`, so step 7b
     passes `module: true` from the tag instead of leaving it to Oxc.
     act:check missed it: it moved the slider to 0 before pressing flash, and
-    flash returns early below the floor without calling `draw()`.
+    flash returns early below the floor without calling `draw()` (gotcha 142).
     Checked by: `tools/tests/contract-inline-scripts-minify-as-classic-scripts.test.ts`.
 122. **A plant read after another plant can't see what only the first press
     does.** nav.ts brings a window to the front on any press inside it that
@@ -1680,3 +1680,19 @@ skips it.
     rules join their values, so a second one sends the header twice. A content
     type that a static file gets by default has to be checked on a preview.
     Checked by: `src/worker/tests/contract-static-text-assets-ship-their-q11-twin.test.ts`, `tools/verify-routes.ts`.
+
+142. **A sweep that operates one page in document order presses each button
+    at a state no visitor starts from.** `/lwe/fuse` puts its version slider
+    above the flash button, so act:check moved the slider to 0 and then
+    pressed flash, which returns early below the floor. The crash at the
+    default of 7 (gotcha 121) read as 0 failures. Earlier presses also hid
+    later controls, and the sweep skipped those without saying so: 80 of 568
+    on 2026-12-15, 50 of them on `/access`. Buttons now go before sliders,
+    fields and selects, and a control an earlier press hid is read on a
+    fresh page. Operating the 80
+    found three selects on `/lwe/vigenere` with no name and two arrow buttons
+    that did nothing on a one-stage pipeline. A fresh page for every control
+    would be stricter and took 555 to 752 s where this order took 220 to
+    252 s, so a button that breaks only before another button has been
+    pressed can still be missed.
+    Checked by: `tools/check-interactions.ts`, `tools/lib/controls/act-check-a-button-that-throws-at-the-default.ts`.
