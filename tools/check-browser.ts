@@ -10,10 +10,13 @@
 //   bun run browser:check -- --changed origin/main --sample 5   # pages the diff reaches, and 1 in 5 of the rest
 //                                                  # (built and served beside origin/main when the map can't place a file)
 //
-// Five readings per manifest surface, in Chrome (WebKit takes three; ENGINES says which and why):
+// Six readings per manifest surface, in Chrome (WebKit takes four; ENGINES says which and why):
 //
 //   scroll  the window's scroller and the document are no wider than their box
 //           at 320, 360 and 390px (gotcha 97). A page that is, drags sideways.
+//   cut     no button, link, input, label or summary ends past the right edge
+//           at those widths where no sideways scroller reaches it. A clipping
+//           ancestor hides that overhang from the scroll reading (gotcha 140).
 //   shift   content does not move after it is painted: cumulative layout shift
 //           at 1280px and at 390px, under 4x CPU throttle so a script that
 //           runs after first paint is caught doing it (gotcha 98), and so is
@@ -44,8 +47,9 @@
 // scroll pass is the conservative one.
 //
 // THE CONTROLS RUN EVERY TIME, before the sweep, on /search: a 600px block for
-// scroll, a 300px block pushed in above the content for shift, a number
-// formatted for intl, a thrown error for error, an inline onclick for csp, and
+// scroll, a button in a clipped 480px grid item for cut (and one a scroller
+// reaches, which cut must not count), a 300px block pushed in above the
+// content for shift, a number formatted for intl, a thrown error for error, an inline onclick for csp, and
 // a report-only policy csp must hear and not count. A reading that misses its
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
@@ -56,7 +60,7 @@ import { parseArgs } from "node:util";
 import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
-import { inlineScriptsAgainstPolicy, overflows } from "./lib/browser-readings.ts";
+import { inlineScriptsAgainstPolicy, overflows, unreachable } from "./lib/browser-readings.ts";
 import { bootSite } from "./lib/workerd-boot.ts";
 import { seedWorstCase } from "./lib/worst-case.ts";
 
@@ -73,8 +77,8 @@ const { values } = parseArgs({
 });
 
 /**
- * The engine that reads the pages. Chrome reads all five. WebKit is what an
- * iPhone runs, in every browser on it, and it reads three: it has no
+ * The engine that reads the pages. Chrome reads all six. WebKit is what an
+ * iPhone runs, in every browser on it, and it reads four: it has no
  * layout-shift entries (PerformanceObserver.supportedEntryTypes, WebKit 27.2),
  * it reports an inline handler's CSP violation only when the handler fires, and
  * it has no CDP to throttle the CPU through. A reading an engine can't take is
@@ -82,8 +86,12 @@ const { values } = parseArgs({
  * counted as passing.
  */
 const ENGINES = {
-  chromium: { name: "Chrome", reads: ["scroll", "shift", "intl", "error", "csp"], launch: () => chromium.launch({ channel: chromeChannel(), headless: true }) },
-  webkit: { name: "WebKit", reads: ["scroll", "intl", "error"], launch: () => webkit.launch({ headless: true }) },
+  chromium: {
+    name: "Chrome",
+    reads: ["scroll", "cut", "shift", "intl", "error", "csp"],
+    launch: () => chromium.launch({ channel: chromeChannel(), headless: true }),
+  },
+  webkit: { name: "WebKit", reads: ["scroll", "cut", "intl", "error"], launch: () => webkit.launch({ headless: true }) },
 } satisfies Record<string, { name: string; reads: string[]; launch: () => Promise<Browser> }>;
 const engineName = values.engine ?? "chromium";
 if (!(engineName in ENGINES)) throw new Error(`--engine takes ${Object.keys(ENGINES).join(" or ")}, got ${engineName}`);
@@ -203,6 +211,7 @@ type Reading = {
   reported: number;
   errors: string[];
   scroll: Record<number, string[]>;
+  cut: Record<number, string[]>;
   styled: boolean;
   /** Read only when the load raised a csp violation: what the response carried, for the CSP line. */
   served: string | null;
@@ -249,12 +258,14 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
   });
   const served = seen.csp.length && response ? await servedEvidence(response) : null;
   const scroll: Record<number, string[]> = {};
+  const cut: Record<number, string[]> = {};
   for (const width of widths) {
     await page.setViewportSize({ width, height: 844 });
     scroll[width] = await overflows(page);
+    cut[width] = await unreachable(page);
   }
   await page.close();
-  return { status: response?.status() ?? 0, ...seen, errors, scroll, styled, served };
+  return { status: response?.status() ?? 0, ...seen, errors, scroll, cut, styled, served };
 }
 
 /** The cache and encoding headers, and each inline script checked against the policy that came with it. */
@@ -341,6 +352,28 @@ async function controls(browser: Browser, base: string) {
         if (!widened.scroll[width]?.some((line) => line.includes("div#planted")))
           blind.push(`scroll: a 600px block planted in /search went unreported at ${width}px`);
       }
+      // /garage/html-over-js before #1901: a grid item grown to 480px by its
+      // content, inside a content-visibility section that clips it.
+      const clipped = await load(ctx, url, widths, () => {
+        document
+          .querySelector("main")
+          ?.insertAdjacentHTML(
+            "beforeend",
+            '<section style="content-visibility:auto"><div style="display:grid"><div><div style="min-width:480px"><button id="planted-cut" style="margin-left:400px">x</button></div></div></div></section>' +
+              '<div style="overflow-x:auto"><div style="width:480px"><button id="planted-reached" style="margin-left:400px">x</button></div></div>',
+          );
+      });
+      for (const width of widths) {
+        const cut = clipped.cut[width] ?? [];
+        if (!cut.some((line) => line.includes("button#planted-cut")))
+          blind.push(`cut: a button in a clipped 480px grid item on /search went unreported at ${width}px`);
+        const others = cut.filter((line) => !line.includes("button#planted-cut"));
+        if (others.length) blind.push(`cut: /search reads controls cut off that are not, at ${width}px: ${others.join("; ")}`);
+        if (clipped.scroll[width]?.length)
+          blind.push(`scroll: the clipped grid item planted for cut was read as scroll at ${width}px: ${clipped.scroll[width].join("; ")}`);
+      }
+      if (clipped.shift > SHIFT_MAX || clipped.intl.length || clipped.csp.length || clipped.errors.length)
+        blind.push(`the plant for cut tripped another reading at ${at}: ${JSON.stringify(clipped)}`);
     }
     await ctx.close();
   }
@@ -373,6 +406,7 @@ async function sweep(browser: Browser, base: string, swept: string[], borrows: M
       for (const violation of every((r) => r.csp)) fail("csp", violation);
       for (const { at, r } of readings) if (r.served) served.push(`CSP   ${path}  at ${at}: ${r.served}`);
       for (const { r } of readings) for (const [width, lines] of Object.entries(r.scroll)) for (const line of lines) fail("scroll", `${width}px: ${line}`);
+      for (const { r } of readings) for (const [width, lines] of Object.entries(r.cut)) for (const line of lines) fail("cut", `${width}px: ${line}`);
       // A budget the page no longer needs. Only a local sweep says so: a
       // deployment's data can make a page quieter than the fallback state.
       // Stale means under HALF the limit, so a page that sits on the line
