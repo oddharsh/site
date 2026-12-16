@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, mkdir, readFile, readdir, realpath, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, symlink, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
@@ -28,7 +28,6 @@ async function fixture(run) {
     "pipelines/lwe/concepts.json",
     "pipelines/content/page-contract.ts",
     "tools/lib/browser-source.ts",
-    "tools/lib/browser-source-node.ts",
     "tools/gen-manifest.ts",
     "tools/photos/shell-data.ts",
     "tools/lib/html-raw-text.ts",
@@ -43,6 +42,7 @@ async function fixture(run) {
     "src/client/lwe/ask.ts",
   ];
   try {
+    await symlink(new URL("node_modules", ROOT).pathname, path.join(root, "node_modules"));
     for (const file of files) await put(file, await readFile(new URL(file, ROOT), "utf8"));
     await run({ root, put, read, cli });
   } finally {

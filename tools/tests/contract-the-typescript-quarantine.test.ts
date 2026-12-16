@@ -153,17 +153,16 @@ test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zl
 // back on 2026-12-04, when each side moved to the bare workerd boot
 // (tools/lib/workerd-boot.ts, its `root` option).
 //
-// THE ELEVENTH, taken 2026-11-28: `twin:bench` (tools/twin-bench.ts), which
-// drives Playwright in three engines the way browser:check does.
+// THE ELEVENTH, taken 2026-11-28 and given back 2026-12-15: `twin:bench`
+// (tools/twin-bench.ts), which drives Playwright in three engines the way
+// browser:check does, now runs under bun.
 //
 // THE TWELFTH, taken 2026-12-01: `minify:diff` (tools/check-minify-diff.ts),
 // the Chrome differential minify-repick.yml runs, booted createTestHarness for
 // every record. It was given back on 2026-12-05, when its boot moved to
 // wrangler's dry run of its seeded entry served by tools/lib/workerd-boot.ts.
-// Browser erasure is another module-level Node boundary: Bun does not export
-// node:module.stripTypeScriptTypes. browser-source.ts batches the browser
-// programs through browser-source-node.ts; contract-browser-typescript.test.ts
-// exercises that boundary in both staging adapters and on development edits.
+// Browser erasure moved in-process on 2026-12-15 (amaro under Bun, matching
+// Node's stripTypeScriptTypes byte for byte), removing browser-source-node.ts.
 test("script-level node commands stay declared alongside the module-level harness and browser-erasure boundaries", async () => {
   const { readFileSync } = await import("node:fs");
   const root = new URL(".", ROOT).pathname;
@@ -172,7 +171,7 @@ test("script-level node commands stay declared alongside the module-level harnes
     .filter(([, cmd]) => /(^|&& |\| )node /.test(cmd))
     .map(([k]) => k)
     .sort();
-  assert.deepEqual(nodeScripts, ["cpu:sweep", "test:node", "twin:bench"]);
+  assert.deepEqual(nodeScripts, ["cpu:sweep", "test:node"]);
   const files = repoFiles(["*.sh", "**/*.sh", ".github/workflows/*.yml"], root);
   const spawns: any[] = [];
   for (const rel of files) {
