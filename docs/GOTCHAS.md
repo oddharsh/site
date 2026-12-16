@@ -359,7 +359,7 @@ skips it.
     steps. Two of the contract tests that read `.build/` skip ("needs a
     build") when it is missing, so a suite started beside the build passes
     with less coverage instead of failing. `lint` and `typecheck` both open
-    with `gen-runtime-types.ts`, which deletes and rewrites cf-garage's types
+    with `gen-runtime-types.ts`, which writes cf-garage's types
     on a fresh checkout. Before backgrounding a step, list what it writes and
     what reads it; `contract-ci-required-gate` holds the edges known today.
     Checked by: `tools/tests/contract-ci-required-gate.test.ts`.
@@ -432,7 +432,7 @@ skips it.
     `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
     with no credential instead: refused with the tree, and past the guard to
     the API-token error without it. Since 2026-12-07 the script writes cf-garage's
-    types with `cf workers types`, which writes no tree, and nothing here
+    types without `wrangler build`, so it writes no tree, and nothing here
     builds cf-garage with wrangler; its deploy moves to cf in #2122.
     Checked by: nothing (judgment).
 
@@ -1435,6 +1435,8 @@ skips it.
     file runs before (66.8%, median 338 a merge, 146 merges over 300),
     35,065 after (42.9%, median 70, 68 over 300). The control
     `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
+    `test-inputs-drops-a-tests-own-listing` plants the unsafe direction: a
+    startup that never ends, which drops a test's own listing with the walk.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
 125. **A page drawn from strangers' text is read empty locally, and unbroken
     text spills out of a box without moving it.** The local harness starts

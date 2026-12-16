@@ -30,7 +30,7 @@ import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
 import { HOMEPAGE_DISCOVERY_LINK, offersDictionary, withDictionaryOffer } from "./lib/security.ts";
 import { isLinkPreviewBot, previewCardHtml, WORK_CALENDAR_CARD } from "./lib/link-preview.ts";
 import { ogVideoFor, serveOgVideo, withOgVideo } from "./lib/og-video.ts";
-import { wantsMarkdown } from "./lib/http.ts";
+import { methodGuard, wantsMarkdown } from "./lib/http.ts";
 import { handleSiteMcp } from "./mcp.ts";
 import { SHELL_PRELOAD_LINK } from "./lib/shell-assets.ts";
 import { cronJob } from "./lib/cron.ts";
@@ -624,18 +624,20 @@ function isResolvedCalendarUrl(href) {
 // leaves it. The headers go in through serveStaticPage rather than through
 // withSerendipitySecurityHeaders, because that REBUILDS the Response from an
 // object init, which drops encodeBody on a precompressed body and double-encodes
-// it (gotcha 13). A flash ?msg= view, a HEAD and every other path stay live, and so
-// does local dev, where no bake is staged and the build map has no entry.
+// it (gotcha 13). A flash ?msg= view and every other path stay live, and so does
+// local dev, where no bake is staged and the build map has no entry. A HEAD takes
+// the built page too: until 2026-12-15 it rendered live from D1, so it carried
+// other headers than the GET and was a 500 where D1 has no tables.
 async function routeSerendipity(request: SiteRequest, env: Env, ctx: ExecutionContext, url: URL) {
   // The readable twin of a built page here (/serendipity/mcp-info.src.html),
   // which that page's own first line names as its View Source. This prefix wins
   // before the generic "/<path>.src.<ext>" row, and handleSerendipity has no
   // such file, so it answered 404 until 2026-09-26.
-  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return servePrecompressedAsset(request, env, url);
+  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return methodGuard(request, ["GET"]) ?? servePrecompressedAsset(request, env, url);
   // The dashboard's plain GET and the agents page, both built at deploy; a
   // flash ?msg= belongs to the dashboard only.
   const built = (url.pathname === "/serendipity" && !url.searchParams.has("msg")) || url.pathname === SERENDIPITY_MCP_INFO;
-  if (request.method === "GET" && built) {
+  if ((request.method === "GET" || request.method === "HEAD") && built) {
     const hashes = scriptHashesFor(url.pathname);
     if (hashes) {
       const scriptSrc = ["'self'", ...hashes.map((h) => `'sha256-${h}'`)].join(" ");

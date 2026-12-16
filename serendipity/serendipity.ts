@@ -12,7 +12,7 @@ import { DESKTOP_CHROME, DESKTOP_HOLD, DESKTOP_TOP } from "../src/worker/lib/des
 import { fetchFollowingPublicRedirects, privateHostBlocked } from "../src/worker/lib/public-fetch.ts";
 import { BOT_UA } from "../src/worker/lib/botauth.ts";
 import { asText } from "../src/worker/lib/parse.ts";
-import { cappedRequestBody, esc } from "../src/worker/lib/http.ts";
+import { cappedRequestBody, esc, methodGuard } from "../src/worker/lib/http.ts";
 import { shareMeta } from "../src/worker/lib/chrome.ts";
 import { sign, verify } from "../src/worker/lib/sign.ts";
 import { twinFor } from "../src/worker/lib/twins.ts";
@@ -971,8 +971,27 @@ export async function handleMcp(request, _env, d) {
   return one === null ? respond(null, 202) : respond(one, mcpHttpStatus(payload));
 }
 
+// Every write here is a POST, and each one evicts the cached dashboard island.
+const WRITES: ReadonlySet<string> = new Set(
+  ["sync", "sync-descriptions", "enrich", "tag", "companies", "roles", "cookies", "add-event"].map((name) => `${PREFIX}/${name}`),
+);
+const PAGES: ReadonlySet<string> = new Set([PREFIX, `${PREFIX}/contribute`, MCP_INFO_PATH, `${PREFIX}/cover`, EVENTS_URL]);
+
+// The methods a path answers. routes.ts leaves them to this module
+// (`methods: "handler"`). Null means no list to enforce: /mcp answers in its
+// own protocol, and an unknown path is a 404 whatever the method.
+function methodsFor(path: string): readonly string[] | null {
+  if (WRITES.has(path)) return ["POST"];
+  if (PAGES.has(path) || path.startsWith(`${PREFIX}/event/`)) return ["GET"];
+  return null;
+}
+
 export async function handleSerendipity(request, env, ctx, url = new URL(request.url)) {
   let path = url.pathname.replace(/(?<!\/)\/+$/, "") || PREFIX;
+
+  const allow = methodsFor(path);
+  const refused = allow && methodGuard(request, allow);
+  if (refused) return refused;
 
   // stable per-browser uid (keys a contributor's cookie set); mint if absent
   let uid = readUid(request),
@@ -1003,17 +1022,7 @@ export async function handleSerendipity(request, env, ctx, url = new URL(request
 
   // any mutation (a secret-gated trigger, a cookie paste, a link add)
   // invalidates the cached dashboard island
-  if (
-    request.method === "POST" &&
-    (path === `${PREFIX}/sync` ||
-      path === `${PREFIX}/sync-descriptions` ||
-      path === `${PREFIX}/enrich` ||
-      path === `${PREFIX}/tag` ||
-      path === `${PREFIX}/companies` ||
-      path === `${PREFIX}/roles` ||
-      path === `${PREFIX}/cookies` ||
-      path === `${PREFIX}/add-event`)
-  ) {
+  if (WRITES.has(path)) {
     ctx.waitUntil(caches.default.delete(eventsKey));
   }
 
@@ -1047,8 +1056,8 @@ export async function handleSerendipity(request, env, ctx, url = new URL(request
   try {
     if (request.method === "POST" && path === `${PREFIX}/cookies`) res = await handleContribution(request, d, uid, handleCookies);
     else if (request.method === "POST" && path === `${PREFIX}/add-event`) res = await handleContribution(request, d, uid, handleAddEvent);
-    // The plain GET is a built file served by index.ts (routeSerendipity), so this
-    // arm renders a flash-message view, a HEAD, or local dev's missing bake.
+    // The plain GET or HEAD is a built file served by index.ts (routeSerendipity),
+    // so this arm renders a flash-message view or local dev's missing bake.
     else if (path === PREFIX) res = await renderDashboard(d, path, msg, env);
     else if (path === `${PREFIX}/contribute`) res = await renderContribute(d, path, uid, msg);
     else if (path === `${PREFIX}/mcp-info`) res = renderMcpInfo(path);
