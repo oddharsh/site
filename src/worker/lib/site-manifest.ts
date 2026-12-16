@@ -133,6 +133,12 @@ export const AGENT_SURFACES = [
     "description": "The macOS defaults i changed on my own Mac, read back off the machine: tick the ones you want and get the defaults write script that sets them."
   },
   {
+    "path": "/friends",
+    "title": "Friends",
+    "mimeType": "text/html",
+    "description": "People i like who have their own corner of the web, kept in an address book."
+  },
+  {
     "path": "/pixel-peeper",
     "title": "Pixel Peeper",
     "mimeType": "text/html",

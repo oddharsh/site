@@ -386,6 +386,23 @@
       }
     },
     {
+      "path": "/friends",
+      "title": "Friends",
+      "section": "friends",
+      "kind": "page",
+      "description": "People i like who have their own corner of the web, kept in an address book.",
+      "hint": "people i like who have their own corner of the web",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": false,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": false
+      }
+    },
+    {
       "path": "/pixel-peeper",
       "title": "Pixel Peeper",
       "section": "pixel-peeper",
