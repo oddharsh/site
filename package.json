@@ -30,6 +30,7 @@
     "minify:pick": "bun tools/minify-pick.ts",
     "minify:diff": "bun tools/check-minify-diff.ts",
     "cpu:sweep": "node tools/cpu-sweep.ts",
+    "cpu:sweep:workerd": "bun tools/cpu-sweep-workerd.ts",
     "served:manifest": "bun tools/served-manifest.ts",
     "served:check": "bun tools/check-served.ts",
     "perf:snapshot": "bun tools/perf-snapshot.ts",
