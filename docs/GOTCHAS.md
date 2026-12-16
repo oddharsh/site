@@ -1665,7 +1665,8 @@ skips it.
     `contain` is `none`, so a walk up the tree for a clipping ancestor misses
     it too. The `cut` reading compares each button, link, input, label and
     summary with the viewport's edge and with how far its scrollers really
-    scroll. Its first sweep, on 2026-12-15, found a select on `/lwe/encoding`
-    cut off at 320px. Give a grid track `minmax(0, 1fr)` and a flex item
+    scroll. Its first sweeps, on 2026-12-15, found a select on `/lwe/encoding`
+    cut off at 320px, and a file picker on `/garage/html-over-js` that runs
+    to 391px in WebKit with Linux's fonts and fits with a Mac's. Give a grid track `minmax(0, 1fr)` and a flex item
     `min-width: 0` so content can't widen them.
     Checked by: `tools/check-browser.ts`, `tools/lib/controls/cut-grid-item-in-a-clipping-fold.ts`.
