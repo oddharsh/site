@@ -1654,3 +1654,18 @@ skips it.
     (`withDictionaryOffer` in `lib/security.ts`). A new per-request header on
     a cacheable route goes there too, or gets a bail in `isEdgeCacheable`.
     Checked by: `src/worker/lib/tests/contract-a-cached-page-offers-the-dictionary-per-request.test.ts`.
+
+140. **A clipped overflow leaves every scrollWidth alone.** On
+    `/garage/html-over-js` at 390px a grid item grew to 480px inside a 334px
+    section and put a button at x=396 to 440, where nobody could press it.
+    `browser:check` passed, because the document read 390px and
+    `main.content` 358px in a 358px box; only `act:check` failed, pressing the
+    button (fixed in #1901, 2026-11-28). The clip came from `.fold`'s
+    `content-visibility: auto`, whose computed `overflow-x` is `visible` and
+    `contain` is `none`, so a walk up the tree for a clipping ancestor misses
+    it too. The `cut` reading compares each button, link, input, label and
+    summary with the viewport's edge and with how far its scrollers really
+    scroll. Its first sweep, on 2026-12-15, found a select on `/lwe/encoding`
+    cut off at 320px. Give a grid track `minmax(0, 1fr)` and a flex item
+    `min-width: 0` so content can't widen them.
+    Checked by: `tools/check-browser.ts`, `tools/lib/controls/cut-grid-item-in-a-clipping-fold.ts`.

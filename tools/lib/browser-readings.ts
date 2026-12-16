@@ -34,6 +34,53 @@ export const overflows = (page: Page) =>
   });
 
 /**
+ * Every drawn control that ends past the viewport's right edge where no
+ * sideways scroller can bring it back. overflows() can't see these: a clipping
+ * ancestor keeps the overhang out of every scroller's scrollWidth. The one on
+ * /garage/html-over-js was a `content-visibility: auto` section, which clips
+ * while its computed overflow-x still reads `visible` (gotcha 140), so this
+ * asks how far each scroller really scrolls and never who clips. A scroller
+ * counts only when its own box fits. When the one that reaches is main.content,
+ * the page drags sideways and overflows() is the reading that says so.
+ *
+ * A fold Chrome is skipping can answer with rects from before a resize: on
+ * 2026-12-15 a slot on /garage/tooltips still read its 390px edge, 362px, in a
+ * 360px window, on 60 of 60 loads and 2 frames later too. So each one is
+ * measured under the containment content-visibility gives it on screen, which
+ * lays it out and clips it the same, and put back after.
+ */
+export const unreachable = (page: Page) =>
+  page.evaluate(() => {
+    const name = (el: Element) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : "") + (el.classList.length ? `.${el.classList[0]}` : "");
+    const edge = document.documentElement.clientWidth + 1;
+    const scrollsTo = (right: number, box: Element) => {
+      if (!/auto|scroll/.test(getComputedStyle(box).overflowX)) return false;
+      const { left, right: boxRight } = box.getBoundingClientRect();
+      return boxRight <= edge && right - left + box.scrollLeft <= box.scrollWidth + 1;
+    };
+    const folds = [...document.querySelectorAll<HTMLElement>("*")].filter((el) => getComputedStyle(el).contentVisibility === "auto");
+    const styles = folds.map((el) => el.getAttribute("style"));
+    for (const el of folds) {
+      el.style.contentVisibility = "visible";
+      el.style.contain = "layout style paint";
+    }
+    const found: string[] = [];
+    for (const el of document.querySelectorAll("button, a, input, label, summary")) {
+      const { right, width, height } = el.getBoundingClientRect();
+      if (right <= edge || !width || !height || !el.checkVisibility({ visibilityProperty: true })) continue;
+      let up = el.parentElement;
+      while (up && !scrollsTo(right, up)) up = up.parentElement;
+      if (!up) found.push(`${name(el)} "${(el.textContent ?? "").trim().slice(0, 24)}" ends at ${Math.round(right)}px and nothing scrolls to it`);
+    }
+    folds.forEach((el, i) => {
+      const style = styles[i];
+      if (style === null) el.removeAttribute("style");
+      else el.style.cssText = style;
+    });
+    return found;
+  });
+
+/**
  * What a csp failure leaves out: whether the policy that came back names each
  * inline script in the body that came back. Issue 1814's nightly failures
  * rotated pages and never reproduced by hand (0 of 9 pages on 2026-11-30), and
