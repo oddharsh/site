@@ -685,6 +685,10 @@ const ROUTES = [
   // that _headers sets on the .xml path must survive a body that came from the .br.
   { path: "/garage/horizon.md", status: 200, ct: "text/markdown", encoding: "br" }, // page prefix, extension bail
   { path: "/lwe/llms.txt", status: 200, ct: "text/plain", encoding: "br" }, // page prefix, .txt
+  // Their own _headers rules overlap /*.md, and overlapping rules join their
+  // values, so a Content-Type in both would arrive doubled.
+  { path: "/resume.md", status: 200, ct: "text/markdown", marker: "# Aadharsh Pannirselvam" },
+  { path: "/.well-known/agent-skills/serendipity-events/SKILL.md", status: 200, ct: "text/markdown" },
   { path: "/garage/feed.xml", status: 200, ct: "application/rss+xml", encoding: "br" }, // page prefix, _headers type survives
   { path: "/images/exif.json", status: 200, ct: "application/json", encoding: "br" }, // /images/<index>.json prefix
   { path: "/images/meta/L1000069_3.json", status: 200, ct: "application/json", encoding: "br" }, // existing meta route
@@ -805,7 +809,13 @@ async function probe(r) {
       body = full.slice(0, 200000);
     }
     const okStatus = statusOk(r.status, res.status);
-    const okCt = !r.ct || (Array.isArray(r.ct) ? r.ct.some((c) => ct.startsWith(c)) : ct.startsWith(r.ct));
+    // Markdown is compared whole. RFC 7763 requires the charset, and without it
+    // Cloudflare's crawler read our UTF-8 as Latin-1 and indexed "Â·" for "·"
+    // (2026-12-15). Bare workerd adds it by itself, so only a preview or
+    // production can fail this (gotcha 141).
+    const okCt =
+      (!r.ct || (Array.isArray(r.ct) ? r.ct.some((c) => ct.startsWith(c)) : ct.startsWith(r.ct))) &&
+      (!ct.startsWith("text/markdown") || ct === "text/markdown; charset=utf-8");
     // `encoding` pins the content-encoding the Worker put on the wire. It exists
     // for the q11 twins: a twin that is built, uploaded and never served still
     // returns a correct body of the right type, only larger, and every other
@@ -920,7 +930,7 @@ async function main() {
       ? ""
       : [
           r.okStatus === false ? `status ${r.status}!=${JSON.stringify(r.want)}` : "",
-          r.okCt === false ? `ct "${r.ct}"!^"${r.wantCt}"` : "",
+          r.okCt === false ? `ct "${r.ct}"!^"${String(r.ct).startsWith("text/markdown") ? "text/markdown; charset=utf-8" : r.wantCt}"` : "",
           r.okEnc === false ? `content-encoding "${r.enc || "none"}" != "${r.wantEnc}" (twin built but not served?)` : "",
           r.okMarker === false ? `missing marker "${r.marker}"` : "",
           r.okCors === false ? `access-control-allow-origin "${r.cors || "none"}" != "${r.wantCors}"` : "",

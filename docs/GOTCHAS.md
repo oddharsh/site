@@ -1670,3 +1670,13 @@ skips it.
     to 391px in WebKit with Linux's fonts and fits with a Mac's. Give a grid track `minmax(0, 1fr)` and a flex item
     `min-width: 0` so content can't widen them.
     Checked by: `tools/check-browser.ts`, `tools/lib/controls/cut-grid-item-in-a-clipping-fold.ts`.
+
+141. **Local workerd types Markdown with a charset; production doesn't.**
+    workerd's own asset server answers a `.md` file as
+    `text/markdown; charset=utf-8`. Cloudflare's deployed asset layer answers
+    `text/markdown`, so 66 rows of `verify-routes.ts` failed against production
+    on 2026-12-15 while all 426 passed in the local boot. The `/*.md` rule in
+    `public/_headers` sets the type. Keep it the only rule that does: matching
+    rules join their values, so a second one sends the header twice. A content
+    type that a static file gets by default has to be checked on a preview.
+    Checked by: `src/worker/tests/contract-static-text-assets-ship-their-q11-twin.test.ts`, `tools/verify-routes.ts`.

@@ -105,10 +105,17 @@
 /resume.pdf
   Cache-Control: public, max-age=0, must-revalidate, s-maxage=86400
 
+# Production's asset layer types a .md file `text/markdown` with no charset, and
+# RFC 7763 requires one: without it Cloudflare's own crawler read the twins as
+# Latin-1 (2026-12-15). `*` spans slashes, so this is every Markdown file, and
+# the only rule that may set its Content-Type, because overlapping rules join
+# their values (gotcha 141).
+/*.md
+  Content-Type: text/markdown; charset=utf-8
+
 # machine-readable resume mirrors (same indexable, human-unlinked posture as
 # the PDF above): a plain-text copy and a JSON Resume document for agents.
 /resume.md
-  Content-Type: text/markdown; charset=utf-8
   Cache-Control: public, max-age=0, must-revalidate, s-maxage=86400
 /resume.json
   Content-Type: application/json; charset=utf-8
@@ -348,7 +355,6 @@
   Cache-Control: public, max-age=2592000, s-maxage=2592000
 
 /.well-known/agent-skills/serendipity-events/SKILL.md
-  Content-Type: text/markdown; charset=utf-8
   Cache-Control: public, max-age=0, must-revalidate, s-maxage=86400
 
 # The ARD (Agentic Resource Discovery) manifest: the one document that names
