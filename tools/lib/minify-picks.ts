@@ -9,10 +9,11 @@
 //
 // The build does not run the portfolio itself, for two measured reasons. It is
 // slow cold (26 s for pretext.lib.js alone), and CI and Workers Builds run with
-// the build cache off. And the oracle bounds each run with a 500 ms timeout, so
-// a slower machine could reject a candidate a faster one accepted and mint
-// different /a/ bytes from the same commit. A pick is a record of a decision,
-// so it lives in config/minify-picks.json, keyed by the bytes it was made for.
+// the build cache off. And until 2026-12-15 the oracle bounded each step at
+// 500 ms of wall time, so a slower machine could reject a candidate a faster
+// one accepted and mint different /a/ bytes from the same commit. A pick is a
+// record of a decision, so it lives in config/minify-picks.json, keyed by the
+// bytes it was made for.
 //
 // A pick is fresh while its code digest and the versions of the engines in
 // its pipeline match. A stale pick ships oxc output (what the site shipped
@@ -151,9 +152,15 @@ export const dashTokens = (text: string): Set<string> => new Set(text.match(/--[
 export const replayPick = async (pick: Pick, source: string, script: { filename: string; module: boolean }): Promise<string> => {
   const { runPipeline } = await import("spokeshave");
   const code = await runPipeline(pipelineOf(pick), source, { filename: script.filename, kind: script.module ? "module" : "script", toplevel: script.module });
+  return renamePick(pick, code, script.module);
+};
+
+// replayPick's second half, for a caller that also wants the pipeline's output
+// before the renames and shouldn't run the engines twice to get it.
+export const renamePick = async (pick: Pick, code: string, module: boolean): Promise<string> => {
   if (!pick.renames?.length) return code;
   const { applyRenames } = await import("spokeshave/rename");
-  return applyRenames(code, pick.renames, renameOptions(script.module));
+  return applyRenames(code, pick.renames, renameOptions(module));
 };
 
 export type Freshness = { kind: "fresh"; pick: Pick } | { kind: "stale"; reason: string };
