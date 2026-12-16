@@ -191,9 +191,9 @@ export function renderNowPage() {
       The rest is on <a href="https://github.com/oddharsh" rel="external me">GitHub</a>.
     </p>
     <p>
-      I'm also, technically, the first author on Chromium. Its
+      I'm also, technically, the first author on Chromium (its
       <a href="https://chromium.googlesource.com/chromium/src/+/refs/heads/main/AUTHORS" rel="external">AUTHORS file</a>
-      is alphabetical.
+      is alphabetical, and good luck beating aad-).
     </p>
 
     <h2>Tooling</h2>
