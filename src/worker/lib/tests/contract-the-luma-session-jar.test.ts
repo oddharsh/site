@@ -305,6 +305,13 @@ test("the cron self-dispatches skip without a loopback instead of fetching their
   // The callee can skip too, and that has to survive the trip back to the log line.
   const skipped = await dispatchTag(configured, async () => ({ ok: true, json: async () => ({ ok: false, skipped: "no AI binding" }) }));
   assert.deepEqual(skipped, { skipped: "no AI binding" });
+  const result = await dispatchTag(configured, async (url, init) => {
+    assert.equal(url, "https://aadhar.sh/serendipity/tag");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers["x-sync-key"], configured.SYNC_SECRET);
+    return { ok: true, json: async () => ({ asked: 3, tagged: 2, named: 99, failed: { capacity: 1 }, remaining: 5 }) };
+  });
+  assert.deepEqual(result, { asked: 3, tagged: 2, failed: { capacity: 1 }, remaining: 5 });
 });
 
 test("the cron enrich dispatch reports outcomes and swallows its own failures", async () => {

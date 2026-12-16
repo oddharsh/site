@@ -67,11 +67,23 @@ export const SCHEMAS: Record<string, Schema> = {
     },
     ["url", "title", "kind"],
   ),
-  SearchResults: obj({ query: str(), total: int("Matches before the limit."), returned: num("Rows returned."), results: arr(ref("SearchResult")) }, [
-    "query",
-    "total",
-    "results",
-  ]),
+  Passage: obj(
+    {
+      url: str("The page it came from, which may be outside `results`.", { format: "uri-reference" }),
+      text: str("Markdown quoted from the page, up to 1,800 characters."),
+    },
+    ["url", "text"],
+  ),
+  SearchResults: obj(
+    {
+      query: str(),
+      total: int("Matches before the limit."),
+      returned: num("Rows returned."),
+      results: arr(ref("SearchResult")),
+      passages: arr(ref("Passage"), "From the MCP search_site tool only; /search.json leaves it out."),
+    },
+    ["query", "total", "results"],
+  ),
   AskResult: obj(
     {
       url: str(undefined, { format: "uri" }),
@@ -103,6 +115,7 @@ export const SCHEMAS: Record<string, Schema> = {
       decontextualized_query: str(),
       total: int(),
       results: arr(ref("AskResult")),
+      passages: arr(ref("Passage")),
       _meta: obj({
         version: str(),
         response_type: str(undefined, { const: "answer" }),
@@ -217,7 +230,7 @@ export const SCHEMAS: Record<string, Schema> = {
         {
           mode: str(undefined, { enum: ["filters-only", "no-terms", "all-terms", "partial", "no-match"] }),
           terms: arr(str()),
-          semantic: bool("Whether semantic ranking was used for this query; false when q is absent or only stopwords."),
+          semantic: bool(),
           dropped: arr(str(), "Terms dropped as matching nothing; omitted when empty."),
           common: arr(str(), "Terms dropped as too common; omitted when empty."),
         },

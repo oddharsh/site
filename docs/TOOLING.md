@@ -4,6 +4,29 @@ Start with `package.json` for commands and dependency declarations. Shared
 Wrangler versions live in its default Bun `catalog`; the root and workspace
 manifests use `catalog:` references. A pin update changes one declaration.
 
+Run `bun run doctor` from the root to diagnose a new checkout. It checks
+the active Bun and Node, lint configuration, root installs, workspace
+Wrangler resolution and derived artifacts. A temporary Worker answers one
+loopback request to check the native binary and its control pipe. The
+command reports all failures without installing or regenerating anything.
+Git dependencies get a presence check only. The frozen install owns their
+resolution. Derivations without reproducible inputs remain advisory.
+
+Four tools, one job each (decided 2026-12-15):
+
+| Job | Owner |
+| --- | --- |
+| Build: bundle, test, typecheck, lint, format | Bun |
+| Deploy, and read what's deployed | cf |
+| Run Worker code, locally and in checks | workerd |
+| Maintenance cf can't do yet | Wrangler, at the [listed callers](../tools/tests/contract-wrangler-runs-only-where-cf-cannot.test.ts) only |
+
+When one of them can't do its job, reproduce the gap on a branch or fork and
+take the fix upstream before adding another tool.
+
+See the [Bun, cf and workerd roadmap](experiments/native-tooling.md) for
+measured removal candidates and the checks each migration needs.
+
 ## Where a version belongs
 
 | Setting | Canonical source | How it moves |

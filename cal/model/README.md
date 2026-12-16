@@ -1,9 +1,9 @@
 # Booking models
 
-Two TLA+ models of the /coffee booking flow, checked with
-[everystate](https://github.com/mattzcarey/everystate) 0.4.1, a TLC-compatible
-model checker written in Rust. The root `package.json` pins it, so
-`bun install` at the repository root installs it.
+The two TLA+ models describe the /coffee booking design. They do not run
+the TypeScript implementation. CI exercises the implementation in
+`cal/test/`, including the ledger properties and concurrent decisions.
+Run the models when changing the design or reproducing a counterexample.
 
 - `CoffeeLedger.tla` is the design `cal/src/ledger.ts` implements: one Durable
   Object instance owns every booking, and a slot is held because a live booking
@@ -18,9 +18,11 @@ bun run model:check
 bun cal/model/check.ts --full
 ```
 
-`check.ts` runs the pinned binary from `node_modules/.bin`, or
-`EVERYSTATE=<path>` when it's set. `.github/workflows/model.yml` runs
-`model:check` when `cal/model/`, `package.json` or `bun.lock` changes.
+`check.ts` asks Bun for the exact [everystate](https://github.com/mattzcarey/everystate)
+version pinned in that script. The first run needs registry access. To run
+offline with a local checker, set `EVERYSTATE` to its executable path.
+The historical findings below used 0.4.1.
+
 Measured 2026-12-01 on an M-series Mac under a load average of 24 to 33: the
 default run took a median 6.4 s through that launcher (5.6 to 12.1 s, 5 runs)
 and 4.6 s on the native binary it starts (3.5 to 7.0 s), since the launcher

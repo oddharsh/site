@@ -12,7 +12,7 @@
 // through the boot's seeder socket (lib/workerd-boot.ts), after its own migrations. The guestbook does, so its entries are signed
 // through POST /guestbook, and the page shows what the sanitizer let through.
 import { readdirSync, readFileSync } from "node:fs";
-import { unstable_splitSqlQuery } from "wrangler";
+import { sqlStatements } from "./sql-statements.ts";
 import { LIMITS } from "../../src/worker/guestbook.ts";
 import { d1Seeder } from "./workerd-boot.ts";
 import type { SiteBoot } from "./workerd-boot.ts";
@@ -44,7 +44,7 @@ async function seedSerendipity(seed: string): Promise<string[]> {
   const db = d1Seeder(seed, "SERENDIPITY_DB");
   const dir = new URL("serendipity/migrations/", root);
   for (const file of readdirSync(dir).sort()) {
-    const statements = unstable_splitSqlQuery(readFileSync(new URL(file, dir), "utf8"));
+    const statements = sqlStatements(readFileSync(new URL(file, dir), "utf8"));
     await db.batch(statements.map((sql) => db.prepare(sql)));
   }
   const soon = new Date(Date.now() + 7 * DAY_MS).toISOString();

@@ -223,7 +223,7 @@ later, once CI holds a token that can read observability data.
 1. **Configure the automation, before any drill.** The runbook in
    `docs/MAINTENANCE.md` has the steps. The drill can't prove a route that
    doesn't exist, and this break needs no drill to see: `observe:check` reads
-   it today. `cf observability issues automations create` now exists, but it
+   it today. `cf o11y issues automations create` now exists, but it
    takes a `policy-id` for the destination, and the Claude Code destination
    with its routine token is still made in the dashboard.
 2. **Decide what to do about vulnerability scans.** 12 of the 15 active Issues

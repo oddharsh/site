@@ -118,7 +118,7 @@ const by = new Map<string, UrlResult[]>();
 for (const r of results) by.set(r.verdict, [...(by.get(r.verdict) ?? []), r]);
 for (const [verdict, rs] of [...by].sort((a, b) => a[0].localeCompare(b[0]))) {
   console.log(`  ${verdict}: ${rs.length}`);
-  if (verdict === "match") continue;
+  if (verdict === "match" || verdict === "agent-metadata") continue;
   for (const r of rs.slice(0, 20)) console.log(`    ${r.url}${r.detail ? `  (${r.detail})` : ""}`);
   if (rs.length > 20) console.log(`    … and ${rs.length - 20} more`);
   findings.push(`${rs.length} URL(s) ${verdict}`);
@@ -137,4 +137,4 @@ if (!results.length) {
   );
   process.exit(0);
 }
-console.log(`served:check: ${values.origin} serves what CI built, ${results.length} of ${results.length} URLs`);
+console.log(`served:check: ${values.origin} verified ${results.length} URLs, ${by.get("agent-metadata")?.length ?? 0} with Cloudflare AI Search metadata`);

@@ -3,10 +3,11 @@
 // quiz data extraction (5d), non-blocking shell CSS (5f), and asset hashing (6).
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { minifySync } from "oxc-minify";
 import { censusFile, planRename, proveRename } from "../lib/class-names.ts";
-import { minifiedStyles } from "../lib/client-assets.ts";
+import { MINIFY_INPUT_DIR, minifiedStyles, minifyInput } from "../lib/client-assets.ts";
 import { NON_BLOCKING_PAGES, nonBlocking, nonBlockingPage } from "../lib/critical-css.ts";
 import { spliceMinLiterals } from "../lib/css-literal.ts";
 import { hashClientAssets } from "../lib/hash-client-assets.ts";
@@ -15,7 +16,8 @@ import { minifyHtml } from "../lib/html-minify.ts";
 import { RESERVED, applyMangle, assertIntegrity, assertNoDynamicPropertyNames, planNames, pruneUnread, unresolved } from "../lib/mangle-custom-properties.ts";
 import { hash8 } from "../lib/page-family.ts";
 import { repauseAfterFirstFold } from "../lib/parser-pause.ts";
-import { extractQuizData, quizReference } from "../lib/quiz-data.ts";
+import { extractQuizData, quizBase, quizReference } from "../lib/quiz-data.ts";
+import { renderQuizHtml } from "../lib/quiz-html.ts";
 import { speculationRulesJson } from "../photos/gen-desktop-partial.ts";
 import { digestFile, resolveFromTools } from "./context.ts";
 import type { BuildCache, BuildIO, CssMinifier } from "./context.ts";
@@ -70,9 +72,12 @@ export async function minifyWorkerCss(out: string, minifyCss: CssMinifier, io: B
   console.log(`worker CSS: minified ${litCount} /*min*/ literals across ${fileCount} modules, ~${(saved / 1024).toFixed(1)}KB raw saved`);
 }
 
-/** Step 2: minifies the staged homepage HTML and writes the byte-identical /index.src.html twin. */
+/**
+ * Step 2: minifies the staged homepage, client edge included. Its readable source is
+ * src/pages/index.html, which /index.src.html redirects to (src/worker/lib/repo-twins.ts).
+ */
 export async function minifyHomepage(out: string, transformInlineHtmlBlocks: (source: string, label?: string) => string, io: BuildIO): Promise<void> {
-  const [authored, staged] = await Promise.all([readFile("src/pages/index.html", "utf8"), readFile(`${out}/public/index.html`, "utf8")]);
+  const staged = await readFile(`${out}/public/index.html`, "utf8");
   const srcPath = "/index.src.html";
   const banner = `<!-- minified at deploy; readable source: ${srcPath} -->\n`;
   const inlineMinified = transformInlineHtmlBlocks(staged, "src/pages/index.html");
@@ -82,11 +87,16 @@ export async function minifyHomepage(out: string, transformInlineHtmlBlocks: (so
     if (!marker.test(min)) throw new Error("index.html: HTML minifier lost required marker " + label);
   }
   if (!/border:\s*6px solid (?:#ece9d8|var\(--face,#ece9d8\))/.test(min)) throw new Error("index.html: the minified homepage lost the injected client edge");
-  await Promise.all([io.write(`${out}/public/${srcPath.slice(1)}`, authored), io.write(`${out}/public/index.html`, min)]);
-  console.log(`index.html: ${staged.length} -> ${min.length} bytes (+ ${srcPath}, byte-identical to source; inline JS/CSS use existing minifiers)`);
+  // The pre-minification copy, unserved, for the test that holds the minifier to
+  // every page's meaning; step 7b leaves the same for the other pages.
+  await mkdir(dirname(minifyInput("index.html")), { recursive: true });
+  await Promise.all([io.write(minifyInput("index.html"), staged), io.write(`${out}/public/index.html`, min)]);
+  console.log(
+    `index.html: ${staged.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository; inline JS/CSS use existing minifiers)`,
+  );
 }
 
-/** Step 4: minifies luna.css and the other shared stylesheets with readable .src.css twins. */
+/** Step 4: minifies luna.css and the other shared stylesheets. Each .src.css twin redirects to src/styles on GitHub. */
 export async function minifySharedStylesheets(out: string, minifyCss: CssMinifier, io: BuildIO): Promise<void> {
   const files = minifiedStyles();
   const sources = await Promise.all(files.map((file) => readFile(`src/styles/${file}`, "utf8")));
@@ -97,11 +107,9 @@ export async function minifySharedStylesheets(out: string, minifyCss: CssMinifie
     const transformed = `/*! minified at deploy - readable source: /${twin} */\n` + code;
     return { file, twin, src, transformed };
   });
-  await Promise.all(
-    outputs.flatMap(({ file, twin, src, transformed }) => [io.write(`${out}/public/${twin}`, src), io.write(`${out}/public/${file}`, transformed)]),
-  );
+  await Promise.all(outputs.map(({ file, transformed }) => io.write(`${out}/public/${file}`, transformed)));
   for (const { file, twin, src, transformed } of outputs) {
-    console.log(`${file}: ${src.length} -> ${transformed.length} bytes (+ /${twin})`);
+    console.log(`${file}: ${src.length} -> ${transformed.length} bytes (readable source: /${twin}, a redirect to the repository)`);
   }
 }
 
@@ -154,6 +162,8 @@ export async function mangleCustomProperties(out: string, shellRanked: ReadonlyS
   const staged = (await readdir(out, { recursive: true }))
     .filter((f) => /\.(css|html|js|ts|mjs)$/.test(f))
     .filter((f) => !/\.src\.(css|html|js)$/.test(f))
+    // The minifier's input, which a pick's digest names exactly.
+    .filter((f) => !f.startsWith(`${MINIFY_INPUT_DIR}/`))
     .filter((f) => !f.startsWith("src/dict/"));
 
   const texts = await Promise.all(
@@ -258,7 +268,7 @@ export async function mangleClassNames(
 }
 
 /** Step 5d: extracts inline understanding-check payloads into content-hashed /a/quiz-*.json files. */
-export async function extractAllQuizData(out: string, io: BuildIO): Promise<void> {
+export async function extractAllQuizData(out: string, servedClass: (name: string) => string, io: BuildIO): Promise<void> {
   await mkdir(`${out}/public/a`, { recursive: true });
 
   const sources = (await readdir("src/pages", { recursive: true })).filter((rel) => rel.endsWith(".html"));
@@ -282,6 +292,15 @@ export async function extractAllQuizData(out: string, io: BuildIO): Promise<void
   for (const [i, rel] of staged.entries()) {
     const extractedQuiz = extractQuizData(htmls[i], rel, hash8);
     if (!extractedQuiz) continue;
+    // A garage-skin quiz ships as markup in the same slot, so the fetch and the
+    // /a/ plumbing stay the same (lib/quiz-html.ts). The LWE skin ships its data.
+    const data = JSON.parse(extractedQuiz.file.bytes.toString("utf8"));
+    if (data.skin !== "lwe") {
+      const bytes = Buffer.from(JSON.stringify({ html: renderQuizHtml(data, servedClass) }));
+      const name = `${quizBase(rel)}.${hash8(bytes)}.json`;
+      extractedQuiz.html = extractedQuiz.html.replace(`data-src="${extractedQuiz.file.url}"`, () => `data-src="/a/${name}"`);
+      extractedQuiz.file = { url: `/a/${name}`, name, bytes };
+    }
     const ref = quizReference(extractedQuiz.html);
     if (!ref || ref.inline !== "" || ref.src !== extractedQuiz.file.url)
       throw new Error(`${rel}: the luq-data element did not come back as an empty reference to ${extractedQuiz.file.url}`);
@@ -300,7 +319,7 @@ export async function extractAllQuizData(out: string, io: BuildIO): Promise<void
   console.log(`quiz data: ${files} payloads moved to /a/quiz-*.json (${(bytesOut / 1024).toFixed(1)} KiB raw)`);
 }
 
-export type ToNonBlocking = (page: string, paneClass?: string, matchingHtml?: string) => Promise<string>;
+export type ToNonBlocking = (page: string) => Promise<string>;
 
 /** Creates a non-blocking CSS inliner that caches staged sheet/script reads per phase. */
 export function createNonBlockingApplier(out: string, servedClass: (name: string) => string): ToNonBlocking {
@@ -310,22 +329,22 @@ export function createNonBlockingApplier(out: string, servedClass: (name: string
     if (!hit) fileCache.set(href, (hit = readFile(`${out}/public${href}`, "utf8")));
     return hit;
   };
-  return async (page, paneClass = servedClass("axp-tasks"), matchingHtml = page) => {
+  return async (page) => {
     const sheets = await Promise.all(["/luna.css", "/prose.css"].map(async (href) => ({ href, css: await readStaged(href) })));
     const srcs = [...page.matchAll(/<script\b[^>]*\bsrc="(\/[^"]+\.js)"/g)].map((m) => m[1]);
     const scripts = await Promise.all(srcs.map((src) => readStaged(src)));
-    return nonBlockingPage(page, sheets, scripts, { taskPane: `<div class="${paneClass}"`, matchingHtml });
+    return nonBlockingPage(page, sheets, scripts, { taskPane: `<div class="${servedClass("axp-tasks")}"`, matchingHtml: page });
   };
 }
 
 const FIRST_WINDOW_BODY_BYTES = 13_500;
 
 /** Step 5f: inlines page-specific luna.css/prose.css subsets for pages that fit the first round trip. */
-export async function applyNonBlockingShellCss(out: string, toNonBlocking: ToNonBlocking, io: BuildIO): Promise<Set<string>> {
-  const swappedPages = new Set<string>();
+export async function applyNonBlockingShellCss(out: string, toNonBlocking: ToNonBlocking, io: BuildIO): Promise<void> {
   const pages = (await readdir(`${out}/public`, { recursive: true })).filter((f) => f.endsWith(".html") && !f.endsWith(".src.html")).sort();
   const contents = await Promise.all(pages.map((rel) => readFile(`${out}/public/${rel}`, "utf8")));
 
+  let swappedPages = 0;
   let inlined = 0;
   let tooBig = 0;
   const writes: Array<Promise<void>> = [];
@@ -340,14 +359,13 @@ export async function applyNonBlockingShellCss(out: string, toNonBlocking: ToNon
       continue;
     }
     writes.push(io.write(`${out}/public/${rel}`, swapped));
-    swappedPages.add(rel);
+    swappedPages++;
     inlined += swapped.length - page.length;
   }
   await Promise.all(writes);
   console.log(
-    `non-blocking shell css: ${swappedPages.size} pages inline ${inlined} B of luna.css and prose.css subsets; ${tooBig} would pass the first window and stay blocking`,
+    `non-blocking shell css: ${swappedPages} pages inline ${inlined} B of luna.css and prose.css subsets; ${tooBig} would pass the first window and stay blocking`,
   );
-  return swappedPages;
 }
 
 /** Step 6: hashes shell assets into /a/, writes speculation rules, and wires Early-Hints and HASHED_ASSETS. */

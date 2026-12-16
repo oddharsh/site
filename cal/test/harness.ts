@@ -71,11 +71,17 @@ export type CalEnv = Record<(typeof VAR_NAMES)[number], string> & { BOOKINGS: Kv
 // clearBookings bounds: 20 pages is 20,000 keys, past anything a test writes.
 const CLEAR_PAGES_MAX = 20;
 const CLEAR_DELETES_AT_ONCE = 50;
-// workerd's KV writes a SQLite row and a blob file per call, so a disk-backed
-// data dir made booking.test.ts's 1001-key test 1.5 s locally and past bun's
-// 5 s clock on CI about half the time. On tmpfs it is 0.5 s (2026-12-07). Linux
-// runners have /dev/shm; anywhere else falls back to the OS temp dir.
-const SCRATCH_ROOT = existsSync("/dev/shm") ? "/dev/shm" : tmpdir();
+// workerd's KV makes 1 fsync per put or delete. On ubuntu-latest's disk that
+// fsync took 0.33 to 2.53 ms, so booking.test.ts's 1001-key test (about 2,000
+// fsyncs) ran 0.7 to 5 s and crossed bun's 5 s clock; on /dev/shm it took
+// 0.016 ms (run 47905021047, 2026-12-07). macOS has no /dev/shm, and needs
+// none: its fsync skips the drive flush and took 0.07 ms. So a CI runner
+// without /dev/shm is an error here, and anywhere else uses the OS temp dir.
+const HAS_SHM = existsSync("/dev/shm");
+if (process.env.CI === "true" && !HAS_SHM) {
+  throw new Error("cal harness: CI has no /dev/shm, and workerd's KV on a runner disk times out booking.test.ts; run on a runner with tmpfs at /dev/shm");
+}
+const SCRATCH_ROOT = HAS_SHM ? "/dev/shm" : tmpdir();
 const CONFIG = fileURLToPath(new URL("../wrangler.test.toml", import.meta.url).href);
 
 // What `workerd serve` boots: the TOML's bindings and date, its `main` bundled

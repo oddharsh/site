@@ -44,9 +44,45 @@ export type Check = "browser" | "act";
  * leaves every byte alone. playwright-core's version is compared separately,
  * from each side's node_modules.
  */
-export function rereadsEverything(changed: string[], check: Check): string | undefined {
-  const file = changed.find((f) => [...INSTRUMENT[check], ...SHARED].some((re) => re.test(f)));
+export function rereadsEverything(changed: string[], check: Check, workflow?: { base: string; head: string }): string | undefined {
+  const file = changed.find((f) => [...INSTRUMENT[check], ...SHARED].some((re) => re.test(f)) && !(f === WORKFLOW && workflow && sameReading(workflow, check)));
   return file && `${file} changes how pages are read`;
+}
+
+const WORKFLOW = ".github/workflows/ci.yml";
+/** The ci.yml job that runs each check. */
+const JOB: Record<Check, string> = { browser: "browser-check", act: "act-check" };
+
+/**
+ * Whether two ci.yml texts run `check` alike: the same check job and the same
+ * everything outside `jobs:` (triggers, workflow env, defaults). Twelve of 69
+ * PRs from 2026-12-06 12:00 to 12-07 edited ci.yml, and each read every page
+ * in all four legs (act: 229 s median against 111 s sampled) though most
+ * edited another job. A file with no such job reads as moved.
+ */
+export function sameReading(workflow: { base: string; head: string }, check: Check): boolean {
+  const base = reading(workflow.base, JOB[check]);
+  return base !== undefined && base === reading(workflow.head, JOB[check]);
+}
+
+/** `yaml` with its comments and every job but `job` cut out, or undefined when it has no such job. */
+function reading(yaml: string, job: string): string | undefined {
+  const kept: string[] = [];
+  let inJobs = false;
+  let keep = true;
+  let found = false;
+  // Comments run nothing, and one above a job header would read as the end of the job before it.
+  for (const line of yaml.split("\n").filter((l) => !/^\s*#/.test(l))) {
+    if (/^\S/.test(line)) {
+      inJobs = line === "jobs:";
+      keep = true;
+    } else if (inJobs && /^ {2}[\w-]+:\s*$/.test(line)) {
+      keep = line.trim() === `${job}:`;
+      found ||= keep;
+    }
+    if (keep) kept.push(line);
+  }
+  return found ? kept.join("\n") : undefined;
 }
 
 /** Each check's script and the budget of exceptions it reads against. */
@@ -61,7 +97,8 @@ const SHARED = [
   // Both checkouts build with the job's one Bun, so a pin bump serves no
   // different byte under the diff even when it would in production.
   /^config\/bun-pin\.json$/,
-  // The flags the check runs with.
+  // The flags the check runs with: its own job and the workflow's top level
+  // (sameReading), not an edit to another job.
   /^\.github\/workflows\/ci\.yml$/,
   // Both sides of the served diff boot through this checkout's copies, so a
   // change to how workerd serves the site moves both sides alike.
@@ -148,7 +185,10 @@ export async function changedPages(options: { root: string; ref: string; sample:
   const changed = [...git("diff", "--name-only", ref), ...git("ls-files", "--others", "--exclude-standard")];
   // A change to the check moves the reading without moving a byte, so neither
   // the map nor the served diff can see it.
-  const instrument = rereadsEverything(changed, check);
+  const workflow = changed.includes(WORKFLOW)
+    ? { base: execFileSync("git", ["show", `${ref}:${WORKFLOW}`], { cwd: root, encoding: "utf8" }), head: readFileSync(root + WORKFLOW, "utf8") }
+    : undefined;
+  const instrument = rereadsEverything(changed, check, workflow);
   if (instrument !== undefined) {
     console.log(`${name}: every page, since ${instrument}`);
     return every;
@@ -159,7 +199,7 @@ export async function changedPages(options: { root: string; ref: string; sample:
   if ("all" in reached) {
     // The map gave up, so ask what the Worker serves differently.
     const start = performance.now();
-    const served = await servedChange(root, ref, every);
+    const served = await servedChange(root, ref, every, name);
     const took = `${((performance.now() - start) / 1000).toFixed(0)} s`;
     if ("all" in served) {
       console.log(`${name}: every page, since ${reached.all} and ${served.all}`);
@@ -206,17 +246,29 @@ export function sampled(o: { every: string[]; pages: string[]; n: number; turn: 
  * pinned workerd, as paint:diff boots its base; the Bun binary is the one thing
  * both sides share.
  */
-async function servedChange(root: string, ref: string, every: string[]): Promise<Served> {
+async function servedChange(root: string, ref: string, every: string[], name: string): Promise<Served> {
+  // Where the diff's time goes, per phase, so a cut to it can be sized from CI
+  // logs first (2026-12-07: the whole diff is 20-28 s a leg, its split unknown).
+  const t0 = performance.now();
+  const since = (t: number) => `${((performance.now() - t) / 1000).toFixed(1)} s`;
+  const phases: string[] = [];
   const dir = mkdtempSync(join(tmpdir(), "served-"));
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
   try {
     git("worktree", "add", "--detach", dir, ref);
     execFileSync("bun", ["install", "--frozen-lockfile"], { cwd: dir, stdio: "ignore" });
+    phases.push(`base checkout and install ${since(t0)}`);
     const playwright = (at: string) => JSON.parse(readFileSync(`${at}/node_modules/playwright-core/package.json`, "utf8")).version;
     if (playwright(dir) !== playwright(root)) return { all: `playwright-core moved from ${playwright(dir)} to ${playwright(root)}` };
     // allSettled: a side that failed to boot must not leave the other's workerd
     // running under the check that carries on reading every page.
-    const [base, head] = await Promise.allSettled([bootSite({ root: dir, seed: false }), bootSite({ root, seed: false })]);
+    const t1 = performance.now();
+    const timed = async <T>(label: string, p: Promise<T>) => {
+      const v = await p;
+      phases.push(`${label} boot ${since(t1)}`);
+      return v;
+    };
+    const [base, head] = await Promise.allSettled([timed("base", bootSite({ root: dir, seed: false })), timed("head", bootSite({ root, seed: false }))]);
     const stopBooted = () => Promise.all([base, head].flatMap((boot) => (boot.status === "fulfilled" ? [boot.value.stop()] : [])));
     if (base.status === "rejected") {
       await stopBooted();
@@ -228,10 +280,15 @@ async function servedChange(root: string, ref: string, every: string[]): Promise
     }
     const [before, after] = [base.value, head.value];
     try {
+      const t2 = performance.now();
       const pages: string[] = [];
       for (const path of every) if (!(await servesSameDocument(before.url, after.url, path))) pages.push(path);
+      phases.push(`${every.length} pages compared ${since(t2)}`);
+      const t3 = performance.now();
       // bootSite's dry run built each checkout's .build/, so the whole tree can be compared too.
-      return { pages, identical: servedHash(dir) === servedHash(root) };
+      const identical = servedHash(dir) === servedHash(root);
+      phases.push(`trees hashed ${since(t3)}`);
+      return { pages, identical };
     } finally {
       await Promise.all([before.stop(), after.stop()]);
     }
@@ -240,5 +297,6 @@ async function servedChange(root: string, ref: string, every: string[]): Promise
   } finally {
     if (existsSync(`${dir}/.git`)) git("worktree", "remove", "--force", dir);
     rmSync(dir, { recursive: true, force: true });
+    console.log(`${name}: served diff took ${phases.join(", ")}; ${since(t0)} in all`);
   }
 }

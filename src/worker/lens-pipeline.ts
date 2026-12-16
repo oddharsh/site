@@ -36,6 +36,7 @@ import { sha256Hex, validateLensTarget } from "./lib/public-fetch.ts";
 import { overBudget, rateLimitedHeaders, rateLimitPolicy } from "./lib/ratelimit.ts";
 import type { NamedBudget } from "./lib/ratelimit.ts";
 import { jsonResponse } from "./lib/http.ts";
+import { noteFailure } from "./lib/failure-note.ts";
 import { span } from "./lib/trace.ts";
 import { asRecord, asText, isCallable } from "./lib/parse.ts";
 import { hasRenderEngine } from "./lens-render.ts";
@@ -159,7 +160,7 @@ export type LensRan<V> =
 
 export type LensOutcome<V> =
   | { kind: "ok"; value: V; fromCache?: boolean; budgets?: LensBudget[] }
-  | { kind: "failed"; status: number; payload: Record<string, unknown> }
+  | { kind: "failed"; status: number; payload: Record<string, unknown>; reason: LensFailure | "threw" }
   | {
       kind: "refused";
       status: 400 | 429 | 503;
@@ -366,11 +367,11 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
         s.setAttribute("lens.outcome", "threw");
         s.setAttribute("lens.error", lensErrorText(e));
         const t = spec.onThrow ? spec.onThrow(e) : { status: 502, payload: { ok: false, error: "The lens failed: " + lensErrorText(e) } };
-        return { kind: "failed", status: t.status, payload: t.payload };
+        return { kind: "failed", status: t.status, payload: t.payload, reason: "threw" };
       }
       if (!ran.ok) {
         s.setAttribute("lens.outcome", ran.outcome);
-        return { kind: "failed", status: ran.status, payload: ran.payload };
+        return { kind: "failed", status: ran.status, payload: ran.payload, reason: ran.outcome };
       }
       s.setAttribute("lens.outcome", ran.outcome || "ok");
       if (key && env && env.RN_KV) {
@@ -397,6 +398,9 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
     run,
     async handle(request, env, ctx?, url = new URL(request.url)) {
       const outcome = await run(url.searchParams as In, request, env, ctx);
+      // The outcome code names a 5xx in the dispatcher's log line, so a 502 from
+      // here reads `not_an_image` without a trace lookup (lib/failure-note.ts).
+      if (outcome.kind !== "ok") noteFailure(request, outcome.reason);
       return body === "png" ? lensPng(outcome as LensOutcome<ArrayBuffer>) : lensJson(outcome);
     },
   };

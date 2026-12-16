@@ -84,12 +84,8 @@ type FieldIndex = {
 // `fields` is in PHOTO_FIELD_WEIGHTS order; row i is stems[i].
 export type PhotoSearchIndex = { stems: string[]; words: number; fields: FieldIndex[] };
 
-const EXPANSION_FIELD_INDEX = 4; // ["expansion", 3] in PHOTO_FIELD_WEIGHTS
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
-
-/** Whether the index carries offline semantic expansion terms (images/semantics.json). */
-export const indexHasSemantic = (index: PhotoSearchIndex): boolean => (index.fields[EXPANSION_FIELD_INDEX]?.tokens.length ?? 0) > 0;
 
 // terms() in lib/text.ts splits a query on the same class.
 const NON_WORD_RUN = /[^\p{L}\p{N}]+/u;
@@ -323,16 +319,6 @@ export function rankPhotoRows(index: PhotoSearchIndex, queryTermList: string[], 
     if (hits) scored.push({ stem: stems[row], score, hits, matched });
   }
   return { scored, common };
-}
-
-// Every row in the index marked as a candidate (avoids allocating a Set when no structured filters ran).
-export function allRows(index: PhotoSearchIndex): Uint32Array {
-  const rows = new Uint32Array(index.words);
-  const fullWords = index.stems.length >>> 5;
-  for (let w = 0; w < fullWords; w++) rows[w] = 0xffffffff;
-  const rem = index.stems.length & 31;
-  if (rem) rows[fullWords] = (1 << rem) - 1;
-  return rows;
 }
 
 // The candidate row set for a list of stems, e.g. the ones queryPhotos' filters kept.

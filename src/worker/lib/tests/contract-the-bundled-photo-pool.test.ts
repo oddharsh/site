@@ -430,12 +430,11 @@ test("robots.txt never forbids a path the site advertises to agents", async () =
 test("browser RUM and its ledger proxy stay fully removed", async () => {
   const page = await readFile(new URL("src/pages/index.html", ROOT), "utf8");
   const worker = await readFile(new URL("src/worker/index.ts", ROOT), "utf8");
-  // The authored site config (cloudflare.config.ts + wrangler.config.ts since
-  // 2026-09-28): a RUM marker would be written into the source, not the projection.
-  const wrangler = (await readFile(new URL("cloudflare.config.ts", ROOT), "utf8")) + (await readFile(new URL("wrangler.config.ts", ROOT), "utf8"));
+  // The authored site config (cloudflare.config.ts since 2026-09-28): a RUM
+  // marker would be written into the source, not the projection.
+  const wrangler = await readFile(new URL("cloudflare.config.ts", ROOT), "utf8");
   // Local dev's overlay is authored source too, so it is scanned as text.
-  const wranglerDev =
-    (await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8")) + (await readFile(new URL("config/dev/wrangler.config.ts", ROOT), "utf8"));
+  const wranglerDev = await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8");
   const headers = await readFile(new URL("public/_headers", ROOT), "utf8");
   const whoareyou = await readFile(new URL("src/worker/whoareyou.ts", ROOT), "utf8");
   const whoareyouMd = await readFile(new URL("src/content/md/whoareyou.md", ROOT), "utf8");
@@ -447,7 +446,7 @@ test("browser RUM and its ledger proxy stay fully removed", async () => {
   for (const [name, source] of [
     ["index.html", page],
     ["_worker.js/index.js", worker],
-    ["cloudflare.config.ts + wrangler.config.ts", wrangler],
+    ["cloudflare.config.ts", wrangler],
     ["config/dev/", wranglerDev],
   ]) {
     assert.doesNotMatch(source, /\/ledger\/rum|data-cf-beacon|cloudflareinsights\.com/, `${name} must carry no browser RUM wiring`);
@@ -498,7 +497,7 @@ test("browser RUM and its ledger proxy stay fully removed", async () => {
 // plan from tools/lib/served-tree.ts, and contract-served-tree-plan.test.ts
 // runs both adapters against it. What stays here is the wiring around the farm:
 // the dev config serves it, the dev scripts stage it, and git ignores it.
-test("local dev serves the staged farm, and stages it before wrangler boots", async () => {
+test("local dev serves the staged farm, and stages it before the dev server boots", async () => {
   const { parseJsonc } = await import("../../../../tools/lib/jsonc.ts");
   const { ASSET_ROOTS, FARM } = await import("../../../../tools/dev-stage.ts");
   const { STAGED_ROOTS } = await import("../../../../tools/lib/served-tree.ts");
@@ -519,11 +518,10 @@ test("local dev serves the staged farm, and stages it before wrangler boots", as
   // The RUNNER is not the point of these assertions; staging before a dev
   // server boots is. Pinning it to one interpreter is what made a toolchain
   // swap fail a test about dev-server ordering.
-  assert.match(pkg.scripts["dev:remote"], /(node|bun) tools\/dev-stage\.ts/, "dev:remote must stage the farm before booting wrangler");
   assert.match(pkg.scripts.dev, /(node|bun) tools\/dev\.ts/, "dev runs through tools/dev.ts");
   const launcher = await readFile(new URL("tools/dev.ts", ROOT), "utf8");
   const staged = launcher.indexOf("await stage()");
-  assert.ok(staged > 0 && staged < launcher.indexOf("spawn("), "tools/dev.ts must stage the farm before it spawns either dev server");
+  assert.ok(staged > 0 && staged < launcher.indexOf("startWorkerd("), "tools/dev.ts must stage the farm before it boots workerd");
 
   // It must never be committed: it is a tree of symlinks into the source, so a
   // checkout that carried it would go stale silently rather than break.

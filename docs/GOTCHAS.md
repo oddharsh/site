@@ -131,7 +131,7 @@ skips it.
 25. **After changing a secret, don't ramp a version built before the change.**
     Secret versions carry no alias, so the ramp skips them; a version built
     later inherits the current secret set. Check with
-    `bun run wrangler:site versions view <id>`.
+    `bun run cf workers versions get <id> --worker aadhar-sh`.
     Checked by: nothing (judgment).
 
 26. **`run_worker_first` caps at 100 RAW rows.** Duplicates count. The list is
@@ -277,11 +277,10 @@ skips it.
     Checked by: `tools/tests/contract-derived-artifacts-name-what-they-were-made-from.test.ts`.
 
 48. **The site config is TypeScript, and most wrangler commands can't read
-    it.** `cloudflare.config.ts` + `wrangler.config.ts` are projected by
+    it.** `cloudflare.config.ts` is projected by
     `tools/lib/site-config.ts` to a gitignored `.wrangler.site.jsonc`. Use
     `bun run wrangler:site <command>`; tools use `siteWranglerArgs()`. Local
-    dev is `config/dev/`, an overlay `cf dev` reads natively (`tools/dev.ts`);
-    only `dev:remote` still projects it to `.wrangler.dev.jsonc`.
+    dev is `config/dev/`, an overlay `tools/dev.ts` boots in bare workerd.
     Checked by: nothing (fails loudly).
 
 49. **Read bun test's counts from its summary rows, never from anywhere in the
@@ -292,8 +291,8 @@ skips it.
     Checked by: `tools/tests/contract-the-bun-pin-is-declared-once.test.ts`.
 
 50. **`cf workers versions create` provisions, and no flag turns it off.**
-    Audited on cf 1.0.0-beta.12 (2026-10-05), re-audited on the tree pin
-    1.0.0-rc.7 (2026-12-06). The site publishes through cf since 2026-12-06:
+    Audited first on 2026-10-05, last on the tree pin 1.1.0 (2026-12-15).
+    The site publishes through cf since 2026-12-06:
     `tools/build.ts` step 9 bundles the Worker, `tools/lib/build-output.ts`
     lays it out as the Build Output tree, and `cf ... --prebuilt` uploads it, so cf never
     delegates to wrangler on that path. `cf deploy` takes
@@ -305,17 +304,18 @@ skips it.
     bucket `config/infra.json` declares, and a binding type it has no rule for
     fails. What it can't see: an r2 bucket declared in infra.json but deleted
     from the account gets re-created by a branch upload.
-    `cf build` and `cf dev` still delegate to wrangler, and the tests,
-    `routes:check` and `gen-runtime-types` still use wrangler as a library,
-    so the wrangler pin stays. Account work goes through `tools/lib/cf.ts` on
-    beta.12 (rc.7 dropped 5 subcommands it calls), with two exceptions. The photo
-    upload stays on `wrangler r2 object put`, because `cf r2 objects put
-    --dry-run` shows `/` in a key sent as `%2F`, and R2's API says slashes
-    must go literally.
+    Publishing and account work both run the one cf that `bun.lock` pins,
+    through `tools/lib/cf.ts`. cf renames subcommands between releases (rc.7
+    dropped 5 that beta.12 had), so a test reads the installed cf's command
+    manifest and fails when a caller names a command or flag it lacks.
+    The wrangler pin stays for the callers
+    `contract-wrangler-runs-only-where-cf-cannot.test.ts` lists, and for the
+    photo upload: `cf r2 objects put --dry-run` still shows `/` in a key sent
+    as `%2F` (1.1.0, 2026-12-15), and R2's API says slashes must go literally.
     The Workers AI evals keep `wrangler auth token`, because cf has no command
     that prints its token. Re-audit when `versions create` ships a
     no-provision switch.
-    Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`.
+    Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`, `tools/tests/contract-the-cf-helper-reads-what-the-config-declares.test.ts`.
 
 51. **A Rust compiler bump can fail strict Clippy on unchanged source.**
     Rust 1.99 adds `chunks_exact_to_as_chunks`; fixed-size pixel loops use
@@ -359,7 +359,7 @@ skips it.
     steps. Two of the contract tests that read `.build/` skip ("needs a
     build") when it is missing, so a suite started beside the build passes
     with less coverage instead of failing. `lint` and `typecheck` both open
-    with `gen-runtime-types.ts`, which deletes and rewrites cf-garage's types
+    with `gen-runtime-types.ts`, which writes cf-garage's types
     on a fresh checkout. Before backgrounding a step, list what it writes and
     what reads it; `contract-ci-required-gate` holds the edges known today.
     Checked by: `tools/tests/contract-ci-required-gate.test.ts`.
@@ -431,9 +431,10 @@ skips it.
     clones clean and never saw it. All three call sites skip the guard under
     `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
     with no credential instead: refused with the tree, and past the guard to
-    the API-token error without it. The script now deletes the tree on every
-    run.
-    Checked by: `tools/gen-runtime-types.ts`.
+    the API-token error without it. Since 2026-12-07 the script writes cf-garage's
+    types without `wrangler build`, so it writes no tree, and nothing here
+    builds cf-garage with wrangler; its deploy moves to cf in #2122.
+    Checked by: nothing (judgment).
 
 60. **An edge check that asserts an absence passes on any page that isn't
     production.** `infra:check`'s edge tier never asked who answered. On
@@ -1393,7 +1394,7 @@ skips it.
     That guess runs the other way for `<script type="module">`, so step 7b
     passes `module: true` from the tag instead of leaving it to Oxc.
     act:check missed it: it moved the slider to 0 before pressing flash, and
-    flash returns early below the floor without calling `draw()`.
+    flash returns early below the floor without calling `draw()` (gotcha 142).
     Checked by: `tools/tests/contract-inline-scripts-minify-as-classic-scripts.test.ts`.
 122. **A plant read after another plant can't see what only the first press
     does.** nav.ts brings a window to the front on any press inside it that
@@ -1434,6 +1435,8 @@ skips it.
     file runs before (66.8%, median 338 a merge, 146 merges over 300),
     35,065 after (42.9%, median 70, 68 over 300). The control
     `test-inputs-keeps-the-discovery-walk` plants the old `entry()`.
+    `test-inputs-drops-a-tests-own-listing` plants the unsafe direction: a
+    startup that never ends, which drops a test's own listing with the walk.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
 125. **A page drawn from strangers' text is read empty locally, and unbroken
     text spills out of a box without moving it.** The local harness starts
@@ -1588,3 +1591,108 @@ skips it.
     checkout's copy, so a session gets the fix once that checkout pulls it.
     Until then, restore the file and apply the edit from the shell.
     Checked by: `tools/tests/contract-bun-fmt-keeps-out-of-what-it-would-break.test.ts`.
+
+135. **A BEM modifier's `--` read as a custom property.** Step 5c found
+    property names with `--[a-z0-9][a-z0-9-]*` and no left boundary, so
+    `.tab--active:hover` read as a definition of `--active`. `planNames` gave
+    it a short name and `applyMangle` rewrote the class to `.tab--b`, which no
+    `class="tab--active"` in the markup matches. A real `--active` would have
+    done the same to the class through the unbounded token. The Rust port's
+    literal cases found it on 2026-12-07; none of the 192 names in the real
+    map was glued that day. TOKEN and DEFINITION in
+    `tools/lib/mangle-custom-properties.ts` now refuse a `--` that follows
+    `[a-z0-9-]`, the boundary `pruneUnread` already used. The spokeshave port
+    (`crates/shave_names`) mirrors these regexes and has to follow.
+    Checked by: `tools/tests/contract-mangle-skips-bem-modifiers.test.ts`.
+
+136. **On a slow CPU Chrome paints half a window, and the rest of the parse
+    moves it.** Chrome yields the HTML parser mid-document and paints what it
+    has, so markup parsed after that frame counts as layout shift. luna.css's
+    `.window:has(>.axp-tasks)` rail widened `/lwe/dac` from 644 to 844px once
+    the task pane arrived, `/coffee` dropped 32px onto the HyperCam band, and
+    `/pixel-peeper`'s statusbar fell from y 294 to 781 as content filled in
+    above it. It never showed on a Mac at 4x, where first paint lands after
+    `load`; a GitHub ubuntu runner at 4x read `/coffee` 0.0136 on 8 of 15
+    loads (2026-11-20), and the Mac at 12x reproduces it. `DESKTOP_HOLD`
+    (`<link rel="expect" href="#axp-icons" blocking="render">`) holds the
+    first frame until the element after the window is parsed. Every
+    renderer that ships `DESKTOP_CHROME` needs it in `<head>`.
+    Checked by: `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
+
+137. **A container that mounts the checkout gets dangling node_modules.**
+    bunfig.toml's `globalStore` (#1809, 2026-11-22) makes each
+    `node_modules/.bun/<pkg>` an absolute symlink into `bun pm cache` on the
+    host. canary.yml's browser leg mounted only the checkout into the
+    Playwright image, so `playwright-core/cli.js` was "Module not found" on
+    every night from 2026-11-22. The leg's red covered the bun leg's real one
+    on 2026-12-03. Any `docker run` that mounts the checkout also mounts the
+    store at its host path: `store=$(bun pm cache)` and
+    `-v "$store:$store:ro"`. A different target path doesn't work, because
+    the links are absolute.
+    Checked by: `tools/tests/contract-a-container-that-gets-node-modules-gets-the-store.test.ts`.
+
+138. **A page on Workers Cache keeps the offer decision of whoever filled it.**
+    #1830 (2026-11-23) offers the page dictionary only to a visit that
+    continues, decided per request from `Sec-Fetch-Site`. The Workers Cache
+    key sees the path and nothing else, so a cached page such as `/` serves
+    the `Link: rel="compression-dictionary"` the filling request got: on
+    2026-12-11 Seattle's copy of `/` had no link for any visitor, and Newark's
+    lost it between two reads 12 minutes apart. The canary's dictionary probe
+    landed on `/` and read "never fetched the offered dictionary", which
+    failed its control from 2026-11-23 on. #2191's same-origin hop back to
+    `/` still reads that colo's copy, so the probe now continues to
+    `DICTIONARY_HOP`, a page the Worker answers itself.
+    Checked by: `src/worker/tests/contract-the-dictionary-probe-continues-to-an-uncached-page.test.ts`.
+
+139. **A Workers Cache hit carries its filler's per-request headers.**
+    The cache answers before CachedPages runs and keys on the path alone, so
+    anything serveWorkerRequest decides from the request ships to every later
+    visitor of that colo's copy. #1830's dictionary offer did: on 2026-12-11
+    `/` returned one Link state for `Sec-Fetch-Site: none`, `same-origin` and
+    `cross-site` alike. The default entrypoint runs on hits too, so it
+    restamps the offer on what `ctx.exports.CachedPages.fetch` returns
+    (`withDictionaryOffer` in `lib/security.ts`). A new per-request header on
+    a cacheable route goes there too, or gets a bail in `isEdgeCacheable`.
+    Checked by: `src/worker/lib/tests/contract-a-cached-page-offers-the-dictionary-per-request.test.ts`.
+
+140. **A clipped overflow leaves every scrollWidth alone.** On
+    `/garage/html-over-js` at 390px a grid item grew to 480px inside a 334px
+    section and put a button at x=396 to 440, where nobody could press it.
+    `browser:check` passed, because the document read 390px and
+    `main.content` 358px in a 358px box; only `act:check` failed, pressing the
+    button (fixed in #1901, 2026-11-28). The clip came from `.fold`'s
+    `content-visibility: auto`, whose computed `overflow-x` is `visible` and
+    `contain` is `none`, so a walk up the tree for a clipping ancestor misses
+    it too. The `cut` reading compares each button, link, input, label and
+    summary with the viewport's edge and with how far its scrollers really
+    scroll. Its first sweeps, on 2026-12-15, found a select on `/lwe/encoding`
+    cut off at 320px, and a file picker on `/garage/html-over-js` that runs
+    to 391px in WebKit with Linux's fonts and fits with a Mac's. Give a grid track `minmax(0, 1fr)` and a flex item
+    `min-width: 0` so content can't widen them.
+    Checked by: `tools/check-browser.ts`, `tools/lib/controls/cut-grid-item-in-a-clipping-fold.ts`.
+
+141. **Local workerd types Markdown with a charset; production doesn't.**
+    workerd's own asset server answers a `.md` file as
+    `text/markdown; charset=utf-8`. Cloudflare's deployed asset layer answers
+    `text/markdown`, so 66 rows of `verify-routes.ts` failed against production
+    on 2026-12-15 while all 426 passed in the local boot. The `/*.md` rule in
+    `public/_headers` sets the type. Keep it the only rule that does: matching
+    rules join their values, so a second one sends the header twice. A content
+    type that a static file gets by default has to be checked on a preview.
+    Checked by: `src/worker/tests/contract-static-text-assets-ship-their-q11-twin.test.ts`, `tools/verify-routes.ts`.
+
+142. **A sweep that operates one page in document order presses each button
+    at a state no visitor starts from.** `/lwe/fuse` puts its version slider
+    above the flash button, so act:check moved the slider to 0 and then
+    pressed flash, which returns early below the floor. The crash at the
+    default of 7 (gotcha 121) read as 0 failures. Earlier presses also hid
+    later controls, and the sweep skipped those without saying so: 80 of 568
+    on 2026-12-15, 50 of them on `/access`. Buttons now go before sliders,
+    fields and selects, and a control an earlier press hid is read on a
+    fresh page. Operating the 80
+    found three selects on `/lwe/vigenere` with no name and two arrow buttons
+    that did nothing on a one-stage pipeline. A fresh page for every control
+    would be stricter and took 555 to 752 s where this order took 220 to
+    252 s, so a button that breaks only before another button has been
+    pressed can still be missed.
+    Checked by: `tools/check-interactions.ts`, `tools/lib/controls/act-check-a-button-that-throws-at-the-default.ts`.

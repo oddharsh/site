@@ -18,12 +18,12 @@
 // a page with enough views is not "good". Under MIN_VIEWS a p75 is one or two
 // visitors, so the row is printed and not judged.
 //
-// It reads; it changes nothing. The token is CLOUDFLARE_API_TOKEN when set,
-// else wrangler's login, and needs Account Analytics: Read.
+// It reads; it changes nothing. It runs `cf analytics-engine sql query` on the
+// cf login (`bun run cf auth login`) or CLOUDFLARE_API_TOKEN, which needs
+// Account Analytics: Read.
 import { parseArgs } from "node:util";
 import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
-import { siteConfig } from "./lib/site-config.ts";
-import { apiToken } from "./lib/wrangler-bin.ts";
+import { cf } from "./lib/cf.ts";
 
 /** Core Web Vitals' published lines: at or under `good`, past `poor`. */
 export const LINES = { LCP: { good: 2500, poor: 4000 }, INP: { good: 200, poor: 500 }, CLS: { good: 0.1, poor: 0.25 } } as const;
@@ -73,17 +73,9 @@ if (import.meta.main) {
   const { values } = parseArgs({ options: { days: { type: "string", default: "28" }, versions: { type: "boolean", default: false } } });
   const days = Number(values.days);
   if (!Number.isInteger(days) || days < 1 || days > 90) throw new Error(`--days takes a whole number from 1 to 90, got ${values.days}`);
-  const account = String((await siteConfig()).account_id);
-  const token = await apiToken();
   const by = values.versions ? ", blob3 AS version" : "";
   const sql = `SELECT blob2 AS path, blob1 AS metric${by}, quantileWeighted(0.75)(double1, _sample_interval) AS p75, sum(_sample_interval) AS views FROM aadhar_vitals WHERE timestamp > NOW() - INTERVAL '${days}' DAY GROUP BY path, metric${values.versions ? ", version" : ""} FORMAT JSON`;
-  const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/analytics_engine/sql`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}` },
-    body: sql,
-  });
-  if (!response.ok) throw new Error(`vitals:report: the SQL API answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
-  const rows = parseRows(await response.json());
+  const rows = parseRows(await cf(["analytics-engine", "sql", "query", "--body", sql]));
   const { lines, failed } = report(rows);
   for (const line of lines) console.log(line);
   console.log(

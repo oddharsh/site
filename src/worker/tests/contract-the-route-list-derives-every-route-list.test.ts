@@ -94,17 +94,19 @@ test("each consumer reads the derived value rather than a copy of it", async () 
 });
 
 test("the island URLs are routing facts the feature modules import", async () => {
-  const pairs = [
-    ["whoareyou", "VALUES_URL", routes.WHOAREYOU_VALUES_URL],
-    ["reading", "LIST_URL", routes.READING_LIST_URL],
-    ["dyno", "PULLS_URL", routes.DYNO_PULLS_URL],
-    ["census", "TABLE_URL", routes.CENSUS_TABLE_URL],
-    ["ledger", "LINES_URL", routes.LEDGER_LINES_URL],
-    ["inbox", "MAIL_URL", routes.INBOX_MAIL_URL],
-    ["around", "SNAPSHOT_URL", routes.AROUND_SNAPSHOT_URL],
+  // Literal import()s: Bun.build bundles these for the workerd lane, and it
+  // leaves a template path for runtime, where no such module is mounted.
+  const pairs: [string, () => Promise<Record<string, unknown>>, string, string][] = [
+    ["whoareyou", () => import("../whoareyou.ts"), "VALUES_URL", routes.WHOAREYOU_VALUES_URL],
+    ["reading", () => import("../reading.ts"), "LIST_URL", routes.READING_LIST_URL],
+    ["dyno", () => import("../dyno.ts"), "PULLS_URL", routes.DYNO_PULLS_URL],
+    ["census", () => import("../census.ts"), "TABLE_URL", routes.CENSUS_TABLE_URL],
+    ["ledger", () => import("../ledger.ts"), "LINES_URL", routes.LEDGER_LINES_URL],
+    ["inbox", () => import("../inbox.ts"), "MAIL_URL", routes.INBOX_MAIL_URL],
+    ["around", () => import("../around.ts"), "SNAPSHOT_URL", routes.AROUND_SNAPSHOT_URL],
   ];
-  for (const [mod, local, url] of pairs) {
-    const m = await import(`../${mod}.ts`);
+  for (const [mod, load, local, url] of pairs) {
+    const m = await load();
     assert.equal(m[local], url, `${mod}.ts's ${local}`);
     assert.ok(routes.EXACT_PATHS.includes(url), `${url} must be a route`);
     assert.doesNotMatch(read(`src/worker/${mod}.ts`), new RegExp(`export const ${local} = "`), `${mod}.ts must not restate the URL`);

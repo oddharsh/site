@@ -100,35 +100,27 @@ test("the reader reports what it dropped, never only what it kept", async () => 
 });
 
 test("every machine lens tab has a label, and the reader is one of them", async () => {
-  const { LENS_TAB_ORDER } = await import("../lens.ts");
-  const server = readFileSync("./src/worker/lens.ts", "utf8");
+  const { LENS_TAB_ORDER, renderLensShell } = await import("../lens.ts");
+  const html = await renderLensShell().text();
   const client = readFileSync("./src/client/lens.ts", "utf8");
-  assert.ok(LENS_TAB_ORDER.includes("reader"), "the reader tab must be in the tab order");
-  // The strip renders from LENS_TAB_ORDER, so a key with no label ships an empty
-  // button rather than failing. The client keeps its own LENS_LABEL map (no
-  // module graph on /lens), which is exactly the pair that can drift.
-  const labels = server.match(/const LENS_TAB_LABELS = \{([\s\S]*?)\};/)[1];
-  for (const key of LENS_TAB_ORDER) {
-    assert.match(labels, new RegExp(`\\b${key}:`), `LENS_TAB_LABELS has no entry for "${key}"`);
-    assert.match(client, new RegExp(`\\b${key}: "`), `the client LENS_LABEL map has no entry for "${key}"`);
+  const tabs = [...html.matchAll(/<button class="lx-tab[^"]*" data-lens="([^"]+)"[^>]*>([^<]*)<\/button>/g)];
+  assert.ok(LENS_TAB_ORDER.includes("reader"));
+  assert.deepEqual(
+    tabs.map(([, key]) => key),
+    LENS_TAB_ORDER,
+  );
+  for (const [, key, label] of tabs) {
+    assert.ok(label.trim() && label !== "undefined", `the rendered tab ${key} needs a label`);
     assert.match(client, new RegExp(`LENS_FN\\.${key} =`), `the client has no render function for "${key}"`);
   }
 });
 
-test("a ?lens= deep link works for every tab in the strip", async () => {
-  const { LENS_TAB_ORDER } = await import("../lens.ts");
+test("a ?lens= deep link uses the server-rendered tab strip as its allowlist", () => {
   const client = readFileSync("./src/client/lens.ts", "utf8");
-  // The client validates ?lens= against its OWN allowlist before honouring it.
-  // That list was hand-written and stopped at six while the strip grew to eight,
-  // so ?lens=reader and ?lens=wire fell back to Raw response — a deep link that
-  // looks like it worked. Deriving it from LENS_LABEL is what makes the two
-  // impossible to separate; this pins the derivation rather than the contents,
-  // because pinning the contents is precisely what rotted.
-  assert.match(client, /var lenses = Object\.keys\(LENS_LABEL\);/, "the deep-link allowlist must be derived from LENS_LABEL, never re-listed");
-  const labels = client.match(/var LENS_LABEL = \{([\s\S]*?)\};/)[1];
-  for (const key of LENS_TAB_ORDER) {
-    assert.match(labels, new RegExp(`\\b${key}: "`), `LENS_LABEL has no entry for "${key}", so ?lens=${key} cannot resolve`);
-  }
+  assert.match(client, /querySelectorAll<HTMLButtonElement>\("\.lx-tab\[data-lens\]"\)/);
+  assert.match(client, /tabButtons\.forEach[\s\S]*?button\.dataset\.lens;[\s\S]*?LENS_LABEL\[key\] = button\.textContent\.trim\(\)/);
+  assert.match(client, /var lenses = Object\.keys\(LENS_LABEL\);/);
+  assert.match(client, /lens: lenses\.includes\(requestedLens\) \? requestedLens : "anatomy"/);
 });
 
 test("the idle Lens shell defers its full client without losing the first action", () => {

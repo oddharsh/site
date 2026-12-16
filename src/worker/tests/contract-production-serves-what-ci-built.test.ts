@@ -226,3 +226,20 @@ test("served-manifest: CI cuts and signs it, and every release checks it", async
   assert.equal(pkg.scripts["served:manifest"], "bun tools/served-manifest.ts");
   assert.equal(pkg.scripts["served:check"], "bun tools/check-served.ts");
 });
+
+test("served-manifest isolates only the observed production AI Search insertion", async () => {
+  const tags =
+    '<meta name="agent:instructions" content="Use this search API to find relevant content across this site with keywords or natural-language queries, instead of crawling individual pages. Results are returned in Markdown."><meta name="agent:endpoint" content="https://aadhar.sh/.well-known/search?q={query}"><meta name="agent:method" content="GET"><meta name="agent:documentation" content="https://developers.cloudflare.com/ai-search/how-to/search-for-agents/">';
+  const page = (extra: string) => "<head><meta charset=utf-8>" + extra + "<title>hello</title><body>ok";
+  const manifest: ServedManifest = { schema: SCHEMA, commit: COMMIT, files: { "/": sha256(new TextEncoder().encode(page(""))) } };
+  async function verdict(html: string, origin = "https://aadhar.sh", type = "text/html; charset=utf-8") {
+    const [r] = await checkOrigin(manifest, { origin, urls: ["/"], fetch: async () => new Response(html, { headers: { "content-type": type } }) });
+    return r.verdict;
+  }
+  assert.equal(await verdict(page("")), "match");
+  assert.equal(await verdict(page(tags)), "agent-metadata");
+  for (const changed of [page(tags + tags), page(tags.replace("GET", "PUT")), page(tags) + "!", page("") + tags])
+    assert.equal(await verdict(changed), "mismatch");
+  assert.equal(await verdict(page(tags), "https://example.test"), "mismatch");
+  assert.equal(await verdict(page(tags), undefined, "text/plain"), "mismatch");
+});

@@ -1,6 +1,6 @@
 // cf-garage's Worker config: the demo Worker behind /garage/cf/*, in Wrangler's
-// experimental TypeScript format. wrangler.config.ts beside it holds the
-// bundling settings.
+// experimental TypeScript format. tools/lib/build-output.ts bundles it, so it
+// has no wrangler.config.ts beside it (deleted 2026-12-07).
 //
 // It replaced `wrangler.toml` on 2026-08-23, the first config in this repo on
 // the new format. cf-garage went first because it was the cheapest place to be
@@ -11,9 +11,11 @@
 // loader reads cloudflare.config.ts from the working directory (gotcha 41). The
 // flag was `hidden: true` in wrangler 4.124.0, and `@cloudflare/config`'s README
 // calls the format not yet stable for external use, so expect the shape to
-// move. Workers Builds deploys this Worker through .github/deploy-wrangler.sh
-// with WRANGLER_CWD=cf-garage, which adds the flag (docs/MAINTENANCE.md,
-// "Auxiliary Workers deploy themselves"). By hand:
+// move. Workers Builds deploys this Worker through .github/deploy-cf.sh with
+// WORKER_DIR=cf-garage (docs/MAINTENANCE.md, "Auxiliary Workers deploy
+// themselves"): tools/lib/build-output.ts bundles it in this repo and cf
+// publishes the tree with --prebuilt --provision=false, reading this file
+// through @cloudflare/config rather than wrangler. With wrangler, by hand:
 //
 //     cd cf-garage && bun x --no-install wrangler deploy --x-new-config
 //
@@ -53,7 +55,7 @@
 // The helpers live in `cf/config` since workers-sdk#15914, which left
 // `wrangler/experimental-config` with only `defineWranglerConfig`. The old
 // import fails with "does not provide an export named 'bindings'", and because
-// gen-runtime-types builds this Worker first, it reds lint, typecheck and
+// gen-runtime-types loads this config first, it reds lint, typecheck and
 // lens-reader with it (measured 2026-09-28 on 3bdcd0d).
 //
 // `cf/config` is one line, `export * from "@cloudflare/config/public"`, so this
@@ -78,7 +80,7 @@ const worker = defineWorker({
   name: "cf-garage",
   // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
   // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
-  compatibilityDate: "2026-11-29",
+  compatibilityDate: "2026-12-09",
   compatibilityFlags: [],
 
   // toml's `main`.

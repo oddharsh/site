@@ -166,6 +166,34 @@ export function offersDictionary(request: Request): boolean {
   return site === null || site === "same-origin" || request.headers.has("available-dictionary");
 }
 
+/**
+ * Sets or strips the page-dictionary Link entry to match this request's
+ * offersDictionary, on a response that may carry another request's answer.
+ * Workers Cache stores a CachedPages response keyed by path alone, so a hit
+ * holds the Link decision of whichever visitor filled that colo's copy
+ * (gotcha 139). The default entrypoint runs on every request, hit or miss, and
+ * passes what CachedPages returned through here.
+ *
+ * Rebuilt with the response itself as init, which keeps encodeBody on a
+ * precompressed body (gotcha 13). `dictionary` is a parameter because the
+ * source tree's PAGE_DICTIONARY is empty until the build bakes it.
+ */
+export function withDictionaryOffer(response: Response, offer: boolean, dictionary: string = PAGE_DICTIONARY): Response {
+  if (!dictionary) return response;
+  if (!(response.headers.get("content-type") ?? "").startsWith("text/html")) return response;
+  const current = response.headers.get("link") ?? "";
+  // Entries are split at a comma followed by `<`, so a comma inside a quoted
+  // parameter stays put.
+  const kept = current.split(/,\s*(?=<)/).filter((entry) => entry !== "" && !entry.includes('rel="compression-dictionary"'));
+  if (offer) kept.push(`<${dictionary}>; rel="compression-dictionary"`);
+  const next = kept.join(", ");
+  if (next === current) return response;
+  const rebuilt = new Response(response.body, response);
+  if (next === "") rebuilt.headers.delete("link");
+  else rebuilt.headers.set("link", next);
+  return rebuilt;
+}
+
 export function withSecurityHeaders(response, pathname?, opts?) {
   const noindex = !!(opts && opts.noindex);
 

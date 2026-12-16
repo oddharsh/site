@@ -1,13 +1,13 @@
 ---
-title: "Every Markdown twin converts back to its page byte for byte"
-description: "Rebuild a page here from its Markdown twin and convert it back, and find out what the page you are reading was made from."
+title: "Can HTML -> Markdown be extended to HTML <-> Markdown?"
+description: "As agents constitute larger portions of web traffic, generating markdown from HTML is useful for agents, but if agents come to grossly outnumber humans, wouldn't it be neat if HTML was generated from markdown to accommodate humans instead?"
 path: "/garage/round-trip"
 section: "garage"
 kind: "content"
 source: "https://aadhar.sh/garage/round-trip"
 ---
 
-# Every Markdown twin converts back to its page byte for byte
+# Can HTML -\> Markdown be extended to HTML \<-\> Markdown?
 
 Every page on this site has a [Markdown][markdown] twin for agents, listed in [llms.txt](https://aadhar.sh/llms.txt), and the build writes most of them by pressing the HTML down with `html-to-md.ts`. This page runs the other direction. It takes a twin, rebuilds HTML from it with a 250-line parser, and shows what came home. On 2026-10-13 I ran 59 twins through the trip, and it found five bugs in the converter that writes them, all fixed in [#1309](https://github.com/oddharsh/site/pull/1309).
 

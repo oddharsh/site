@@ -5,7 +5,7 @@
 // comment, and one 400 ms outlier is a big median-free number from a GC.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FLOOR, P_MAX, controlMisses, median, placeboRead, placeboSlice, signTest, verdict } from "../lib/paint-diff.ts";
+import { FLOOR, P_MAX, controlMisses, median, placeboRead, placeboSlice, readControl, signTest, verdict } from "../lib/paint-diff.ts";
 
 test("the sign test gives the exact two-sided binomial tail", () => {
   assert.equal(signTest(9, 0), 2 / 512);
@@ -107,6 +107,37 @@ test("the unplanted control judges both metrics", () => {
   assert.deepEqual(controlMisses(null, { fcp: flat, cls: still, ttfb: quick }), []);
   assert.deepEqual(controlMisses(null, { fcp, cls: still, ttfb: quick }), ["fcp"], "an unplanted FCP move must read blind");
   assert.deepEqual(controlMisses(null, { fcp: flat, cls: shifted, ttfb: quick }), ["cls"]);
+});
+
+// The shape of CI run 46745137994 (2026-12-01): a 60 ms hold read +62 ms with 2
+// of 9 pairs the other way. The log keeps the median only, so the pairs are made up.
+const held = verdict("ttfb", Array(9).fill(10), Array(9).fill(72));
+const heldNoisy = verdict("ttfb", [10, 10, 10, 10, 10, 10, 10, 90, 90], Array(9).fill(72));
+/** Serves `readings` in order and throws past the end, so an extra read fails the test. */
+const replay = (readings: (typeof held)[]) => {
+  const left = [...readings];
+  return async () => {
+    const next = left.shift();
+    if (!next) throw new Error("read more often than expected");
+    return next;
+  };
+};
+const missedTtfb = (v: typeof held) => (v.moved ? [] : (["ttfb"] as const).slice());
+
+test("a planted control that misses once is read again, and the second reading decides", async () => {
+  assert.equal(heldNoisy.delta, 62);
+  assert.equal(heldNoisy.moved, false);
+  assert.deepEqual(await readControl(["ttfb"], replay([heldNoisy, held]), missedTtfb), { readings: [heldNoisy, held], misses: [] });
+  const twice = await readControl(["ttfb"], replay([heldNoisy, heldNoisy]), missedTtfb);
+  assert.deepEqual(twice.misses, ["ttfb"], "a control that misses both readings must read blind");
+});
+
+test("a control that sees its plant, and the unplanted control, are read once", async () => {
+  assert.deepEqual(await readControl(["ttfb"], replay([held]), missedTtfb), { readings: [held], misses: [] });
+  const moved = (v: typeof held) => (v.moved ? (["ttfb"] as const).slice() : []);
+  const floor = await readControl(null, replay([held, heldNoisy]), moved);
+  assert.deepEqual(floor.misses, ["ttfb"], "a noise floor that moved must not be read again");
+  assert.equal(floor.readings.length, 1);
 });
 
 test("the placebo slice spreads its pages and turns with the commit", () => {

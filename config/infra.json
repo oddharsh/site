@@ -30,10 +30,8 @@
       "dev:remote and routes:check:remote, none of which had changed.",
       "",
       "The site config pins `account_id` now and checkTree fails if it drifts",
-      "from this id. Local dev needs the pin for the same reason the deploy",
-      "config does (dev:remote reaches production bindings), and it INHERITS",
-      "it: config/dev/ spreads cloudflare.config.ts, so since 2026-10-01 the",
-      "dev config holds no copy of its own to check.",
+      "from this id. config/dev/ INHERITS it: it spreads cloudflare.config.ts,",
+      "so since 2026-10-01 the dev config holds no copy of its own to check.",
       "",
       "The id ships SIX times, and checkTree reads all six. The site config",
       "carries it as the deploy-time `account_id` pin and",
@@ -83,7 +81,7 @@
       "cf-garage/cloudflare.config.ts accountId",
       "lwe-ask/cloudflare.config.ts accountId",
       "lens-reader/cloudflare.config.ts accountId",
-      "counter/wrangler.jsonc account_id"
+      "counter/cloudflare.config.ts accountId"
     ]
   },
   "zone": {
@@ -196,17 +194,19 @@
     },
     {
       "name": "www.aadhar.sh",
-      "type": "A",
-      "match": "sameAs",
+      "type": "CNAME",
+      "match": "alias",
       "expect": "aadhar.sh",
-      "why": "www must land on the same proxied edge as the apex."
+      "redirect": { "path": "/coffee?dns-check=1", "status": 301, "destination": "/coffee?dns-check=1" },
+      "why": "The proxied alias backs the canonical www redirect, which preserves the path and query."
     },
     {
       "name": "cal.aadhar.sh",
-      "type": "A",
-      "match": "sameAs",
+      "type": "CNAME",
+      "match": "alias",
       "expect": "aadhar.sh",
-      "why": "Backs the `cal.aadhar.sh/*` route in cloudflare.config.ts. The route is declared in code but the hostname it needs is not, so without this entry the coffee module can lose its domain and every config in the repo still validates clean."
+      "redirect": { "path": "/", "status": 302, "destination": "/coffee" },
+      "why": "The proxied alias backs the legacy coffee redirect on the cal.aadhar.sh/* Worker route."
     },
 
     {
@@ -245,7 +245,8 @@
       "type": "TXT",
       "match": "exact",
       "expect": ["v=spf1 include:_spf.mx.cloudflare.net include:_spf.google.com ~all"],
-      "why": "SPF for the two senders that actually exist: Cloudflare Email Routing and Google. Exact-matched because this is hand-authored policy, so any change should be deliberate rather than discovered later in a spam folder."
+      "valuePrefix": "v=spf1",
+      "why": "Require exactly one SPF policy for Cloudflare Email Routing and Google. Other apex TXT records serve third-party verification and are outside this policy."
     },
     {
       "name": "_dmarc.aadhar.sh",
@@ -272,20 +273,24 @@
     {
       "name": "aadhar.sh",
       "type": "CAA",
-      "match": "contains",
+      "match": "effective",
       "expect": [
+        "0 iodef \"mailto:security@aadhar.sh\"",
+        "0 issue \"comodoca.com\"",
+        "0 issue \"digicert.com; cansignhttpexchanges=yes\"",
         "0 issue \"letsencrypt.org\"",
         "0 issue \"pki.goog; cansignhttpexchanges=yes\"",
         "0 issue \"sectigo.com\"",
         "0 issue \"ssl.com\"",
+        "0 issuewild \"comodoca.com\"",
+        "0 issuewild \"digicert.com; cansignhttpexchanges=yes\"",
         "0 issuewild \"letsencrypt.org\"",
         "0 issuewild \"pki.goog; cansignhttpexchanges=yes\"",
         "0 issuewild \"sectigo.com\"",
-        "0 issuewild \"ssl.com\"",
-        "0 iodef \"mailto:security@aadhar.sh\""
+        "0 issuewild \"ssl.com\""
       ],
-      "why": "Names the CAs that may issue for this zone, and where a CA reports a refused request. Absent until 2026-10-17 (the specification.website audit), which let any public CA issue for aadhar.sh. The owner created these nine that day: issue and issuewild for the four CAs Cloudflare's certificate-authorities reference lists for Universal SSL and backup certificates, in its exact strings, plus iodef. Google Trust Services issues today (WE1 for the ECDSA certificate, WR1 for the RSA one, both seen on the wire 2026-10-17). Sectigo only signs backup certificates, and a set that refuses it fails the day Cloudflare swaps one in.",
-      "gotcha": "Matched with `contains`, not `exact`, because Cloudflare owns part of this RRset. Once the zone held any CAA it added four records nobody wrote, hidden from the dashboard and the DNS API: issue and issuewild for comodoca.com and for \"digicert.com; cansignhttpexchanges=yes\". Both authoritative nameservers served all 13 on 2026-10-17, and that is not the set Cloudflare's CAA page says it adds. Exact-matching the 9 fails against 13; exact-matching all 13 would have infra:apply POST Cloudflare's own records. So this asserts ours are present and leaves Cloudflare's to Cloudflare, and infra:apply leaves CAA alone, as it does every `contains` record.",
+      "why": "Detects added or removed issuer permissions and changes to the violation reporting address in the DNS answers certificate authorities use.",
+      "gotcha": "Only iodef and the sectigo.com issue and issuewild entries are configured. Cloudflare supplies the other ten records. The December 2026 live test verified that both authoritative nameservers served this full set with only those three configured records. infra:apply leaves this mixed-ownership set outside its write scope.",
       "pairs_with": "public/.well-known/security.txt, whose Contact is the same mailbox the iodef reports to."
     }
   ],
@@ -496,9 +501,11 @@
       "  match: present   the DKIM key. Resend owns rotation and this file",
       "                   deliberately does not pin the value, so it cannot",
       "                   recreate it. Re-verify the domain in Resend instead.",
-      "  match: proxied   the apex. Cloudflare creates and owns this record when",
-      "  match: sameAs    the Worker custom domain is attached, so a rebuild gets",
-      "                   it from deploying the Worker, never from here.",
+      "  match: proxied   the apex. Cloudflare creates it with the Worker custom domain.",
+      "  match: alias     the proxied www and cal CNAMEs and their redirects are",
+      "                   managed separately from the DNS rebuild path.",
+      "  match: effective the published CAA set includes Cloudflare-generated",
+      "                   entries. The rebuild path does not write this set.",
       "  resources        KV/R2/D1 creation mints NEW ids that would have to be",
       "                   written back into cloudflare.config.ts by hand. Wrangler",
       "                   already creates these; see MAINTENANCE.md for the order.",
@@ -510,6 +517,7 @@
       "the exact API payloads before touching anything. Creates and updates only;",
       "deleting needs --prune and is still confined to declared names, because an",
       "undeclared record is more likely a third-party verification TXT than junk.",
+      "Where valuePrefix is set, the plan is confined to that subset of the RRset.",
       "",
       "The plan itself needs NO credential: it diffs infra.json against public DNS",
       "over DoH, same as the check. Only the write needs a token."
@@ -654,8 +662,20 @@
       {
         "id": "speed-brain-off",
         "target": "homepage",
-        "assert": { "headerAbsent": ["speculation-rules"] },
-        "why": "index.html ships hand-tuned speculation rules with a deliberate exclusion list (/whoareyou keeps a per-request fingerprint honest, /rn* and /images* are endpoints and multi-megabyte R2 originals rather than pages). Speed Brain injected a second rule set over the top via this header: a blanket href_matches /* prefetch with no exclusions at all. Same failure shape as Polish above, where a helpful-sounding toggle silently overrides a deliberate choice the repo cannot see being overridden."
+        "assert": { "headerLacks": { "speculation-rules": "/cdn-cgi/" } },
+        "why": "The Worker ships hand-tuned speculation rules with a deliberate exclusion list (/whoareyou keeps a per-request fingerprint honest, /rn* and /images* are endpoints and multi-megabyte R2 originals rather than pages). Since #2071 (2026-12-07) they travel in the Worker's own speculation-rules header (withSecurityHeaders in src/worker/lib/security.ts), so the header being present proves nothing. Speed Brain injected a second rule set over the top, served from /cdn-cgi/speculation: a blanket href_matches /* prefetch with no exclusions at all. A /cdn-cgi/ path in the header is the edge's and never ours. Same failure shape as Polish above, where a helpful-sounding toggle silently overrides a deliberate choice the repo cannot see being overridden."
+      },
+      {
+        "id": "js-detections-off",
+        "target": "writing-post",
+        "request": {
+          "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "accept": "text/html"
+        },
+        "assert": { "bodyLacks": ["/cdn-cgi/challenge-platform"] },
+        "why": "Bot Management JavaScript detections inject a /cdn-cgi/challenge-platform script into HTML pages whether Bot Fight Mode is on or off, and the dashboard has no toggle for it: the only switch is enable_js on PUT /zones/{zone_id}/bot_management (token permission Zone > Bot Management > Edit). The script blocks nothing. It flags the visitor in a cookie, and nothing reads that flag unless a WAF rule tests cf.bot_management.js_detection.passed, so without one it is load time spent on dead code. It would also make /whoareyou and /security lie, the same way webmcp-bridge-off says. Measured 2026-12-08: no injection on /, /about or a /writing post with either a Chrome or a curl user-agent. If bot traffic ever needs an answer, turn on Bot Fight Mode rather than this.",
+        "gotcha": "Targets a /writing post rather than / because / is served as a dcz delta the edge cannot rewrite, so the homepage would pass with the feature on (the blind spot webmcp-bridge-off notes). The request sends a browser user-agent because edgeFetcher defaults to AadharshBot, and a verified bot may be exempt from the injection, which would let this pass while browsers got the script.",
+        "pairs_with": "webmcp-bridge-off"
       },
       {
         "id": "markdown-for-agents-off",
@@ -715,8 +735,8 @@
       "is the dashboard's \"Deploy command\", and the other is its \"Non-production",
       "branch deploy command\". Both are declared below.",
       "",
-      "The build_command MUST stay blank. wrangler.config.ts's build.command runs",
-      "build.ts during `wrangler deploy`, so a non-empty field here builds twice,",
+      "The build_command MUST stay blank. .github/deploy-cf.sh runs BUILD_COMMAND",
+      "(tools/lib/site-config.ts) before it uploads, so a non-empty field here builds twice,",
       "and a field that runs something other than build.ts is how production once",
       "ended up serving an unminified 78KB nav.js.",
       "",
@@ -788,14 +808,23 @@
       "deploy shell can run these commands at all, and the proof is a branch build",
       "publishing on it. If a future change to these commands touches something",
       "the image supplies, stage it the same way: branch trigger first, since it",
-      "is the only trigger whose failure costs no release."
+      "is the only trigger whose failure costs no release.",
+      "",
+      "On 2026-12-07 both moved to .github/deploy-cf.sh, which builds, lays out",
+      "the Build Output tree and runs the pinned cf with --prebuilt. The two",
+      "wrangler flags have no cf twin on both commands: `cf deploy` takes",
+      "--provision=false, while `workers versions create` has no switch (gotcha",
+      "50), so on the branch trigger the guard is build-output.ts, which the",
+      "wrapper runs every time and which refuses a tree that leaves cf anything",
+      "to create. provisioningPinsFor() in tools/lib/infra-compare.ts holds that",
+      "rule for both tiers."
     ],
-    "deploy_command": "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false",
-    "non_production_deploy_command": "bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false",
+    "deploy_command": "bash .github/deploy-cf.sh deploy --provision=false",
+    "non_production_deploy_command": "bash .github/deploy-cf.sh workers versions create",
     "$comment_build_variables": [
       "SKIP_DEPENDENCY_INSTALL turns the build image's own bootstrap off: it stops",
       "installing a bun from packageManager and stops running the install, and",
-      ".github/deploy-wrangler.sh does both instead, through the same",
+      ".github/deploy-cf.sh does both instead, through the same",
       "install-bun.sh the setup-bun action uses. It exists because the image",
       "cannot resolve a canary packageManager (measured 2026-09-15, two reversal",
       "probes), while this repo wants the compiler on the canary channel.",
@@ -1330,7 +1359,7 @@
         { "name": "area: tools", "color": "d4c5f9", "description": "Developer tooling and the contract suite", "paths": ["tools/**", "!tools/photos/**"] },
         { "name": "area: ci", "color": "d4c5f9", "description": "Workflows, actions, Dependabot", "paths": [".github/**"] },
         { "name": "area: docs", "color": "d4c5f9", "description": "Runbooks and repository prose", "paths": ["docs/**", "**/*.md"] },
-        { "name": "area: infra", "color": "d4c5f9", "description": "Declared Cloudflare state, wrangler config, pins", "paths": ["config/**", "cloudflare.config.ts", "wrangler.config.ts", "package.json", "bun.lock", ".node-version"] },
+        { "name": "area: infra", "color": "d4c5f9", "description": "Declared Cloudflare state, wrangler config, pins", "paths": ["config/**", "cloudflare.config.ts", "package.json", "bun.lock", ".node-version"] },
 
         {
           "name": "hashed-asset",
@@ -1343,7 +1372,7 @@
           "name": "release-path",
           "color": "e99695",
           "description": "Touches what decides which commit reaches production",
-          "paths": [".github/workflows/promote-production.yml", ".github/deploy-wrangler.sh", "tools/deploy-promote.ts", "tools/lib/release-guard.ts", "cloudflare.config.ts", "wrangler.config.ts", "config/infra.json", "src/worker/checkpoints.json"],
+          "paths": [".github/workflows/promote-production.yml", ".github/deploy-wrangler.sh", "tools/deploy-promote.ts", "tools/lib/release-guard.ts", "cloudflare.config.ts", "config/infra.json", "src/worker/checkpoints.json"],
           "why": "These files decide which commit becomes a release and how traffic reaches it. A mistake here is not caught by the page rendering correctly, so the label exists to make the review bar visible from the pull request list."
         },
 

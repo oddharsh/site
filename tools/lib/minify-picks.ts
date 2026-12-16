@@ -9,10 +9,11 @@
 //
 // The build does not run the portfolio itself, for two measured reasons. It is
 // slow cold (26 s for pretext.lib.js alone), and CI and Workers Builds run with
-// the build cache off. And the oracle bounds each run with a 500 ms timeout, so
-// a slower machine could reject a candidate a faster one accepted and mint
-// different /a/ bytes from the same commit. A pick is a record of a decision,
-// so it lives in config/minify-picks.json, keyed by the bytes it was made for.
+// the build cache off. And until 2026-12-15 the oracle bounded each step at
+// 500 ms of wall time, so a slower machine could reject a candidate a faster
+// one accepted and mint different /a/ bytes from the same commit. A pick is a
+// record of a decision, so it lives in config/minify-picks.json, keyed by the
+// bytes it was made for.
 //
 // A pick is fresh while its code digest and the versions of the engines in
 // its pipeline match. A stale pick ships oxc output (what the site shipped
@@ -57,6 +58,10 @@ export type Pick = {
   // sha256 of spokeshave's src/rename.ts when the map was searched; set when
   // `renames` is not empty.
   renamer?: string;
+  // Whether the portfolio ran it as an ES module (top level mangled, strict
+  // parse). The same source minifies differently as a script, so a pick made
+  // under the other kind is stale.
+  module: boolean;
   // For the reader of the file; the build ignores them.
   brotli_oxc: number;
   brotli_pick: number;
@@ -147,15 +152,22 @@ export const dashTokens = (text: string): Set<string> => new Set(text.match(/--[
 export const replayPick = async (pick: Pick, source: string, script: { filename: string; module: boolean }): Promise<string> => {
   const { runPipeline } = await import("spokeshave");
   const code = await runPipeline(pipelineOf(pick), source, { filename: script.filename, kind: script.module ? "module" : "script", toplevel: script.module });
+  return renamePick(pick, code, script.module);
+};
+
+// replayPick's second half, for a caller that also wants the pipeline's output
+// before the renames and shouldn't run the engines twice to get it.
+export const renamePick = async (pick: Pick, code: string, module: boolean): Promise<string> => {
   if (!pick.renames?.length) return code;
   const { applyRenames } = await import("spokeshave/rename");
-  return applyRenames(code, pick.renames, renameOptions(script.module));
+  return applyRenames(code, pick.renames, renameOptions(module));
 };
 
 export type Freshness = { kind: "fresh"; pick: Pick } | { kind: "stale"; reason: string };
 
-export const freshness = (pick: Pick | undefined, source: string, versions: Record<EngineName, string>): Freshness => {
+export const freshness = (pick: Pick | undefined, source: string, versions: Record<EngineName, string>, module: boolean): Freshness => {
   if (pick === undefined) return { kind: "stale", reason: "no pick" };
+  if (pick.module !== module) return { kind: "stale", reason: `picked as a ${pick.module ? "module" : "script"}` };
   if (pick.code_sha256 !== codeDigest(source)) return { kind: "stale", reason: "the code changed" };
   if (pick.renames?.length && pick.renamer !== renamerDigest()) return { kind: "stale", reason: "spokeshave's renamer changed" };
   for (const [name, version] of Object.entries(enginesFor(pipelineOf(pick), versions, pick.renames ?? []))) {

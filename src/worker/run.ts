@@ -19,6 +19,7 @@ import { readPosts } from "./writing.ts";
 const DESTS = [
   ["home", "/", "the homepage"],
   ["photos", "/photos", "every photo, Thumbnails view"],
+  ["now", "/now", "what I'm doing now"],
   ["writing", "/writing", "notes, in flux"],
   ["reading", "/reading", "the bookshelf"],
   ["garage", "/garage", "experiments, mules, teardowns"],

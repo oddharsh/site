@@ -61,7 +61,7 @@ export async function stageWorkerTrees(out: string): Promise<void> {
 
 /** Kicks off brotli q11 compression early for large static WASM binaries. */
 export async function warmWasmTwins(out: string, twinHeadStart: (body: string | Buffer) => void): Promise<void> {
-  const rels = (await readdir(`${out}/public`, { recursive: true })).filter((r) => /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.wasm$/.test(r));
+  const rels = (await readdir(`${out}/public`, { recursive: true })).filter((r) => /^(?:garage|lwe|pixel-peeper|access|dotfiles|friends)\/.+\.wasm$/.test(r));
   for (const rel of rels) {
     readFile(`${out}/public/${rel}`).then(twinHeadStart, () => {});
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Model-checks the coffee booking design with everystate (a TLA+ checker,
-// pinned in the root package.json). Exits 0 only when every run comes out as
+// resolved only when this command runs). Exits 0 only when every run comes out as
 // expected:
 //   - the ledger design (CoffeeLedger.tla) keeps every property,
 //   - each planted mutant of it fails the property it targets, which is what
@@ -17,7 +17,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const DIR = import.meta.dir;
-const EVERYSTATE = process.env.EVERYSTATE ?? join(DIR, "..", "..", "node_modules", ".bin", "everystate");
+// The checker is independent of the deployed Worker and its install.
+// Use the running Bun to resolve the exact package, or a supplied offline binary.
+const [checker, ...args] = process.env.EVERYSTATE ? [process.env.EVERYSTATE] : [process.execPath, "x", "everystate@0.4.12"];
 const FULL = process.argv.includes("--full");
 
 // Each constant as the TLA+ text the .cfg carries.
@@ -166,9 +168,9 @@ for (const run of RUNS) {
   const config = join(tmpdir(), `coffee-model-${process.pid}.cfg`);
   writeFileSync(config, configFor(run));
   const t0 = performance.now();
-  const child = spawnSync(EVERYSTATE, ["-json", "-workers", "auto", "-config", config, join(DIR, `${run.spec}.tla`)], { encoding: "utf8" });
-  if (child.error) {
-    console.error(`check: cannot run ${EVERYSTATE} (${child.error.message}). Run \`bun install\` at the repository root.`);
+  const child = spawnSync(checker, [...args, "-json", "-workers", "auto", "-config", config, join(DIR, `${run.spec}.tla`)], { encoding: "utf8" });
+  if (child.error || !child.stdout.trim()) {
+    console.error(`check: ${[checker, ...args].join(" ")} failed: ${child.error?.message ?? (child.stderr.trim() || child.signal || child.status)}`);
     process.exit(2);
   }
   const result = JSON.parse(child.stdout.trim().split("\n").at(-1) ?? "{}");

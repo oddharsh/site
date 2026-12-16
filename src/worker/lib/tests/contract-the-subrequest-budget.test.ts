@@ -177,6 +177,7 @@ test("the declared cap is one constant, not a number typed out per surface", asy
   // serendipity had `const CRON_SUBREQUEST_CAP = 50` of its own, which is how a
   // platform ceiling ends up written down in three places and updated in one.
   // This fails if a surface re-declares it rather than importing.
-  const src = readFileSync("serendipity/serendipity.ts", "utf8");
+  const src = ["serendipity", "sync", "luma"].map((name) => readFileSync(`serendipity/${name}.ts`, "utf8")).join("\n");
+  assert.match(src, /guestSweepBudget\(setCount, cap = SUBREQUEST_CAP_FREE\)/);
   assert.ok(!/^\s*const\s+CRON_SUBREQUEST_CAP\s*=\s*\d+/m.test(src), "serendipity re-declares the subrequest cap instead of importing SUBREQUEST_CAP_FREE");
 });

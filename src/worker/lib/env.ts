@@ -15,8 +15,8 @@
 // and its binding list is correct, so this is a choice rather than a
 // workaround. It writes 15,125 lines, of which ~15,070 re-declare the runtime
 // types config/tsconfig.json already loads (through @cloudflare/workers-types
-// until 2026-09-02, and since then through the same command's runtime half,
-// which tools/gen-runtime-types.ts runs with `--include-env=false` for exactly
+// until 2026-09-02, and since then through runtime declarations
+// tools/gen-runtime-types.ts generates with no Env, for exactly
 // the reason this paragraph gives), and it types COUNTER and CENSUS_WORKFLOW by importing
 // `./.build/src/worker/index` — BUILD OUTPUT, which does not exist in a fresh
 // checkout, so a committed copy type-checks only after a build and any job

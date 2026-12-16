@@ -78,7 +78,7 @@ export const parseCss = (filename: string, sourceText: string, { minify = false 
     drafts: { customMedia: true },
     include: Features.CustomMediaQueries,
   });
-  const out = Buffer.from(result.code).toString();
+  const out = minify ? tightenCss(Buffer.from(result.code).toString()) : Buffer.from(result.code).toString();
 
   const fatal: string[] = [],
     tolerated: string[] = [];
@@ -113,5 +113,105 @@ export const parseCss = (filename: string, sourceText: string, { minify = false 
       throw new Error(`${filename}: Lightning CSS dropped the selector it could not parse (${selector}); it must be preserved verbatim`);
     }
   }
+  return out;
+};
+
+// Spaces Lightning CSS prints inside declaration values that the CSS tokenizer
+// does not need: beside `,` and `/` (delimiters), and after `)` or `%` (the next
+// token starts fresh either way). Measured 2026-12-07 over the 141 inputs one
+// uncached build minifies: -506 B of Brotli q11 (-0.17%), -8,698 B raw, and the
+// same (at-rule, selector, property) census on every input; -801 B over the
+// shipped .br twins, and no rendering change in Chromium, Firefox or WebKit
+// (docs/experiments/dependency-doctor.md). Kept out:
+//   - a space before `+` or `-`, which calc() requires;
+//   - at-rule preludes, where `and`/`or` need their spaces;
+//   - custom properties, whose raw text script can read back;
+//   - strings and url().
+// The pass only ever deletes spaces, and tightenCss checks that on every call.
+const splitTopLevel = (text: string, separator: string): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = "";
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (quote) {
+      if (char === "\\") index++;
+      else if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === "(") depth++;
+    else if (char === ")") depth--;
+    else if (char === separator && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+};
+
+const tightenValue = (value: string): string => {
+  let out = "";
+  let quote = "";
+  let url = false;
+  for (let index = 0; index < value.length; index++) {
+    const char = value[index];
+    if (quote) {
+      out += char;
+      if (char === "\\") out += value[++index] ?? "";
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (url) {
+      out += char;
+      if (char === ")") url = false;
+      continue;
+    }
+    if (char === '"' || char === "'") quote = char;
+    else if (value.startsWith("url(", index)) url = true;
+    if (char === " ") {
+      const before = out.at(-1) ?? "";
+      const after = value[index + 1] ?? "";
+      if (before === "," || before === "/" || after === "," || after === "/") continue;
+      if ((before === ")" || before === "%") && after !== "+" && after !== "-") continue;
+    }
+    out += char;
+  }
+  return out;
+};
+
+const tightenDeclarations = (block: string): string =>
+  splitTopLevel(block, ";")
+    .map((declaration) => {
+      const colon = declaration.indexOf(":");
+      if (colon === -1 || declaration.trimStart().startsWith("--")) return declaration;
+      return declaration.slice(0, colon + 1) + tightenValue(declaration.slice(colon + 1));
+    })
+    .join(";");
+
+// Rewrites every innermost `{...}` (a declaration block or a keyframe step) of
+// minified CSS, skipping braces inside strings.
+export const tightenCss = (css: string): string => {
+  let out = "";
+  let cursor = 0;
+  let blockStart = -1;
+  let quote = "";
+  for (let index = 0; index < css.length; index++) {
+    const char = css[index];
+    if (quote) {
+      if (char === "\\") index++;
+      else if (char === quote) quote = "";
+    } else if (char === '"' || char === "'") quote = char;
+    else if (char === "{") blockStart = index + 1;
+    else if (char === "}") {
+      if (blockStart !== -1) {
+        out += css.slice(cursor, blockStart) + tightenDeclarations(css.slice(blockStart, index));
+        cursor = index;
+      }
+      blockStart = -1;
+    }
+  }
+  out += css.slice(cursor);
+  if (out.replaceAll(" ", "") !== css.replaceAll(" ", "")) throw new Error("tightenCss changed something other than spaces");
   return out;
 };

@@ -4,8 +4,8 @@
 // database the pass has not reached yet still serves the roster.
 import { readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
-import { ATTENDEE_COMPANIES_DDL, askClairic, buildCompanyRequest, companyInputHash } from "../../serendipity/companies.ts";
-import { dispatchBioPass, extractCompanies, withCompanies } from "../../serendipity/serendipity.ts";
+import { ATTENDEE_COMPANIES_DDL, ATTENDEE_COMPANIES_STAMP_DDL, askClairic, buildCompanyRequest, companyInputHash } from "../../serendipity/companies.ts";
+import { ATTENDEE_BIO_INDEX_DDL, dispatchBioPass, extractCompanies, withCompanies } from "../../serendipity/serendipity.ts";
 
 const answer = (guess: string | null, pNull: number) => ({
   answers: { company: { type: "text", p_null: pNull, confidence: 0.9, guess, value: pNull <= 0.5 ? guess : null } },
@@ -43,21 +43,19 @@ test("askClairic calls the clairic model through the gateway and names failures 
 });
 
 // A D1 just deep enough for the pass: the scan returns `rows`, and each
-// INSERT's bound args are recorded. The scan's ORDER BY was run against real
-// SQLite with migrations 0001-0004 applied on 2026-10-31: never-asked bios,
-// upcoming ones first, then the oldest answer.
+// INSERT's bound args are recorded. contract-serendipity-bio-pick.test.ts
+// runs the scan itself on real SQLite.
 function fakeDb(rows) {
   const writes: any[] = [];
-  let ddl = 0;
+  const ddl: string[][] = [];
   return {
     writes,
     ddl: () => ddl,
     raw: {
-      prepare: () => ({
-        run: async () => {
-          ddl++;
-        },
-      }),
+      prepare: (sql: string) => sql,
+      async batch(sqls: string[]) {
+        ddl.push(sqls);
+      },
     },
     stmt: (sql, ...args: any[]) => ({ sql, args }),
     async batch(stmts) {
@@ -86,7 +84,7 @@ test("extractCompanies asks only stale bios and stores the guess with its chance
   const r = await extractCompanies(d, { AI }, 10);
   assert.deepEqual(asked, ["Growth @ Corgi", "coffee, climbing, NYC", "Gateway says no"]);
   assert.deepEqual(r, { scanned: 4, asked: 3, extracted: 2, named: 1, failed: { "ai 2001": 1 }, remaining: 1 });
-  assert.equal(d.ddl(), 1);
+  assert.deepEqual(d.ddl(), [[ATTENDEE_COMPANIES_DDL, ATTENDEE_COMPANIES_STAMP_DDL, ATTENDEE_BIO_INDEX_DDL]]);
   assert.deepEqual(d.writes, [
     ["a1", "Corgi", 0.03, 0.9, "clairic", await companyInputHash(buildCompanyRequest("Growth @ Corgi"))],
     ["a3", "NYC", 0.985, 0.9, "clairic", await companyInputHash(buildCompanyRequest("coffee, climbing, NYC"))],
@@ -102,7 +100,7 @@ test("extractCompanies asks at most `limit` bios a run", async () => {
 test("without the AI binding the company pass skips before touching D1", async () => {
   const d = fakeDb([{ id: "a1", bio_short: "x", input_hash: null }]);
   assert.deepEqual(await extractCompanies(d, {}, 10), { skipped: "no AI binding" });
-  assert.equal(d.ddl(), 0);
+  assert.deepEqual(d.ddl(), []);
 });
 
 test("a people read falls back to enrichment only while attendee_companies is missing", async () => {

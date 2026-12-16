@@ -60,7 +60,12 @@ test(
   async () => {
     const dir = mkdtempSync(join(tmpdir(), "worker-bundle-"));
     writeFileSync(join(dir, "lib.ts"), `export function shout(who: string): string {\n  const message = "hello " + who;\n  return message.toUpperCase();\n}\n`);
-    writeFileSync(join(dir, "entry.ts"), `import { shout } from "./lib.ts";\nexport default { fetch: () => new Response(shout("a")) };\n`);
+    // Request fields and two calls keep `shout` a function in the output: oxc
+    // 0.163.0 folds a lone `shout("a")` to `HELLO A`, leaving no call to map.
+    writeFileSync(
+      join(dir, "entry.ts"),
+      `import { shout } from "./lib.ts";\nexport default { fetch: (request: Request) => new Response(shout(request.url) + shout(request.method)) };\n`,
+    );
     const { modules } = await bundleWorker(join(dir, "entry.ts"), join(dir, "out/index.js"));
     assert.equal(modules, 2);
 
@@ -73,9 +78,13 @@ test(
     const [line] = decode(map.mappings);
     const at = (column: number) => line.findLast((seg) => seg[0] <= column);
     // `.toUpperCase` sits at lib.ts line 3, column 18 (1-based): 0-based 2, 17.
-    assert.deepEqual(at(code.indexOf("toUpperCase"))?.slice(1, 4), [0, 2, 17]);
+    const method = code.indexOf("toUpperCase");
+    assert.ok(method >= 0, `oxc folded the fixture's call away, so there is nothing to map; make its input opaque again: ${code}`);
+    assert.deepEqual(at(method)?.slice(1, 4), [0, 2, 17]);
     // The call to the renamed function carries the source name it had.
-    const call = at(code.indexOf("(`a`)") - 1);
+    const callee = code.search(/\w+\(\w+\.url\)/);
+    assert.ok(callee >= 0, `oxc inlined the fixture's call, so there is no callee to map: ${code}`);
+    const call = at(callee);
     assert.equal(map.names[call?.[4] ?? -1], "shout");
   },
 );

@@ -15,6 +15,7 @@ import {
   MCP_INFO_PATH,
   renderMcpInfoPage,
   renderSerendipityPage,
+  serendipityFindEvents,
   SERENDIPITY_SECURITY_HEADERS,
   serendipityCsp,
 } from "../../../../serendipity/serendipity.ts";
@@ -44,16 +45,35 @@ const EVENTS = [
   },
 ];
 
-// A D1 that answers the dashboard's two queries and nothing else.
-
-function fakeDb(events: Array<Omit<(typeof EVENTS)[number], "start_at"> & { start_at: string | null }> = EVENTS) {
+function fakeDb(events: Array<Omit<(typeof EVENTS)[number], "start_at"> & { start_at: string | null }> = EVENTS, counted: string[][] = []) {
   return {
     prepare(sql) {
-      const bound = {
-        all: async () => ({ results: /FROM events e/.test(sql) ? events : [] }),
-        first: async () => (/COUNT\(\*\) AS n/.test(sql) ? { n: 3 } : null),
+      return {
+        bind: (ids?: string) => ({
+          all: async () => {
+            if (/FROM events e/.test(sql) && /event_attendees/.test(sql)) {
+              assert.match(sql, /event_contributions/);
+              const selected: string[] = JSON.parse(ids ?? "[]");
+              counted.push(selected);
+              return { results: events.filter(({ id }) => selected.includes(id)) };
+            }
+            if (/FROM events e/.test(sql)) {
+              if (!/event_contributions/.test(sql)) return { results: events.map(({ id, start_at, user_status }) => ({ id, start_at, user_status })) };
+              assert.doesNotMatch(sql, /event_attendees/);
+              return { results: events.map(({ attendee_count, host_count, ...event }) => event) };
+            }
+            if (!/FROM event_attendees/.test(sql)) return { results: [] };
+            const selected: string[] = JSON.parse(ids ?? "[]");
+            counted.push(selected);
+            return {
+              results: events
+                .filter(({ id }) => selected.includes(id))
+                .map(({ id, attendee_count, host_count }) => ({ event_id: id, attendee_count, host_count })),
+            };
+          },
+          first: async () => (/COUNT\(\*\) AS n/.test(sql) ? { n: 3 } : null),
+        }),
       };
-      return { ...bound, bind: () => bound };
     },
   };
 }
@@ -121,6 +141,7 @@ test("/serendipity/events.html is a cookie-free, edge-cached island", async () =
     const body = await res.text();
     assert.match(body, /2 events in the pool, fed by 3 contributors/);
     assert.match(body, /<a class="ev"/);
+    assert.match(body, /1 host · 4 going/);
     assert.ok(body.includes("Future &lt;script&gt;") && !body.includes("Future <script>"), "event names are escaped");
     await settle();
     assert.equal(c.store.size, 1, "the fragment is stored for the next visitor in this colo");
@@ -129,6 +150,24 @@ test("/serendipity/events.html is a cookie-free, edge-cached island", async () =
     await settle();
     assert.ok(c.deleted.includes("https://aadhar.sh" + EVENTS_URL));
   });
+});
+
+test("the dashboard and find_events count attendees only for events they return", async () => {
+  const archived = Array.from({ length: 31 }, (_, i) => ({ ...EVENTS[1], id: `past-${i}` }));
+  const counted: string[][] = [];
+  const env = { SERENDIPITY_DB: fakeDb([EVENTS[0], ...archived], counted) };
+  await withCache(async (_c, ctx) => {
+    const res = await handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), env, ctx);
+    assert.match(await res.text(), /Past \(30 of 31\)/);
+  });
+  assert.deepEqual(counted.shift(), ["e1", ...archived.slice(0, 30).map(({ id }) => id)]);
+
+  const result = await serendipityFindEvents(env, { when: "all", rsvp: "all", limit: 1 });
+  assert.equal(result.total, 32);
+  assert.equal(result.returned, 1);
+  assert.equal(result.events[0].going, 4);
+  assert.equal(result.events[0].hosts, 1);
+  assert.deepEqual(counted, [["e1"]]);
 });
 
 test("a flash ?msg= view still renders live and whole", async () => {
@@ -208,4 +247,82 @@ test("event detail pages ship the same UTC time markup and client as the dashboa
   assert.match(body, /<time data-event-time datetime="2026-10-03T01:00:00.000Z">Sat, Oct 3 · 1:00 AM UTC<\/time>/);
   assert.match(body, /<script src="\/serendipity.js" defer><\/script>/);
   assert.match(await renderSerendipityPage().text(), /<script src="\/serendipity.js" defer><\/script>/);
+});
+
+test("both contribution forms reject oversized and malformed bodies before writing", async () => {
+  await withCache(async (_cache, ctx) => {
+    for (const path of ["cookies", "add-event"]) {
+      for (const [length, reason] of [
+        ["99999999", "That form was too large"],
+        ["1", "Couldn't read the form"],
+      ]) {
+        const request = new Request("https://aadhar.sh/serendipity/" + path, {
+          method: "POST",
+          body: "x",
+          headers: { "content-length": length, "content-type": "text/plain" },
+        });
+        const response = await handleSerendipity(request, { SERENDIPITY_DB: {} }, ctx);
+        assert.equal(response.status, 303);
+        assert.equal(response.headers.get("location"), "/serendipity/contribute?msg=" + encodeURIComponent(reason));
+      }
+    }
+  });
+});
+
+test("a file in the links field does not become a Luma URL", async () => {
+  await withCache(async (_cache, ctx) => {
+    const body = new FormData();
+    body.append("links", new Blob(["https://lu.ma/example"]), "links.txt");
+    const request = new Request("https://aadhar.sh/serendipity/add-event", { method: "POST", body });
+    const response = await handleSerendipity(request, { SERENDIPITY_DB: {} }, ctx);
+    assert.equal(response.status, 303);
+    assert.match(decodeURIComponent(response.headers.get("location") || ""), /Paste at least one Luma event/);
+  });
+});
+
+// Until 2026-12-15 only the POST arms looked at the method, so DELETE rendered
+// the dashboard from D1: a 200 in production, a 500 wherever D1 has no tables.
+test("a method serendipity does not serve is a 405 that never reaches D1", async () => {
+  const env = {
+    SERENDIPITY_DB: {
+      prepare() {
+        throw new Error("no such table: events");
+      },
+    },
+  };
+  const ask = (path: string, method: string) => handleSerendipity(new Request("https://aadhar.sh" + path, { method }), env, { waitUntil() {} });
+  const page = "GET, HEAD";
+  const pages = [
+    "/serendipity",
+    "/serendipity/",
+    "/serendipity?msg=x",
+    "/serendipity/contribute",
+    "/serendipity/mcp-info",
+    "/serendipity/event/e1",
+    "/serendipity/cover",
+    EVENTS_URL,
+  ];
+  for (const path of pages) {
+    for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+      const refused = await ask(path, method);
+      assert.equal(refused.status, 405, `${method} ${path}`);
+      assert.equal(refused.headers.get("allow"), page, `${method} ${path}`);
+      assert.equal(refused.headers.get("set-cookie"), null, "a refusal mints no uid");
+    }
+  }
+  const writes = ["sync", "sync-descriptions", "enrich", "tag", "companies", "roles", "cookies", "add-event"];
+  for (const name of writes) {
+    for (const method of ["GET", "HEAD", "DELETE"]) {
+      const refused = await ask("/serendipity/" + name, method);
+      assert.equal(refused.status, 405, `${method} ${name}`);
+      assert.equal(refused.headers.get("allow"), "POST", `${method} ${name}`);
+    }
+  }
+  // The controls: a served method gets past the guard, an unknown path stays a
+  // 404 whatever the method, and /mcp keeps its own protocol answers.
+  assert.equal((await ask("/serendipity/mcp-info", "HEAD")).status, 200);
+  await withCache(async () => assert.equal((await ask("/serendipity/sync", "POST")).status, 403, "the secret gate answers"));
+  assert.equal((await ask("/serendipity/nope", "GET")).status, 404);
+  assert.equal((await ask("/serendipity/nope", "DELETE")).status, 404);
+  assert.equal((await ask("/serendipity/mcp", "OPTIONS")).status, 204);
 });

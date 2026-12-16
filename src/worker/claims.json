@@ -1,6 +1,11 @@
 {
   "claims": [
     {
+      "id": "now-page",
+      "says": "/now says what Aadharsh is working on.",
+      "check": { "kind": "measured", "on": "2026-12-15", "how": "Aadharsh confirmed the page in the change that set this date" }
+    },
+    {
       "id": "site-view-transitions-off",
       "says": "aadhar.sh does not opt in to cross-document view transitions; only the vt-check mule pages do.",
       "check": { "kind": "test" }

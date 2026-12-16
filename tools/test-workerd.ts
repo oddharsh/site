@@ -7,7 +7,7 @@
 // Needs a staged tree: `bun run build` first.
 //
 // What it does, in order:
-//   1. bundles every contract test, plus the Worker entries, in one esbuild pass,
+//   1. bundles every contract test, plus the Worker entries, in one Bun.build,
 //      and reads the import graph from the metafile;
 //   2. keeps the tests that exercise Worker code (tools/lib/workerd-lane.ts);
 //   3. runs those under bun with a JUnit report, for the baseline statuses;
@@ -24,7 +24,7 @@
 // the tests themselves import node:assert and node:fs. Production runs without
 // it, so a difference that only nodejs_compat explains is the lane's, not the site's.
 import { execFileSync, spawnSync } from "node:child_process";
-import { builtinModules, createRequire } from "node:module";
+import { builtinModules } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
@@ -33,7 +33,7 @@ import { parseArgs } from "node:util";
 import { repoFiles } from "./lib/repo-files.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
-import { gapsRun, inLane, lanePick, LOAD, namedImports, reachable, staleGaps, testKey, verdict } from "./lib/workerd-lane.ts";
+import { gapsRun, importGraph, inLane, lanePick, LOAD, namedImports, reachable, staleGaps, testKey, verdict } from "./lib/workerd-lane.ts";
 import type { Gap, Status, WorkerdResult } from "./lib/workerd-lane.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -47,17 +47,17 @@ const WORKER_ENTRIES = ["src/worker/index.ts", "counter/src/index.ts"];
 // @cloudflare/config is here because only wrangler reads the deploy config, and
 // site-config.ts because it import()s cloudflare.config.ts at runtime, which in
 // workerd lands on the Data module mounted at that path. The Worker imports
-// neither (a test that does would leave the lane).
-const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "esbuild", "playwright-core", "playwright", "miniflare", "oxc-minify"]);
+// neither (a test that does would leave the lane). yuku, which spokeshave's
+// class census parses with since 2026-12-08, is here because its workerd entry
+// imports its WebAssembly from an optional peer package the repo doesn't
+// install, so the bundle can't resolve it; the census only ever runs on a host.
+const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "playwright-core", "playwright", "miniflare", "oxc-minify", "yuku"]);
 const HOST_MODULES = new Set(["tools/lib/site-config.ts"]);
 const FILE_TIMEOUT_MS = 120_000;
 const TEST_TIMEOUT_MS = 30_000;
 const FILE_SIZE_MAX = 25e6;
 
 const { values } = parseArgs({ options: { filter: { type: "string" }, json: { type: "string" }, pick: { type: "string" }, since: { type: "string" } } });
-const req = createRequire(join(ROOT, "package.json"));
-const WRANGLER = req.resolve("wrangler");
-const esbuild = req(req.resolve("esbuild", { paths: [WRANGLER] }));
 // Each file's report goes to stdout on one line after this tag, apart from
 // whatever the tests themselves log.
 const REPORT = "@@test-workerd ";
@@ -108,7 +108,7 @@ ${allTests.map((t, i) => `export const file_${i} = { test: () => runFile(${JSON.
 `,
 );
 
-const workerdPlugin = {
+const workerdPlugin: Bun.BunPlugin = {
   name: "workerd-lane",
   setup(b) {
     b.onResolve({ filter: /^node:test$/ }, () => ({ path: SHIM }));
@@ -127,7 +127,7 @@ const workerdPlugin = {
     b.onLoad({ filter: /.*/, namespace: "host" }, (a) => ({ loader: "js", contents: hostStub(a.path) }));
     // Each repo module gets its own import.meta values, pointing where its bytes
     // are mounted. define swaps only real import.meta expressions (a string that
-    // says "import.meta.url" stays a string), and esbuild renames the constants
+    // says "import.meta.url" stays a string), and Bun renames the constants
     // per module when it hoists them into one scope.
     b.onLoad({ filter: /\.(m?[jt]s)$/ }, (a) => {
       if (a.path.includes(`${sep}node_modules${sep}`) || !a.path.startsWith(ROOT) || a.path === SHIM) return undefined;
@@ -136,24 +136,19 @@ const workerdPlugin = {
       const meta = `var __wd_url = ${JSON.stringify(`file:///bundle/${file}`)}, __wd_dir = ${JSON.stringify(dir)}, __wd_file = ${JSON.stringify(`/bundle/${file}`)};\n`;
       const source = readFileSync(a.path, "utf8");
       const shebang = source.startsWith("#!") ? source.slice(0, source.indexOf("\n") + 1) : "";
-      return { contents: shebang + meta + source.slice(shebang.length), loader: a.path.endsWith(".ts") ? "ts" : "js", resolveDir: dirname(a.path) };
+      return { contents: shebang + meta + source.slice(shebang.length), loader: a.path.endsWith(".ts") ? "ts" : "js" };
     });
   },
 };
 
 const out = join(scratch, "out");
-const built = await esbuild.build({
-  entryPoints: [harness, ...WORKER_ENTRIES.map((e) => join(ROOT, e))],
-  absWorkingDir: ROOT,
-  bundle: true,
+const built = await Bun.build({
+  entrypoints: [harness, ...WORKER_ENTRIES.map((e) => join(ROOT, e))],
+  outdir: out,
   splitting: true,
   format: "esm",
-  platform: "neutral",
-  target: "esnext",
+  target: "browser",
   conditions: ["workerd", "worker", "browser"],
-  mainFields: ["module", "main"],
-  resolveExtensions: [".ts", ".mjs", ".js", ".json"],
-  loader: { ".txt": "text", ".html": "text", ".wasm": "binary", ".bin": "binary" },
   define: {
     "import.meta.url": "__wd_url",
     "import.meta.dirname": "__wd_dir",
@@ -161,16 +156,11 @@ const built = await esbuild.build({
     "import.meta.filename": "__wd_file",
     "import.meta.main": "false",
   },
-  outdir: out,
-  write: true,
   metafile: true,
-  logLevel: "error",
   plugins: [workerdPlugin],
 });
-const graph: Record<string, string[]> = {};
-for (const [path, input] of Object.entries<any>(built.metafile.inputs)) {
-  graph[path] = input.imports.filter((i) => !i.external).map((i) => i.path);
-}
+if (!built.success || !built.metafile) throw new Error(`test-workerd: Bun.build failed: ${built.logs.map(String).join("; ")}`);
+const graph = importGraph(built.metafile);
 const workerModules = reachable(graph, WORKER_ENTRIES);
 const sharedSource = namedImports(readFileSync(join(ROOT, SHARED), "utf8"), (spec) => rel(join(ROOT, dirname(SHARED), spec)));
 
@@ -204,9 +194,9 @@ const mounted = [...new Set([...repoFiles(), ...walk(".build")])].filter((f) => 
     return false; // a tracked file deleted in the working tree
   }
 });
-const chunks = Object.keys(built.metafile.outputs).filter((p) => p.endsWith(".js") && !p.endsWith(".map"));
+const chunks = built.outputs.map((o) => o.path).filter((p) => p.endsWith(".js"));
 const harnessOut = chunks.find((p) => p.endsWith("/harness.js"));
-if (harnessOut === undefined) throw new Error(`test-workerd: esbuild wrote no harness.js among ${chunks.length} chunks`);
+if (harnessOut === undefined) throw new Error(`test-workerd: Bun.build wrote no harness.js among ${chunks.length} chunks`);
 // The capnp config sits in scratch beside a link to the repo, because `embed`
 // resolves against the config's directory. workerd exposes the module tree under
 // /bundle, so a Data module named <path> reads as /bundle/<path> through node:fs.
@@ -214,7 +204,7 @@ symlinkSync(ROOT, join(scratch, "repo"));
 const q = (s: string) => JSON.stringify(s);
 const moduleList = [
   ...[harnessOut, ...chunks.filter((p) => p !== harnessOut)].map(
-    (p) => `(name = ${q(`__wd/${relative(out, join(ROOT, p))}`)}, esModule = embed ${q(relative(scratch, join(ROOT, p)))})`,
+    (p) => `(name = ${q(`__wd/${relative(out, p)}`)}, esModule = embed ${q(relative(scratch, p))})`,
   ),
   `(name = "__wd/run.json", data = embed "run.json")`,
   ...mounted.map((f) => `(name = ${q(f)}, data = embed ${q(`repo/${f}`)})`),
@@ -345,7 +335,7 @@ function bunFileStatus(file: string): Status | undefined {
   return mine.length === 0 ? undefined : mine.includes("pass") ? "pass" : mine[0];
 }
 
-// A CommonJS stand-in for something only a host can run. esbuild reads named
+// A CommonJS stand-in for something only a host can run. Bun reads named
 // imports through __toESM, which copies own keys (this Proxy reports none) onto
 // an object built from the module's prototype, so the prototype is a second
 // Proxy that answers every name. Reading a name records the touch (a constant

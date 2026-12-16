@@ -111,6 +111,7 @@ button.sv-go { font-weight: bold; padding: 4px 12px; }
 @media (max-width: 520px){ .st-row{grid-template-columns:1fr} .field label{width:auto;text-align:left;flex:0 0 auto} }
 </style>
 <link rel="stylesheet" href="/luna.css">
+<link rel="expect" href="#axp-icons" blocking="render">
 </head>
 <body>
 <!-- axp:desktop --><a class="axp-skip" href="#main">Skip to content</a><div id="axp-desktop" aria-hidden="true"></div><!-- /axp:desktop -->
@@ -510,7 +511,7 @@ button.sv-go { font-weight: bold; padding: 4px 12px; }
     return { err: "unknown operation" };
   }
   function paramsHTML(st) {
-    if (st.type === "vigenere") return '<input data-k="key" value="' + esc(st.key) + '" placeholder="key" style="width:88px"><input data-k="alpha" value="' + esc(st.alpha) + '" placeholder="alphabet" style="width:148px"><select data-k="mode"><option value="repeat"' + (st.mode === "repeat" ? " selected" : "") + '>repeat</option><option value="autokey"' + (st.mode === "autokey" ? " selected" : "") + '>autokey</option><option value="running"' + (st.mode === "running" ? " selected" : "") + '>running</option></select>';
+    if (st.type === "vigenere") return '<input data-k="key" value="' + esc(st.key) + '" placeholder="key" style="width:88px"><input data-k="alpha" value="' + esc(st.alpha) + '" placeholder="alphabet" style="width:148px"><select data-k="mode" aria-label="key mode"><option value="repeat"' + (st.mode === "repeat" ? " selected" : "") + '>repeat</option><option value="autokey"' + (st.mode === "autokey" ? " selected" : "") + '>autokey</option><option value="running"' + (st.mode === "running" ? " selected" : "") + '>running</option></select>';
     if (st.type === "transposition") return '<input data-k="kw" value="' + esc(st.kw) + '" placeholder="column keyword" style="width:150px">';
     if (st.type === "substitution") return '<input data-k="cipher" value="' + esc(st.cipher) + '" placeholder="26-letter cipher alphabet" style="width:232px">';
     if (st.type === "caesar") return '<span style="font-size:8.5pt;color:#6b7280">shift</span><input data-k="shift" value="' + esc(st.shift) + '" style="width:42px" inputmode="numeric">';
@@ -520,10 +521,10 @@ button.sv-go { font-weight: bold; padding: 4px 12px; }
     $("cr-stages").innerHTML = stages.map(function (st, i) {
       var opts = ["vigenere", "transposition", "substitution", "caesar"].map(function (tp) { return '<option value="' + tp + '"' + (st.type === tp ? " selected" : "") + '>' + tp + '</option>'; }).join("");
       return '<div class="cr-stage" data-i="' + i + '"><span class="cr-n">' + (i + 1) + '</span>' +
-        '<select class="cr-type">' + opts + '</select>' +
-        '<select class="cr-dir"><option value="enc"' + (st.dir === "enc" ? " selected" : "") + '>enc</option><option value="dec"' + (st.dir === "dec" ? " selected" : "") + '>dec</option></select>' +
+        '<select class="cr-type" aria-label="operation">' + opts + '</select>' +
+        '<select class="cr-dir" aria-label="direction"><option value="enc"' + (st.dir === "enc" ? " selected" : "") + '>enc</option><option value="dec"' + (st.dir === "dec" ? " selected" : "") + '>dec</option></select>' +
         '<span class="cr-params">' + paramsHTML(st) + '</span>' +
-        '<span class="cr-ctl"><button class="cr-up" title="move up">↑</button><button class="cr-dn" title="move down">↓</button><button class="cr-rm" title="remove">✕</button></span></div>';
+        '<span class="cr-ctl"><button class="cr-up" title="move up"' + (i === 0 ? " disabled" : "") + '>↑</button><button class="cr-dn" title="move down"' + (i === stages.length - 1 ? " disabled" : "") + '>↓</button><button class="cr-rm" title="remove">✕</button></span></div>';
     }).join("");
   }
   function pad(s, n) { s = String(s); while (s.length < n) s += " "; return s; }

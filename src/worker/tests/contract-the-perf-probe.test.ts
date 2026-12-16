@@ -362,12 +362,12 @@ test("production binds the Durable Object the booking ledger lives in", async ()
   // The other end of the binding: aadhar-counter must actually implement the
   // class, as a live sqlite class. It is also the ONE class the booking ledger and
   // the odometer share, on purpose: a second class is a lifecycle change.
-  const target = parseJsonc(readFileSync("counter/wrangler.jsonc", "utf8"));
+  const target = parseJsonc(await configText("counter"));
   assert.equal(target.name, "aadhar-counter");
   assert.deepEqual(
     target.exports?.Counter,
     { type: "durable-object", storage: "sqlite" },
-    "counter/wrangler.jsonc must implement Counter as a plain sqlite class",
+    "counter/cloudflare.config.ts must implement Counter as a plain sqlite class",
   );
   const targetClasses = Object.entries<{ type: string }>(target.exports ?? {})
     .filter(([, e]) => e?.type === "durable-object")
@@ -375,7 +375,7 @@ test("production binds the Durable Object the booking ledger lives in", async ()
   assert.deepEqual(
     targetClasses,
     ["Counter"],
-    `counter/wrangler.jsonc declares Durable Object classes ${JSON.stringify(targetClasses)}; the booking ledger assumes Counter is the only one`,
+    `counter/cloudflare.config.ts declares Durable Object classes ${JSON.stringify(targetClasses)}; the booking ledger assumes Counter is the only one`,
   );
 });
 

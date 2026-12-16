@@ -14,6 +14,8 @@ import { lensRecipe, lensRecipeCatalog, lensRecipeIds, lensRecipeNonce, lensReci
 import { EXECUTION_META, executionChecks } from "./lib/agent-execution.ts";
 import type { ReadinessStatus } from "./lib/readiness-status.ts";
 import { asRecord, asText } from "./lib/parse.ts";
+import { analyzeLensDocument, lensText, lensTextPreview } from "./lens-document.ts";
+export { lensBody, lensReplaceElements, LENS_ELEMENTS, lensMarkdown, lensText } from "./lens-document.ts";
 import { subrequestLimitIn } from "./lib/budget.ts";
 import { classifyWalls } from "./lens-walls.ts";
 import { lensNeed } from "./lens-need.ts";
@@ -31,18 +33,6 @@ import {
   lensVsHost,
   renderLensVsFragment,
 } from "./lens-fragments.ts";
-import {
-  createLensElements,
-  lensAbs,
-  lensBody,
-  lensElements,
-  lensExtractAttrs,
-  lensHeadings,
-  lensMarkdownWith,
-  lensParseJsonld,
-  lensReplaceElements,
-  lensText as lensTextWith,
-} from "./lens-html.ts";
 import { lensCost, lensTdmrep, lensTerms } from "./lens-terms.ts";
 import {
   FAN_OUT,
@@ -89,7 +79,6 @@ export {
   FAN_OUT,
   discoveryScope,
   lensAgentDoors,
-  lensBody,
   lensDetectWebmcp,
   lensFetch,
   lensFetchAsBot,
@@ -102,7 +91,6 @@ export {
   lensProbeDnsAid,
   lensProbeMcp,
   lensReadCapped,
-  lensReplaceElements,
   lensRobotsVerdict,
   lensSitemapDeclared,
   lensSitemapVerdict,
@@ -110,17 +98,6 @@ export {
   lensTerms,
   svcbHasEch,
 };
-
-export const LENS_ELEMENTS = createLensElements({
-  head: /<(script|style|noscript|template|svg|head|nav|footer|aside)(?=[\t\n\f\r />])/gi,
-  attrs: false,
-});
-export function lensText(html) {
-  return lensTextWith(html, LENS_ELEMENTS);
-}
-export function lensMarkdown(html, baseUrl) {
-  return lensMarkdownWith(html, baseUrl, LENS_ELEMENTS);
-}
 
 // One alternation per set of terms still unmarked, in LENS_SPELLINGS order. At a
 // given position the regex engine tries the alternatives in that order, so the
@@ -287,7 +264,7 @@ export async function handleLens(request, env, ctx, url = new URL(request.url)) 
 // One label per lens, shared by the SSR tabs, the SSR machine header, and the
 // client (LENS_LABEL in lens.js must match). These are phrased as the question
 // each lens answers, not practitioner nouns, so a first-time visitor can read
-// the tab row as a menu of questions. Change here + in src/client/lens.ts together.
+// the tab row as a menu of questions. The client reads these labels from the buttons.
 const LENS_TAB_LABELS = {
   readiness: "Agent-ready?",
   anatomy: "Raw response",
@@ -1416,49 +1393,23 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
       s.setAttribute("lens.parsed_bytes", parseable.length);
       s.setAttribute("lens.parse_truncated", parseTruncated);
 
-      const attrs = await lensExtractAttrs(parseable);
-      const jsonld = attrs.jsonld.map(lensParseJsonld);
-      const fullText = lensText(parseable);
-      out.anatomy = {
-        rawHtml: parseable.length > 80000 ? parseable.slice(0, 80000) : parseable,
-        // rawBytes stays the TRUE length. We know it from the fetch even when we
-        // decline to parse all of it, and reporting the prefix as the page's size
-        // would be a straightforward lie about the thing being measured.
-        rawBytes: body.length,
-        parsedBytes: parseable.length,
-        parseTruncated,
-        headings: lensHeadings(parseable, LENS_ELEMENTS),
-        text: fullText.slice(0, 24000),
-        imgTotal: attrs.imgTotal,
-        imgNoAlt: attrs.imgNoAlt,
-      };
-      out.anatomy.wordCount = out.anatomy.text ? out.anatomy.text.split(/\s+/).filter(Boolean).length : 0;
-      out.structured = {
-        title: (lensElements(parseable, LENS_ELEMENTS.title).next().value?.inner ?? "").replace(/\s+/g, " ").trim(),
-        meta: attrs.meta,
-        og: attrs.og,
-        twitter: attrs.twitter,
-        jsonld,
-        microdata: { itemtypes: [...attrs.microItemtypes], props: [...attrs.microProps] },
-        rdfa: { typeof: [...attrs.rdfaTypeof], properties: [...attrs.rdfaProps] },
-        microformats: [...attrs.mf],
-        relLinks: attrs.relLinks.map((l) => ({ ...l, href: lensAbs(l.href, finalUrl) })),
-      };
-      out.ai = { markdown: lensMarkdown(parseable, finalUrl) };
+      const { anatomy, structured, markdown, textLength } = await analyzeLensDocument(parseable, finalUrl, body.length);
+      out.anatomy = anatomy;
+      out.structured = structured;
+      out.ai = { markdown };
       // context economics: the same page, priced per representation an agent
       // could ingest. Full (unsliced) lengths — the slices above are UI caps.
       // Priced on what was actually parsed, and flagged when that is a prefix.
       // Extrapolating to the full byte count would be inventing a number: token
       // density is not uniform across a document, and the tail of a big page is
       // usually markup rather than prose.
-      out.cost = lensCost({ html: parseable.length, text: fullText.length, markdown: out.ai.markdown.length, headings: out.anatomy.headings });
+      out.cost = lensCost({ html: parseable.length, text: textLength, markdown: markdown.length, headings: out.anatomy.headings });
       if (parseTruncated) out.cost.partial = { parsedBytes: parseable.length, rawBytes: body.length };
       s.setAttribute("lens.word_count", out.anatomy.wordCount);
       s.setAttribute("lens.markdown_bytes", out.ai.markdown.length);
     });
   } else if (isTextual && body) {
-    out.anatomy = { rawHtml: body.slice(0, 80000), rawBytes: body.length, text: lensText(body).slice(0, 24000), headings: [], imgTotal: 0, imgNoAlt: 0 };
-    out.anatomy.wordCount = out.anatomy.text ? out.anatomy.text.split(/\s+/).filter(Boolean).length : 0;
+    out.anatomy = { ...lensTextPreview(body, lensText(body)), rawBytes: body.length, headings: [], imgTotal: 0, imgNoAlt: 0 };
     out.cost = lensCost({ raw: body.length });
   }
 

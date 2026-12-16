@@ -40,8 +40,10 @@
 // both sides: unplanted, nothing may move (the noise floor); with every
 // stylesheet held 150 ms, FCP must move; with a 300px block pushed in above the
 // content, and every document timed through a proxy that holds it 60 ms, CLS
-// and TTFB must move. A planted control judges only its own metrics. A control
-// that misses exits 2 ("blind").
+// and TTFB must move. A planted control judges only its own metrics, and one
+// that misses is read once more (readControl in lib/paint-diff.ts), about 30 s.
+// A planted control that misses twice, or an unplanted one that moves, exits 2
+// ("blind").
 import { chromium } from "playwright-core";
 import type { Browser, BrowserContext } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -51,9 +53,9 @@ import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { chromeChannel } from "./lib/browser-channel.ts";
+import { diffChannel } from "./lib/browser-channel.ts";
 import { comparePages, servedHash } from "./lib/changed-pages.ts";
-import { FLOOR, METRICS, P_MAX, controlMisses, placeboRead, placeboSlice, verdict } from "./lib/paint-diff.ts";
+import { FLOOR, METRICS, P_MAX, controlMisses, placeboRead, placeboSlice, readControl, verdict } from "./lib/paint-diff.ts";
 import { bootSite } from "./lib/workerd-boot.ts";
 import type { Metric, Pairs, Verdict } from "./lib/paint-diff.ts";
 
@@ -242,15 +244,23 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
   const blind: string[] = [];
   const lines: string[] = [];
   for (const [what, plant, doc, must] of cases) {
-    const r = await compare(browser, { url: head, plant: fixture() }, { url: head, plant: fixture(plant), doc }, CONTROL_PAGE);
-    if ("skipped" in r) {
+    const { readings, misses } = await readControl(
+      must,
+      () => compare(browser, { url: head, plant: fixture() }, { url: head, plant: fixture(plant), doc }, CONTROL_PAGE),
+      (reading) => (isRead(reading) ? controlMisses(must, reading) : []),
+    );
+    for (const [i, reading] of readings.filter(isRead).entries())
+      lines.push(
+        `${what}${i ? ", read again after a miss" : ""}: ${METRICS.map((m) => `${m.toUpperCase()} ${signed(reading[m].delta, unit(m))}${reading[m].moved ? " (moved)" : ""}`).join(", ")}`,
+      );
+    const r = readings[readings.length - 1];
+    if (!isRead(r)) {
       blind.push(`the control page ${CONTROL_PAGE} was not read with ${what}: ${r.skipped}`);
       continue;
     }
-    lines.push(`${what}: ${METRICS.map((m) => `${m.toUpperCase()} ${signed(r[m].delta, unit(m))}${r[m].moved ? " (moved)" : ""}`).join(", ")}`);
-    for (const metric of controlMisses(must, r))
+    for (const metric of misses)
       blind.push(
-        `${metric}: ${what} on ${CONTROL_PAGE} ${must ? "read" : "flagged"} ${signed(r[metric].delta, unit(metric))}${must ? ", not flagged" : " that nothing planted"}`,
+        `${metric}: ${what} on ${CONTROL_PAGE} ${must ? "read" : "flagged"} ${signed(r[metric].delta, unit(metric))}${must ? ", not flagged in 2 readings" : " that nothing planted"}`,
       );
   }
   proxy.close();
@@ -365,7 +375,7 @@ try {
     if (values.out) writeFileSync(values.out, markdown);
     else console.log(`\n${markdown}`);
   } else {
-    const browser = await chromium.launch({ channel: chromeChannel(), headless: true });
+    const browser = await chromium.launch({ channel: diffChannel(), headless: true });
     try {
       const { blind, lines } = await controls(browser, head.url);
       for (const line of lines) console.log(`control  ${line}`);

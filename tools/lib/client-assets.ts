@@ -6,7 +6,7 @@
 //   build.ts step 4      minifiedStyles()         which stylesheets to minify
 //   build.ts step 5c     shellRankedFiles()       the shell tier the property mangler ranks by
 //   build.ts step 6      hash-client-assets.ts    hash ORDER, rewrite patterns, witnesses
-//   perf-budget.ts       budgetedAssets(), unbudgetedAssets(), readableTwins()
+//   perf-budget.ts       budgetedAssets(), unbudgetedAssets()
 //   verify-routes.ts     twinOracleRows()
 //
 // One registry replaced those hand-kept lists on 2026-10-02. Adding one island
@@ -146,7 +146,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // through import(), tooltip.js through a static `from`.
   {
     file: "hoist.js",
-    kind: "script",
+    kind: "module",
     marker: "createHoist",
     scope: "shell",
     budget: { role: "shared hover engine", gzipKiB: 2, brotliKiB: 1.5 },
@@ -158,7 +158,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // the edge's q4 with no twin (2,436 B against 2,098 at q11).
   {
     file: "webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "registerSiteTools",
     scope: "shell",
     budget: "unbudgeted",
@@ -167,7 +167,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-run.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-run",
     scope: "shell",
     budget: { role: "first-open Run island", gzipKiB: 12, brotliKiB: 10 },
@@ -176,7 +176,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-tray.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-balloon",
     scope: "shell",
     budget: { role: "first-click tray island", gzipKiB: 5, brotliKiB: 4 },
@@ -185,7 +185,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-pipes.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-pipes",
     scope: "shell",
     budget: { role: "idle screen-saver island", gzipKiB: 6, brotliKiB: 5 },
@@ -195,7 +195,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // Tip of the Day, once a day. Its stylesheet is nav-tray.css.
   {
     file: "nav-tips.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-tips",
     scope: "shell",
     budget: { role: "once-a-day tips island", gzipKiB: 3, brotliKiB: 2.5 },
@@ -314,7 +314,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The WebMCP-capable idle shell loads only this registrar.
   {
     file: "lens-webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "LensWebMcp",
     scope: "shell",
     budget: { role: "idle WebMCP registrar", gzipKiB: 5, brotliKiB: 4 },
@@ -325,7 +325,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // immutable URL covers the complete lazy chain.
   {
     file: "lens.js",
-    kind: "script",
+    kind: "module",
     marker: "replaceState",
     scope: "shell",
     budget: { role: "post-intent Lens application", gzipKiB: 24, brotliKiB: 21 },
@@ -334,7 +334,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "tooltip.js",
-    kind: "script",
+    kind: "module",
     marker: "function start",
     scope: "shell",
     budget: { role: "optional hover island", gzipKiB: 6, brotliKiB: 5 },
@@ -342,7 +342,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     loadedBy: ["public/index.html"],
   },
   // The shell's own tooltips, imported by nav.js on the first hover with a tip.
-  { file: "infotip.js", kind: "script", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
+  { file: "infotip.js", kind: "module", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
   // Page-scoped since 2026-09-30: each was a plain URL every visit revalidated.
   // /garage/round-trip's parser: the inverse of tools/lib/html-to-md.ts. The
   // page imports it RELATIVELY, and the contract suite imports the source to
@@ -510,7 +510,7 @@ export const assetBase = (a: ClientAsset): string => a.base ?? stemOf(a.file);
 export const assetExt = (a: ClientAsset): string => extOf(a.file);
 // The staged path the mangler and the edges use, relative to the staged root.
 export const stagedPath = (a: ClientAsset): string => `public/${a.file}`;
-// The readable twin a minified asset ships beside: nav.js -> nav.src.js.
+// The readable twin's served path: nav.js -> nav.src.js, luna.css -> luna.src.css.
 export const twinOf = (a: ClientAsset): string | null => (a.kind === "static" ? null : a.file.replace(/\.(js|css)$/, ".src.$1"));
 
 const isScript = (a: ClientAsset): boolean => a.kind === "script" || a.kind === "module";
@@ -536,19 +536,28 @@ export const contentHashedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSET
 export const shellRankedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Set<string> =>
   new Set(assets.filter((a) => a.scope === "shell").map(stagedPath));
 
-// perf-budget: the assets with an envelope, the declared gap, and every twin.
+// perf-budget: the assets with an envelope, and the declared gap.
 export const budgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ file: string; envelope: Envelope }> =>
   assets.flatMap((a) => (a.budget === "unbudgeted" ? [] : [{ file: a.file, envelope: a.budget }]));
 // Minified assets nobody has typed an envelope for. A static asset has no
 // minified form to budget, so it is not part of the gap.
 export const unbudgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] =>
   assets.filter((a) => a.budget === "unbudgeted" && a.kind !== "static").map((a) => a.file);
-export const readableTwins = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] => assets.flatMap((a) => twinOf(a) ?? []);
+// Where step 3 leaves a script's type-erased source, the minifier's input, for
+// bun run minify:pick and the tests that replay a pick. It sits outside
+// .build/public because nothing serves it: a script's readable twin is its .ts
+// file, which the Worker redirects to on GitHub (src/worker/lib/repo-twins.ts).
+// The build's whole-tree passes (the custom-property mangler, the class-name
+// census) skip this directory, because rewriting it would change the bytes a
+// pick's freshness digest is checked against.
+export const MINIFY_INPUT_DIR = "minify-input";
+export const minifyInput = (file: string): string => `.build/${MINIFY_INPUT_DIR}/${file}`;
 
-// The route oracle: each script's readable twin serves, and still carries the
-// marker the build holds the minified copy to.
-export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number; ct: string[]; marker: string }> =>
-  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 200, ct: ["text/javascript", "application/javascript"], marker: r.marker }));
+// The route oracle: each script's readable twin answers with the redirect to its
+// .ts file. The Location names the deployed commit, so the Worker's contract test
+// (contract-repo-twins-are-the-files-the-build-stopped-shipping) holds the URL.
+export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number }> =>
+  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 302 }));
 
 // ── checks ───────────────────────────────────────────────────────────────────
 

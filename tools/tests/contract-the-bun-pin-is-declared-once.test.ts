@@ -26,7 +26,7 @@ import { join } from "node:path";
 const root = fileURLToPath(ROOT);
 
 // config/bun-pin.json is the one dependency version here that no updater owns, and
-// the one that compiles the site: wrangler.config.ts builds with `bun
+// the one that compiles the site: BUILD_COMMAND is `bun
 // tools/build.ts`, so it decides every content-addressed /a/ and /i/ URL. Every
 // reader shares this one file, and none may carry a copy.
 

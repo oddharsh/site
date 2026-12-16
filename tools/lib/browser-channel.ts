@@ -27,3 +27,17 @@ export function chromeChannel(env: Record<string, string | undefined> = process.
   const asked = env.CHROME_CHANNEL?.trim();
   return asked ? asked : DEFAULT_CHROME_CHANNEL;
 }
+
+/**
+ * The channel for a check that compares two builds inside one browser
+ * (paint-diff, check-minify-diff, parity-diff's chromium). Unset, it is
+ * undefined, and Playwright launches the chromium-headless-shell its own
+ * version pins. Measured 2026-12-07 (docs/experiments/dependency-doctor.md):
+ * the shell ran launch, 5 pages and close in 1,256 ms against 1,916 for
+ * stable Chrome. It rasterizes in software, so its pixels differ from
+ * Chrome's, which matters only to a tool whose pixels ship; both sides of a
+ * diff see the same ones. CHROME_CHANNEL still picks a branded Chrome.
+ */
+export function diffChannel(env: Record<string, string | undefined> = process.env): string | undefined {
+  return env.CHROME_CHANNEL?.trim() || undefined;
+}

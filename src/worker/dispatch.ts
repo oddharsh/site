@@ -32,6 +32,7 @@ import { isCallable } from "./lib/parse.ts";
 import { isPreviewHost, previewDenial } from "./lib/preview.ts";
 import { offersDictionary, withSecurityHeaders } from "./lib/security.ts";
 import { serverError } from "./lib/server-error.ts";
+import { answerNoted, noteFailure, noteRoute } from "./lib/failure-note.ts";
 import { span } from "./lib/trace.ts";
 import { countCrawlerHit } from "./ledger.ts";
 import { countSpeculativeLoad } from "./speculation.ts";
@@ -245,13 +246,14 @@ export function createDispatch(handlers: DispatchHandlers) {
     // cal.aadhar.sh is its own host with its own handler, so it is left alone.
     const onApiHost = hostname !== CAL_HOST.host;
     // A throw becomes a 500 in the caller's format (lib/server-error.ts). The
-    // console.error is what keeps Workers Issues counting it: Issues records a
-    // logged error and a 5xx as well as an uncaught throw.
+    // 5xx line below console.errors it with the error, which is what keeps
+    // Workers Issues counting it: Issues records a logged error and a 5xx as
+    // well as an uncaught throw.
     let response: Response;
     try {
       response = (onApiHost ? await apiPreflight(request, pathname, env) : null) ?? (await route(request, env, ctx, url));
     } catch (error) {
-      console.error(`unhandled error on ${request.method} ${pathname}:`, error);
+      noteFailure(request, "threw", error);
       response = serverError(request);
     }
     // A 404 gets one more look before it leaves (lib/not-found.ts): a redirect
@@ -272,6 +274,17 @@ export function createDispatch(handlers: DispatchHandlers) {
     // request. Its numerator (the activation beacon) arrives at /ledger/prefetch.
     countSpeculativeLoad(env, request, response, pathname);
     const mcpEra = mcpEraOf(request);
+    // Every 5xx names its route template, the handler's reason (lib/failure-note.ts)
+    // and its cause. The message holds no ray or raw path, because Issues groups
+    // error logs by their text: one issue per route, status and reason, each
+    // titled with the handler that answered. The ray rides the log line below.
+    const failed = response.status >= 500 ? (answerNoted(request) ?? {}) : undefined;
+    if (failed) {
+      const reason = failed.reason ? `: ${failed.reason}` : "";
+      const where = failed.route ? `route ${failed.route}` : "no route";
+      const cause = failed.cause === undefined ? [] : [failed.cause];
+      console.error(`HTTP ${response.status} from ${request.method} ${where}${reason}`, ...cause);
+    }
     try {
       console.log(
         JSON.stringify({
@@ -297,6 +310,9 @@ export function createDispatch(handlers: DispatchHandlers) {
           mcp: mcpEra?.era,
           mv: mcpEra?.version,
           mc: mcpEra?.client,
+          rt: failed?.route,
+          why: failed?.reason,
+          ray: failed ? request.headers.get("cf-ray") || undefined : undefined,
         }),
       );
     } catch {
@@ -375,6 +391,9 @@ function dispatchTraced(template: string, kind: string, handle: RouteHandler, re
   return span(
     `route ${template}`,
     async (s) => {
+      // Before the handler runs, so a throw still has its route on record for
+      // the 5xx line in serveWorkerRequest.
+      noteRoute(request, template);
       // DID THE VISITOR HANG UP WHILE WE WERE STILL WORKING? `route.aborted`
       // answers that, and it is what cloudflare.config.ts's `enable_request_signal`
       // was taken for: before it, nothing on this origin could count an abandoned

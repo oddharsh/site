@@ -78,6 +78,21 @@ test("every text twin sits on a path the Worker claims", { skip: needsBuild }, a
   }
 });
 
+// Local workerd types .md with a charset on its own and production doesn't
+// (gotcha 141), so a local boot can't go red here. This reads the rule instead;
+// verify-routes.ts checks the header itself against a preview.
+test("one _headers rule types every Markdown file, charset included", async () => {
+  const lines = (await readFile(new URL("public/_headers", ROOT), "utf8")).split("\n");
+  const typed: string[][] = [];
+  let pattern = "";
+  for (const line of lines) {
+    if (line.startsWith("/")) pattern = line.trim();
+    const type = line.match(/^\s+Content-Type:\s*(.+)$/i)?.[1];
+    if (type && (pattern.endsWith(".md") || pattern.endsWith("*"))) typed.push([pattern, type]);
+  }
+  assert.deepEqual(typed, [["/*.md", "text/markdown; charset=utf-8"]]);
+});
+
 // Gotcha 117: serving assertions must run even when no build has been staged.
 // ── the serving path, against a fake asset layer ─────────────────────────────
 // What _headers says about the PLAIN URL is what a visitor must get, with only

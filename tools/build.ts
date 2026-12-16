@@ -3,7 +3,10 @@
 // Authoring stays buildless: everything in src/, public/, cal/ and serendipity/
 // is committed readable and is the source of truth. This script orchestrates
 // the build phases in tools/build/ to stage .build/public and the bundled
-// Worker, preserving readable twins (.src.*) alongside every minified asset.
+// Worker. Each minified asset has a readable twin (.src.*). A twin the build
+// would copy untouched (the homepage, the scripts, the stylesheets) is a redirect
+// to the file on GitHub (src/worker/lib/repo-twins.ts); the rest deploy beside
+// what they twin.
 //
 //   bun run build                                         # stage .build/
 //   bun run deploy:version                                # this build, the Build Output tree, then cf uploads
@@ -16,7 +19,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { constants as zlibConstants, zstdCompressSync } from "node:zlib";
 import { engineVersions } from "spokeshave";
 import site, { WORKER_SOURCE } from "../cloudflare.config.ts";
@@ -25,7 +28,7 @@ import { taskRow } from "../src/worker/lib/explorer.ts";
 import { buildCache, buildCacheEnabled } from "./lib/build-cache.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
 import { browserJavaScripts, eraserVersionPath } from "./lib/browser-source.ts";
-import { clientScriptProblems, minifiedScripts, shellRankedFiles } from "./lib/client-assets.ts";
+import { clientScriptProblems, minifiedScripts, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
 import { parseCss } from "./lib/css-parse.ts";
 import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
 import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
@@ -153,6 +156,9 @@ await generateUpdatesAndRestorePages(OUT, BUILD_NONCE, io);
 // ── markdown twins, explorer chrome, llms-full ───────────────────────────────
 phase("1g markdown twins");
 let twinFiles: Map<string, string>;
+// Every twin path the tree holds, the committed ones (/index.md) included, for
+// the passage pack at 1i.
+let twinPathsHeld: string[] = [];
 {
   const { agentSurfacesWithoutTwin, buildTwins, checkTwinFacts, readManifest } = await import("./gen-md-twins.ts");
   const drift = checkTwinFacts(".");
@@ -167,10 +173,11 @@ let twinFiles: Map<string, string>;
     );
   }
   twinFiles = files;
+  twinPathsHeld = [...files.keys(), ...committed].filter((rel) => rel.endsWith(".md"));
   await stageMarkdownTwins(OUT, files, skipped, generated, io);
 }
 
-const dressPage = await installExplorerChrome(OUT, twinFiles, io, (twin) => String(taskRow({ href: twin, label: "Read this as Markdown", glyph: "≡" })));
+await installExplorerChrome(OUT, twinFiles, io, (twin) => String(taskRow({ href: twin, label: "Read this as Markdown", glyph: "≡" })));
 await generateLlmsFull(OUT, twinFiles, twinHeadStart, io);
 
 // ── worker CSS + early bake launch ───────────────────────────────────────────
@@ -196,19 +203,40 @@ phase("1h feeds");
 await generateFeeds(OUT, io);
 
 phase("1i search index");
+// This runs after 1g: a page rendered at 1e/1f has no prose file to index, so the
+// surface registry's `searchIndex` flag declares it and its text is the Markdown
+// twin 1g staged.
 {
-  const { buildSearchIndex, encodeSearchIndexBin } = await import("./generate-search-index.ts");
-  const index = await buildSearchIndex(".", { read: readDocumentMemo });
+  const { buildSearchIndex, passageSources, stagedTwins } = await import("./generate-search-index.ts");
+  const index = await buildSearchIndex(".", { read: readDocumentMemo, twin: stagedTwins(`${OUT}/public`) });
   if (index.records.length < 50) {
     throw new Error(`search index: only ${index.records.length} records (expected 50+) — did a ROOTS directory move, or site-manifest.json change shape?`);
   }
   const manual = index.records.filter((r) => r.kind === "utility").length;
   if (!manual) throw new Error("search index: no manifest-injected records — is site-manifest.json readable and are any surfaces still flagged searchIndex?");
   const searchIndex = JSON.stringify(index);
-  const searchIndexBin = encodeSearchIndexBin(index.records);
-  await Promise.all([writeFile(`${OUT}/public/search-index.json`, searchIndex), writeFile(`${OUT}/public/search-index.bin`, searchIndexBin)]);
+  await writeFile(`${OUT}/public/search-index.json`, searchIndex);
   twinHeadStart(searchIndex);
-  console.log(`search index: ${index.records.length} records staged (${manual} from the surface registry, bin ${searchIndexBin.byteLength}B)`);
+  // The same index as the Worker reads it (src/worker/lib/search-pack.ts): the
+  // bodies kept out of the JSON, so a cold search parses 60 KB rather than 750.
+  // Unpacked here and compared, because a pack that drifted from the JSON would
+  // rank a different corpus from the one /ask publishes, and nothing would say.
+  const { packSearchIndex, unpackSearchIndex } = await import("../src/worker/lib/search-pack.ts");
+  const pack = packSearchIndex(index);
+  if (JSON.stringify(unpackSearchIndex(pack)) !== searchIndex) throw new Error("search index: search-index.pack does not unpack to search-index.json");
+  await writeFile(`${OUT}/public/search-index.pack`, pack);
+  console.log(
+    `search index: ${index.records.length} records staged (${manual} from the surface registry), pack header ${pack.indexOf("\n")} of ${pack.length} characters`,
+  );
+
+  // The passages /ask and search_site quote (src/worker/lib/passages.ts), cut
+  // from the twins 1g staged.
+  const { buildPassagePack, readPassagePack } = await import("../src/worker/lib/passages.ts");
+  const passagePack = buildPassagePack(await passageSources(`${OUT}/public`, twinPathsHeld));
+  const { length: passages } = readPassagePack(passagePack).passages;
+  if (passages < 400) throw new Error(`passage pack: only ${passages} passages (expected 400+, 641 on 2026-12-15); did step 1g stop writing twins?`);
+  await writeFile(`${OUT}/public/passages.pack`, passagePack);
+  console.log(`passage pack: ${passages} passages, ${passagePack.length} bytes`);
 }
 
 await injectArticleLdAll(OUT, io);
@@ -224,9 +252,12 @@ phase("3 shells");
 
   for (const { file, twin: srcPath, marker, module } of minifiedScripts()) {
     const src = await readFile(`${OUT}/public/${file}`, "utf8");
-    await writeFile(`${OUT}/public/${srcPath.slice(1)}`, src);
+    // The type-erased source, unserved: `bun run minify:pick` re-picks from exactly
+    // these bytes. The readable twin is a redirect to src/client on GitHub.
+    await mkdir(dirname(minifyInput(file)), { recursive: true });
+    await writeFile(minifyInput(file), src);
 
-    const state = picks === null ? null : freshness(picks[file], src, pickVersions);
+    const state = picks === null ? null : freshness(picks[file], src, pickVersions, module);
     let code: string;
     if (state?.kind === "fresh") {
       code = await replayPick(state.pick, src, { filename: file, module });
@@ -244,7 +275,7 @@ phase("3 shells");
     }
 
     await writeFile(`${OUT}/public/${file}`, min);
-    console.log(`${file}: ${src.length} -> ${min.length} bytes (+ ${srcPath})`);
+    console.log(`${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`);
   }
 
   if (stalePicks.length) {
@@ -290,7 +321,7 @@ phase("5e class names");
 const { servedClass, proven: classNamesProven } = await mangleClassNames(OUT, SHELL_RANKED, cache, io);
 
 phase("5d quiz data");
-await extractAllQuizData(OUT, io);
+await extractAllQuizData(OUT, servedClass, io);
 
 phase("5e build info");
 {
@@ -302,7 +333,7 @@ phase("5e build info");
 }
 
 phase("5f non-blocking shell css");
-const swappedPages = await applyNonBlockingShellCss(OUT, createNonBlockingApplier(OUT, servedClass), io);
+await applyNonBlockingShellCss(OUT, createNonBlockingApplier(OUT, servedClass), io);
 
 // ── hash shell assets, shell compression + deltas ────────────────────────────
 phase("6 hash shell assets");
@@ -334,17 +365,7 @@ phase("7 shell q11 + deltas");
 
 // ── minify remaining pages, verify links & repo paths, hash inline CSP ───────
 phase("7b minify pages");
-await minifyOtherPages(
-  OUT,
-  {
-    minifiedPage,
-    servedClass,
-    dressPage,
-    swappedPages,
-    toNonBlocking: createNonBlockingApplier(OUT, servedClass),
-  },
-  io,
-);
+await minifyOtherPages(OUT, minifiedPage, io);
 
 phase("7b links");
 await verifyInternalLinks(OUT);
@@ -378,8 +399,8 @@ await compactStagedData(OUT, io);
 phase("text twins");
 {
   const TWINNED = [
-    /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.(?:md|txt|xml|json|js|css|wasm)$/,
-    /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.src\.html$/,
+    /^(?:garage|lwe|pixel-peeper|access|dotfiles|friends)\/.+\.(?:md|txt|xml|json|js|css|wasm)$/,
+    /^(?:garage|lwe|pixel-peeper|access|dotfiles|friends)\/.+\.src\.html$/,
     /^writing\/[^/]+\.(?:json|txt|xml)$/,
     /^images\/(?:meta\/)?[^/]+\.json$/,
     /^[^/]+\.md$/,

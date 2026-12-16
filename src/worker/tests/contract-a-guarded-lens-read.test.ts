@@ -11,6 +11,7 @@
 // fake that cannot observe the event fails the control rather than passing.
 import { assert, context, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
 import { LENS_BUDGETS, LENS_KV_MAX, budgetMessage, defineLens, lensSha256Hex } from "../lens-pipeline.ts";
+import { answerNoted } from "../lib/failure-note.ts";
 
 const TARGET = "https://example.com/page";
 const REQUEST = new Request("https://aadhar.sh/lens/x", { headers: { "cf-connecting-ip": "203.0.113.7" } });
@@ -228,6 +229,27 @@ test("a cache that fails, on the read or on the write, never fails the response"
   assert.equal(failed.status, 502);
   assert.match((await failed.json()).error, /the lens broke/);
   assert.ok(!broke.log.includes("put"));
+});
+
+// The dispatcher's 5xx line reads the outcome code off the request, so a 502
+// names its reason without a trace lookup (site 2177: Browser Run's screenshot
+// answered 422 and /lens/shot read `not_an_image`, in a child span only).
+test("a failed lens notes its outcome code on the request, and a served one notes none", async () => {
+  const shot = ask();
+  const res = await lens({ run: async () => ({ ok: false, status: 502, payload: { ok: false, error: "no image" }, outcome: "not_an_image" }) }).handle(
+    shot,
+    world().env,
+  );
+  assert.equal(res.status, 502);
+  assert.equal(answerNoted(shot)?.reason, "not_an_image");
+
+  const thrown = ask();
+  await lens({ run: async () => Promise.reject(new Error("dropped")) }).handle(thrown, world().env);
+  assert.equal(answerNoted(thrown)?.reason, "threw");
+
+  const served = ask();
+  assert.equal((await lens().handle(served, world().env)).status, 200);
+  assert.equal(answerNoted(served), undefined);
 });
 
 test("the cache key hashes the identity a lens names, and a suffix appends to the plain key", async () => {

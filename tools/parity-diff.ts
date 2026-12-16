@@ -56,7 +56,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { chromeChannel } from "./lib/browser-channel.ts";
+import { diffChannel } from "./lib/browser-channel.ts";
 import { comparePages } from "./lib/changed-pages.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { changedPixels, median } from "./lib/parity-diff.ts";
@@ -89,7 +89,7 @@ for (const dir of [baseDir, headDir])
   if (!existsSync(join(dir, "node_modules"))) throw new Error(`${dir}: no node_modules (run \`bun install --frozen-lockfile\` there)`);
 
 const ENGINES: Record<string, [BrowserType, { channel?: string }]> = {
-  chromium: [chromium, { channel: chromeChannel() }],
+  chromium: [chromium, { channel: diffChannel() }],
   firefox: [firefox, {}],
   webkit: [webkit, {}],
 };

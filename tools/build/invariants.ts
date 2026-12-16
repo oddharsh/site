@@ -173,14 +173,7 @@ export async function checkInvariants(checkTaskbarFloors: TaskbarFloorCheck): Pr
 
   // 7b (hard) — browser RUM stays retired across all runtime surfaces.
   try {
-    const runtimeFiles = [
-      "src/pages/index.html",
-      "src/worker/index.ts",
-      "cloudflare.config.ts",
-      "wrangler.config.ts",
-      "config/dev/cloudflare.config.ts",
-      "config/dev/wrangler.config.ts",
-    ];
+    const runtimeFiles = ["src/pages/index.html", "src/worker/index.ts", "cloudflare.config.ts", "config/dev/cloudflare.config.ts"];
     const forbidden = ["/ledger/rum", "data-cf-beacon", "cloudflareinsights.com"];
     for (const name of runtimeFiles) {
       const source = await read(name);

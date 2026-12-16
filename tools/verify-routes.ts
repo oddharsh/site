@@ -352,14 +352,16 @@ const ROUTES = [
           marker: "minified at deploy",
           readable: "src/client/tooltip.ts",
         },
-        // Every client script's readable twin serves and still carries the marker the
-        // build holds its minified copy to: one row per script in the client asset
-        // registry. /lwe/ask.src.js has its own row further down, which also
-        // asserts its twin.
+        // Every client script's readable twin redirects to its .ts file on GitHub:
+        // one row per script in the client asset registry. /lwe/ask.src.js has its
+        // own row further down.
         ...twinOracleRows()
           .filter((row) => row.path !== "/lwe/ask.src.js")
           .map((row) => ({ ...row })),
-        { path: "/luna.src.css", status: 200, ct: "text/css", marker: "axp-desktop" },
+        // A stylesheet's readable source is its file on GitHub. The Location names
+        // the deployed commit, which differs per build, so the contract test
+        // contract-repo-twins-are-the-files-the-build-stopped-shipping holds the URL.
+        { path: "/luna.src.css", status: 302 },
       ]
     : []),
   // Representation contracts: a machine path keeps its type even when a caller
@@ -390,14 +392,15 @@ const ROUTES = [
   { path: "/lens/wire", status: 400, ct: "application/json" },
   { path: "/mcp", status: 405, ct: "application/json" },
   // A listed resource read covers dispatcher injection and identity bytes:
-  // Horizon normally serves a precompressed document.
+  // Horizon normally serves a precompressed document. Its preview image URL
+  // identifies the returned HTML without pinning the page's copy.
   {
     path: "/mcp",
     method: "POST",
     status: 200,
     ct: "application/json",
     headers: { "content-type": "application/json" },
-    marker: "<h1>Web features wait",
+    marker: "https://aadhar.sh/og/garage-horizon.jpg",
     body: JSON.stringify({ jsonrpc: "2.0", id: "resource", method: "resources/read", params: { uri: base + "/garage/horizon" } }),
   },
   // The music resource is the one listed surface whose HTML representation
@@ -417,6 +420,10 @@ const ROUTES = [
   // carries no serendipity schema, so the pool read fails and the fragment
   // answers 503 without the island marker, which is the loader's failure arm.
   { path: "/serendipity", status: 200, ct: "text/html", marker: "data-island=/serendipity/events.html", fullPage: true },
+  // a local D1 has no serendipity tables, so a HEAD that renders live is a 500 here
+  { path: "/serendipity", method: "HEAD", status: 200, ct: "text/html" },
+  { path: "/serendipity", method: "DELETE", status: 405, ct: "application/json", marker: "method_not_allowed" },
+  { path: "/serendipity/mcp-info.src.html", method: "DELETE", status: 405, ct: "application/json", marker: "method_not_allowed" },
   { path: "/serendipity/", status: 301, location: "/serendipity" }, // the slashed-path rule, not a duplicate 200
   { path: "/serendipity/events.html", status: [200, 503], ct: "text/html" },
   // The agents page is a plain bake since 2026-09-25: a fixed tool list, no island.
@@ -566,14 +573,16 @@ const ROUTES = [
   { path: "/about/", status: 301, location: "/about" },
   // a slashed miss gets one 404, not a 301 to a second one
   { path: "/no-such-page/", status: 404 },
+  { path: "/now", status: 200, ct: "text/html", marker: "nownownow.com" },
   { path: "/contact", status: 200, ct: "text/html", marker: "coffee@aadhar.sh" },
   { path: "/privacy", status: 200, ct: "text/html", marker: "serendipity-uid" },
   { path: "/developers", status: 200, ct: "text/html", marker: "/openapi.json" },
   { path: "/developers", status: 200, ct: "text/markdown", headers: { accept: "text/markdown" }, marker: "# aadhar.sh API documentation" },
   { path: "/privacy.md", status: 200, ct: "text/markdown", marker: "# Privacy" },
-  // A local KV has no snapshot, so the island is the not-built-yet panel.
+  // A local KV has no snapshot, so the island says "none yet"; production names
+  // the last crawl's time. The label alone holds in both.
   { path: "/around", status: 200, ct: "text/html", marker: "data-island=/around/snapshot.html", fullPage: true },
-  { path: "/around/snapshot.html", status: 200, ct: "text/html", marker: "Last crawl:</strong> none yet", fragment: true },
+  { path: "/around/snapshot.html", status: 200, ct: "text/html", marker: "Last crawl:</strong>", fragment: true },
   { path: "/around", status: 200, ct: "text/markdown", headers: { accept: "text/markdown" }, marker: "neighbourhood" },
   // serves the KV snapshot the daily cron writes; a local KV has none, and the
   // route says so ("no snapshot yet; the daily crawl hasn't run") with a 503.
@@ -670,6 +679,8 @@ const ROUTES = [
   { path: "/dotfiles", status: 200, ct: "text/html", marker: "Advanced settings:" },
   { path: "/dotfiles.md", status: 200, ct: "text/markdown", marker: "How this list was made", encoding: "br" },
   { path: "/dotfiles/macos.sh", status: 200, ct: "text/plain", marker: "log out and back in for the rest" },
+  { path: "/friends", status: 200, ct: "text/html", marker: "Go click around their sites" },
+  { path: "/friends.md", status: 200, ct: "text/markdown", marker: "Go click around their sites", encoding: "br" },
   // The brotli q11 twins for static text assets, one row per routing shape that
   // reaches servePrecompressedAsset, since each is a different way for a twin to be
   // built and then not served. feed.xml is the control for the design decision in
@@ -677,6 +688,10 @@ const ROUTES = [
   // that _headers sets on the .xml path must survive a body that came from the .br.
   { path: "/garage/horizon.md", status: 200, ct: "text/markdown", encoding: "br" }, // page prefix, extension bail
   { path: "/lwe/llms.txt", status: 200, ct: "text/plain", encoding: "br" }, // page prefix, .txt
+  // Their own _headers rules overlap /*.md, and overlapping rules join their
+  // values, so a Content-Type in both would arrive doubled.
+  { path: "/resume.md", status: 200, ct: "text/markdown", marker: "# Aadharsh Pannirselvam" },
+  { path: "/.well-known/agent-skills/serendipity-events/SKILL.md", status: 200, ct: "text/markdown" },
   { path: "/garage/feed.xml", status: 200, ct: "application/rss+xml", encoding: "br" }, // page prefix, _headers type survives
   { path: "/images/exif.json", status: 200, ct: "application/json", encoding: "br" }, // /images/<index>.json prefix
   { path: "/images/meta/L1000069_3.json", status: 200, ct: "application/json", encoding: "br" }, // existing meta route
@@ -691,9 +706,10 @@ const ROUTES = [
   // comment the minifier strips, so a minified file served at the readable
   // URL would fail on the marker rather than pass on the encoding.
   { path: "/lwe/ask.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "minified at deploy", encoding: "br" },
-  { path: "/lwe/ask.src.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "generated:concepts:start", encoding: "br" },
-  { path: "/garage/horizon.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
-  { path: "/index.src.html", status: 200, ct: "text/html", marker: "<!-- axp:desktop -->", encoding: "br" },
+  { path: "/lwe/ask.src.js", status: 302 }, // src/client/lwe/ask.ts on GitHub (lib/repo-twins.ts)
+  { path: "/garage/horizon.src.html", status: 302 }, // src/pages/garage/horizon.html on GitHub (lib/repo-twins.ts)
+  // The homepage's readable source is src/pages/index.html on GitHub (lib/repo-twins.ts).
+  { path: "/index.src.html", status: 302 },
   { path: "/.well-known/mcp/server-card.json", status: 200, ct: "application/json", marker: '"tools"', encoding: "br" },
   { path: "/.well-known/mcp-registry-auth", status: 200, ct: "text/plain", marker: "v=MCPv1; k=ed25519; p=" },
   { path: "/.well-known/ard.json", status: 200, ct: "application/json", encoding: "br", cors: "*" },
@@ -708,7 +724,7 @@ const ROUTES = [
   // The same failure a section later, found by served:check on its first run
   // (2026-10-01): /dotfiles postdated the text-twin allowlist, so its readable
   // twin had no .br, fell through to the asset layer and answered 307.
-  { path: "/dotfiles/index.src.html", status: 200, ct: "text/html", marker: "<html lang", encoding: "br" },
+  { path: "/dotfiles/index.src.html", status: 302 }, // src/pages/dotfiles/index.html on GitHub
   // The IndexNow key file. Engines fetch it to verify a submission came from
   // the host, so a 404 here turns every post-release submission into a 403.
   { path: "/57f3182c72aa0d0075d7128bf27cb016.txt", status: 200, ct: "text/plain", marker: "57f3182c72aa0d0075d7128bf27cb016" },
@@ -796,7 +812,13 @@ async function probe(r) {
       body = full.slice(0, 200000);
     }
     const okStatus = statusOk(r.status, res.status);
-    const okCt = !r.ct || (Array.isArray(r.ct) ? r.ct.some((c) => ct.startsWith(c)) : ct.startsWith(r.ct));
+    // Markdown is compared whole. RFC 7763 requires the charset, and without it
+    // Cloudflare's crawler read our UTF-8 as Latin-1 and indexed "Â·" for "·"
+    // (2026-12-15). Bare workerd adds it by itself, so only a preview or
+    // production can fail this (gotcha 141).
+    const okCt =
+      (!r.ct || (Array.isArray(r.ct) ? r.ct.some((c) => ct.startsWith(c)) : ct.startsWith(r.ct))) &&
+      (!ct.startsWith("text/markdown") || ct === "text/markdown; charset=utf-8");
     // `encoding` pins the content-encoding the Worker put on the wire. It exists
     // for the q11 twins: a twin that is built, uploaded and never served still
     // returns a correct body of the right type, only larger, and every other
@@ -911,7 +933,7 @@ async function main() {
       ? ""
       : [
           r.okStatus === false ? `status ${r.status}!=${JSON.stringify(r.want)}` : "",
-          r.okCt === false ? `ct "${r.ct}"!^"${r.wantCt}"` : "",
+          r.okCt === false ? `ct "${r.ct}"!^"${String(r.ct).startsWith("text/markdown") ? "text/markdown; charset=utf-8" : r.wantCt}"` : "",
           r.okEnc === false ? `content-encoding "${r.enc || "none"}" != "${r.wantEnc}" (twin built but not served?)` : "",
           r.okMarker === false ? `missing marker "${r.marker}"` : "",
           r.okCors === false ? `access-control-allow-origin "${r.cors || "none"}" != "${r.wantCors}"` : "",

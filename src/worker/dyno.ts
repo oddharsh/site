@@ -307,11 +307,12 @@ export function renderDynoPage() {
     fallback: { says: "The chart and the recent pulls arrive", shows: "them", json: "/garage/dyno.json" },
   });
   return lunaPage({
-    title: "aadhar.sh/garage/dyno: A nightly job weighs the Worker bundle and every page",
+    title: "aadhar.sh/garage/dyno: How much does this site actually weigh over time?",
     path: "Dyno",
     route: "/garage/dyno",
     width: 700,
-    description: "The site on the rollers: worker bundle, pages, and client assets weighed nightly, charted over time.",
+    description:
+      "A spec sheet is a claim, so let's strap the site onto a nightly dyno and chart how the worker bundle, pages, and client assets move over time.",
     explorerName: "Dyno",
     head,
     css: `/*min*/
@@ -358,7 +359,7 @@ td.src{font-size:var(--text-3xs);color:var(--slate-55)}
 #dy-pulls[data-state="failed"] + .dy-fail{display:block}
 `,
     body: html`
-    <h1>A nightly job weighs the Worker bundle and every page</h1>
+    <h1>How much does this site actually weigh over time?</h1>
     <p class="lede">A dyno tells you what an engine actually puts down. The spec sheet is a claim; the rollers
     are a measurement. This one straps the site down every night: a GitHub Action builds <code>main</code>,
     weighs what would go over the wire, and records a pull.</p>

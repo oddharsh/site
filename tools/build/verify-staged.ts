@@ -1,33 +1,25 @@
 // verify-staged.ts — non-homepage HTML minification (7b), internal link integrity (7b links),
 // cited repository path checks (7b paths), and inline-script CSP hashing (7c).
 import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdir, readdir, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { nonBlocking } from "../lib/critical-css.ts";
+import { minifyInput } from "../lib/client-assets.ts";
 import { requireParser, scanDocument } from "../lib/csp-scan.ts";
 import { PAGE_MARKERS } from "../lib/html-markers.ts";
 import { internalRefs, makeResolver } from "../lib/link-integrity.ts";
-import { repauseAfterFirstFold } from "../lib/parser-pause.ts";
 import { quizReference } from "../lib/quiz-data.ts";
 import { repoPathTokens } from "../lib/repo-path-tokens.ts";
 import { runWorkerFirst, siteConfigText } from "./context.ts";
 import type { BuildIO } from "./context.ts";
-import type { DressPage } from "./content.ts";
-import type { ToNonBlocking } from "./transforms.ts";
 
-/** Step 7b: minifies every non-homepage staged HTML document and writes its .src.html twin. */
-export async function minifyOtherPages(
-  out: string,
-  deps: {
-    minifiedPage: (staged: string, rel: string) => string;
-    servedClass: (name: string) => string;
-    dressPage: DressPage;
-    swappedPages: ReadonlySet<string>;
-    toNonBlocking: ToNonBlocking;
-  },
-  io: BuildIO,
-): Promise<void> {
+/**
+ * Step 7b: minifies every non-homepage staged HTML document. A page with a file in
+ * src/pages ships no twin: the Worker redirects its .src.html to that file on GitHub
+ * (src/worker/lib/repo-twins.ts), from the list baked into the staged Worker here. A
+ * page the build generated ships its pre-minification copy as the twin.
+ */
+export async function minifyOtherPages(out: string, minifiedPage: (staged: string, rel: string) => string, io: BuildIO): Promise<void> {
   const pages = (await readdir(`${out}/public`, { recursive: true }))
     .filter((rel) => rel.endsWith(".html") && !rel.endsWith(".src.html") && rel !== "index.html")
     .sort();
@@ -35,13 +27,13 @@ export async function minifyOtherPages(
   let before = 0;
   let after = 0;
   let checked = 0;
-  let generated = 0;
+  const repoPages: string[] = [];
 
   await Promise.all(
     pages.map(async (rel) => {
       const staged = await readFile(`${out}/public/${rel}`, "utf8");
       const twinRel = rel.replace(/\.html$/, ".src.html");
-      const min = deps.minifiedPage(staged, rel);
+      const min = minifiedPage(staged, rel);
 
       for (const [label, marker] of PAGE_MARKERS) {
         if (marker.test(staged) && !marker.test(min)) {
@@ -61,25 +53,30 @@ export async function minifyOtherPages(
         checked++;
       }
 
-      let twin = staged;
-      try {
-        twin = await readFile(`src/pages/${rel}`, "utf8");
-        if (staged.includes(`class="${deps.servedClass("axp-tasks")}"`) && !twin.includes('class="axp-tasks"')) {
-          twin = deps.dressPage(twin, rel).html;
-        }
-      } catch {
-        generated++;
-      }
-      if (deps.swappedPages.has(rel) && nonBlocking(rel, twin)) {
-        twin = await deps.toNonBlocking(repauseAfterFirstFold(twin), "axp-tasks", staged);
-      }
-      await Promise.all([io.write(`${out}/public/${twinRel}`, twin), io.write(`${out}/public/${rel}`, min)]);
+      // Unserved, for the test that holds the minifier to each page's meaning.
+      await mkdir(dirname(minifyInput(rel)), { recursive: true });
+      await io.write(minifyInput(rel), staged);
+      if (existsSync(`src/pages/${rel}`)) repoPages.push(rel);
+      else await io.write(`${out}/public/${twinRel}`, staged);
+      await io.write(`${out}/public/${rel}`, min);
       before += staged.length;
       after += min.length;
     }),
   );
+  // A matcher that stopped finding src/pages would ship every twin from staged
+  // and redirect none, with nothing else to say so. 45 pages on 2026-12-08.
+  if (repoPages.length < 40) throw new Error(`pages(min): only ${repoPages.length} pages have a source file in src/pages (expected 40+)`);
+  repoPages.sort();
+  const target = `${out}/src/worker/lib/repo-twins.ts`;
+  const source = await readFile(target, "utf8");
+  const marker = /^export const REPO_PAGES: readonly string\[\] = .*; \/\/ build:repo-pages$/m;
+  if (!marker.test(source)) throw new Error("pages(min): build:repo-pages marker missing from lib/repo-twins.ts");
+  await io.write(
+    target,
+    source.replace(marker, () => `export const REPO_PAGES: readonly string[] = ${JSON.stringify(repoPages)}; // build:repo-pages`),
+  );
   console.log(
-    `pages(min): ${pages.length} documents ${before} -> ${after} bytes (${(((before - after) / before) * 100).toFixed(1)}% off raw), ${pages.length} .src.html twins (${generated} from staged, no authored source), ${checked} understanding-check references verified intact`,
+    `pages(min): ${pages.length} documents ${before} -> ${after} bytes (${(((before - after) / before) * 100).toFixed(1)}% off raw), ${pages.length - repoPages.length} .src.html twins from staged, ${repoPages.length} redirected to src/pages, ${checked} understanding-check references verified intact`,
   );
 }
 

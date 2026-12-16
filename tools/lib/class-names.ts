@@ -19,6 +19,7 @@
 // two-character space, probing past anything taken.
 import { applyClassNames, assertClassIntegrity, censusClasses, nameIsFree } from "spokeshave/classes";
 import type { ClassCensus } from "spokeshave/classes";
+import { MINIFY_INPUT_DIR } from "./client-assets.ts";
 
 const FIRST = "abcdefghijklmnopqrstuvwxyz";
 const REST = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -97,6 +98,7 @@ export function planClassNames(census: ClassCensus, shellFiles: ReadonlySet<stri
 export const censusFile = (rel: string): boolean =>
   /\.(css|html|svg|js|mjs|ts|json)$/.test(rel) &&
   !/\.src\.(css|html|js)$/.test(rel) &&
+  !rel.startsWith(`${MINIFY_INPUT_DIR}/`) &&
   !rel.startsWith("src/dict/") &&
   !rel.endsWith(".d.ts") &&
   !/(^|\/)tests?\//.test(rel);

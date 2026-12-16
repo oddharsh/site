@@ -85,9 +85,9 @@ export const AUX_CONFIGS = [
   { path: "lwe-ask/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   { path: "lens-reader/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   // aadhar-counter hosts the site's Counter Durable Object (the preview URL
-  // section of docs/MAINTENANCE.md says why it moved). It stays on JSONC deliberately: the transfer's lifecycle
-  // states were rehearsed in that form, and the key is quoted there.
-  { path: "counter/wrangler.jsonc", key: "account_id", pattern: /^\s*"account_id":\s*"([^"]+)"/m },
+  // section of docs/MAINTENANCE.md says why it moved). It left wrangler.jsonc on
+  // 2026-12-07, after the transfer it was kept there for had long finished.
+  { path: "counter/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
 ];
 
 /** What the tree tier observed: the auxiliary configs' text, keyed by path,
@@ -159,8 +159,7 @@ export function compareConsumers(dns, presentConsumers: Set<string>): Finding[] 
 // declares, because wrangler only auto-selects while the login can see
 // exactly one and that is not a property this repo controls — a second
 // account appearing on the login is enough to break every non-interactive
-// wrangler call at once (2026-08-07). Local dev needs the same pin (dev:remote
-// reaches production bindings) and INHERITS it: config/dev/ spreads
+// wrangler call at once (2026-08-07). config/dev/ INHERITS it: it spreads
 // cloudflare.config.ts, so since 2026-10-01 there is no dev copy to check.
 //
 // cloudflare.config.ts's accountId is the SOURCE OF TRUTH and every copy below is
@@ -225,6 +224,33 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
 // tree tier (the declared string) and the API tier (the live dashboard value).
 export const PROVISIONING_PINS = ["--x-provision=false", "--x-auto-create=false"];
 
+// A command that publishes a Worker, through wrangler or cf, bare or through
+// its Workers Builds wrapper. The [^&|;] run keeps a match inside one command
+// of a chain.
+export const PUBLISHES_WRANGLER = /\b(?:wrangler(?:\.js)?|deploy-wrangler\.sh)\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
+export const PUBLISHES_CF = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
+const CF_DEPLOYS = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?deploy\b/;
+
+// What a publishing command must carry so it creates no Cloudflare resource.
+// One rule, read by the tree tier, the API tier and the contract suite.
+//   wrangler: both hidden flags above.
+//   cf deploy: --provision=false, which gates the same provisioning step
+//     wrangler's --x-provision did (cf 1.0.0-rc.7 bundles that deploy code and
+//     sets resourcesProvision from the flag; read in its dist, 2026-12-07).
+//   cf workers versions create: no flag exists (gotcha 50), so the command
+//     must upload a tree tools/lib/build-output.ts wrote, whose guard refuses
+//     to leave cf anything to create. deploy-cf.sh writes that tree on every
+//     run.
+export function provisioningPinsFor(cmd: string): string[] {
+  if (!PUBLISHES_CF.test(cmd)) return PROVISIONING_PINS;
+  if (CF_DEPLOYS.test(cmd)) return ["--provision=false"];
+  return /\bdeploy-cf\.sh\b/.test(cmd) ? [] : ["tools/lib/build-output.ts", "--prebuilt"];
+}
+
+// A branch build may only upload a version; a deploy would hand a feature
+// branch production traffic.
+const UPLOADS_ONLY = /\b(?:versions\s+upload|workers\s+versions\s+create)\b/;
+
 // The release block against the site config. This is the TREE tier's half of
 // the Workers Builds check: it reads the intent recorded in infra.json and
 // runs with no credential on every PR. compareWorkersBuilds below reads the
@@ -239,12 +265,10 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     out.fail(`cloudflare.config.ts names the Worker ${JSON.stringify(wrangler.name)} but infra.json's release block expects ${JSON.stringify(release.worker)}`);
   }
   if (release.build_command !== "") {
-    out.fail(
-      `infra.json's release.build_command must stay empty (wrangler.config.ts's build.command owns the build); got ${JSON.stringify(release.build_command)}`,
-    );
+    out.fail(`infra.json's release.build_command must stay empty (.github/deploy-cf.sh runs BUILD_COMMAND); got ${JSON.stringify(release.build_command)}`);
   }
   if (!wrangler.build?.command) {
-    out.fail(`wrangler.config.ts lost its build.command — the deploy would ship the readable originals`);
+    out.fail(`the site projection lost its build.command (BUILD_COMMAND in tools/lib/site-config.ts)`);
   }
   // EVERY publishing command, from one list. Until 2026-08-04 this read only
   // the production command, and the non-production one ran bare, so a push to
@@ -261,7 +285,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     ...(previewCmd ? [["non_production_deploy_command", previewCmd]] : []),
   ];
   for (const [field, cmd] of publishCommands) {
-    for (const flag of PROVISIONING_PINS) {
+    for (const flag of provisioningPinsFor(cmd)) {
       if (!cmd.includes(flag)) {
         out.fail(`infra.json's release.${field} must pin ${flag} (it defaults to TRUE and would let a publish create resources); got ${JSON.stringify(cmd)}`);
       }
@@ -270,10 +294,12 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     // at 100% (the ramp was deleted as overhead), while a branch build must only
     // UPLOAD: every push to every branch builds against production's bindings,
     // so a `deploy` there would hand a feature branch production traffic.
-    if (field === "non_production_deploy_command" && !/\bversions upload\b/.test(cmd)) {
-      out.fail(`infra.json's release.${field} must be a \`versions upload\` so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`);
+    if (field === "non_production_deploy_command" && !UPLOADS_ONLY.test(cmd)) {
+      out.fail(
+        `infra.json's release.${field} must upload only (\`versions upload\` or \`workers versions create\`) so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`,
+      );
     }
-    if (field === "deploy_command" && !/\bdeploy-wrangler\.sh deploy\b/.test(cmd)) {
+    if (field === "deploy_command" && !/\bdeploy-(?:wrangler|cf)\.sh deploy\b/.test(cmd)) {
       out.fail(
         `infra.json's release.${field} should be a \`deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
       );
@@ -288,7 +314,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     );
   }
   out.pass(
-    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, build owned by Wrangler, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
+    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, dashboard build command blank, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
   );
   return out.list;
 }
@@ -317,9 +343,53 @@ export type DnsObservations = Map<string, DnsObservation>;
 
 export const dnsKey = (name: string, type: string) => `${type} ${name}`;
 
+/** Select a declared subset of an RRset, such as SPF among verification TXT records. */
+export function dnsRecordValues(record: { valuePrefix?: string }, values: string[]) {
+  const prefix = record.valuePrefix?.toLowerCase();
+  if (prefix === undefined) return values;
+  return values.filter((value) => value.toLowerCase().split(/\s+/, 1)[0] === prefix);
+}
+
+export type DnsAlias = {
+  name: string;
+  expect: string;
+  redirect: { path: string; status: number; destination: string };
+};
+export type AliasCname = { content: string; proxied: boolean };
+export type AliasRedirect = { status: number; location: string | null };
+
+export function compareDnsAlias(alias: DnsAlias, cname: Read<AliasCname[]>, redirect: Read<AliasRedirect>): Finding[] {
+  const out = collector();
+  const fqdn = (name: string) => name.toLowerCase().replace(/\.$/, "");
+  if (!cname.ok) {
+    out.warn(`CNAME ${alias.name} unchecked: ${cname.error}`);
+  } else {
+    const [record] = cname.value;
+    if (cname.value.length === 1 && record.proxied && fqdn(record.content) === fqdn(alias.expect)) {
+      out.pass(`CNAME ${alias.name} is proxied to ${alias.expect}`);
+    } else {
+      const live = cname.value.map(({ content, proxied }) => `${content} (${proxied ? "proxied" : "DNS only"})`).join(", ");
+      out.fail(`CNAME ${alias.name} expected one proxied target ${alias.expect}; live: ${live || "(none)"}`);
+    }
+  }
+
+  const source = `https://${alias.name}${alias.redirect.path}`;
+  const destination = `https://${alias.expect}${alias.redirect.destination}`;
+  if (!redirect.ok) {
+    out.warn(`redirect ${source} unchecked: ${redirect.error}`);
+  } else if (redirect.value.status === alias.redirect.status && redirect.value.location === destination) {
+    out.pass(`redirect ${source} returns ${alias.redirect.status} to ${destination}`);
+  } else {
+    out.fail(
+      `redirect ${source} expected ${alias.redirect.status} to ${destination}; live: ${redirect.value.status} to ${redirect.value.location || "(no Location)"}`,
+    );
+  }
+  return out.list;
+}
+
 /** Every lookup compareDns will ask for, so the port can answer them up front.
- *  `proxied` wants the AAAA beside the A, `sameAs` wants the baseline's A, and
- *  the zone identity wants NS and DS. Deduplicated, in first-use order. */
+ *  `proxied` wants the AAAA beside the A, and the zone identity wants NS and DS.
+ *  Proxied aliases are read through the Cloudflare API because public DNS flattens them. */
 export function dnsQueries(infra): { name: string; type: string }[] {
   const seen = new Set<string>();
   const out: { name: string; type: string }[] = [];
@@ -330,9 +400,9 @@ export function dnsQueries(infra): { name: string; type: string }[] {
     out.push({ name, type });
   };
   for (const record of infra.dns) {
+    if (record.match === "alias") continue;
     want(record.name, record.type);
     if (record.match === "proxied") want(record.name, "AAAA");
-    if (record.match === "sameAs") want(record.expect, "A");
   }
   want(infra.zone.name, "NS");
   want(infra.zone.name, "DS");
@@ -349,6 +419,7 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
   for (const record of infra.dns) {
     const { name, type, match } = record;
+    if (match === "alias") continue;
     const got = look(name, type);
     if (got.unreachable) {
       out.warn(`could not resolve ${type} ${name} (${got.unreachable.join("; ")})`);
@@ -359,11 +430,13 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
     // chain broke or something is answering that should not be.
     if (!got.authenticated) out.warn(`${type} ${name} resolved but was not DNSSEC-authenticated (AD flag unset via ${got.resolver})`);
 
-    if (match === "exact") {
+    if (match === "exact" || match === "effective") {
       const want = [...record.expect].sort(byCodeUnit);
-      const same = want.length === got.answers.length && want.every((v, i) => v === got.answers[i]);
-      if (same) out.pass(`${type} ${name} matches (${got.resolver})`);
-      else out.fail(`${type} ${name} drifted\n      declared: ${want.join(" | ") || "(none)"}\n      live:     ${got.answers.join(" | ") || "(none)"}`);
+      const live = dnsRecordValues(record, got.answers);
+      const same = want.length === live.length && want.every((v, i) => v === live[i]);
+      const label = `${type} ${name}${record.valuePrefix ? ` (${record.valuePrefix})` : ""}`;
+      if (same) out.pass(`${label} matches (${got.resolver})`);
+      else out.fail(`${label} drifted\n      declared: ${want.join(" | ") || "(none)"}\n      live:     ${live.join(" | ") || "(none)"}`);
     } else if (match === "present") {
       if (got.answers.length) out.pass(`${type} ${name} present (${got.answers.length} record${got.answers.length === 1 ? "" : "s"})`);
       else out.fail(`${type} ${name} is missing entirely — ${record.why?.split(".")[0] || "declared as required"}`);
@@ -383,18 +456,6 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
       if (!got.answers.length) out.fail(`${type} ${name} has no A records — the apex is not resolving`);
       else if (!v6.unreachable && !v6.answers.length) out.fail(`${name} has A records but no AAAA — the proxy should answer on both families`);
       else out.pass(`${name} proxied (${got.answers.length}x A, ${v6.answers?.length ?? "?"}x AAAA)`);
-    } else if (match === "sameAs") {
-      const base = look(record.expect, "A").answers;
-      if (!base?.length) {
-        out.warn(`could not compare ${name} against ${record.expect} (no baseline answers)`);
-        continue;
-      }
-      const same = base.length === got.answers.length && base.every((v, i) => v === got.answers[i]);
-      if (same) out.pass(`${name} resolves to the same edge as ${record.expect}`);
-      else
-        out.fail(
-          `${name} no longer resolves to the same edge as ${record.expect}\n      ${record.expect}: ${base.join(" | ")}\n      ${name}: ${got.answers.join(" | ") || "(none)"}`,
-        );
     } else {
       out.fail(`infra.json: unknown match mode ${JSON.stringify(match)} on ${type} ${name}`);
     }
@@ -594,6 +655,13 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
     for (const [name, needle] of Object.entries<string>(want.headerContains || {})) {
       const got = header(name) || "";
       if (!got.includes(needle)) problems.push(`${name} does not contain ${JSON.stringify(needle)} (got ${JSON.stringify(got || "(absent)")})`);
+    }
+    // headerLacks exists for a header both sides may send. speed-brain-off is the
+    // case: the Worker sets speculation-rules itself, so only Speed Brain's
+    // /cdn-cgi/ value is drift. An absent header lacks everything and passes.
+    for (const [name, needle] of Object.entries<string>(want.headerLacks || {})) {
+      const got = header(name);
+      if (got !== null && got.includes(needle)) problems.push(`${name} contains ${JSON.stringify(needle)} (got ${JSON.stringify(got)})`);
     }
     if (want.bodyLacks) {
       // A body nobody read cannot be shown to lack anything.
@@ -825,11 +893,11 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
         // Name the CONSEQUENCE of this particular difference. "the strings
         // differ" sends whoever reads it back to diffing two long commands by
         // eye, and the two differences that matter have very different stakes.
-        const missing = PROVISIONING_PINS.filter((f) => !live.includes(f));
+        const missing = provisioningPinsFor(live).filter((f) => !live.includes(f));
         const why = missing.length
           ? `it is missing ${missing.join(" and ")}, so a push to ANY branch publishes with resource creation ON`
-          : !/\bversions upload\b/.test(live)
-            ? `it is not a \`versions upload\`, so a branch build would take production traffic on push`
+          : !UPLOADS_ONLY.test(live)
+            ? `it is not a \`versions upload\` or \`workers versions create\`, so a branch build would take production traffic on push`
             : `the commands differ in some other way, and the dashboard is what actually runs`;
         out.fail(
           `Workers Builds non_production_deploy_command is ${JSON.stringify(live)} but infra.json declares ${JSON.stringify(expectedPreview)} — ${why}. The dashboard is the live value, so fix it there`,

@@ -48,7 +48,7 @@ import { ASK_LIMITS } from "./lib/api-limits.ts";
 import { cappedRequestBody, jsonResponse } from "./lib/http.ts";
 import { asRecord } from "./lib/parse.ts";
 import { span } from "./lib/trace.ts";
-import { SEARCH_TERM_MAX, searchCorpusFor, searchSiteRanked } from "./search.ts";
+import { SEARCH_TERM_MAX, answerPassages, searchCorpusFor, searchSiteRanked } from "./search.ts";
 import { ASK_BUDGET, ASK_DEADLINE_MS, ASK_FLOOR, MAX_OPTIONS, clefRank } from "./ask-rank.ts";
 import { overBudget } from "./lib/ratelimit.ts";
 
@@ -282,6 +282,18 @@ export async function nlwebAsk(env, params, request: Request | null = null) {
   const total = "kept" in clef ? clef.kept.length : lexical.total;
   const ranking = "kept" in clef ? "clef" : FALLBACK[clef.fallback] || `lexical: Clef answered nothing usable (${clef.fallback})`;
 
+  // NLWeb's result fields have no room for the answer itself, so the passages
+  // travel beside the list. They come from the whole corpus and can name a page
+  // the list left out, which is what saves an answer when the ranking is wrong.
+  const order = "kept" in clef ? clef.kept : lexical.results;
+  const passages = (
+    await answerPassages(
+      env,
+      params.searched,
+      order.map((record) => record.url),
+    )
+  ).map(({ url, text }) => ({ url: absolute(url), text }));
+
   // The revision this SERVER speaks, and separately the dialect this REQUEST
   // was read as. `decontextualization` is absent unless it is true of this
   // response, so it is explicitly optional rather than widening the whole
@@ -321,6 +333,7 @@ export async function nlwebAsk(env, params, request: Request | null = null) {
     decontextualized_query: params.searched,
     total,
     results,
+    passages,
     _meta: responseMeta,
   };
 
@@ -358,10 +371,13 @@ function streamAnswer(payload, structured) {
   if (structured) {
     named("start", { _meta: { version: NLWEB_VERSION, response_type: "answer", mode: payload.mode, site: payload.site }, streaming: true });
     payload.results.forEach((item, index) => named("result", { index, item }));
+    if (payload.passages.length) named("passages", { passages: payload.passages });
     named("complete", { _meta: { version: NLWEB_VERSION } });
   } else {
     plain({ message_type: "begin-nlweb-response", conversation_id: payload.query_id, query: payload.query, timestamp: Date.now() });
     if (payload.results.length) plain({ message_type: "result", query_id: payload.query_id, content: payload.results });
+    // This origin's own message type, sent after the list NLWeb defines.
+    if (payload.passages.length) plain({ message_type: "passages", query_id: payload.query_id, content: payload.passages });
     plain({ message_type: "end-nlweb-response", conversation_id: payload.query_id, timestamp: Date.now() });
   }
 

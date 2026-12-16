@@ -17,7 +17,7 @@
 // is why this is a workstation tool and not a validate step.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { CF_ACCOUNT, cf } from "./lib/cf.ts";
+import { analyticsRows, CF_ACCOUNT, cf } from "./lib/cf.ts";
 import { redactCredentials } from "./lib/redact.ts";
 import { apiToken } from "./lib/wrangler-bin.ts";
 import { CADENCE_FRESH_HOURS, LEDGER_FRESH_HOURS, verdicts } from "./lib/observe-signals.ts";
@@ -62,8 +62,8 @@ async function post(bearer: string, path: string, body: unknown) {
 async function sqlCount(from: string, time: string, where: string, recentHours?: number): Promise<Reading> {
   const count = async (interval: string) => {
     const query = `SELECT COUNT(*) AS n FROM ${from} WHERE ${time} >= NOW() - INTERVAL ${interval}${where ? ` AND ${where}` : ""}`;
-    const { data } = await cf(["analytics", "sql", "post", "--scope-account-tag", CF_ACCOUNT, "--query", query]);
-    return Number(data?.[0]?.n ?? 0);
+    const rows = await analyticsRows(query);
+    return Number(rows[0]?.n ?? 0);
   };
   try {
     const [n, recent] = await Promise.all([count(`'${days}' DAY`), recentHours === undefined ? undefined : count(`'${recentHours}' HOUR`)]);
@@ -83,8 +83,8 @@ async function sqlCount(from: string, time: string, where: string, recentHours?:
 async function ingest(): Promise<Ingest> {
   const perDay = async (from: string, time: string) => {
     const query = `SELECT toDate(${time}) AS d, SUM(eventSizeBytes) AS bytes FROM ${from} WHERE ${time} >= NOW() - INTERVAL '${days}' DAY GROUP BY d ORDER BY d LIMIT 100`;
-    const { data }: { data: { d: string; bytes: number }[] } = await cf(["analytics", "sql", "post", "--scope-account-tag", CF_ACCOUNT, "--query", query]);
-    return data;
+    const rows: { d: string; bytes: number }[] = await analyticsRows(query);
+    return rows;
   };
   try {
     const [logRows, spanRows] = await Promise.all([perDay("logs.workersLogs", "timestamp"), perDay("logs.traces", "startTime")]);
@@ -105,7 +105,7 @@ async function ingest(): Promise<Ingest> {
 // lifetime, so this counts issues, and `last` is the newest occurrence.
 async function exceptionIssues(): Promise<Reading> {
   try {
-    const list: { lastObserved: number }[] = await cf(["observability", "issues", "list", "--service", SCRIPT, "--type", "exception", "--per-page", "100"]);
+    const list: { lastObserved: number }[] = await cf(["o11y", "issues", "list", "--service", SCRIPT, "--type", "exception", "--per-page", "100"]);
     const seen = list.filter((i) => i.lastObserved >= since.getTime());
     const newest = Math.max(...seen.map((i) => i.lastObserved));
     return { kind: "read", count: seen.length, last: seen.length ? new Date(newest).toISOString() : null };
@@ -122,7 +122,7 @@ async function exceptionIssues(): Promise<Reading> {
 async function route(): Promise<Route> {
   try {
     const [{ automations }, policies, webhooks]: [{ automations: Automation[] }, Policy[], Webhook[]] = await Promise.all([
-      cf(["observability", "issues", "automations", "list"]),
+      cf(["o11y", "issues", "automations", "list"]),
       cf(["alerting", "policies", "list"]),
       cf(["alerting", "destinations", "webhooks", "list"]),
     ]);

@@ -1,5 +1,5 @@
-// The site Worker's config: WHAT the Worker is. How wrangler builds and uploads
-// it is the other half, in wrangler.config.ts beside this file.
+// The site Worker's config: WHAT the Worker is. How it is built and uploaded
+// lives in .github/deploy-cf.sh and BUILD_COMMAND (tools/lib/site-config.ts).
 //
 // This replaced wrangler.jsonc on 2026-09-28, translated by hand. `cf migrate`
 // refused it, reporting that Workflow bindings "are not supported by the new
@@ -10,9 +10,9 @@
 //
 // EVERY WRANGLER COMMAND THAT READS THIS FILE PASSES `--x-new-config` and runs
 // from the repository root, because the loader reads the working directory and
-// refuses `-c`. The release path needs no dashboard change for that: Workers
-// Builds calls `.github/deploy-wrangler.sh`, which adds the flag itself whenever
-// this file exists, so the switch lands atomically with the merge that adds it.
+// refuses `-c`. The release path doesn't read it through wrangler: Workers Builds
+// calls `.github/deploy-cf.sh`, and tools/lib/build-output.ts loads it with
+// @cloudflare/config.
 //
 // Migrated from the Pages project of the same name. run_worker_first is an
 // allowlist that mirrors src/worker/index.ts: static is the default, and compute
@@ -36,9 +36,9 @@ export const WORKER_SOURCE = "src/worker/index.ts";
 
 const worker = defineWorker({
   name: "aadhar-sh",
-  // The build's one-file bundle, which wrangler uploads as it is (noBundle in
-  // wrangler.config.ts). wrangler.config.ts runs tools/build.ts before every
-  // upload or deploy, so no path serves the readable originals by accident
+  // The build's one-file bundle, which cf uploads as it is. Every upload or
+  // deploy runs tools/build.ts first (BUILD_COMMAND), so no path serves the
+  // readable originals by accident
   // (which is exactly how prod ended up on an unminified 78KB nav.js).
   entrypoint: ".build/worker/index.js",
   // 2026-11-27 enables `enable_request_signal`, `new_module_registry`,
@@ -51,7 +51,7 @@ const worker = defineWorker({
   // forwards client aborts to outbound subrequests, which would cancel
   // `waitUntil` work that intentionally outlives the response (cal's six Resend
   // sends, webmention.ts post-202 processing).
-  compatibilityDate: "2026-11-29",
+  compatibilityDate: "2026-12-09",
   // webcrypto_modern_algorithms (2026-10-01) puts ML-DSA and ML-KEM in
   // crypto.subtle, on BoringSSL. AadharshBot's sig2 is the one consumer: it
   // signs ML-DSA-44 natively at ~0.12ms, where the pure-JS version that was
@@ -275,7 +275,7 @@ const worker = defineWorker({
     SOCIAL_DB: bindings.d1({ name: "aadhar-social", id: "b3ab51c4-da04-40ec-9b36-c7e06611f4ab" }),
 
     // The Counter Durable Object lives in the aadhar-counter Worker (counter/)
-    // since the 2026-09-29 transfer (counter/wrangler.jsonc): this Worker binds it
+    // since the 2026-09-29 transfer (counter/cloudflare.config.ts): this Worker binds it
     // there and no longer implements it, which is what lets it have preview
     // URLs. Same class name, same instances, same storage: the namespace moved
     // by transfer, so "homepage-visits" and every coffee-slot claim came with it.
@@ -482,8 +482,8 @@ export default defineConfig({
   // long as there was only one candidate. Deleting the other account would also
   // fix it and is the wrong fix: the pin holds however many accounts the login
   // can see, which is the property worth having. Every wrangler caller here is
-  // non-interactive (deploy, deploy:version, deploy:promote, dev:remote, and
-  // Workers Builds), so this belongs in the config
+  // non-interactive (deploy, deploy:version, deploy:promote and Workers
+  // Builds), so this belongs in the config
   // rather than in whichever shell someone remembers to export it from.
   // infra.json's `account` block declares the same id and infra:check fails if
   // the two stop agreeing.

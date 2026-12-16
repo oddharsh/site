@@ -15,7 +15,7 @@ import type { LensOutcome } from "../lens-pipeline.ts";
 import { queryPhotos } from "../photos.ts";
 import { currentPlaylistId, getTracksSWR } from "../rn.ts";
 import { NLWEB_MODES, nlwebAsk, parseAskRequest } from "../nlweb.ts";
-import { searchSite } from "../search.ts";
+import { searchSiteWithPassages } from "../search.ts";
 import { mcpTool } from "./mcp-tools.ts";
 import type { ToolDefinition } from "./mcp-tools.ts";
 import { ASK_LIMITS, CHANGE_RADAR_LIMITS, PHOTO_QUERY_LIMITS, SEARCH_LIMITS } from "./api-limits.ts";
@@ -69,7 +69,7 @@ const DATA_TOOL_DEFINITIONS = [
     annotations: { readOnlyHint: true },
     operationId: "askSite",
     description:
-      "Ask aadhar.sh a natural-language question and get NLWeb-shaped results: for each match a url, name, site, score (0-100), description, and a schema.org schema_object. Retrieval is lexical over the site's own corpus and descriptions are extractive, so this returns the passages that answer the question rather than a written answer. mode=summarize and mode=generate are refused by name: this origin runs no language model.",
+      "Ask aadhar.sh a natural-language question and get NLWeb-shaped results: for each match a url, name, site, score (0-100), description, and a schema.org schema_object, plus `passages`: up to 6 excerpts of the site's own Markdown, chosen across every page. Read those for the answer and cite their url. Nothing here is a written answer: mode=summarize and mode=generate are refused, since this origin runs no language model.",
     inputSchema: {
       type: "object",
       properties: {
@@ -99,7 +99,7 @@ const DATA_TOOL_DEFINITIONS = [
     annotations: { readOnlyHint: true },
     operationId: "searchSite",
     description:
-      "Search the public pages, writing, garage notes, and utility descriptions on aadhar.sh by keyword. Returns ranked hits, each with a url, title, kind and snippet. Use it to find a page on this site; use ask when you want NLWeb's result shape with a schema.org object per hit.",
+      "Search the public pages, writing, garage notes, and utility descriptions on aadhar.sh by keyword. Returns ranked hits, each with a url, title, kind and snippet, and `passages`: up to 6 excerpts of the site's own Markdown that best match, each with its url. Use it to find a page or a fact on this site; use ask when you want NLWeb's result shape with a schema.org object per hit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -331,7 +331,7 @@ export async function callDataTool(name, args, request, env, ctx): Promise<Recor
     if (!parsed.ok) return toolError(parsed.error.message);
     return nlwebAsk(env, parsed.params, request);
   }
-  if (name === "search_site") return searchSite(env, args.q, args.limit);
+  if (name === "search_site") return searchSiteWithPassages(env, args.q, args.limit);
   if (name === "photo_query") return queryPhotos(env, args, ctx);
   if (name === "coffee_availability") return getPublicAvailability(env, ctx);
   if (name === "change_radar") {

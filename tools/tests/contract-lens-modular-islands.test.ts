@@ -10,6 +10,7 @@
 //   3. src/worker/lens.ts re-exports every modularized sibling seam cleanly.
 import { assert, readFileSync, test } from "./contract-shared.ts";
 import { esc } from "../../src/worker/lib/http.ts";
+import { browserJavaScript } from "../lib/browser-source.ts";
 import { hashOrder, minifiedScripts } from "../lib/client-assets.ts";
 import { agentTrace, lensAI, lensDiscovery, lensFocus, lensStructured, lensTerms, machineBrief, webmcpSection } from "../../src/client/lens-panels.ts";
 import { lensReadinessBody, readinessCopy } from "../../src/client/lens-readiness.ts";
@@ -236,7 +237,7 @@ test("a failed island import stops re-requesting until the visitor picks a view 
   };
   const loaders = client.match(/^ {2}var panelsMod:[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
   assert.ok(loaders, "the island loaders are where this test reads them");
-  const source = new Bun.Transpiler({ loader: "ts" }).transformSync(
+  const source = browserJavaScript(
     `var data = {}, lens = "anatomy", view = "machine", readerData = null, wireData = null, uiKit = {};
      function esc(s) { return s; }
      function renderMachine() { onRender(); agentTrace(); webmcpSection(); }
@@ -244,6 +245,7 @@ test("a failed island import stops re-requesting until the visitor picks a view 
      ${lift("webmcpSection")}
      ${lift("retryFailedIslands")}
      globalThis.__lensIslands = { loadPanels, renderMachine, panelPending, retryFailedIslands };`,
+    "islands.ts",
   );
   const requested: string[] = [];
   let renders = 0;
@@ -281,5 +283,5 @@ test("a failed island import stops re-requesting until the visitor picks a view 
 
   const retry = lift("retryFailedIslands");
   for (const flag of ["panelsFailed", "readinessFailed", "deltaFailed"]) assert.ok(retry.includes(flag), `${flag} is cleared`);
-  for (const name of ["setView", "setLens"]) assert.match(lift(name), /^ {4}retryFailedIslands\(\);$/m, `${name}() retries`);
+  assert.match(lift("selectPane"), /^ {4}retryFailedIslands\(\);$/m, "picking a view or tab retries");
 });

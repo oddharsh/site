@@ -1,5 +1,5 @@
 // ── the trust pages say what the code does (src/worker/trust.ts) ─────────────
-// /about, /contact, /privacy and /developers are what an agent reads to decide
+// /about, /now, /contact, /privacy and /developers are what an agent reads to decide
 // whether to trust this site, so each must be a real page (500+ characters of
 // text, a canonical URL, a Markdown twin) and every figure on it must be the
 // code's own. Since 2026-10-13 the figures are IMPORTED, not typed out, and the
@@ -22,6 +22,7 @@ import { UID_COOKIE, UID_COOKIE_MAX_AGE_S } from "../../../serendipity/serendipi
 
 const PAGES: Array<[string, () => Response]> = [
   ["/about", trust.renderAboutPage],
+  ["/now", trust.renderNowPage],
   ["/contact", trust.renderContactPage],
   ["/privacy", trust.renderPrivacyPage],
   ["/developers", trust.renderDevelopersPage],
@@ -86,6 +87,13 @@ test("/developers lists every operation /openapi.json describes, with the code's
     new RegExp(`<loc>https://aadhar.sh${trust.MARKDOWN_EXAMPLE}</loc>`),
     "the Markdown example names a real page",
   );
+});
+
+test("/now, its claims.json record and sitemap.xml agree on one date", async () => {
+  const { day } = trust.nowPageRecord();
+  assert.ok((await trust.renderNowPage().text()).includes(`<time datetime="${day}">`), "the page prints the record's date");
+  const entry = readFileSync("public/sitemap.xml", "utf8").split("<loc>https://aadhar.sh/now</loc>")[1];
+  assert.equal(entry.match(/<lastmod>([^<]+)</)?.[1], day, "sitemap.xml's lastmod moves with the record");
 });
 
 test("each twin is generated from its baked page, not written by hand", async () => {

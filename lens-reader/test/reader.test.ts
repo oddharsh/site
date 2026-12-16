@@ -15,6 +15,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { parseHTML as parseLinkedom } from "linkedom";
 import { parseHTML } from "../src/dom.ts";
 import { collectControlLabels, countControls, countWords, FETCH_TIMEOUT_MS, read, ReaderError, scoreExtraction, tally, toMarkdown } from "../src/reader.ts";
@@ -44,9 +45,12 @@ test("the oracle and the Worker resolve one parser generation", () => {
     /^\d+\.\d+\.\d+$/,
     "src/dom.ts parses with htmlparser2 directly, so it must be a declared dependency at an EXACT version rather than linkedom's transitive or a range",
   );
-  assert.equal(manifest.devDependencies?.linkedom, "0.18.13", "linkedom is the parity oracle; deleting it deletes the only proof src/dom.ts is faithful");
+  assert.match(String(manifest.devDependencies?.linkedom), /^\d+\.\d+\.\d+$/, "the parity oracle must be an exact direct dev dependency");
   assert.equal(manifest.overrides?.htmlparser2, declared, "without the override the oracle resolves a different parser than the Worker bundles");
   assert.equal(parser.version, declared, "the installed parser must honor the override");
+  const requireFromReader = createRequire(import.meta.url);
+  const requireFromOracle = createRequire(requireFromReader.resolve("linkedom"));
+  assert.equal(requireFromOracle.resolve("htmlparser2"), requireFromReader.resolve("htmlparser2"), "the parity oracle and Worker must resolve the same parser");
   assert.equal(
     existsSync(new URL("../node_modules/htmlparser2/node_modules/domutils/package.json", import.meta.url)),
     false,

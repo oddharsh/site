@@ -11,7 +11,7 @@ import { lunaPage } from "./lib/chrome.ts";
 import { ARCHIVE_VERSION } from "./lib/const.ts";
 import { errorResp, esc, publicJsonResponse } from "./lib/http.ts";
 import { compareCodepoints, queryTerms } from "./lib/text.ts";
-import { allRows, buildPhotoSearchIndex, decodePhotoSearchIndex, indexHasSemantic, rankPhotoRows, rowsOf } from "./lib/photo-search.ts";
+import { buildPhotoSearchIndex, decodePhotoSearchIndex, rankPhotoRows, rowsOf } from "./lib/photo-search.ts";
 import type { PhotoSearchIndex } from "./lib/photo-search.ts";
 import { ALBUMS, albumPath } from "./albums.ts";
 import type { Album } from "./albums.ts";
@@ -277,10 +277,11 @@ export function derivePhotoPool(index: PhotoIndexMap, hashes: ThumbHashMap) {
         },
       ];
     })
-    .sort((a, b) => compareCodepoints(a.full ?? "", b.full ?? ""));
+    .sort((a, b) => (a.full < b.full ? -1 : a.full > b.full ? 1 : 0));
 }
 
 export const PHOTO_POOL = derivePhotoPool(photoIndex, thumbHashes);
+const manifestByStem = new Map(PHOTO_POOL.map((photo) => [photo.stem, photo]));
 
 // The pool the homepage draws from and /photos lists: everything that is NOT in
 // an album. Album photos stay in PHOTO_POOL (the manifest, the query utility and
@@ -369,8 +370,6 @@ export function _resetPhotoCaches() {
   _histograms = undefined;
   _photoJson.clear();
   _photoSearch = undefined;
-  _preparedMeta = undefined;
-  _preparedMetaSource = undefined;
 }
 
 const PHOTO_PUBLIC_FIELDS = [
@@ -431,59 +430,12 @@ async function getStaticPhotoJson<T>(env, path, fallback: T): Promise<T> {
   }
 }
 
-function photoMetadata(record: PhotoRecord | undefined): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (!record) return out;
-  for (let i = 0; i < PHOTO_PUBLIC_FIELDS.length; i++) {
-    const key = PHOTO_PUBLIC_FIELDS[i];
-    const value = record[key];
-    if (value !== undefined) out[key] = value;
-  }
-  return out;
+function readPhotoMetadata(env) {
+  return getStaticPhotoJson<PhotoIndexMap>(env, "images/metadata.json", {});
 }
 
-type PreparedPhotoEntry = {
-  stem: string;
-  record: PhotoRecord;
-  date: string;
-  publicMeta?: Record<string, unknown>;
-};
-
-type PhotoScore = {
-  score: number;
-  hits: number;
-  matched: string[];
-};
-
-const normalizePhotoDate = (date: PhotoRecord["date"]) =>
-  String(date || "")
-    .slice(0, 10)
-    .replaceAll(":", "-");
-
-// Memoised per isolate alongside the loaded metadata map, pre-sorted newest-first
-// then stem-ascending so unfiltered and filter-only queries never re-sort or
-// re-normalize EXIF dates on every comparison.
-let _preparedMetaSource: Record<string, PhotoRecord> | undefined;
-let _preparedMeta: PreparedPhotoEntry[] | undefined;
-
-function getPreparedMetadata(metadata: Record<string, PhotoRecord>): PreparedPhotoEntry[] {
-  if (_preparedMeta && _preparedMetaSource === metadata) return _preparedMeta;
-  const entries = Object.entries(metadata || {});
-  const out = new Array<PreparedPhotoEntry>(entries.length);
-  for (let i = 0; i < entries.length; i++) {
-    const [stem, record] = entries[i];
-    out[i] = { stem, record, date: normalizePhotoDate(record.date) };
-  }
-  out.sort((a, b) => compareCodepoints(b.date, a.date) || compareCodepoints(a.stem, b.stem));
-  _preparedMetaSource = metadata;
-  _preparedMeta = out;
-  return out;
-}
-
-let _manifestByStem: Map<string, (typeof PHOTO_POOL)[number]> | undefined;
-function getManifestByStem() {
-  if (!_manifestByStem) _manifestByStem = new Map(PHOTO_POOL.map((photo) => [photo.stem, photo]));
-  return _manifestByStem;
+function photoMetadata(record) {
+  return Object.fromEntries(PHOTO_PUBLIC_FIELDS.filter((key) => record && record[key] !== undefined).map((key) => [key, record[key]]));
 }
 
 // ── ranking ───────────────────────────────────────────────────────────────
@@ -506,149 +458,93 @@ async function getPhotoSearchIndex(env): Promise<PhotoSearchIndex | null> {
   }
 }
 
+const photoDate = (record: PhotoRecord) =>
+  String(record.date || "")
+    .slice(0, 10)
+    .replaceAll(":", "-");
+
+function normalizePhotoQuery(options: PhotoQueryOptions) {
+  const { textMax, dateMax } = PHOTO_QUERY_LIMITS;
+  const bounded = (value: PhotoQueryValue | undefined, max: number) =>
+    String(value || "")
+      .trim()
+      .slice(0, max);
+  const text = (value?: PhotoQueryValue) => bounded(value, textMax).toLowerCase();
+  return {
+    q: text(options.q),
+    camera: text(options.camera),
+    lens: text(options.lens),
+    film: text(options.film),
+    recipe: text(options.recipe),
+    from: bounded(options.from, dateMax),
+    to: bounded(options.to, dateMax),
+  };
+}
+
+function matchesField(value: PhotoQueryValue | undefined, filter: string) {
+  return (
+    !filter ||
+    String(value || "")
+      .toLowerCase()
+      .includes(filter)
+  );
+}
+
+// Every structured filter must match. Only free text participates in ranking.
+function matchesPhoto(record: PhotoRecord, { camera, lens, film, recipe, from, to }: ReturnType<typeof normalizePhotoQuery>) {
+  if (!matchesField(record.camera, camera) || !matchesField(record.lens, lens) || !matchesField(record.film, film)) return false;
+  if (recipe) {
+    const card = Object.entries(record.recipe || {})
+      .map(([k, v]) => `${k}: ${asScalarText(v)}`)
+      .join("\n")
+      .toLowerCase();
+    if (!card.includes(recipe)) return false;
+  }
+  if (!from && !to) return true;
+  const date = photoDate(record);
+  if (from && date < from) return false;
+  if (to && date > to) return false;
+  return true;
+}
+
 // Shared photo query used by /photos/query.json and the site MCP tool. GPS and
 // other unlisted EXIF fields never cross this boundary, even if the source
 // metadata grows later.
 export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = null) {
-  const { textMax, dateMax } = PHOTO_QUERY_LIMITS;
-  const q = String(options.q || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const camera = String(options.camera || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const lens = String(options.lens || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const film = String(options.film || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  // `recipe` matches anywhere in the derived card ("DR400", "Acros", "+2 Red"),
-  // so one param answers "which shots used this look?" without a client-side scan.
-  const recipe = String(options.recipe || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const from = String(options.from || "")
-    .trim()
-    .slice(0, dateMax);
-  const to = String(options.to || "")
-    .trim()
-    .slice(0, dateMax);
+  const query = normalizePhotoQuery(options);
+  const { q } = query;
   const limit = clampParam(options.limit, PHOTO_QUERY_LIMITS.limitDefault, PHOTO_QUERY_LIMITS.limitMax);
   const offset = clampParam(options.offset, 0, PHOTO_QUERY_LIMITS.offsetMax, 0);
-  const { terms: queryTermList, dropped } = queryTerms(q);
-
-  // A query consisting solely of stopwords cannot match any photo; answer
-  // immediately without fetching or parsing the archive JSON files.
-  if (q && !queryTermList.length) {
-    const ranking: { mode: string; terms: string[]; dropped?: string[]; common?: string[]; semantic?: boolean } = {
-      mode: "no-terms",
-      terms: queryTermList,
-    };
-    if (dropped.length) ranking.dropped = dropped;
-    ranking.semantic = false;
-    return {
-      query: { q, camera, lens, film, recipe, from, to },
-      ranking,
-      total: 0,
-      offset,
-      limit,
-      photos: [],
-    };
-  }
-
-  // Only fetch photo-search.bin when a ranked query `q` is present, and skip
-  // semantics.json whenever no query is ranked or photo-search.bin already
-  // carries the baked semantic expansion field.
-  const [metadata, altMap, hashes, bakedIndex] = await Promise.all([
-    getStaticPhotoJson<Record<string, PhotoRecord>>(env, "images/metadata.json", {}),
+  const [metadata, altMap, hashes, semantics, bakedIndex] = await Promise.all([
+    readPhotoMetadata(env),
     getAltMap(env),
     getThumbHashes(env),
+    getStaticPhotoJson<Record<string, { terms?: unknown }> | null>(env, "images/semantics.json", null),
     q ? getPhotoSearchIndex(env) : null,
   ]);
-  const manifestByStem = getManifestByStem();
-  const hasFilters = Boolean(camera || lens || film || recipe || from || to);
 
-  // Only build & sort the full prepared list when we need to filter or return
-  // the unfiltered archive; an unfiltered `q` query ranks via photo-search.bin
-  // directly and only touches the stems that actually matched.
-  let kept: PreparedPhotoEntry[] | null = null;
-  if (!q || hasFilters) {
-    const prepared = getPreparedMetadata(metadata);
-    kept = hasFilters
-      ? prepared.filter(({ record, date }) => {
-          if (
-            camera &&
-            !String(record.camera || "")
-              .toLowerCase()
-              .includes(camera)
-          )
-            return false;
-          if (
-            lens &&
-            !String(record.lens || "")
-              .toLowerCase()
-              .includes(lens)
-          )
-            return false;
-          if (
-            film &&
-            !String(record.film || "")
-              .toLowerCase()
-              .includes(film)
-          )
-            return false;
-          if (recipe) {
-            const card = Object.entries(record.recipe || {})
-              .map(([k, v]) => `${k}: ${asScalarText(v)}`)
-              .join("\n")
-              .toLowerCase();
-            if (!card.includes(recipe)) return false;
-          }
-          if (from && date < from) return false;
-          if (to && date > to) return false;
-          return true;
-        })
-      : prepared;
-  }
-
-  let ranked: { stem: string; record: PhotoRecord; date: string; publicMeta?: Record<string, unknown>; scored: PhotoScore | null }[];
+  const kept = Object.entries(metadata || {}).filter(([, record]) => matchesPhoto(record, query));
+  const { terms: queryTermList, dropped } = queryTerms(q);
+  type Score = Omit<ReturnType<typeof rankPhotoRows>["scored"][number], "stem">;
+  let ranked: { stem: string; record: PhotoRecord; date: string; scored?: Score }[];
   let mode = "filters-only";
   let common: string[] = [];
-  let hasSemantic = false;
 
   if (q) {
-    let index = bakedIndex;
-    if (index) {
-      hasSemantic = indexHasSemantic(index);
-    } else {
-      const semantics = await getStaticPhotoJson<Record<string, { terms?: unknown }> | null>(env, "images/semantics.json", null);
-      hasSemantic = Boolean(semantics);
-      index = buildPhotoSearchIndex(metadata || {}, altMap, semantics);
-    }
+    const index = bakedIndex ?? buildPhotoSearchIndex(metadata || {}, altMap, semantics);
     // Measured against the set that survived the filters, not the whole archive:
     // inside `film=Classic Chrome` the word "chrome" IS in every candidate and
     // genuinely stops discriminating, which is the right answer there.
-    const candidates = kept
-      ? rowsOf(
-          index,
-          kept.map((entry) => entry.stem),
-        )
-      : allRows(index);
-    const { scored, common: suppressed } = rankPhotoRows(index, queryTermList, candidates);
+    const { scored, common: suppressed } = rankPhotoRows(
+      index,
+      queryTermList,
+      rowsOf(
+        index,
+        kept.map(([stem]) => stem),
+      ),
+    );
     common = suppressed;
-    const scoredRows: { stem: string; record: PhotoRecord; date: string; scored: PhotoScore }[] = [];
-    for (let i = 0; i < scored.length; i++) {
-      const { stem, ...score } = scored[i];
-      const record = metadata[stem];
-      if (!record) continue;
-      scoredRows.push({ stem, record, date: normalizePhotoDate(record.date), scored: score });
-    }
+    const scoredRows = scored.map(({ stem, ...score }) => ({ stem, record: metadata[stem], date: photoDate(metadata[stem]), scored: score }));
     // Prefer photos that answer the WHOLE query. Falling straight to a bag of
     // terms would let one strong field on one term outrank a photo that matched
     // every term, which is how "classic chrome bridge" returns chrome bumpers.
@@ -656,24 +552,20 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
     // answer, so it is returned — labelled, never silently.
     const full = scoredRows.filter((row) => row.scored.hits === queryTermList.length);
     ranked = full.length ? full : scoredRows;
-    // Score first, then newest, then stem. The old ordering was stem-alphabetical,
-    // which is filename order — stable, and meaningless to a reader.
-    ranked.sort((a, b) => (b.scored?.score || 0) - (a.scored?.score || 0) || compareCodepoints(b.date, a.date) || compareCodepoints(a.stem, b.stem));
     // "partial" has to mean "found something, short of everything". Reporting it
     // for an empty result set says a search happened and nearly worked, when in
     // fact nothing matched at all — a caller deciding whether to broaden its
     // query needs those two apart.
-    mode = full.length ? "all-terms" : scoredRows.length ? "partial" : "no-match";
+    mode = !queryTermList.length ? "no-terms" : full.length ? "all-terms" : scoredRows.length ? "partial" : "no-match";
   } else {
-    // `kept` is already sorted newest-first, then stem-ascending.
-    ranked = (kept ?? []).map((entry) => ({ ...entry, scored: null }));
+    ranked = kept.map(([stem, record]) => ({ stem, record, date: photoDate(record) }));
   }
 
-  // Only materialize the requested page slice so photoMetadata() runs `limit`
-  // times rather than across the entire archive.
-  const page = ranked.slice(offset, offset + limit);
-  const photos = page.map((item) => {
-    const { stem, record, scored } = item;
+  // Score first, then newest, then stem. The old ordering was stem-alphabetical,
+  // which is filename order — stable, and meaningless to a reader.
+  ranked.sort((a, b) => (b.scored?.score || 0) - (a.scored?.score || 0) || compareCodepoints(b.date, a.date) || compareCodepoints(a.stem, b.stem));
+
+  const photos = ranked.slice(offset, offset + limit).map(({ stem, record, scored }) => {
     const manifestPhoto = manifestByStem.get(stem);
     const hash = hashes?.[stem] || {};
     const row: {
@@ -694,7 +586,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
         small: hash.s ? `/i/${stem}-400.${hash.s}.avif` : null,
         xs: hash.x ? `/i/${stem}-200.${hash.x}.avif` : null,
       },
-      metadata: item.publicMeta ?? (item.publicMeta = photoMetadata(record)),
+      metadata: photoMetadata(record),
     };
     // Absent rather than zero when nothing was ranked, the same rule lens
     // follows for an unrun phase. A `score: 0` on a filter-only query would
@@ -712,10 +604,10 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
   const ranking: { mode: string; terms: string[]; dropped?: string[]; common?: string[]; semantic?: boolean } = { mode, terms: queryTermList };
   if (dropped.length) ranking.dropped = dropped;
   if (common.length) ranking.common = common;
-  ranking.semantic = hasSemantic;
+  ranking.semantic = Boolean(semantics);
 
   return {
-    query: { q, camera, lens, film, recipe, from, to },
+    query,
     // How the result set was arrived at, so a caller can tell a precise answer
     // from a best-effort one without guessing from the scores.
     ranking,
@@ -737,7 +629,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
 // archive outgrows the second one. Facets are also the one question where the
 // public-field projection doesn't apply: these are counts, not records.
 export async function photoFacets(env) {
-  const metadata = await getStaticPhotoJson<Record<string, PhotoRecord>>(env, "images/metadata.json", {});
+  const metadata = await readPhotoMetadata(env);
   const tally = { camera: new Map(), lens: new Map(), film: new Map(), year: new Map() };
   const bump = (map, key) => {
     if (key) map.set(key, (map.get(key) || 0) + 1);
@@ -752,6 +644,17 @@ export async function photoFacets(env) {
   // Counts descending, then name, so a redraw of the same archive is byte-identical.
   const rank = (map) => [...map.entries()].sort((a, b) => b[1] - a[1] || compareCodepoints(a[0], b[0])).map(([name, count]) => ({ name, count }));
   return { total: records.length, camera: rank(tally.camera), lens: rank(tally.lens), film: rank(tally.film), year: rank(tally.year) };
+}
+
+// How many photos are published: what queryPhotos with no filters reports as
+// `total`, read from the same metadata.json, and 0 when it can't be read, as there.
+// /finger's overview shows only this count, and asking queryPhotos for it also
+// loaded alt, hashes and semantics and built every row: 7.4 ms cold in Node
+// against 1.1 ms for this (median of 9 fresh processes each, Response warmed
+// first since workerd implements it natively, 2026-12-07).
+export async function photoCount(env): Promise<number> {
+  const metadata = await readPhotoMetadata(env);
+  return Object.keys(metadata || {}).length;
 }
 
 export async function handlePhotoQuery(request, env, ctx, url = new URL(request.url)) {

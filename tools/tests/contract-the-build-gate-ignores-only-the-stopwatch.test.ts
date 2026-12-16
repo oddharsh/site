@@ -11,6 +11,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BUILD_TIMINGS, builtBytes, diffTrees } from "../lib/bun-gates.ts";
+import { ASSETS_DIRECTORY } from "../lib/site-config.ts";
 
 async function tree(files) {
   const dir = await mkdtemp(join(tmpdir(), "build-gate-"));
@@ -49,8 +50,7 @@ test("CONTROL: a changed byte anywhere else still fails, timings or not", async 
 test("the exempt file is the one build.ts writes outside the served tree", async () => {
   assert.deepEqual(BUILD_TIMINGS, ["phases.json"]);
   const build = await readFile(new URL("tools/build.ts", ROOT), "utf8");
-  const wrangler = await readFile(new URL("wrangler.config.ts", ROOT), "utf8");
   assert.match(build, /const OUT = "\.build";/);
   assert.match(build, /writeFile\(`\$\{OUT\}\/phases\.json`/, "build.ts must still write its timings to .build/phases.json, or the exemption names nothing");
-  assert.match(wrangler, /assetsDirectory: "\.build\/public"/, "the served tree must stay below .build/, or phases.json would ship");
+  assert.equal(ASSETS_DIRECTORY, ".build/public", "the served tree must stay below .build/, or phases.json would ship");
 });

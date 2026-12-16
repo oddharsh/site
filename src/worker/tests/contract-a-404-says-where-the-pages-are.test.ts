@@ -333,3 +333,77 @@ test("a sitemap read that fails is retried on the next miss, and a good one is r
   await sitemapPaths(env);
   assert.equal(fetches, 2, "one failed read, then one good read shared by every later caller");
 });
+
+// nearestPages stops an edit distance once a page cannot reach the 0.5 floor
+// (2026-12-08). Stopping early must never change which pages are offered or
+// their order, so the full table it replaced is kept here as the oracle.
+function fullLikeness(a: string, b: string): number {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  const row = Array.from({ length: y.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= x.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= y.length; j++) {
+      const cur = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (x[i - 1] === y[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+  }
+  const max = Math.max(x.length, y.length);
+  return max ? 1 - row[y.length] / max : 1;
+}
+function oracleNearest(path: string, pages: readonly string[], limit = 3) {
+  const parts = path
+    .replace(/(?<!\/)\/+$/, "")
+    .split("/")
+    .filter(Boolean);
+  const top = parts.length > 1 ? `/${parts[0]}` : null;
+  const section = top && pages.includes(top) ? top : null;
+  const pool = section ? pages.filter((p) => p.startsWith(`${section}/`)) : pages.filter((p) => p !== "/");
+  const leaf = parts.at(-1) || "";
+  const scored = pool
+    .map((p) => ({ p, score: section ? fullLikeness(leaf, p.slice(section.length + 1)) : fullLikeness(path, p) }))
+    .filter((s) => s.score >= 0.5)
+    .sort((a, b) => b.score - a.score || (a.p < b.p ? -1 : a.p > b.p ? 1 : 0));
+  return { section, pages: scored.slice(0, limit).map((s) => s.p) };
+}
+
+test("stopping the edit distance early offers the same pages, in the same order, as the full table", () => {
+  // The floor is inclusive: half the letters wrong is still offered, one more is not.
+  assert.deepEqual(nearestPages("/garage/abcd", ["/garage", "/garage/abxy"]), { section: "/garage", pages: ["/garage/abxy"] });
+  assert.deepEqual(nearestPages("/garage/abcde", ["/garage", "/garage/abxyz"]), { section: "/garage", pages: [] });
+
+  const pages = [...new Set(["/", ...EXACT_PATHS.filter((p) => p.startsWith("/") && !p.includes("*"))])];
+  let seed = 7;
+  const pick = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const letters = "abcdefghijklmnopqrstuvwxyz-/.ABZ09";
+  const mutate = (s: string) => {
+    const at = pick(s.length + 1);
+    const c = letters[pick(letters.length)];
+    const k = pick(4);
+    return k === 0
+      ? s.slice(0, at) + c + s.slice(at)
+      : k === 1
+        ? s.slice(0, at) + s.slice(at + 1)
+        : k === 2
+          ? s.slice(0, at) + c + s.slice(at + 1)
+          : s.toUpperCase();
+  };
+  const paths = new Set(["/", "/this-page-does-not-exist", "/zzzzzz-qqqq", "/garage/x/y/z"]);
+  for (const p of pages) {
+    let q = p;
+    for (let i = 0; i < 12; i++) paths.add("/" + (q = mutate(i % 4 ? q : p)).replace(/^\/+/, ""));
+  }
+  for (let i = 0; i < 500; i++) paths.add("/" + Array.from({ length: 1 + pick(30) }, () => letters[pick(letters.length)]).join(""));
+
+  let offered = 0;
+  for (const path of paths) {
+    for (const limit of [1, 3, 10]) {
+      const want = oracleNearest(path, pages, limit);
+      assert.deepEqual(nearestPages(path, pages, limit), want, `${path} (limit ${limit})`);
+      if (want.pages.length) offered++;
+    }
+  }
+  assert.ok(pages.length > 50, `the route list shrank to ${pages.length}`);
+  assert.ok(offered > paths.size, `only ${offered} of ${paths.size * 3} lookups offered a page, so the oracle compared mostly empty lists`);
+});

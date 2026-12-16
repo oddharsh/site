@@ -460,7 +460,7 @@ test("every configured cron reaches its job, completes, and makes no request no 
     for (const key of REMOTE_ONLY_KEYS) delete config[key];
 
     // aadhar-counter boots beside the site, since COUNTER binds it
-    // (counter/wrangler.jsonc) and workerd refuses a binding to an undefined service.
+    // (counter/cloudflare.config.ts) and workerd refuses a binding to an undefined service.
     const worker = await bootWorker({ config, trigger: true });
     const post = async (path, body) => {
       const response = await worker.fetch(`${RECORD_PATH}${path}`, { method: "POST", body: JSON.stringify(body) });

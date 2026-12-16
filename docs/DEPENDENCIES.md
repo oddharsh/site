@@ -70,7 +70,7 @@ while dependabot-core pins `MAX_SUPPORTED_LOCKFILE_VERSION = 1` against our v2
 lockfiles.
 
 That is the worst version to leave unowned, because it is the one that compiles
-the site. `wrangler.config.ts`'s build command is `bun tools/build.ts`, so the pinned
+the site. `BUILD_COMMAND` (`tools/lib/site-config.ts`) is `bun tools/build.ts`, so the pinned
 bun mints every content-addressed `/a/` and `/i/` URL production serves. A bump
 that changes one output byte is a dictionary roll and a CSP hash change wearing a
 version string.
@@ -433,13 +433,30 @@ does not make a failed write safe to ignore.
   against `createTestHarness` until 2026-12-05, and boots the workerd this
   pin resolves since, so the tree carried exactly one Wrangler, one
   Miniflare and one Workerd by construction until 2026-12-06, when the `cf`
-  pin below added a second Miniflare and Workerd for publishing only. Until 2026-09-02 `cal` declared
+  pin below added a second Miniflare and Workerd for publishing only (both
+  went again on 2026-12-07, below). Until 2026-09-02 `cal` declared
   @cloudflare/vitest-pool-workers to reach the same stack, and keeping its
   floor aligned with the root pin was measured on 2026-08-15 (five warm-store
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- @cloudflare/config 1.0.0-rc.7 is the exact root pin for the helpers
+- workerd 1.20261214.1 is the exact root pin the bare-workerd lane boots
+  (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
+  (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
+  wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
+  without naming it. The pin started at the version wrangler@83eeeca's
+  Miniflare resolves, so nothing moved that day. It bumps through `deps:pin`
+  in the cloudflare-toolchain group, apart from the wrangler pin, and
+  `contract-workerd-resolves-from-the-root-pin` fails if either resolver goes
+  back through wrangler. Since 2026-12-07 an `overrides` entry
+  (`"workerd": "$workerd"`) puts every dependent on this pin too, so wrangler,
+  its Miniflare, and cf's @cloudflare/runtime-types run the same binary the
+  lane boots. That dropped two of three workerd copies (each a ~147 MB
+  darwin-arm64 binary): three interleaved cold installs with an empty cache,
+  same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
+  585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
+  if `bun.lock` resolves a second workerd version.
+- @cloudflare/config 1.1.1 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -454,16 +471,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- everystate 0.4.6, a TLA+ model checker, is an exact root pin since
-  2026-12-01 for `bun run model:check` (`cal/model/`), which
-  `.github/workflows/model.yml` runs when the models or the pin move. It
-  lives in the root manifest because `cal/package.json` keeps no
-  devDependencies. It has no install scripts: a node launcher runs the
-  prebuilt binary from `native/<platform>-<arch>` (linux-x64 and darwin-arm64
-  both ship), which costs node's startup on each of check.ts's 15 runs. 0.4.1
-  is the version the model's results were recorded with. 0.4.2 to 0.4.6 exist,
-  and a bump is its own PR, checked against `check.ts --full`.
-- Oxc Minify 0.161.0 and Lightning CSS 1.33.0 are exact root pins for the
+- Oxc Minify 0.163.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
   minifies the site Worker after Bun.build joins its modules (build step 9,
   `tools/lib/worker-bundle.ts`). Their platform-specific optional
@@ -472,7 +480,7 @@ does not make a failed write safe to ignore.
   target-browser, and native-install changes.
 - **spokeshave is pinned by commit, as of 2026-11-21** (github.com/oddharsh/spokeshave,
   the owner's own package, the way timbrado and av2-tone are). It brings
-  @swc/wasm 1.16.22 and terser 5.51.2, exact-pinned in its own package.json,
+  @swc/wasm 1.16.22 and terser 5.51.3 (5.51.2 until 2026-12-08, spokeshave#4), exact-pinned in its own package.json,
   so the build can replay each client script's pick from
   `config/minify-picks.json`. Measured that day: 2,035 B brotli (1.55%) under
   Oxc alone across the 27 scripts, and 0 of 77 pages different in Chrome.
@@ -487,10 +495,18 @@ does not make a failed write safe to ignore.
   (`spokeshave/classes`). That brings amaro 1.3.0, Node's own TypeScript
   stripper, in strip-only mode: it blanks types to spaces, so a class position
   found in the Worker's TypeScript is the source's own offset.
+  Since 2026-12-08 the census parses and resolves scopes with yuku 0.30.0
+  (spokeshave#1) instead of terser, which the renamer still uses. On the
+  pre-rename staged tree both censuses agreed on every field (43,284
+  positions, 1,300 renameable names) and a build staged byte-identical output;
+  a census took about 2.4 s instead of 3.35 s. Yuku loads a native addon from
+  its per-platform optional package and falls back to the WebAssembly it
+  bundles when the addon won't load: with the addon removed the census still
+  matched on every field, at about 2.4 to 3.1 s.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
-- acorn 8.19.0 is an exact root pin, since 2026-12-01, for the key a minify
+- acorn 8.19.2 is an exact root pin, since 2026-12-01, for the key a minify
   pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
   parsed program, so a comment edit keeps a pick fresh. It was already in the
   lockfile as terser's dependency and has none of its own. A bump that changes
@@ -538,7 +554,15 @@ does not make a failed write safe to ignore.
   anti-slop rules imported, and Bun ran them as JavaScript. They are
   `no-restricted-syntax` selectors now; the section at the end of this file
   has the measurement.
-- **esbuild is no longer a direct dependency, as of 2026-08-14.** It had left the
+- **esbuild left the root again on 2026-12-15.** It was a root pin from
+  2026-12-07 for one job, bundling the contract tests for the workerd lane
+  (`tools/test-workerd.ts`), which `Bun.build` does now. On one tree the two
+  put the same 176 test files in the lane and gave all 1,077 tests the same
+  status. Two behaviors differ: Bun's metafile marks a split dynamic import
+  `external` (`importGraph` in `tools/lib/workerd-lane.ts` reads past it), and
+  Bun leaves ``import(`../${name}.ts`)`` for runtime where esbuild expands it
+  to a glob. The lockfile keeps esbuild because Wrangler requires it.
+- **esbuild was not a direct dependency from 2026-08-14 to 2026-12-07.** It had left the
   minification path when Oxc took over and stayed pinned for ONE call:
   `tools/check-page-contracts.ts` parsed the garage scaffold's inline CSS with
   `transform(css, { loader: "css" })`. (It parsed CSS, never JS; this line said
@@ -598,15 +622,15 @@ does not make a failed write safe to ignore.
 
   **@cloudflare/workers-types left on 2026-09-02.** The Worker programs now
   include `config/.generated/workers-runtime.d.ts`, generated by
-  `tools/gen-runtime-types.ts` through the pinned Wrangler/workerd. It is
-  uncommitted and cached by Wrangler version and config bytes. The switch
+  `tools/gen-runtime-types.ts` from the root workerd pin. It is
+  uncommitted and cached by workerd version and config bytes. The switch
   produced identical diagnostics across the four Worker programs, while
   replacing a separately updated runtime description with the runtime used by
-  local validation. Binding-type changes now arrive with Wrangler updates.
+  local validation. Binding-type changes now arrive with workerd updates.
   Since 2026-09-26 cf-garage is the exception: it includes
-  `cf-garage/.cloudflare/types/index.d.ts`, which Wrangler writes from
-  `cloudflare.config.ts` (its inferred `Env` plus the runtime at cf-garage's
-  own date and flags), and the same script runs the build that writes it.
+  `cf-garage/.cloudflare/types/index.d.ts`, which the same script writes from
+  `cloudflare.config.ts` (the `Env` that `@cloudflare/config` infers plus the
+  runtime at cf-garage's own date and flags).
   Since 2026-10-01 lwe-ask and lens-reader include
   `config/.generated/workers-runtime-aux.d.ts` instead, because the site took
   `webcrypto_modern_algorithms` (AadharshBot's ML-DSA signature) and its
@@ -642,7 +666,7 @@ does not make a failed write safe to ignore.
   age floor elapsed. That delay needed no permanent package exemption:
   `minimumReleaseAgeExcludes` matches a package name across future versions,
   so adding one to bypass a same-day delay would outlive its reason.
-- playwright-core 1.65.2 is the exact root pin for the browser probes. It was
+- playwright-core 1.66.0 is the exact root pin for the browser probes. It was
   caret-ranged until 2026-09-10, on the reasoning that it drives the locally
   installed Google Chrome rather than a bundled browser, so there was no exact
   pin worth stating. That argument is about the BROWSER, and it left the half a
@@ -863,8 +887,9 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` 1.0.0-rc.7 is an exact root pin since 2026-12-06,** with
-  @cloudflare/build-output-utils 1.0.0-rc.8, for one job: publishing the site.
+  **`cf` 1.1.0 is the exact root pin**, with
+  @cloudflare/build-output-utils 1.0.2 alongside it. The `cloudflare-toolchain` group
+  updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
   `cf ... --prebuilt`, so the path that ships production resolves cf from
@@ -873,13 +898,18 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` lines, and 148 MiB for the darwin-arm64 workerd binary plus 12 MiB
   for Miniflare, measured that day. That breaks the one-Miniflare,
   one-Workerd property the Wrangler line above rests on, and the trade was
-  made knowingly to get publishing off wrangler. Nothing on that path boots the
+  made knowingly to get publishing off wrangler. Two overrides restored the
+  property on 2026-12-07: `$workerd` puts cf on the root's Workerd, and
+  `"miniflare": "catalog:"` puts it on wrangler's Miniflare, pinned in the
+  catalog at the wrangler pin's commit and moved with it by `wrangler:pin`.
+  `cf workers types` and `cf workers check --prebuilt`, the two cf paths that
+  load Miniflare, both ran on it that day; `types:gen` stopped calling the first
+  on 2026-12-15. Nothing on that path boots the
   second Workerd: `--prebuilt` uploads bytes, and the startup check
   (`cf workers check`) is the one cf command that runs it. cf's bin is a node
-  script, so the wrapper runs it under node. The account work in
-  `tools/lib/cf.ts` still runs its own `CF_VERSION` (a beta) through `bun x` until its
-  callers move to rc.7's renamed subcommands. cf-garage deploys by hand with a
-  workstation `cf`.
+  script, so the wrapper runs it under node. Account tools also use the
+  lockfile-pinned CLI via `tools/lib/cf.ts`, including `sql query`,
+  `o11y issues`, and `builds workers`.
 
 
 <a id="evaluated-and-declined-dmmulroyanti-slop"></a>

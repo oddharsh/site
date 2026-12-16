@@ -169,6 +169,7 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
   const trustSizes: string[] = [];
   for (const [name, render, marker] of [
     ["about", trust.renderAboutPage, "Archetype"],
+    ["now", trust.renderNowPage, trust.nowPageRecord().day],
     ["contact", trust.renderContactPage, trust.CONTACT_EMAIL],
     ["privacy", trust.renderPrivacyPage, "serendipity-uid"],
     ["developers", trust.renderDevelopersPage, "/openapi.json"],

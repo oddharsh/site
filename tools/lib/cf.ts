@@ -1,16 +1,7 @@
 // Cloudflare's `cf` CLI, for the account work tools do from a workstation:
 // reading and moving deployments, querying D1, writing KV, Browser Run
-// sessions, Workers Builds triggers. Dev and the tests stay on wrangler;
-// gotcha 50 says why.
-//
-// TWO cf VERSIONS, on purpose and for now. Publishing runs the TREE pin
-// (package.json, 1.0.0-rc.7 on 2026-12-06) through installedCfCommand(), so the
-// path that ships production resolves from bun.lock with its integrity hash,
-// the rule .github/deploy-wrangler.sh set for wrangler. The account work below
-// still runs CF_VERSION through `bun x`, because rc.7 renamed or dropped five
-// subcommands it calls (`builds triggers ...`, `analytics sql post`,
-// `observability issues ...`, checked by `--help` exit codes that day). Moving
-// those callers to the tree pin and deleting CF_VERSION is one change, owed.
+// and Workers Builds configuration. Account tools and publishing resolve the
+// same installed cf from bun.lock.
 // Log in once with `bun run cf auth login` (tools/cf.ts), or export
 // CLOUDFLARE_API_TOKEN.
 //
@@ -29,31 +20,25 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { wranglerErrorLines } from "./wrangler-error.ts";
 
-export const CF_VERSION = "1.0.0-beta.12";
 export const CF_ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "1c99acdb6141579023fb97d24261ea58";
 
 const exec = promisify(execFile);
 
-// Resolved from this file, under node: rc.7's bin is a node script that
+// Resolved from this file, under node: cf's bin is a node script that
 // declares `engines.node`, and wrangler-bin.ts records why "whatever runtime is
 // running" is the wrong default for a Cloudflare CLI.
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const CF_ENTRY = join(REPO, "node_modules", "cf", "bin", "cf");
 
-/** [command, argv] for the tree's pinned cf under node: the one publishing and perf-budget run. */
+/** [command, argv] for the tree's pinned cf under node. */
 export function installedCfCommand(args: string[] = []): [cmd: string, argv: string[]] {
   return [process.versions.bun ? "node" : process.execPath, [CF_ENTRY, ...args]];
-}
-
-/** The argv for one cf call: `bun x cf@<pin> ...args`. */
-export function cfCommand(args: string[] = []): [cmd: string, argv: string[]] {
-  return ["bun", ["x", `cf@${CF_VERSION}`, ...args]];
 }
 
 /** Run cf and return its parsed JSON, unwrapped from an API envelope if one
  *  comes back. Throws with cf's own stderr, never a spawn dump. */
 export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) {
-  const [cmd, argv] = cfCommand(args);
+  const [cmd, argv] = installedCfCommand(args);
   let stdout: string;
   try {
     ({ stdout } = await exec(cmd, argv, {
@@ -76,6 +61,13 @@ export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) 
   }
   // cf prints the API's `result` already; unwrap a whole envelope if one comes.
   return parsed?.result ?? parsed;
+}
+
+/** SQL API rows from the selected account, in the JSON format shared by all datasets. */
+export async function analyticsRows(query: string) {
+  const result = await cf(["sql", "query", `${query} FORMAT JSON`, "--scope-account", CF_ACCOUNT]);
+  if (!Array.isArray(result?.data)) throw new Error("Cloudflare SQL: no rows array in the response");
+  return result.data;
 }
 
 /** Rows from one D1 statement, by database id. The API answers one result

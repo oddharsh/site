@@ -4,7 +4,7 @@ import type { SpanName } from "./lib/span-vocabulary.ts";
 import calWorker from "../../cal/src/index.ts";
 import { cronAround, handleAroundChangesJson, handleAroundJson, handleAroundSnapshot, refreshAroundSnapshot, renderAroundPage } from "./around.ts";
 import { handleBotPage } from "./bot.ts";
-import { renderAboutPage, renderContactPage, renderDevelopersPage, renderPrivacyPage } from "./trust.ts";
+import { renderAboutPage, renderContactPage, renderDevelopersPage, renderNowPage, renderPrivacyPage } from "./trust.ts";
 import { cronCensus, handleCensus, handleCensusJson, handleCensusTable, renderCensusPage } from "./census.ts";
 import { handleCoffeeAvailability } from "./coffee.ts";
 import { handleHit } from "./counter.ts";
@@ -24,12 +24,13 @@ import { handleLensTools } from "./lens-tools.ts";
 import { handleLensMarkdown } from "./lens-markdown.ts";
 import { serveAssetWith404Clamp, serveFreshAsset, servePrecompressedShell, servePrecompressedAsset, serveStaticPage } from "./lib/assets.ts";
 import { serveBuiltPage } from "./lib/built-page.ts";
+import { repoTwinRedirect } from "./lib/repo-twins.ts";
 import { BOT_UA, handleSignatureDirectory, withBotPolicyCache } from "./lib/botauth.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
-import { HOMEPAGE_DISCOVERY_LINK } from "./lib/security.ts";
+import { HOMEPAGE_DISCOVERY_LINK, offersDictionary, withDictionaryOffer } from "./lib/security.ts";
 import { isLinkPreviewBot, previewCardHtml, WORK_CALENDAR_CARD } from "./lib/link-preview.ts";
 import { ogVideoFor, serveOgVideo, withOgVideo } from "./lib/og-video.ts";
-import { wantsMarkdown } from "./lib/http.ts";
+import { methodGuard, wantsMarkdown } from "./lib/http.ts";
 import { handleSiteMcp } from "./mcp.ts";
 import { SHELL_PRELOAD_LINK } from "./lib/shell-assets.ts";
 import { cronJob } from "./lib/cron.ts";
@@ -92,6 +93,8 @@ export { CensusWorkflow } from "./census-workflow.ts";
 // The named entrypoint is the only one configured to consult Workers Cache in
 // production. A cache hit returns before this method runs; a miss gets the
 // exact same dispatcher, security headers, and observability as the gateway.
+// A hit carries the Link header of whichever request filled it, so the default
+// entrypoint restamps the dictionary offer for this request (gotcha 139).
 export class CachedPages extends WorkerEntrypoint<Env> {
   async fetch(request) {
     return serveWorkerRequest(request, this.env, this.ctx);
@@ -102,7 +105,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (isEdgeCacheable(request, url) && ctx.exports?.CachedPages) {
-      return ctx.exports.CachedPages.fetch(request);
+      return withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request));
     }
     return serveWorkerRequest(request, env, ctx, url);
   },
@@ -360,6 +363,7 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
 
   "/bot": routeBot,
   "/about": routeTrustPage(renderAboutPage),
+  "/now": routeTrustPage(renderNowPage),
   "/contact": routeTrustPage(renderContactPage),
   "/privacy": routeTrustPage(renderPrivacyPage),
   "/developers": routeTrustPage(renderDevelopersPage),
@@ -412,7 +416,7 @@ const PREFIX_HANDLERS: Record<PrefixLabel, RouteHandler> = {
   "/images/meta/<stem>.json": routeImagesMeta,
   "/images/<index>.json": routeTextTwin,
   "/<page>.md": routeTextTwin,
-  "/<path>.src.<ext>": routeTextTwin,
+  "/<path>.src.<ext>": routeSourceTwin,
   "/.well-known/<card>": routeTextTwin,
   "/images/full/<key>": servePhotoFromR2,
   "/images/<thumb>": routeImageThumb,
@@ -425,6 +429,7 @@ const PREFIX_HANDLERS: Record<PrefixLabel, RouteHandler> = {
   "/pixel-peeper/<page>": routeStaticPage,
   "/access": routeStaticPage,
   "/dotfiles": routeStaticPage,
+  "/friends": routeStaticPage,
   "/a/<asset>": routeShellAsset,
 };
 
@@ -621,18 +626,20 @@ function isResolvedCalendarUrl(href) {
 // leaves it. The headers go in through serveStaticPage rather than through
 // withSerendipitySecurityHeaders, because that REBUILDS the Response from an
 // object init, which drops encodeBody on a precompressed body and double-encodes
-// it (gotcha 13). A flash ?msg= view, a HEAD and every other path stay live, and so
-// does local dev, where no bake is staged and the build map has no entry.
+// it (gotcha 13). A flash ?msg= view and every other path stay live, and so does
+// local dev, where no bake is staged and the build map has no entry. A HEAD takes
+// the built page too: until 2026-12-15 it rendered live from D1, so it carried
+// other headers than the GET and was a 500 where D1 has no tables.
 async function routeSerendipity(request: SiteRequest, env: Env, ctx: ExecutionContext, url: URL) {
   // The readable twin of a built page here (/serendipity/mcp-info.src.html),
   // which that page's own first line names as its View Source. This prefix wins
   // before the generic "/<path>.src.<ext>" row, and handleSerendipity has no
   // such file, so it answered 404 until 2026-09-26.
-  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return servePrecompressedAsset(request, env, url);
+  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return methodGuard(request, ["GET"]) ?? servePrecompressedAsset(request, env, url);
   // The dashboard's plain GET and the agents page, both built at deploy; a
   // flash ?msg= belongs to the dashboard only.
   const built = (url.pathname === "/serendipity" && !url.searchParams.has("msg")) || url.pathname === SERENDIPITY_MCP_INFO;
-  if (request.method === "GET" && built) {
+  if ((request.method === "GET" || request.method === "HEAD") && built) {
     const hashes = scriptHashesFor(url.pathname);
     if (hashes) {
       const scriptSrc = ["'self'", ...hashes.map((h) => `'sha256-${h}'`)].join(" ");
@@ -951,6 +958,12 @@ function routeShellAsset(request: SiteRequest, env: Env, _ctx: ExecutionContext,
 // Worker, is on servePrecompressedAsset.
 function routeTextTwin(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
   return servePrecompressedAsset(request, env, url);
+}
+
+// A readable twin: a 302 to the repository for the ones git serves byte for
+// byte (lib/repo-twins.ts), the build's copy for the rest.
+function routeSourceTwin(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
+  return repoTwinRedirect(url.pathname) ?? servePrecompressedAsset(request, env, url);
 }
 
 // legacy thumbnail URLs (/images/<stem>.<ext>[?v=N]) 301 into their content-

@@ -8,7 +8,7 @@
 // `config/dev/cloudflare.config.ts` is deliberately NOT listed here because it
 // spreads production's `cloudflare.config.ts` and inherits its date directly.
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { asText } from "../../src/worker/lib/parse.ts";
@@ -27,7 +27,7 @@ export type CompatConfigDecl = {
 /** Every standalone Worker config that declares its own compatibility date. */
 export const COMPAT_CONFIGS: readonly CompatConfigDecl[] = [
   { path: "cloudflare.config.ts", worker: "aadhar-sh", format: "ts" },
-  { path: "counter/wrangler.jsonc", worker: "aadhar-counter", format: "jsonc" },
+  { path: "counter/cloudflare.config.ts", worker: "aadhar-counter", format: "ts" },
   { path: "cal/wrangler.test.toml", worker: "cal-aadhar-sh-tests", format: "toml" },
   { path: "cf-garage/cloudflare.config.ts", worker: "cf-garage", format: "ts" },
   { path: "lwe-ask/cloudflare.config.ts", worker: "lwe-ask", format: "ts" },
@@ -92,25 +92,15 @@ export function resolveWorkerdCompatDate(
   root: string,
   todayUtc = new Date().toISOString().slice(0, 10),
 ): { workerdVersion: string; workerdDate: string; target: string } {
-  const wranglerPkg = join(root, "node_modules", "wrangler", "package.json");
-  let workerdEntry: string | null = null;
-  if (existsSync(wranglerPkg)) {
-    try {
-      workerdEntry = createRequire(wranglerPkg).resolve("workerd");
-    } catch {
-      workerdEntry = null;
-    }
-  }
-  // Fallback for Bun's isolated store when resolving through symlinks.
-  if (!workerdEntry) {
-    const bunDir = join(root, "node_modules", ".bun");
-    if (existsSync(bunDir)) {
-      const hit = readdirSync(bunDir).find((d) => d.startsWith("workerd@"));
-      if (hit) workerdEntry = join(bunDir, hit, "node_modules", "workerd", "lib", "main.js");
-    }
-  }
-  if (!workerdEntry || !existsSync(workerdEntry)) {
-    throw new Error("could not locate installed workerd package; run `bun install --frozen-lockfile` first");
+  // The root package's own exact workerd pin, the binary workerd-serve.ts boots.
+  // Until 2026-12-07 this resolved through node_modules/wrangler, failed on the
+  // isolated store's symlink, and fell back to the first workerd@ directory in
+  // node_modules/.bun: 1.20260921.1 that day, while the lane ran 1.20261202.1.
+  let workerdEntry: string;
+  try {
+    workerdEntry = createRequire(join(root, "package.json")).resolve("workerd");
+  } catch (err) {
+    throw new Error("could not locate installed workerd package; run `bun install --frozen-lockfile` first", { cause: err });
   }
   const mod = createRequire(import.meta.url)(workerdEntry) as { compatibilityDate?: unknown; version?: unknown };
   const workerdDate = asText(mod.compatibilityDate, "");

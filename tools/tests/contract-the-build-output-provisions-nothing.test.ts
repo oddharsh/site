@@ -16,6 +16,8 @@ test("bindings that name existing resources pass", () => {
         RESTORE_DB: { type: "d1", id: "88c8daf1-3a36-4f8e-a2ad-dba8a74e1b9f", name: "aadhar-restore" },
         PHOTOS_R2: { type: "r2", name: "aadhar-photos" },
         ASSETS: { type: "assets" },
+        // lwe-ask's index: cf's provisioner has no Vectorize handler.
+        VECTORIZE: { type: "vectorize", name: "lwe-passages" },
       },
       BUCKETS,
     ),

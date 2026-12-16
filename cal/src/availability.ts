@@ -403,26 +403,30 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
 
   // a slot is unbookable if it overlaps EITHER a real calendar event or an
   // existing coffee booking. limits, below, only count the coffee bookings.
-  const conflicts = [...busy, ...bookings];
+  // Slots advance in time. Once an interval ends before a slot it can
+  // never block a later one. The first remaining start decides overlap.
+  const conflicts = [...busy, ...bookings].sort((a, b) => a.start - b.start);
+  let nextConflict = 0;
 
   const slots: Interval[] = [];
   const dayCounts = {}; // YYYY-MM-DD → count of coffee bookings (pending+confirmed)
   const weekCounts = {}; // YYYY-WW → count
 
   for (const b of bookings) {
-    const k = ymd(b.start, tz);
-    dayCounts[k] = (dayCounts[k] || 0) + 1;
-    weekCounts[yw(b.start, tz)] = (weekCounts[yw(b.start, tz)] || 0) + 1;
+    const { day, week } = bookingKeys(b.start, tz);
+    dayCounts[day] = (dayCounts[day] || 0) + 1;
+    weekCounts[week] = (weekCounts[week] || 0) + 1;
   }
 
-  let cursorDay = startOfDay(now, tz);
+  const cursorDay = startOfDay(now, tz);
   for (let d = 0; d < +env.MAX_LOOKAHEAD_DAYS + 1; d++) {
     const dayStart = localDayAfter(cursorDay, d, tz);
-    const dow = dayOfWeek(dayStart, tz);
-    if (!workDays.has(dow)) continue;
+    const parts = wallParts(dayStart, tz);
+    const local = new Date(wallTime(parts));
+    if (!workDays.has(local.getUTCDay())) continue;
 
-    const dayKey = ymd(dayStart, tz);
-    const weekKey = yw(dayStart, tz);
+    const dayKey = dateKey(parts);
+    const weekKey = weekOf(local);
     if ((dayCounts[dayKey] || 0) >= dailyLimit) continue;
     if ((weekCounts[weekKey] || 0) >= weeklyLimit) continue;
 
@@ -437,18 +441,12 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
       t += stepMs;
 
       if (slotStart < earliest || slotEnd > latest) continue;
-      if (intersectsAny(slotStart, slotEnd, conflicts)) continue;
+      while (nextConflict < conflicts.length && conflicts[nextConflict].end <= slotStart) nextConflict++;
+      if (nextConflict < conflicts.length && conflicts[nextConflict].start < slotEnd) continue;
       slots.push({ start: slotStart, end: slotEnd });
     }
   }
   return slots;
-}
-
-function intersectsAny(start, end, intervals) {
-  for (const i of intervals) {
-    if (start < i.end && end > i.start) return true;
-  }
-  return false;
 }
 
 // timezone helpers using Intl. enough for our purposes — we don't need
@@ -516,17 +514,31 @@ function wallParts(ms: number, tz: string) {
 // UTC getters read its fields back and two of them subtract with no process
 // zone in between.
 function wallAsUtc(ms: number, tz: string): number {
-  const p = wallParts(ms, tz);
+  return wallTime(wallParts(ms, tz));
+}
+function wallTime(p: ReturnType<typeof wallParts>) {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
 const pad2 = (n: number) => String(n).padStart(2, "0");
+function dateKey(p: ReturnType<typeof wallParts>) {
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+}
+
+// Use the same host clock for the availability limits and the booking ledger.
+export function bookingKeys(ms: number, tz: string) {
+  const parts = wallParts(ms, tz);
+  return { day: dateKey(parts), week: weekOf(new Date(wallTime(parts))) };
+}
+
 export function ymd(ms, tz) {
-  const p = wallParts(ms, tz);
-  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`; // YYYY-MM-DD, as en-CA formatted it
+  return dateKey(wallParts(ms, tz));
 }
 export function yw(ms, tz) {
-  // approximate ISO week — fine for our daily/weekly limit purposes
-  const local = new Date(wallAsUtc(ms, tz));
+  return weekOf(new Date(wallAsUtc(ms, tz)));
+}
+
+function weekOf(local: Date) {
+  // Preserve the ledger's approximate ISO week, including the time of day.
   const year = local.getUTCFullYear();
   const onejan = new Date(Date.UTC(year, 0, 1));
   const week = Math.ceil(((local.getTime() - onejan.getTime()) / 86400000 + onejan.getUTCDay() + 1) / 7);

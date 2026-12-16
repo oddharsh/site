@@ -71,10 +71,10 @@ export class Counter {
   }
 }
 
-// `Env` is GENERATED from cloudflare.config.ts, not written here. Wrangler writes
-// .cloudflare/types/index.d.ts from the config's `env` block on every `wrangler
-// build --x-new-config --x-cf-build-output` (tools/gen-runtime-types.ts runs it
-// before typecheck and lint), so a binding renamed in the config and not here is
+// `Env` is GENERATED from cloudflare.config.ts, not written here. cf writes
+// .cloudflare/types/index.d.ts from the config's `env` block on every `cf
+// workers types` (tools/gen-runtime-types.ts runs it before typecheck and
+// lint), so a binding renamed in the config and not here is
 // a type error rather than a 500 on /garage/cf/*.
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {

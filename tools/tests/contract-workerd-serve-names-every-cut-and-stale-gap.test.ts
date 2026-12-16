@@ -74,7 +74,7 @@ test("servableKeys reads serve's accepted keys from the pinned workerd", () => {
   const keys = servableKeys(workerdBin());
   assert.equal(keys.includes("main"), true);
   assert.equal(keys.includes("assets"), true);
-  assert.equal(keys.includes("account_id"), false);
+  assert.equal(keys.includes("unsafe"), false);
 });
 
 // The whole-site capnp binds each script_name class across Workers, the way

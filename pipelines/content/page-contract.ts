@@ -120,7 +120,11 @@ export function validatePageSpec(spec, context = "page", { contentField = "messa
   validateEditorial(spec.editorial, `${context}.editorial`);
   validateUnderstanding(spec.understanding, `${context}.understanding`);
 
-  for (const field of ["description", "buddyStat", "petsLine", "composeNote", "disclosure"]) {
+  if (spec.description != null) {
+    requireText(spec.description, `${context}.description`);
+    if (BANNED_PATTERNS[0][0].test(spec.description)) fail(`${context}.description`, `contains ${BANNED_PATTERNS[0][1]}`);
+  }
+  for (const field of ["buddyStat", "petsLine", "composeNote", "disclosure"]) {
     if (spec[field] != null) lintAuthorText(spec[field], `${context}.${field}`);
   }
   if (contentField === "messages") {

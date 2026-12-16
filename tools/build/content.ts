@@ -14,7 +14,7 @@ import { foldLongProse } from "../lib/prose-fold.ts";
 import { paneOffersTwin } from "../lib/twin-links.ts";
 import type { BuildIO } from "./context.ts";
 
-export type DressPage = (html: string, rel: string) => { html: string; addedLink: boolean; addedChrome: boolean };
+type DressPage = (html: string, rel: string) => { html: string; addedLink: boolean; addedChrome: boolean };
 
 /** Writes the generated Markdown twins and section llms.txt files into .build/public/. */
 export async function stageMarkdownTwins(
@@ -41,12 +41,7 @@ export async function stageMarkdownTwins(
 }
 
 /** Step 1g2: injects Explorer chrome + Markdown alternate links and updates lib/twins.ts. */
-export async function installExplorerChrome(
-  out: string,
-  twinFiles: Map<string, string>,
-  io: BuildIO,
-  renderTwinRow: (twin: string) => string,
-): Promise<DressPage> {
+export async function installExplorerChrome(out: string, twinFiles: Map<string, string>, io: BuildIO, renderTwinRow: (twin: string) => string): Promise<void> {
   const manifest = JSON.parse(await readFile("config/site-manifest.json", "utf8")) as {
     surfaces: Array<{ path: string; flags?: { taskbar?: boolean } }>;
   };
@@ -147,7 +142,6 @@ export async function installExplorerChrome(
   console.log(
     `explorer chrome: address bar + task pane on ${dressed} staged pages; ${linked} advertise a Markdown twin; ${twinPaths.length} twin paths handed to the Worker`,
   );
-  return dressPage;
 }
 
 /** Step 1g3: builds /llms-full.txt from the map, writing posts, and staged twins. */

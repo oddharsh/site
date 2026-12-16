@@ -106,7 +106,8 @@ test("every Playwright launch in tools reads its channel from browser-channel.ts
     if (rel === "canary-browsers.ts") continue; // it launches every engine by name; the channel IS its input
     assert.doesNotMatch(src, /channel:\s*"chrome/, `tools/${rel} hardcodes a Chrome channel; use chromeChannel()`);
     if (/chromium\.launch\(/.test(src)) {
-      assert.match(src, /channel: chromeChannel\(\)/, `tools/${rel} launches Chromium without chromeChannel()`);
+      // diffChannel() is the same variable with the headless shell as its default, for checks that diff two builds.
+      assert.match(src, /channel: (chromeChannel|diffChannel)\(\)/, `tools/${rel} launches Chromium without chromeChannel() or diffChannel()`);
       launchers.push(rel);
     }
   }

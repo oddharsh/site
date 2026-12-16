@@ -49,7 +49,7 @@ import { cappedRequestBody, esc } from "./lib/http.ts";
 import { AGENT_SURFACES } from "./lib/site-manifest.ts";
 import { COLS, blank, emit, fit, keys as keyHints, kv, meter, rows, rule, s, table, plainFrame, wrap } from "./lib/tui.ts";
 import type { Line, SpanStyle } from "./lib/tui.ts";
-import { PHOTO_POOL, photoFacets, queryPhotos } from "./photos.ts";
+import { photoCount, photoFacets, queryPhotos } from "./photos.ts";
 import { currentPlaylistId, getTracksSWR } from "./rn.ts";
 import { getCuriusCached } from "./reading.ts";
 import { searchSite } from "./search.ts";
@@ -282,12 +282,11 @@ const dash = (value) => (value === null || value === undefined || value === "" ?
 
 const PANES = {
   async overview(env, _ctx, _request, _state) {
-    // Every source here is module memory or a tiny asset read, deliberately:
-    // the first frame of the flagship app should not wait on Spotify, Curius,
-    // a calendar, or parsing the 213 KB photo metadata archive just to count
-    // published photos (PHOTO_POOL is already bundled in module memory).
-    const [posts, checkpoints] = await Promise.all([readPosts(env), readCheckpoints(env)]);
-    return { posts, photoCount: PHOTO_POOL.length, checkpoints, list: [] };
+    // Every source here is a bundled file or an asset read, deliberately: the
+    // first frame of the flagship app should not wait on Spotify, Curius, or a
+    // calendar. Those load on the pane that shows them, and nowhere else.
+    const [posts, total, checkpoints] = await Promise.all([readPosts(env), photoCount(env), readCheckpoints(env)]);
+    return { posts, photoCount: total, checkpoints, list: [] };
   },
   async writing(env) {
     const posts = await readPosts(env);

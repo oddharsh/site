@@ -5,7 +5,7 @@
 //   bun run build && bun run minify:pick          # stale picks only
 //   bun run minify:pick -- --all                  # every script, e.g. after a spokeshave bump
 //
-// Reads each script's readable twin from .build (the minifier's input), so run
+// Reads each script's type-erased source from .build (the minifier's input), so run
 // a build first. Workstation only: the portfolio and the renamer take about 3.5 minutes cold, and
 // the deploy build replays the result instead (tools/lib/minify-picks.ts says
 // why). Before committing a changed pick, run the Chrome differential:
@@ -23,7 +23,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { engineVersions, minify } from "spokeshave";
 import { renameForBrotli } from "spokeshave/rename";
-import { minifiedScripts } from "./lib/client-assets.ts";
+import { minifiedScripts, minifyInput } from "./lib/client-assets.ts";
 import { enginesFor, freshness, PICKS_PATH, readPicks, renameOptions, renamerDigest, SITE_PIPELINES, codeDigest } from "./lib/minify-picks.ts";
 import type { Picks } from "./lib/minify-picks.ts";
 
@@ -33,8 +33,8 @@ const old = readPicks();
 const picks: Picks = {};
 let changed = 0;
 for (const row of minifiedScripts()) {
-  const source = readFileSync(`.build/public${row.twin}`, "utf8");
-  const state = freshness(old[row.file], source, versions);
+  const source = readFileSync(minifyInput(row.file), "utf8");
+  const state = freshness(old[row.file], source, versions, row.module);
   if (state.kind === "fresh" && !values.all) {
     picks[row.file] = state.pick;
     continue;
@@ -56,6 +56,7 @@ for (const row of minifiedScripts()) {
   picks[row.file] = {
     pipeline: result.pipeline,
     code_sha256: codeDigest(source),
+    module: row.module,
     engines: enginesFor(pipeline, versions, renamed.map),
     renames: renamed.map,
     // undefined, so JSON leaves the key out, when there is no map to tie it to.
