@@ -11,23 +11,22 @@ import { fileURLToPath } from "node:url";
 import { claimFiles, scanHtml, scanTree } from "../../../tools/lib/claims-scan.ts";
 import { CLAIMS, claimTitle, expiresOn, MEASURED_MAX_AGE_DAYS, REGISTRY } from "../claims.ts";
 import { renderBotPage } from "../bot.ts";
+import { renderNowPage } from "../trust.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const genericMatch = (g: { file: string; text: string }, file: string, context: string) =>
   g.file === file && context.toLowerCase().includes(g.text.toLowerCase());
 const isGeneric = (file: string, context: string) => REGISTRY.generic.some((g) => genericMatch(g, file, context));
 const tree = scanTree(ROOT, isGeneric);
-// /bot renders from a template in bot.ts, so its copy is read as served. The
+// /bot and /now render from templates in code, so their copy is read as served. The
 // render waits for a test, because workerd refuses to read a Response body at
 // module scope and this file also runs in test:workerd.
 let scanned: Promise<{ hits: typeof tree.hits; marks: typeof tree.marks }> | undefined;
 const scan = () =>
-  (scanned ??= renderBotPage()
-    .text()
-    .then((html) => {
-      const bot = scanHtml("src/worker/bot.ts (rendered /bot)", html);
-      return { hits: [...tree.hits, ...bot.hits], marks: [...tree.marks, ...bot.marks] };
-    }));
+  (scanned ??= Promise.all([renderBotPage().text(), renderNowPage().text()]).then(([botHtml, nowHtml]) => {
+    const served = [scanHtml("src/worker/bot.ts (rendered /bot)", botHtml), scanHtml("src/worker/trust.ts (rendered /now)", nowHtml)];
+    return { hits: [...tree.hits, ...served.flatMap((s) => s.hits)], marks: [...tree.marks, ...served.flatMap((s) => s.marks)] };
+  }));
 const where = (h: { file: string; line: number }) => `${h.file}:${h.line}`;
 
 test("the scan reads pages, Markdown and code", async () => {

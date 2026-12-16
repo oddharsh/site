@@ -4,7 +4,7 @@ import type { SpanName } from "./lib/span-vocabulary.ts";
 import calWorker from "../../cal/src/index.ts";
 import { cronAround, handleAroundChangesJson, handleAroundJson, handleAroundSnapshot, refreshAroundSnapshot, renderAroundPage } from "./around.ts";
 import { handleBotPage } from "./bot.ts";
-import { renderAboutPage, renderContactPage, renderDevelopersPage, renderPrivacyPage } from "./trust.ts";
+import { renderAboutPage, renderContactPage, renderDevelopersPage, renderNowPage, renderPrivacyPage } from "./trust.ts";
 import { cronCensus, handleCensus, handleCensusJson, handleCensusTable, renderCensusPage } from "./census.ts";
 import { handleCoffeeAvailability } from "./coffee.ts";
 import { handleHit } from "./counter.ts";
@@ -363,6 +363,7 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
 
   "/bot": routeBot,
   "/about": routeTrustPage(renderAboutPage),
+  "/now": routeTrustPage(renderNowPage),
   "/contact": routeTrustPage(renderContactPage),
   "/privacy": routeTrustPage(renderPrivacyPage),
   "/developers": routeTrustPage(renderDevelopersPage),
