@@ -98,6 +98,27 @@ export function controlMisses(must: readonly Metric[] | null, r: Record<Metric, 
   return must.filter((metric) => !r[metric].moved);
 }
 
+/**
+ * One control's readings, and what the last of them missed. A planted control
+ * that misses is read once more: on 2026-12-01 (run 46745137994) a 60 ms
+ * document hold read +62 ms and still failed the sign test, which takes 8 of 9
+ * pairs, so the job called a working instrument blind. A blind one misses the
+ * second reading too. The unplanted control never gets a second reading, since
+ * its one reading is the noise floor, and a reread would hide a floor that moved.
+ * `missed` answers none for a page that could not be read, so that isn't reread.
+ */
+export async function readControl<R>(
+  must: readonly Metric[] | null,
+  read: () => Promise<R>,
+  missed: (r: R) => Metric[],
+): Promise<{ readings: R[]; misses: Metric[] }> {
+  const first = await read();
+  const misses = missed(first);
+  if (must === null || misses.length === 0) return { readings: [first], misses };
+  const second = await read();
+  return { readings: [first, second], misses: missed(second) };
+}
+
 /** One page's paired loads of one metric, base and HEAD in pair order. */
 export type Pairs = { base: readonly number[]; head: readonly number[] };
 
