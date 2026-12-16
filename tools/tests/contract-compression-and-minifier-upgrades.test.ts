@@ -56,3 +56,10 @@ test("html-minify trims block-boundary whitespace, omits tfoot, decodes dagger e
   // Inline siblings must NEVER lose their separating space.
   assert.equal(minifyHtml("<p><span>a</span> <span>b</span></p>"), "<p><span>a</span> <span>b</span>");
 });
+
+test("html-minify keeps the drawn space between text and an inline control", () => {
+  assert.equal(minifyHtml("<p>Press <button>Go</button> to start</p>"), "<p>Press <button>Go</button> to start");
+  assert.equal(minifyHtml("<p>Set <label>Name</label> first</p>"), "<p>Set <label>Name</label> first");
+  assert.equal(minifyHtml("<p>Pick <select><option>a</option></select> pt</p>"), "<p>Pick <select><option>a</select> pt");
+  assert.equal(minifyHtml("<div>before <dialog>x</dialog> after</div>"), "<div>before <dialog>x</dialog> after</div>");
+});

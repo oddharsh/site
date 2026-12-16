@@ -529,7 +529,8 @@
                 }
               },
               "semantic": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Whether semantic ranking was used for this query; false when q is absent or only stopwords."
               },
               "dropped": {
                 "type": "array",

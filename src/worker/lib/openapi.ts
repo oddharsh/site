@@ -217,7 +217,7 @@ export const SCHEMAS: Record<string, Schema> = {
         {
           mode: str(undefined, { enum: ["filters-only", "no-terms", "all-terms", "partial", "no-match"] }),
           terms: arr(str()),
-          semantic: bool(),
+          semantic: bool("Whether semantic ranking was used for this query; false when q is absent or only stopwords."),
           dropped: arr(str(), "Terms dropped as matching nothing; omitted when empty."),
           common: arr(str(), "Terms dropped as too common; omitted when empty."),
         },

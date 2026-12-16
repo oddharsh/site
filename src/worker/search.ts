@@ -7,7 +7,7 @@ import { lunaPage } from "./lib/chrome.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { esc, publicJsonResponse } from "./lib/http.ts";
 import { asRecord } from "./lib/parse.ts";
-import { decodeSearchIndexBin, isSearchIndexBin, searchBinCorpusFor, searchBinRanked } from "./lib/search-index-bin.ts";
+import { decodeSearchIndexBin, searchBinCorpusFor, searchBinRanked } from "./lib/search-index-bin.ts";
 import type { SearchIndexBin } from "./lib/search-index-bin.ts";
 import { compareCodepoints, queryTerms as queryTermsOf, terms } from "./lib/text.ts";
 
@@ -28,7 +28,6 @@ type PreparedRecord = {
 
 type LoadedIndex = { kind: "bin"; index: SearchIndexBin } | { kind: "json"; records: PreparedRecord[] };
 
-const DECODER = new TextDecoder();
 let indexCache: LoadedIndex | null = null;
 
 // Test seam, never called by the worker, like _resetPhotoCaches in photos.ts.
@@ -63,21 +62,20 @@ async function getSearchIndex(env): Promise<LoadedIndex | null> {
     const binResp = await env.ASSETS.fetch("https://assets.local/search-index.bin");
     if (binResp.ok) {
       const buffer = await binResp.arrayBuffer();
-      if (isSearchIndexBin(buffer)) {
+      try {
         const loaded: LoadedIndex = { kind: "bin", index: decodeSearchIndexBin(buffer) };
         indexCache = loaded;
         return loaded;
+      } catch (error) {
+        // A damaged file, or one an older or newer encoder wrote. The JSON
+        // beside it holds the same corpus.
+        console.error("search: search-index.bin unreadable, reading search-index.json instead", error);
       }
-      // A URL-ignoring test stub returns search-index.json bytes for any path.
-      // Parse the buffer we already read so we do not issue a second fetch.
-      const loaded = prepareJsonRecords(JSON.parse(DECODER.decode(buffer)));
-      if (loaded) indexCache = loaded;
-      return loaded;
+    } else if (binResp.status !== 404) {
+      // A 404 means only the JSON was staged (local dev, fixtures). Any other
+      // error is transient, so fail without a second fetch or an empty cache.
+      return null;
     }
-    // Only fall back to search-index.json when the binary asset is absent (404):
-    // local dev and fixtures that only stage JSON. Transient errors (e.g. 503)
-    // must fail cleanly without a second fetch or pinning an empty cache.
-    if (binResp.status !== 404) return null;
     const jsonResp = await env.ASSETS.fetch("https://assets.local/search-index.json");
     if (!jsonResp.ok) return null;
     const loaded = prepareJsonRecords(await jsonResp.json());

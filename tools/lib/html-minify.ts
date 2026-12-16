@@ -480,9 +480,13 @@ export function minifyHtml(src: string): string {
   }
 
   // Whitespace: trim at the edges of layout and content elements (and adjacent
-  // to blockish siblings, where HTML/CSS collapses whitespace to zero), and
-  // drop whitespace-only runs between a layout element's children.
+  // to block-level siblings, where HTML/CSS collapses whitespace to zero), and
+  // drop whitespace-only runs between a layout element's children. LAYOUT and
+  // CONTENT hold inline-level elements too (button, label, select), and the
+  // space beside one of those is drawn. A closed dialog isn't drawn at all, so
+  // the space beside it separates the words on either side.
   const isBlockish = (tag: string | undefined) => !tag || LAYOUT.has(tag) || CONTENT.has(tag);
+  const isBlockSibling = (tag: string | undefined) => tag !== undefined && tag !== "dialog" && P_CLOSERS.has(tag);
   let html = "";
   for (let k = 0; k < out.length; k++) {
     const tok = out[k];
@@ -498,8 +502,8 @@ export function minifyHtml(src: string): string {
       ? isBlockish(tok.parent)
       : prev.kind === "open"
         ? prev.tag === tok.parent && isBlockish(tok.parent)
-        : prev.kind === "close" && isBlockish(prev.tag);
-    const trimEnd = !next ? isBlockish(tok.parent) : next.kind === "close" ? isBlockish(tok.parent) : next.kind === "open" && isBlockish(next.tag);
+        : prev.kind === "close" && isBlockSibling(prev.tag);
+    const trimEnd = !next ? isBlockish(tok.parent) : next.kind === "close" ? isBlockish(tok.parent) : next.kind === "open" && isBlockSibling(next.tag);
     if (trimStart && s.charCodeAt(0) === 32) s = s.slice(1);
     if (trimEnd && s.length > 0 && s.charCodeAt(s.length - 1) === 32) s = s.slice(0, -1);
     html += s;

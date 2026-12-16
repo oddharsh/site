@@ -106,7 +106,8 @@ a.chip.no:hover { background: var(--grey-88); }
 /* ── text-box-trim demo ──────────────────────────────────────────────── */
 .tb-grid, .fs-grid, .sy-grid, .hdr-grid, .san-grid, .ce-grid, .si-grid, .mt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
 @media (max-width: 520px) { .tb-grid, .fs-grid, .sy-grid, .hdr-grid { grid-template-columns: 1fr; } }
-.tb-cap, .fs-cap, .tb-line {
+.tb-cap, .fs-cap { font-size: var(--text-micro); color: var(--grey-48); margin: 0 0 4px; }
+.tb-line {
   font-family: var(--font-caption); font-size: 26px; line-height: 2.4;
   /* inline-block (NOT inline) so the highlight fills the element's BOX, which
      includes the line-height's half-leading. an inline background only paints

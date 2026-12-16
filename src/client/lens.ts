@@ -1050,7 +1050,7 @@
   }
   function agentTrace() {
     if (!panelsMod) {
-      void loadPanels();
+      if (!panelsFailed) void loadPanels();
       return "";
     }
     return panelsMod.agentTrace(panelsCtx());
@@ -1437,7 +1437,7 @@
   // Wire tab's CDP session already does.
   function webmcpSection() {
     if (!panelsMod) {
-      void loadPanels();
+      if (!panelsFailed) void loadPanels();
       return "";
     }
     return panelsMod.webmcpSection(panelsCtx());
@@ -1799,6 +1799,12 @@
     }
   }
 
+  // A failed island import stays failed across renders, because its own catch
+  // re-renders and would otherwise retry forever. Picking a view or tab retries.
+  function retryFailedIslands() {
+    panelsFailed = readinessFailed = deltaFailed = false;
+  }
+
   // View and lens switches only replace content inside the existing page window,
   // so they apply it directly. A same-document View Transition was tried and
   // dropped: it had to be defused case by case (setVsChrome flipped its flag
@@ -1806,6 +1812,7 @@
   // turned the animation off outright), so every caller was already steering
   // toward no transition.
   function setView(v, writeHistory?: any) {
+    retryFailedIslands();
     if (["both", "human", "machine", "browser", "delta"].indexOf(v) < 0) v = "both";
     view = v;
     try {
@@ -1826,6 +1833,7 @@
     }
   }
   function setLens(l, writeHistory?: any) {
+    retryFailedIslands();
     lens = l;
     if (writeHistory !== false) syncUrl(true);
     [].forEach.call(document.querySelectorAll(".lx-tab"), (b) => {

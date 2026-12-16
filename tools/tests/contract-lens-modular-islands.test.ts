@@ -8,7 +8,7 @@
 //      browser globals, escapes third-party strings, and preserves Delta's
 //      stage-chaining and Readiness's level-note/not-applicable rules.
 //   3. src/worker/lens.ts re-exports every modularized sibling seam cleanly.
-import { assert, test } from "./contract-shared.ts";
+import { assert, readFileSync, test } from "./contract-shared.ts";
 import { esc } from "../../src/worker/lib/http.ts";
 import { hashOrder, minifiedScripts } from "../lib/client-assets.ts";
 import { agentTrace, lensAI, lensDiscovery, lensFocus, lensStructured, lensTerms, machineBrief, webmcpSection } from "../../src/client/lens-panels.ts";
@@ -222,4 +222,64 @@ test("lens-delta chains stages and lens-vs renders both columns with deferred st
   );
   assert.ok(vs.includes("a.test") && vs.includes("b.test"));
   assert.ok(vs.includes("deferred to stay under the subrequest cap"));
+});
+
+// lens.ts is one IIFE over the DOM, so this runs the island loaders lifted out
+// of it, with import() and renderMachine() stubbed. renderMachine() calls
+// agentTrace() as the Machine view does.
+test("a failed island import stops re-requesting until the visitor picks a view or tab", async () => {
+  const client = readFileSync("./src/client/lens.ts", "utf8");
+  const lift = (name: string) => {
+    const found = client.match(new RegExp(`^  function ${name}\\([\\s\\S]*?\\n  \\}\\n`, "m"))?.[0];
+    assert.ok(found, `${name}() is where this test reads it`);
+    return found;
+  };
+  const loaders = client.match(/^ {2}var panelsMod:[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
+  assert.ok(loaders, "the island loaders are where this test reads them");
+  const source = new Bun.Transpiler({ loader: "ts" }).transformSync(
+    `var data = {}, lens = "anatomy", view = "machine", readerData = null, wireData = null, uiKit = {};
+     function esc(s) { return s; }
+     function renderMachine() { onRender(); agentTrace(); webmcpSection(); }
+     ${loaders.replace(/\bimport\(/g, "fakeImport(")}
+     ${lift("webmcpSection")}
+     ${lift("retryFailedIslands")}
+     globalThis.__lensIslands = { loadPanels, renderMachine, panelPending, retryFailedIslands };`,
+  );
+  const requested: string[] = [];
+  let renders = 0;
+  let online = false;
+  const fakeImport = async (path: string) => {
+    requested.push(path);
+    if (!online) throw new TypeError("Failed to fetch dynamically imported module");
+    return { agentTrace: () => "trace", webmcpSection: () => "webmcp" };
+  };
+  const scope = globalThis as typeof globalThis & { __lensIslands?: any };
+  // Past 20 renders the loop is proven; throwing ends it so a red run finishes.
+  const onRender = () => {
+    if (++renders > 20) throw new Error("render loop");
+  };
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
+  new Function("fakeImport", "onRender", source)(fakeImport, onRender);
+  const islands = scope.__lensIslands;
+  delete scope.__lensIslands;
+
+  islands.renderMachine();
+  // loadPanels() hands back the request already in flight, which settles after
+  // its own handler has re-rendered.
+  let inFlight = islands.loadPanels();
+  await inFlight;
+  assert.deepEqual(requested, ["/lens-panels.js"], "one failure is one request");
+  assert.equal(renders, 2, "the first render, then one to show the failure");
+  assert.match(islands.panelPending("Terms"), /Could not load Terms/);
+
+  online = true;
+  islands.retryFailedIslands();
+  assert.match(islands.panelPending("Terms"), /Loading Terms/);
+  inFlight = islands.loadPanels();
+  await inFlight;
+  assert.deepEqual(requested, ["/lens-panels.js", "/lens-panels.js"], "picking a tab asks once more");
+
+  const retry = lift("retryFailedIslands");
+  for (const flag of ["panelsFailed", "readinessFailed", "deltaFailed"]) assert.ok(retry.includes(flag), `${flag} is cleared`);
+  for (const name of ["setView", "setLens"]) assert.match(lift(name), /^ {4}retryFailedIslands\(\);$/m, `${name}() retries`);
 });

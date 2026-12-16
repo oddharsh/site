@@ -221,4 +221,41 @@ test("searchSite loads search-index.bin first in one fetch and falls back to JSO
   assert.equal(jsonRes.total, 1);
   assert.equal(jsonRes.results[0].url, "/alpha");
   assert.deepEqual(fallbackPaths, ["/search-index.bin", "/search-index.json"]);
+
+  // 3) Binary asset present but unreadable -> logged, then the JSON answers.
+  const otherVersion = bin.slice();
+  new Uint32Array(otherVersion.buffer, 0, 2)[1] += 1;
+  const logged: unknown[][] = [];
+  const consoleError = console.error;
+  console.error = (...args: unknown[]) => void logged.push(args);
+  try {
+    for (const [why, body] of [
+      ["another version's header", otherVersion],
+      ["a body cut off after the header", bin.slice(0, 64)],
+    ] as const) {
+      _resetSearchIndex();
+      logged.length = 0;
+      const res = await searchSite(
+        {
+          ASSETS: {
+            async fetch(input: Request | string) {
+              const path = new URL(input instanceof Request ? input.url : input).pathname;
+              return path === "/search-index.bin" ? new Response(body) : Response.json({ records });
+            },
+          },
+        },
+        "brotli",
+        5,
+      );
+      assert.deepEqual(
+        res.results.map((r) => r.url),
+        ["/alpha"],
+        why,
+      );
+      assert.equal(logged.length, 1, `${why} is logged once`);
+    }
+  } finally {
+    console.error = consoleError;
+    _resetSearchIndex();
+  }
 });
