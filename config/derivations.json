@@ -190,7 +190,7 @@
       },
       "regenerate": "bun tools/photos/gen-desktop-partial.ts",
       "recorded": {
-        "inputs": "6534f48ebda3ea8b5bbc2b17c877c7408b1258233967fe1747bc041a21749212",
+        "inputs": "9f38ee8e2c53c121dedf513b234c3fb093cd8778a3215a02b2634474a3121052",
         "count": 2
       }
     },

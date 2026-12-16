@@ -69,4 +69,9 @@ export const OG_PAGE_DIRS = [
       "A Windows XP Advanced settings list of macOS defaults, grouped into folders for " +
       "Keyboard, Trackpad and Appearance, every box ticked and each row showing its factory value.",
   },
+  {
+    id: "friends",
+    dir: "friends",
+    alt: "A Windows XP Address Book listing people by name, web page and a short note about each.",
+  },
 ];

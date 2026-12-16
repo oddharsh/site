@@ -428,6 +428,7 @@ const PREFIX_HANDLERS: Record<PrefixLabel, RouteHandler> = {
   "/pixel-peeper/<page>": routeStaticPage,
   "/access": routeStaticPage,
   "/dotfiles": routeStaticPage,
+  "/friends": routeStaticPage,
   "/a/<asset>": routeShellAsset,
 };
 

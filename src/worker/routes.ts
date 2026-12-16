@@ -434,6 +434,12 @@ export const PREFIX_ROUTES = [
     claim: ["/dotfiles", "/dotfiles/*"],
   },
   {
+    label: "/friends",
+    match: (pathname: string) => pathname === "/friends" || pathname.startsWith("/friends/"),
+    probe: "/friends",
+    claim: ["/friends", "/friends/*"],
+  },
+  {
     // the content-hashed shell, worker-first to hand out the q11 twin. The `.br`
     // suffix is excluded so the twin itself stays a plain static asset.
     label: "/a/<asset>",
