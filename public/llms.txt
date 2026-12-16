@@ -216,7 +216,7 @@ Errors are JSON with at least an `error` sentence, and most add a `code`.
 - [/search.json](https://aadhar.sh/search.json?q=fhe&limit=3) (`searchSite`):
   Search the site. Lexical search over the public pages, writing, garage notes
   and utility descriptions. Use it to find a page by topic before fetching
-  that page's Markdown twin.
+  that page's Markdown twin, or /ask to get the matching passages themselves.
 - [/ask](https://aadhar.sh/ask?query=how+does+the+site+sign+requests&streaming=0)
   (`askSite`): Ask a natural-language question (NLWeb). NLWeb's REST endpoint
   over the same corpus as /search.json. Streaming is on by default, per the
@@ -225,7 +225,9 @@ Errors are JSON with at least an `error` sentence, and most add a `code`.
   among every page on the site, so a page can answer a question it shares no
   word with; score is then the probability Clef puts on that page. When Clef
   is slow, unavailable or past its 20 questions per caller per minute, ranking
-  falls back to lexical and _meta.ranking says which ran. Descriptions are
+  falls back to lexical and _meta.ranking says which ran. The passages field
+  quotes up to 6 excerpts of the site's Markdown, best first, chosen across
+  every page rather than only the top results. Descriptions and passages are
   extractive: this origin runs no generative model, so it never writes an
   answer, and mode=summarize or generate is refused by name. The same answer
   is the ask tool on /mcp.

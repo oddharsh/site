@@ -5,6 +5,9 @@ import { lstat, mkdir, readdir, readFile, readlink, writeFile } from "node:fs/pr
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { stripRawText } from "./lib/html-raw-text.ts";
 import { readDocument } from "./lib/html-to-md.ts";
+import { mdToHtml } from "../src/client/garage/md-to-html.ts";
+import { twinBody } from "../src/worker/lib/passages.ts";
+import type { PassageSource } from "../src/worker/lib/passages.ts";
 import type { SearchRecord } from "../src/worker/search.ts";
 export type { SearchRecord } from "../src/worker/search.ts";
 
@@ -190,18 +193,36 @@ async function walk(dir: string): Promise<string[]> {
   return out;
 }
 
+// A Markdown twin as the plain prose the other records hold: parsed back to
+// HTML by the /garage/round-trip parser, then read the way a page is.
+function twinText(markdown: string, read: typeof readDocument): string {
+  return read(`<!doctype html><html><body><main>${mdToHtml(twinBody(markdown))}</main></body></html>`, { format: "text" }).body;
+}
+
+/** Reads the twins of a staged tree, for buildSearchIndex's `twin`. */
+export const stagedTwins = (publicDir: string) => (url: string) =>
+  readFile(join(publicDir, url === "/" ? "index.md" : `${url.slice(1)}.md`), "utf8").catch(() => null);
+
 /**
  * The whole corpus, as the payload /search-index.json carries. A pure function
  * of committed bytes (the three ROOTS plus site-manifest.json), which is why
  * step 1i of the build calls this instead of a checked-in file existing at all.
+ *
+ * `twin` returns a page's Markdown twin, or null. The pages the Worker renders
+ * have no file for the walk to read, so until 2026-12-15 they were indexed as
+ * their title and description alone: /about held 111 characters and /privacy
+ * 146, and neither could answer a question about what it says. Their text now
+ * comes from the twin, as does any walked page whose source holds no prose
+ * (/garage/round-trip, filled in at build).
  */
 export async function buildSearchIndex(
   root = ".",
-  { read = readDocument }: { read?: typeof readDocument } = {},
+  { read = readDocument, twin = async () => null }: { read?: typeof readDocument; twin?: (url: string) => Promise<string | null> } = {},
 ): Promise<{ version: number; generatedAt: string; records: SearchRecord[] }> {
   const records: SearchRecord[] = [];
   for (const [url, title, description, kind] of await manualRecords(root)) {
-    records.push({ url, title, description, text: `${title} ${description}`, kind });
+    const markdown = await twin(url);
+    records.push({ url, title, description, text: (markdown && twinText(markdown, read)) || `${title} ${description}`, kind });
   }
   for (const source of ROOTS) {
     const dir = join(root, source.dir);
@@ -212,7 +233,8 @@ export async function buildSearchIndex(
       if (!/\.(?:html|md|txt)$/i.test(rel)) continue;
       const raw = await readFile(file, "utf8");
       const doc = rel.endsWith(".html") ? read(raw, { format: "text" }) : null;
-      const text = doc ? doc.body : stripMarkup(raw);
+      const markdown = doc && !doc.body ? await twin(url) : null;
+      const text = markdown ? twinText(markdown, read) : doc ? doc.body : stripMarkup(raw);
       // A generated app shell can have metadata without authored body prose
       // (Pixel Peeper). Its title and description must still be searchable.
       if (!text && !doc?.title && !doc?.description) continue;
@@ -227,6 +249,21 @@ export async function buildSearchIndex(
   }
   const byUrl = new Map(records.map((record) => [record.url, record]));
   return { version: 1, generatedAt: "source-tree", records: [...byUrl.values()].sort((a, b) => a.url.localeCompare(b.url)) };
+}
+
+/**
+ * What /passages.pack quotes: every Markdown twin in a staged tree, the resume,
+ * which ships as committed Markdown, and the writing posts, whose plain text is
+ * the source. `twins` is the twin paths the build holds. Wider than the search
+ * index on purpose, since a passage costs the page ranking nothing.
+ */
+export async function passageSources(publicDir: string, twins: Iterable<string>): Promise<PassageSource[]> {
+  const files = new Map([...twins].map((file) => [file, file === "/index.md" ? "/" : file.slice(0, -".md".length)]));
+  files.set("/resume.md", "/resume.md");
+  for (const name of await readdir(join(publicDir, "writing"))) if (name.endsWith(".txt")) files.set(`/writing/${name}`, `/writing/${name.slice(0, -4)}`);
+  return Promise.all(
+    [...files].sort(([a], [b]) => a.localeCompare(b)).map(async ([file, url]) => ({ url, text: await readFile(join(publicDir, file), "utf8") })),
+  );
 }
 
 // Follow a symlink chain by hand to the path a write would LAND on, dangling
@@ -247,7 +284,7 @@ export async function linkTarget(path: string): Promise<string> {
 // where /search is otherwise a build-only surface (see the note at the top).
 async function main() {
   const outDir = process.argv[2] || ".build/public";
-  const payload = await buildSearchIndex(".");
+  const payload = await buildSearchIndex(".", { twin: stagedTwins(outDir) });
   await mkdir(outDir, { recursive: true });
   const out = join(outDir, "search-index.json");
 

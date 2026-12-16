@@ -50,7 +50,7 @@
     {
       "name": "ask",
       "title": "Ask",
-      "description": "Ask aadhar.sh a natural-language question and get NLWeb-shaped results: for each match a url, name, site, score (0-100), description, and a schema.org schema_object. Retrieval is lexical over the site's own corpus and descriptions are extractive, so this returns the passages that answer the question rather than a written answer. mode=summarize and mode=generate are refused by name: this origin runs no language model.",
+      "description": "Ask aadhar.sh a natural-language question and get NLWeb-shaped results: for each match a url, name, site, score (0-100), description, and a schema.org schema_object, plus `passages`: up to 6 excerpts of the site's own Markdown, chosen across every page. Read those for the answer and cite their url. Nothing here is a written answer: mode=summarize and mode=generate are refused, since this origin runs no language model.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -180,6 +180,27 @@
               ]
             }
           },
+          "passages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "format": "uri-reference",
+                  "description": "The page it came from, which may be outside `results`."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Markdown quoted from the page, up to 1,800 characters."
+                }
+              },
+              "required": [
+                "url",
+                "text"
+              ]
+            }
+          },
           "_meta": {
             "type": "object",
             "properties": {
@@ -234,7 +255,7 @@
     {
       "name": "search_site",
       "title": "Search Site",
-      "description": "Search the public pages, writing, garage notes, and utility descriptions on aadhar.sh by keyword. Returns ranked hits, each with a url, title, kind and snippet. Use it to find a page on this site; use ask when you want NLWeb's result shape with a schema.org object per hit.",
+      "description": "Search the public pages, writing, garage notes, and utility descriptions on aadhar.sh by keyword. Returns ranked hits, each with a url, title, kind and snippet, and `passages`: up to 6 excerpts of the site's own Markdown that best match, each with its url. Use it to find a page or a fact on this site; use ask when you want NLWeb's result shape with a schema.org object per hit.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -301,6 +322,28 @@
                 "kind"
               ]
             }
+          },
+          "passages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "format": "uri-reference",
+                  "description": "The page it came from, which may be outside `results`."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Markdown quoted from the page, up to 1,800 characters."
+                }
+              },
+              "required": [
+                "url",
+                "text"
+              ]
+            },
+            "description": "From the MCP search_site tool only; /search.json leaves it out."
           }
         },
         "required": [

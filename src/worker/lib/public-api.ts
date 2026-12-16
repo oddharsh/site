@@ -138,7 +138,7 @@ export const OPERATIONS: readonly Operation[] = [
     tags: ["search"],
     summary: "Search the site",
     description:
-      "Lexical search over the public pages, writing, garage notes and utility descriptions. Use it to find a page by topic before fetching that page's Markdown twin.",
+      "Lexical search over the public pages, writing, garage notes and utility descriptions. Use it to find a page by topic before fetching that page's Markdown twin, or /ask to get the matching passages themselves.",
     parameters: [
       q("q", str(undefined, { maxLength: SEARCH_LIMITS.queryMax }), "Search terms. Stopwords are dropped and at most 12 terms are used.", true),
       q("limit", int(undefined, { minimum: 1, maximum: SEARCH_LIMITS.limitMax, default: SEARCH_LIMITS.limitDefault }), `Maximum results. ${CLAMPED}`),
@@ -152,7 +152,7 @@ export const OPERATIONS: readonly Operation[] = [
     operationId: "askSite",
     tags: ["search"],
     summary: "Ask a natural-language question (NLWeb)",
-    description: `NLWeb's REST endpoint over the same corpus as /search.json. Streaming is on by default, per the protocol: a bare GET is a server-sent event stream, and streaming=0 returns one JSON body. Results are ranked by Clef, a decision model that chooses among every page on the site, so a page can answer a question it shares no word with; score is then the probability Clef puts on that page. When Clef is slow, unavailable or past its ${askRanked} questions per caller per minute, ranking falls back to lexical and _meta.ranking says which ran. Descriptions are extractive: this origin runs no generative model, so it never writes an answer, and mode=summarize or generate is refused by name. The same answer is the ask tool on /mcp.`,
+    description: `NLWeb's REST endpoint over the same corpus as /search.json. Streaming is on by default, per the protocol: a bare GET is a server-sent event stream, and streaming=0 returns one JSON body. Results are ranked by Clef, a decision model that chooses among every page on the site, so a page can answer a question it shares no word with; score is then the probability Clef puts on that page. When Clef is slow, unavailable or past its ${askRanked} questions per caller per minute, ranking falls back to lexical and _meta.ranking says which ran. The passages field quotes up to 6 excerpts of the site's Markdown, best first, chosen across every page rather than only the top results. Descriptions and passages are extractive: this origin runs no generative model, so it never writes an answer, and mode=summarize or generate is refused by name. The same answer is the ask tool on /mcp.`,
     parameters: [
       q("query", str(), "The question.", true),
       q("streaming", str(undefined, { default: "1" }), "0, false, no or off returns one JSON body. Any other value, or none, streams text/event-stream."),
