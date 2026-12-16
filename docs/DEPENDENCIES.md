@@ -456,7 +456,7 @@ does not make a failed write safe to ignore.
   same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
   585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
   if `bun.lock` resolves a second workerd version.
-- @cloudflare/config 1.1.1 is the exact root pin for the helpers
+- @cloudflare/config 1.2.0 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
