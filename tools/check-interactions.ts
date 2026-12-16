@@ -43,8 +43,10 @@
 // only a click. Three of them must fail their own reading and no other, which
 // proves the keyboard readings pass a control that is fine. Two more sit in
 // content-visibility folds that render late, one after 600 ms and one never:
-// the first must read its name and the second must not. A reading that
-// misses its plant exits 2 ("blind").
+// the first must read its name and the second must not. The last four test the
+// ORDER the sweep presses in: a button that throws only while the slider before
+// it still holds its default, and a button that an earlier one hides (gotcha
+// 142). A reading that misses its plant exits 2 ("blind").
 import { chromium } from "playwright-core";
 import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core";
 import { readFileSync } from "node:fs";
@@ -478,15 +480,86 @@ const context = (browser: Awaited<ReturnType<typeof chromium.launch>>) =>
     permissions: ["clipboard-read", "clipboard-write"],
   });
 
-/** Every reading for one control: what a keyboard and a screen reader get, then what a press causes. */
-async function read(page: Page, cdp: CDPSession, control: Control, errors: string[]): Promise<{ outcome: Outcome; reached: Reach; failed: Verdict[] } | null> {
-  const reached = await reach(page, cdp, control);
-  const outcome = await operate(page, control, errors);
+type Reading = { outcome: Outcome; reached: Reach; failed: Verdict[] };
+
+/** Every reading for one control: what a keyboard and a screen reader get, then what a press causes. Null when it isn't there to read. */
+async function read(page: Page, cdp: CDPSession, control: Control, errors: string[]): Promise<Reading | null> {
+  let reached: Reach | null;
+  let outcome: Outcome;
+  try {
+    reached = await reach(page, cdp, control);
+    outcome = await operate(page, control, errors);
+  } catch (e) {
+    // /lens redraws its snapshot button on its own schedule, and a redraw
+    // between the visibility test and the scroll left the scroll waiting 30 s
+    // for a node that was gone, then ended the sweep (2 of 6 runs, 2026-12-15).
+    if (await page.locator(`[data-act=${JSON.stringify(control.key)}]`).count()) throw e;
+    return null;
+  }
   if (outcome.gone || !reached) return null;
   const failed = [...reachVerdicts(reached), ...verdicts(outcome)];
   if (control.kind === "press" && !reached.native && reached.focusable && !outcome.left && !(await answersKeys(page, control))) failed.push("key");
   return { outcome, reached, failed };
 }
+
+type Arrival = Awaited<ReturnType<typeof open>> & { found: Control[] };
+
+/**
+ * Operates every control found on a page, buttons first. In document order a
+ * slider sitting above its button was moved before the press, so no button was
+ * ever pressed at the state a visitor meets, and /lwe/fuse shipped a crash that
+ * way (gotcha 142). A control an earlier press hid is read on a fresh page, as
+ * is the one after a control that left the page or widened it.
+ *
+ * A fresh page for every control is the stricter rule, and took 555 to 752 s
+ * where this order took 220 to 252 s and document order 203 to 283 s
+ * (2026-12-15, 73 pages, two rounds on a loaded Mac). So a button that breaks
+ * only before ANOTHER BUTTON has been pressed can still be missed here.
+ */
+async function* walk(arrive: () => Promise<Arrival>, first: Arrival): AsyncGenerator<{ control: Control; reading: Reading | null }> {
+  let at = first;
+  let fresh = true;
+  const again = async () => {
+    await at.page.close();
+    at = await arrive();
+    fresh = true;
+  };
+  const found = first.found.slice(0, PER_PAGE);
+  for (const control of [...found.filter((c) => c.kind === "press"), ...found.filter((c) => c.kind !== "press")]) {
+    let reading = await read(at.page, at.cdp, control, at.errors);
+    if (!reading && !fresh) {
+      await again();
+      reading = await read(at.page, at.cdp, control, at.errors);
+    }
+    fresh = false;
+    yield { control, reading };
+    if (reading?.outcome.left || reading?.outcome.scroll.length) await again();
+  }
+  await at.page.close();
+}
+
+/** Four controls in one row, for the order walk() presses them in. */
+const plantOrder = (page: Page) =>
+  page.evaluate(() => {
+    document
+      .querySelector("main")
+      ?.insertAdjacentHTML(
+        "beforeend",
+        '<p id="plant-order"><input type="range" id="p-level" aria-label="level" min="0" max="12" value="7"><button type="button" id="p-default">default</button>' +
+          '<button type="button" id="p-hides">hides</button><button type="button" id="p-hidden">hidden</button></p>',
+      );
+    const level = document.querySelector<HTMLInputElement>("#p-level");
+    const button = document.getElementById("p-default");
+    button?.addEventListener("click", () => {
+      if (level?.value === level?.defaultValue) throw new Error("planted");
+      button.setAttribute("data-pressed", "");
+    });
+    const hidden = document.getElementById("p-hidden");
+    document.getElementById("p-hides")?.addEventListener("click", () => hidden?.setAttribute("hidden", ""));
+    hidden?.addEventListener("click", () => {
+      throw new Error("planted");
+    });
+  });
 
 async function controls(ctx: BrowserContext, base: string) {
   const { page, errors, cdp } = await open(ctx, `${base}/search`);
@@ -569,6 +642,22 @@ async function controls(ctx: BrowserContext, base: string) {
   // Last, since it leaves the page wide for whatever is read after it.
   await expect("p-wide", "scroll");
   await page.close();
+  const arrive = async () => {
+    const at = await open(ctx, `${base}/search`);
+    await plantOrder(at.page);
+    return { ...at, found: await controlsIn(at.page, "#plant-order") };
+  };
+  const got = new Map<string, Verdict[] | undefined>();
+  for await (const { control, reading } of walk(arrive, await arrive())) got.set(control.key.replace(/^\w+#([\w-]+).*/, "$1"), reading?.failed);
+  for (const [id, want] of [
+    ["p-level", []],
+    ["p-default", ["error"]],
+    ["p-hides", []],
+    ["p-hidden", ["error"]],
+  ] as const) {
+    if (JSON.stringify(got.get(id)) !== JSON.stringify(want))
+      blind.push(`order: the planted #${id} should read ${JSON.stringify(want)} and read ${JSON.stringify(got.get(id))}`);
+  }
   return blind;
 }
 
@@ -581,8 +670,12 @@ async function sweep(ctx: BrowserContext, base: string) {
   const queue = [...paths];
   const worker = async () => {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
-      let { page, errors, cdp } = await open(ctx, base + path);
-      const found = await controlsIn(page, "main");
+      const arrive = async () => {
+        const at = await open(ctx, base + path);
+        return { ...at, found: await controlsIn(at.page, "main") };
+      };
+      const first = await arrive();
+      const { page, found } = first;
       if (values.list) {
         notes.push(`${String(found.length).padStart(3)}  ${path}`);
         await page.close();
@@ -591,9 +684,11 @@ async function sweep(ctx: BrowserContext, base: string) {
       if (found.length > PER_PAGE) notes.push(`${path} has ${found.length} controls; the first ${PER_PAGE} were operated`);
       const allowed = budget[path] ?? {};
       const used = new Set<string>();
-      for (const control of found.slice(0, PER_PAGE)) {
-        const reading = await read(page, cdp, control, errors);
-        if (!reading) continue;
+      for await (const { control, reading } of walk(arrive, first)) {
+        if (!reading) {
+          notes.push(`${path}  ${authoredKey(control.key)} was gone from a fresh page too, so it was not operated`);
+          continue;
+        }
         const { outcome, reached, failed } = reading;
         operated++;
         const named = authoredKey(control.key);
@@ -623,12 +718,6 @@ async function sweep(ctx: BrowserContext, base: string) {
                         : `${control.kind === "press" ? "pressing" : "changing"} it caused nothing`;
           failures.push(`FAIL  ${verdict.padEnd(6)} ${path}  ${named}: ${detail}`);
         }
-        // A control that left the page, or widened it, gets a fresh page for the next one.
-        if (outcome.left || outcome.scroll.length) {
-          await page.close();
-          ({ page, errors, cdp } = await open(ctx, base + path));
-          await controlsIn(page, "main");
-        }
       }
       // An unused allowance is reported, except for "dead". Anything the page
       // does on its own while a button is being read (a clock, a late fetch)
@@ -640,7 +729,6 @@ async function sweep(ctx: BrowserContext, base: string) {
           if (verdict !== "dead" && !used.has(`${key}\n${verdict}`)) stale.push(`${path}  ${key} is allowed ${verdict} and did not need it`);
         }
       }
-      await page.close();
     }
   };
   await Promise.all(Array.from({ length: PARALLEL }, worker));
@@ -679,7 +767,7 @@ try {
       for (const line of failures) console.log(line);
       for (const line of stale) console.log(`STALE ${line}: drop it from config/interaction-budget.json`);
       console.log(
-        `act:check: ${operated} control(s) operated on ${paths.length} pages at 390px, ${failures.length} failure(s), ${stale.length} stale exception(s); all ten planted controls were caught.`,
+        `act:check: ${operated} control(s) operated on ${paths.length} pages at 390px, ${failures.length} failure(s), ${stale.length} stale exception(s); all fourteen planted controls read as planted.`,
       );
       code = failures.length || stale.length ? 1 : 0;
     }

@@ -968,7 +968,9 @@ await Promise.all([
 // Start large static binary twins early (e.g. the 1.76 MB AV2 WASM decoder) so
 // their single-stream q11 encode overlaps with steps 1–8 instead of stalling
 // the text-twins phase at the end of a cold/CI build.
-for (const rel of (await readdir(`${OUT}/public`, { recursive: true })).filter((r) => /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.wasm$/.test(r))) {
+for (const rel of (await readdir(`${OUT}/public`, { recursive: true })).filter((r) =>
+  /^(?:garage|lwe|pixel-peeper|access|dotfiles|friends)\/.+\.wasm$/.test(r),
+)) {
   readFile(`${OUT}/public/${rel}`).then(twinHeadStart, () => {});
 }
 
@@ -1475,6 +1477,7 @@ phase("1e photos + bot");
   const trustSizes: string[] = [];
   for (const [name, render, marker] of [
     ["about", trust.renderAboutPage, "Archetype"],
+    ["now", trust.renderNowPage, trust.nowPageRecord().day],
     ["contact", trust.renderContactPage, trust.CONTACT_EMAIL],
     ["privacy", trust.renderPrivacyPage, "serendipity-uid"],
     ["developers", trust.renderDevelopersPage, "/openapi.json"],
@@ -3400,8 +3403,8 @@ phase("text twins");
     // section prefixes, worker-first for the pages. Text, data, the section's own
     // scripts (/lwe/ask.js, /garage/md-to-html.js) and the readable
     // .src.html twins, all through serveStaticPage's extension branch (hasStaticTwin).
-    /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.(?:md|txt|xml|json|js|css|wasm)$/,
-    /^(?:garage|lwe|pixel-peeper|access|dotfiles)\/.+\.src\.html$/, // dotfiles joined 2026-10-01: served:check found its twin 307ing
+    /^(?:garage|lwe|pixel-peeper|access|dotfiles|friends)\/.+\.(?:md|txt|xml|json|js|css|wasm)$/,
+    /^(?:garage|lwe|pixel-peeper|access|dotfiles|friends)\/.+\.src\.html$/, // dotfiles joined 2026-10-01: served:check found its twin 307ing
     /^writing\/[^/]+\.(?:json|txt|xml)$/, // /writing/* is worker-first for the slug route
     /^images\/(?:meta\/)?[^/]+\.json$/, // the data indexes and the per-photo meta
     /^[^/]+\.md$/, // root-level Markdown twins, "/*.md"

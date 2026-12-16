@@ -228,6 +228,10 @@ test("test-inputs: the runner's discovery walk is no input, and the test's own l
     `500 getdents64(12</repo/src/pages>, 0x55d0 /* 12 entries */, 32768) = 384`,
   ].join("\n");
   const found = accesses(log, ROOT, "/repo/tools/tests/x.test.ts");
+  const x = "tools/tests/x.test.ts",
+    map: InputMap = { commit: "abc", files: { [x]: entry(found, new Set([...TRACKED, x]), ROOT) } };
+  const added = (path: string) => select(map, [x], { paths: [path], moved: [path] }).why[x];
+  assert.equal(added("src/pages/b.html"), "lists src/pages", "a test that lists a directory was skipped when an entry was added there");
   assert.deepEqual(
     found.filter((a) => a.startup && a.listed).map((a) => a.path),
     ["/repo/src/dict", "/repo/src/content"],

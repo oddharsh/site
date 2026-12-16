@@ -313,6 +313,7 @@ for (const file of (await readdir(join(ROOT, "src/pages"), { recursive: true }))
     "/garage/dyno/pulls.html": async () => (await worker("dyno.ts")).handleDynoPulls(get("/garage/dyno/pulls.html"), env, ctx),
     "/bot": async () => (await worker("bot.ts")).renderBotPage(),
     "/about": async () => (await worker("trust.ts")).renderAboutPage(),
+    "/now": async () => (await worker("trust.ts")).renderNowPage(),
     "/contact": async () => (await worker("trust.ts")).renderContactPage(),
     "/privacy": async () => (await worker("trust.ts")).renderPrivacyPage(),
     "/developers": async () => (await worker("trust.ts")).renderDevelopersPage(),

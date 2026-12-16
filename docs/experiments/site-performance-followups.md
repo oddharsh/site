@@ -133,7 +133,10 @@ source recorded a WebGL call while the candidate recorded a generic `Error`.
 The oracle uses a 500 ms VM limit. A local load probe still passed, so a timeout
 is an inference rather than a confirmed cause. Unplanted baselines now run
 sequentially to avoid competing parallel builds and test workers. Mutation
-cases remain parallel; no oracle limit or assertion changed.
+cases remain parallel; no oracle limit or assertion changed. Confirmed on
+2026-12-15: the limit counts wall time, and under load it cut `nav-pipes.js` off
+after 891 effects in one run and 4,637 in the next. spokeshave's oracle no longer
+records a timeout as an effect.
 
 A nine-pair local rerun caught both paint plants: CSS delay moved FCP by
 148 ms and the inserted block moved CLS by 0.026; the unplanted fixture moved

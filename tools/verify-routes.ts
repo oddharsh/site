@@ -420,6 +420,10 @@ const ROUTES = [
   // carries no serendipity schema, so the pool read fails and the fragment
   // answers 503 without the island marker, which is the loader's failure arm.
   { path: "/serendipity", status: 200, ct: "text/html", marker: "data-island=/serendipity/events.html", fullPage: true },
+  // a local D1 has no serendipity tables, so a HEAD that renders live is a 500 here
+  { path: "/serendipity", method: "HEAD", status: 200, ct: "text/html" },
+  { path: "/serendipity", method: "DELETE", status: 405, ct: "application/json", marker: "method_not_allowed" },
+  { path: "/serendipity/mcp-info.src.html", method: "DELETE", status: 405, ct: "application/json", marker: "method_not_allowed" },
   { path: "/serendipity/", status: 301, location: "/serendipity" }, // the slashed-path rule, not a duplicate 200
   { path: "/serendipity/events.html", status: [200, 503], ct: "text/html" },
   // The agents page is a plain bake since 2026-09-25: a fixed tool list, no island.
@@ -569,6 +573,7 @@ const ROUTES = [
   { path: "/about/", status: 301, location: "/about" },
   // a slashed miss gets one 404, not a 301 to a second one
   { path: "/no-such-page/", status: 404 },
+  { path: "/now", status: 200, ct: "text/html", marker: "nownownow.com" },
   { path: "/contact", status: 200, ct: "text/html", marker: "coffee@aadhar.sh" },
   { path: "/privacy", status: 200, ct: "text/html", marker: "serendipity-uid" },
   { path: "/developers", status: 200, ct: "text/html", marker: "/openapi.json" },
@@ -674,6 +679,8 @@ const ROUTES = [
   { path: "/dotfiles", status: 200, ct: "text/html", marker: "Advanced settings:" },
   { path: "/dotfiles.md", status: 200, ct: "text/markdown", marker: "How this list was made", encoding: "br" },
   { path: "/dotfiles/macos.sh", status: 200, ct: "text/plain", marker: "log out and back in for the rest" },
+  { path: "/friends", status: 200, ct: "text/html", marker: "Go click around their sites" },
+  { path: "/friends.md", status: 200, ct: "text/markdown", marker: "Go click around their sites", encoding: "br" },
   // The brotli q11 twins for static text assets, one row per routing shape that
   // reaches servePrecompressedAsset, since each is a different way for a twin to be
   // built and then not served. feed.xml is the control for the design decision in
@@ -681,6 +688,10 @@ const ROUTES = [
   // that _headers sets on the .xml path must survive a body that came from the .br.
   { path: "/garage/horizon.md", status: 200, ct: "text/markdown", encoding: "br" }, // page prefix, extension bail
   { path: "/lwe/llms.txt", status: 200, ct: "text/plain", encoding: "br" }, // page prefix, .txt
+  // Their own _headers rules overlap /*.md, and overlapping rules join their
+  // values, so a Content-Type in both would arrive doubled.
+  { path: "/resume.md", status: 200, ct: "text/markdown", marker: "# Aadharsh Pannirselvam" },
+  { path: "/.well-known/agent-skills/serendipity-events/SKILL.md", status: 200, ct: "text/markdown" },
   { path: "/garage/feed.xml", status: 200, ct: "application/rss+xml", encoding: "br" }, // page prefix, _headers type survives
   { path: "/images/exif.json", status: 200, ct: "application/json", encoding: "br" }, // /images/<index>.json prefix
   { path: "/images/meta/L1000069_3.json", status: 200, ct: "application/json", encoding: "br" }, // existing meta route
@@ -801,7 +812,13 @@ async function probe(r) {
       body = full.slice(0, 200000);
     }
     const okStatus = statusOk(r.status, res.status);
-    const okCt = !r.ct || (Array.isArray(r.ct) ? r.ct.some((c) => ct.startsWith(c)) : ct.startsWith(r.ct));
+    // Markdown is compared whole. RFC 7763 requires the charset, and without it
+    // Cloudflare's crawler read our UTF-8 as Latin-1 and indexed "Â·" for "·"
+    // (2026-12-15). Bare workerd adds it by itself, so only a preview or
+    // production can fail this (gotcha 141).
+    const okCt =
+      (!r.ct || (Array.isArray(r.ct) ? r.ct.some((c) => ct.startsWith(c)) : ct.startsWith(r.ct))) &&
+      (!ct.startsWith("text/markdown") || ct === "text/markdown; charset=utf-8");
     // `encoding` pins the content-encoding the Worker put on the wire. It exists
     // for the q11 twins: a twin that is built, uploaded and never served still
     // returns a correct body of the right type, only larger, and every other
@@ -916,7 +933,7 @@ async function main() {
       ? ""
       : [
           r.okStatus === false ? `status ${r.status}!=${JSON.stringify(r.want)}` : "",
-          r.okCt === false ? `ct "${r.ct}"!^"${r.wantCt}"` : "",
+          r.okCt === false ? `ct "${r.ct}"!^"${String(r.ct).startsWith("text/markdown") ? "text/markdown; charset=utf-8" : r.wantCt}"` : "",
           r.okEnc === false ? `content-encoding "${r.enc || "none"}" != "${r.wantEnc}" (twin built but not served?)` : "",
           r.okMarker === false ? `missing marker "${r.marker}"` : "",
           r.okCors === false ? `access-control-allow-origin "${r.cors || "none"}" != "${r.wantCors}"` : "",
