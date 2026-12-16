@@ -40,7 +40,7 @@ const WORKER_BOOT_MS = 20_000;
 // The config of each Worker the site binds a class in, by its name.
 const OWNER_CONFIGS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "counter/wrangler.jsonc"]]);
 
-export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void> };
+export type SiteBoot = { url: string; seed: string | null; pid: number; stop(): Promise<void> };
 
 /**
  * Boots the site, or with `bundle` the dry-run directory already built (perf-budget's
@@ -64,7 +64,7 @@ export async function bootSite(opts: { root?: string; bundle?: string; seed: boo
       await workerd.stop();
       rmSync(scratch, { recursive: true, force: true });
     };
-    return { url: at("http"), seed: opts.seed ? at("seed") : null, stop };
+    return { url: at("http"), seed: opts.seed ? at("seed") : null, pid: workerd.pid, stop };
   } catch (error) {
     rmSync(scratch, { recursive: true, force: true });
     throw error;
@@ -303,10 +303,11 @@ export async function startWorkerd(
   sockets: string[],
   bin: string = workerdBin(),
   listenMs: number = LISTEN_MS,
-): Promise<{ ports: Map<string, number>; stop(): Promise<void> }> {
+): Promise<{ pid: number; ports: Map<string, number>; stop(): Promise<void> }> {
   const child = spawn(resolveNativeWorkerd(bin), [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", "ignore", "inherit", "pipe"] });
   try {
-    return { ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
+    if (child.pid === undefined) throw new Error("workerd-boot: workerd spawned without a pid");
+    return { pid: child.pid, ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
   } catch (error) {
     await exited(child);
     throw error;

@@ -151,13 +151,11 @@ test("`bun run dev` reads config/dev natively through cf, and only dev:remote bo
   const devPkg = JSON.parse(readFileSync(new URL("../../config/dev/package.json", import.meta.url), "utf8"));
   assert.equal(devPkg.devDependencies?.wrangler, pkg.devDependencies.wrangler);
 
-  // THE REGISTRY PAIR. cf sends its delegate to CLOUDFLARE_REGISTRY_PATH and
-  // plain wrangler dev to WRANGLER_REGISTRY_PATH; by default they differ, and
-  // then COUNTER reads [not connected] (measured 2026-10-05). Both must be set,
-  // to the same value, on the two processes dev.ts starts.
+  // Multi-worker local dev boots config/dev + aadhar-counter in ONE bare workerd
+  // process via devSiteConfig() and siteCapnp() (no cf dev, no wrangler dev, no
+  // dev-registry split).
   const launcher = readFileSync(new URL("../dev.ts", import.meta.url), "utf8");
-  assert.match(launcher, /spawn\("cf", \["dev"/, "dev.ts must run cf dev");
-  assert.match(launcher, /cwd: join\(ROOT, "config", "dev"\)/, "cf dev must run in config/dev/");
-  assert.match(launcher, /WRANGLER_REGISTRY_PATH: REGISTRY/, "Counter must register in the pinned registry");
-  assert.match(launcher, /CLOUDFLARE_REGISTRY_PATH: REGISTRY/, "cf dev must read the same registry Counter writes");
+  assert.match(launcher, /devSiteConfig\(\)/, "dev.ts must read config/dev via devSiteConfig()");
+  assert.match(launcher, /siteCapnp\(/, "dev.ts must build the multi-worker capnp config with siteCapnp()");
+  assert.match(launcher, /resolveNativeWorkerd\(workerdBin\(ROOT\)\)/, "dev.ts must boot the pinned native workerd");
 });
