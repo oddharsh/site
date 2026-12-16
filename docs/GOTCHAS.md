@@ -304,9 +304,10 @@ skips it.
     bucket `config/infra.json` declares, and a binding type it has no rule for
     fails. What it can't see: an r2 bucket declared in infra.json but deleted
     from the account gets re-created by a branch upload.
-    `cf build` and `cf dev` still delegate to wrangler, and the tests,
-    `routes:check` and `gen-runtime-types` still use wrangler as a library,
-    so the wrangler pin stays. Account work goes through `tools/lib/cf.ts` on
+    `cf build` and `cf dev` still delegate to wrangler, and the tests and
+    `routes:check` still use wrangler as a library, so the wrangler pin stays.
+    `gen-runtime-types` left it on 2026-12-07: the runtime types come from the
+    root workerd pin and cf-garage's `Env` from `@cloudflare/config`. Account work goes through `tools/lib/cf.ts` on
     beta.12 (rc.7 dropped 5 subcommands it calls), with two exceptions. The photo
     upload stays on `wrangler r2 object put`, because `cf r2 objects put
     --dry-run` shows `/` in a key sent as `%2F`, and R2's API says slashes
@@ -358,7 +359,7 @@ skips it.
     steps. Two of the contract tests that read `.build/` skip ("needs a
     build") when it is missing, so a suite started beside the build passes
     with less coverage instead of failing. `lint` and `typecheck` both open
-    with `gen-runtime-types.ts`, which deletes and rewrites cf-garage's types
+    with `gen-runtime-types.ts`, which writes cf-garage's types
     on a fresh checkout. Before backgrounding a step, list what it writes and
     what reads it; `contract-ci-required-gate` holds the edges known today.
     Checked by: `tools/tests/contract-ci-required-gate.test.ts`.
@@ -431,7 +432,7 @@ skips it.
     `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
     with no credential instead: refused with the tree, and past the guard to
     the API-token error without it. Since 2026-12-07 the script writes cf-garage's
-    types with `cf workers types`, which writes no tree, and nothing here
+    types without `wrangler build`, so it writes no tree, and nothing here
     builds cf-garage with wrangler; its deploy moves to cf in #2122.
     Checked by: nothing (judgment).
 
