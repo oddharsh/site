@@ -88,7 +88,7 @@ validation used to propose runtime pins.
 | `bun run --filter cal-aadhar-sh test` | Run coffee's Worker harness tests |
 | `bun run check-wrangler` | Check declarations, installed provenance, and shared resolution |
 
-CI's `validate` job is the required gate. Network and account checks, native
+In a cloud session, a Stop hook (`tools/stop-gate.ts`) runs `check:fast` when the agent finishes and sends it back on a failure, at most three times in a row. CI's `validate` job is the required gate. Network and account checks, native
 photo tools, and production verification have separate runbooks in
 [MAINTENANCE.md](MAINTENANCE.md). Detailed runtime measurements from the old
 manifest comments are preserved in [TOOLCHAIN-DECISIONS.md](TOOLCHAIN-DECISIONS.md).

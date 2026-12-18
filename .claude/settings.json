@@ -95,6 +95,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/stop-gate.ts\"",
+            "timeout": 600
+          }
+        ]
+      }
     ]
   }
 }
