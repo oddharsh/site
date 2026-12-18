@@ -64,10 +64,12 @@
   }
   // platform-aware shortcut label shown on the Start orb + Run dialog. The
   // keydown handler binds BOTH ⌘K and Ctrl-K; this is only what we DISPLAY, so
-  // Mac users see ⌘K and everyone else sees Ctrl K.
+  // Mac users see Cmd K and everyone else sees Ctrl K. ASCII on purpose: no
+  // font in the Luna stack has ⌘, and the fallback search for it cost the
+  // first layout ~15 ms at 4x CPU (measured 2026-12-17).
   var uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
   var IS_MAC = /Mac|iPhone|iPad|iPod/i.test((uaData && uaData.platform) || navigator.platform || navigator.userAgent || "");
-  var KBD = IS_MAC ? "⌘K" : "Ctrl K";
+  var KBD = IS_MAC ? "Cmd K" : "Ctrl K";
 
   // Run destinations and profiles live in /nav-run.js, transferred only when
   // someone opens the palette. Section artwork lives only in shell-data.ts;
@@ -300,8 +302,8 @@
     var start = D.getElementById("axp-start");
     if (start instanceof HTMLAnchorElement) {
       var startHref = start.href;
-      // platform-correct shortcut hint + title (the static partial ships ⌘K;
-      // non-Mac visitors get it rewritten here before they can notice)
+      // platform-correct shortcut hint + title (the static partial ships Ctrl K;
+      // Mac visitors get it rewritten here before they can notice)
       start.title = "Run — navigate the site (" + KBD + ")";
       [].forEach.call(start.querySelectorAll(".axp-kbd"), (k) => {
         k.textContent = KBD;

@@ -128,7 +128,7 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
 
   const taskbarHtml =
     '<div id="axp-taskbar" role="navigation" aria-label="taskbar">' +
-    '<a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a>' +
+    '<a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">Ctrl K</span></a>' +
     `<div id="axp-pins">${pinsHtml}</div><div id="axp-spacer"></div>${trayHtml}</div>`;
   // The speculation ruleset rode here until 2026-09-30, because the chrome was
   // the one projection reaching both static and worker-rendered pages. It is a
