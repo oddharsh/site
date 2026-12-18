@@ -2038,6 +2038,22 @@
     // A deep link that fails to start leaves the empty form, which still works by hand.
   }
 
+  // Fetch the 4 view modules into the HTTP cache once the browser is idle, so
+  // the first switch to a non-default view skips a round trip (43.7 ms per
+  // module at a 40 ms RTT, measured 2026-12-17). fetch() leaves the module map
+  // alone: Chrome caches a failed import() for the page (horizon import-retry),
+  // so a dropped prefetch must not stand in for the on-demand import. Each URL
+  // stays a literal fetch("/x.js") because the build rewrites that exact shape
+  // to the hashed /a/ name (fetch loader, tools/lib/client-assets.ts). It sits
+  // above the WebMCP early return, so browsers without WebMCP run it too.
+  function prefetchViewModules() {
+    var connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection && connection.saveData) return;
+    for (var pending of [fetch("/lens-panels.js"), fetch("/lens-readiness.js"), fetch("/lens-delta.js"), fetch("/lens-vs.js")]) pending.catch(() => {});
+  }
+  if ("requestIdleCallback" in window) requestIdleCallback(prefetchViewModules, { timeout: 3000 });
+  else setTimeout(prefetchViewModules, 1000);
+
   // ---- WebMCP: the handlers that need THIS WINDOW -----------------------
   //
   // lens-webmcp.js publishes the six definitions before interaction, without
