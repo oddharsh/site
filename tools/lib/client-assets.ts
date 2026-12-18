@@ -476,6 +476,18 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     load: [{ via: "attr", attr: "src" }],
     loadedBy: ["public/photos.html"],
   },
+  // /whoareyou's Edge Trace and Registry record, read by the visitor's browser.
+  // Inline, it cost the page its inlined CSS (2026-12-18; the module header has
+  // the numbers).
+  {
+    file: "whoareyou.js",
+    kind: "module",
+    marker: "rdap-grid",
+    scope: "page",
+    budget: { role: "whoareyou trace and registry island", gzipKiB: 2, brotliKiB: 2 },
+    load: [FROM],
+    loadedBy: ["public/whoareyou.html"],
+  },
   // Shared LWE structure, a separate warm-cache object.
   {
     file: "lwe-base.css",

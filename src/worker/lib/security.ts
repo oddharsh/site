@@ -4,7 +4,7 @@
 // etc.) would skip _headers entirely and ship without CSP / Permissions-Policy.
 import { PAGE_DICTIONARY, SPECULATION_RULES } from "./shell-assets.ts";
 import { scriptHashesFor } from "./csp-hashes.ts";
-import { CSP_LOOSE, cspHashed } from "./csp-policy.ts";
+import { CSP_LOOSE, cspHashed, withConnectSrcFor } from "./csp-policy.ts";
 import { prefetchActivationHeader } from "../speculation.ts";
 import { PREVIEW_ROBOTS } from "./preview.ts";
 
@@ -246,6 +246,9 @@ export function withSecurityHeaders(response, pathname?, opts?) {
     const stamped = headers.get("content-security-policy");
     const bespoke = stamped !== null && stamped !== CSP_LOOSE;
     if (!bespoke) headers.set("content-security-policy", cspHeadersFor(pathname)["content-security-policy"]);
+    // After both paths, so a built page and lunaPage's live render widen alike.
+    const policy = headers.get("content-security-policy");
+    if (pathname && policy !== null) headers.set("content-security-policy", withConnectSrcFor(pathname, policy));
   }
   // Tell the browser where to report that a speculated copy of THIS document
   // was actually used for a navigation. See speculation.ts for why the server
