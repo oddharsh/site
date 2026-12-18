@@ -147,3 +147,21 @@ export function placeboRead(metric: Metric, pages: readonly Pairs[]): PlaceboRea
   const alone = pages.map((p) => verdict(metric, p.base, p.head)).filter((v) => v.moved);
   return { pooled, band: Math.max(0, ...alone.map((v) => Math.abs(v.delta))) };
 }
+
+/** The element that shifted most in the most loads of one side, and in how many. Empty labels are loads with no shift. */
+export type Shifter = { label: string; loads: number };
+
+/**
+ * Which element a side's layout shift came from. Each load names the element
+ * that contributed most of its CLS; the commonest name wins, ties to the one
+ * seen first. Null when no load shifted. Added 2026-12-18, when / read CLS
+ * 0.026 then 0.017 on CI across PR 2285 and 0 on a Mac, and the sum alone
+ * couldn't say which element moved on the runner's fonts.
+ */
+export function commonestShifter(labels: readonly string[]): Shifter | null {
+  const counts = new Map<string, number>();
+  for (const label of labels) if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+  let best: Shifter | null = null;
+  for (const [label, loads] of counts) if (!best || loads > best.loads) best = { label, loads };
+  return best;
+}

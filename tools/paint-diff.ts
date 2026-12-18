@@ -55,7 +55,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { diffChannel } from "./lib/browser-channel.ts";
 import { comparePages, servedHash } from "./lib/changed-pages.ts";
-import { FLOOR, METRICS, P_MAX, controlMisses, placeboRead, placeboSlice, readControl, verdict } from "./lib/paint-diff.ts";
+import { FLOOR, METRICS, P_MAX, commonestShifter, controlMisses, placeboRead, placeboSlice, readControl, verdict } from "./lib/paint-diff.ts";
 import { bootSite } from "./lib/workerd-boot.ts";
 import type { Metric, Pairs, Verdict } from "./lib/paint-diff.ts";
 
@@ -100,7 +100,8 @@ const PLANT_CSS_MS = 150;
 /** What the CLS control's proxy holds each timed document for: the Worker delay PR 1906 planted. */
 const PLANT_DOC_MS = 60;
 
-type Load = { status: number } & Record<Metric, number>;
+/** `shift` names the element behind most of the load's CLS, or is empty when nothing shifted. */
+type Load = { status: number; shift: string } & Record<Metric, number>;
 type Plant = (ctx: BrowserContext) => Promise<unknown>;
 /** `doc` is the origin TTFB is timed against, when it differs from the one Chrome loads. */
 type Side = { url: string; plant?: Plant; doc?: string };
@@ -132,27 +133,43 @@ async function load(browser: Browser, side: Side, path: string): Promise<Load> {
     await cdp.send("Network.enable");
     await cdp.send("Network.emulateNetworkConditions", LINK);
     await page.addInitScript(() => {
-      const seen = { cls: 0 };
+      const seen = { cls: 0, by: new Map<string, number>() };
       Object.assign(globalThis, { __paint: seen });
+      // A shift's sources are the elements that moved, largest first. The build
+      // renames classes (gotcha 113), so an element is named by its tag, id and
+      // opening text, which survive the rename; an image by its alt or file name.
+      const name = (node: Node | null): string => {
+        const el = node instanceof Element ? node : node?.parentElement;
+        if (!el) return "";
+        const words = el.textContent || el.getAttribute("alt") || (el.getAttribute("src") ?? "").split("/").pop() || "";
+        const text = words.replace(/\s+/g, " ").trim().slice(0, 32).trim();
+        return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${text ? ` "${text}"` : ""}`;
+      };
       new PerformanceObserver((list) => {
         // No hadRecentInput skip: this sends no input, and under isMobile
         // Chrome flags every shift as following input (gotcha 102).
-        for (const entry of list.getEntries() as (PerformanceEntry & { value: number })[]) seen.cls += entry.value;
+        for (const entry of list.getEntries() as (PerformanceEntry & { value: number; sources: { node: Node | null }[] })[]) {
+          seen.cls += entry.value;
+          const label = name(entry.sources[0]?.node ?? null);
+          if (label && entry.value > 0) seen.by.set(label, (seen.by.get(label) ?? 0) + entry.value);
+        }
       }).observe({ type: "layout-shift", buffered: true });
     });
     const response = await page.goto(side.url + path, { waitUntil: "load", timeout: 45_000 });
     await page.waitForTimeout(SETTLE_MS);
-    const { fcp, cls } = await page.evaluate(() => ({
-      fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN,
-      cls: (globalThis as unknown as { __paint: { cls: number } }).__paint.cls,
-    }));
-    return { status: response?.status() ?? 0, fcp, cls, ttfb };
+    const { fcp, cls, shift } = await page.evaluate(() => {
+      const seen = (globalThis as unknown as { __paint: { cls: number; by: Map<string, number> } }).__paint;
+      const top = [...seen.by].sort((x, y) => y[1] - x[1])[0];
+      return { fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN, cls: seen.cls, shift: top?.[0] ?? "" };
+    });
+    return { status: response?.status() ?? 0, fcp, cls, ttfb, shift };
   } finally {
     await ctx.close();
   }
 }
 
-type Reading = ({ path: string; pairs: Record<Metric, Pairs> } & Record<Metric, Verdict>) | { path: string; skipped: string };
+type Reading =
+  ({ path: string; pairs: Record<Metric, Pairs>; shifts: { base: string[]; head: string[] } } & Record<Metric, Verdict>) | { path: string; skipped: string };
 
 /** `runs` pairs, alternating which side loads first so neither always gets the warmer moment. */
 async function compare(browser: Browser, base: Side, head: Side, path: string): Promise<Reading> {
@@ -178,7 +195,8 @@ async function compare(browser: Browser, base: Side, head: Side, path: string): 
   const pick = (metric: Metric): Pairs => ({ base: a.map((l) => l[metric]), head: b.map((l) => l[metric]) });
   const pairs = { fcp: pick("fcp"), cls: pick("cls"), ttfb: pick("ttfb") };
   const judged = (metric: Metric) => verdict(metric, pairs[metric].base, pairs[metric].head);
-  return { path, fcp: judged("fcp"), cls: judged("cls"), ttfb: judged("ttfb"), pairs };
+  const shifts = { base: a.map((l) => l.shift), head: b.map((l) => l.shift) };
+  return { path, fcp: judged("fcp"), cls: judged("cls"), ttfb: judged("ttfb"), pairs, shifts };
 }
 
 /** Each control as [what it plants, the metrics it must move, or none for the noise floor]. */
@@ -249,10 +267,12 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
       () => compare(browser, { url: head, plant: fixture() }, { url: head, plant: fixture(plant), doc }, CONTROL_PAGE),
       (reading) => (isRead(reading) ? controlMisses(must, reading) : []),
     );
-    for (const [i, reading] of readings.filter(isRead).entries())
+    for (const [i, reading] of readings.filter(isRead).entries()) {
+      const shifter = must?.includes("cls") ? commonestShifter(reading.shifts.head) : null;
       lines.push(
-        `${what}${i ? ", read again after a miss" : ""}: ${METRICS.map((m) => `${m.toUpperCase()} ${signed(reading[m].delta, unit(m))}${reading[m].moved ? " (moved)" : ""}`).join(", ")}`,
+        `${what}${i ? ", read again after a miss" : ""}: ${METRICS.map((m) => `${m.toUpperCase()} ${signed(reading[m].delta, unit(m))}${reading[m].moved ? " (moved)" : ""}`).join(", ")}${shifter ? `; the shift came from \`${shifter.label}\` in ${shifter.loads} of ${runs} loads` : ""}`,
       );
+    }
     const r = readings[readings.length - 1];
     if (!isRead(r)) {
       blind.push(`the control page ${CONTROL_PAGE} was not read with ${what}: ${r.skipped}`);
@@ -304,6 +324,21 @@ function table(readings: Row[], judge: Judge): string[] {
   return out;
 }
 
+/** For each read page where either side shifted: which element moved most, in how many loads. */
+function shifted(readings: Reading[]): string[] {
+  const side = (labels: string[]) => {
+    const s = commonestShifter(labels);
+    return s ? `\`${s.label}\` in ${s.loads} of ${labels.length} loads` : "nothing";
+  };
+  const lines = readings
+    .filter(isRead)
+    .filter((r) => r.shifts.base.some(Boolean) || r.shifts.head.some(Boolean))
+    .map((r) => `- \`${r.path}\`: base ${side(r.shifts.base)}; HEAD ${side(r.shifts.head)}`);
+  return lines.length
+    ? ["", "#### What shifted", "", "The element behind most of each load's layout shift, named by tag, id and opening text:", "", ...lines]
+    : [];
+}
+
 function report(readings: Reading[], placebos: Reading[], changed: number, left: string[], control: string[], seconds: number): string {
   const read = placebos.filter(isRead);
   const pooled = (metric: Metric) =>
@@ -324,7 +359,7 @@ function report(readings: Reading[], placebos: Reading[], changed: number, left:
   );
   if (!values.only)
     out.push(`${changed} page(s) serve a different document${left.length ? `; the first ${readings.length} were read, and ${left.join(", ")} were not` : ""}.`);
-  if (readings.length) out.push(...table(readings, judgeChanged));
+  if (readings.length) out.push(...table(readings, judgeChanged), ...shifted(readings));
   if (placebos.length) {
     const together = placebo ? METRICS.filter((m) => placebo[m].pooled.moved) : [];
     const alone = read.filter((r) => METRICS.some((m) => judgePlacebo(m, r[m]) === "noise")).length;
