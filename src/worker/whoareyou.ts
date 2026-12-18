@@ -3,16 +3,59 @@
 import { BUILD_INFO } from "./lib/build-info.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { html, unsafeHtml } from "./lib/html.ts";
+import { RDAP_BOOTSTRAP } from "./lib/csp-policy.ts";
 import { PENDING, isPending, island, islandResponse, islandScript } from "./lib/island.ts";
+import { asList, asNumber, asRecord, asText } from "./lib/parse.ts";
 import { WHOAREYOU_VALUES_URL } from "./routes.ts";
 
 // /whoareyou shows the visitor what their HTTP request revealed. It stores
 // nothing, logs nothing beyond the one line dispatch.ts writes for every
 // request (/privacy says what that line holds), and calls no third party.
-// The network owner is the edge's cf.asOrganization. Until 2026-12-18 an RDAP
-// lookup to rdap.arin.net added the block's registrant and CIDR, but ARIN, RIPE
+// The network owner is the edge's cf.asOrganization. Until 2026-12-18 the Worker
+// also asked rdap.arin.net for the block's registrant and CIDR, but ARIN, RIPE
 // and LACNIC refused a TLS 1.3 handshake offering only X25519MLKEM768 (probed
 // that day), which Cloudflare requires of Worker subrequests from 2027-02-02.
+// The visitor's browser asks instead (the Registry record section, rdapFields).
+
+/** lib/parse.ts's readers, passed in so the page can inline them beside rdapFields. */
+export const RDAP_PARSE = { asText, asNumber, asList, asRecord };
+
+/**
+ * The 4 Registry record rows, from an RDAP IP network answer (RFC 9083). The page
+ * inlines this function's source into its script, so it must stay self-contained:
+ * no imports and no module scope, which is why the parse.ts readers arrive as `p`.
+ * Each registry fills a different subset of fields; a missing one reads as null.
+ */
+export function rdapFields(p: typeof RDAP_PARSE, answer: unknown) {
+  const records = (value: unknown) =>
+    p.asList(value).flatMap((item) => {
+      const record = p.asRecord(item);
+      return record ? [record] : [];
+    });
+  const data = p.asRecord(answer) ?? {};
+  const day = (value: unknown) => p.asText(value)?.slice(0, 10) ?? null;
+  const cidr = records(data.cidr0_cidrs)[0] ?? {};
+  const prefix = p.asText(cidr.v4prefix) ?? p.asText(cidr.v6prefix);
+  const length = p.asNumber(cidr.length);
+  const start = p.asText(data.startAddress);
+  const end = p.asText(data.endAddress);
+  let range: string | null = null;
+  if (prefix !== null && length !== null) range = `${prefix}/${length}`;
+  else if (start !== null && end !== null) range = `${start} to ${end}`;
+  const registrant = records(data.entities).find((entity) => p.asList(entity.roles).includes("registrant"));
+  const fn = p.asList(p.asList(registrant?.vcardArray)[1]).find((property) => p.asList(property)[0] === "fn");
+  const event = (action: string) => day(records(data.events).find((entry) => entry.eventAction === action)?.eventDate);
+  const registered = event("registration");
+  const changed = event("last changed");
+  const name = p.asText(data.name) ?? p.asText(data.handle);
+  const type = p.asText(data.type);
+  return {
+    owner: p.asText(p.asList(fn)[3]),
+    network: name === null ? null : name + (type === null ? "" : ` (${type.toLowerCase()})`),
+    range,
+    registered: registered === null ? null : registered + (changed !== null && changed !== registered ? ` (changed ${changed})` : ""),
+  };
+}
 
 // gather everything one HTTP request revealed: the cf.* edge signals, the
 // request headers, and a parsed UA. shared by the /whoareyou page and the
@@ -501,6 +544,22 @@ footer .signature small { color: var(--ink-faint); }
     </dl>
     <p class="dim" id="trace-note">Fetching…</p>
 
+    <h2>Registry record</h2>
+    <p class="lede">Who your IP's address block is registered to, which is often
+    narrower than the network above (a university rather than its upstream ISP).
+    The Worker can't ask: the registries don't speak the post-quantum TLS that
+    Cloudflare requires of it. So your browser asks
+    <code>rdap.arin.net</code> itself, using the address from the Edge Trace, and
+    follows its redirect to RIPE, APNIC, LACNIC or AFRINIC when one of them holds
+    the block. The registry gets your IP and no cookies or referrer.</p>
+    <dl class="field-grid" id="rdap-grid">
+      <dt>Registered to</dt>        <dd data-rdap="owner">…</dd>
+      <dt>Network name</dt>         <dd data-rdap="network">…</dd>
+      <dt>Allocated range</dt>      <dd data-rdap="range">…</dd>
+      <dt>Block registered</dt>     <dd data-rdap="registered">…</dd>
+    </dl>
+    <p class="dim" id="rdap-note">Waiting for the Edge Trace…</p>
+
     <hr>
 
     <h2>What I Can't See</h2>
@@ -532,11 +591,13 @@ footer .signature small { color: var(--ink-faint); }
       referrer is this page, so your browser fills that row in from what it sent
       with the page.
       <br><br>
-      Your browser never speaks to a third party. Two requests leave this page
-      after it loads, both to this same origin: the values, and the Edge Trace
-      section's read of <code>/cdn-cgi/trace</code>, because those seven fields
-      are the ones the worker is never told. Nothing leaves the server: the
-      network owner is the name Cloudflare's edge attaches to your ASN. The data
+      Three requests leave this page after it loads. Two go to this same
+      origin: the values, and the Edge Trace section's read of
+      <code>/cdn-cgi/trace</code>, because those seven fields are the ones the
+      worker is never told. The third goes from your browser to your IP's
+      registry for the Registry record, without cookies or a referrer. Nothing
+      leaves the server: the network owner is the name Cloudflare's edge
+      attaches to your ASN. The data
       above lives for as long as it takes to render, then nothing writes it to
       storage. View-source if you
       want, since it's a single JavaScript file you can read end-to-end.
@@ -577,8 +638,12 @@ footer .signature small { color: var(--ink-faint); }
 
 `,
     // Two scripts. The first fills the Edge Trace section from /cdn-cgi/trace,
-    // the only source for those fields (request.cf never carries them), and the
-    // referrer row from document.referrer, both now and after every island swap.
+    // the only source for those fields (request.cf never carries them), then the
+    // Registry record from the visitor's RDAP registry using the trace's ip=, and
+    // the referrer row from document.referrer, now and after every island swap.
+    // The RDAP fetch is a CORS "simple" request (GET, no custom headers), so no
+    // preflight meets ARIN's 303; all 5 registries send Access-Control-Allow-Origin
+    // * (checked 2026-12-18), and lib/csp-policy.ts lists them in connect-src.
     // Failure is reported rather than hidden, because a page whose whole subject
     // is what a request reveals should not quietly show blanks where it could not
     // look. The second is lib/island.ts's shared loader, byte-identical on every
@@ -598,6 +663,35 @@ footer .signature small { color: var(--ink-faint); }
   var note = document.getElementById("trace-note");
   if (!grid || !note || !window.fetch) return;
   var PRETTY = { plaintext: "no, sent in the clear", encrypted: "yes (ECH)", off: "no", on: "yes", none: "none" };
+  var rdapGrid = document.getElementById("rdap-grid");
+  var rdapNote = document.getElementById("rdap-note");
+  var rdapParse = { asText: ${asText.toString()}, asNumber: ${asNumber.toString()}, asList: ${asList.toString()}, asRecord: ${asRecord.toString()} };
+  var rdapFields = ${rdapFields.toString()};
+  function rdapCells(fill) {
+    if (rdapGrid) rdapGrid.querySelectorAll("[data-rdap]").forEach(fill);
+  }
+  function rdapFail(why) {
+    rdapCells(function (cell) { cell.textContent = "unavailable"; cell.className = "dim"; });
+    if (rdapNote) rdapNote.textContent = "Could not read your registry's record (" + why + ").";
+  }
+  function rdap(ip) {
+    if (!rdapGrid || !rdapNote) return;
+    if (!ip) return rdapFail("the Edge Trace carried no ip=");
+    fetch("${RDAP_BOOTSTRAP}/registry/ip/" + encodeURIComponent(ip), { credentials: "omit", referrerPolicy: "no-referrer" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status + " from " + new URL(r.url).host);
+        return r.json().then(function (data) { return { host: new URL(r.url).host, fields: rdapFields(rdapParse, data) }; });
+      })
+      .then(function (read) {
+        rdapCells(function (cell) {
+          var value = read.fields[cell.getAttribute("data-rdap")];
+          if (value === null) { cell.textContent = "not reported"; cell.className = "dim"; return; }
+          cell.textContent = value;
+        });
+        rdapNote.textContent = "Read from " + read.host + " by your browser at " + new Date().toISOString() + ".";
+      })
+      .catch(function (e) { rdapFail(e.message); });
+  }
   fetch("/cdn-cgi/trace", { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
     .then(function (text) {
@@ -614,10 +708,12 @@ footer .signature small { color: var(--ink-faint); }
       });
       note.textContent = "Read from /cdn-cgi/trace by your browser at " + new Date().toISOString() +
         (missing ? " (" + missing + " field(s) absent from the response)" : "") + ".";
+      rdap(kv.ip);
     })
     .catch(function (e) {
       grid.querySelectorAll("[data-trace]").forEach(function (cell) { cell.textContent = "unavailable"; cell.className = "dim"; });
       note.textContent = "Could not reach /cdn-cgi/trace (" + e.message + ").";
+      rdapFail("it needs the IP address from the Edge Trace");
     });
 })();
 </script>`)}${islandScript()}`,
