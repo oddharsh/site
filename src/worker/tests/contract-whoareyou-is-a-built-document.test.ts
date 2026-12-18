@@ -142,9 +142,9 @@ test("/whoareyou/values.html names the network from cf.asOrganization and fetche
   // which refuses the post-quantum-only TLS 1.3 handshake Cloudflare requires of
   // Worker subrequests from 2027-02-02 (probed 2026-12-18).
   using _fetch = routeFetch({});
-  const req = Object.assign(new Request("https://aadhar.sh" + VALUES_URL, { headers: { "cf-connecting-ip": "128.59.105.24" } }), {
-    cf: { asn: 14, asOrganization: "Columbia University" },
-  });
+  // defineProperty, since workerd's Request.cf is a read-only getter that Object.assign throws on.
+  const req = new Request("https://aadhar.sh" + VALUES_URL, { headers: { "cf-connecting-ip": "128.59.105.24" } });
+  Object.defineProperty(req, "cf", { value: { asn: 14, asOrganization: "Columbia University" } });
   const body = await (await handleWhoareyouValues(req, {}, { waitUntil() {} })).text();
   assert.match(body, /ISP \/ ASN<\/dt>\s*<dd>Columbia University \(AS14\)<\/dd>/);
   assert.doesNotMatch(body, /Registered to|Allocated range/);
