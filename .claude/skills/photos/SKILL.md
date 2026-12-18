@@ -70,10 +70,8 @@ HEIF stays local and the photo joins the site-wide pool.
 uses and FAILS the build on an album with no members, so declare the album and
 run the pipeline in the same PR. `check-photo-pipeline.ts` refuses an `album`
 the registry does not declare and a `heif` key that is not the stem's own.
-The first album, `/cota-wec` (2026-09-12), was removed on 2026-10-07 with its
-93 photos and their HEIF originals, so the `aadhar-photos` bucket stays inside
-R2's 10 GB free tier once every JPEG original has its JPEG XL twin. The
-registry is empty until the next album. Count an album's R2 cost before adding
+The `aadhar-photos` bucket has to stay inside R2's 10 GB free tier once every
+JPEG original has its JPEG XL twin, so count an album's R2 cost before adding
 it: each photo is its JPEG original, about 0.92x that again as a twin, and its
 HEIF if one goes up.
 
@@ -119,9 +117,9 @@ consult the [photo contract](../../../docs/PHOTO-PIPELINE.md#artifact-contract).
 
 ## Add a car reference photo (homepage tooltip)
 ```bash
-./tools/photos/add-car-photo.sh <stem> <input-image>   # stem: singer | tuthill | hwa-evo | f355
+./tools/photos/add-car-photo.sh <stem> <input-image>   # homepage: singer | tuthill | hwa-evo | f355; garage: saab-paddan | t50-mule
 ```
-Outputs `public/cars/<stem>.{avif,jpg}` (no EXIF, no R2). Bump the `?v=` on that car image in `index.html` if you replace one in place, then deploy.
+Outputs `public/cars/<stem>.{avif,jpg}` (no EXIF, no R2). If you replace one in place, bump the `?v=` on that car image in the page that links it (`src/pages/index.html`, or `src/pages/garage/index.html` for the garage cars), then deploy.
 
 ## Generate AI alt text for the grid
 `add-photos.sh` already does this in phase 4, so a normal add needs nothing here.

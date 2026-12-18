@@ -28,7 +28,7 @@ projection, so it needs no D1, no wrangler and no account selection. Commit it
 with the work. `/updates` and `/restore` render from that file at build time, so
 the entry ships with the deploy it describes instead of needing a second one.
 
-D1 holds the record of what **shipped**, and since 2026-09-28 (#1002) nothing
+D1 holds the record of what **shipped**, and nothing
 on the release path writes it. Production traffic moves when Workers Builds
 deploys a promoted commit at 100%, and CI's Cloudflare token is read-only by
 rule. So after a release that carried an entry, once the promote workflow's
@@ -50,6 +50,5 @@ else: behind, mismatched, a gap in the tail, or a released entry D1 lacks. A
 manual `bun run deploy:promote` to 100% still writes the row itself, but normal
 releases don't run it.
 
-Measured 2026-10-17: D1 and the projection agree at v195 (2026-09-12, #793),
-and no entry has been staged since, across 540 commits on `main`. So no row is
-missing yet; the newest `/updates` entry is 35 days older than what serves.
+Changelog entries are often not staged, so `/updates` can lag well behind what
+serves. Run `checkpoints:check` for the current state rather than assuming it.
