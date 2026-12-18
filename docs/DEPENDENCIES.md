@@ -888,7 +888,7 @@ the reason, rather than written here with the caret quietly dropped.
   installation, and `wrangler:pin` changes the catalog once.
 
   **`cf` 1.1.0 is the exact root pin**, with
-  @cloudflare/build-output-utils 1.0.2 alongside it. The `cloudflare-toolchain` group
+  @cloudflare/build-output-utils 1.0.3 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
