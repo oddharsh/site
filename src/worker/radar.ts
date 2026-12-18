@@ -25,6 +25,7 @@
 // The bands are findphone's, because they are field-calibrated rather than
 // derived: -45 arm's reach, -60 same table, -72 same room.
 import { COLS, SPARK, blank, fit, kv, rightTo, rows, rule, s, wrap } from "./lib/tui.ts";
+import type { SpanStyle } from "./lib/tui.ts";
 
 const INNER = COLS - 4;
 
@@ -34,8 +35,23 @@ export const RADAR_LIMITS = {
   history: 32, // trailing readings kept for the trend sparkline
 };
 
+export type RadarSample = {
+  name: string;
+  rssi: number;
+  kind: string;
+  history: number[];
+};
+
+export type PlacedSample = RadarSample & { marker: string };
+
+export type RadarBand = {
+  max: number;
+  label: string;
+  style: SpanStyle;
+};
+
 // dBm bands. Ordered strongest first; the first match wins.
-export const BANDS = [
+export const BANDS: readonly RadarBand[] = [
   { max: -45, label: "arm's reach", style: "ok" },
   { max: -60, label: "same table", style: "ok" },
   { max: -72, label: "same room", style: "warn" },
@@ -43,16 +59,16 @@ export const BANDS = [
   { max: -200, label: "far / noise", style: "bad" },
 ];
 
-export const bandOf = (rssi) => BANDS.find((band) => rssi >= band.max) || BANDS[BANDS.length - 1];
+export const bandOf = (rssi: number): RadarBand => BANDS.find((band) => rssi >= band.max) || BANDS[BANDS.length - 1];
 
 // -30 dBm is about as hot as a real reading gets; -90 is the floor. Everything
 // outside clamps rather than flying off the plot.
-export const radius = (rssi) => Math.max(0, Math.min(1, (Math.abs(rssi) - 30) / 60));
+export const radius = (rssi: number) => Math.max(0, Math.min(1, (Math.abs(rssi) - 30) / 60));
 
 /** Stable pseudo-angle from a name. Decorative — see the header. */
-function angleOf(name) {
+function angleOf(name: string) {
   let hash = 0;
-  for (const ch of String(name)) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  for (const ch of String(name)) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
   return ((hash % 3600) / 3600) * Math.PI * 2;
 }
 
@@ -63,9 +79,9 @@ const MARKERS = "123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
  * dropped, not fatal, because the caller is a shell script somebody wrote in
  * five minutes and a 500 tells them nothing.
  */
-export function readSamples(payload) {
+export function readSamples(payload): RadarSample[] {
   const raw = Array.isArray(payload) ? payload : Array.isArray(payload?.samples) ? payload.samples : [];
-  const out: { name: string; rssi: number; kind: string; history: number[] }[] = [];
+  const out: RadarSample[] = [];
   for (const item of raw) {
     const rssi = Number(item?.rssi);
     if (!Number.isFinite(rssi) || rssi > 0 || rssi < -200) continue; // dBm is negative
@@ -101,7 +117,7 @@ function sparkline(history) {
  * The ring plot. A character grid, because a circle drawn with box characters is
  * the one thing lib/tui.ts's line primitives cannot express.
  */
-export function ringPlot(samples, { height = 17 } = {}) {
+export function ringPlot(samples: RadarSample[], { height = 17 } = {}) {
   const cy = Math.floor(height / 2);
   const ry = cy - 1;
   // Terminal cells are about twice as tall as they are wide, so the x radius has
@@ -122,7 +138,7 @@ export function ringPlot(samples, { height = 17 } = {}) {
   }
   grid[cy][rx] = "+"; // you are here
 
-  const placed = [];
+  const placed: PlacedSample[] = [];
   samples.forEach((sample, i) => {
     if (i >= MARKERS.length) return;
     const r = radius(sample.rssi);
@@ -143,11 +159,11 @@ export function ringPlot(samples, { height = 17 } = {}) {
   });
 
   const pad = Math.max(0, Math.floor((INNER - width) / 2));
-  const lines = grid.map((row) => [s(" ".repeat(pad) + row.join("").replace(/\s+$/, ""), "border")]);
+  const lines = grid.map((row) => [s(" ".repeat(pad) + row.join("").replace(/\s+$/, ""), "dim")]);
   return { lines, placed };
 }
 
-export function radarFrame(samples, { source = "" } = {}) {
+export function radarFrame(samples: RadarSample[], { source = "" } = {}) {
   if (!samples.length) {
     return {
       title: "radar - no signal",

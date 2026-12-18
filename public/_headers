@@ -494,6 +494,18 @@
 /lens-markdown.js
   Cache-Control: public, max-age=300, stale-while-revalidate=86400, s-maxage=86400
 
+/lens-panels.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400, s-maxage=86400
+
+/lens-readiness.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400, s-maxage=86400
+
+/lens-delta.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400, s-maxage=86400
+
+/lens-vs.js
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400, s-maxage=86400
+
 # the retired service worker's unregister stub (v136): revalidates on every
 # check so installed copies pick it up fast, and must keep serving 200 for a
 # year+ (an old SW whose script 404s lingers forever). Service-Worker-Allowed

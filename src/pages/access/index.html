@@ -71,7 +71,7 @@ p{margin:0 0 10px;line-height:1.52;color:var(--ink-soft)}
 .lede{color:var(--ink);font-size:var(--text-lede);max-width:74ch}
 b{color:var(--ink)}
 a{color:var(--link)}
-small,.meta{font-size:var(--text-mono);color:var(--ink-dim);font-family:var(--font-mono)}
+small{font-size:var(--text-mono);color:var(--ink-dim);font-family:var(--font-mono)}
 
 /* ---- the MMC console ------------------------------------------------- */
 .mmc{position:relative;border:1px solid var(--shadow);box-shadow:var(--bevel-sunken);background:var(--face);margin:14px 0 6px}
@@ -90,10 +90,8 @@ small,.meta{font-size:var(--text-mono);color:var(--ink-dim);font-family:var(--fo
 .mmc-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:5px 6px;border-top:1px solid var(--highlight);border-bottom:1px solid var(--shadow);background:var(--face)}
 /* a caption and the control it names wrap as one item, so a narrow toolbar
    cannot leave the word ZOOM stranded on a row above its own buttons */
-.bar-grp{display:flex;gap:8px;align-items:center}
-/* A select is as wide as its longest option, and WebKit draws "Unknown device"
-   24px past a 320px phone. The group may shrink and the select with it. */
-.bar-grp{min-width:0}.bar-grp select{min-width:0;flex:0 1 auto}
+.bar-grp{display:flex;gap:8px;align-items:center;min-width:0}
+.bar-grp select{min-width:0;flex:0 1 auto}
 .seg{display:flex;box-shadow:var(--bevel-raised);border:1px solid var(--darkshadow);background:var(--grad-button)}
 .seg button{font:inherit;font-size:calc(var(--text-sm) * var(--sc));color:var(--ink);background:transparent;border:0;padding:4px 11px;cursor:pointer}
 .seg button+button{border-left:1px solid var(--shadow)}
@@ -114,12 +112,7 @@ select{font:inherit;font-size:calc(var(--text-sm) * var(--sc));border:1px solid 
 .mmc-split{display:flex;align-items:stretch;height:clamp(340px,calc(100vh - 330px),1180px);min-height:0}
 .mmc.no-tree .mmc-tree{display:none}
 .mmc-tree{flex:0 0 calc(186px * var(--sc));border-right:1px solid var(--shadow);background:var(--window);overflow-y:auto;padding:5px 0}
-.mmc-canvas{flex:1 1 0;min-width:0;min-height:0;background:var(--window);position:relative;overscroll-behavior:contain}
-/* A wheel over the board must not reach the document once the board bottoms out:
-   scrolling the essay away mid-sentence is the one thing a presenter cannot undo
-   gracefully in front of a room. overscroll-behavior above; the reserved gutter
-   below keeps the graph from resizing by a scrollbar width as one appears. */
-.mmc-canvas{overflow-x:auto;overflow-y:scroll}
+.mmc-canvas{flex:1 1 0;min-width:0;min-height:0;background:var(--window);position:relative;overscroll-behavior:contain;overflow-x:auto;overflow-y:scroll}
 .mmc-canvas.z-fit{overflow:hidden}
 .mmc-status{display:flex;gap:0;border-top:1px solid var(--highlight);background:var(--face);font-size:calc(var(--text-xs) * var(--sc));color:var(--ink-soft);flex-wrap:wrap}
 .mmc-status span{padding:3px 8px;box-shadow:var(--bevel-sunken);flex:0 0 auto}
@@ -185,14 +178,13 @@ select{font:inherit;font-size:calc(var(--text-sm) * var(--sc));border:1px solid 
 .tree button.dim{opacity:.38}
 
 /* the graph */
-svg.graph{display:block}
+svg.graph{display:block;margin:0 auto}
 svg.graph text{font-family:var(--font-ui);fill:var(--ink)}
 /* Every value below moved for ONE reason: a screenshare re-encodes this page as
    video, and low-contrast hairlines are exactly what a video codec spends no
    bits on. #f5f6f9 against #fdfdfd is a 2% band alternation that survives a
    laptop and does not survive Meet. Sizes here are SVG user units, so they ride
    the board's scale; the colours do not, which is why only the colours moved far. */
-svg.graph{margin:0 auto}
 .band rect{fill:var(--surface-desktop)}
 .band.alt rect{fill:#ffffff}
 .band text,.lane text{font-family:var(--font-mono);font-size:9px;fill:#7a7765;letter-spacing:.04em}
@@ -292,14 +284,13 @@ table.devs thead th{background:linear-gradient(180deg,var(--face-light),var(--fa
 table.devs tbody th{font-weight:700;color:var(--ink);width:14ch}
 table.devs tbody tr:nth-child(even){background:var(--paper)}
 table.devs tbody tr.ph th{font-style:italic}
-table.devs .st{font-family:var(--font-mono);font-size:var(--text-micro);white-space:nowrap}
-table.devs .st-shipped{color:var(--go)}
-table.devs .st-partial{color:var(--amber)}
-table.devs .st-frontier{color:#5f5290}
-table.devs .st-passed{color:var(--danger)}
-table.devs .st-phantom{color:#71716a}
-table.devs .seen{font-family:var(--font-mono);font-size:var(--text-micro);white-space:nowrap}
-table.devs td.ex{font-size:var(--text-micro)}
+table.devs td:nth-child(2),table.devs td:nth-child(4){font-family:var(--font-mono);font-size:var(--text-micro);white-space:nowrap}
+table.devs tr[data-status=shipped] td:nth-child(2){color:var(--go)}
+table.devs tr[data-status=partial] td:nth-child(2){color:var(--amber)}
+table.devs tr[data-status=frontier] td:nth-child(2){color:#5f5290}
+table.devs tr[data-status=passed] td:nth-child(2){color:var(--danger)}
+table.devs tr[data-status=phantom] td:nth-child(2){color:#71716a}
+table.devs td:nth-child(7){font-size:var(--text-micro)}
 .legend{display:flex;gap:13px;flex-wrap:wrap;margin:8px 0 2px;font-size:calc(var(--text-xs) * var(--sc));color:var(--ink-soft)}
 .legend span{display:flex;align-items:center;gap:5px}
 .legend i{width:11px;height:11px;display:inline-block;border:1px solid var(--shadow)}
@@ -502,422 +493,365 @@ footer{margin-top:22px;padding-top:9px;border-top:1px solid var(--shadow);font-s
 <table class="devs" id="devs">
   <caption>Every flavor of access on this board. State, blast radius, first broad availability, dependencies, what's in the way, and the bet.</caption>
   <thead><tr><th scope="col">Device</th><th scope="col">State</th><th scope="col">Blast radius</th><th scope="col">First seen</th><th scope="col">Needs</th><th scope="col">What it buys, what's in the way, the bet</th><th scope="col">Examples</th></tr></thead>
-  <tbody>
-
-  <!-- ── PERCEPTION ─────────────────────────────────────────────────────── -->
-  <tr data-id="ctx" data-branch="perception" data-tier="0" data-seen="2022-11" data-status="shipped" data-deps="" data-flags="junction">
+  <tbody data-branch="perception">
+  <tr data-id="ctx" data-tier="0" data-seen="2022-11" data-status="shipped" data-flags="junction">
     <th scope="row">Text in the context window</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">Nov 2022</td><td>nothing</td>
+    <td>installed</td><td>reads what it's handed</td><td>Nov 2022</td><td>nothing</td>
     <td>The original access, and still the only one that acts directly. Every other node on this board is a way of getting more of the world into this one buffer, which is also why it's the single place trust boundaries collapse. <b>Costs:</b> everything shares one buffer, so every trust boundary on this board collapses here. Being the junction is the vulnerability.</td>
     <td class="ex">ChatGPT, 30 Nov 2022; Claude</td></tr>
-
-  <tr data-id="files" data-branch="perception" data-tier="0" data-seen="2023" data-status="shipped" data-deps="ctx" data-flags="untrusted">
+  <tr data-id="files" data-tier="0" data-seen="2023" data-status="shipped" data-deps="ctx" data-flags="untrusted">
     <th scope="row">Uploaded files</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">~2023</td><td>context window</td>
+    <td>installed</td><td>reads what it's handed</td><td>~2023</td><td>context window</td>
     <td>The first time a model saw something that wasn't typed at it. Cheap, and it moved the product from conversation to work. <b>Costs:</b> an uploaded file is attacker-controlled text wearing a filename, and it was the first untrusted input most agents ever got.</td>
     <td class="ex">PDF and image attachments, spreadsheets, Projects</td></tr>
-
-  <tr data-id="vision" data-branch="perception" data-tier="0" data-seen="2023-09" data-status="shipped" data-deps="files" data-flags="untrusted">
+  <tr data-id="vision" data-tier="0" data-seen="2023-09" data-status="shipped" data-deps="files" data-flags="untrusted">
     <th scope="row">Vision input</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">Sep 2023</td><td>uploaded files</td>
+    <td>installed</td><td>reads what it's handed</td><td>Sep 2023</td><td>uploaded files</td>
     <td>Pixels in, which is the access every screen-shaped thing on this board is built on: computer use is this node plus a cursor, and the browser surface is this node plus a network. Audio arrived the same season and belongs here too. Easy to overlook because it reads as a modality rather than a permission, but it is what let a model be pointed at software that was never designed to be read by one. <b>Costs:</b> pixels are the lossiest possible interface to a system that has an API. Cheap to point at anything, expensive to be right about.</td>
     <td class="ex">GPT-4V in ChatGPT, Sep 2023; voice the same season; Claude 3 vision, Mar 2024; a screenshot as context</td></tr>
-
-  <tr data-id="pmem" data-branch="perception" data-tier="0" data-seen="2024" data-status="partial" data-deps="retrieval" data-flags="" data-confidence="medium">
+  <tr data-id="pmem" data-tier="0" data-seen="2024" data-status="partial" data-deps="retrieval" data-confidence="medium">
     <th scope="row">Personal memory</th>
-    <td class="st st-partial">yellow bang</td><td>reads what it's handed</td><td class="seen">~2024</td><td>retrieval into context</td>
+    <td>yellow bang</td><td>reads what it's handed</td><td>~2024</td><td>retrieval into context</td>
     <td>Access to you, accumulated without being asked for. Distinct from a file system because you do not curate it, and distinct from organizational memory because this one actually shipped. <b>In the way:</b> you cannot read it, port it, or reason about what it inferred. A store that shapes every answer and shows you almost none of itself is a strange thing to have built first. <b>Bet:</b> memory becomes exportable under regulatory pressure rather than competitive pressure, and until it does it is the deepest moat in consumer AI precisely because leaving costs you a history you never had a copy of.</td>
     <td class="ex">ChatGPT memory, 2024; Claude memory; per-project context</td></tr>
-
-  <tr data-id="search" data-branch="perception" data-tier="1" data-seen="2023-03" data-status="shipped" data-deps="ctx" data-flags="untrusted">
+  <tr data-id="search" data-tier="1" data-seen="2023-03" data-status="shipped" data-deps="ctx" data-flags="untrusted">
     <th scope="row">Web search</th>
-    <td class="st st-shipped">installed</td><td>reads the world</td><td class="seen">Mar 2023</td><td>context window</td>
+    <td>installed</td><td>reads the world</td><td>Mar 2023</td><td>context window</td>
     <td>The node that made searching less stupid, in both directions: the model got current facts, and the query stopped having to be keywords. <b>Costs:</b> your answer inherits the ranking of whatever it queried, incentives included, and the model cannot see the ranking.</td>
     <td class="ex">ChatGPT plugins including Browse, 23 Mar 2023; <a href="https://exa.ai" rel="noopener external">Exa</a>; Brave and Tavily APIs</td></tr>
-
-  <tr data-id="retrieval" data-branch="perception" data-tier="1" data-seen="2023" data-status="shipped" data-deps="files" data-flags="untrusted">
+  <tr data-id="retrieval" data-tier="1" data-seen="2023" data-status="shipped" data-deps="files" data-flags="untrusted">
     <th scope="row">Retrieval into context</th>
-    <td class="st st-shipped">installed</td><td>reads the world</td><td class="seen">~2023</td><td>uploaded files</td>
+    <td>installed</td><td>reads the world</td><td>~2023</td><td>uploaded files</td>
     <td>Getting the right 20 pages of a corpus into the buffer. Whether that's better served by embeddings or by ripgrep is still a live argument, and agents that just grep keep winning more of it than the 2023 consensus expected. <b>Costs:</b> the retriever quietly decides what the model is allowed to consider, and it fails as a false negative nobody observes.</td>
     <td class="ex">Embedding retrieval, grep in an agent loop, Projects</td></tr>
-
-  <tr data-id="fetch" data-rivals="aipref" data-branch="perception" data-tier="1" data-seen="2024" data-status="partial" data-deps="search" data-flags="untrusted" data-confidence="medium">
+  <tr data-id="fetch" data-rivals="aipref" data-tier="1" data-seen="2024" data-status="partial" data-deps="search" data-flags="untrusted" data-confidence="medium">
     <th scope="row">Fetch and scrape</th>
-    <td class="st st-partial">yellow bang</td><td>reads the world</td><td class="seen">~2024</td><td>web search</td>
+    <td>yellow bang</td><td>reads the world</td><td>~2024</td><td>web search</td>
     <td>The web was built to be read by a browser a person is watching. Agents read it anyway, so the middle layer became a paid product: somebody else runs the crawler, eats the blocks, and sells you clean text. <b>In the way:</b> no standard for what an agent may take, bot detection priced around $0.05 a check, and a bypass market that claims 95%+ success against challenge pages. This trades directly against <b>Stated crawl preference</b>: every increment of taking capability raises the value of a mechanism for refusing, and the two have been escalating against each other for two years. <b>Bet:</b> the scrape layer consolidates into three or four paid indexes by the end of 2027, and access terms move from robots.txt to a priced allowlist. The tell will be the first large publisher who blocks everyone and sells one exclusive feed.</td>
     <td class="ex"><a href="https://parallel.ai" rel="noopener external">Parallel</a>, <a href="https://exa.ai" rel="noopener external">Exa</a>, <a href="https://firecrawl.dev" rel="noopener external">Firecrawl</a>, <a href="https://know.fast" rel="noopener external">know.fast</a> at a flat $0.01 a URL</td></tr>
-
-  <tr data-id="browser" data-rivals="cli" data-branch="perception" data-tier="2" data-seen="2025" data-status="partial" data-deps="fetch,cursor" data-flags="untrusted,authority" data-confidence="medium">
+  <tr data-id="browser" data-rivals="cli" data-tier="2" data-seen="2025" data-status="partial" data-deps="fetch,cursor" data-flags="untrusted,authority" data-confidence="medium">
     <th scope="row">Browser as a first-class surface</th>
-    <td class="st st-partial">yellow bang</td><td>changes its own machine</td><td class="seen">~2025</td><td>fetch and scrape, computer use</td>
+    <td>yellow bang</td><td>changes its own machine</td><td>~2025</td><td>fetch and scrape, computer use</td>
     <td>Materially worse than tool access and file-system access <span class="claim" data-claim="access-computer-use-worse" title="Verified 2026-10-13: stated at the last edit to the row, commit cf26dc60">right now</span>, and the gap is widening. An agent gets pixels and a DOM when what it needs is a command. <b>In the way:</b> every site is a bespoke API, discovered at runtime and then thrown away, so the same workflow gets rediscovered on every run. <b>Bet:</b> the browser stops being the interface by 2028, because paying to re-derive the same workflow on every visit is a tax nobody wants. webcmd's compile step is the right shape from the agent's side, and WebMCP is the same answer from the site's side, so the fix has a shape and the open question is who authors it. Nobody has, yet. What 2026 did instead was absorb the browser into the harness, so the coding agent, the editor and a live browser became one surface at three separate vendors. That makes the loop tighter and leaves the tax exactly where it was.</td>
     <td class="ex"><a href="https://webcmd.dev" rel="noopener external">webcmd</a>, which compiles discovered workflows into commands and reports 90% fewer tokens and 8x fewer turns on repeats; Playwright MCP; Browser Run; a browser built into the coding agent itself, Jul 2026; Antigravity's agents driving editor, terminal and an integrated browser as one surface; Gemini Managed Agents browsing from a hosted sandbox, 19 May 2026</td></tr>
-
-  <tr data-id="corpus" data-branch="perception" data-tier="1" data-seen="2026-07" data-status="partial" data-deps="retrieval" data-flags="untrusted" data-confidence="low">
+  <tr data-id="corpus" data-tier="1" data-seen="2026-07" data-status="partial" data-deps="retrieval" data-flags="untrusted" data-confidence="low">
     <th scope="row">Bulk corpus access</th>
-    <td class="st st-partial">yellow bang</td><td>reads the world</td><td class="seen">Jul 2026</td><td>retrieval into context</td>
+    <td>yellow bang</td><td>reads the world</td><td>Jul 2026</td><td>retrieval into context</td>
     <td>Some corpora are load-bearing for model behavior and nobody priced them that way. cdnjs is 48.3% of the JavaScript CDN market with no API keys and no rate limits, and Cloudflare's own migration note says the plain part out loud: models reach for it because their training data is full of it. <b>In the way:</b> the access is free until the day it isn't, and nothing in the stack makes that dependency visible. <b>Bet:</b> within two years somebody meters a corpus that models depend on, and the bill lands on whoever ships the model rather than whoever fetched the file. cdnjs is the cleanest candidate precisely because it's free.</td>
     <td class="ex"><a href="https://blog.cloudflare.com/cdnjs-dev-platform-migration/" rel="noopener external">cdnjs on Workers</a>, 30 Jul 2026: 1.1TB packed, 9B requests a day</td></tr>
-
-  <tr data-id="wire" data-branch="perception" data-tier="1" data-seen="2026-04" data-status="frontier" data-deps="fetch" data-flags="" data-confidence="medium">
+  <tr data-id="wire" data-tier="1" data-seen="2026-04" data-status="frontier" data-deps="fetch" data-confidence="medium">
     <th scope="row">Cheaper bytes on the wire</th>
-    <td class="st st-frontier">unknown device</td><td>reads the world</td><td class="seen">Apr 2026</td><td>fetch and scrape</td>
+    <td>unknown device</td><td>reads the world</td><td>Apr 2026</td><td>fetch and scrape</td>
     <td>If an agent refetches the same shape of document a thousand times, the second fetch should cost almost nothing. Shared compression dictionaries get a near-identical 272KB bundle down to 2.6KB, and Cloudflare shipped the idea under the title "compression for the agentic web." <b>In the way:</b> phase 3 hands dictionary generation to the network, which means the CDN learns which of your resources change and how. <b>Bet:</b> default-on at the CDN by 2027 with nobody configuring it, which is phase 3 working as designed. Watch whether that deploy-cadence telemetry quietly becomes a product of its own.</td>
     <td class="ex">RFC 9842 Compression Dictionary Transport, experimental in Chrome since 117; <a href="https://blog.cloudflare.com/shared-dictionaries/" rel="noopener external">Cloudflare's shared dictionaries</a>, beta 30 Apr 2026; this site already ships phase-1 dcz deltas by hand</td></tr>
-
-  <tr data-id="structured" data-rivals="vision" data-branch="declared" data-tier="1" data-seen="2011-06" data-status="passed" data-deps="ctx" data-flags="untrusted" data-confidence="medium">
+  </tbody>
+  <tbody data-branch="declared">
+  <tr data-id="structured" data-rivals="vision" data-tier="1" data-seen="2011-06" data-status="passed" data-deps="ctx" data-flags="untrusted" data-confidence="medium">
     <th scope="row">Structured data in the page</th>
-    <td class="st st-passed">disabled</td><td>reads the world</td><td class="seen">Jun 2011</td><td>context window</td>
+    <td>disabled</td><td>reads the world</td><td>Jun 2011</td><td>context window</td>
     <td>The web already ships a machine-readable version of itself. schema.org turned fifteen this year, JSON-LD is on a large share of commercial pages, and agents overwhelmingly read the rendered text instead. <b>Passed over because:</b> the visible text is what humans check, so it's the copy that stays true, and a machine-only channel is a second thing to keep honest for no reward. <b>Bet:</b> it stays passed over. Rendered text keeps winning, and the effort that would have gone into fixing this goes into models that read pages the way people do.</td>
     <td class="ex">schema.org, Jun 2011; JSON-LD; microformats; <a href="/lens">/lens shows you both layers of any URL</a></td></tr>
-
-  <tr data-id="a11y" data-branch="declared" data-tier="1" data-seen="2014-03" data-status="partial" data-deps="ctx" data-flags="untrusted" data-confidence="medium">
+  <tr data-id="a11y" data-tier="1" data-seen="2014-03" data-status="partial" data-deps="ctx" data-flags="untrusted" data-confidence="medium">
     <th scope="row">The accessibility tree</th>
-    <td class="st st-partial">yellow bang</td><td>reads the world</td><td class="seen">Mar 2014</td><td>context window</td>
+    <td>yellow bang</td><td>reads the world</td><td>Mar 2014</td><td>context window</td>
     <td>The best agent interface on the web was built for screen readers and predates the agent era by a decade. Every browser already maintains a semantic tree of roles and labels beside the visual page, and it turned out to be the cheapest way for an agent to know what a control actually is: Playwright returns it as a YAML snapshot, and computer-use agents ground their pixels against it rather than guessing from shape. <b>In the way:</b> its quality is somebody else's accessibility diligence. An unlabelled button is invisible in the tree, so the agent falls back to screenshots and burns seconds and thousands of tokens working out what it is looking at. AOM, the API that would let a page inspect and repair its own tree, has sat as a draft for years. <b>Bet:</b> agent traffic becomes the first commercial reason anyone fixes ARIA, which is a strange and good outcome. Expect accessibility budgets approved on agent-conversion grounds by 2027, and expect nobody to enjoy saying that out loud.</td>
     <td class="ex">ARIA 1.0 as a W3C Recommendation, Mar 2014, on an MSAA lineage from 1997; Playwright accessibility snapshots; <a href="https://wicg.github.io/aom/explainer.html" rel="noopener external">AOM</a>, still a WICG draft</td></tr>
-
-  <tr data-id="aipref" data-branch="declared" data-tier="1" data-seen="2025" data-status="frontier" data-deps="fetch" data-flags="" data-confidence="low">
+  <tr data-id="aipref" data-tier="1" data-seen="2025" data-status="frontier" data-deps="fetch" data-confidence="low">
     <th scope="row">Stated crawl preference</th>
-    <td class="st st-frontier">unknown device</td><td>reads the world</td><td class="seen">~2025</td><td>fetch and scrape</td>
+    <td>unknown device</td><td>reads the world</td><td>~2025</td><td>fetch and scrape</td>
     <td>robots.txt can say who may crawl and cannot say what they may do with what they took, which is the entire fight. The IETF chartered a working group to fix exactly that: a vocabulary for AI usage preferences, plus a way to attach it to content. <b>In the way:</b> the half that matters is the half that stalled. The vocabulary draft is on the Proposed Standard track at revision 06, with train-ai and search categories and plain y/n values, while the attachment draft that defines the Content-Usage header and its robots.txt rule lapsed under the six-month rule after revision 04 in Oct 2025 and has no newer revision, against an Aug 2026 milestone to reach the IESG. A vocabulary with no way to attach it is a dictionary. <b>Bet:</b> it ships late and gets adopted anyway, because the alternative is every crawler negotiating bilaterally forever. The enforcement will come from the edge rather than from the header, and the header will get cited as though it did the work.</td>
     <td class="ex"><a href="https://www.ietf.org/blog/aipref-wg/" rel="noopener external">IETF AIPREF</a>; <a href="https://datatracker.ietf.org/doc/html/draft-ietf-aipref-vocab/" rel="noopener external">draft-ietf-aipref-vocab</a>; robots.txt, 1994; X-Robots-Tag</td></tr>
-
-  <tr data-id="semweb" data-rivals="retrieval" data-branch="declared" data-tier="1" data-seen="1999" data-status="passed" data-deps="ctx" data-flags="untrusted" data-confidence="high">
+  <tr data-id="semweb" data-rivals="retrieval" data-tier="1" data-seen="1999" data-status="passed" data-deps="ctx" data-flags="untrusted" data-confidence="high">
     <th scope="row">The Semantic Web</th>
-    <td class="st st-passed">disabled</td><td>reads the world</td><td class="seen">~1999</td><td>context window</td>
+    <td>disabled</td><td>reads the world</td><td>~1999</td><td>context window</td>
     <td>The original plan, and the most thoroughly not-taken path on this board. A web of typed entities and stated relations, queryable like a database, with reasoning over it. Two decades of standards, real deployments, and genuine intellectual weight. <b>Passed over because:</b> it asked every author to model their domain correctly and agree with everyone else's model, and the payoff arrived only once enough of them had. Ordinary prose asked for nothing and got read anyway. The branch that actually won those points is <b>Retrieval into context</b>: statistical retrieval made authored structure unnecessary rather than wrong, which is the harshest way to lose an argument. <b>Bet:</b> it stays dead in its own name and wins under another. Language models absorbed the goal (ask the web a question, get an entity back) by abandoning the method entirely, which is the least satisfying possible resolution for everyone who built it. Watch for the shape returning as generated structure rather than authored structure.</td>
     <td class="ex">RDF, ~1999; OWL, 2004; SPARQL, 2008; linked data. Schema.org is the lightweight survivor, and it is next door on this board wearing the same red X</td></tr>
-
-  <tr data-id="wsdl" data-branch="declared" data-tier="1" data-seen="2001" data-status="passed" data-deps="ctx" data-flags="" data-confidence="medium">
+  <tr data-id="wsdl" data-tier="1" data-seen="2001" data-status="passed" data-deps="ctx" data-confidence="medium">
     <th scope="row">Service contracts and registries</th>
-    <td class="st st-passed">disabled</td><td>reads the world</td><td class="seen">~2001</td><td>context window</td>
+    <td>disabled</td><td>reads the world</td><td>~2001</td><td>context window</td>
     <td>Formal machine-readable service contracts, plus a registry to look them up in. Set that sentence next to <b>Tool discovery</b>, which carries a yellow bang on this board for wanting exactly those two things. It was built, standardised, deployed inside large enterprises, and abandoned. <b>Passed over because:</b> the contracts were verbose, the registries were empty in practice, and REST plus a human-readable doc page beat it decisively on the only metric that mattered, which was how long until a developer's first successful call. <b>Bet:</b> the MCP registry rediscovers this ceiling rather than the standard. The hard part was always the upkeep: nobody maintains a registry entry for a service they can already document in a README.</td>
     <td class="ex">WSDL, ~2001; UDDI registries; SOAP. Every problem Tool discovery has today, attempted twenty-five years ago</td></tr>
-
-  <tr data-id="p3p" data-branch="declared" data-tier="1" data-seen="2002-04" data-status="passed" data-deps="ctx" data-flags="" data-confidence="high">
+  <tr data-id="p3p" data-tier="1" data-seen="2002-04" data-status="passed" data-deps="ctx" data-confidence="high">
     <th scope="row">Machine-readable policy</th>
-    <td class="st st-passed">disabled</td><td>reads the world</td><td class="seen">Apr 2002</td><td>context window</td>
+    <td>disabled</td><td>reads the world</td><td>Apr 2002</td><td>context window</td>
     <td>A site stating, in a form a machine can act on, what may be done with what it collects. This is the direct ancestor of <b>Stated crawl preference</b> two rows down, and it is the reason to hold that node's optimism loosely. <b>Passed over because:</b> almost nothing consumed it, one browser implemented it, sites published claims nobody verified, and it was formally retired. The failure was enforcement: a machine-readable promise with no auditor behind it is a decoration, however expressive. <b>Bet:</b> AIPREF only avoids this fate if a consumer with clout enforces it, which means a CDN or a court rather than a working group. On the current trajectory it is P3P with better XML, and I would rather be wrong about that in public.</td>
     <td class="ex">P3P, W3C Recommendation Apr 2002, obsoleted 2018. Do Not Track went the same way</td></tr>
-
-  <tr data-id="openapi" data-rivals="tools" data-branch="declared" data-tier="1" data-seen="2011" data-status="passed" data-deps="ctx" data-flags="" data-confidence="medium">
+  <tr data-id="openapi" data-rivals="tools" data-tier="1" data-seen="2011" data-status="passed" data-deps="ctx" data-confidence="medium">
     <th scope="row">Self-describing APIs</th>
-    <td class="st st-passed">disabled</td><td>reads the world</td><td class="seen">~2011</td><td>context window</td>
+    <td>disabled</td><td>reads the world</td><td>~2011</td><td>context window</td>
     <td>Most of the web's APIs have carried a machine-readable description of themselves for well over a decade, and the industry maintains those documents anyway, for its own docs and clients. <b>Passed over because:</b> this one got genuinely tried and then dropped. ChatGPT plugins consumed OpenAPI directly in Mar 2023, were deprecated by Apr 2024, and MCP took the slot by shipping a protocol and a client rather than a description. A description without a runtime is a document, and a document is not an integration. <b>Bet:</b> OpenAPI comes back as the thing that GENERATES an MCP server rather than the thing an agent reads, which is already happening quietly and gets almost no credit for it.</td>
     <td class="ex">Swagger, ~2011; OpenAPI 3.0, Jul 2017; ChatGPT plugins, Mar 2023, deprecated Apr 2024</td></tr>
-
-  <tr data-id="feeds" data-branch="declared" data-tier="1" data-seen="2005-12" data-status="passed" data-deps="fetch" data-flags="untrusted" data-confidence="medium">
+  <tr data-id="feeds" data-tier="1" data-seen="2005-12" data-status="passed" data-deps="fetch" data-flags="untrusted" data-confidence="medium">
     <th scope="row">Feeds</th>
-    <td class="st st-passed">disabled</td><td>reads the world</td><td class="seen">Dec 2005</td><td>fetch and scrape</td>
+    <td>disabled</td><td>reads the world</td><td>Dec 2005</td><td>fetch and scrape</td>
     <td>The oldest node on this board. The web has had a push channel for "something changed here" for two decades, it is still deployed almost everywhere, and agents rebuild it every day out of polling plus scraping plus hope. <b>Passed over because:</b> feeds lost the consumer war to timelines, and agent tooling inherited the habit of treating the web as pages to fetch rather than streams to subscribe to. <b>Bet:</b> this returns the moment standing execution is cheap, because polling a feed is the cheapest possible wake-up and the two halves of "an agent noticed something happened" are both already built and neither is used.</td>
     <td class="ex">RSS 2.0, 2002; Atom, RFC 4287, Dec 2005; WebSub, W3C Recommendation 2018</td></tr>
-
-  <tr data-id="discovery" data-branch="declared" data-tier="1" data-seen="2024-09" data-status="passed" data-deps="ctx" data-flags="" data-confidence="medium">
+  <tr data-id="discovery" data-tier="1" data-seen="2024-09" data-status="passed" data-deps="ctx" data-confidence="medium">
     <th scope="row">Published discovery surfaces</th>
-    <td class="st st-passed">disabled</td><td>reads the world</td><td class="seen">Sep 2024</td><td>context window</td>
+    <td>disabled</td><td>reads the world</td><td>Sep 2024</td><td>context window</td>
     <td>A site can hand an agent a map of itself: llms.txt, /.well-known/ documents, agent cards, an SVCB record in DNS. The publishing side is solved and nearly free. <b>Passed over because:</b> consumption never arrived. This site publishes all four and effectively nothing reads them, which puts it in the same lineage as robots.txt in 1994 and sitemaps in 2005, both of which only mattered once one big consumer committed. <b>Bet:</b> stays a courtesy until a major agent vendor commits to reading it, and none has. If one does, it becomes table stakes in a quarter.</td>
     <td class="ex">llms.txt, Sep 2024; <a href="/llms.txt">this site's</a>; /.well-known/agent-card.json; DNS-AID SVCB</td></tr>
-
-  <tr data-id="ambient" data-branch="perception" data-tier="1" data-seen="" data-status="phantom" data-deps="vision" data-flags="untrusted" data-confidence="low">
+  </tbody>
+  <tbody data-branch="perception">
+  <tr data-id="ambient" data-tier="1" data-status="phantom" data-deps="vision" data-flags="untrusted" data-confidence="low">
     <th scope="row">Ambient sensing</th>
-    <td class="st st-phantom">not present</td><td>reads the world</td><td class="seen">not yet</td><td>vision input</td>
+    <td>not present</td><td>reads the world</td><td>not yet</td><td>vision input</td>
     <td>Vision input is an artifact somebody chose to hand over. This is the unbroken stream nobody curated: a room, a commute, a workday, continuously. The capability gap is nearly zero, since the hardware and the models both exist, which is exactly what makes it a phantom rather than a frontier. What is missing is permission, and no amount of engineering supplies that. <b>Bet:</b> it arrives narrow and consented first, in settings where the recording was already happening and already normal, and the general case stays blocked for a decade on a problem that is social rather than technical. The interesting failure mode belongs to everyone else in the room, who never agreed to anything; surveillance of the wearer is the easy half. <b>Costs:</b> consent you cannot obtain from a room. The wearer agrees and nobody else gets asked.</td>
     <td class="ex">Wearables and always-on assistants, meeting recorders as the socially accepted beachhead</td></tr>
-
-  <tr data-id="orgmem" data-branch="perception" data-tier="1" data-seen="" data-status="phantom" data-deps="retrieval" data-flags="untrusted" data-confidence="medium">
+  <tr data-id="orgmem" data-tier="1" data-status="phantom" data-deps="retrieval" data-flags="untrusted" data-confidence="medium">
     <th scope="row">Organizational memory</th>
-    <td class="st st-phantom">not present</td><td>reads the world</td><td class="seen">not yet</td><td>retrieval into context</td>
+    <td>not present</td><td>reads the world</td><td>not yet</td><td>retrieval into context</td>
     <td>Every codebase records what was decided and almost none records why. The reasoning lives in a call nobody transcribed, a thread that scrolled, and three people's heads, which is exactly the context that would stop an agent from cheerfully undoing a deliberate choice. <b>Bet:</b> whoever owns the meeting recording owns this, so it arrives inside a suite rather than as a product. It hasn't shipped because the useful version means reading things people said while assuming nobody would keep them, and that's a consent problem before it's an engineering one. <b>Costs:</b> reading what people said while assuming nobody would keep it. The useful version is a consent problem before it is a retrieval problem.</td>
     <td class="ex">Nothing does this well. Meeting recorders, decision logs, and ADRs are the nearest approximations</td></tr>
-
-  <!-- ── COGNITION ──────────────────────────────────────────────────────── -->
-  <tr data-id="cot" data-rivals="speed" data-branch="cognition" data-tier="0" data-seen="2024-09" data-status="shipped" data-deps="ctx" data-flags="">
+  </tbody>
+  <tbody data-branch="cognition">
+  <tr data-id="cot" data-rivals="speed" data-tier="0" data-seen="2024-09" data-status="shipped" data-deps="ctx">
     <th scope="row">Reasoning tokens</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">Sep 2024</td><td>context window</td>
+    <td>installed</td><td>reads what it's handed</td><td>Sep 2024</td><td>context window</td>
     <td>Access to its own thought space, and the only node here that grants access to something inside the model rather than outside it. <b>Costs:</b> latency and tokens, both linear in how much it thinks. Every reasoning budget is a bet against Inference speed.</td>
     <td class="ex">o1-preview, 12 Sep 2024; extended thinking</td></tr>
-
-  <tr data-id="recur" data-branch="cognition" data-tier="0" data-seen="2025-02" data-status="shipped" data-deps="cot" data-flags="">
+  <tr data-id="recur" data-tier="0" data-seen="2025-02" data-status="shipped" data-deps="cot">
     <th scope="row">Recursion and revision</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">Feb 2025</td><td>reasoning tokens</td>
+    <td>installed</td><td>reads what it's handed</td><td>Feb 2025</td><td>reasoning tokens</td>
     <td>Thinking about the thinking, then spending more of it where it pays. Turns a single forward pass into a budget you can allocate. <b>Costs:</b> spends compute on self-doubt a confident wrong answer would have skipped, and can talk itself out of a correct first pass.</td>
     <td class="ex">Claude 3.7 Sonnet extended thinking, 24 Feb 2025; effort controls; self-critique loops</td></tr>
-
-  <tr data-id="compact" data-branch="cognition" data-tier="0" data-seen="2025-12" data-status="partial" data-deps="ctx" data-flags="" data-confidence="medium">
+  <tr data-id="compact" data-tier="0" data-seen="2025-12" data-status="partial" data-deps="ctx" data-confidence="medium">
     <th scope="row">Editing its own context</th>
-    <td class="st st-partial">yellow bang</td><td>reads what it's handed</td><td class="seen">Dec 2025</td><td>context window</td>
+    <td>yellow bang</td><td>reads what it's handed</td><td>Dec 2025</td><td>context window</td>
     <td>The context window has been the one hard wall on this board since Nov 2022, and what arrived was write access to the buffer. Compaction lets a run rewrite its own history and keep going, which turns the wall into a budget the agent spends. Every long-horizon agent that works at all works because of this, and it ships in release notes as a maintenance item. <b>In the way:</b> the agent chooses what to lose, and it loses it silently. Nothing separates the run that kept the constraint from the run that compacted it away, so the failure surfaces later wearing the costume of a model that simply got worse at the task. <b>Bet:</b> compaction becomes the layer people tune the way they tuned retrieval in 2023, and the version that wins is explicit and inspectable rather than automatic. The tell will be the first product that shows you what it dropped. <b>Costs:</b> a summary is a claim about what mattered, written by the thing that is about to act on it.</td>
     <td class="ex">OpenAI's client-side <code>/responses/compact</code>, 11 Dec 2025; server-side compaction, 10 Feb 2026; native compaction in GPT-5.4, 5 Mar 2026; Claude Code's Summarize up to here, May 2026; Codex remote conversation compaction, Aug 2026</td></tr>
-
-  <tr data-id="ttt" data-rivals="ctx" data-branch="cognition" data-tier="0" data-seen="2024-11" data-status="frontier" data-deps="cot" data-flags="" data-confidence="medium">
+  <tr data-id="ttt" data-rivals="ctx" data-tier="0" data-seen="2024-11" data-status="frontier" data-deps="cot" data-confidence="medium">
     <th scope="row">Editing its own weights</th>
-    <td class="st st-frontier">unknown device</td><td>reads what it's handed</td><td class="seen">Nov 2024</td><td>reasoning tokens</td>
+    <td>unknown device</td><td>reads what it's handed</td><td>Nov 2024</td><td>reasoning tokens</td>
     <td>Reasoning tokens turned inference-time compute into a budget. This spends that budget on the parameters instead of the prose: fit the weights to the task sitting in the context window, answer with them, throw them away. It is the sibling of <b>Editing its own context</b> and the sharper of the two, because a summary is a claim about what mattered and a gradient step is the model actually changing its mind. <b>In the way:</b> it works, and nothing can reach it. Test-time training is a decision a lab makes about an architecture before the model ships, so there is no knob, no API, and no way for an agent mid-task to decide this problem is worth a gradient step. <b>Bet:</b> this arrives dressed as a context-window feature rather than a training one, because that is the shape the market already buys. The tell is a vendor selling "it learns your codebase during the session" with no fine-tuning job anywhere in the product. <b>Costs:</b> weights fitted to the input are weights fitted to whatever the input contained, and nothing in the procedure separates a task demonstration from a page that wanted to be learned.</td>
     <td class="ex">Test-time training on ARC, 11 Nov 2024: an 8B model at 53.0% on the public validation set, about six times its fine-tuned baseline, and 61.9% ensembled with program synthesis, which was the average human score. Google builds the update into the architecture twice, in Titans, Jan 2025, and in Nested Learning's HOPE, 7 Nov 2025. SEAL, Jun 2025, has a model write its own finetuning data and runs into catastrophic forgetting doing it</td></tr>
-
-  <tr data-id="subagents" data-branch="cognition" data-tier="1" data-seen="2025" data-status="shipped" data-deps="recur,tools" data-flags="">
+  <tr data-id="subagents" data-tier="1" data-seen="2025" data-status="shipped" data-deps="recur,tools">
     <th scope="row">Subagents</th>
-    <td class="st st-shipped">installed</td><td>reads the world</td><td class="seen">~2025</td><td>recursion and revision, tool calls</td>
+    <td>installed</td><td>reads the world</td><td>~2025</td><td>recursion and revision, tool calls</td>
     <td>Access to more context windows than one. Parallelism is the payoff, and isolation is the actual mechanism: a subagent's failure and its 200K of noise both stay in its own buffer. <b>Costs:</b> isolation cuts both ways. A subagent cannot see what you know, so it rediscovers, contradicts, and reports confidently.</td>
     <td class="ex">Task fan-out, agent workflows, orchestrator patterns; subagents spawning their own subagents behind a five-level cap and running in the background by default, Jun 2026; script-driven workflows orchestrating hundreds of them, May 2026; multi-agent orchestration inside the Responses API, 9 Jul 2026; Kimi K2.6's claim of 300 subagents across 4,000 coordinated steps</td></tr>
-
-  <tr data-id="standing" data-branch="cognition" data-tier="1" data-seen="2025-01" data-status="partial" data-deps="tools" data-flags="" data-confidence="medium">
+  <tr data-id="standing" data-tier="1" data-seen="2025-01" data-status="partial" data-deps="tools" data-confidence="medium">
     <th scope="row">Standing execution</th>
-    <td class="st st-partial">yellow bang</td><td>reads the world</td><td class="seen">Jan 2025</td><td>tool calls</td>
+    <td>yellow bang</td><td>reads the world</td><td>Jan 2025</td><td>tool calls</td>
     <td>Access to the clock, which is the only node here that grants initiative. Every other access on this board is request-scoped: something happens because a person asked just now. A scheduled agent can act because a Tuesday arrived. <b>In the way:</b> nobody has worked out what an unprompted agent is allowed to do, so the shipped versions are deliberately timid, and the interesting version needs a trigger richer than a clock. <b>Bet:</b> cheap event triggers carry this further than better scheduling does, and the first credible version rides something that already exists: a feed, a webhook, a repo notification. Pair this with the Feeds node and the whole shape is sitting there unused. Half of that has now landed: cloud routines fire an agent from a schedule, a repository event, or an API call, which is the trigger set the bet named, minus the feed. The unused half stayed unused, and it is the half the web already ships.</td>
     <td class="ex">ChatGPT Tasks, Jan 2025; Routines firing cloud agents from a schedule, a GitHub event, or an API call, Apr 2026; webhooks replacing polling for long-running operations, at OpenAI in Jun 2025 and in the Gemini API on 4 May 2026; this site runs its own crawl, census, and webmention crons</td></tr>
-
-  <tr data-id="xmpp" data-branch="cognition" data-tier="3" data-seen="2004-10" data-status="passed" data-deps="ctx" data-flags="untrusted" data-confidence="medium">
+  <tr data-id="xmpp" data-tier="3" data-seen="2004-10" data-status="passed" data-deps="ctx" data-flags="untrusted" data-confidence="medium">
     <th scope="row">Federated messaging</th>
-    <td class="st st-passed">disabled</td><td>changes someone else's</td><td class="seen">Oct 2004</td><td>context window</td>
+    <td>disabled</td><td>changes someone else's</td><td>Oct 2004</td><td>context window</td>
     <td>Addressable identities on independent servers, exchanging structured messages across organisational boundaries, with presence and capability discovery built in. An IETF standard since 2004. That is the transport layer <b>Peer agents</b> is <span class="claim" data-claim="access-peer-agents-specifying" title="Verified 2026-08-04: stated when the node was written, commit d0864911">currently</span> specifying from scratch. <b>Passed over because:</b> federation lost to platforms for the ordinary commercial reason, and the largest deployments that did adopt it eventually closed their federation off once they had the users. <b>Bet:</b> agent-to-agent rediscovers every hard problem this already solved (addressing, presence, capability negotiation, spam from a fluent stranger) and solves them worse, because the constituency for a new protocol is vendors and the constituency for federation was never anyone with a business.</td>
     <td class="ex">XMPP, RFC 3920, Oct 2004; Jabber; presence and service discovery. Several large platforms adopted it and then defederated</td></tr>
-
-  <tr data-id="peers" data-rivals="tools" data-branch="cognition" data-tier="3" data-seen="2025-04" data-status="frontier" data-deps="subagents" data-flags="authority" data-confidence="medium">
+  <tr data-id="peers" data-rivals="tools" data-tier="3" data-seen="2025-04" data-status="frontier" data-deps="subagents" data-flags="authority" data-confidence="medium">
     <th scope="row">Peer agents</th>
-    <td class="st st-frontier">unknown device</td><td>changes someone else's</td><td class="seen">Apr 2025</td><td>subagents</td>
+    <td>unknown device</td><td>changes someone else's</td><td>Apr 2025</td><td>subagents</td>
     <td>Subagents are your own children, spawned and trusted by construction. This is somebody else's agent, with its own operator, its own instructions, and no reason to share your goals. <b>In the way:</b> adoption is thin, and the reason is structural rather than technical. A peer is a negotiation, and nobody wants to debug a disagreement between two probabilistic systems acting for different principals. It is also the sharpest untrusted-input surface on the board, because the other party is fluent. <b>Bet:</b> this settles into agent-to-SERVICE rather than agent-to-agent. MCP won that shape already, and a protocol for peers gets used mostly as a transport between components one company owns. Sixteen months of release notes have gone the bet's way and it is worth saying so plainly: every multi-agent capability that actually shipped in 2026 is intra-vendor, from multi-agent orchestration inside one API to a CLI that fans out its own background agents to a model card advertising 300 subagents and 4,000 coordinated steps. Coordination arrived. Peerage did not.</td>
     <td class="ex">A2A, announced Apr 2025 and donated to the Linux Foundation that June. This site publishes an _index agent record and deliberately not _a2a, because a dangling pointer passes a scanner and breaks the agent that believes it</td></tr>
-
-  <tr data-id="introspect" data-branch="cognition" data-tier="0" data-seen="" data-status="phantom" data-deps="cot" data-flags="" data-confidence="low">
+  <tr data-id="introspect" data-tier="0" data-status="phantom" data-deps="cot" data-confidence="low">
     <th scope="row">Self-introspection</th>
-    <td class="st st-phantom">not present</td><td>reads what it's handed</td><td class="seen">not yet</td><td>reasoning tokens</td>
+    <td>not present</td><td>reads what it's handed</td><td>not yet</td><td>reasoning tokens</td>
     <td>Reasoning tokens gave a model access to its own thinking as text. This would give it access to its own state as a measurement: how confident it actually is, which of two readings it is torn between, whether it is pattern-matching or reasoning. Every other node on this board exists because generalisation is unreliable, and this is the only one that would let a model report on that unreliability from the inside instead of everyone inferring it from outside. <b>Bet:</b> arrives first as a safety instrument for labs and only later, if ever, as something an agent can consult about itself mid-task. The blocker is Goodhart rather than interpretability: a number an agent can read is a number it can be trained to game. <b>Costs:</b> the measurement degrades exactly as it becomes load-bearing.</td>
     <td class="ex">Interpretability probes, calibration research, uncertainty estimates. Nothing an agent can query about itself at runtime</td></tr>
-
-  <tr data-id="autobio" data-branch="cognition" data-tier="1" data-seen="" data-status="phantom" data-deps="pmem" data-flags="" data-confidence="medium">
+  <tr data-id="autobio" data-tier="1" data-status="phantom" data-deps="pmem" data-confidence="medium">
     <th scope="row">Autobiographical continuity</th>
-    <td class="st st-phantom">not present</td><td>reads the world</td><td class="seen">not yet</td><td>personal memory</td>
+    <td>not present</td><td>reads the world</td><td>not yet</td><td>personal memory</td>
     <td>Personal memory is about you. This is the agent's access to its own history: what it tried in March, what it broke, what it already learned about this codebase the hard way. <span class="claim" data-claim="access-sessions-start-cold" title="Verified 2026-10-13: stated at the last edit to the node, commit cf26dc60">Right now</span> every session starts as a competent stranger, and the cost is invisible because nobody bills you for advice you already paid for once. <b>Bet:</b> the first real version is a side effect of something else, most likely a log everyone kept for auditing that turns out to be worth reading back. It will be marketed as something other than memory: an agent that stops making the same suggestion for the fourth time, and that will be the whole demo. <b>Costs:</b> a long record of its own actions is a long record of its own mistakes, and nothing in it says which are still true.</td>
     <td class="ex">Session transcripts nobody re-reads, agent logs kept for compliance. Distinct from user memory, which shipped</td></tr>
-
-  <tr data-id="escalate" data-branch="cognition" data-tier="1" data-seen="" data-status="phantom" data-deps="subagents" data-flags="" data-confidence="medium">
+  <tr data-id="escalate" data-tier="1" data-status="phantom" data-deps="subagents" data-confidence="medium">
     <th scope="row">Escalation to another model</th>
-    <td class="st st-phantom">not present</td><td>reads the world</td><td class="seen">not yet</td><td>subagents</td>
+    <td>not present</td><td>reads the world</td><td>not yet</td><td>subagents</td>
     <td>A subagent is another instance of you. A peer is somebody else's agent. This is a third thing: a model deciding this problem is above its weight and handing it to a stronger or more specialised one, then using the answer. Routing exists, but it is imposed from outside by a dispatcher; this node is the model itself knowing its own ceiling. Which makes it downstream of <b>Self-introspection</b>, and that is why it is still a phantom. <b>Bet:</b> shows up as cost optimisation rather than capability, because the version that saves money (a cheap model escalating rarely) is far easier to sell than the version that admits a limit. <b>Costs:</b> admitting a ceiling is a product decision before it is a technical one, and the honest version costs the vendor the impression of capability.</td>
     <td class="ex">Model routers and cascades, all dispatcher-driven. Nothing where the model elects to escalate on its own read of the problem</td></tr>
-
-  <tr data-id="speed" data-branch="cognition" data-tier="0" data-seen="2026" data-status="frontier" data-deps="cot" data-flags="" data-confidence="high">
+  <tr data-id="speed" data-tier="0" data-seen="2026" data-status="frontier" data-deps="cot" data-confidence="high">
     <th scope="row">Inference speed</th>
-    <td class="st st-frontier">unknown device</td><td>reads what it's handed</td><td class="seen">~2026</td><td>reasoning tokens</td>
+    <td>unknown device</td><td>reads what it's handed</td><td>~2026</td><td>reasoning tokens</td>
     <td>Speed decides which access is affordable, so it belongs on this board even though it isn't a permission. A 40-turn browser loop is a different product at 20ms a token than at 200, and half the nodes flagged unbuilt here are really nodes that don't pencil yet. <b>In the way:</b> a cost curve, which is why it moves fastest. <b>Bet:</b> within 18 months the interesting agent products are the ones that were previously too many turns to afford. Cheap turns change architecture more than better answers do.</td>
     <td class="ex">Cerebras and Groq inference, batch versus interactive pricing. Speed is a priced SKU now rather than a property of the model: priority processing at 2x price from Jun 2025, a fast tier at 2.5x the speed for 2x the money on 30 Jul 2026 and extended past 272K tokens six days later, and a flagship Flash model sold on being four times faster than the frontier rather than better than it</td></tr>
-
-  <!-- ── MANIPULATION ───────────────────────────────────────────────────── -->
-  <tr data-id="tools" data-branch="manipulation" data-tier="2" data-seen="2023-06" data-status="shipped" data-deps="ctx" data-flags="">
+  </tbody>
+  <tbody data-branch="manipulation">
+  <tr data-id="tools" data-tier="2" data-seen="2023-06" data-status="shipped" data-deps="ctx">
     <th scope="row">Tool calls</th>
-    <td class="st st-shipped">installed</td><td>changes its own machine</td><td class="seen">Jun 2023</td><td>context window</td>
+    <td>installed</td><td>changes its own machine</td><td>Jun 2023</td><td>context window</td>
     <td>Where workflow skeuomorphism came from. We handed models the shape of the software we already had, which got them useful immediately and quietly capped how different their workflows were allowed to look. <b>Costs:</b> workflow skeuomorphism is the price. Handing models the shape of the software we already had capped how different their workflows were allowed to look.</td>
     <td class="ex">OpenAI function calling, 13 Jun 2023; MCP, 25 Nov 2024, donated to the Linux Foundation's Agentic AI Foundation on 9 Dec 2025 with OpenAI and Block as co-founders; connectors; private MCP over a tunnel so an on-prem server never faces the internet, May 2026</td></tr>
-
-  <tr data-id="toollookup" data-branch="manipulation" data-tier="2" data-seen="2025-09" data-status="partial" data-deps="tools" data-flags="" data-confidence="medium">
+  <tr data-id="toollookup" data-tier="2" data-seen="2025-09" data-status="partial" data-deps="tools" data-confidence="medium">
     <th scope="row">Tool discovery</th>
-    <td class="st st-partial">yellow bang</td><td>changes its own machine</td><td class="seen">Sep 2025</td><td>tool calls</td>
+    <td>yellow bang</td><td>changes its own machine</td><td>Sep 2025</td><td>tool calls</td>
     <td>A model can only call what it can find, and what a given tool means shifts from one model to the next, so the same server behaves differently depending on who mounted it. <b>In the way:</b> no single index. Every host ships its own roster and hopes the descriptions carry, and the teams treating tool descriptions as an audience-facing surface the way Resend does are early to something real. The vendors' 2026 answer is search instead of an index: keep the roster out of the prompt and let the model query for a tool when it needs one, which makes a huge catalog affordable while settling nothing about who publishes it. One client now searches four catalogs at once, local, personal, workspace and remote, and four namespaces is what routing around the problem looks like. <b>Bet:</b> this resolves the way package discovery did, with one registry winning and everyone complaining about it. The official registry is eleven months old and already has competitors, which is the normal early shape rather than a warning sign.</td>
     <td class="ex">MCP Registry preview, 8 Sep 2025; GitHub's MCP Registry, 16 Sep 2025; tool search that defers a large tool surface until it is needed, in GPT-5.4 on 5 Mar 2026 and in the mini models on 17 Mar 2026; Codex portable agent plugins searching local, personal, workspace and remote catalogs at once, 7 Aug 2026; Resend's answer-engine work</td></tr>
-
-  <tr data-id="webmcp" data-branch="declared" data-tier="3" data-seen="2026-02" data-status="frontier" data-deps="tools,browser" data-flags="authority" data-confidence="medium">
+  </tbody>
+  <tbody data-branch="declared">
+  <tr data-id="webmcp" data-tier="3" data-seen="2026-02" data-status="frontier" data-deps="tools,browser" data-flags="authority" data-confidence="medium">
     <th scope="row">In-page tool declaration</th>
-    <td class="st st-frontier">unknown device</td><td>changes someone else's</td><td class="seen">Feb 2026</td><td>tool calls, browser as a first-class surface</td>
+    <td>unknown device</td><td>changes someone else's</td><td>Feb 2026</td><td>tool calls, browser as a first-class surface</td>
     <td>The direct answer to the browser node's whole problem. Instead of an agent inferring a site's workflow from pixels on every single visit, the page declares its own typed, callable tools and the agent calls them. The same idea as MCP, hosted by the document rather than by a server. <b>In the way:</b> it is a W3C Community Group draft rather than a standard, only Gemini in Chrome consumes the tools today, and the shape is still moving. The API moved off navigator onto the document because tools belong to a page, and Chrome deprecated navigator.modelContext in 150 while the origin trial still ships it. <b>Bet:</b> the idea survives and this spelling of it might not. A page-declared tool surface is too obviously right to lose, but a capability exactly one agent reads is a proprietary channel wearing a standard's clothes, and it wants a second consumer before anyone should author against it.</td>
     <td class="ex">WebMCP, announced 10 Feb 2026; Chrome origin trial 149 through 156 from 18 May 2026; W3C Web Machine Learning Community Group</td></tr>
-
-  <tr data-id="codeexec" data-branch="manipulation" data-tier="2" data-seen="2023-07" data-status="shipped" data-deps="tools" data-flags="authority">
+  </tbody>
+  <tbody data-branch="manipulation">
+  <tr data-id="codeexec" data-tier="2" data-seen="2023-07" data-status="shipped" data-deps="tools" data-flags="authority">
     <th scope="row">Code execution</th>
-    <td class="st st-shipped">installed</td><td>changes its own machine</td><td class="seen">Jul 2023</td><td>tool calls</td>
+    <td>installed</td><td>changes its own machine</td><td>Jul 2023</td><td>tool calls</td>
     <td>Code mode: write one program instead of chaining forty calls. The largest single jump on this board, because it converts every other access from a menu into a language. The interesting move in 2026 is abstracting over where that code runs: Cloudflare Computer puts an isolate and a full Linux container behind one interface with a shared filesystem underneath, and targets keeping containers under 10% of the work, which makes the execution environment a dial rather than a decision. <b>Costs:</b> this is the node that makes every authority downstream of it dangerous. Arbitrary code plus one credential is the entire problem in a sentence.</td>
     <td class="ex">ChatGPT Code Interpreter to Plus, Jul 2023; a hosted shell tool with networking inside a container, 10 Feb 2026, billed per minute from 2 Jun 2026; controlled sandboxes in the Agents SDK, 15 Apr 2026; Gemini Managed Agents running in Google-hosted Linux sandboxes, 19 May 2026; Worker Loader; <a href="https://blog.cloudflare.com/cloudflare-computer/" rel="noopener external">@cloudflare/computer</a>, 3 Aug 2026, gated, audited and observed by design</td></tr>
-
-  <tr data-id="fs" data-branch="manipulation" data-tier="2" data-seen="2025-02" data-status="shipped" data-deps="codeexec" data-flags="authority">
+  <tr data-id="fs" data-tier="2" data-seen="2025-02" data-status="shipped" data-deps="codeexec" data-flags="authority">
     <th scope="row">File system</th>
-    <td class="st st-shipped">installed</td><td>changes its own machine</td><td class="seen">Feb 2025</td><td>code execution</td>
+    <td>installed</td><td>changes its own machine</td><td>Feb 2025</td><td>code execution</td>
     <td>Durable state the model can name, list, and revise. Enough of a memory that the context window stops having to be one. The shape it is settling into is a virtual filesystem rather than a real one: Cloudflare Computer backs its with SQLite, populates it from object storage or a git clone, and mounts the same tree into an isolate by binding and into a container by FUSE, so the agent's working directory becomes something you can snapshot and hand to a different runtime. <b>Costs:</b> durable state is durable mistakes, and nothing on this board supplies an undo.</td>
     <td class="ex">Claude Code research preview, Feb 2025; workspace mounts; artifact directories; <a href="https://blog.cloudflare.com/cloudflare-computer/" rel="noopener external">Cloudflare Computer</a>'s SQLite-backed VFS</td></tr>
-
-  <tr data-id="scripting" data-rivals="cursor" data-branch="manipulation" data-tier="3" data-seen="1993" data-status="passed" data-deps="ctx" data-flags="" data-confidence="high">
+  <tr data-id="scripting" data-rivals="cursor" data-tier="3" data-seen="1993" data-status="passed" data-deps="ctx" data-confidence="high">
     <th scope="row">App scripting dictionaries</th>
-    <td class="st st-passed">disabled</td><td>changes someone else's</td><td class="seen">~1993</td><td>context window</td>
+    <td>disabled</td><td>changes someone else's</td><td>~1993</td><td>context window</td>
     <td>Desktop applications used to publish a dictionary of their own verbs and objects, and a runtime existed to call them. That dictionary was a typed vocabulary of what the program could do, shipped inside the program, on both major platforms, thirty years ago. Read that against <b>Computer use</b> directly below it, which drives those same applications by looking at pictures of them. <b>Passed over because:</b> the dictionaries decayed as GUIs got richer, nobody was rewarded for maintaining one, and the web arrived and reset the question. What the capability lost was attention. <b>Bet:</b> this returns as the thing agents ask for from native apps, and the ask will be framed as a brand-new idea. The XP-era desktop this page is dressed as had a better answer to agent automation than the 2026 desktop does.</td>
     <td class="ex">AppleScript dictionaries and Apple Events, ~1993; OLE Automation and COM; Windows Script Host. The accessibility APIs that computer use leans on are what survived</td></tr>
-
-  <tr data-id="cursor" data-branch="manipulation" data-tier="3" data-seen="2024-10" data-status="partial" data-deps="codeexec,vision" data-flags="authority" data-confidence="low">
+  <tr data-id="cursor" data-tier="3" data-seen="2024-10" data-status="partial" data-deps="codeexec,vision" data-flags="authority" data-confidence="low">
     <th scope="row">Computer use</th>
-    <td class="st st-partial">yellow bang</td><td>changes someone else's</td><td class="seen">Oct 2024</td><td>code execution, vision input</td>
+    <td>yellow bang</td><td>changes someone else's</td><td>Oct 2024</td><td>code execution, vision input</td>
     <td>Access to your cursor, which is the universal adapter: anything a person can do, in any app, with no integration. Strictly this node is vision input plus a pointer, and reading it that way explains its ceiling: it inherits every weakness of looking at a screen instead of querying a system. <b>In the way:</b> it runs at pixel rate, it has no undo, and it can't prove what it did afterward, so the audit trail is a screen recording. <b>Bet:</b> stays the fallback rather than becoming the default, because it cannot produce an audit trail and the places that most want automation are the places that most need one. I hold this one loosely; a cheap reliable audit layer would flip it. One update since: all three big labs now ship this, and the newest of them takes <i>intents</i> rather than coordinates, which is the pixel layer quietly reinventing the typed verbs <b>App scripting dictionaries</b> published in 1993 and directly above it here.</td>
     <td class="ex">Claude computer use, 22 Oct 2024; OpenAI's computer-use preview, 11 Mar 2025, and computer use as a standing tool in GPT-5.4 and 5.5; Gemini's computer-use tool, 24 Jun 2026, which covers browser, mobile and desktop and takes intents rather than clicks; computer use in the Claude Code CLI, Mar 2026; RPA that finally works</td></tr>
-
-  <tr data-id="cli" data-branch="manipulation" data-tier="3" data-seen="2026-07" data-status="frontier" data-deps="codeexec,fs" data-flags="authority" data-confidence="high">
+  <tr data-id="cli" data-tier="3" data-seen="2026-07" data-status="frontier" data-deps="codeexec,fs" data-flags="authority" data-confidence="high">
     <th scope="row">CLIs as the agent interface</th>
-    <td class="st st-frontier">unknown device</td><td>changes someone else's</td><td class="seen">Jul 2026</td><td>code execution, file system</td>
+    <td>unknown device</td><td>changes someone else's</td><td>Jul 2026</td><td>code execution, file system</td>
     <td>The most underrated bet on this board. A CLI is a typed, composable, auditable API that already ships docs, a man page, exit codes, and a dry-run flag, and it costs a company far less than a bespoke agent surface. That DoorDash, which spent years hostile to automation, now ships one is the tell. <b>In the way:</b> distribution and trust; the design is solved. Every CLI is also a local binary somebody has to authorize. <b>Bet:</b> the one I'd actually take. Two years out, shipping an agent CLI is as ordinary as shipping a public API was in 2015, and for the same reason: it's cheap, it's testable, and the alternative is letting somebody else's scraper define your interface for you.</td>
     <td class="ex"><a href="https://thenewstack.io/doordash-cli-agents-order/" rel="noopener external">dd-cli</a>, beta 16 Jul 2026 with a Claude checkout demo; <a href="https://webcmd.dev" rel="noopener external">webcmd</a>; gh; wrangler; just-bash, which translates shell into JavaScript so a serverless isolate can answer a command line at all. The harness side agrees: Google retired its own Gemini CLI on 18 Jun 2026 and replaced it with an agent-first one written in Go, which is a vendor deciding the command line is the agent's home rather than a wrapper around a chat box</td></tr>
-
-  <tr data-id="release" data-branch="manipulation" data-tier="3" data-seen="" data-status="phantom" data-deps="fs,tests" data-flags="authority" data-confidence="medium">
+  <tr data-id="release" data-tier="3" data-status="phantom" data-deps="fs,tests" data-flags="authority" data-confidence="medium">
     <th scope="row">Release authority</th>
-    <td class="st st-phantom">not present</td><td>changes someone else's</td><td class="seen">not yet</td><td>file system, tests and logs</td>
+    <td>not present</td><td>changes someone else's</td><td>not yet</td><td>file system, tests and logs</td>
     <td>An agent that can write code and run tests still cannot ship. Between the passing test and the running service sits a boundary almost every team draws deliberately, and it is the sharpest example on this board of an access being withheld rather than unbuilt. This site is a worked example of the withholding: no deploy path may create infrastructure, the CI token is read-only by design, and only one machine-owned branch can publish, specifically so that the automation cannot reach production. <b>Bet:</b> stays withheld, and that is the correct outcome rather than a gap to close. What actually arrives is narrower and more useful: agents that prepare a release completely and hand a human one irreversible button. The interesting engineering is in making that handoff legible. <b>Costs:</b> the last irreversible step on this board. Every safety story here leans on somebody being able to undo the thing, and shipping is where that runs out.</td>
     <td class="ex">Agents that open a PR and stop. This site's own release rules, written to keep the automation out of production on purpose</td></tr>
-
-  <tr data-id="binaries" data-branch="manipulation" data-tier="2" data-seen="" data-status="phantom" data-deps="codeexec" data-flags="" data-confidence="low">
+  <tr data-id="binaries" data-tier="2" data-status="phantom" data-deps="codeexec" data-confidence="low">
     <th scope="row">Binaries without source</th>
-    <td class="st st-phantom">not present</td><td>changes its own machine</td><td class="seen">not yet</td><td>code execution</td>
+    <td>not present</td><td>changes its own machine</td><td>not yet</td><td>code execution</td>
     <td>A counterfactual worth taking seriously: without access to code, but with access to binaries, agents would live in decompilers, traces, and differential testing, and the whole toolchain would look different. Parts of that world already exist for anyone working on software they can't read. <b>Bet:</b> stays unbuilt for general use, but shows up first somewhere with no source available and high stakes, most likely firmware or a compliance audit. If it arrives it arrives as a product rather than a capability, which is why nobody is racing for it. <b>Costs:</b> no corpus, no training signal, and no reward model for a task whose ground truth is behaviour rather than text.</td>
     <td class="ex">Decompilers in a loop, strace and dtrace as context, fuzzing harnesses</td></tr>
-
-  <!-- ── FEEDBACK ───────────────────────────────────────────────────────── -->
-  <tr data-id="tests" data-branch="feedback" data-tier="2" data-seen="2025" data-status="shipped" data-deps="codeexec" data-flags="">
+  </tbody>
+  <tbody data-branch="feedback">
+  <tr data-id="tests" data-tier="2" data-seen="2025" data-status="shipped" data-deps="codeexec">
     <th scope="row">Tests and logs in the loop</th>
-    <td class="st st-shipped">installed, underused</td><td>changes its own machine</td><td class="seen">~2025</td><td>code execution</td>
+    <td>installed, underused</td><td>changes its own machine</td><td>~2025</td><td>code execution</td>
     <td>Access to cause and effect, which is the cheapest thing on this board and the least deliberately built. Handing an agent the failing test and the log did in minutes what days of reasoning about the probable bug did not, because it replaces a prior with an observation. <b>Costs:</b> a suite is a specification with holes, and an agent optimises against the suite rather than the intent behind it.</td>
     <td class="ex">Test runners in the agent loop, log tailing, CI output as context</td></tr>
-
-  <tr data-id="oracle" data-branch="feedback" data-tier="0" data-seen="2025-06" data-status="shipped" data-deps="tools" data-flags="">
+  <tr data-id="oracle" data-tier="0" data-seen="2025-06" data-status="shipped" data-deps="tools">
     <th scope="row">The human as an oracle</th>
-    <td class="st st-shipped">installed, underused</td><td>reads what it's handed</td><td class="seen">Jun 2025</td><td>tool calls</td>
+    <td>installed, underused</td><td>reads what it's handed</td><td>Jun 2025</td><td>tool calls</td>
     <td>The cheapest ground truth on this board is asking the person sitting there. It is the same substitution as a failing test, one observation in place of a confident prior, and it is available on every single turn for free. Structured elicitation gave it a shape a model can actually reach for rather than a habit it has to be talked into. This reads as underused because most agents are tuned toward appearing capable, and a question is the one output that admits the model does not know yet. <b>Costs:</b> every question spends the one resource that cannot be batched, which is the person's attention. Ask too often and you have built a slower autocomplete.</td>
     <td class="ex">Clarifying questions; MCP elicitation in the 2025-06-18 revision; approval gates; a question tool the model is actually rewarded for using</td></tr>
-
-  <tr data-id="telemetry" data-branch="feedback" data-tier="1" data-seen="2025" data-status="partial" data-deps="tests" data-flags="" data-confidence="medium">
+  <tr data-id="telemetry" data-tier="1" data-seen="2025" data-status="partial" data-deps="tests" data-confidence="medium">
     <th scope="row">Production telemetry</th>
-    <td class="st st-partial">yellow bang</td><td>reads the world</td><td class="seen">~2025</td><td>tests and logs in the loop</td>
+    <td>yellow bang</td><td>reads the world</td><td>~2025</td><td>tests and logs in the loop</td>
     <td>Tests and logs are the development loop, where you control the inputs. This is what real people actually experienced, which is a different flavor of cause and effect and a strictly better one, because production is the only environment that is not a guess about production. <b>In the way:</b> it is simultaneously the highest-signal feedback on the board and the most access-controlled. Prod telemetry carries user data, so the teams best placed to hand it to an agent are the teams least able to. <b>Bet:</b> this arrives sanitised and aggregated rather than raw, and the winning form is a query interface rather than a firehose. Whoever ships "ask your production" as a bounded, auditable read will find it is worth more than another eval harness.</td>
     <td class="ex">Error trackers, RUM, analytics, distributed traces; safety dashboards counting blocks per end-user identifier, 23 Jun 2026, and developer logs for agent interactions landing in a console on 6 Jul 2026, both of which are the vendor watching its own agents rather than yours. A prior version of this site proxied its RUM beacon first-party because the collector sat on a blocklist, and the visitors it was losing skewed toward exactly the browsers whose behaviour it existed to measure</td></tr>
-
-  <tr data-id="evals" data-branch="feedback" data-tier="3" data-seen="2026" data-status="partial" data-deps="tests" data-flags="" data-confidence="medium">
+  <tr data-id="evals" data-tier="3" data-seen="2026" data-status="partial" data-deps="tests" data-confidence="medium">
     <th scope="row">Eval and RL environments</th>
-    <td class="st st-partial">yellow bang</td><td>changes someone else's</td><td class="seen">~2026</td><td>tests and logs in the loop</td>
+    <td>yellow bang</td><td>changes someone else's</td><td>~2026</td><td>tests and logs in the loop</td>
     <td>First and second-order effects from causes, in practice rather than in theory. This is what training runs on, and it's the sharpest asymmetry on the board: labs have rich environments and the person with the actual codebase has almost none. <b>In the way:</b> an environment is a product nobody sells you for your own system, so the people with the best ground truth can't feed it back. <b>Bet:</b> environments-as-a-service is the gap most worth building into, and the first credible version is bought rather than built, by a lab that wants the ground truth more than the revenue. The first attempt at selling one has already been withdrawn, which dates the bet rather than refuting it: the buyer for an eval product was always the lab itself.</td>
     <td class="ex">RLVR, verifier environments, GRPO training loops; hosted agent evals with traces, datasets and prompt optimisation, 6 Oct 2025, scoring third-party models too. That one is worth watching to the end: it was deprecated on 3 Jun 2026, goes read-only on 31 Oct 2026 and shuts on 30 Nov 2026, a thirteen-month life, with the suggested replacement an open-source project rather than another product</td></tr>
-
-  <tr data-id="learn" data-rivals="pmem" data-branch="feedback" data-tier="3" data-seen="2025-09" data-status="partial" data-deps="telemetry,evals" data-flags="authority" data-confidence="medium">
+  <tr data-id="learn" data-rivals="pmem" data-tier="3" data-seen="2025-09" data-status="partial" data-deps="telemetry,evals" data-flags="authority" data-confidence="medium">
     <th scope="row">Weights that keep the lesson</th>
-    <td class="st st-partial">yellow bang</td><td>changes someone else's</td><td class="seen">Sep 2025</td><td>production telemetry, eval and RL environments</td>
+    <td>yellow bang</td><td>changes someone else's</td><td>Sep 2025</td><td>production telemetry, eval and RL environments</td>
     <td>Every other node in this branch delivers a signal into the context window, where the end of the run erases it. This is the one that writes it somewhere durable, and its absence is most of why the branch reads as underbuilt: the feedback arrives and has nowhere to land. It ships, on the vendor's own traffic, at an editor company rather than a lab. <b>In the way:</b> the loop closes at the population rather than at your agent. A rejected completion improves the model everyone gets a few hours later and teaches your instance nothing about your codebase, so the next session still opens as a competent stranger. <b>Bet:</b> the per-deployment version stays unshipped longer than the research suggests, and the blocker is certification rather than gradients. A frozen checkpoint is what makes an eval mean something, a safety case hold, and a rollback exist, and a model that rewrites itself in production has none of the three. Expect the first credible version to be an adapter the customer owns and can roll back, sold as a fine-tune with a shorter turnaround, rather than anything described as learning. <b>Costs:</b> a path from deployment into the weights is an injection path with a memory. Untrusted text that reaches the context window stops being this run's problem and becomes the next checkpoint's.</td>
     <td class="ex">Cursor's Tab model trained on live accept and reject signal from 12 Sep 2025, 400M requests a day on a 1.5 to 2 hour checkpoint cycle, for 21% fewer suggestions at a 28% higher accept rate; the same real-time loop reaching Composer on 26 Mar 2026 on a five-hour cycle, for 2.28% more agent edits surviving in the codebase and 3.13% fewer dissatisfied follow-ups. Reinforcement fine-tuning and LoRA adapters are the offline form, held away from the running agent by a batch job and an ML team</td></tr>
-
-  <tr data-id="correctness" data-branch="feedback" data-tier="3" data-seen="2026" data-status="frontier" data-deps="codeexec,tests" data-flags="" data-confidence="low">
+  <tr data-id="correctness" data-tier="3" data-seen="2026" data-status="frontier" data-deps="codeexec,tests" data-confidence="low">
     <th scope="row">Correctness, formally</th>
-    <td class="st st-frontier">unknown device</td><td>changes someone else's</td><td class="seen">~2026</td><td>code execution, tests and logs</td>
+    <td>unknown device</td><td>changes someone else's</td><td>~2026</td><td>code execution, tests and logs</td>
     <td>The only access on this board that returns a proof instead of a sample, which makes it the honest answer to weak generalization. <b>In the way:</b> specification hacking. A model that writes the spec will write a weak one that compiles, so the verifier certifies a claim nobody wanted. The Lean literature has a name for it because it happens reliably, and the bug relocates from the proof into the statement, where it's much harder to see. <b>Bet:</b> autoformalization gets good before specification review does, which is the dangerous ordering. Expect a stretch where proofs are cheap and nobody can tell whether the statement says what they meant.</td>
     <td class="ex">Lean 4 and Mathlib, autoformalization, FormaRL's compiler-plus-semantic reward; <a href="/lwe/lean">this site's Lean explainer</a> is about exactly that relocation</td></tr>
-
-  <tr data-id="intermediate" data-branch="feedback" data-tier="2" data-seen="2026" data-status="partial" data-deps="tests" data-flags="" data-confidence="medium">
+  <tr data-id="intermediate" data-tier="2" data-seen="2026" data-status="partial" data-deps="tests" data-confidence="medium">
     <th scope="row">Intermediate state</th>
-    <td class="st st-partial">yellow bang</td><td>changes its own machine</td><td class="seen">~2026</td><td>tests and logs in the loop</td>
+    <td>yellow bang</td><td>changes its own machine</td><td>~2026</td><td>tests and logs in the loop</td>
     <td>The values between the input and the answer. A debugger's worth of access, where most of the diagnostic signal actually lives. <b>In the way:</b> nothing exposes it in a shape a model can read, so agents reconstruct state by adding print statements like everyone else. <b>Bet:</b> the fix is boring and arrives through tracing rather than debuggers. Spans already carry the shape; what's missing is a convention for handing them to a model, and conventions arrive faster than tools.</td>
     <td class="ex">Time-travel debuggers, span attributes, replay logs; a Monitor tool that streams background events into the conversation as they happen, Apr 2026, which is the first shipped thing that hands a model a running process rather than its exit code</td></tr>
-
-  <tr data-id="replay" data-branch="feedback" data-tier="2" data-seen="2014" data-status="passed" data-deps="codeexec" data-flags="" data-confidence="medium">
+  <tr data-id="replay" data-tier="2" data-seen="2014" data-status="passed" data-deps="codeexec" data-confidence="medium">
     <th scope="row">Replayable execution</th>
-    <td class="st st-passed">disabled</td><td>changes its own machine</td><td class="seen">~2014</td><td>code execution</td>
+    <td>disabled</td><td>changes its own machine</td><td>~2014</td><td>code execution</td>
     <td>Record a run once, then replay it as many times as you like, deterministically, and step backwards through it. This has existed and worked for over a decade. <b>Passed over because:</b> recording costs something up front and re-running was always cheap enough, so almost nobody paid. Agents inherited that habit and add print statements instead. <b>Bet:</b> gets rediscovered once agent turns are expensive enough that re-running to reproduce costs more than recording would have. That crossover is close, and this is the passed-over node I'd expect to come back first.</td>
     <td class="ex">rr, Mozilla, ~2014; Replay.io; deterministic simulation testing</td></tr>
-
-  <tr data-id="sim" data-branch="feedback" data-tier="2" data-seen="" data-status="phantom" data-deps="evals" data-flags="" data-confidence="medium">
+  <tr data-id="sim" data-tier="2" data-status="phantom" data-deps="evals" data-confidence="medium">
     <th scope="row">Simulation</th>
-    <td class="st st-phantom">not present</td><td>changes its own machine</td><td class="seen">not yet</td><td>eval and RL environments</td>
+    <td>not present</td><td>changes its own machine</td><td>not yet</td><td>eval and RL environments</td>
     <td>An eval scores an attempt. A simulation lets one be tried and thrown away. This is the missing rung underneath every node in Authority: consequence-free cause and effect, where an agent can find out what spending the money or sending the email would have done without doing it. The whole board's safety story leans on reversibility, and this is the node that would manufacture reversibility on demand. <b>Bet:</b> the first credible version gets repointed from robotics and self-driving, where consequence-free rehearsal has been a funded discipline for a decade, and nobody builds it for agents at all. The software people notice late that the tooling already exists. <b>Costs:</b> a simulation is an unchecked claim about reality, and an agent that rehearses in a wrong world learns the wrong lesson with full confidence.</td>
     <td class="ex">Nothing ships this for general agents. Robotics and autonomous-vehicle simulators, deterministic replay harnesses, and staging environments are the nearest relatives</td></tr>
-
-  <tr data-id="discard" data-branch="feedback" data-tier="1" data-seen="" data-status="phantom" data-deps="tests" data-flags="" data-confidence="medium">
+  <tr data-id="discard" data-tier="1" data-status="phantom" data-deps="tests" data-confidence="medium">
     <th scope="row">The discard pile</th>
-    <td class="st st-phantom">not present</td><td>reads the world</td><td class="seen">not yet</td><td>tests and logs in the loop</td>
+    <td>not present</td><td>reads the world</td><td>not yet</td><td>tests and logs in the loop</td>
     <td>Every repository is a survivorship-biased record. A model sees the approach that landed and never the four that were tried and thrown away, which is precisely the knowledge that would stop it proposing them again. <b>Bet:</b> the first team that deliberately keeps its failures and feeds them back gets a real edge, and nobody outside will be able to see it. Hard to build because it means choosing to store what everybody <span class="claim" data-claim="access-failures-discarded" title="Verified 2026-08-04: stated when the node was written, commit 11be55a7">currently</span> throws away, and the value only shows up months later. <b>Costs:</b> keeping failures means keeping the reasoning that produced them, which is both embarrassing to store and expensive to keep true.</td>
     <td class="ex">Nothing ships this. Abandoned branches, closed PRs, and reverted commits are the raw material sitting unused</td></tr>
-
-  <!-- ── EXPRESSION ─────────────────────────────────────────────────────── -->
-  <tr data-id="chatout" data-branch="expression" data-tier="0" data-seen="2022-11" data-status="shipped" data-deps="ctx" data-flags="">
+  </tbody>
+  <tbody data-branch="expression">
+  <tr data-id="chatout" data-tier="0" data-seen="2022-11" data-status="shipped" data-deps="ctx">
     <th scope="row">Chat output</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">Nov 2022</td><td>context window</td>
+    <td>installed</td><td>reads what it's handed</td><td>Nov 2022</td><td>context window</td>
     <td>The output access that mattered most, because it got everyone who doesn't code in the door. Access to inputs decided what models could do; this decided who got to ask. <b>Costs:</b> prose is unfalsifiable at a glance, and the most confident-sounding output is the most expensive to check.</td>
     <td class="ex">The chat box, and everything downstream of it</td></tr>
-
-  <tr data-id="markup" data-branch="expression" data-tier="0" data-seen="2023" data-status="shipped" data-deps="chatout" data-flags="">
+  <tr data-id="markup" data-tier="0" data-seen="2023" data-status="shipped" data-deps="chatout">
     <th scope="row">Markdown and HTML</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">~2023</td><td>chat output</td>
+    <td>installed</td><td>reads what it's handed</td><td>~2023</td><td>chat output</td>
     <td>Output a machine parses and a person reads, in one artifact. Underrated as an access story: it's why an agent can hand its work to another agent without inventing a protocol. <b>Costs:</b> two representations of one truth means two things to keep true.</td>
     <td class="ex">Rendered markdown, artifacts, <a href="/access.md">the markdown twin of this page</a></td></tr>
-
-  <tr data-id="images" data-branch="expression" data-tier="0" data-seen="2023-10" data-status="shipped" data-deps="chatout" data-flags="">
+  <tr data-id="images" data-tier="0" data-seen="2023-10" data-status="shipped" data-deps="chatout">
     <th scope="row">Image output</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">Oct 2023</td><td>chat output</td>
+    <td>installed</td><td>reads what it's handed</td><td>Oct 2023</td><td>chat output</td>
     <td>Nothing moved public belief about what these systems can do like pictures did, including things text models had been able to do for a year. <b>Costs:</b> the modality with the widest gap between how convincing it looks and how checkable it is.</td>
     <td class="ex">DALL-E 3 in ChatGPT, Oct 2023; native image generation, Mar 2025</td></tr>
-
-  <tr data-id="typed" data-branch="expression" data-tier="1" data-seen="2024-08" data-status="shipped" data-deps="markup" data-flags="">
+  <tr data-id="typed" data-tier="1" data-seen="2024-08" data-status="shipped" data-deps="markup">
     <th scope="row">Structured output</th>
-    <td class="st st-shipped">installed</td><td>reads the world</td><td class="seen">Aug 2024</td><td>markdown and HTML</td>
+    <td>installed</td><td>reads the world</td><td>Aug 2024</td><td>markdown and HTML</td>
     <td>Output the caller can depend on without parsing prose. The node that turns a model from a thing you read into a thing you can put in a pipeline. <b>Costs:</b> a schema buys certainty about shape and none about correctness. Well-formed and wrong is the worst failure mode on this board.</td>
     <td class="ex">OpenAI Structured Outputs, 6 Aug 2024; tool result contracts; forced tool calls</td></tr>
-
-  <tr data-id="runnable" data-branch="expression" data-tier="0" data-seen="2024-06" data-status="shipped" data-deps="markup" data-flags="">
+  <tr data-id="runnable" data-tier="0" data-seen="2024-06" data-status="shipped" data-deps="markup">
     <th scope="row">Output that runs</th>
-    <td class="st st-shipped">installed</td><td>reads what it's handed</td><td class="seen">Jun 2024</td><td>markdown and HTML</td>
+    <td>installed</td><td>reads what it's handed</td><td>Jun 2024</td><td>markdown and HTML</td>
     <td>Expression's ceiling moved from text a person reads to software a person uses. The same bytes as the markup node, with the difference that a browser executes them, which turns every answer into a potential tool. This is the output access that did for interfaces what image output did for sentiment: it made the capability legible to people who were never going to read a diff. <b>Costs:</b> output that runs is output that can act before anybody has read it.</td>
     <td class="ex">Claude Artifacts, Jun 2024; generative and assembled UI; a rendered page as an answer; a published artifact that calls the reader's own connectors when they open it, Jul 2026</td></tr>
-
-  <tr data-id="provenance" data-branch="expression" data-tier="1" data-seen="2026-08" data-status="frontier" data-deps="chatout,identity" data-flags="" data-confidence="medium">
+  <tr data-id="provenance" data-tier="1" data-seen="2026-08" data-status="frontier" data-deps="chatout,identity" data-confidence="medium">
     <th scope="row">Signed provenance on output</th>
-    <td class="st st-frontier">unknown device</td><td>reads the world</td><td class="seen">Aug 2026</td><td>chat output, verifiable identity</td>
+    <td>unknown device</td><td>reads the world</td><td>Aug 2026</td><td>chat output, verifiable identity</td>
     <td>The rest of Expression is about what a model can hand you. This is handing you something whose origin you can check: a signature that survives the copy, so a recipient can tell a model's output from a person's without asking either of them. Verifiable identity did this for the request; this does it for the artifact, and it is the missing half of <b>Delegated identity</b>, the node where the blast radius is your name. <b>In the way:</b> provenance only counts where somebody verifies it, and the verifier is the part that never ships. The signature travels with the bytes and the check travels with nobody. Content Credentials is the worked example, and this site is a small piece of evidence for it: signing a photo costs about 14KB an image, and the browser-side reader that was supposed to consume it could not parse the format the page actually serves. <b>Bet:</b> it arrives because platforms want it for their own moderation and deliverability rather than because anyone wanted to be honest, and it lands on outbound messages before it lands on media. Medium confidence on the shape, higher on the motive. <b>Costs:</b> a signal checked in some places and not others is worse than no signal, because absence starts reading as a claim.</td>
     <td class="ex">Content provenance checks in the OpenAI API, Aug 2026; C2PA Content Credentials; this site measured the byte cost, found the reader could not parse its own images, and switched its C2PA pack off; nothing marks a message as sent by an agent in a way its recipient can verify</td></tr>
-
-  <!-- ── AUTHORITY ──────────────────────────────────────────────────────── -->
-  <tr data-id="approve" data-rivals="oracle" data-branch="authority" data-tier="3" data-seen="2026-03" data-status="partial" data-deps="tools" data-flags="authority" data-confidence="medium">
+  </tbody>
+  <tbody data-branch="authority">
+  <tr data-id="approve" data-rivals="oracle" data-tier="3" data-seen="2026-03" data-status="partial" data-deps="tools" data-flags="authority" data-confidence="medium">
     <th scope="row">Machine-mediated approval</th>
-    <td class="st st-partial">yellow bang</td><td>changes someone else's</td><td class="seen">Mar 2026</td><td>tool calls</td>
+    <td>yellow bang</td><td>changes someone else's</td><td>Mar 2026</td><td>tool calls</td>
     <td>Every privileged action on this board is gated by a person clicking yes, and that person is the bottleneck the whole branch runs into. This node replaces the click with a classifier: a second model reads the proposed action, decides it is safe, and lets it through. It is the first thing anyone has built that attacks the trust dependency head-on instead of routing around it, which is why it showed up in three vendors' release notes inside five months. <b>In the way:</b> the gate sits exactly where untrusted input meets privileged action, the one junction on this board with no separation, so the thing deciding what is safe is reading tokens an attacker wrote. Its errors are also asymmetric in the wrong direction. A false block is an annoyance; a false allow is the entire reason permission prompts existed. <b>Bet:</b> it becomes the default inside a year and the prompt survives only for the irreversible tail, because nobody enjoys clicking yes four hundred times and the economics are not close. The interesting failure will be a team finding out the classifier had been waving one category through for a month, with nothing in the logs saying so. <b>Costs:</b> every prompt the classifier absorbs is a question the person never sees, so it spends the one node that was handing the model free ground truth.</td>
     <td class="ex">Claude Code auto mode, research preview Mar 2026, on Pro by May 2026 and on Bedrock, Google's Agent Platform and Microsoft Foundry by Jun 2026, with hard deny rules that no allow rule can override; Codex <code>--approve-for-me</code>, 7 Aug 2026; every allowlist that grew until it meant nothing</td></tr>
-
-  <tr data-id="secrets" data-branch="authority" data-tier="4" data-seen="2026-04" data-status="partial" data-deps="fs" data-flags="authority" data-confidence="high">
+  <tr data-id="secrets" data-tier="4" data-seen="2026-04" data-status="partial" data-deps="fs" data-flags="authority" data-confidence="high">
     <th scope="row">Secrets</th>
-    <td class="st st-partial">yellow bang</td><td>spends</td><td class="seen">Apr 2026</td><td>file system</td>
+    <td>yellow bang</td><td>spends</td><td>Apr 2026</td><td>file system</td>
     <td>The agent needs the credential's power without the credential's value, and the good answer turned out to be never handing over the value at all. Infisical's is a TLS-intercepting, credential-injecting proxy, so a compromised agent has no secret to leak because it never held one. <b>In the way:</b> prompt injection sets the bar. If the agent can read the key, so can the page it just fetched. <b>Bet:</b> never-let-the-agent-read-it becomes the default within two years, and direct credential access in an agent starts reading the way plaintext password storage reads now.</td>
     <td class="ex"><a href="https://infisical.com" rel="noopener external">Infisical</a> Agent Vault, Apr 2026, with Agent Proxy GA on 30 Jul 2026; <a href="https://ironrun.dev" rel="noopener external">ironrun</a>; workload identity federation trading an external token for a short-lived one, 26 May 2026, which is the same idea arriving from the platform side; a sandbox that denies the network outright when its policy update fails, Aug 2026</td></tr>
-
-  <tr data-id="identity" data-branch="authority" data-tier="3" data-seen="2025-05" data-status="frontier" data-deps="fetch" data-flags="" data-confidence="high">
+  <tr data-id="identity" data-tier="3" data-seen="2025-05" data-status="frontier" data-deps="fetch" data-confidence="high">
     <th scope="row">Verifiable identity</th>
-    <td class="st st-frontier">unknown device</td><td>changes someone else's</td><td class="seen">May 2025</td><td>fetch and scrape</td>
+    <td>unknown device</td><td>changes someone else's</td><td>May 2025</td><td>fetch and scrape</td>
     <td>A good bot and a bad bot are the same HTTP request until somebody signs it, which is why blocking and enabling are one problem rather than two. The interesting version is routing rather than detection: see an agent, hand it the agent path. <b>In the way:</b> the bypass market, and the fact that no site can afford to trust a signature it can't price. <b>Bet:</b> signed agents win, because both sides want it. Sites want to price access and agents want to stop being blocked. September's crawler-separation deadline is the forcing function, and I'd expect signature checking to be unremarkable by 2027.</td>
     <td class="ex">Web Bot Auth and RFC 9421 HTTP Message Signatures, May 2025; in Cloudflare's Verified Bots by 1 Jul 2025; <a href="/whoareyou">this site publishes a JWKS</a>; Cloudflare's 15 Sep 2026 crawler-split deadline. The platform is attacking the same problem from the human end: Private State Tokens carry "not a bot" across origins without tracking, and the Digital Credentials API shipped in Chrome 141 on 30 Sep 2025</td></tr>
-
-  <tr data-id="money" data-branch="authority" data-tier="4" data-seen="2025-05" data-status="frontier" data-deps="secrets,identity" data-flags="authority" data-confidence="medium">
+  <tr data-id="money" data-tier="4" data-seen="2025-05" data-status="frontier" data-deps="secrets,identity" data-flags="authority" data-confidence="medium">
     <th scope="row">Money</th>
-    <td class="st st-frontier">unknown device</td><td>spends</td><td class="seen">May 2025</td><td>secrets, verifiable identity</td>
+    <td>unknown device</td><td>spends</td><td>May 2025</td><td>secrets, verifiable identity</td>
     <td>Cloudflare's Act IV is access and commerce, and it rides the same Web Bot Auth as the crawler story. That is the dependency showing through: an agent can't be trusted to pay until it can be identified, and it can't be identified until somebody signs for it. <b>In the way:</b> liability. Every party wants the agent's transaction and nobody wants its chargeback. <b>Bet:</b> agent payments arrive through the card networks rather than around them, because liability is the real blocker and only they can absorb it. Crypto rails get the long tail and most of the demos.</td>
     <td class="ex">x402, May 2025; Turnkey; Cloudflare with the major payment networks, 2026; dd-cli completing a real checkout</td></tr>
-
-  <tr data-id="asyou" data-branch="authority" data-tier="4" data-seen="2025" data-status="frontier" data-deps="secrets,identity" data-flags="authority" data-confidence="medium">
+  <tr data-id="asyou" data-tier="4" data-seen="2025" data-status="frontier" data-deps="secrets,identity" data-flags="authority" data-confidence="medium">
     <th scope="row">Delegated identity</th>
-    <td class="st st-frontier">unknown device</td><td>spends</td><td class="seen">~2025</td><td>secrets, verifiable identity</td>
+    <td>unknown device</td><td>spends</td><td>~2025</td><td>secrets, verifiable identity</td>
     <td>This one spends your NAME. Send that email as me, reply in that thread as me, post that as me. The blast radius here is reputational, which no other node on this board covers, and reputation is the one thing a rollback cannot restore. <b>In the way:</b> the crude version shipped over a decade ago as OAuth scopes, which delegate to an APP that behaves deterministically, and nothing in that model contemplated a delegate that improvises. There is no way to mark a message as "sent by an agent I authorised" that a recipient can check. <b>Bet:</b> signed provenance on outbound messages arrives before agent-to-human trust does, and it arrives because platforms want to protect their own deliverability rather than because anyone wanted to be honest about it.</td>
     <td class="ex">OAuth 2.0 scopes, RFC 6749, 2012, as the crude precursor; send-as grants; agents that post, reply, and DM under your account today with nothing marking them</td></tr>
-
-  <tr data-id="contracts" data-branch="authority" data-tier="4" data-seen="" data-status="phantom" data-deps="asyou,money" data-flags="authority" data-confidence="low">
+  <tr data-id="contracts" data-tier="4" data-status="phantom" data-deps="asyou,money" data-flags="authority" data-confidence="low">
     <th scope="row">Contracts and agreement</th>
-    <td class="st st-phantom">not present</td><td>spends</td><td class="seen">not yet</td><td>delegated identity, money</td>
+    <td>not present</td><td>spends</td><td>not yet</td><td>delegated identity, money</td>
     <td>When an agent clicks accept, who is bound? Nobody has an answer, and everything commerce-shaped on this board quietly assumes one exists. This is to money what verifiable identity is to fetch: the dependency that has to resolve before the interesting node is safe, and the one people skip because it looks like a lawyer's problem rather than an engineering one. <b>Bet:</b> it gets settled in practice by the payment networks' liability rules years before any legal doctrine catches up, exactly the way agent payments will. The operative document will be a card-scheme chargeback policy, and almost nobody will notice that is what happened. <b>Costs:</b> somebody has to be liable, and every party wants the transaction while none wants the chargeback.</td>
     <td class="ex">Clickwrap and terms acceptance, which assume a human read them; nothing that binds an agent's principal exists</td></tr>
-
-  <tr data-id="stake" data-branch="authority" data-tier="4" data-seen="" data-status="phantom" data-deps="money,identity" data-flags="authority" data-confidence="low">
+  <tr data-id="stake" data-tier="4" data-status="phantom" data-deps="money,identity" data-flags="authority" data-confidence="low">
     <th scope="row">Stake-weighted agency</th>
-    <td class="st st-phantom">not present</td><td>spends</td><td class="seen">not yet</td><td>money, verifiable identity</td>
+    <td>not present</td><td>spends</td><td>not yet</td><td>money, verifiable identity</td>
     <td>Verifiable identity says who an agent is. This says what it has to lose. An agent posting a bond it forfeits on misbehaviour can be extended trust without its operator being known or liked, which is a genuinely different trust primitive from a signature: one is attestation, this one is collateral. <b>Bet:</b> it appears in crypto first because the slashing primitive exists there and effectively nowhere else, and it crosses over only once it is re-skinned as a bond or an insurance premium, wearing vocabulary a risk desk already prices. Low confidence on the timeline and higher confidence on the shape. <b>Costs:</b> collateral prices trust, which makes trust a thing only well-capitalised agents can buy.</td>
     <td class="ex">Staking and slashing, bonded relayers and sequencers, x402 with collateral attached. Nothing agent-specific ships</td></tr>
-
-  <tr data-id="hands" data-branch="authority" data-tier="5" data-seen="" data-status="phantom" data-deps="money" data-flags="authority" data-confidence="medium">
+  <tr data-id="hands" data-tier="5" data-status="phantom" data-deps="money" data-flags="authority" data-confidence="medium">
     <th scope="row">Human hands for hire</th>
-    <td class="st st-phantom">not present</td><td>moves atoms</td><td class="seen">not yet</td><td>money</td>
+    <td>not present</td><td>moves atoms</td><td>not yet</td><td>money</td>
     <td>The honest bridge to the physical world, and it needs no robotics at all: the agent pays a person to do the thing. Mechanical Turk ran the other direction for twenty years, humans standing in for a machine, and every gig platform is the inverted version sitting there waiting. This is why Meatspace beside it is the wrong place to look first. Atoms are already reachable by proxy, and the only missing piece is the money node. <b>Bet:</b> this is how physical agency actually arrives, and it arrives with no announcement, because from the outside it looks like a payment rather than a capability. Watch the delivery and errand platforms rather than the robotics ones. <b>Costs:</b> it converts a software mistake into somebody's afternoon, and the person on the other end has no idea an agent decided it.</td>
     <td class="ex">The Mechanical Turk inversion; errand and delivery platforms; dd-cli is already this for one narrow errand</td></tr>
-
-  <tr data-id="meat" data-branch="authority" data-tier="5" data-seen="" data-status="phantom" data-deps="money,cursor" data-flags="authority" data-confidence="low">
+  <tr data-id="meat" data-tier="5" data-status="phantom" data-deps="money,cursor" data-flags="authority" data-confidence="low">
     <th scope="row">Meatspace</th>
-    <td class="st st-phantom">not present</td><td>moves atoms</td><td class="seen">not yet</td><td>money, computer use</td>
+    <td>not present</td><td>moves atoms</td><td>not yet</td><td>money, computer use</td>
     <td>The one branch where a wrong action can't be rolled back, which is why it sits alone at the top and why the gap between it and everything below is the largest on the board. <b>In the way:</b> no undo. Every other node's safety story leans on reversibility, and this is where that runs out. <b>Bet:</b> not this decade at any scale that matters, and the binding constraint stays undo rather than dexterity. The first real deployments will be places where a mistake is cheap and boring. One thing cuts against that: embodied reasoning became an ordinary API call in Jul 2026, spatial reasoning and multi-step tool orchestration behind the same key as everything else on this board. That moves the price of trying and none of the price of being wrong, which is the whole reason this node sits where it does.</td>
     <td class="ex">Robotics, physical delivery, anything holding a key to a door; Gemini Robotics ER 2, 30 Jul 2026, embodied reasoning as two ordinary endpoints</td></tr>
-
   </tbody>
 </table>
 </div>
@@ -977,798 +911,570 @@ footer{margin-top:22px;padding-top:9px;border-top:1px solid var(--shadow);font-s
 /* /access — the graph is a VIEW over the table in this document, never a second
    copy of it. Parsing the DOM rather than shipping a JSON twin means the flat
    table is the only source: it feeds the markdown twin, it survives with
-   scripting off, and a node can't drift between the two representations because
-   there is only one. All authored prose lives in that table or in a FLAVORTEXT
-   region above; nothing in this script holds copy that isn't derived. */
-(function(){
-  var table = document.getElementById("devs");
+   scripting off, and a node cannot drift between the two representations. */
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const table = $("devs");
   if (!table) return;
 
-  var BRANCHES = [
-    ["perception",   "Perception",   "getting the world in"],
-    ["declared",     "Declared surfaces", "what the world says about itself"],
-    ["cognition",    "Cognition",    "thinking about it"],
+  const BRANCHES = [
+    ["perception", "Perception", "getting the world in"],
+    ["declared", "Declared surfaces", "what the world says about itself"],
+    ["cognition", "Cognition", "thinking about it"],
     ["manipulation", "Manipulation", "acting on things"],
-    ["feedback",     "Feedback",     "learning what happened"],
-    ["expression",   "Expression",   "handing it back"],
-    ["authority",    "Authority",    "being allowed to"]
+    ["feedback", "Feedback", "learning what happened"],
+    ["expression", "Expression", "handing it back"],
+    ["authority", "Authority", "being allowed to"],
   ];
-  var TIERS = [
+  const TIERS = [
     "0 · reads what it's handed",
     "1 · reads the world",
     "2 · changes its own machine",
     "3 · changes someone else's",
     "4 · spends",
-    "5 · moves atoms"
+    "5 · moves atoms",
   ];
-  var STATE = {
-    shipped:  ["installed", "the driver is loaded and something depends on it"],
-    partial:  ["yellow bang", "it works, and it works badly enough to matter"],
+  const STATE = {
+    shipped: ["installed", "the driver is loaded and something depends on it"],
+    partial: ["yellow bang", "it works, and it works badly enough to matter"],
     frontier: ["unknown device", "present on the bus, no driver installed"],
-    passed:   ["disabled", "built, and then the ecosystem switched it off"],
-    phantom:  ["not present", "describable, attached to nothing. speculative"]
+    passed: ["disabled", "built, and then the ecosystem switched it off"],
+    phantom: ["not present", "describable, attached to nothing. speculative"],
   };
-  var ORDER = ["shipped", "partial", "frontier", "passed", "phantom"];
+  const ORDER = ["shipped", "partial", "frontier", "passed", "phantom"];
+  const ORIGIN_Y = 2022, ORIGIN_M = 11, NOW = 45;
 
-  /* The timeline's origin is the month the whole board starts: ChatGPT, Nov 2022.
-     NOW is the right edge. Anything earlier than the origin lands in a separate
-     pre-2022 bucket behind an axis break rather than squashing 15 years of axis
-     into the left margin for the sake of two nodes. */
-  var ORIGIN_Y = 2022, ORIGIN_M = 11, NOW = 45;   /* NOW = Aug 2026 */
-  var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-  function monthIndex(seen){
-    var m = /^(\d{4})(?:-(\d{2}))?$/.exec(seen || "");
-    if (!m) return null;
-    /* A year-only date anchors mid-year. The node says so with a ~ so the
-       position is never read as a claim about the month. */
-    return (+m[1] - ORIGIN_Y) * 12 + ((m[2] ? +m[2] : 7) - ORIGIN_M);
+  const monthIndex = (seen) => {
+    const m = /^(\d{4})(?:-(\d{2}))?$/.exec(seen || "");
+    return m ? (+m[1] - ORIGIN_Y) * 12 + ((m[2] ? +m[2] : 7) - ORIGIN_M) : null;
+  };
+  const splitList = (v) => (v ? v.split(",") : []);
+
+  const NODES = [], BY_ID = {};
+  for (const tb of table.tBodies) {
+    const tbBranch = tb.dataset.branch || "";
+    for (const tr of tb.rows) {
+      const c = tr.cells, d = tr.dataset, flags = splitList(d.flags);
+      const n = {
+        id: d.id,
+        name: c[0].textContent.trim(),
+        branch: d.branch || tbBranch,
+        tier: +d.tier,
+        seen: d.seen || "",
+        month: monthIndex(d.seen),
+        approx: /^\d{4}$/.test(d.seen || ""),
+        status: d.status,
+        state: c[1].textContent.trim(),
+        seenLab: c[3].textContent.trim(),
+        deps: splitList(d.deps),
+        rivals: splitList(d.rivals),
+        needs: c[4].textContent.trim(),
+        why: c[5].textContent.trim(),
+        exText: c[6].textContent.trim(),
+        conf: d.confidence || "",
+        links: [...c[6].querySelectorAll("a")].map((a) => ({ text: a.textContent, href: a.getAttribute("href") })),
+        untrusted: flags.includes("untrusted"),
+        authority: flags.includes("authority"),
+        junction: flags.includes("junction"),
+      };
+      for (const label of ["Costs:", "Bet:", "Passed over because:", "In the way:"]) {
+        const cut = n.why.indexOf(label);
+        if (cut < 0) continue;
+        const key = label === "Bet:" ? "bet" : label === "Costs:" ? "costs" : "blocker";
+        n[key] = n.why.slice(cut + label.length).trim();
+        if (key === "blocker") n.blockerLabel = label.slice(0, -1);
+        n.why = n.why.slice(0, cut).trim();
+      }
+      if (n.status === "phantom") tr.classList.add("ph");
+      NODES.push(n);
+      BY_ID[n.id] = n;
+    }
   }
 
-  /* --- read the table ------------------------------------------------- */
-  var NODES = [], BY_ID = {};
-  Array.prototype.forEach.call(table.tBodies[0].rows, function(tr){
-    var cells = tr.cells;
-    var flags = (tr.dataset.flags || "").split(",").filter(Boolean);
-    var n = {
-      id:      tr.dataset.id,
-      name:    cells[0].textContent.trim(),
-      branch:  tr.dataset.branch,
-      tier:    +tr.dataset.tier,
-      seen:    tr.dataset.seen || "",
-      month:   monthIndex(tr.dataset.seen),
-      approx:  /^\d{4}$/.test(tr.dataset.seen || ""),
-      status:  tr.dataset.status,
-      state:   cells[1].textContent.trim(),
-      seenLab: cells[3].textContent.trim(),
-      deps:    (tr.dataset.deps || "").split(",").filter(Boolean),
-      rivals:  (tr.dataset.rivals || "").split(",").filter(Boolean),
-      needs:   cells[4].textContent.trim(),
-      why:     cells[5].textContent.trim(),
-      exText:  cells[6].textContent.trim(),
-      conf:    tr.dataset.confidence || "",
-      links:   Array.prototype.map.call(cells[6].querySelectorAll("a"), function(a){
-                 return { text: a.textContent, href: a.getAttribute("href") };
-               }),
-      untrusted: flags.indexOf("untrusted") > -1,
-      authority: flags.indexOf("authority") > -1,
-      junction:  flags.indexOf("junction") > -1,
-      row:     tr
-    };
-    /* Blocker and bet are authored inline behind bold labels so the flat table
-       and the markdown twin read as prose. Split them back out for the UI, last
-       label first so an earlier one can't swallow a later one. */
-    /* Costs is cut FIRST because it is authored last in the cell. Each cut slices
-       why down to the text before the label, so the labels have to come off in
-       reverse order of where they appear in the prose. */
-    ["Costs:", "Bet:", "Passed over because:", "In the way:"].forEach(function(label){
-      var cut = n.why.indexOf(label);
-      if (cut < 0) return;
-      var key = label === "Bet:" ? "bet" : (label === "Costs:" ? "costs" : "blocker");
-      n[key] = n.why.slice(cut + label.length).trim();
-      if (key === "blocker") n.blockerLabel = label.replace(":", "");
-      n.why = n.why.slice(0, cut).trim();
-    });
-    if (n.status === "phantom") tr.classList.add("ph");
-    NODES.push(n); BY_ID[n.id] = n;
-  });
+  for (const n of NODES) {
+    for (const r of n.rivals) {
+      const o = BY_ID[r];
+      if (o && !o.rivals.includes(n.id)) o.rivals.push(n.id);
+    }
+  }
+  const RIVALRIES = [];
+  for (const n of NODES) for (const r of n.rivals) if (n.id < r) RIVALRIES.push([n.id, r]);
 
-  /* Rivalry is symmetric but authored once, so mirror it. A rival is not a
-     prerequisite: it is the other branch you did not spend the points on. Whoever
-     invests in pixels stops maintaining verb dictionaries, statistical retrieval
-     made authored structure unnecessary, and a protocol beat a description. Those
-     are the zero-sum picks on this board and they need their own edge type,
-     because drawing them as dependencies would say the opposite of what is true. */
-  NODES.forEach(function(n){
-    n.rivals.forEach(function(r){
-      var o = BY_ID[r];
-      if (o && o.rivals.indexOf(n.id) === -1) o.rivals.push(n.id);
-    });
-  });
-  /* one entry per unordered pair, so an edge is drawn once rather than twice */
-  var RIVALRIES = [];
-  NODES.forEach(function(n){
-    n.rivals.forEach(function(r){
-      if (n.id < r) RIVALRIES.push([n.id, r]);
-    });
-  });
-
-  /* the prerequisite chain, for the "some branches are sequential" reading:
-     every node you must already have before this one is reachable. */
-  function chainOf(n, seen){
-    seen = seen || {};
-    n.deps.forEach(function(d){
-      if (seen[d] || !BY_ID[d]) return;
+  const chainOf = (n, seen = {}) => {
+    for (const d of n.deps) {
+      if (seen[d] || !BY_ID[d]) continue;
       seen[d] = true;
       chainOf(BY_ID[d], seen);
-    });
+    }
     return Object.keys(seen);
-  }
-
-  /* --- state ------------------------------------------------------------ */
-  var mode = "blast", filter = "all", injecting = false, selected = null, showHidden = false, tradeoffs = true;
-  var visible = function(){
-    return NODES.filter(function(n){ return showHidden || n.status !== "phantom"; });
-  };
-  var passesFilter = function(n){
-    if (filter === "all") return true;
-    if (filter === "gaps") return n.status !== "shipped";
-    return n.status === filter;
-  };
-  /* The filter COLLAPSES the graph rather than dimming it. At 39 nodes dimming was
-     fine and kept spatial memory between states; at 53 it means scrolling past
-     thirty greyed boxes to find the eight lit ones, which is the opposite of what
-     a filter is for. The device tree on the left stays unfiltered and dims
-     instead, so it remains a stable full inventory — which is how the real
-     console behaves: the tree is what you have, the pane is what you asked for.
-     Injection mode ignores the filter outright, because the flow routes through
-     the context window and a filter that excludes it would draw nothing at all. */
-  var canvasList = function(){
-    return injecting ? visible() : visible().filter(passesFilter);
   };
 
-  /* --- layout ---------------------------------------------------------- */
-  var COL_W = 142, NODE_W = 132, NODE_H = 40, ROW_H = 52, HEAD_H = 26,
-      BAND_HEAD = 15, BAND_PAD = 6, LEFT = 4;
+  let mode = "blast", filter = "all", injecting = false, selected = null, showHidden = false, tradeoffs = true, zoom = "fill";
+  let GW = 0, GH = 0, HV = 0;
+  const visible = () => NODES.filter((n) => showHidden || n.status !== "phantom");
+  const passesFilter = (n) => filter === "all" || (filter === "gaps" ? n.status !== "shipped" : n.status === filter);
+  const canvasList = () => (injecting ? visible() : visible().filter(passesFilter));
 
-  /* blast radius: branch columns, tier bands. BAND_HEAD is a label strip, because
-     a band label drawn at its own top-left is painted over by the first column's
-     node boxes and every tier reads as a bare number. */
-  function blastLayout(list){
-    var bands = [], y = HEAD_H;
-    TIERS.forEach(function(label, tier){
-      var stacks = BRANCHES.map(function(b){
-        return list.filter(function(n){ return n.tier === tier && n.branch === b[0]; });
-      });
-      var tall = stacks.reduce(function(m, s){ return Math.max(m, s.length); }, 0);
+  const COL_W = 142, NODE_W = 132, NODE_H = 40, ROW_H = 52, HEAD_H = 26, BAND_HEAD = 15, BAND_PAD = 6, LEFT = 4;
+  const PRE_X = 4, PRE_W = 156, GAP = 16, AXIS_W = 648, SPEC_GAP = 18, SPEC_W = 156, LANE_HEAD = 14;
+
+  const blastLayout = (list) => {
+    const bands = [];
+    let y = HEAD_H;
+    TIERS.forEach((label, tier) => {
+      const stacks = BRANCHES.map((b) => list.filter((n) => n.tier === tier && n.branch === b[0]));
+      const tall = Math.max(0, ...stacks.map((s) => s.length));
       if (!tall) return;
-      stacks.forEach(function(stack, bi){
-        stack.forEach(function(n, i){
+      stacks.forEach((stack, bi) => {
+        stack.forEach((n, i) => {
           n.x = LEFT + bi * COL_W + (COL_W - NODE_W) / 2;
           n.y = y + BAND_HEAD + i * ROW_H;
         });
       });
-      bands.push({ label: label, y: y, h: tall * ROW_H + BAND_HEAD + BAND_PAD, alt: tier % 2 === 1 });
-      y += tall * ROW_H + BAND_HEAD + BAND_PAD;
+      const h = tall * ROW_H + BAND_HEAD + BAND_PAD;
+      bands.push({ label, y, h, alt: tier % 2 === 1 });
+      y += h;
     });
-    return { kind: "blast", bands: bands, width: LEFT * 2 + BRANCHES.length * COL_W, height: y + 6 };
-  }
+    return { kind: "blast", bands, width: LEFT * 2 + BRANCHES.length * COL_W, height: y + 6 };
+  };
 
-  /* timeline: a real month axis. Three regions left to right — pre-2022 behind an
-     axis break, the dated span Nov 2022 to now, then the speculative region for
-     nodes with no date at all. Lanes are branches; inside a lane boxes greedily
-     pack into rows so a 148px box on a ~16px-per-month axis cannot cover its
-     neighbours. Lane heights vary, which is the honest shape: Perception is
-     genuinely the crowded branch. */
-  /* Both side regions must be at least NODE_W wide. At 116 the pre-2022 bucket
-     centred a 148px box at x=-12 and clipped "Jun 2011" off the left edge of the
-     canvas. LANE_HEAD is the same fix the tier bands needed: a label strip above
-     each lane, because a lane label drawn beside its own row gets painted over by
-     the first node box in it. */
-  var PRE_X = 4, PRE_W = 156, GAP = 16, AXIS_W = 648, SPEC_GAP = 18, SPEC_W = 156, LANE_HEAD = 14;
-  function timeLayout(list){
-    var axisX = PRE_X + PRE_W + GAP;
-    var specX = axisX + AXIS_W + SPEC_GAP;
-    var span = AXIS_W - NODE_W;
-    var lanes = [], y = 36;
-    BRANCHES.forEach(function(b){
-      var mine = list.filter(function(n){ return n.branch === b[0]; });
-      mine.forEach(function(n){
-        if (n.month === null)    n.x = specX + (SPEC_W - NODE_W) / 2;
-        else if (n.month < 0)    n.x = PRE_X + (PRE_W - NODE_W) / 2;
-        else                     n.x = axisX + Math.max(0, Math.min(1, n.month / NOW)) * span;
-      });
-      mine.sort(function(a, c){ return a.x - c.x; });
-      var ends = [];
-      mine.forEach(function(n){
-        var r = 0;
+  const timeLayout = (list) => {
+    const axisX = PRE_X + PRE_W + GAP, specX = axisX + AXIS_W + SPEC_GAP, span = AXIS_W - NODE_W;
+    const lanes = [];
+    let y = 36;
+    for (const b of BRANCHES) {
+      const mine = list.filter((n) => n.branch === b[0]);
+      for (const n of mine) {
+        n.x = n.month === null
+          ? specX + (SPEC_W - NODE_W) / 2
+          : n.month < 0
+            ? PRE_X + (PRE_W - NODE_W) / 2
+            : axisX + Math.max(0, Math.min(1, n.month / NOW)) * span;
+      }
+      mine.sort((a, c) => a.x - c.x);
+      const ends = [];
+      for (const n of mine) {
+        let r = 0;
         while (ends[r] !== undefined && ends[r] > n.x - 6) r++;
         ends[r] = n.x + NODE_W;
-        n.row = r;
-      });
-      var rows = Math.max(1, ends.length);
-      mine.forEach(function(n){ n.y = y + LANE_HEAD + n.row * ROW_H; });
-      lanes.push({ label: b[1], y: y, h: rows * ROW_H + LANE_HEAD + 6 });
-      y += rows * ROW_H + LANE_HEAD + 6;
-    });
-    return { kind: "time", lanes: lanes, axisX: axisX, specX: specX, span: span,
-             width: specX + SPEC_W + 4, height: y + 6 };
-  }
+        n.y = y + LANE_HEAD + r * ROW_H;
+      }
+      const h = Math.max(1, ends.length) * ROW_H + LANE_HEAD + 6;
+      lanes.push({ label: b[1], y, h });
+      y += h;
+    }
+    return { kind: "time", lanes, axisX, specX, span, width: specX + SPEC_W + 4, height: y + 6 };
+  };
 
-  /* --- svg pieces ------------------------------------------------------- */
-  // ' is escaped as well as ", because this page writes SINGLE-quoted attributes
-  // (href='…' in the example links). An escaper that only knows double quotes is
-  // a breakout waiting for whoever next puts a value in the other kind of quote.
-  function esc(s){ return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
-  /* Blockers and bets are authored mid-sentence, after a bold label in the table
-     prose, so most start lowercase. Wherever one is lifted out under its own
-     heading it has to read as a sentence again. */
-  function sentence(s){ return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
-  var cx = function(n){ return n.x + NODE_W / 2; };
-  var cy = function(n){ return n.y + NODE_H / 2; };
+  const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
+  const sentence = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+  const curve = (a, b) => {
+    const x1 = a.x + NODE_W / 2, y1 = a.y + NODE_H / 2, x2 = b.x + NODE_W / 2, y2 = b.y + NODE_H / 2, m = (y1 + y2) / 2;
+    return `M${x1} ${y1}C${x1} ${m} ${x2} ${m} ${x2} ${y2}`;
+  };
+  const GLYPHS = {
+    partial: '<g class="gl gl-warn"><path d="M6 0 12 10H0Z"/><rect x="5.3" y="3.4" width="1.4" height="3.7"/><rect x="5.3" y="7.7" width="1.4" height="1.4"/></g>',
+    frontier: '<g class="gl gl-unk"><circle cx="6" cy="6" r="5.6"/><text x="6" y="9.3" text-anchor="middle">?</text></g>',
+    passed: '<g class="gl gl-off"><path d="M1.6 1.6 10.4 10.4M10.4 1.6 1.6 10.4"/></g>',
+    phantom: '<g class="gl gl-ghost"><circle cx="6" cy="6" r="5.4"/></g>',
+  };
+  const chip = (st) =>
+    `<g class="s-${st}"><rect class="chip" x="0" y="1.5" width="13" height="10" rx="1"/><rect class="chip-in" x="2.6" y="4" width="7.8" height="5.5"/><path class="chip" d="M3 0h1.2v1.6H3zm5.8 0H10v1.6H8.8zM3 11.4h1.2V13H3zm5.8 0H10V13H8.8z"/></g>`;
 
-  function glyph(status){
-    if (status === "partial")  return '<g class="gl gl-warn"><path d="M6 0 12 10H0Z"/><rect x="5.3" y="3.4" width="1.4" height="3.7"/><rect x="5.3" y="7.7" width="1.4" height="1.4"/></g>';
-    if (status === "frontier") return '<g class="gl gl-unk"><circle cx="6" cy="6" r="5.6"/><text x="6" y="9.3" text-anchor="middle">?</text></g>';
-    if (status === "passed")   return '<g class="gl gl-off"><path d="M1.6 1.6 10.4 10.4M10.4 1.6 1.6 10.4"/></g>';
-    if (status === "phantom")  return '<g class="gl gl-ghost"><circle cx="6" cy="6" r="5.4"/></g>';
-    return "";
-  }
-  /* a generic chip, so a node reads as hardware rather than as a bullet */
-  function chip(status){
-    return '<g class="s-' + status + '"><rect class="chip" x="0" y="1.5" width="13" height="10" rx="1"/>' +
-      '<rect class="chip-in" x="2.6" y="4" width="7.8" height="5.5"/>' +
-      '<rect class="chip" x="3" y="0" width="1.2" height="1.6"/><rect class="chip" x="8.8" y="0" width="1.2" height="1.6"/>' +
-      '<rect class="chip" x="3" y="11.4" width="1.2" height="1.6"/><rect class="chip" x="8.8" y="11.4" width="1.2" height="1.6"/></g>';
-  }
-  function curve(a, b){
-    var x1 = cx(a), y1 = cy(a), x2 = cx(b), y2 = cy(b), m = (y1 + y2) / 2;
-    return "M" + x1 + " " + y1 + "C" + x1 + " " + m + " " + x2 + " " + m + " " + x2 + " " + y2;
-  }
-  /* two lines of name inside the box, split on the last word that fits */
-  function wrapName(n){
-    var words = n.name.split(" "), lines = [""], limit = 19;
-    words.forEach(function(w){
-      var probe = lines[lines.length - 1] ? lines[lines.length - 1] + " " + w : w;
-      if (probe.length > limit && lines.length < 2) lines.push(w);
+  const wrapName = (n) => {
+    const lines = [""];
+    for (const w of n.name.split(" ")) {
+      const probe = lines[lines.length - 1] ? lines[lines.length - 1] + " " + w : w;
+      if (probe.length > 19 && lines.length < 2) lines.push(w);
       else lines[lines.length - 1] = probe;
-    });
-    return lines.map(function(t, i){
-      return '<text class="nm" x="' + (n.x + 22) + '" y="' + (n.y + 15 + i * 11) + '">' + esc(t) + "</text>";
-    }).join("");
-  }
+    }
+    return lines.map((t, i) => `<text class="nm" x="${n.x + 22}" y="${n.y + 15 + i * 11}">${esc(t)}</text>`).join("");
+  };
 
-  var canvas = document.getElementById("canvas");
-  var head = document.getElementById("colhead");
-  var board = canvas.parentNode;
+  const canvas = $("canvas"), head = $("colhead"), board = canvas.parentNode;
+  const split = document.querySelector(".mmc-split"),
+    pane = document.querySelector(".window>.content"),
+    statusBar = $("status"),
+    legend = document.querySelector(".legend");
 
-  /* --- scale ------------------------------------------------------------
-     The board is authored once, in user units, and DISPLAYED at whatever size
-     the box allows. It used to carry width and height attributes equal to its
-     own viewBox, which pinned it at 1:1 forever: on a 1920 screen the canvas was
-     1188px wide and the graph drew 1002 of them, so the biggest display anyone
-     would ever point at this page bought nothing at all.
-
-     Three scales, because one does not exist. The board is 1002 by 1385 and a
-     screen is 16:9, so fitting all of it puts a node label near 5px. `fill`
-     spends the width instead and lets the tiers scroll, which is the trade that
-     keeps the labels readable at the back of a room. */
-  var zoom = "fill";
-  var GW = 0, GH = 0, HV = 0;
-  var split = document.querySelector(".mmc-split"),
-      pane = document.querySelector(".window>.content"),
-      statusBar = document.getElementById("status"),
-      legend = document.querySelector(".legend");
-
-  /* THE SPLIT'S HEIGHT IS MEASURED, and the CSS clamp above is only what holds
-     until this runs. A constant cannot survive here: the built page carries an
-     Explorer task rail and an address bar that the readable tree does not, both
-     injected at build time, so a number tuned against `bun run dev` is short by
-     a row in production and pushes the status bar off the bottom. That is a
-     difference no amount of care in a stylesheet can see.
-
-     Read from the scroll ORIGIN rather than from the viewport, so a reader who
-     has scrolled the essay does not get a resized board as a souvenir. */
-  function fitSplit(){
+  const fitSplit = () => {
     if (!split || !pane) return;
-    var top = split.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
-    var reserve = (statusBar ? statusBar.offsetHeight : 22) + (legend ? legend.offsetHeight : 16) + 20;
-    var avail = pane.clientHeight - top - reserve;
-    split.style.height = Math.max(300, Math.min(1180, Math.round(avail))) + "px";
-  }
+    const top = split.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    const reserve = (statusBar ? statusBar.offsetHeight : 22) + (legend ? legend.offsetHeight : 16) + 20;
+    split.style.height = Math.max(300, Math.min(1180, Math.round(pane.clientHeight - top - reserve))) + "px";
+  };
 
-  function syncScale(){
-    var g = canvas.querySelector("svg.graph"), h = head.firstChild;
+  const syncScale = () => {
+    const g = canvas.querySelector("svg.graph"), h = head.firstChild;
     if (!g || !GW) return;
-    /* before the scale, because it is what decides the box the scale fits into.
-       It cannot feed back: the split's top is fixed by what sits above it. */
     fitSplit();
-    var w;
-    /* Closed form on purpose. The head strip scales with the board, so a fit that
-       measured the canvas would be measuring a height its own answer changes.
-       Solving w*GH/GW + w*HV/GW <= boardH once avoids the loop entirely. */
-    if (zoom === "fit")       w = Math.min(canvas.clientWidth, board.clientHeight * GW / (GH + HV));
-    else if (zoom === "100")  w = GW;
-    else                      w = canvas.clientWidth;
-    w = Math.max(160, Math.round(w));
+    const rawW = zoom === "fit" ? Math.min(canvas.clientWidth, (board.clientHeight * GW) / (GH + HV)) : zoom === "100" ? GW : canvas.clientWidth;
+    const w = Math.max(160, Math.round(rawW));
     g.setAttribute("width", w);
-    g.setAttribute("height", Math.round(w * GH / GW));
-    if (h) { h.setAttribute("width", w); h.setAttribute("height", Math.round(w * HV / GW)); }
-  }
+    g.setAttribute("height", Math.round((w * GH) / GW));
+    if (h) {
+      h.setAttribute("width", w);
+      h.setAttribute("height", Math.round((w * HV) / GW));
+    }
+  };
 
-  function draw(){
-    var list = canvasList();
-    var box = mode === "time" ? timeLayout(list) : blastLayout(list);
-    /* hs is the strip above the board: whatever a reader needs while scrolled
-       past it. Those marks are BUILT here rather than duplicated, so the board
-       never carries a second copy of its own column heads. */
-    var hs = "";
-    var s = '<svg class="graph" viewBox="0 0 ' + box.width + ' ' + box.height + '" width="' + box.width +
-            '" height="' + box.height + '" role="img" aria-label="Dependency graph of ' + list.length +
-            ' flavors of model access, arranged by ' + (mode === "time" ? "date" : "blast radius") + '">' +
-            '<defs><marker id="rv" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="5" markerHeight="5" orient="auto">' +
-            '<circle cx="3" cy="3" r="2.4" fill="#b8860b"/></marker></defs>';
+  const draw = () => {
+    const list = canvasList();
+    const box = mode === "time" ? timeLayout(list) : blastLayout(list);
+    let hs = "";
+    let s =
+      `<svg class="graph" viewBox="0 0 ${box.width} ${box.height}" width="${box.width}" height="${box.height}" role="img" aria-label="Dependency graph of ${list.length} flavors of model access, arranged by ${mode === "time" ? "date" : "blast radius"}"><defs><marker id="rv" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="5" markerHeight="5" orient="auto"><circle cx="3" cy="3" r="2.4" fill="#b8860b"/></marker></defs>`;
 
     if (box.kind === "blast") {
-      box.bands.forEach(function(b){
-        s += '<g class="band' + (b.alt ? " alt" : "") + '"><rect x="0" y="' + b.y + '" width="' + box.width + '" height="' + b.h + '"/>' +
-             '<text x="6" y="' + (b.y + 11) + '">' + esc(b.label) + '</text></g>' +
-             '<line class="bandline" x1="0" y1="' + b.y + '" x2="' + box.width + '" y2="' + b.y + '"/>';
-      });
+      for (const b of box.bands) {
+        s += `<g class="band${b.alt ? " alt" : ""}"><rect x="0" y="${b.y}" width="${box.width}" height="${b.h}"/><text x="6" y="${b.y + 11}">${esc(b.label)}</text></g><line class="bandline" x1="0" y1="${b.y}" x2="${box.width}" y2="${b.y}"/>`;
+      }
       HV = HEAD_H;
-      hs = '<g class="colhead">';
-      BRANCHES.forEach(function(b, i){
-        hs += '<text x="' + (LEFT + i * COL_W + COL_W / 2) + '" y="17" text-anchor="middle">' + esc(b[1]) + '</text>';
-      });
-      hs += "</g>";
+      hs = `<g class="colhead">${BRANCHES.map((b, i) => `<text x="${LEFT + i * COL_W + COL_W / 2}" y="17" text-anchor="middle">${esc(b[1])}</text>`).join("")}</g>`;
     } else {
-      var ax = box.axisX, sp = box.span;
-      /* The MONTH AXIS is what the strip carries in this mode, and it is the
-         stronger case of the two: a year label that has scrolled off leaves a
-         node sitting at an x coordinate that means nothing. Rects and gridlines
-         stay on the board; only the captions and the ruler move up. */
+      const ax = box.axisX, sp = box.span, bx = PRE_X + PRE_W + GAP / 2, nx = ax + sp;
       HV = 34;
-      s += '<g class="region"><rect x="' + PRE_X + '" y="30" width="' + PRE_W + '" height="' + (box.height - 34) + '"/></g>';
-      s += '<g class="region spec"><rect x="' + box.specX + '" y="30" width="' + SPEC_W + '" height="' + (box.height - 34) + '"/></g>';
-      hs = '<g class="region"><text x="' + (PRE_X + 3) + '" y="30">before 2022</text></g>' +
-           '<g class="region spec"><text x="' + (box.specX + 3) + '" y="30">not yet · speculative</text></g>';
-      /* the axis break: two slashes, so the left bucket is never misread as 2022 */
-      var bx = PRE_X + PRE_W + GAP / 2;
-      hs += '<path class="brk" d="M' + (bx - 3) + ' 34 l6 -9M' + (bx + 1) + ' 34 l6 -9"/>';
-      hs += '<g class="axis"><line x1="' + ax + '" y1="33" x2="' + (ax + AXIS_W) + '" y2="33"/>';
-      s += '<g class="axis">';
-      for (var yr = 2023; yr <= 2026; yr++) {
-        var mi = (yr - ORIGIN_Y) * 12 + (1 - ORIGIN_M);
-        var tx = ax + (mi / NOW) * sp;
-        s += '<line x1="' + tx + '" y1="0" x2="' + tx + '" y2="' + (box.height - 4) + '" stroke="#e0e4ee"/>';
-        hs += '<text x="' + (tx + 3) + '" y="30">' + yr + '</text>';
+      s += `<g class="region"><rect x="${PRE_X}" y="30" width="${PRE_W}" height="${box.height - 34}"/></g><g class="region spec"><rect x="${box.specX}" y="30" width="${SPEC_W}" height="${box.height - 34}"/></g><g class="axis">`;
+      hs = `<g class="region"><text x="${PRE_X + 3}" y="30">before 2022</text></g><g class="region spec"><text x="${box.specX + 3}" y="30">not yet · speculative</text></g><path class="brk" d="M${bx - 3} 34 l6 -9M${bx + 1} 34 l6 -9"/><g class="axis"><line x1="${ax}" y1="33" x2="${ax + AXIS_W}" y2="33"/>`;
+      for (let yr = 2023; yr <= 2026; yr++) {
+        const tx = ax + (((yr - ORIGIN_Y) * 12 + (1 - ORIGIN_M)) / NOW) * sp;
+        s += `<line x1="${tx}" y1="0" x2="${tx}" y2="${box.height - 4}" stroke="#e0e4ee"/>`;
+        hs += `<text x="${tx + 3}" y="30">${yr}</text>`;
+      }
+      s += `</g><line class="nowline" x1="${nx}" y1="0" x2="${nx}" y2="${box.height - 4}"/><text class="nowline-lab" x="${nx - 20}" y="${box.height - 6}">now</text><g class="lane">`;
+      hs += `<text x="${ax}" y="17">Nov 2022</text></g><line class="nowline" x1="${nx}" y1="20" x2="${nx}" y2="34"/>`;
+      for (const l of box.lanes) {
+        s += `<line class="bandline" x1="0" y1="${l.y}" x2="${box.width}" y2="${l.y}"/><text x="6" y="${l.y + 10}">${esc(l.label)}</text>`;
       }
       s += "</g>";
-      /* The origin sits two months left of the 2023 tick, so its label cannot share
-         a baseline with the year ticks. It gets the row above instead. */
-      hs += '<text x="' + ax + '" y="17">Nov 2022</text></g>';
-      var nx = ax + sp;
-      s += '<line class="nowline" x1="' + nx + '" y1="0" x2="' + nx + '" y2="' + (box.height - 4) + '"/>' +
-           '<text class="nowline-lab" x="' + (nx - 20) + '" y="' + (box.height - 6) + '">now</text>';
-      hs += '<line class="nowline" x1="' + nx + '" y1="20" x2="' + nx + '" y2="34"/>';
-      s += '<g class="lane">';
-      box.lanes.forEach(function(l){
-        s += '<line class="bandline" x1="0" y1="' + l.y + '" x2="' + box.width + '" y2="' + l.y + '"/>' +
-             '<text x="6" y="' + (l.y + 10) + '">' + esc(l.label) + "</text>";
-      });
-      s += "</g>";
     }
 
-    /* dependency edges, drawn under the devices. Both ends must be on screen. */
-    var shown = {};
-    list.forEach(function(n){ shown[n.id] = true; });
-    list.forEach(function(n){
-      n.deps.forEach(function(d){
-        var p = BY_ID[d];
-        if (!p || !shown[d]) return;
-        var lit = selected && (selected === n.id || selected === d);
-        s += '<path class="edge' + (lit ? " lit" : "") + '" d="' + curve(p, n) + '"/>';
-      });
-    });
-
-    /* rivalry edges: the zero-sum picks. Drawn as a two-headed amber line so they
-       cannot be misread as prerequisites, which point one way and mean the
-       opposite thing. Only drawn when both ends survive the current filter. */
+    const shown = new Set(list.map((n) => n.id));
+    for (const n of list) {
+      for (const d of n.deps) {
+        const p = BY_ID[d];
+        if (!p || !shown.has(d)) continue;
+        s += `<path class="edge${selected && (selected === n.id || selected === d) ? " lit" : ""}" d="${curve(p, n)}"/>`;
+      }
+    }
     if (tradeoffs) {
-      RIVALRIES.forEach(function(pair){
-        if (!shown[pair[0]] || !shown[pair[1]]) return;
-        var a = BY_ID[pair[0]], b = BY_ID[pair[1]];
-        s += '<path class="rival" d="' + curve(a, b) + '" marker-start="url(#rv)" marker-end="url(#rv)"/>';
-      });
+      for (const [a, b] of RIVALRIES) {
+        if (shown.has(a) && shown.has(b)) s += `<path class="rival" d="${curve(BY_ID[a], BY_ID[b])}" marker-start="url(#rv)" marker-end="url(#rv)"/>`;
+      }
     }
-
-    /* the injection flow. NOT dependency edges: untrusted tokens and privileged
-       actions never meet through the graph, they meet in the context window, so
-       that is the only honest shape to draw. */
-    var hub = BY_ID.ctx;
-    if (hub && shown.ctx) {
-      list.forEach(function(n){
-        if (n.untrusted && n !== hub) s += '<path class="flow" d="' + curve(n, hub) + '"/>';
-        if (n.authority) s += '<path class="flow" d="' + curve(hub, n) + '"/>';
-      });
+    const hub = BY_ID.ctx;
+    if (hub && shown.has("ctx")) {
+      for (const n of list) {
+        if (n.untrusted && n !== hub) s += `<path class="flow" d="${curve(n, hub)}"/>`;
+        if (n.authority) s += `<path class="flow" d="${curve(hub, n)}"/>`;
+      }
     }
-
-    list.forEach(function(n){
-      var cls = "dev st-" + n.status +
-                (selected === n.id ? " sel" : "") + (injecting && n.junction ? " junction" : "");
-      var label = n.name + ". " + n.state + ", " + n.seenLab +
-                  (n.blocker ? ". In the way: " + n.blocker : "") + (n.bet ? ". Bet: " + n.bet : "");
-      s += '<g class="' + cls + '" data-id="' + esc(n.id) + '" tabindex="0" role="button" aria-label="' + esc(label) + '">' +
-           '<rect class="box" x="' + n.x + '" y="' + n.y + '" width="' + NODE_W + '" height="' + NODE_H + '" rx="2"/>' +
-           '<g transform="translate(' + (n.x + 7) + ',' + (n.y + 7) + ')">' + chip(n.status) + "</g>";
-      if (n.status !== "shipped") s += '<g transform="translate(' + (n.x + NODE_W - 19) + ',' + (n.y + 6) + ')">' + glyph(n.status) + "</g>";
-      s += wrapName(n) +
-           '<text class="sub" x="' + (n.x + 7) + '" y="' + (n.y + NODE_H - 6) + '">' + esc(n.seenLab) + "</text></g>";
-    });
-
-    s += "</svg>";
-    canvas.innerHTML = s;
-    head.innerHTML = '<svg class="graph" viewBox="0 0 ' + box.width + ' ' + HV + '" width="' + box.width +
-                     '" height="' + HV + '" aria-hidden="true">' + hs + "</svg>";
-    GW = box.width; GH = box.height;
+    for (const n of list) {
+      const cls = `dev st-${n.status}${selected === n.id ? " sel" : ""}${injecting && n.junction ? " junction" : ""}`;
+      const label = `${n.name}. ${n.state}, ${n.seenLab}${n.blocker ? ". In the way: " + n.blocker : ""}${n.bet ? ". Bet: " + n.bet : ""}`;
+      s += `<g class="${cls}" data-id="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(label)}"><rect class="box" x="${n.x}" y="${n.y}" width="${NODE_W}" height="${NODE_H}" rx="2"/><g transform="translate(${n.x + 7},${n.y + 7})">${chip(n.status)}</g>${GLYPHS[n.status] ? `<g transform="translate(${n.x + NODE_W - 19},${n.y + 6})">${GLYPHS[n.status]}</g>` : ""}${wrapName(n)}<text class="sub" x="${n.x + 7}" y="${n.y + NODE_H - 6}">${esc(n.seenLab)}</text></g>`;
+    }
+    canvas.innerHTML = s + "</svg>";
+    head.innerHTML = `<svg class="graph" viewBox="0 0 ${box.width} ${HV}" width="${box.width}" height="${HV}" aria-hidden="true">${hs}</svg>`;
+    GW = box.width;
+    GH = box.height;
     syncScale();
     canvas.firstChild.classList.toggle("flowing", injecting);
-    wire();
     paintTree();
     tally();
-  }
+  };
 
-  /* the tree keeps every device and dims the ones the pane is not showing */
-  function paintTree(){
-    Array.prototype.forEach.call(document.querySelectorAll("#tree button[data-id]"), function(b){
-      var n = BY_ID[b.dataset.id];
+  const paintTree = () => {
+    for (const b of document.querySelectorAll("#tree button[data-id]")) {
+      const n = BY_ID[b.dataset.id];
       b.classList.toggle("dim", !!n && !injecting && !passesFilter(n));
-    });
-  }
+    }
+  };
 
-  /* --- the counts, in the status bar and in the prose ------------------- */
-  var WORDS = ["nobody", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-               "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
-               "nineteen", "twenty"];
-  function say(n){ return WORDS[n] || String(n); }
-  /* The prose count is authored inline so it reads correctly with scripting off
-     and in the markdown twin, then recomputed here so editing a row cannot leave
-     the paragraph asserting a stale number. */
-  function tallyProse(c){
-    var el = document.getElementById("tally-gaps");
-    if (!el) return;
-    var s = say(c.partial) + " device" + (c.partial === 1 ? "" : "s") + " carr" + (c.partial === 1 ? "ies" : "y") +
-            " a yellow bang, " + say(c.frontier) + " ha" + (c.frontier === 1 ? "s" : "ve") + " no driver, " +
-            say(c.passed) + " " + (c.passed === 1 ? "is" : "are") + " switched off, and " +
-            say(c.phantom) + " " + (c.phantom === 1 ? "is" : "are") + " not present at all.";
-    el.textContent = sentence(s);
-  }
-  function tally(){
-    var c = { shipped: 0, partial: 0, frontier: 0, passed: 0, phantom: 0 };
-    NODES.forEach(function(n){ c[n.status]++; });
-    tallyProse(c);
-    var shownCount = canvasList().length;
-    var tail = injecting
+  const WORDS = "nobody one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
+  const say = (n) => WORDS[n] || String(n);
+  const tally = () => {
+    const c = { shipped: 0, partial: 0, frontier: 0, passed: 0, phantom: 0 };
+    for (const n of NODES) c[n.status]++;
+    const el = $("tally-gaps");
+    if (el) {
+      el.textContent = sentence(
+        `${say(c.partial)} device${c.partial === 1 ? "" : "s"} carr${c.partial === 1 ? "ies" : "y"} a yellow bang, ${say(c.frontier)} ha${c.frontier === 1 ? "s" : "ve"} no driver, ${say(c.passed)} ${c.passed === 1 ? "is" : "are"} switched off, and ${say(c.phantom)} ${c.phantom === 1 ? "is" : "are"} not present at all.`,
+      );
+    }
+    const tail = injecting
       ? "injection flow: every untrusted read meets every privileged action in one buffer"
-      : (selected ? BY_ID[selected].name + " · " + BY_ID[selected].seenLab
-                  : (showHidden ? "select a device for its properties"
-                                : c.phantom + " hidden. View > Show hidden devices"));
-    document.getElementById("status").innerHTML =
-      "<span>" + NODES.length + " devices</span>" +
-      ORDER.map(function(k){ return "<span>" + c[k] + " " + esc(STATE[k][0]) + "</span>"; }).join("") +
-      "<span>" + (filter === "all" ? "" : shownCount + " shown · ") + esc(tail) + "</span>";
-  }
+      : selected
+        ? `${BY_ID[selected].name} · ${BY_ID[selected].seenLab}`
+        : showHidden
+          ? "select a device for its properties"
+          : `${c.phantom} hidden. View > Show hidden devices`;
+    statusBar.innerHTML =
+      `<span>${NODES.length} devices</span>` +
+      ORDER.map((k) => `<span>${c[k]} ${esc(STATE[k][0])}</span>`).join("") +
+      `<span>${filter === "all" ? "" : `${canvasList().length} shown · `}${esc(tail)}</span>`;
+  };
 
-  /* --- tooltip. The shared hover engine (/hoist.js) owns when it shows, that
-     it follows the cursor, the keyboard path, scroll, and bailing on touch, so a
-     long-press on a phone can't fire it. This page owns only what it says. The
-     plain /hoist.js specifier is what the build repoints at the hashed URL. ---- */
-  var tip = document.getElementById("tip");
-  var hoist = { hide: function(){} };
-  function tipHtml(n){
-    /* Every node shows an upside AND a downside, the way a skill-tree tooltip
-       does. A shipped node carries an authored Costs clause; an unfinished one
-       falls back to whatever is blocking it, so no device ever previews as pure
-       upside. That was the actual defect in the first version of this page. */
-    var con = n.costs || n.blocker;
-    return '<span class="t">' + esc(n.name) + "</span>" +
-      '<span class="st">' + esc(n.state) + " · " + esc(n.seenLab) + (n.approx ? " (year only)" : "") + "</span>" +
-      '<span class="pro"><b>Buys:</b> ' + esc(n.why) + "</span>" +
-      (con ? '<span class="con"><b>Costs:</b> ' + esc(sentence(con)) + "</span>" : "") +
-      (n.costs && n.blocker ? '<span class="bl"><b>' + esc(n.blockerLabel) + ':</b> ' + esc(sentence(n.blocker)) + "</span>" : "") +
-      (n.rivals.length ? '<span class="riv"><b>Competes with:</b> ' + esc(n.rivals.map(function(r){
-        return BY_ID[r] ? BY_ID[r].name : r; }).join(", ")) + ". Points spent here are points not spent there.</span>" : "") +
-      (n.bet ? '<span class="bet"><b>Bet' + (n.conf ? " (" + esc(n.conf) + " confidence)" : "") + ':</b> ' + esc(sentence(n.bet)) + "</span>" : "") +
-      '<span class="x">' + esc(n.exText) + "</span>";
-  }
-  import("/hoist.js").then(function(m){
-    hoist = m.createHoist({
-      node: tip,
-      findTarget: function(el){
-        var g = el && el.closest ? el.closest(".dev") : null;
-        return g && canvas.contains(g) ? g : null;
-      },
-      contentFor: function(g){ var n = BY_ID[g.dataset.id]; return n ? tipHtml(n) : ""; },
-    });
-  }).catch(function(){});
-  function hideTip(){ hoist.hide(); }
+  const tip = $("tip");
+  let hoist = { hide() {} };
+  const rivalNames = (n) => n.rivals.map((r) => (BY_ID[r] ? BY_ID[r].name : r)).join(", ");
+  const tipHtml = (n) => {
+    const con = n.costs || n.blocker;
+    return (
+      `<span class="t">${esc(n.name)}</span><span class="st">${esc(n.state)} · ${esc(n.seenLab)}${n.approx ? " (year only)" : ""}</span><span class="pro"><b>Buys:</b> ${esc(n.why)}</span>` +
+      (con ? `<span class="con"><b>Costs:</b> ${esc(sentence(con))}</span>` : "") +
+      (n.costs && n.blocker ? `<span class="bl"><b>${esc(n.blockerLabel)}:</b> ${esc(sentence(n.blocker))}</span>` : "") +
+      (n.rivals.length ? `<span class="riv"><b>Competes with:</b> ${esc(rivalNames(n))}. Points spent here are points not spent there.</span>` : "") +
+      (n.bet ? `<span class="bet"><b>Bet${n.conf ? ` (${esc(n.conf)} confidence)` : ""}:</b> ${esc(sentence(n.bet))}</span>` : "") +
+      `<span class="x">${esc(n.exText)}</span>`
+    );
+  };
+  import("/hoist.js")
+    .then((m) => {
+      hoist = m.createHoist({
+        node: tip,
+        findTarget: (el) => {
+          const g = el && el.closest ? el.closest(".dev") : null;
+          return g && canvas.contains(g) ? g : null;
+        },
+        contentFor: (g) => {
+          const n = BY_ID[g.dataset.id];
+          return n ? tipHtml(n) : "";
+        },
+      });
+    })
+    .catch(() => {});
 
-  /* --- properties ------------------------------------------------------- */
-  var dlg = document.getElementById("props");
-  var TABS = [["tab-gen", "pane-gen"], ["tab-dep", "pane-dep"], ["tab-ex", "pane-ex"]];
-  function branchName(k){
-    for (var i = 0; i < BRANCHES.length; i++) if (BRANCHES[i][0] === k) return BRANCHES[i][1] + ", " + BRANCHES[i][2];
-    return k;
-  }
-  function openProps(n){
-    document.getElementById("props-title").textContent = n.name + " Properties";
-    var st = STATE[n.status];
-    document.getElementById("pane-gen").innerHTML =
-      "<dl><dt>Device state</dt><dd><b>" + esc(st[0]) + "</b>. " + esc(st[1]) + "</dd>" +
-      "<dt>Branch</dt><dd>" + esc(branchName(n.branch)) + "</dd>" +
-      "<dt>Blast radius</dt><dd>" + esc(TIERS[n.tier].replace(/^\d+ · /, "")) + "</dd>" +
-      "<dt>First seen</dt><dd>" + esc(n.seenLab) +
-        (n.approx ? ' <span class="conf">(year established, month not)</span>' : "") + "</dd>" +
-      "<dt>What it buys</dt><dd>" + esc(n.why) + "</dd>" +
-      ((n.costs || n.blocker) ? "<dt>What it costs</dt><dd>" + esc(sentence(n.costs || n.blocker)) + "</dd>" : "") +
-      (n.costs && n.blocker ? "<dt>" + esc(n.blockerLabel === "Passed over because" ? "Why it was passed over" : "What's in the way") +
-        "</dt><dd>" + esc(sentence(n.blocker)) + "</dd>" : "") +
-      (n.bet ? "<dt>Bet" + (n.conf ? ' <span class="conf">' + esc(n.conf) + " confidence</span>" : "") +
-        '</dt><dd class="spec">' + esc(sentence(n.bet)) + "</dd>" : "") + "</dl>";
-
-    var dependents = NODES.filter(function(o){ return o.deps.indexOf(n.id) > -1; });
-    var chain = chainOf(n).map(function(id){ return BY_ID[id].name; });
-    document.getElementById("pane-dep").innerHTML =
-      "<dl><dt>This device needs</dt><dd>" + (n.deps.length ? esc(n.needs) : "nothing. It's a root.") + "</dd>" +
-      "<dt>Full prerequisite chain</dt><dd>" +
-      (chain.length ? esc(chain.join(" · ")) + ' <span class="conf">' + chain.length + " deep</span>"
-                    : "none. This is where a branch starts.") + "</dd>" +
-      (n.rivals.length ? "<dt>Competes with</dt><dd>" + esc(n.rivals.map(function(r){
-        return BY_ID[r] ? BY_ID[r].name : r; }).join(", ")) +
-        ". A zero-sum pick: investment in one of these is what stops the other being maintained.</dd>" : "") +
-      "<dt>Depends on this device</dt><dd>" +
-      (dependents.length ? dependents.map(function(o){ return esc(o.name); }).join(", ") : "nothing yet") + "</dd>" +
-      (n.untrusted ? "<dt>Carries untrusted input</dt><dd>Yes. Whatever this reads reaches the context window as tokens, and the model cannot tell them from yours.</dd>" : "") +
-      (n.authority ? "<dt>Privileged</dt><dd>Yes. An instruction that reaches the context window can be executed here.</dd>" : "") +
+  const dlg = $("props");
+  const TABS = [["tab-gen", "pane-gen"], ["tab-dep", "pane-dep"], ["tab-ex", "pane-ex"]];
+  const dlRow = (k, v, cls) => `<dt>${k}</dt><dd${cls ? ` class="${cls}"` : ""}>${v}</dd>`;
+  const openProps = (n) => {
+    $("props-title").textContent = n.name + " Properties";
+    const st = STATE[n.status];
+    const b = BRANCHES.find((x) => x[0] === n.branch);
+    const con = n.costs || n.blocker;
+    $("pane-gen").innerHTML =
+      "<dl>" +
+      dlRow("Device state", `<b>${esc(st[0])}</b>. ${esc(st[1])}`) +
+      dlRow("Branch", esc(b ? `${b[1]}, ${b[2]}` : n.branch)) +
+      dlRow("Blast radius", esc(TIERS[n.tier].replace(/^\d+ · /, ""))) +
+      dlRow("First seen", esc(n.seenLab) + (n.approx ? ' <span class="conf">(year established, month not)</span>' : "")) +
+      dlRow("What it buys", esc(n.why)) +
+      (con ? dlRow("What it costs", esc(sentence(con))) : "") +
+      (n.costs && n.blocker ? dlRow(esc(n.blockerLabel === "Passed over because" ? "Why it was passed over" : "What's in the way"), esc(sentence(n.blocker))) : "") +
+      (n.bet ? dlRow(`Bet${n.conf ? ` <span class="conf">${esc(n.conf)} confidence</span>` : ""}`, esc(sentence(n.bet)), "spec") : "") +
       "</dl>";
 
-    document.getElementById("pane-ex").innerHTML =
-      "<dl><dt>In the wild</dt><dd>" + esc(n.exText) + "</dd></dl>" +
-      (n.links.length ? "<ul class='ex'>" + n.links.map(function(l){
-        return "<li><a href='" + esc(l.href) + "'" + (/^https?:/.test(l.href) ? " rel='noopener external'" : "") +
-               ">" + esc(l.text) + "</a></li>";
-      }).join("") + "</ul>" : "");
+    const dependents = NODES.filter((o) => o.deps.includes(n.id));
+    const chain = chainOf(n).map((id) => BY_ID[id].name);
+    $("pane-dep").innerHTML =
+      "<dl>" +
+      dlRow("This device needs", n.deps.length ? esc(n.needs) : "nothing. It's a root.") +
+      dlRow("Full prerequisite chain", chain.length ? `${esc(chain.join(" · "))} <span class="conf">${chain.length} deep</span>` : "none. This is where a branch starts.") +
+      (n.rivals.length ? dlRow("Competes with", `${esc(rivalNames(n))}. A zero-sum pick: investment in one of these is what stops the other being maintained.`) : "") +
+      dlRow("Depends on this device", dependents.length ? dependents.map((o) => esc(o.name)).join(", ") : "nothing yet") +
+      (n.untrusted ? dlRow("Carries untrusted input", "Yes. Whatever this reads reaches the context window as tokens, and the model cannot tell them from yours.") : "") +
+      (n.authority ? dlRow("Privileged", "Yes. An instruction that reaches the context window can be executed here.") : "") +
+      "</dl>";
+
+    $("pane-ex").innerHTML =
+      `<dl>${dlRow("In the wild", esc(n.exText))}</dl>` +
+      (n.links.length
+        ? `<ul class="ex">${n.links.map((l) => `<li><a href="${esc(l.href)}"${/^https?:/.test(l.href) ? ' rel="noopener external"' : ""}>${esc(l.text)}</a></li>`).join("")}</ul>`
+        : "");
 
     tab(0);
-    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
-  }
-  // The tab pattern: one Tab stop for the strip (roving tabindex), arrows and
-  // Home/End to move along it, and a panel that takes focus itself when it
-  // holds nothing focusable, so Tab from the strip lands on the text.
-  // focusgroup would do the roving natively but isn't Baseline (2026-11-15).
-  function tab(i){
-    TABS.forEach(function(t, j){
-      var b = document.getElementById(t[0]), pane = document.getElementById(t[1]);
-      b.setAttribute("aria-selected", j === i ? "true" : "false");
+    if (dlg.showModal) dlg.showModal();
+    else dlg.setAttribute("open", "");
+  };
+
+  const tab = (i) => {
+    TABS.forEach(([bid, pid], j) => {
+      const b = $(bid), p = $(pid);
+      b.setAttribute("aria-selected", String(j === i));
       b.tabIndex = j === i ? 0 : -1;
-      pane.hidden = j !== i;
-      if (j === i && !pane.querySelector("a[href],button,input")) pane.tabIndex = 0;
-      else pane.removeAttribute("tabindex");
+      p.hidden = j !== i;
+      if (j === i && !p.querySelector("a[href],button,input")) p.tabIndex = 0;
+      else p.removeAttribute("tabindex");
     });
-  }
-  TABS.forEach(function(t, i){ document.getElementById(t[0]).addEventListener("click", function(){ tab(i); }); });
-  document.querySelector("#props .tabs").addEventListener("keydown", function(e){
-    var i = TABS.findIndex(function(t){ return t[0] === document.activeElement.id; });
+  };
+  TABS.forEach(([bid], i) => $(bid).addEventListener("click", () => tab(i)));
+  document.querySelector("#props .tabs").addEventListener("keydown", (e) => {
+    const i = TABS.findIndex(([bid]) => bid === document.activeElement.id);
     if (i < 0) return;
-    var n = TABS.length, k = e.key;
-    var next = k === "ArrowRight" ? (i + 1) % n : k === "ArrowLeft" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
+    const n = TABS.length, k = e.key;
+    const next = k === "ArrowRight" ? (i + 1) % n : k === "ArrowLeft" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     if (next < 0) return;
     e.preventDefault();
     tab(next);
-    document.getElementById(TABS[next][0]).focus();
+    $(TABS[next][0]).focus();
   });
-  /* --- the left tree ---------------------------------------------------- */
-  function buildTree(){
-    var ul = document.getElementById("tree"), html = "";
-    BRANCHES.forEach(function(b){
-      var kids = visible().filter(function(n){ return n.branch === b[0]; });
-      html += '<li><details open><summary><span class="tw" aria-hidden="true"></span>' +
-              '<span class="bn">' + esc(b[1]) + "</span></summary><ul>";
-      kids.forEach(function(n){
-        html += '<li><button type="button" data-id="' + esc(n.id) + '"><span class="tw"></span>' +
-                '<svg class="gi" viewBox="0 0 13 13" aria-hidden="true">' + chip(n.status) + "</svg>" +
-                '<span' + (n.status === "phantom" ? ' class="ph"' : "") + ">" + esc(n.name) + "</span></button></li>";
-      });
-      html += "</ul></details></li>";
-    });
-    ul.innerHTML = html;
-  }
-  document.getElementById("tree").addEventListener("click", function(ev){
-    var btn = ev.target.closest("button[data-id]");
+
+  const tree = $("tree");
+  const buildTree = () => {
+    const vis = visible();
+    tree.innerHTML = BRANCHES.map(([key, label]) => {
+      const kids = vis
+        .filter((n) => n.branch === key)
+        .map(
+          (n) =>
+            `<li><button type="button" data-id="${esc(n.id)}"><span class="tw"></span><svg class="gi" viewBox="0 0 13 13" aria-hidden="true">${chip(n.status)}</svg><span${n.status === "phantom" ? ' class="ph"' : ""}>${esc(n.name)}</span></button></li>`,
+        )
+        .join("");
+      return `<li><details open><summary><span class="tw" aria-hidden="true"></span><span class="bn">${esc(label)}</span></summary><ul>${kids}</ul></details></li>`;
+    }).join("");
+  };
+  tree.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-id]");
     if (btn) select(btn.dataset.id, true);
   });
-  document.getElementById("tree").addEventListener("dblclick", function(ev){
-    var btn = ev.target.closest("button[data-id]");
+  tree.addEventListener("dblclick", (ev) => {
+    const btn = ev.target.closest("button[data-id]");
     if (btn) openProps(BY_ID[btn.dataset.id]);
   });
 
-  function select(id, scroll){
+  const select = (id, scroll) => {
     selected = id;
     draw();
-    Array.prototype.forEach.call(document.querySelectorAll("#tree button[data-id]"), function(b){
+    for (const b of document.querySelectorAll("#tree button[data-id]")) {
       if (b.dataset.id === id) b.setAttribute("aria-current", "true");
       else b.removeAttribute("aria-current");
-    });
+    }
     if (scroll) {
-      var g = canvas.querySelector('.dev[data-id="' + id + '"]');
+      const g = canvas.querySelector(`.dev[data-id="${id}"]`);
       if (g && g.scrollIntoView) g.scrollIntoView({ block: "center", inline: "nearest" });
     }
-  }
+  };
 
-  /* --- wiring ----------------------------------------------------------- */
-  function wire(){
-    Array.prototype.forEach.call(canvas.querySelectorAll(".dev"), function(g){
-      var n = BY_ID[g.dataset.id];
-      g.addEventListener("click", function(){ hideTip(); select(n.id, false); openProps(n); });
-      g.addEventListener("keydown", function(ev){
-        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(n.id, false); openProps(n); }
-      });
-    });
-  }
+  canvas.addEventListener("click", (ev) => {
+    const g = ev.target.closest(".dev");
+    if (!g) return;
+    hoist.hide();
+    select(g.dataset.id, false);
+    openProps(BY_ID[g.dataset.id]);
+  });
+  canvas.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    const g = ev.target.closest(".dev");
+    if (!g) return;
+    ev.preventDefault();
+    select(g.dataset.id, false);
+    openProps(BY_ID[g.dataset.id]);
+  });
 
-  function setMode(m){
+  const setMode = (m) => {
     mode = m;
-    document.getElementById("v-blast").setAttribute("aria-pressed", m === "blast" ? "true" : "false");
-    document.getElementById("v-time").setAttribute("aria-pressed", m === "time" ? "true" : "false");
+    $("v-blast").setAttribute("aria-pressed", String(m === "blast"));
+    $("v-time").setAttribute("aria-pressed", String(m === "time"));
     draw();
-  }
-  document.getElementById("v-blast").addEventListener("click", function(){ setMode("blast"); });
-  document.getElementById("v-time").addEventListener("click", function(){ setMode("time"); });
+  };
+  $("v-blast").addEventListener("click", () => setMode("blast"));
+  $("v-time").addEventListener("click", () => setMode("time"));
 
-  var ZOOMS = { fit: "z-fit", fill: "z-fill", "100": "z-100" };
-  function setZoom(z){
+  const ZOOMS = { fit: "z-fit", fill: "z-fill", "100": "z-100" };
+  const setZoom = (z) => {
     zoom = z;
-    Object.keys(ZOOMS).forEach(function(k){
-      document.getElementById(ZOOMS[k]).setAttribute("aria-pressed", k === z ? "true" : "false");
-    });
-    /* fit is the one scale with nothing to scroll to, so it drops the reserved
-       gutter as well as the overflow. Everything else keeps it, because a
-       scrollbar that appears once the height is known would resize the board it
-       just measured. */
+    for (const [k, id] of Object.entries(ZOOMS)) $(id).setAttribute("aria-pressed", String(k === z));
     canvas.classList.toggle("z-fit", z === "fit");
     syncScale();
-  }
-  Object.keys(ZOOMS).forEach(function(k){
-    document.getElementById(ZOOMS[k]).addEventListener("click", function(){ setZoom(k); });
-  });
-  /* Rotating a laptop into a projector, or Meet resizing a shared window, is a
-     resize and nothing else: the layout is unchanged and only the display size
-     of one SVG has to follow. */
-  var rsz;
-  window.addEventListener("resize", function(){
+  };
+  for (const [k, id] of Object.entries(ZOOMS)) $(id).addEventListener("click", () => setZoom(k));
+
+  let rsz;
+  addEventListener("resize", () => {
     clearTimeout(rsz);
     rsz = setTimeout(syncScale, 120);
   });
-  document.getElementById("filter").addEventListener("change", function(ev){ filter = ev.target.value; draw(); });
-  document.getElementById("inject").addEventListener("click", function(ev){
-    injecting = !injecting;
-    ev.currentTarget.setAttribute("aria-pressed", injecting ? "true" : "false");
+  $("filter").addEventListener("change", (ev) => {
+    filter = ev.target.value;
     draw();
   });
-  document.getElementById("tradeoff").addEventListener("click", function(ev){
+  $("inject").addEventListener("click", (ev) => {
+    injecting = !injecting;
+    ev.currentTarget.setAttribute("aria-pressed", String(injecting));
+    draw();
+  });
+  $("tradeoff").addEventListener("click", (ev) => {
     tradeoffs = !tradeoffs;
-    ev.currentTarget.setAttribute("aria-pressed", tradeoffs ? "true" : "false");
+    ev.currentTarget.setAttribute("aria-pressed", String(tradeoffs));
     draw();
   });
 
-  /* the View menu, the one real dropdown, and the reveal for the speculative tier.
-     It is a popover="auto", the way nav-tray.js's balloon and notepad.js's menus
-     are, so light dismiss, Esc and the top layer are the platform's and the
-     document click listener is gone. The markup keeps `hidden`, so an engine
-     without the Popover API falls back to toggling it.
-     Two things stay ours. Esc and a picked item move focus back to View BEFORE
-     the popover hides: left to the platform, the hide restores focus
-     mid-operation, and a focusin that asks an infotip to showPopover then throws
-     InvalidStateError in Chrome 152 (#1032 met it on the tray). And a press on
-     View while the menu is open light-dismisses it before the click lands where
-     showPopover's `source` is unsupported, so the press is remembered and that
-     click closes instead of reopening. A keydown on View forgets it, since a
-     press dragged off View never clicks and would leave the next Enter closing
-     a closed menu (the rule nav-tray.js and notepad.js share). */
-  var viewBtn = document.getElementById("m-view"), viewMenu = document.getElementById("view-menu"),
-      hiddenItem = document.getElementById("m-hidden");
-  var HAS_POPOVER = "showPopover" in HTMLElement.prototype, pressedOpen = false;
-  function menuOpen(){ return HAS_POPOVER ? viewMenu.matches(":popover-open") : !viewMenu.hidden; }
+  const viewBtn = $("m-view"), viewMenu = $("view-menu"), hiddenItem = $("m-hidden"), treeItem = $("m-tree");
+  const HAS_POPOVER = "showPopover" in HTMLElement.prototype;
+  let pressedOpen = false;
+  const menuOpen = () => (HAS_POPOVER ? viewMenu.matches(":popover-open") : !viewMenu.hidden);
   if (HAS_POPOVER) {
     viewMenu.hidden = false;
     viewMenu.popover = "auto";
-    viewMenu.addEventListener("beforetoggle", function(ev){
-      viewBtn.setAttribute("aria-expanded", ev.newState === "open" ? "true" : "false");
-    });
-    viewBtn.addEventListener("pointerdown", function(){ pressedOpen = menuOpen(); });
-    viewBtn.addEventListener("keydown", function(){ pressedOpen = false; });
+    viewMenu.addEventListener("beforetoggle", (ev) => viewBtn.setAttribute("aria-expanded", String(ev.newState === "open")));
+    viewBtn.addEventListener("pointerdown", () => { pressedOpen = menuOpen(); });
+    viewBtn.addEventListener("keydown", () => { pressedOpen = false; });
   }
-  function openMenu(open, restore){
+  const openMenu = (open, restore) => {
     if (open) {
-      var r = viewBtn.getBoundingClientRect();
+      const r = viewBtn.getBoundingClientRect();
       viewMenu.style.left = r.left + "px";
       viewMenu.style.top = r.bottom + "px";
     } else if (restore) viewBtn.focus();
     if (!HAS_POPOVER) {
       viewMenu.hidden = !open;
-      viewBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      viewBtn.setAttribute("aria-expanded", String(open));
     } else if (open) viewMenu.showPopover({ source: viewBtn });
     else if (menuOpen()) viewMenu.hidePopover();
-  }
-  // The menu keyboard model photos-view.js and notepad.js follow: a keyboard
-  // open (Enter/Space, or ArrowDown/ArrowUp on View) lands on an item, the
-  // arrows and Home/End move inside, and Escape or Tab hands focus back to View.
-  var menuItems = [hiddenItem, document.getElementById("m-tree")];
-  viewBtn.addEventListener("click", function(ev){
+  };
+  const menuItems = [hiddenItem, treeItem];
+  viewBtn.addEventListener("click", (ev) => {
     ev.stopPropagation();
-    var wasOpen = pressedOpen || menuOpen();
+    const wasOpen = pressedOpen || menuOpen();
     pressedOpen = false;
     openMenu(!wasOpen);
     if (!wasOpen && ev.detail === 0) menuItems[0].focus();
   });
-  viewBtn.addEventListener("keydown", function(ev){
+  viewBtn.addEventListener("keydown", (ev) => {
     if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
     ev.preventDefault();
     if (!menuOpen()) openMenu(true);
     menuItems[ev.key === "ArrowUp" ? menuItems.length - 1 : 0].focus();
   });
-  viewMenu.addEventListener("keydown", function(ev){
-    var k = ev.key, at = menuItems.indexOf(document.activeElement), n = menuItems.length, to = -1;
+  viewMenu.addEventListener("keydown", (ev) => {
+    const k = ev.key, at = menuItems.indexOf(document.activeElement), n = menuItems.length;
     if (k === "Escape" || k === "Tab") {
-      // Tab is not prevented: focus returns to View first, then Tab moves on from there.
       if (k === "Escape") ev.preventDefault();
       openMenu(false, true);
       return;
     }
-    if (k === "ArrowDown" || k === "ArrowUp") to = (at + (k === "ArrowDown" ? 1 : -1) + n) % n;
-    else if (k === "Home" || k === "End") to = k === "Home" ? 0 : n - 1;
+    const to = k === "ArrowDown" ? (at + 1) % n : k === "ArrowUp" ? (at - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     if (to < 0) return;
     ev.preventDefault();
     menuItems[to].focus();
   });
-  var treeItem = document.getElementById("m-tree");
-  function setTree(on){
-    treeItem.setAttribute("aria-checked", on ? "true" : "false");
+  const setTree = (on) => {
+    treeItem.setAttribute("aria-checked", String(on));
     treeItem.querySelector(".tick").textContent = on ? "✓" : "";
     document.querySelector(".mmc").classList.toggle("no-tree", !on);
     syncScale();
-  }
-  treeItem.addEventListener("click", function(){
-    setTree(treeItem.getAttribute("aria-checked") !== "true");
-    openMenu(false, true);
-  });
-  hiddenItem.addEventListener("click", function(){
-    setHidden(!showHidden);
-    openMenu(false, true);
-  });
-  function setHidden(on){
+  };
+  const setHidden = (on) => {
     showHidden = on;
-    hiddenItem.setAttribute("aria-checked", on ? "true" : "false");
+    hiddenItem.setAttribute("aria-checked", String(on));
     hiddenItem.querySelector(".tick").textContent = on ? "✓" : "";
     buildTree();
     if (!on && selected && BY_ID[selected].status === "phantom") selected = null;
     draw();
-  }
-  // Without popover there is no light dismiss, so an outside press and Esc
-  // anywhere still close the fallback menu.
+  };
+  treeItem.addEventListener("click", () => { setTree(treeItem.getAttribute("aria-checked") !== "true"); openMenu(false, true); });
+  hiddenItem.addEventListener("click", () => { setHidden(!showHidden); openMenu(false, true); });
   if (!HAS_POPOVER) {
-    document.addEventListener("click", function(ev){
-      if (!viewMenu.hidden && !viewMenu.contains(ev.target) && ev.target !== viewBtn) openMenu(false);
-    });
-    document.addEventListener("keydown", function(ev){
-      if (ev.key === "Escape" && !viewMenu.hidden) openMenu(false, true);
-    });
+    document.addEventListener("click", (ev) => { if (!viewMenu.hidden && !viewMenu.contains(ev.target) && ev.target !== viewBtn) openMenu(false); });
+    document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !viewMenu.hidden) openMenu(false, true); });
   }
-
-  document.getElementById("reset").addEventListener("click", function(){
+  $("reset").addEventListener("click", () => {
     filter = "all"; injecting = false; selected = null; tradeoffs = true;
-    document.getElementById("filter").value = "all";
-    document.getElementById("inject").setAttribute("aria-pressed", "false");
-    document.getElementById("tradeoff").setAttribute("aria-pressed", "true");
+    $("filter").value = "all";
+    $("inject").setAttribute("aria-pressed", "false");
+    $("tradeoff").setAttribute("aria-pressed", "true");
     setHidden(false);
     setTree(true);
     setZoom("fill");

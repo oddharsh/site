@@ -22,10 +22,11 @@
 // bundles the site (lib/worker-bundle.ts), where wrangler's esbuild did it
 // until 2026-12-07.
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { bundleWorker } from "./worker-bundle.ts";
@@ -47,7 +48,7 @@ const BUILD_MS = 600_000;
 // The directory of each Worker the site binds a class in, by its name.
 const OWNER_DIRS: ReadonlyMap<string, string> = new Map([["aadhar-counter", "counter"]]);
 
-export type SiteBoot = { url: string; seed: string | null; stop(): Promise<void> };
+export type SiteBoot = { url: string; seed: string | null; pid: number; stop(): Promise<void> };
 
 /**
  * Boots the site, or with `bundle` a directory holding an index.js already built (perf-budget's
@@ -71,7 +72,7 @@ export async function bootSite(opts: { root?: string; bundle?: string; seed: boo
       await workerd.stop();
       rmSync(scratch, { recursive: true, force: true });
     };
-    return { url: at("http"), seed: opts.seed ? at("seed") : null, stop };
+    return { url: at("http"), seed: opts.seed ? at("seed") : null, pid: workerd.pid, stop };
   } catch (error) {
     rmSync(scratch, { recursive: true, force: true });
     throw error;
@@ -250,6 +251,32 @@ export async function writeConfig(
 }
 
 /**
+ * Resolves the native platform binary behind a `workerd` package's `bin/workerd`
+ * shim. When `workerd`'s postinstall has not hard-linked the native executable
+ * over `bin/workerd`, that entry is a Node wrapper using `execFileSync` with
+ * `stdio: "inherit"`, which drops fd 3 (`--control-fd=3: Bad file descriptor`).
+ * `workerd/lib/main.js` exports the platform binary path directly without
+ * spawning the Node shim.
+ */
+export function resolveNativeWorkerd(bin: string): string {
+  try {
+    const resolved = realpathSync(bin);
+    const pkgDir = dirname(dirname(resolved));
+    const pkgJson = join(pkgDir, "package.json");
+    const mainJs = join(pkgDir, "lib", "main.js");
+    if (!existsSync(pkgJson) || !existsSync(mainJs)) return bin;
+    const pkg = asRecord(JSON.parse(readFileSync(pkgJson, "utf8")));
+    if (asText(pkg?.name) !== "workerd") return bin;
+    const mod = asRecord(createRequire(pkgJson)("./lib/main.js"));
+    const native = asText(mod?.default);
+    if (native !== null && existsSync(native)) return native;
+  } catch {
+    // Non-package paths (custom stubs, PATH executables) pass through unchanged.
+  }
+  return bin;
+}
+
+/**
  * Runs workerd with `args` in `cwd` and resolves once every socket in `sockets` listens.
  * The Worker's console.log goes to workerd's stdout, dropped unless `stdout` is "inherit" (tools/dev.ts).
  */
@@ -260,10 +287,11 @@ export async function startWorkerd(
   bin: string = workerdBin(),
   listenMs: number = LISTEN_MS,
   stdout: "ignore" | "inherit" = "ignore",
-): Promise<{ ports: Map<string, number>; stop(): Promise<void> }> {
-  const child = spawn(bin, [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", stdout, "inherit", "pipe"] });
+): Promise<{ pid: number; ports: Map<string, number>; stop(): Promise<void> }> {
+  const child = spawn(resolveNativeWorkerd(bin), [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", stdout, "inherit", "pipe"] });
   try {
-    return { ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
+    if (child.pid === undefined) throw new Error("workerd-boot: workerd spawned without a pid");
+    return { pid: child.pid, ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
   } catch (error) {
     await exited(child);
     throw error;

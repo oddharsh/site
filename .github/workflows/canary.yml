@@ -97,9 +97,10 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Set up Node.js
-        # The contract suite spawns node to erase browser TypeScript
-        # (tools/lib/browser-source-node.ts). Until 2026-12-05 it also re-ran
-        # its harness tests in node with --test-isolation=none, which the
+        # Until 2026-12-15 the contract suite spawned node to erase browser
+        # TypeScript (tools/lib/browser-source.ts now does it in-process).
+        # Until 2026-12-05 it also re-ran its harness tests in node with
+        # --test-isolation=none, which the
         # runner's node 22.23 refused with exit 9, so every candidate read red
         # (#1058, #1061). Node is a dependency of the SUITE here, not of the
         # candidate bun.
