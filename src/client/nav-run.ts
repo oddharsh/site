@@ -97,6 +97,7 @@ export function createRun(options) {
     { label: "garage · controls", path: "/garage/controls", hint: "controls: plant each check's defect, and the ledger of what went blind" },
     { label: "garage · html-over-js", path: "/garage/html-over-js", hint: "html-over-js: five PRs that traded page scripts for CSS, measured" },
     { label: "garage · coffee-races", path: "/garage/coffee-races", hint: "coffee-races: step through the booking race a TLA+ model found" },
+    { label: "garage · font-fallback", path: "/garage/font-fallback", hint: "font-fallback: time the system font search for one character" },
     // generated:garage-pages:end
     // Raycast deep-link easter eggs — fire built-in Raycast commands (every Raycast
     // user has these). kind "raycast" → location.href to the protocol URL: the OS

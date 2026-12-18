@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2D78BD">
+<link rel="preload" as="style" href="/luna.css">
+<title>aadhar.sh/garage/font-fallback: Why did one arrow character slow the homepage&#39;s first paint?</title>
+<meta name="description" content="The homepage took 171 ms at 4x CPU between its first byte and its first paint, and most of it went to finding a font for one arrow. Let&#39;s measure that search on your device.">
+<link rel="canonical" href="https://aadhar.sh/garage/font-fallback">
+<meta property="og:type" content="article">
+<meta property="og:title" content="aadhar.sh/garage/font-fallback: Why did one arrow character slow the homepage&#39;s first paint?">
+<meta property="og:description" content="The homepage took 171 ms at 4x CPU between its first byte and its first paint, and most of it went to finding a font for one arrow. Let&#39;s measure that search on your device.">
+<meta property="og:url" content="https://aadhar.sh/garage/font-fallback">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://aadhar.sh/og/garage-font-fallback.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The aadhar.sh/garage/font-fallback interactive demo, screenshotted">
+<meta name="twitter:image" content="https://aadhar.sh/og/garage-font-fallback.jpg">
+<link rel="stylesheet" href="/prose.css">
+<style>.title-bar .icon{width:14px;height:14px;flex:0 0 14px;background:#fff;border:1px solid var(--amber-49-b)}.title-bar .icon:before{content:"✦";position:absolute;inset:0;display:grid;place-items:center;font-size:10px;color:var(--amber-74);text-shadow:none}
+.content p{margin:0 0 12px}.content code,.content pre{font-family:var(--font-mono)}
+.garage-intro{font-size:var(--text-lede);color:var(--ink-soft);max-width:70ch}
+@media(max-width:620px){.window{--axp-gutter:12px}.content{padding:14px 12px 6px}}
+
+.ff-scroll{overflow-x:auto;margin:0 0 12px}
+.ff-table{border-collapse:collapse;width:100%;font-size:var(--text-sm)}
+.ff-table th,.ff-table td{border:1px solid var(--slate-82);padding:4px 8px;text-align:left;vertical-align:top}
+.ff-table thead th{background:var(--slate-92);font-family:var(--font-caption);color:var(--luna-44)}
+.ff-table tbody tr:nth-child(even){background:var(--row-alt)}
+.ff-demo{border:1px solid var(--slate-73);background:var(--row-alt);box-shadow:inset 1px 1px 0 var(--highlight);padding:8px 10px;margin:10px 0}
+.ff-buttons{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+#ff-box{position:absolute;left:-9999px;top:0;visibility:hidden;font-family:var(--font-ui,Tahoma,Verdana,Geneva,sans-serif)}
+</style>
+<link rel="stylesheet" href="/luna.css">
+<link rel="expect" href="#axp-icons" blocking="render">
+</head>
+<body>
+<!-- axp:desktop --><a class="axp-skip" href="#main">Skip to content</a><div id="axp-desktop" aria-hidden="true"></div><!-- /axp:desktop -->
+<div class="window">
+  <!-- axp:window --><div class="title-bar"><span class="axp-histnav"><button type="button" class="axp-back" aria-label="Back" title="Back"></button><button type="button" class="axp-fwd" aria-label="Forward" title="Forward"></button></span>
+    <span class="title-text"><span class="icon" aria-hidden="true"></span>aadhar.sh/garage/font-fallback</span>
+    <span class="controls"><span class="min" aria-hidden="true"></span><button type="button" class="max" title="maximize" aria-label="maximize"></button><a class="close" href="/garage" title="back to the garage" aria-label="back to the garage"></a></span>
+  </div><!-- /axp:window -->
+  <main id="main" class="content prose">
+<h1>Why did one arrow character slow the homepage&apos;s first paint?</h1>
+<p class="garage-intro">The first thing the homepage paints is a paragraph of text. On 2026-12-17, with the CPU throttled 4x, Chrome took 171 ms from the page's first byte to that paint, and script ran for under 4 ms of it. One layout pass over 222 boxes took 107 to 138 ms, and most of that went to finding a font for one arrow.</p>
+
+<h2>Where 171 ms went</h2>
+<p>Largest Contentful Paint (LCP) marks when the biggest block of text or image first paints. A text block has nothing to download, so everything between the response and the paint counts as render delay. On the homepage that block is the intro paragraph.</p>
+<p>A Chrome trace of 7 loads (median, 4x CPU, a 412 px phone viewport, 50 Mbps) split a 187 ms window like this: layout 103 ms, style 5 ms, HTML parsing 5 ms, script under 4 ms. Deferring scripts had nothing to win. The page also holds its first frame until the desktop icons parse (<code>&lt;link rel=expect blocking=render&gt;</code>), and dropping that hold changed LCP by 0 ms, 208 against 208, because the whole 38 KB page arrives in one network read.</p>
+<p>222 boxes should lay out in a few milliseconds. When I forced every element onto <code>system-ui</code>, layout fell to 44 ms, so the time was going to fonts. Then I took the page&apos;s non-ASCII characters out one at a time.</p>
+<div class="ff-scroll"><table class="ff-table" aria-label="layout pass per homepage variant">
+<thead><tr><th>Homepage variant, 7 traced loads at 4x</th><th>Layout pass</th></tr></thead>
+<tbody>
+<tr><td>as served</td><td>130 to 138 ms</td></tr>
+<tr><td>without U+2197, the north east arrow on the playlist link</td><td>60 ms</td></tr>
+<tr><td>without U+2318, the command key on the Start button</td><td>120 ms</td></tr>
+<tr><td>without U+FE0E, the selector asking for the arrow&apos;s text form</td><td>122 ms</td></tr>
+<tr><td>without U+266A, the music note on the Music icon</td><td>131 ms</td></tr>
+<tr><td>without all four</td><td>42 ms</td></tr>
+</tbody></table></div>
+
+<h2>What Chrome does with a character no font has</h2>
+<p>The homepage&apos;s text asks for Tahoma, then Verdana, then Geneva, then the browser&apos;s default sans-serif. Chrome walks that list for each character it lays out. None of the three named fonts has the north east arrow or the command key, so Chrome asked macOS which installed font does.</p>
+<p>For the arrow, macOS answered Hiragino Sans W3, a 7.8 MB Japanese font with 13,861 characters mapped. For the command key it answered Lucida Grande. I read both off the DevTools protocol (<code>CSS.getPlatformFontsForNode</code>), the same data as the Rendered Fonts list in the Elements panel.</p>
+<p>The music note costs nothing because Verdana is in the Music icon&apos;s list and has it. A character pays for the system search only when every font in its list misses. Every page on the site paid for the command key, since the Start button showed it, and each of my 15 loads in a fresh browser context paid again.</p>
+
+<h2>Three fixes, measured</h2>
+<p>Anything that skips the search should remove the cost. I built three versions of the production homepage and loaded each 15 times at 4x CPU, alternating the order.</p>
+<div class="ff-scroll"><table class="ff-table">
+<thead><tr><th>Fix</th><th>Render delay</th><th>What it changes</th></tr></thead>
+<tbody>
+<tr><td>none, as served</td><td>147 ms</td><td></td></tr>
+<tr><td>small inline SVG drawings</td><td>91 ms</td><td>the same look, 744 B more HTML</td></tr>
+<tr><td>ASCII: <code>-&gt;</code> and <code>Ctrl K</code></td><td>87 ms</td><td>a plainer look, 4 B more</td></tr>
+<tr><td>a named font, <code>&quot;Apple Symbols&quot;</code> first</td><td>87 ms</td><td>the real characters, one font per platform</td></tr>
+</tbody></table></div>
+<p>LCP times came in 4 ms steps, so the SVG&apos;s extra 4 ms is one step. The named font works because Apple Symbols, an 874 KB font, has all three characters, so Chrome never asks macOS. The list also needs a font for Windows, Android and iOS, and on a platform where every name misses, the full search comes back with nothing in the build to say so.</p>
+<p>The site shipped ASCII in <a href="https://github.com/oddharsh/site/pull/2285">PR 2285</a>. The arrow became <code>-&gt;</code>, the Start button reads <code>Ctrl K</code>, and Macs get <code>Cmd K</code> once the page&apos;s script runs. Against the same build with the old characters put back, render delay fell from 211 to 111 ms at 4x CPU and from 55 to 35 ms unthrottled. The machine was busier during that run than during the table above, which is why both baselines sit higher.</p>
+
+<h2>What I didn&apos;t measure</h2>
+<p>Every number above came from headless Chromium on macOS. Windows, Android and iOS each run their own search, and iOS ships no Tahoma at all, so its homepage starts from Verdana. The Run dialog still shows the arrow; it loads after the first paint, so it can&apos;t delay it.</p>
+
+<h2>Measure the search on your device</h2>
+<p>This page never shows the arrow or the command key, so your browser hasn&apos;t searched for either yet. Each button lays out one character in the homepage&apos;s fonts, off screen, and times that one layout. Press them in any order. Each button works once, because a second layout finds the font already loaded; reload the page to start over.</p>
+<section class="ff-demo" aria-label="time the first layout of one character">
+  <div class="ff-buttons">
+    <button type="button" class="xp-button compact" data-cp="4B" data-name="Latin K (control)">Latin K</button>
+    <button type="button" class="xp-button compact" data-cp="2197" data-name="U+2197 north east arrow">U+2197 arrow</button>
+    <button type="button" class="xp-button compact" data-cp="2318" data-name="U+2318 command key">U+2318 command key</button>
+    <button type="button" class="xp-button compact" data-cp="266A" data-name="U+266A music note">U+266A music note</button>
+  </div>
+  <div class="ff-scroll"><table class="ff-table">
+    <thead><tr><th>Press</th><th>Character</th><th>Shown</th><th>First layout</th></tr></thead>
+    <tbody id="ff-out" aria-live="polite"></tbody>
+  </table></div>
+  <div id="ff-box" aria-hidden="true"></div>
+  <noscript><p>The timer needs JavaScript. The table below has my numbers.</p></noscript>
+</section>
+<p>In Chromium on my Mac, after the page had loaded, the order decided the cost. Pressing the arrow first read 6.6 ms and the command key after it 0.2 ms; pressing the command key first read 3.9 ms and the arrow after it 0.8 ms. The Latin control read 0.1 ms and the music note under 0.2 ms either way (medians of 7 fresh contexts).</p>
+<p>So the first miss on a page pays to start the search, and each later miss pays far less. Both orders read less than the 16 to 20 ms the characters cost the homepage at load, unthrottled. I think some of the work is already done by the time a button can run, but I haven&apos;t found which part.</p>
+    <section id="luq" aria-label="understanding check"></section>
+  </main>
+  <div class="xp-statusbar"><span>garage</span><span>shipped</span><span>2026-12-18</span></div>
+</div>
+
+<script>
+(function(){
+  var D = document, box = D.getElementById("ff-box"), out = D.getElementById("ff-out");
+  if (!box || !out) return;
+  var presses = 0;
+  [].forEach.call(D.querySelectorAll(".ff-demo [data-cp]"), function(button){
+    button.addEventListener("click", function(){
+      var ch = String.fromCodePoint(parseInt(button.getAttribute("data-cp"), 16));
+      var probe = D.createElement("span");
+      probe.textContent = "x" + ch + "y";
+      box.appendChild(probe);
+      var t0 = performance.now();
+      void probe.offsetWidth;
+      var ms = performance.now() - t0;
+      presses++;
+      var row = D.createElement("tr");
+      [String(presses), button.getAttribute("data-name"), ch, ms.toFixed(1) + " ms"].forEach(function(text){
+        var cell = D.createElement("td");
+        cell.textContent = text;
+        row.appendChild(cell);
+      });
+      out.appendChild(row);
+      button.disabled = true;
+    });
+  });
+})();
+</script>
+<script type="application/json" id="luq-data">
+{
+  "skin": "garage",
+  "intro": "Check the font search in 4 questions.",
+  "questions": [
+    {
+      "q": "Why did the music note on the Music icon cost nothing when the arrow cost about 70 ms of layout at 4x?",
+      "options": [
+        {
+          "t": "Verdana is in the icon's font list and has the note, so Chrome never asked macOS.",
+          "ok": true,
+          "why": "Right. Chrome tries the listed fonts first, and a character pays for the system search only when every font in its list misses."
+        },
+        {
+          "t": "The icon is part of the desktop shell, so Chrome lays it out after the first paint.",
+          "why": "The first frame waits for the desktop icons to parse, so the note sits in the same first layout as the arrow."
+        },
+        {
+          "t": "The note is older Unicode than the arrow, so every font on every system carries it.",
+          "why": "Both characters date from Unicode 1.1, and Tahoma and Trebuchet MS lack the note as well."
+        }
+      ]
+    },
+    {
+      "q": "Why did naming Apple Symbols in the font list remove the cost on macOS?",
+      "options": [
+        {
+          "t": "Naming any font tells Chrome to skip the fallback search for that element.",
+          "why": "Chrome still searches when every named font misses. A name helps only when that font has the character."
+        },
+        {
+          "t": "Apple Symbols has all three characters, so the list matches before any search.",
+          "ok": true,
+          "why": "Right. The search runs only after the list is exhausted, and Apple Symbols stops it one step earlier."
+        },
+        {
+          "t": "Apple Symbols is a smaller file than Hiragino, so loading it takes less time.",
+          "why": "The variant matched the floor with no special characters at all, which points at the search ending, beyond any one file loading faster."
+        }
+      ]
+    },
+    {
+      "q": "On a phone that has none of the named fonts, what does the named-font fix do?",
+      "options": [
+        {
+          "t": "Chrome draws an empty box, since the page asked for fonts it doesn't have.",
+          "why": "Chrome draws the character from any installed font that has it. An empty box appears only when no installed font does."
+        },
+        {
+          "t": "CSS swaps in a plain-text stand-in, so the page shows ASCII after all.",
+          "why": "CSS has no text stand-in for a missing glyph. The character stays, and Chrome keeps looking for a font."
+        },
+        {
+          "t": "Every name misses, so Chrome searches the system again and the cost comes back.",
+          "ok": true,
+          "why": "Right. The fix only works where a named font exists, and nothing in the build notices when one doesn't."
+        }
+      ]
+    },
+    {
+      "q": "You press the command key button first and the arrow second. What do you predict?",
+      "options": [
+        {
+          "t": "The command key reads a few ms and the arrow reads under 1 ms.",
+          "ok": true,
+          "why": "Right. On my Mac the first miss started the search for 3.9 ms, and the arrow after it read 0.8 ms."
+        },
+        {
+          "t": "Both read a few ms, since each character runs its own search.",
+          "why": "The second miss read under 1 ms in both orders, so most of the cost belongs to whichever miss comes first."
+        },
+        {
+          "t": "The arrow reads more whatever the order, since its font is larger.",
+          "why": "The order decided it: the arrow read 6.6 ms when pressed first and 0.8 ms when pressed second."
+        }
+      ]
+    }
+  ]
+}
+</script>
+<script type="island" src="/quiz.js" data-near="#luq"></script>
+<script src="/nav.js" defer></script>
+<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">Ctrl K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="27"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test: whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden><img src="/icons.svg#tray-sound-off" alt=""></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
+</body>
+</html>

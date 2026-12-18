@@ -1106,6 +1106,23 @@
       }
     },
     {
+      "path": "/garage/font-fallback",
+      "title": "Why did one arrow character slow the homepage's first paint?",
+      "section": "garage",
+      "kind": "content",
+      "description": "The homepage took 171 ms at 4x CPU between its first byte and its first paint, and most of it went to finding a font for one arrow. Let's measure that search on your device.",
+      "hint": "font-fallback: time the system font search for one character",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
       "path": "/bot",
       "title": "AadharshBot",
       "section": "identity",
