@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Diff infra.json against reality.
 //
 // cloudflare.config.ts declares the compute layer and CI dry-runs it, so a bad route
@@ -38,9 +38,9 @@
 // perf-budget.ts uses, so a flaky network cannot redden an unrelated PR.
 //
 // Usage:
-//   node tools/check-infra.ts              tree + dns, api if a token exists
-//   node tools/check-infra.ts --offline    tree only
-//   node tools/check-infra.ts --strict     turn advisories into failures
+//   bun tools/check-infra.ts               tree + dns, api if a token exists
+//   bun tools/check-infra.ts --offline     tree only
+//   bun tools/check-infra.ts --strict      turn advisories into failures
 //
 // THIS FILE IS THE COMPOSITION, and only that: adapters, comparers, printing,
 // exit code. The comparers (declaration plus observation in, findings out) are
