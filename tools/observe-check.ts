@@ -4,22 +4,20 @@
 // The verdicts and why each rule exists are in lib/observe-signals.ts; the
 // planted-fault half and the cost of each link are in docs/OBSERVABILITY-DRILL.md.
 //
-// CREDENTIALS. Two logins, because neither reads everything (measured
-// 2026-10-30). The cf CLI's login (`bun run cf auth login`, lib/cf.ts) reads
-// the SQL API's logs.workersLogs, logs.traces and Analytics Engine datasets,
-// the Issues list and the Issues automations. The wrangler login answers 403
-// "Authorization error" on every logs.* dataset, since no wrangler OAuth scope
-// grants observability reads. cf has no GraphQL command, so invocations still
-// come from GraphQL with CLOUDFLARE_API_TOKEN, or the wrangler login when that
-// is unset. A refused read prints UNREADABLE with the reason rather than
+// CREDENTIALS. One login, the cf CLI's (`bun run cf auth login`, lib/cf.ts).
+// It reads the SQL API's logs.workersLogs, logs.traces and Analytics Engine
+// datasets, the Issues list and the Issues automations; the wrangler login
+// answered 403 on every logs.* dataset (measured 2026-10-30). cf has no GraphQL
+// command, so invocations come from a GraphQL fetch with apiToken(), which the
+// same login reads (36885 invocations either way over 3 days, 2026-12-18).
+// A refused read prints UNREADABLE with the reason rather than
 // SILENT, so a missing scope never reads as a quiet week. CI's site-ci-read
 // token carries no Analytics or observability read (config/infra.json), which
 // is why this is a workstation tool and not a validate step.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { analyticsRows, CF_ACCOUNT, cf } from "./lib/cf.ts";
+import { analyticsRows, apiToken, CF_ACCOUNT, cf } from "./lib/cf.ts";
 import { redactCredentials } from "./lib/redact.ts";
-import { apiToken } from "./lib/wrangler-bin.ts";
 import { CADENCE_FRESH_HOURS, LEDGER_FRESH_HOURS, verdicts } from "./lib/observe-signals.ts";
 import type { Automation, Ingest, Policy, Reading, Route, Webhook } from "./lib/observe-signals.ts";
 

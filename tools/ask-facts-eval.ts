@@ -36,7 +36,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { siteConfig } from "./lib/site-config.ts";
-import { apiToken } from "./lib/wrangler-bin.ts";
+import { apiToken } from "./lib/cf.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 

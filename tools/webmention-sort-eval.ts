@@ -26,14 +26,14 @@
 // labels the email and never acts on its own.
 //
 // Workstation-only: it spends Workers AI through the REST API, with
-// CLOUDFLARE_API_TOKEN when set and wrangler's own login otherwise. It writes
+// CLOUDFLARE_API_TOKEN when set and cf's own login otherwise. It writes
 // nothing.
 
 import { linksTo, parseSource } from "../src/worker/webmention.ts";
 import { SORT_LABELS, SORT_MODEL, buildSortRequest } from "../src/worker/webmention-sort.ts";
 import type { SortLabel } from "../src/worker/webmention-sort.ts";
 import { siteConfig } from "./lib/site-config.ts";
-import { apiToken } from "./lib/wrangler-bin.ts";
+import { apiToken } from "./lib/cf.ts";
 
 const T = (p: string) => `https://aadhar.sh${p}`;
 const page = (body: string, title = "") => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
