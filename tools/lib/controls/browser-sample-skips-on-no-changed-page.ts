@@ -3,6 +3,7 @@ import type { ControlFile } from "../controls.ts";
 export const control: ControlFile = ({ contract }) => ({
   id: "browser-sample-skips-on-no-changed-page",
   plants: "sampled() drops the 1-in-n slice whenever no page changed, so a Worker change behind a page's fetch goes unread on its PR",
+  gotcha: 132,
   mutations: [
     {
       file: "tools/lib/browser-pages.ts",
