@@ -5,7 +5,7 @@
 // comment, and one 400 ms outlier is a big median-free number from a GC.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FLOOR, P_MAX, controlMisses, median, placeboRead, placeboSlice, readControl, signTest, verdict } from "../lib/paint-diff.ts";
+import { FLOOR, P_MAX, commonestShifter, controlMisses, median, placeboRead, placeboSlice, readControl, signTest, verdict } from "../lib/paint-diff.ts";
 
 test("the sign test gives the exact two-sided binomial tail", () => {
   assert.equal(signTest(9, 0), 2 / 512);
@@ -213,4 +213,15 @@ test("a 60 ms Worker wait moves pooled TTFB on identical documents", () => {
   assert.equal(r.pooled.higher, 27);
   assert.equal(r.pooled.delta, 60);
   assert.equal(r.pooled.moved, true, "a Worker delay must move the pooled TTFB");
+});
+
+test("the element that shifted in the most loads names a side's layout shift", () => {
+  const taskbar = 'div#axp-taskbar "start"';
+  const lede = 'p "I build things"';
+  assert.deepEqual(commonestShifter([taskbar, lede, taskbar, "", taskbar]), { label: taskbar, loads: 3 });
+  // A tie goes to the element seen first, so the line doesn't flip between runs of the same loads.
+  assert.deepEqual(commonestShifter([lede, taskbar, taskbar, lede]), { label: lede, loads: 2 });
+  // Loads with no shift name nothing, and a side where no load shifted has no shifter.
+  assert.equal(commonestShifter(["", "", ""]), null);
+  assert.equal(commonestShifter([]), null);
 });
