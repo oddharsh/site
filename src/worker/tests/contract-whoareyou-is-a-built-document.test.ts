@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ISLAND_MARKER, island, islandPreload, islandResponse, islandScript } from "../lib/island.ts";
 import { html } from "../lib/html.ts";
-import { handleWhoareyouValues, parseUA, RDAP_PARSE, rdapFields, renderWhoareyouPage, renderWhoareyouValues, VALUES_URL } from "../whoareyou.ts";
+import { handleWhoareyouValues, parseUA, renderWhoareyouPage, renderWhoareyouValues, VALUES_URL } from "../whoareyou.ts";
 import { withSecurityHeaders } from "../lib/security.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 
@@ -149,44 +149,6 @@ test("/whoareyou/values.html names the network from cf.asOrganization and fetche
   const body = await (await handleWhoareyouValues(req, {}, { waitUntil() {} })).text();
   assert.match(body, /ISP \/ ASN<\/dt>\s*<dd>Columbia University \(AS14\)<\/dd>/);
   assert.doesNotMatch(body, /Registered to|Allocated range/);
-});
-
-// rdap.arin.net/registry/ip/128.59.105.24 on 2026-12-18, cut to the fields
-// rdapFields reads plus the technical entity it must skip.
-const ARIN_COLUMBIA = {
-  name: "CU-NET-128-59",
-  handle: "NET-128-59-0-0-1",
-  type: "DIRECT ALLOCATION",
-  startAddress: "128.59.0.0",
-  endAddress: "128.59.255.255",
-  cidr0_cidrs: [{ v4prefix: "128.59.0.0", length: 16 }],
-  events: [
-    { eventAction: "last changed", eventDate: "2025-12-08T17:17:58-05:00" },
-    { eventAction: "registration", eventDate: "1985-02-05T00:00:00-05:00" },
-  ],
-  entities: [
-    { roles: ["technical"], vcardArray: ["vcard", [["fn", {}, "text", "Columbia University Computer Operations"]]] },
-    { roles: ["registrant"], vcardArray: ["vcard", [["fn", {}, "text", "Columbia University"]]] },
-  ],
-};
-
-test("rdapFields reads the registrant, network, range and dates from an ARIN answer", () => {
-  assert.deepEqual(rdapFields(RDAP_PARSE, ARIN_COLUMBIA), {
-    owner: "Columbia University",
-    network: "CU-NET-128-59 (direct allocation)",
-    range: "128.59.0.0/16",
-    registered: "1985-02-05 (changed 2025-12-08)",
-  });
-});
-
-test("rdapFields falls back to the address span and reads a sparse answer as nulls", () => {
-  assert.deepEqual(rdapFields(RDAP_PARSE, { handle: "NET-1", startAddress: "10.0.0.0", endAddress: "10.0.0.255" }), {
-    owner: null,
-    network: "NET-1",
-    range: "10.0.0.0 to 10.0.0.255",
-    registered: null,
-  });
-  assert.deepEqual(rdapFields(RDAP_PARSE, {}), { owner: null, network: null, range: null, registered: null });
 });
 
 test("/whoareyou alone lets the browser connect to the 5 RDAP registries", () => {

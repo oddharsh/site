@@ -289,6 +289,7 @@ const HAND_SORTED = [
   "quiz.js",
   "notepad.js",
   "photos-view.js",
+  "whoareyou.js",
   "lwe-base.css",
   "prose.css",
   "lwe/ask.js",
@@ -339,8 +340,8 @@ test("perf-budget and the route oracle read projections of the same rows", () =>
   const budgeted = budgetedAssets().map((b) => b.file);
   const unbudgeted = unbudgetedAssets();
   assert.deepEqual([...budgeted, ...unbudgeted].sort(), [...minified].sort(), "every minified asset is either budgeted or declared unbudgeted");
-  // The 16 original envelopes, photos-view.js, the two extracted sheets, and nav-sound.js.
-  assert.equal(budgeted.length, 20);
+  // The 16 original envelopes, photos-view.js, the two extracted sheets, nav-sound.js, and whoareyou.js.
+  assert.equal(budgeted.length, 21);
   assert.deepEqual(budgetedAssets().find((b) => b.file === "nav.js")?.envelope, { role: "shared deferred shell", gzipKiB: 20, brotliKiB: 18 });
   // The declared gap, named so that closing part of it is a visible edit.
   assert.deepEqual([...unbudgeted].sort(), [

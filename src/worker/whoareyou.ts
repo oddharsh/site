@@ -3,9 +3,7 @@
 import { BUILD_INFO } from "./lib/build-info.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { html, unsafeHtml } from "./lib/html.ts";
-import { RDAP_BOOTSTRAP } from "./lib/csp-policy.ts";
 import { PENDING, isPending, island, islandResponse, islandScript } from "./lib/island.ts";
-import { asList, asNumber, asRecord, asText } from "./lib/parse.ts";
 import { WHOAREYOU_VALUES_URL } from "./routes.ts";
 
 // /whoareyou shows the visitor what their HTTP request revealed. It stores
@@ -15,47 +13,7 @@ import { WHOAREYOU_VALUES_URL } from "./routes.ts";
 // also asked rdap.arin.net for the block's registrant and CIDR, but ARIN, RIPE
 // and LACNIC refused a TLS 1.3 handshake offering only X25519MLKEM768 (probed
 // that day), which Cloudflare requires of Worker subrequests from 2027-02-02.
-// The visitor's browser asks instead (the Registry record section, rdapFields).
-
-/** lib/parse.ts's readers, passed in so the page can inline them beside rdapFields. */
-export const RDAP_PARSE = { asText, asNumber, asList, asRecord };
-
-/**
- * The 4 Registry record rows, from an RDAP IP network answer (RFC 9083). The page
- * inlines this function's source into its script, so it must stay self-contained:
- * no imports and no module scope, which is why the parse.ts readers arrive as `p`.
- * Each registry fills a different subset of fields; a missing one reads as null.
- */
-export function rdapFields(p: typeof RDAP_PARSE, answer: unknown) {
-  const records = (value: unknown) =>
-    p.asList(value).flatMap((item) => {
-      const record = p.asRecord(item);
-      return record ? [record] : [];
-    });
-  const data = p.asRecord(answer) ?? {};
-  const day = (value: unknown) => p.asText(value)?.slice(0, 10) ?? null;
-  const cidr = records(data.cidr0_cidrs)[0] ?? {};
-  const prefix = p.asText(cidr.v4prefix) ?? p.asText(cidr.v6prefix);
-  const length = p.asNumber(cidr.length);
-  const start = p.asText(data.startAddress);
-  const end = p.asText(data.endAddress);
-  let range: string | null = null;
-  if (prefix !== null && length !== null) range = `${prefix}/${length}`;
-  else if (start !== null && end !== null) range = `${start} to ${end}`;
-  const registrant = records(data.entities).find((entity) => p.asList(entity.roles).includes("registrant"));
-  const fn = p.asList(p.asList(registrant?.vcardArray)[1]).find((property) => p.asList(property)[0] === "fn");
-  const event = (action: string) => day(records(data.events).find((entry) => entry.eventAction === action)?.eventDate);
-  const registered = event("registration");
-  const changed = event("last changed");
-  const name = p.asText(data.name) ?? p.asText(data.handle);
-  const type = p.asText(data.type);
-  return {
-    owner: p.asText(p.asList(fn)[3]),
-    network: name === null ? null : name + (type === null ? "" : ` (${type.toLowerCase()})`),
-    range,
-    registered: registered === null ? null : registered + (changed !== null && changed !== registered ? ` (changed ${changed})` : ""),
-  };
-}
+// The visitor's browser asks instead (the Registry record, src/client/whoareyou.ts).
 
 // gather everything one HTTP request revealed: the cf.* edge signals, the
 // request headers, and a parsed UA. shared by the /whoareyou page and the
@@ -637,17 +595,12 @@ footer .signature small { color: var(--ink-faint); }
     </footer>
 
 `,
-    // Two scripts. The first fills the Edge Trace section from /cdn-cgi/trace,
-    // the only source for those fields (request.cf never carries them), then the
-    // Registry record from the visitor's RDAP registry using the trace's ip=, and
-    // the referrer row from document.referrer, now and after every island swap.
-    // The RDAP fetch is a CORS "simple" request (GET, no custom headers), so no
-    // preflight meets ARIN's 303; all 5 registries send Access-Control-Allow-Origin
-    // * (checked 2026-12-18), and lib/csp-policy.ts lists them in connect-src.
-    // Failure is reported rather than hidden, because a page whose whole subject
-    // is what a request reveals should not quietly show blanks where it could not
-    // look. The second is lib/island.ts's shared loader, byte-identical on every
-    // page that uses it. build.ts hashes both into script-src (step 7c).
+    // Three scripts. The first fills the referrer row from document.referrer, now
+    // and after every island swap. The second runs src/client/whoareyou.ts, which
+    // fills the Edge Trace from /cdn-cgi/trace (request.cf never carries those
+    // fields) and then the Registry record from the trace's ip=. The third is
+    // lib/island.ts's shared loader, byte-identical on every page that uses it.
+    // build.ts hashes all three into script-src (step 7c).
     scripts: html`${unsafeHtml(`<script>
 (function () {
   // The referrer row. The values request's own Referer is this page, so the
@@ -659,64 +612,9 @@ footer .signature small { color: var(--ink-faint); }
   }
   ref();
   document.addEventListener("island", ref);
-  var grid = document.getElementById("trace-grid");
-  var note = document.getElementById("trace-note");
-  if (!grid || !note || !window.fetch) return;
-  var PRETTY = { plaintext: "no, sent in the clear", encrypted: "yes (ECH)", off: "no", on: "yes", none: "none" };
-  var rdapGrid = document.getElementById("rdap-grid");
-  var rdapNote = document.getElementById("rdap-note");
-  var rdapParse = { asText: ${asText.toString()}, asNumber: ${asNumber.toString()}, asList: ${asList.toString()}, asRecord: ${asRecord.toString()} };
-  var rdapFields = ${rdapFields.toString()};
-  function rdapCells(fill) {
-    if (rdapGrid) rdapGrid.querySelectorAll("[data-rdap]").forEach(fill);
-  }
-  function rdapFail(why) {
-    rdapCells(function (cell) { cell.textContent = "unavailable"; cell.className = "dim"; });
-    if (rdapNote) rdapNote.textContent = "Could not read your registry's record (" + why + ").";
-  }
-  function rdap(ip) {
-    if (!rdapGrid || !rdapNote) return;
-    if (!ip) return rdapFail("the Edge Trace carried no ip=");
-    fetch("${RDAP_BOOTSTRAP}/registry/ip/" + encodeURIComponent(ip), { credentials: "omit", referrerPolicy: "no-referrer" })
-      .then(function (r) {
-        if (!r.ok) throw new Error("HTTP " + r.status + " from " + new URL(r.url).host);
-        return r.json().then(function (data) { return { host: new URL(r.url).host, fields: rdapFields(rdapParse, data) }; });
-      })
-      .then(function (read) {
-        rdapCells(function (cell) {
-          var value = read.fields[cell.getAttribute("data-rdap")];
-          if (value === null) { cell.textContent = "not reported"; cell.className = "dim"; return; }
-          cell.textContent = value;
-        });
-        rdapNote.textContent = "Read from " + read.host + " by your browser at " + new Date().toISOString() + ".";
-      })
-      .catch(function (e) { rdapFail(e.message); });
-  }
-  fetch("/cdn-cgi/trace", { cache: "no-store" })
-    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-    .then(function (text) {
-      var kv = {};
-      text.trim().split("\\n").forEach(function (line) {
-        var i = line.indexOf("=");
-        if (i > 0) kv[line.slice(0, i)] = line.slice(i + 1);
-      });
-      var missing = 0;
-      grid.querySelectorAll("[data-trace]").forEach(function (cell) {
-        var raw = kv[cell.getAttribute("data-trace")];
-        if (raw === undefined) { cell.textContent = "not reported"; cell.className = "dim"; missing++; return; }
-        cell.textContent = PRETTY[raw] || raw;
-      });
-      note.textContent = "Read from /cdn-cgi/trace by your browser at " + new Date().toISOString() +
-        (missing ? " (" + missing + " field(s) absent from the response)" : "") + ".";
-      rdap(kv.ip);
-    })
-    .catch(function (e) {
-      grid.querySelectorAll("[data-trace]").forEach(function (cell) { cell.textContent = "unavailable"; cell.className = "dim"; });
-      note.textContent = "Could not reach /cdn-cgi/trace (" + e.message + ").";
-      rdapFail("it needs the IP address from the Edge Trace");
-    });
 })();
-</script>`)}${islandScript()}`,
+</script>
+<script type="module">import { init } from "/whoareyou.js"; init();</script>`)}${islandScript()}`,
     headers: {
       "x-robots-tag": "noindex",
       "referrer-policy": "strict-origin-when-cross-origin",

@@ -40,12 +40,12 @@ export const CSP_LOOSE = cspWith(CSP_SCRIPT_SRC_LOOSE);
 // /whoareyou's browser reads the visitor's RDAP record itself, because the Worker
 // can't: ARIN, RIPE and LACNIC refuse the post-quantum-only TLS 1.3 handshake
 // Cloudflare requires of Worker subrequests from 2027-02-02 (probed 2026-12-18).
-// rdap.arin.net is the bootstrap. It answers for its own blocks and 303s to the
-// registry that holds any other, and CSP checks every hop, so all 5 are listed.
+// rdap.arin.net is the bootstrap (src/client/whoareyou.ts asks it first). It
+// answers for its own blocks and 303s to the registry that holds any other, and
+// CSP checks every hop, so all 5 are listed.
 // A connect-src origin widens only the page that needs it, never CSP_TAIL.
-export const RDAP_BOOTSTRAP = "https://rdap.arin.net";
 const CONNECT_SRC_EXTRA: Readonly<Record<string, readonly string[]>> = {
-  "/whoareyou": [RDAP_BOOTSTRAP, "https://rdap.db.ripe.net", "https://rdap.apnic.net", "https://rdap.lacnic.net", "https://rdap.afrinic.net"],
+  "/whoareyou": ["https://rdap.arin.net", "https://rdap.db.ripe.net", "https://rdap.apnic.net", "https://rdap.lacnic.net", "https://rdap.afrinic.net"],
 };
 
 /** `csp` with the extra connect-src origins `pathname` needs, or `csp` itself. */

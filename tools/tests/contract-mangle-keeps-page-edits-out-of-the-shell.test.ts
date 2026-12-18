@@ -150,6 +150,7 @@ test("step 5c plans with the registry's shell tier, which is every hashed file m
     "garage/av2-decode.js",
     "dotfiles.js",
     "photos-view.js",
+    "whoareyou.js",
     "pixel-peeper/manifest.json",
     "quiz.css",
     "prose.css",
