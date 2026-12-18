@@ -62,9 +62,11 @@ const EXCERPT_MAX = 320;
 // carries the same DDL for anyone who prefers to apply it up front.
 const TABLE = "webmentions";
 // The status column's only values. pending -> approved and pending -> declined
-// are the only moves; the column has no CHECK constraint, so adding declined
-// needed no migration.
-type MentionStatus = "pending" | "approved" | "declined";
+// are the host's moves; the column has no CHECK constraint, so adding declined
+// and retracted needed no migration. retracted is a tombstone: the sender's
+// page stopped linking here, and the row stays so a slower, older send of the
+// same pair can't write over it (received_at orders them; see processMention).
+type MentionStatus = "pending" | "approved" | "declined" | "retracted";
 let ensured = false;
 async function ensureTable(db) {
   if (ensured) return;
@@ -169,7 +171,11 @@ export async function handleWebmention(request, env, ctx) {
   // Accepted: everything past here is slow (a third-party fetch, D1, email), and
   // the spec is explicit that verification may be async. The sender gets 202
   // immediately and never waits on my moderation.
-  const job = processMention(checked.url, origin + targetPath, request, env).catch((e: unknown) =>
+  // Stamped when the send arrives, not when its write lands: a sender sends
+  // after each edit, so a later arrival saw the page no earlier than an older
+  // one, while their fetches can finish in either order.
+  const seenAt = Date.now();
+  const job = processMention(checked.url, origin + targetPath, seenAt, request, env).catch((e: unknown) =>
     console.error("webmention processing failed", e instanceof Error && e.message ? e.message : e),
   );
   if (ctx?.waitUntil) ctx.waitUntil(job);
@@ -185,18 +191,18 @@ export async function handleWebmention(request, env, ctx) {
 }
 
 // verify → parse → store pending → email the host.
-async function processMention(source, target, request, env) {
+async function processMention(source, target, seenAt, request, env) {
   const fetched = await fetchSource(source);
 
   // Retraction path: the source is gone (410/404) or no longer links here.
   // Both mean the mention should stop being displayed, per the spec's
-  // update/delete semantics. Only touches an EXISTING row; a first-time send
-  // that fails verification simply never becomes a row.
+  // update/delete semantics. It leaves a tombstone, even for a pair never
+  // stored, because an older send of the same pair may still be fetching.
   // fetched.url, not `source`: relative and protocol-relative hrefs resolve
   // against where the document actually came FROM, which differs whenever the
   // source redirected.
   if (!fetched.ok || !linksTo(fetched.html, target, fetched.url)) {
-    await retract(env, source, target, fetched.ok ? "source no longer links here" : `source unreachable (${fetched.status})`);
+    await retract(env, source, target, seenAt, fetched.ok ? "source no longer links here" : `source unreachable (${fetched.status})`);
     return;
   }
 
@@ -212,30 +218,53 @@ async function processMention(source, target, request, env) {
   // A re-send of an already-approved mention refreshes its content but keeps it
   // approved — re-moderating an edit I already blessed would be busywork. A
   // declined one keeps its decline too, so a spammer who re-sends mails nobody.
+  // A retracted one is linked again, so it goes back to pending.
+  // The WHERE drops a send that arrived before the row's last write: its fetch
+  // may have finished late, but what it saw is older. No row comes back then.
   const row: { status: MentionStatus } | null = await db
     .prepare(
       `INSERT INTO ${TABLE} (id, source, target, kind, author, author_url, title, excerpt, status, received_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
      ON CONFLICT(source, target) DO UPDATE SET
        kind = excluded.kind, author = excluded.author, author_url = excluded.author_url,
-       title = excluded.title, excerpt = excluded.excerpt, received_at = excluded.received_at
+       title = excluded.title, excerpt = excluded.excerpt, received_at = excluded.received_at,
+       status = CASE ${TABLE}.status WHEN 'retracted' THEN 'pending' ELSE ${TABLE}.status END
+     WHERE excluded.received_at >= ${TABLE}.received_at
      RETURNING status`,
     )
-    .bind(id, source, target, parsed.kind, parsed.author, parsed.authorUrl, parsed.title, parsed.excerpt, Date.now())
+    .bind(id, source, target, parsed.kind, parsed.author, parsed.authorUrl, parsed.title, parsed.excerpt, seenAt)
     .first();
 
-  if (row?.status !== "pending") return; // already decided; no second email
+  if (row?.status !== "pending") return; // already decided, or a stale send; no email
 
   await emailHost(env, request, { id, source, target, ...parsed });
 }
 
-async function retract(env, source, target, why) {
+// A tombstone only has to outlive the sends that arrived before it, and a send's
+// fetch gives up after SOURCE_TIMEOUT_MS. Ten minutes covers that with room.
+const TOMBSTONE_TTL_MS = 10 * 60_000;
+
+async function retract(env, source, target, seenAt, why) {
   const db = env.SOCIAL_DB;
   if (!db) return;
   await ensureTable(db);
-  // A declined row stays: it's the record that keeps a re-send quiet.
-  const res = await db.prepare(`DELETE FROM ${TABLE} WHERE source = ? AND target = ? AND status != 'declined'`).bind(source, target).run();
+  // A declined row stays: it's the record that keeps a re-send quiet. Any other
+  // row becomes a tombstone, unless a newer send already wrote it.
+  const res = await db
+    .prepare(
+      `INSERT INTO ${TABLE} (id, source, target, status, received_at) VALUES (?, ?, ?, 'retracted', ?)
+     ON CONFLICT(source, target) DO UPDATE SET status = 'retracted', approved_at = NULL, received_at = excluded.received_at
+     WHERE ${TABLE}.status != 'declined' AND excluded.received_at >= ${TABLE}.received_at`,
+    )
+    .bind(await mentionId(source, target), source, target, seenAt)
+    .run();
   if (res?.meta?.changes) console.log(`webmention retracted (${why})`, source, "->", target);
+  // Retractions are also when old tombstones go: one older than
+  // TOMBSTONE_TTL_MS lasts until the next retraction of any pair.
+  await db
+    .prepare(`DELETE FROM ${TABLE} WHERE status = 'retracted' AND received_at < ?`)
+    .bind(seenAt - TOMBSTONE_TTL_MS)
+    .run();
 }
 
 // ── fetching the source ────────────────────────────────────────────────────
@@ -658,7 +687,7 @@ export async function handleWebmentionDecision(request, env, ctx, url) {
   }
   // The link was signed for this id, so it was pending once; say what it is now.
   const row: { status: MentionStatus } | null = await db.prepare(`SELECT status FROM ${TABLE} WHERE id = ?`).bind(id).first();
-  if (!row) return text("No such mention. The sender may have retracted it.", 404);
+  if (!row || row.status === "retracted") return text("No such mention. The sender may have retracted it.", 404);
   return text(`Already ${row.status}. This link changed nothing.`, 409);
 }
 
