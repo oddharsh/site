@@ -85,7 +85,7 @@ When the route is the web editor, give the user the exact replacement text for e
 
 ## 4. Resolve locally, only when asked
 
-Resolving is a separate step. Ask before starting it, and ask again before pushing: the branch may belong to another session (CLAUDE.md, "Assume another session is in this tree").
+Resolving is a separate step. Ask before starting it, and ask again before pushing: the branch may belong to another session (CLAUDE.md, "Several agents share this tree").
 
 ```bash
 git fetch origin
