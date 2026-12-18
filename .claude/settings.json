@@ -1,4 +1,42 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(git reset --hard*)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git checkout . *)",
+      "Bash(git checkout .)",
+      "Bash(git restore *)",
+      "Bash(git clean *)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(gh pr merge*)",
+      "Bash(gh api *pulls/*/merge*)",
+      "Bash(gh api *auto_merge*)",
+      "Bash(gh api *repos/*/merges*)",
+      "Bash(bun run deploy:direct*)",
+      "Bash(bun run deploy:promote)",
+      "Bash(bun run deploy:promote --version*)",
+      "Bash(bun run deploy:promote --to*)",
+      "Bash(bun run deploy:promote --steps*)",
+      "Bash(bun run deploy:promote --rollback*)",
+      "Bash(bun tools/deploy-promote.ts*)",
+      "Bash(bun run wrangler:site deploy*)",
+      "Bash(bun run wrangler:site versions deploy*)",
+      "Bash(bun run wrangler:site versions secret*)",
+      "Bash(bun run wrangler:site secret*)",
+      "Bash(bun run cf deploy*)",
+      "Bash(bun run cf workers deployments create*)",
+      "Bash(bun run cf workers secret*)",
+      "Bash(bun run cf workers versions secret*)",
+      "Bash(bunx wrangler deploy*)",
+      "Bash(bunx wrangler versions deploy*)",
+      "Bash(bunx wrangler versions secret*)",
+      "Bash(bunx wrangler secret*)",
+      "Read(**/.dev.vars*)",
+      "Read(**/.env*)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
