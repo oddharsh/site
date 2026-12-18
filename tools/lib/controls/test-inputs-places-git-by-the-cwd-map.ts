@@ -3,6 +3,7 @@ import type { ControlFile } from "../controls.ts";
 export const control: ControlFile = ({ contract }) => ({
   id: "test-inputs-places-git-by-the-cwd-map",
   plants: "accesses() places a git call by the cwd map alone, so a child that execs before its parent's clone returns runs in this repo",
+  gotcha: 127,
   mutations: [
     {
       file: "tools/test-inputs.ts",
