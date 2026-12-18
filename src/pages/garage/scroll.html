@@ -44,7 +44,7 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
 .proto .how { font-size: var(--text-xs); color: var(--grey-35); border-left: 3px solid oklch(86% 0.03 250); padding-left: 8px; margin: 10px 0 0; }
 .scroll-hint { font-size: var(--text-micro); color: var(--warn); font-weight: bold; }
 
-/* ── prototype 1: the "Copying…" dialog, progress fills with page scroll ── */
+/* ── prototype 1: the "Copying…" dialog, progress fills with window scroll ── */
 .xp-dialog {
   max-width: 380px; margin: 4px auto; border: 1px solid var(--blue-40);
   background: var(--surface-desktop); box-shadow: 3px 3px 0 oklch(from var(--frame) l c h / .35);
@@ -111,10 +111,10 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
 }
 
 /* ── prototype 3: the Luna scrollbar, a faithful XP recreation ── */
-/* scrollbar-color must be auto here or Chromium discards every ::-webkit rule
+/* scrollbar-color must stay auto here or Chromium discards every ::-webkit rule
    below and the demo box renders a zero-width overlay bar — this page spent a
-   while demonstrating the opposite of what it claims. It inherits a non-auto
-   value from the html rule further down, so the reset is not redundant.
+   while demonstrating the opposite of what it claims. Keeping the reset guards
+   the demo box even if an ancestor sets scrollbar-color (as html used to).
    Firefox gets the two-tone (thumb / track) through the query instead; the
    :-moz-focusring arm is there because FF153 answers yes to the ::-webkit
    probe, which this page's sibling /garage/horizon documents. (-moz-appearance
@@ -248,21 +248,16 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
 
     <h1>How much can we reskin scroll animations without hitting jelly scroll?</h1>
     <p class="lede">
-      <a href="https://drafts.csswg.org/scroll-animations-1/" rel="external">Scroll-driven animation</a>, but in a period-correct <a class="term" data-t="luna" href="https://en.wikipedia.org/wiki/Windows_XP_visual_styles" title="The default visual style of Windows XP, with blue title bars, a green Start button and rounded, glossy controls." rel="external">Luna</a> idiom: the
-      file-copy progress bar, windows that maximize as they open, the blue
-      gradient scrollbar. All <code>animation-timeline</code>, no scroll
-      listeners, no JS. Your browser: <span id="cap-scroll" class="chip">animation-timeline: scroll()</span>
+      This page tests 3 Windows XP scroll patterns in <a class="term" data-t="luna" href="https://en.wikipedia.org/wiki/Windows_XP_visual_styles" title="The default visual style of Windows XP, with blue title bars, a green Start button and rounded, glossy controls." rel="external">Luna</a> chrome: a file-copy bar, cards that maximize on entry, and a styled scrollbar. The 2 animated demos run on <a href="https://drafts.csswg.org/scroll-animations-1/" rel="external">CSS scroll-driven animations</a> with no scroll listeners. Your browser: <span id="cap-scroll" class="chip">animation-timeline: scroll()</span>
       <span id="cap-view" class="chip">view()</span>
     </p>
     <hr>
 
     <!-- prototype 1 -->
     <section class="proto">
-      <h2>1 &middot; &quot;Copying&hellip;&quot; <span class="scroll-hint">(scroll the page to fill it)</span></h2>
+      <h2>1 &middot; &quot;Copying&hellip;&quot; progress bar <span class="scroll-hint">(scroll this window to fill it)</span></h2>
       <p class="note">
-        The most XP thing imaginable: the green segmented file-copy bar. Here
-        your scroll through the page drives the fill. Your scroll
-        <em>is</em> the copy. It&apos;d make a perfect reading-progress indicator.
+        Scrolling this window fills XP's green segmented copy bar, and scrolling back up drains it. The bar tracks your reading position across the window body with no JavaScript.
       </p>
       <div class="xp-dialog">
         <div class="title-bar bar"><span class="title-text">Copying&hellip;</span><span class="controls"><a class="close" aria-label="close"></a></span></div>
@@ -279,12 +274,7 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
         </div>
       </div>
       <p class="how">
-        <code>.xp-progress-fill { animation-name: xp-fill; animation-timeline: scroll(nearest block); }</code>.
-        The <a class="term" data-t="keyframes" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@keyframes" title="The CSS rule that lists an animation's waypoints, such as 0% and 100%, and the styles the browser animates between them." rel="external">keyframes</a> animate a number, <code>--p: 0 &rarr; 1</code>, and the
-        browser maps it to document scroll. The width is
-        <code>round(down, calc(var(--p) * 100%), 11px)</code>, so the bar grows
-        one whole block at a time, the way XP's did. Where unsupported it falls
-        back to a static 60%-filled frame.
+        <code>animation-timeline: scroll(nearest block)</code> maps the window body's scroll position onto the <code>xp-fill</code> <a class="term" data-t="keyframes" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@keyframes" title="The CSS rule that lists an animation's waypoints, such as 0% and 100%, and the styles the browser animates between them." rel="external">keyframes</a>, driving a registered <a class="term" data-t="css-custom-properties" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Cascading_variables/Using_custom_properties" title="Variables written in CSS, named with two leading dashes, that other style rules can read and JavaScript can change." rel="external">CSS custom property</a> (<code>--p</code>) from 0 to 1. CSS <code>round(down, calc(var(--p) * 100%), 11px)</code> snaps the width 1 block at a time (<a class="term" data-t="chromium" href="https://en.wikipedia.org/wiki/Chromium_(web_browser)" title="The open-source browser project that Chrome, Edge, Brave and Opera are built on." rel="external">Chromium</a> before 125 falls back to a smooth <code>calc()</code> fill). Browsers without <code>scroll()</code> don't run the animation and show a static 60% bar.
       </p>
     </section>
 
@@ -292,19 +282,15 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
     <section class="proto">
       <h2>2 &middot; Maximize on open <span class="scroll-hint">(scroll so each window enters)</span></h2>
       <p class="note">
-        XP windows opened with a quick zoom-from-small. Each card below plays
-        that as it rises into the <a class="term" data-t="viewport" href="https://developer.mozilla.org/en-US/docs/Glossary/Viewport" title="The part of a web page currently visible in the browser window; anything outside it needs scrolling to see." rel="external">viewport</a>, fast and snappy like the real
-        Luna animation, driven by <code>animation-timeline: view()</code>.
+        Windows XP zoomed each new window up from a smaller frame as it opened. Here <code>animation-timeline: view()</code> scrubs each card's scale (0.86 to 1) and fade as it enters the <a class="term" data-t="viewport" href="https://developer.mozilla.org/en-US/docs/Glossary/Viewport" title="The part of a web page currently visible in the browser window; anything outside it needs scrolling to see." rel="external">viewport</a>.
       </p>
       <div class="maxi-stack">
-        <div class="maxi"><div class="title-bar bar"><span class="title-text">My Documents</span><span class="controls"><span class="min" aria-hidden="true"></span><span class="max" aria-hidden="true"></span><span class="close" aria-hidden="true"></span></span></div><div class="pane">Opened as it entered the viewport.</div></div>
-        <div class="maxi"><div class="title-bar bar"><span class="title-text">My Pictures</span><span class="controls"><span class="min" aria-hidden="true"></span><span class="max" aria-hidden="true"></span><span class="close" aria-hidden="true"></span></span></div><div class="pane">Scale from 0.86 + fade, origin at the bottom.</div></div>
-        <div class="maxi"><div class="title-bar bar"><span class="title-text">My Music</span><span class="controls"><span class="min" aria-hidden="true"></span><span class="max" aria-hidden="true"></span><span class="close" aria-hidden="true"></span></span></div><div class="pane">animation-range: entry 5% &rarr; cover 32%. Done quick, then it sits still.</div></div>
+        <div class="maxi"><div class="title-bar bar"><span class="title-text">My Documents</span><span class="controls"><span class="min" aria-hidden="true"></span><span class="max" aria-hidden="true"></span><span class="close" aria-hidden="true"></span></span></div><div class="pane">This card opens as it enters the viewport.</div></div>
+        <div class="maxi"><div class="title-bar bar"><span class="title-text">My Pictures</span><span class="controls"><span class="min" aria-hidden="true"></span><span class="max" aria-hidden="true"></span><span class="close" aria-hidden="true"></span></span></div><div class="pane">It scales from 0.86 to 1 and rises 14px from center bottom.</div></div>
+        <div class="maxi"><div class="title-bar bar"><span class="title-text">My Music</span><span class="controls"><span class="min" aria-hidden="true"></span><span class="max" aria-hidden="true"></span><span class="close" aria-hidden="true"></span></span></div><div class="pane">The zoom runs from entry 5% to cover 32%, then holds still.</div></div>
       </div>
       <p class="how">
-        <code>animation-timeline: view(); animation-range: entry 5% cover 32%;</code>
-        with a <code>transform-origin: bottom</code> zoom. It finishes early
-        (within a third of the way across the viewport) so it reads as a one-shot &quot;open&quot; that holds still once done, where a <a class="term" data-t="parallax-scrolling" href="https://en.wikipedia.org/wiki/Parallax_scrolling" title="A scrolling effect where background layers move slower than foreground ones, creating a sense of depth." rel="external">parallax</a> would keep moving.
+        Each card pairs <code>animation-timeline: view()</code> with <code>animation-range: entry 5% cover 32%</code> and <code>transform-origin: center bottom</code>. Because the animation ends in the first 32% of the card's viewport crossing, the card finishes opening early and stops. A full-range <a class="term" data-t="parallax-scrolling" href="https://en.wikipedia.org/wiki/Parallax_scrolling" title="A scrolling effect where background layers move slower than foreground ones, creating a sense of depth." rel="external">parallax</a> timeline keeps moving across the whole scroll, while clamping the range at 32% limits the zoom to entry.
       </p>
     </section>
 
@@ -312,23 +298,17 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
     <section class="proto">
       <h2>3 &middot; The Luna scrollbar <span class="scroll-hint">(scroll inside the box)</span></h2>
       <p class="note">
-        The most-missed bit of XP scroll chrome, no animation involved: the blue
-        gradient scrollbar. Pure CSS (<code>::-webkit-scrollbar</code> +
-        <code>scrollbar-color</code> for Firefox). <b>Shipped.</b> The
-        <code>scrollbar-color</code> tint now paints every page site-wide (<a href="/">the homepage</a>,
-        this garage, serendipity), so this one graduated out of the lab.
+        This prototype styles the native scrollbar in CSS alone, using <code>::-webkit-scrollbar</code> <a class="term" data-t="pseudo-element" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/Pseudo-elements" title="A CSS selector for a part of an element that has no tag of its own, such as ::before or a dropdown's picker icon, so it can be styled." rel="external">pseudo-elements</a> plus <code>scrollbar-color</code> for Firefox. A simplified 16px version <b>shipped site-wide</b> in <code>luna.css</code>, so aadhar.sh draws Luna scrollbars across <a href="/">the homepage</a>, Garage, and Serendipity.
       </p>
       <div class="luna-scroller">
-        <p>The Windows XP scrollbar: a Luna-blue gradient thumb with a 3D bevel, a lighter track, and square arrow buttons top and bottom.</p>
-        <p>Scroll this box to drive it. <a class="term" data-t="webkit" href="https://en.wikipedia.org/wiki/WebKit" title="The open-source browser engine that powers Safari." rel="external">WebKit</a>/<a class="term" data-t="blink" href="https://en.wikipedia.org/wiki/Blink_(browser_engine)" title="The browser engine behind Chrome, Edge and other Chromium-based browsers." rel="external">Blink</a> get the full gradient thumb + buttons; Firefox gets the two-tone <code>scrollbar-color</code> (thumb + track), no buttons.</p>
-        <p>On the homepage the photo wall and tracklist would scroll inside windows that actually look like windows, right down to the chrome.</p>
-        <p>Keep scrolling&hellip; the thumb is the gradient, the track is the lighter channel beside it.</p>
-        <p>It takes no images and no JS, just a styled native scrollbar.</p>
+        <p>This 17px Windows XP scrollbar demo has a Luna-blue gradient thumb with horizontal grip ridges and a 3D bevel, a checkered 2x2 track, and square arrow buttons top and bottom.</p>
+        <p>Scroll this box to test it. <a class="term" data-t="blink" href="https://en.wikipedia.org/wiki/Blink_(browser_engine)" title="The browser engine behind Chrome, Edge and other Chromium-based browsers." rel="external">Blink</a> renders the gradient thumb and arrow buttons, while <a class="term" data-t="webkit" href="https://en.wikipedia.org/wiki/WebKit" title="The open-source browser engine that powers Safari." rel="external">WebKit</a> styles the thumb and skips the buttons. Firefox (<a class="term" data-t="gecko" href="https://en.wikipedia.org/wiki/Gecko_(software)" title="The browser engine inside Firefox that turns HTML, CSS and JavaScript into the page you see." rel="external">Gecko</a>) applies a 2-tone <code>scrollbar-color</code> tint for the thumb and track.</p>
+        <p>Site-wide windows in <code>luna.css</code> ship a lighter 16px variant with a solid track and smooth gradient thumb, including the homepage photo wall and tracklist.</p>
+        <p>Keep scrolling to watch the beveled thumb travel along the checkered pale-blue track behind it.</p>
+        <p>The entire widget runs on CSS gradients and 2 inline SVG arrows, with no external images or JavaScript.</p>
       </div>
       <p class="how">
-        <code>::-webkit-scrollbar-thumb { background: linear-gradient(90deg, &hellip;); }</code>
-        plus <code>scrollbar-color</code> for Firefox. Safari styles the thumb
-        but ignores the arrow buttons.
+        <code>::-webkit-scrollbar-thumb</code> layers repeating horizontal grip lines over a horizontal blue gradient, and the arrow buttons place SVG triangles over a vertical bevel. Because Chromium ignores <code>::-webkit-scrollbar</code> whenever an element inherits a non-<code>auto</code> <code>scrollbar-color</code>, the demo box resets <code>scrollbar-color: auto</code> first. An <code>@supports</code> rule then restores the 2-tone <code>scrollbar-color</code> tint for Firefox.
       </p>
     </section>
 
@@ -336,7 +316,7 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
 
     <footer>
       <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a></p>
-      <p><small>&copy; 2026 Aadharsh Pannirselvam &middot; built in the open &middot; <a class="term" data-t="prefers-reduced-motion" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion" title="A CSS media feature that tells a page the user has asked their system to minimize animation." rel="external">prefers-reduced-motion</a> respected</small></p>
+      <p><small>&copy; 2026 Aadharsh Pannirselvam &middot; built in the open &middot; <a class="term" data-t="prefers-reduced-motion" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@media/prefers-reduced-motion" title="A CSS media feature that tells a page the user has asked their system to minimize animation." rel="external">prefers-reduced-motion</a> freezes the zoom and pins the copy bar at 60%</small></p>
     </footer>
 
     <hr>
@@ -350,115 +330,115 @@ code { font-family: var(--font-mono); font-size: var(--text-sm); }
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Scrolled the whole way down? Five questions to check the model actually stuck.",
+  "intro": "You made it to the bottom. Answer 5 questions to check how these scroll timelines work.",
   "questions": [
     {
-      "q": "The page's lede promises no scroll listeners and no JS. What does animation-timeline change about an otherwise ordinary CSS animation to make that possible?",
+      "q": "The 2 animated demos run with 0 scroll listeners. What does animation-timeline change about a standard CSS animation?",
       "options": [
         {
-          "t": "It swaps the clock for a scroll position as the driver of progress; the keyframes stay ordinary.",
+          "t": "It swaps the clock for a scroll position as the progress driver, keeping standard keyframes.",
           "ok": true,
-          "why": "Right. xp-fill just animates width from 0 to 100%; animation-timeline: scroll(root block) maps that progress onto how far down the document you've scrolled. Same keyframes, different clock."
+          "why": "Right. xp-fill animates --p from 0 to 1, and animation-timeline: scroll(nearest block) maps that progress to the window body's scroll position."
         },
         {
-          "t": "It registers a scroll listener for you under the hood, so it's the same JS pattern with nicer syntax.",
-          "why": "This is declarative CSS the browser can drive off the main thread. The page's only script sets the two capability chips in the lede; zero scroll-listening code ships."
+          "t": "It registers an implicit JavaScript scroll listener behind the scenes with cleaner CSS syntax.",
+          "why": "The browser drives animation-timeline directly in CSS without registering any scroll listener. Even the 2 capability chips in the lede come from CSS."
         },
         {
-          "t": "It fires the animation once the page crosses a chosen scroll threshold, like a CSS trigger.",
-          "why": "A trigger fires once; a timeline binds progress continuously to position. That's why the copy bar in section 1 drains again when you scroll back up instead of staying full."
+          "t": "It triggers the animation once the scroll position crosses a fixed pixel threshold on load.",
+          "why": "A threshold fires once, whereas a scroll timeline binds progress continuously to position, so the copy bar drains again when you scroll back up."
         },
         {
-          "t": "It moves the animation onto the scroll container itself, the way section 3 styles the native scrollbar.",
-          "why": "Section 3 is the one prototype with no animation at all, just CSS on the native widget. Timelines attach to any element: the copy-bar fill and the maxi windows are plain divs."
+          "t": "It moves the keyframes onto the native scrollbar track, like the Luna scrollbar in section 3.",
+          "why": "Section 3 doesn't animate; it only styles the native scrollbar chrome. Scroll timelines attach to ordinary elements like the copy bar and cards."
         }
       ]
     },
     {
-      "q": "Scroll to the bottom of the page and the copy bar fills; scroll back up and it empties. Why?",
+      "q": "Scrolling down fills the copy bar, and scrolling back up drains it. Why?",
       "options": [
         {
-          "t": "Its progress is bound to scroll position, so it scrubs in both directions like dragging a playhead.",
+          "t": "Its progress is tied to the window's scroll offset, so scrolling either way scrubs the bar.",
           "ok": true,
-          "why": "Yes. Wherever you sit in the document is where the animation sits; the page even leaves an empty stretch at the bottom so you can drag it back down and watch it drain."
+          "why": "Yes. Every scroll offset maps directly to a value of --p between 0 and 1, so scrolling up reverses the fill just like dragging a video playhead."
         },
         {
-          "t": "The keyframes run with alternate direction, so each pass through the page reverses the animation.",
-          "why": "animation-direction never enters it: scroll position alone dictates the current frame, forward or back, with no playback of its own."
+          "t": "The xp-fill keyframes set animation-direction: alternate, reversing the fill on every upward pass.",
+          "why": "This page's CSS doesn't set animation-direction. Scroll position alone sets the current frame in both directions, with no clock-driven playback."
         },
         {
-          "t": "A small script watches scroll direction and plays the animation backwards when you head up.",
-          "why": "The lede's claim is literal: no scroll listeners, no JS driving motion. The only script on the page sets the two green-or-grey support chips at the top."
+          "t": "A small JavaScript handler checks scroll direction and plays the keyframes backward as you climb.",
+          "why": "This page registers 0 scroll listeners. Even the 2 capability chips come from CSS @supports rules."
         },
         {
-          "t": "The dialog re-enters the viewport on the way up, which restarts the animation from zero.",
-          "why": "Visibility-based entry is how section 2's view() windows work. The copy bar uses scroll(root block), which tracks document scroll no matter where the dialog is on screen."
+          "t": "Re-entering the viewport on the way up resets the dialog's animation timeline back to 0.",
+          "why": "Viewport entry is how section 2's view() cards work. The copy bar uses scroll(nearest block), which tracks the window body's scroll offset continuously."
         }
       ]
     },
     {
-      "q": "The copy bar uses scroll() and the maximize-on-open windows use view(). What's the actual difference between the two timelines?",
+      "q": "The copy bar uses scroll() and the maximize cards use view(). How do those 2 timelines differ?",
       "options": [
         {
-          "t": "scroll() tracks how far a container has scrolled; view() tracks one element crossing the viewport.",
+          "t": "scroll() tracks how far a scroll container has moved, while view() tracks 1 element crossing the viewport.",
           "ok": true,
-          "why": "That's the split the demos make: every copy-bar pixel maps to document position, while each window animates on its own schedule as it personally rises into view."
+          "why": "Right. The copy bar maps its fill to the window body's scroll position, while each card in section 2 tracks its own trip across the viewport."
         },
         {
-          "t": "view() is an IntersectionObserver in CSS: it fires the animation once when the element first becomes visible.",
-          "why": "view() still scrubs continuously with position. The windows only look one-shot because animation-range packs the whole animation into the start of each element's travel."
+          "t": "view() works like a CSS IntersectionObserver that fires an animation once when an element appears.",
+          "why": "view() still scrubs continuously with scroll position. The cards finish opening early because animation-range limits the zoom to entry 5% through cover 32%."
         },
         {
-          "t": "scroll() handles vertical movement and view() handles horizontal movement across the page.",
-          "why": "Both take an axis; section 1 passes block as an argument in scroll(root block). The real split is what gets measured, the container's offset or the element's position."
+          "t": "scroll() tracks vertical movement down the block axis, while view() tracks horizontal inline movement.",
+          "why": "Both timelines accept an axis, like block in scroll(nearest block). They differ in what they measure: a container's scroll offset versus 1 element's visibility."
         },
         {
-          "t": "view() reads the viewport's size, so the windows can animate differently on a phone than a desktop.",
-          "why": "Sizing questions belong to media queries. view() reads where the element sits inside the scrollport as you scroll, which is the same mechanism at any screen width."
+          "t": "view() reads the viewport dimensions in pixels so animations can branch between mobile and desktop layouts.",
+          "why": "Use media queries to branch by screen size. view() measures where an element sits inside the viewport as you scroll, using the same rule at any screen width."
         }
       ]
     },
     {
-      "q": "The maximize effect sets animation-range: entry 5% cover 32%. What is that range buying?",
+      "q": "The maximize cards set animation-range: entry 5% cover 32%. What does that range do?",
       "options": [
         {
-          "t": "It packs the zoom into the start of each card's travel, so it ends early.",
+          "t": "It finishes the zoom in the first 32% of each card's crossing so the card then holds still.",
           "ok": true,
-          "why": "Right: the open completes within the first third of the card's trip across the viewport, so it reads as XP's snappy one-shot maximize and then holds still."
+          "why": "Right. Finishing at cover 32% packs the scale and fade into the start of the card's travel, so it opens early and stops moving while you scroll."
         },
         {
-          "t": "It delays the start by 5% of a second and caps the animation at 32% of a second.",
-          "why": "Those percentages name positions along the element's view() timeline. A clock never enters it, which is the premise of the whole page."
+          "t": "It delays the start by 0.05 seconds and caps total playback duration at 0.32 seconds.",
+          "why": "Those percentages mark positions along the card's view() timeline, with no clock duration."
         },
         {
-          "t": "It restricts the effect to windows tall enough to cover at least 32% of the viewport.",
-          "why": "cover names a stretch of the element's crossing of the scrollport, a position range. All three demo windows play the same entrance regardless of their height."
+          "t": "It limits the maximize animation to cards tall enough to cover at least 32% of the viewport.",
+          "why": "cover tracks progress across a card's full crossing (viewport height plus card height) rather than filtering by card size, so all 3 demo cards play the zoom."
         },
         {
-          "t": "It skips the effect for the first 5% of page scroll so the top of the page stays still.",
-          "why": "The range is measured per element on its own view() timeline, which is why the third window still plays its entrance long after the first one finished."
+          "t": "It skips the animation during the first 5% of window scroll so content near the top stays static.",
+          "why": "Each card measures entry 5% to cover 32% on its own view() timeline rather than the window's scroll offset, so card 3 still animates long after card 1 finishes."
         }
       ]
     },
     {
-      "q": "How does the Luna scrollbar in section 3 relate to the scroll-driven animation the rest of the page is about?",
+      "q": "How does the Luna scrollbar in section 3 relate to the scroll-driven animations in sections 1 and 2?",
       "options": [
         {
-          "t": "It animates nothing: the native scrollbar restyled in pure CSS, already shipped site-wide.",
+          "t": "It uses no animation: it restyles the native scrollbar in CSS, and the site already ships it.",
           "ok": true,
-          "why": "Right. ::-webkit-scrollbar draws the gradient thumb and arrow buttons, scrollbar-color covers Firefox, and the tint graduated out of the lab onto every page of the site."
+          "why": "Right. ::-webkit-scrollbar styles the thumb and arrow buttons, scrollbar-color tints Firefox, and luna.css ships a simplified 16px Luna scrollbar across aadhar.sh's windows."
         },
         {
-          "t": "The gradient thumb's shading is driven by animation-timeline: scroll() attached to the track.",
-          "why": "The thumb's gradient is a static background on a native widget; your scrolling moves the widget itself. Section 3's note says up front that no animation is involved."
+          "t": "It attaches animation-timeline: scroll() to the track so the thumb's blue bevel shifts as you scroll.",
+          "why": "The thumb's gradient is a static CSS background on the native widget. Scrolling moves the browser's own thumb without running any keyframe animation."
         },
         {
-          "t": "It needs a few lines of JS to redraw the thumb's gradient as the thumb moves down the track.",
-          "why": "The demo box spells it out: no images, no JS, just a styled native scrollbar. Firefox even gets a reduced two-tone version from a single scrollbar-color declaration."
+          "t": "It runs a small script to repaint the thumb gradient and SVG arrows on scroll.",
+          "why": "The demo box uses CSS gradients, 2 inline SVG arrows, and no JavaScript. Firefox gets a 2-tone tint from scrollbar-color alone."
         },
         {
-          "t": "It's what the other two prototypes fall back to when prefers-reduced-motion is set.",
-          "why": "Under reduced motion the zoom freezes and the copy bar pins at a static fill; the scrollbar simply stays everywhere because styling a widget adds no motion to respect."
+          "t": "Sections 1 and 2 fall back to this scrollbar when a visitor enables prefers-reduced-motion.",
+          "why": "Under prefers-reduced-motion, the cards stop zooming and the copy bar freezes at 60%. The scrollbar stays styled because it adds no motion."
         }
       ]
     }

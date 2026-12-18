@@ -108,9 +108,9 @@ pre { font-family: var(--font-mono); font-size: var(--text-ui); line-height: 1.5
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
     <h1>What did Safari 27 ship that this site already leans on?</h1>
-    <p class="lede"><a class="term" data-t="wwdc" href="https://en.wikipedia.org/wiki/Worldwide_Developers_Conference" title="Apple's Worldwide Developers Conference, held each June, where it announces new operating systems and developer tools." rel="external">WWDC26</a> shipped <strong>Safari 27</strong> (macOS&nbsp;27 "Golden Gate," iOS/iPadOS&nbsp;27, visionOS&nbsp;27): ~58 new web-platform features. This site already leans on a bunch of them, so this cut covers only where the platform caught up. Source: the <a class="term" data-t="webkit" href="https://en.wikipedia.org/wiki/WebKit" title="The open-source browser engine that powers Safari." rel="external">WebKit</a> team&apos;s <a href="https://webkit.org/blog/17967/news-from-wwdc26-webkit-in-safari-27-beta/" rel="external">News from WWDC26: WebKit in Safari&nbsp;27 beta</a>.</p>
+    <p class="lede">At <a class="term" data-t="wwdc" href="https://en.wikipedia.org/wiki/Worldwide_Developers_Conference" title="Apple's Worldwide Developers Conference, held each June, where it announces new operating systems and developer tools." rel="external">WWDC26</a>, Apple previewed <strong>Safari 27 beta</strong> across macOS&nbsp;27 ("Golden Gate"), iOS/iPadOS&nbsp;27, and visionOS&nbsp;27, adding ~58 web-platform features. This cut tracks the subset that this site already uses or wants to adopt. Feature cards come from the <a class="term" data-t="webkit" href="https://en.wikipedia.org/wiki/WebKit" title="The open-source browser engine that powers Safari." rel="external">WebKit</a> team's <a href="https://webkit.org/blog/17967/news-from-wwdc26-webkit-in-safari-27-beta/" rel="external">News from WWDC26: WebKit in Safari&nbsp;27 beta</a>, while the WWDC26 session list below comes from WebKit's sessions roundup.</p>
 
-    <p class="lede" style="font-size:9.5pt">Every card says what Safari&nbsp;27 brings, and the strip below runs a <strong>live check of <em>your</em> browser</strong>. This whole site bets on high-octane fuel: when the engine has a feature it burns it, otherwise it falls back. "Not in your browser" never means broken.</p>
+    <p class="lede" style="font-size:9.5pt">Each card pairs a Safari&nbsp;27 change with how this site uses it; the 11 chips below probe your browser live. Because this site uses progressive enhancement, the page turns a feature on when your browser supports it and serves a working fallback otherwise. A gray chip means your browser took that fallback path.</p>
 
     <div class="cap-strip" id="caps" aria-label="what your browser supports right now">
       <span class="chip css-probe" data-f="base-select">appearance: base-select</span>
@@ -130,7 +130,7 @@ pre { font-family: var(--font-mono); font-size: var(--text-ui); line-height: 1.5
 
     <section class="demo">
       <h2><span><code>appearance: base-select</code></span> <span class="stat stable" data-feat="base-select">now stable</span></h2>
-      <p class="sub">Style a real <code>&lt;select&gt;</code>, dropdown and all, with CSS. No JS rebuild, no accessibility loss. Safari&nbsp;27 takes it stable and adds the <code>::picker-icon</code> and <code>::checkmark</code> <a class="term" data-t="pseudo-element" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/Pseudo-elements" title="A CSS selector for a part of an element that has no tag of its own, such as ::before or a dropdown's picker icon, so it can be styled." rel="external">pseudo-elements</a>.</p>
+      <p class="sub">CSS can now style a native <code>&lt;select&gt;</code>, including its open dropdown list, while keeping built-in accessibility. Safari&nbsp;27 marks it stable and adds the <code>::picker-icon</code> and <code>::checkmark</code> <a class="term" data-t="pseudo-element" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/Pseudo-elements" title="A CSS selector for a part of an element that has no tag of its own, such as ::before or a dropdown's picker icon, so it can be styled." rel="external">pseudo-elements</a>.</p>
       <label>Film simulation:
         <select class="s27-sel" aria-label="film simulation">
           <option>Provia / Standard</option>
@@ -140,81 +140,81 @@ pre { font-family: var(--font-mono); font-size: var(--text-ui); line-height: 1.5
           <option>Nostalgic Neg.</option>
         </select>
       </label>
-      <p class="ours">On this site: the homepage and the <a href="/garage/horizon">horizon</a> demo already ship a Luna-styled <a class="term" data-t="customizable-select" href="https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Customizable_select" title="The CSS value appearance: base-select, which lets a page fully style a native select dropdown, including its open list of options." rel="external">base-select</a> with a beveled drop-button, behind an <code>@supports</code> guard, so browsers without it get the native dropdown. Safari going stable just means more visitors see the styled one, with zero code change here.</p>
+      <p class="ours">On this site: the <a href="/garage/horizon">horizon</a> demo and the card above prototype a beveled Luna dropdown with <a class="term" data-t="customizable-select" href="https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Forms/Customizable_select" title="The CSS value appearance: base-select, which lets a page fully style a native select dropdown, including its open list of options." rel="external">base-select</a> (neither the homepage nor <code>cal/</code> ships one yet). This card applies <code>appearance: base-select</code> directly with no <code>@supports</code> block. Unsupported browsers ignore it and keep the OS picker, so Safari&nbsp;27 brings the styled dropdown to more visitors with no JS.</p>
     </section>
 
     <section class="demo">
       <h2><span>Anchor positioning upgrades</span> <span class="stat" data-feat="anchor">Safari 27</span></h2>
-      <p class="sub">Safari&nbsp;27 makes anchored elements follow <em>transformed</em> positions, and adds <code>position-anchor: normal | none</code> plus refined <code>anchor-valid</code> / <code>anchor-visible</code> matching.</p>
-      <p class="s27-anchor-wrap"><button type="button" class="xp-button compact s27-anchor-btn">hover me</button><span class="s27-note" role="note">I&apos;m pinned to that button with <code>position-anchor</code> + <code>anchor()</code>, no JS measuring. In Safari&nbsp;27 I&apos;d track it even through CSS transforms.</span></p>
-      <p class="ours">On this site: the photo and track tooltips use CSS <a class="term" data-t="anchor-positioning" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Anchor_positioning" title="A CSS feature that places one element relative to another, such as a tooltip pinned to its button, without JavaScript measuring positions." rel="external">anchor positioning</a> as the JS-free keyboard fallback. Transform-aware anchoring matters here because windows move via <code>transform</code> when you drag them, so an anchored <a class="term" data-t="popover-api" href="https://developer.mozilla.org/en-US/docs/Web/API/Popover_API" title="A browser API for showing content above the rest of the page, such as menus and tooltips, with built-in show, hide and dismiss behavior." rel="external">popover</a> can stay glued to a window mid-drag.</p>
+      <p class="sub">Safari&nbsp;27 lets anchored elements follow <em>transformed</em> positions. It also adds <code>position-anchor: normal | none</code> and updates <code>anchor-valid</code> and <code>anchor-visible</code> matching.</p>
+      <p class="s27-anchor-wrap"><button type="button" class="xp-button compact s27-anchor-btn">hover me</button><span class="s27-note" role="note">I'm pinned to that button with <code>position-anchor</code> and <code>anchor()</code>, without measuring positions in JS. In Safari&nbsp;27, I'd keep tracking it even if CSS transforms move the button.</span></p>
+      <p class="ours">On this site: the photo and track tooltips already use CSS <a class="term" data-t="anchor-positioning" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Anchor_positioning" title="A CSS feature that places one element relative to another, such as a tooltip pinned to its button, without JavaScript measuring positions." rel="external">anchor positioning</a> as a JS-free keyboard fallback. Because windows move via CSS <code>transform</code> when you drag them, transform-aware anchoring lets an anchored <a class="term" data-t="popover-api" href="https://developer.mozilla.org/en-US/docs/Web/API/Popover_API" title="A browser API for showing content above the rest of the page, such as menus and tooltips, with built-in show, hide and dismiss behavior." rel="external">popover</a> stay attached to its window mid-drag.</p>
     </section>
 
     <section class="demo">
       <h2><span>Scroll anchoring</span> <span class="stat" data-feat="scroll-anchor">Safari 27</span></h2>
-      <p class="sub">When content loads <em>above</em> the viewport, the browser keeps your scroll position instead of jumping. Controlled with <code>overflow-anchor</code>.</p>
-      <p class="ours">On this site: every page is a pinned window whose <code>.content</code> scrolls internally. When content lands above the fold late (a lazy image, the server-injected tracklist), <a class="term" data-t="scroll-anchoring" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Scroll_anchoring" title="A browser behavior that keeps what you are reading in place when content loads or grows above it, so the page doesn't jump." rel="external">scroll anchoring</a> kills exactly that jump, native in Safari now, no JS scroll-restoration to hand-write.</p>
+      <p class="sub">When content loads <em>above</em> the viewport, the browser shifts your scroll offset so your reading spot stays put. You control that behavior with <code>overflow-anchor</code>.</p>
+      <p class="ours">On this site: every page sits inside a pinned window whose <code>.content</code> pane scrolls on its own. If a lazy image or the client-fetched <code>/rn/tracks.html</code> tracklist finishes loading above your scroll position, <a class="term" data-t="scroll-anchoring" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Scroll_anchoring" title="A browser behavior that keeps what you are reading in place when content loads or grows above it, so the page doesn't jump." rel="external">scroll anchoring</a> holds the text you're reading in place. Safari handles that natively now, so I don't have to write custom JS to restore your scroll position.</p>
     </section>
 
     <section class="demo">
       <h2><span>The <code>:heading</code> pseudo-class</span> <span class="stat" data-feat="heading">Safari 27</span></h2>
-      <p class="sub">Match <code>&lt;h1&gt;</code>&ndash;<code>&lt;h6&gt;</code> in one selector instead of enumerating them (and one day <code>:heading(2,3)</code> for levels).</p>
+      <p class="sub">A single selector matches <code>&lt;h1&gt;</code> through <code>&lt;h6&gt;</code> at once, with <code>:heading(2,3)</code> planned for targeting specific levels later.</p>
       <div class="s27-headings">
-        <h3>If your browser has <code>:heading</code>, this is green.</h3>
-        <h4>So is this one. One rule, every level.</h4>
-        <p style="margin:6px 0 0;font-size:9.5pt">(Body text stays the default color.)</p>
+        <h3>If your browser supports <code>:heading</code>, this heading turns green.</h3>
+        <h4>This heading turns green under the same rule.</h4>
+        <p style="margin:6px 0 0;font-size:9.5pt">(Body text keeps the default color.)</p>
       </div>
-      <p class="ours">On this site: a small win. The design tokens already style captions and headings off one font stack; <code>:heading</code> would let the shared nav.js CSS reach every page&apos;s headings without knowing the tag.</p>
+      <p class="ours">On this site: the design tokens already put captions and headings on 1 font stack. Shared shell and prose styles now live in <code>/luna.css</code> and <code>/prose.css</code> (moved out of <code>nav.js</code>), where <code>:heading</code> could target every heading level at once.</p>
     </section>
 
     <section class="demo">
-      <h2><span>CSS odds &amp; ends</span> <span class="stat" data-feat="css-misc">Safari 27</span></h2>
-      <p class="sub">A grab-bag that tidies things we hand-roll:</p>
-      <pre>width: stretch;          /* fill the container, margins accounted for  */
-color: revert-rule;      /* roll one cascade rule back, not the whole property */
-contain: style;          /* scope CSS counters / quotes to a subtree    */
-color: oklch(... );      /* + new srgb-linear / display-p3-linear spaces */</pre>
-      <p class="ours">On this site: <code>contain: style</code> is the honest version of the quote/counter scoping we avoid; the linear color spaces pair with the <a class="term" data-t="oklch" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/oklch" title="A CSS color notation built from lightness, chroma and hue, arranged so equal steps in the numbers look like equal steps to the eye." rel="external">OKLCH</a> + P3 work already in the homepage.</p>
+      <h2><span>4 smaller CSS additions</span> <span class="stat" data-feat="css-misc">Safari 27</span></h2>
+      <p class="sub">Safari&nbsp;27 adds 4 smaller CSS features that replace common workarounds:</p>
+      <pre>width: stretch;                   /* fill the container while accounting for margins */
+color: revert-rule;               /* undo a single cascade rule while keeping earlier ones */
+contain: style;                   /* scope CSS counters and quotes to a subtree */
+color: color(display-p3-linear 1 0 0); /* adds srgb-linear and display-p3-linear spaces */</pre>
+      <p class="ours">On this site: <code>contain: style</code> lets me scope CSS quotes and counters natively. The new linear color spaces add linear-light color mixing alongside the <a class="term" data-t="oklch" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/oklch" title="A CSS color notation built from lightness, chroma and hue, arranged so equal steps in the numbers look like equal steps to the eye." rel="external">OKLCH</a> and <a class="term" data-t="display-p3" href="https://en.wikipedia.org/wiki/DCI-P3" title="Apple's wide-gamut colour space, which holds more saturated colours than sRGB. iPhones and Macs capture and display in it." rel="external">Display P3</a> colors already used on the homepage.</p>
     </section>
 
     <section class="demo">
-      <h2><span>Platform &amp; worker upgrades</span> <span class="stat" data-feat="platform">Safari 27</span></h2>
-      <p class="sub">The structural, less visible upgrades:</p>
+      <h2><span>JavaScript, Wasm, and worker APIs</span> <span class="stat" data-feat="platform">Safari 27</span></h2>
+      <p class="sub">Safari&nbsp;27 also updates 5 runtime and worker APIs:</p>
       <ul style="margin:0 0 8px 0; padding-left:20px; font-size:9.5pt">
-        <li><strong>Top-level <code>await</code></strong>, off a full <a class="term" data-t="es-module" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules" title="JavaScript's built-in module format, where files share code through import and export statements." rel="external">ESM</a>-loader rewrite for standards compliance.</li>
-        <li><strong><a class="term" data-t="jspi" href="https://v8.dev/blog/jspi" title="JavaScript Promise Integration: a WebAssembly feature that lets synchronous Wasm code pause while it waits on a JavaScript promise, then resume." rel="external">WebAssembly JSPI</a></strong>, so synchronous Wasm can suspend and await JS promises.</li>
-        <li><strong><a class="term" data-t="service-worker" href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API" title="A script a site installs in the browser that sits between its pages and the network and can answer requests from a local cache." rel="external">Service Worker</a> static routing</strong>, routing rules that skip the SW entirely.</li>
-        <li><strong><a class="term" data-t="transferable-streams" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects" title="Streams that can be handed from one thread to another, such as to a worker, so the data moves without being copied." rel="external">Transferable streams</a></strong>, plus <code>ReadableStream.from()</code> and async iteration.</li>
-        <li><strong><a class="term" data-t="cookie-store-api" href="https://developer.mozilla.org/en-US/docs/Web/API/Cookie_Store_API" title="A promise-based browser API for reading and writing cookies, usable from service workers as well as pages." rel="external">Cookie Store API</a> <code>maxAge</code></strong>.</li>
+        <li><strong>Top-level <code>await</code>:</strong> backed by a rewritten <a class="term" data-t="es-module" href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules" title="JavaScript's built-in module format, where files share code through import and export statements." rel="external">ESM</a> loader that follows the spec.</li>
+        <li><strong><a class="term" data-t="jspi" href="https://v8.dev/blog/jspi" title="JavaScript Promise Integration: a WebAssembly feature that lets synchronous Wasm code pause while it waits on a JavaScript promise, then resume." rel="external">WebAssembly JSPI</a>:</strong> lets synchronous Wasm code pause on a JavaScript promise and resume when it settles.</li>
+        <li><strong><a class="term" data-t="service-worker" href="https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API" title="A script a site installs in the browser that sits between its pages and the network and can answer requests from a local cache." rel="external">Service Worker</a> static routing:</strong> lets pages declare routing rules that bypass the service worker.</li>
+        <li><strong><a class="term" data-t="transferable-streams" href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects" title="Streams that can be handed from one thread to another, such as to a worker, so the data moves without being copied." rel="external">Transferable streams</a>:</strong> ship alongside <code>ReadableStream.from()</code> and async iteration on streams.</li>
+        <li><strong><a class="term" data-t="cookie-store-api" href="https://developer.mozilla.org/en-US/docs/Web/API/Cookie_Store_API" title="A promise-based browser API for reading and writing cookies, usable from service workers as well as pages." rel="external">Cookie Store API</a>:</strong> adds a <code>maxAge</code> option for duration-based cookie expiry.</li>
       </ul>
-      <p class="ours">On this site: Service Worker static routing is the one I keep eyeing for <code>sw.js</code>. The cache-first / SWR / network-only split lives in JS in the fetch handler today; static routes could declare some of it and skip waking the worker at all.</p>
+      <p class="ours">On this site: when I wrote these notes, <code>sw.js</code> split requests in JS across cache-first, <a class="term" data-t="stale-while-revalidate" href="https://www.rfc-editor.org/rfc/rfc5861.html" title="A caching rule: hand out the saved copy right away even after it expires, then fetch a fresh one in the background for next time." rel="external">SWR</a>, and network-only paths. Static routing would have declared that split up front without waking the worker. In build v136 (2026-07-03), I retired <code>sw.js</code> to an unregister stub with no fetch handler, so this site <span class="claim" data-claim="safari27-no-service-worker" title="Verified 2026-12-15: read src/client/sw.ts">no longer</span> needs it.</p>
     </section>
 
     <section class="demo">
       <h2><span>Spatial web</span> <span class="stat" data-feat="model">Safari 27</span></h2>
-      <p class="sub">The <code>&lt;model&gt;</code> element graduates from visionOS-only to iOS, iPadOS, and macOS; visionOS&nbsp;27 adds immersive website environments and spatial-photo <code>controls</code> on <code>&lt;img&gt;</code>.</p>
-      <p class="ours">On this site: not used (no 3D), but filed. A resto-mod car site has obvious one-day uses for a real <code>&lt;model&gt;</code> viewer.</p>
+      <p class="sub">The <code>&lt;model&gt;</code> element expands beyond visionOS to iOS, iPadOS, and macOS. On visionOS&nbsp;27, Safari also adds immersive website environments and spatial-photo <code>controls</code> on <code>&lt;img&gt;</code>.</p>
+      <p class="ours">On this site: I don't use 3D assets here yet, so I'm filing this away. A resto-mod car page could eventually embed an interactive <code>&lt;model&gt;</code> viewer.</p>
     </section>
 
     <section class="demo">
-      <h2><span>The talks</span> <span class="stat">WWDC26</span></h2>
-      <p class="sub">WebKit&apos;s <a href="https://webkit.org/blog/17974/web-technology-sessions-at-wwdc26/" rel="external">web-technology sessions roundup</a>. Six worth a watch; I flag the two that land squarely on this site.</p>
+      <h2><span>Safari 27 talks</span> <span class="stat">WWDC26</span></h2>
+      <p class="sub">WebKit collected 6 sessions in its <a href="https://webkit.org/blog/17974/web-technology-sessions-at-wwdc26/" rel="external">web-technology sessions roundup</a>. The first 2 apply directly to this site.</p>
       <ul style="margin:0; padding-left:20px; font-size:9.5pt">
-        <li><a href="https://developer.apple.com/videos/play/wwdc2026/314/" rel="external"><strong>Grid Lanes</strong></a>: CSS-only <a class="term" data-t="masonry" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout/Grid_lanes" title="A layout that stacks items in columns at their natural heights, each filling the gap under the one above, like bricks in a wall." rel="external">masonry</a>, no JavaScript.
-          <span class="ours" style="display:block;margin:3px 0 8px">On this site: the <a href="/garage/horizon">horizon</a> page flagged masonry as "not shipped" mid-2026, and here it is shipping. A direct fit for the photo grid: a ragged-height contact sheet, no fixed-square crop.</span>
+        <li><a href="https://developer.apple.com/videos/play/wwdc2026/314/" rel="external"><strong>Grid Lanes</strong></a>: CSS-only <a class="term" data-t="masonry" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout/Grid_lanes" title="A layout that stacks items in columns at their natural heights, each filling the gap under the one above, like bricks in a wall." rel="external">masonry</a> layout.
+          <span class="ours" style="display:block;margin:3px 0 8px">On this site: early <a href="/garage/horizon">horizon</a> notes listed CSS masonry as unshipped, before Safari&nbsp;26.4 shipped <code>display: grid-lanes</code> by default. This WWDC26 talk walks through it. The photo grid could switch to a ragged-height contact sheet if thumbnails dropped their pre-cropped 1:1 square frames.</span>
         </li>
-        <li><a href="https://developer.apple.com/videos/play/wwdc2026/315/" rel="external"><strong>Customizable Select</strong></a>: the full <code>appearance: base-select</code> deep dive.
-          <span class="ours" style="display:block;margin:3px 0 8px">On this site: the talk behind the first card above, the Luna combobox we already ship.</span>
+        <li><a href="https://developer.apple.com/videos/play/wwdc2026/315/" rel="external"><strong>Customizable Select</strong></a>: a walkthrough of <code>appearance: base-select</code>.
+          <span class="ours" style="display:block;margin:3px 0 8px">On this site: this session covers the feature behind the first card above and the Luna combobox prototype on <a href="/garage/horizon">/garage/horizon</a>.</span>
         </li>
-        <li><a href="https://developer.apple.com/videos/play/wwdc2026/204/" rel="external">What&apos;s New in Safari 27</a>: the overview (everything on this page, from the source).</li>
-        <li><a href="https://developer.apple.com/videos/play/wwdc2026/215/" rel="external">Meet the <code>model</code> element</a>: embedding 3D, now cross-platform.</li>
-        <li><a href="https://developer.apple.com/videos/play/wwdc2026/320/" rel="external">Immersive website environments</a>: spatial experiences on visionOS.</li>
-        <li><a href="https://developer.apple.com/videos/play/wwdc2026/216/" rel="external">Web Extensions</a>: building and distributing browser extensions.</li>
+        <li><a href="https://developer.apple.com/videos/play/wwdc2026/204/" rel="external">What's New in Safari 27</a>: the full release overview behind everything on this page.</li>
+        <li><a href="https://developer.apple.com/videos/play/wwdc2026/215/" rel="external">Meet the <code>model</code> element</a>: embedding 3D models across iOS, iPadOS, macOS, and visionOS.</li>
+        <li><a href="https://developer.apple.com/videos/play/wwdc2026/320/" rel="external">Immersive website environments</a>: building for the spatial web on visionOS.</li>
+        <li><a href="https://developer.apple.com/videos/play/wwdc2026/216/" rel="external">Web Extensions</a>: building and distributing Safari browser extensions.</li>
       </ul>
     </section>
 
     <hr>
-    <p style="font-size:9pt;color:oklch(45% 0 0)">I paraphrase the feature names and scope from the WebKit post up top; the chips run real <code>CSS.supports()</code> and interface probes in your browser. Drag this window by its title bar; ⌘K jumps anywhere.</p>
+    <p style="font-size:9pt;color:oklch(45% 0 0)">Feature names and talks come from the 2 WebKit posts linked above; the 11 chips run <code>CSS.supports()</code> and interface checks. Drag this window by its title bar, or press ⌘K to jump anywhere.</p>
     <hr>
     <section id="luq" aria-label="understanding check"></section>
   </main>
@@ -245,115 +245,115 @@ color: oklch(... );      /* + new srgb-linear / display-p3-linear spaces */</pre
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Before you close the window: five questions to check the cards actually stuck.",
+  "intro": "Before you close the window: 5 questions to check whether the cards stuck.",
   "questions": [
     {
-      "q": "The capability strip at the top runs live checks and paints each chip green or gray. What does a gray chip mean for how this site works in your browser?",
+      "q": "The strip at the top runs 11 live browser probes and colors each chip green or gray. What does a gray chip mean for this site?",
       "options": [
         {
-          "t": "Your browser lacks that feature, so the site takes a fallback path that still works.",
+          "t": "Your browser lacks that feature, so the site uses a working fallback path.",
           "ok": true,
-          "why": "Right: the chips run real CSS.supports() and interface probes against your browser, and the site's whole bet is octane plus fallback. When the engine has a feature it burns it; otherwise it degrades cleanly."
+          "why": "Each chip runs a live CSS.supports() or interface probe against your browser. When a feature is missing, this site falls back through progressive enhancement."
         },
         {
-          "t": "That part of the site is broken for you until your browser catches up with Safari 27.",
-          "why": "The lede states the opposite rule: a feature missing from your browser never means broken. Every feature carded here has a fallback path sitting behind it."
+          "t": "That section breaks in your browser until your engine catches up with Safari 27.",
+          "why": "A gray chip marks a fallback path, but the page still works. Every feature this site uses degrades to native browser behavior when support is missing."
         },
         {
-          "t": "The site loads a JS polyfill for that feature so you still see the exact same rendering.",
-          "why": "There's no polyfill layer on this site. Some visitors see the native dropdown or a small scroll jump instead; the trade is zero shipped shims in exchange for slightly different renderings."
+          "t": "The site loads a JavaScript polyfill so your browser renders the exact same UI.",
+          "why": "This site ships no polyfills for these features. Visitors on older engines see the native dropdown or a small scroll jump without extra script weight."
         },
         {
-          "t": "Apple has not shipped that feature in any Safari release so far.",
-          "why": "The chips probe your browser, whatever it is, right now. A gray chip in Firefox says nothing about Safari, and every feature carded on this page ships in Safari 27."
+          "t": "Apple left that feature out of Safari 27 before the beta shipped.",
+          "why": "The chips test your current browser. All 11 probed features are in the Safari 27 beta notes (only level-scoped :heading(2,3) is planned for later), so a gray chip reflects your own engine."
         }
       ]
     },
     {
-      "q": "The first card demos appearance: base-select on a film-simulation dropdown. What problem does base-select actually solve?",
+      "q": "The first card demos appearance: base-select on a film-simulation menu. What does base-select let CSS do?",
       "options": [
         {
-          "t": "Styling a real select, open dropdown included, in CSS without losing native behavior.",
+          "t": "Style a native select and its open dropdown list while keeping built-in behavior.",
           "ok": true,
-          "why": "That's the point: before this, the open dropdown was OS-rendered and unreachable from CSS, and rebuilding it in JS cost accessibility. Safari 27 takes it stable and adds the ::picker-icon and ::checkmark pseudo-elements on top."
+          "why": "Browsers used to render the open dropdown through the OS, where CSS couldn't reach it. Safari 27 marks base-select stable and adds ::picker-icon and ::checkmark."
         },
         {
-          "t": "It swaps the select for a new custom element that you populate and wire up yourself.",
-          "why": "It's one appearance value on the same old element. The demo markup is a plain select with plain options; only the CSS opts in, which is why the fallback costs nothing."
+          "t": "Replace the native select element with a custom component that your script wires up.",
+          "why": "The demo uses a standard select element with plain option tags. Unsupported browsers ignore appearance: base-select and its picker pseudo-elements, keeping the OS picker."
         },
         {
-          "t": "It lets you restyle the closed box of a select, which browsers locked down before this.",
-          "why": "The closed box already took basic styling for years. The dropdown itself was the untouchable part, and that gap is what pushed people into div-and-JS rebuilds that lose accessibility."
+          "t": "Style only the closed select button, since browsers lock down the popup list.",
+          "why": "CSS has styled the closed select box for years. The open option list was the locked part that pushed teams into JavaScript rebuilds with worse accessibility."
         },
         {
-          "t": "It is Safari-only for now, so the site keeps a separate stylesheet path per engine.",
-          "why": "It's a web standard that Safari 27 takes stable, and this site guards it with one @supports block. Browsers without it get the native dropdown from the same stylesheet, zero code change as support spreads."
+          "t": "Serve a Safari-only stylesheet because browsers outside WebKit ignore base-select.",
+          "why": "The feature is a web standard that Safari 27 beta marks stable. Unsupported engines ignore the base-select styles and fall back to the OS picker automatically."
         }
       ]
     },
     {
-      "q": "Safari 27 makes anchored elements follow transformed positions. Why does that upgrade matter on this site in particular?",
+      "q": "Safari 27 makes anchored elements follow CSS transforms. Why does that upgrade matter for dragged windows on this site?",
       "options": [
         {
-          "t": "Windows here move by CSS transform when dragged, so a popover can stay glued to one mid-drag.",
+          "t": "Dragging moves windows with CSS transform, so an anchored popover can stay attached mid-drag.",
           "ok": true,
-          "why": "That's the exact case: anchor() previously resolved against the untransformed box, so a dragged window would leave its popover behind. Tracking transforms closes that gap with no JS measuring."
+          "why": "Windows here move via transform during a drag. When anchor() tracks transforms, a popover stays pinned to its window without JavaScript measuring layout."
         },
         {
-          "t": "Transforms push the tooltips onto the GPU, so anchoring them becomes cheaper to render.",
-          "why": "Anchor positioning is geometry, deciding where the popover sits, and says nothing about compositing cost. The demo note follows its button through position-anchor plus anchor() alone."
+          "t": "Transforms move tooltips onto the GPU compositor, which cuts down the cost of rendering popovers.",
+          "why": "Anchor positioning computes where a popover sits relative to its anchor element. It controls layout geometry and doesn't change GPU compositing cost."
         },
         {
-          "t": "Tooltips can finally drop JavaScript, since anchoring could not work at all before this.",
-          "why": "Anchoring already works here: the photo and track tooltips use it today as the JS-free keyboard fallback. The new part is following transformed anchors, which matters because dragging uses transform."
+          "t": "Photo and track tooltips couldn't use CSS anchor positioning at all until transform tracking shipped.",
+          "why": "The photo and track tooltips already use CSS anchor positioning as their JS-free keyboard fallback. Safari 27 adds transform tracking so anchors stay accurate while elements move."
         },
         {
-          "t": "It anchors each window to the taskbar so a dragged window snaps back into position.",
-          "why": "position-anchor pins a positioned element to a named anchor, the way the demo note pins to the hover-me button. It never constrains or moves the anchor element itself."
+          "t": "It pins each window to the taskbar so a dragged window snaps back into place.",
+          "why": "position-anchor pins a floating element to a named anchor, like the hover note on this card. It doesn't constrain or move the anchor element itself."
         }
       ]
     },
     {
-      "q": "Scroll anchoring arrives native in Safari 27. Which jump does it kill on this site?",
+      "q": "Scroll anchoring lands natively in Safari 27. Which layout jump does it prevent on this site?",
       "options": [
         {
-          "t": "A lazy image or the injected tracklist landing above the viewport and shoving your place down.",
+          "t": "A lazy image or client-fetched tracklist loading above your view and pushing the text down.",
           "ok": true,
-          "why": "That's the mechanism: when content loads above the visible area, the browser offsets your scroll position to keep your place, controlled by overflow-anchor, with no hand-written JS scroll restoration."
+          "why": "Every page scrolls inside its .content window pane. When content arrives above your scroll position, the browser adjusts the offset via overflow-anchor so your text stays still."
         },
         {
-          "t": "Losing your scroll position when you hit back and return to a page you had already been reading.",
-          "why": "That's scroll restoration across navigations, a separate feature browsers have had for years. Scroll anchoring works inside one loaded page while content is still arriving."
+          "t": "Losing your reading position when you press Back to return to a page you already read.",
+          "why": "Returning to a prior page uses the browser's history to restore scroll position across navigations. Scroll anchoring works inside a single open page while late content arrives."
         },
         {
-          "t": "The view snapping from section to section as you scroll, the way scroll-snap points do.",
-          "why": "scroll-snap is snapping you opt into on purpose. Scroll anchoring is the opposite instinct: hold the view exactly still while layout changes around it."
+          "t": "The viewport snapping between sections as you scroll, the way CSS scroll-snap points behave.",
+          "why": "CSS scroll-snap pulls the scroll offset toward defined snap points when you opt in. Scroll anchoring holds your current reading position steady while elements above it resize."
         },
         {
-          "t": "Content loading below the fold pushing the footer further down while you're still reading.",
-          "why": "Growth below your viewport never moves what you're looking at, which is why the card specifies content that loads above. Only insertions above the visible area shift your reading position."
+          "t": "Content loading below your viewport and making the page footer move further down.",
+          "why": "Elements growing below your visible area leave your current scroll position untouched. Only content inserted above your reading spot shoves the viewport down."
         }
       ]
     },
     {
-      "q": "Grid Lanes is one of the two WWDC26 talks I flagged as landing squarely on this site. What would it change about the photo grid?",
+      "q": "Grid Lanes is 1 of the 2 WWDC26 talks flagged for this site. What would it change for the photo grid?",
       "options": [
         {
-          "t": "The contact sheet could go ragged-height masonry in pure CSS, dropping the square crop.",
+          "t": "The photo grid could use CSS masonry with ragged heights if thumbnails drop the square crop.",
           "ok": true,
-          "why": "That's the fit: the horizon page flagged CSS masonry as not shipped in mid-2026, and Grid Lanes is it shipping. Each photo keeps its own aspect ratio and still packs tightly, with no JavaScript layout."
+          "why": "Safari 26.4 turned on display: grid-lanes by default, and this WWDC26 talk walks through it. With uncropped thumbnails, photos could keep their natural aspect ratios without JavaScript layout."
         },
         {
-          "t": "Photos could lazy-load per column instead of per row, cutting the initial payload of the grid.",
-          "why": "Lazy loading is per image and already ships on every grid photo; it has nothing to do with layout mode. Grid Lanes is about packing different-height items into lanes, in CSS."
+          "t": "Browsers could lazy-load images by vertical column to cut the grid's initial download size.",
+          "why": "Lazy loading works per image and already runs on the grid's photos. Grid Lanes changes layout geometry by packing variable-height items into CSS columns."
         },
         {
-          "t": "Nothing new, since CSS grid with dense auto-flow already packs mixed heights into masonry.",
-          "why": "grid-auto-flow: dense backfills gaps, but every item still sits in fixed row tracks, so heights get cropped to fit. Real masonry packs each lane independently, which is the new part."
+          "t": "CSS grid with dense auto-flow already packs mixed heights into masonry without fixed rows.",
+          "why": "grid-auto-flow: dense fills empty cells, but items still sit in fixed row tracks. True masonry packs each column lane independently so taller photos keep their height."
         },
         {
-          "t": "It ships as a JS layout library inside Safari, so the grid would need a script include.",
-          "why": "CSS-only masonry, no JavaScript, is the headline of the talk. The layout would live in the same stylesheet as everything else on the page."
+          "t": "Safari would expose a built-in JavaScript layout helper that the photo grid imports.",
+          "why": "Grid Lanes is pure CSS and needs no JavaScript. The photo grid would switch layouts inside the existing stylesheet."
         }
       ]
     }

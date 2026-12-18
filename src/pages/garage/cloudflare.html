@@ -54,22 +54,25 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
   <main id="main" class="content prose">
     <h1>Pushing the envelope of Cloudflare Worker&apos;s free tier as a site</h1>
     <p class="lede">
-      The free Workers plan bundles things that used to cost money or
-      a separate service. I wired four of them to live demos here
-      (<b><a class="term" data-t="durable-object" href="https://developers.cloudflare.com/durable-objects/" title="A Cloudflare Workers object with its own built-in storage, where each named instance lives in one place so every request to it is coordinated." rel="external">Durable Objects</a></b>, <b><a class="term" data-t="workers-ai" href="https://developers.cloudflare.com/workers-ai/" title="Cloudflare's service for running machine-learning models, such as language and vision models, on its own GPUs, called directly from a Worker." rel="external">Workers&nbsp;AI</a></b>, <b><a class="term" data-t="workers-logs" href="https://developers.cloudflare.com/workers/observability/logs/workers-logs/" title="Cloudflare's built-in log store for Workers. It collects each request's log lines so you can search and filter them in the dashboard." rel="external">Workers&nbsp;Logs</a></b>, and <b><a class="term" data-t="trace-span" href="https://opentelemetry.io/docs/concepts/signals/traces/" title="One timed step inside a traced request, with a name, a start time, a duration and attributes. Nested spans show where the time went." rel="external">custom trace spans</a></b>),
-      behind a tiny worker (<code class="m">cf-garage</code>) routed at
-      <code class="m">/garage/cf/*</code>. The buttons hit real endpoints; nothing is faked.
-      A fifth, <b><a class="term" data-t="browser-run" href="https://developers.cloudflare.com/browser-run/" title="Cloudflare's service for controlling a headless browser from a Worker, to render pages, take screenshots or make PDFs." rel="external">Browser&nbsp;Rendering</a></b>, I bound and deployed, then parked on the free
-      tier&apos;s daily cap. <a href="#parked">The note below says why.</a>
+      Cloudflare's <a class="term" data-t="workers-free" href="https://developers.cloudflare.com/workers/platform/limits/" title="Cloudflare's no-cost Workers plan. It allows 100,000 requests a day and 10 ms of CPU time per request." rel="external">free Workers plan</a> bundles 4 features that used to require paid tiers or outside services:
+      <b><a class="term" data-t="durable-object" href="https://developers.cloudflare.com/durable-objects/" title="A Cloudflare Workers object with its own built-in storage, where each named instance lives in one place so every request to it is coordinated." rel="external">Durable Objects</a></b>,
+      <b><a class="term" data-t="workers-ai" href="https://developers.cloudflare.com/workers-ai/" title="Cloudflare's service for running machine-learning models, such as language and vision models, on its own GPUs, called directly from a Worker." rel="external">Workers&nbsp;AI</a></b>,
+      <b><a class="term" data-t="workers-logs" href="https://developers.cloudflare.com/workers/observability/logs/workers-logs/" title="Cloudflare's built-in log store for Workers. It collects each request's log lines so you can search and filter them in the dashboard." rel="external">Workers&nbsp;Logs</a></b>, and
+      <b><a class="term" data-t="trace-span" href="https://opentelemetry.io/docs/concepts/signals/traces/" title="One timed step inside a traced request, with a name, a start time, a duration and attributes. Nested spans show where the time went." rel="external">custom trace spans</a></b>.
+      Each button below calls a live endpoint on the <code class="m">cf-garage</code> Worker at <code class="m">/garage/cf/*</code>.
+    </p>
+    <p>
+      I also bound and deployed a 5th feature,
+      <b><a class="term" data-t="browser-run" href="https://developers.cloudflare.com/browser-run/" title="Cloudflare's service for controlling a headless browser from a Worker, to render pages, take screenshots or make PDFs." rel="external">Browser&nbsp;Run</a></b>,
+      then parked its route to protect the daily cap.
+      See <a href="#parked">the Browser Run note below</a> for the budget.
     </p>
 
     <div class="cf-feat">
       <h2>1 &middot; Durable Objects: an atomic counter</h2>
-      <p>A <b>strongly-consistent, single-instance</b> stateful object. The homepage&apos;s
-        visitor counter uses <a class="term" data-t="workers-kv" href="https://developers.cloudflare.com/kv/" title="Cloudflare's key-value store: values saved under names and copied worldwide, so reads are fast everywhere while a new write can take a minute to spread." rel="external">KV</a>, which is <a class="term" data-t="eventual-consistency" href="https://en.wikipedia.org/wiki/Eventual_consistency" title="A guarantee that every copy of some data will match in time, while a read right after a write may still return the old value." rel="external">eventually-consistent</a> and capped at 1,000 writes/day,
-        so a busy day silently stalls it. A DO increments <em>exactly once</em>, no race,
-        100k writes/day. It used to cost money; it&apos;s free now, and it fixes that counter
-        cleanly.</p>
+      <p>The homepage's visitor counter originally ran on <a class="term" data-t="workers-kv" href="https://developers.cloudflare.com/kv/" title="Cloudflare's key-value store: values saved under names and copied worldwide, so reads are fast everywhere while a new write can take a minute to spread." rel="external">KV</a>, which is <a class="term" data-t="eventual-consistency" href="https://en.wikipedia.org/wiki/Eventual_consistency" title="A guarantee that every copy of some data will match in time, while a read right after a write may still return the old value." rel="external">eventually consistent</a> and allows 1,000 free writes/day, so the count stopped updating on a busy day.
+        A Durable Object runs as a <b>single, strongly consistent instance</b> backed by SQLite, so concurrent clicks increment the count once without racing.
+        It's free up to <b>100,000 writes/day</b>, and the homepage now uses its own <code class="m">Counter</code> Durable Object in <code class="m">aadhar-counter</code> (with a throttled KV mirror for fast footer reads).</p>
       <button class="xp-button compact" id="do-btn" type="button">increment the global counter</button>
       <div class="cf-out" id="do-out">press the button</div>
       <pre class="cf-code">env.COUNTER.get(id).fetch()  // SQLite-backed, atomic put</pre>
@@ -77,68 +80,57 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
 
     <div class="cf-feat">
       <h2>2 &middot; Workers AI: caption a photo</h2>
-      <p>Every model in the catalog, <b>10,000 neurons/day free</b>. This runs
-        <code class="m">@cf/llava-1.5-7b</code> over a real grid photo to generate alt-text.
-        A small, fast vision model <a class="term" data-t="ai-hallucination" href="https://en.wikipedia.org/wiki/Hallucination_(artificial_intelligence)" title="When an AI model confidently states something false or invented, like describing an object that isn't in the picture." rel="external">hallucinates</a> charmingly now and then
-        (it once called a cloudy sky a UFO). One binding call does it: no GPU, no key.</p>
+      <p>Cloudflare's free plan includes the entire Workers AI catalog up to <b>10,000 neurons/day</b>.
+        The Worker makes 1 <a class="term" data-t="binding" href="https://developers.cloudflare.com/workers/runtime-apis/bindings/" title="A named handle in a Worker's environment that connects its code to a resource, such as a database, a storage bucket or another Worker." rel="external">binding</a> call to run <code class="m">@cf/llava-1.5-7b</code> on a grid photo and generate alt text, so you don't need a GPU or API key.
+        The vision model still <a class="term" data-t="ai-hallucination" href="https://en.wikipedia.org/wiki/Hallucination_(artificial_intelligence)" title="When an AI model confidently states something false or invented, like describing an object that isn't in the picture." rel="external">hallucinates</a> sometimes (it once called a cloudy sky a UFO).</p>
       <button class="xp-button compact" id="ai-btn" type="button">caption a random grid photo</button>
       <div class="cf-out" id="ai-out">press the button</div>
       <pre class="cf-code">env.AI.run("@cf/llava-1.5-7b", { image, prompt }, { gateway: { id } })</pre>
-      <p>That third argument arrived in <b>Aug&nbsp;2026</b>, when Cloudflare folded Workers&nbsp;AI and
-        <b><a class="term" data-t="ai-gateway" href="https://developers.cloudflare.com/ai-gateway/" title="Cloudflare's proxy for calls to AI models. It logs requests and responses, counts tokens and cost, and can cache or rate-limit calls." rel="external">AI&nbsp;Gateway</a></b> into one control plane. Before that, the gateway was a separate proxy you
-        pointed a client at. Now it&apos;s an option on the call you were already making, and naming one
-        gets the account full request and response payloads, token counts per model, and cost
-        attribution, with nothing to set up first. Section&nbsp;3&apos;s log line knows this call took about 5 seconds. It has never known what it cost.</p>
+      <p>That 3rd argument shipped in <b>Aug&nbsp;2026</b>, when Cloudflare merged Workers&nbsp;AI and
+        <b><a class="term" data-t="ai-gateway" href="https://developers.cloudflare.com/ai-gateway/" title="Cloudflare's proxy for calls to AI models. It logs requests and responses, counts tokens and cost, and can cache or rate-limit calls." rel="external">AI&nbsp;Gateway</a></b> into a single control plane.
+        Before that change, you had to route your client through a separate proxy.</p>
+      <p>Now it's an option on the call you're already making, so AI Gateway records full payloads, token counts per model, and cost without separate setup.
+        The log line in section 3 only records that the call took about 5 seconds, while AI Gateway tracks what it cost.</p>
     </div>
 
     <div class="cf-feat">
       <h2>3 &middot; Workers Logs: structured observability</h2>
-      <p><b>200,000 events/day, 3-day retention, free.</b> Every button above emitted a
-        structured log line from the worker
-        (<code class="m">{ feature, ms, &hellip; }</code>), filterable and searchable in the
-        dashboard. I can&apos;t show it <em>here</em> (the logs live in Cloudflare),
-        but it&apos;s on: <code class="m">[observability] enabled = true</code> in
-        <code class="m">wrangler.toml</code>. Click around, then watch them stream in
-        <code class="m">Workers &amp; Pages → cf-garage → Logs</code>.</p>
+      <p>Workers Logs gives you <b>200,000 free events/day</b> with 3-day retention.
+        On every button click, the Worker logs a structured JSON line (<code class="m">{ feature, ms, &hellip; }</code>) that you can search and filter in Cloudflare's dashboard.</p>
+      <p>I can't display those logs on this page because they stay inside Cloudflare.
+        With <code class="m">observability: { enabled: true }</code> in <code class="m">cf-garage/cloudflare.config.ts</code> (originally <code class="m">[observability] enabled = true</code> in <code class="m">wrangler.toml</code>), Cloudflare streams every line to <code class="m">Workers &amp; Pages &rarr; cf-garage &rarr; Logs</code>.</p>
       <pre class="cf-code">console.log(JSON.stringify({ path, feature, ms }))</pre>
     </div>
 
     <div class="cf-feat">
       <h2>4 &middot; Custom spans: trace a request</h2>
-      <p>Workers <b>auto-trace</b> every platform call (each <code class="m">fetch</code>, KV read, DO
-        call) into a waterfall in Observability. As of <b>Jun&nbsp;16&nbsp;2026</b> you can wrap your
-        <em>own</em> logic in spans with <code class="m">ctx.tracing.enterSpan()</code>, nested correctly.
-        This endpoint runs a three-step pipeline (a Durable&nbsp;Object peek, a subrequest, and a
-        compute loop), each in its own span with attributes. The canonical trace lands in
-        Observability; the waterfall below is reconstructed live from the same span timings. (Run it twice:
-        a cold Durable&nbsp;Object shows up as a fat first bar, then the warm path collapses to a few ms.)</p>
+      <p>Workers <b>auto-trace</b> every platform call (<code class="m">fetch</code>, KV reads, and Durable Object calls) into a waterfall in Observability.
+        Since <b>Jun&nbsp;16&nbsp;2026</b>, you can also wrap your own code in nested spans with <code class="m">ctx.tracing.enterSpan()</code>.</p>
+      <p>This endpoint runs a 3-step pipeline (a Durable Object peek, a subrequest, and a compute loop) and records attributes on each span.
+        Cloudflare stores the canonical trace in Observability, and this page draws the waterfall below from the same span timings.
+        (Click twice: run 1 wakes a cold Durable Object and shows a wide opening bar, while run 2 hits the warm instance in a few ms.)</p>
       <button class="xp-button compact" id="tr-btn" type="button">run a traced request</button>
       <div class="cf-out" id="tr-out">press the button</div>
       <div class="tr-wf" id="tr-wf" aria-live="polite"></div>
       <pre class="cf-code">ctx.tracing.enterSpan("do.counter.peek", async (span) =&gt; { span.setAttribute("counter.value", n) })</pre>
     </div>
 
-    <h2>The honest scorecard</h2>
-    <p class="note">All four ride the free Workers plan and <b>work live above</b>. Click
-      them. They&apos;re shipped: a Durable Object increments with no race, Workers AI captions a
-      real photo on a free GPU, every click leaves a structured log line, and a hand-instrumented
-      request shows its own spans in the trace waterfall.</p>
+    <h2>Live demos and Browser Run (parked)</h2>
+    <p class="note">All 4 demos above run live on Cloudflare's free Workers plan.
+      A single Worker handles the atomic counter, GPU photo captions, structured logs, and custom trace spans.</p>
 
     <div class="callout" id="parked">
-      <b>The fifth, parked: Browser Run.</b> <a class="term" data-t="headless-browser" href="https://en.wikipedia.org/wiki/Headless_browser" title="A web browser that runs with no window on screen, driven by code, so a program can load pages, run their scripts and capture the result." rel="external">Headless Chromium</a> in a Worker
-      via <code class="m">env.BROWSER.quickAction("screenshot", options)</code>, the basis for
-      on-the-fly <code class="m">og:image</code> cards. I bind
-      it and the worker deploys; no enable toggle exists (the binding
-      is the access). The first implementation used <a class="term" data-t="puppeteer" href="https://pptr.dev/" title="A JavaScript library for controlling Chrome or Firefox from code: opening pages, clicking, filling forms and taking screenshots." rel="external">Puppeteer</a> for one screenshot and brought its
-      whole <a class="term" data-t="cdp" href="https://chromedevtools.github.io/devtools-protocol/" title="The message protocol Chrome's developer tools use to inspect and control the browser. Automation libraries like Puppeteer use it too." rel="external">CDP</a> client into this Worker; the native Quick Action now owns the session lifecycle and
-      keeps the same bounded navigation and paint-settle behavior without that dependency. A bare
-      hit still no-ops, so crawlers can&apos;t burn the <b>10 browser-minutes/day</b> budget. It&apos;s
-      unbuttoned here until the <a class="term" data-t="open-graph" href="https://ogp.me/" title="Meta tags a page uses to name the title, description and preview image that apps show when someone shares its link." rel="external">OG-image</a> use case earns that budget; trigger it by hand at
-      <code class="m">/garage/cf/screenshot?go=1</code>.</div>
+      <p><b>Browser Run (parked):</b> This binding runs <a class="term" data-t="headless-browser" href="https://en.wikipedia.org/wiki/Headless_browser" title="A web browser that runs with no window on screen, driven by code, so a program can load pages, run their scripts and capture the result." rel="external">headless Chromium</a> inside a Worker through <code class="m">env.BROWSER.quickAction("screenshot", options)</code>, which can generate <code class="m">og:image</code> cards on the fly.
+        Adding the binding grants access as soon as the Worker deploys, with no separate account toggle.</p>
+      <p>My 1st version pulled <a class="term" data-t="puppeteer" href="https://pptr.dev/" title="A JavaScript library for controlling Chrome or Firefox from code: opening pages, clicking, filling forms and taking screenshots." rel="external">Puppeteer</a> and its full <a class="term" data-t="cdp" href="https://chromedevtools.github.io/devtools-protocol/" title="The message protocol Chrome's developer tools use to inspect and control the browser. Automation libraries like Puppeteer use it too." rel="external">CDP</a> client into the Worker just to take 1 screenshot.
+        Now the native Quick Action manages the browser session, navigation timeouts, and paint settle without that dependency.</p>
+      <p>A bare request returns a no-op so crawlers can't drain the <b>10 browser-minutes/day</b> free budget.
+        I left the button off this page until I need dynamic <a class="term" data-t="open-graph" href="https://ogp.me/" title="Meta tags a page uses to name the title, description and preview image that apps show when someone shares its link." rel="external">OG-image</a> cards, though you can trigger it by hand at <code class="m">/garage/cf/screenshot?go=1</code>.</p>
+    </div>
 
     <footer>
       <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a></p>
-      <p><small>demos hit a real worker (<code style="font-family:var(--font-mono);font-size:9pt">cf-garage</code>) on the free Workers plan.</small></p>
+      <p><small>demos hit a real Worker (<code class="m">cf-garage</code>) on the free Workers plan.</small></p>
     </footer>
 
     <hr>
@@ -194,137 +186,137 @@ code.m, .m { font-family: var(--font-mono); font-size: var(--text-mono); }
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "You did click the buttons, right? Six questions to check the mental models stuck. Everything here is answered by the demos above.",
+  "intro": "You clicked the buttons, right? Here are 6 questions to check the mechanisms from the live demos above.",
   "questions": [
     {
-      "q": "Why did the counter demo use a Durable Object when the homepage's visitor counter already runs on KV?",
+      "q": "Why does the counter demo use a Durable Object instead of the homepage's original KV counter?",
       "options": [
         {
-          "t": "A DO is one strongly-consistent instance, so every click lands exactly once; KV is eventually consistent.",
+          "t": "A Durable Object runs as 1 strongly consistent instance, so every click counts once; KV is eventually consistent.",
           "ok": true,
-          "why": "Right. Section 1's whole point is correctness under concurrency: one instance serializes the increments, no lost updates. KV's free writes also cap at 1,000 a day, and the DO's budget rises to 100k writes/day."
+          "why": "Right. A single instance serializes concurrent increments so updates don't race. Durable Objects on Workers Free also raise the daily write cap from 1,000 (on KV) to 100,000, which is why the homepage later moved to Counter in aadhar-counter too."
         },
         {
-          "t": "KV can only store strings and blobs, so a numeric counter needs the SQLite storage a Durable Object carries.",
-          "why": "KV would hold the number just fine. Section 1 blames eventual consistency plus the 1,000 writes/day cap, and those bite regardless of the value's type."
+          "t": "KV only stores strings and blobs, so tracking an integer count requires the SQLite engine inside a Durable Object.",
+          "why": "KV can store a count string fine. A KV-backed counter still runs into eventual consistency and the 1,000 writes/day cap regardless of what type you store."
         },
         {
-          "t": "A Durable Object spins up at the edge nearest each visitor, so the counter gains a latency win.",
-          "why": "Backwards on the architecture: a DO lives in one place, so some visitors travel farther to reach it. Section 1 claims atomicity as the win, no race."
+          "t": "A Durable Object spawns in the data center closest to each visitor, which cuts round-trip latency on every click.",
+          "why": "Durable Objects work the other way around: each named instance lives in 1 location, so distant visitors travel farther. You pick a Durable Object for atomic increments."
         },
         {
-          "t": "KV writes start billing per operation on the free plan, while Durable Object writes stay free and unmetered.",
-          "why": "Both ride the free plan. The real numbers in section 1 are 1,000 KV writes/day against 100k for the DO, and the race condition is the deeper problem."
+          "t": "KV writes bill per operation on Workers Free, while Durable Object writes are included with no daily ceiling.",
+          "why": "Both services run on Workers Free with daily write caps: 1,000/day on KV and 100,000/day on Durable Objects. Concurrent write races are the bigger issue on KV."
         }
       ]
     },
     {
-      "q": "When the caption button runs llava over one of my grid photos, where does the inference actually happen?",
+      "q": "When you click the caption button to run llava on a grid photo, where does inference run?",
       "options": [
         {
-          "t": "On Cloudflare's GPUs, through one env.AI.run binding call inside the free 10,000 neurons a day.",
+          "t": "On Cloudflare's GPUs through 1 env.AI.run binding call, billed against the 10,000 free neurons/day.",
           "ok": true,
-          "why": "Right. Section 2's pitch is that the whole model catalog is platform-native: one binding call from the worker, no GPU of mine, no API key, free up to the neuron cap."
+          "why": "Right. Workers AI exposes the model catalog through a single binding on Cloudflare's GPUs, so you don't provision hardware or store an API key."
         },
         {
-          "t": "In the visitor's browser, which downloads a small quantized vision model and captions it locally.",
-          "why": "The page ships no model bytes; the button fetches a worker endpoint and gets text back. The env.AI.run call in section 2 runs server-side on Cloudflare."
+          "t": "Inside your browser, which downloads a quantized vision model on the 1st click and captions the photo locally.",
+          "why": "This page ships 0 model bytes. Clicking the button calls the cf-garage endpoint, which runs env.AI.run on Cloudflare's servers and returns text."
         },
         {
-          "t": "In a third-party vision API the worker proxies to, authenticated with a key stored as a worker secret.",
-          "why": "Section 2 makes a point of needing no key: the AI binding is first-party platform access, which is exactly what makes it free-tier viable."
+          "t": "On an outside vision API that the Worker proxies to using a third-party key stored in Workers Secrets.",
+          "why": "The AI binding talks directly to Cloudflare's own GPUs, so you don't store an API key or pay an outside vendor."
         },
         {
-          "t": "Nowhere at click time: a nightly job pre-captions every photo and the button reads stored alt text.",
-          "why": "The lede promises nothing is faked. Each click runs the model fresh, which is why it takes a few seconds and once mistook a cloudy sky for a UFO."
+          "t": "In a nightly batch job that pre-captions every photo, while the button just reads saved alt text.",
+          "why": "When you click the button, the Worker calls llava fresh. That takes about 5 seconds and occasionally produces a hallucination, like calling a cloudy sky a UFO."
         }
       ]
     },
     {
-      "q": "Since the Aug 2026 merge, the caption call passes a third argument, { gateway: { id } }. What does naming a gateway there actually change?",
+      "q": "Since the Aug 2026 merge, the caption call passes { gateway: { id } } as a 3rd argument. What does naming a gateway change?",
       "options": [
         {
-          "t": "Nothing about the inference; the account gains payload logs, token counts, and cost attribution.",
+          "t": "Inference runs the same way, while your account records request and response payloads, token counts, and cost.",
           "ok": true,
-          "why": "Right. The same model runs the same way, and the worker's own log line could never produce those numbers. Unification made the gateway an option on a call I was already making, so observability stopped being a separate integration. Section 3's line times the call; only the gateway prices it."
+          "why": "Right. The same llava model runs on the same GPUs, and AI Gateway records payloads, token counts, and cost. Section 3's log line only times the call."
         },
         {
-          "t": "It caches the response, so clicking the button twice stops spending neurons the second time.",
-          "why": "Caching is a separate opt-in (cacheTtl), and section 2 says I left it off. This button sends a byte-identical request every time, so one cached caption would become everyone's caption forever."
+          "t": "It turns on response caching, so clicking the caption button a 2nd time stops spending daily neurons.",
+          "why": "Caching requires opting in with cacheTtl, which this call omits. Without that option, the Worker runs the model fresh on every click and logs the call through the gateway."
         },
         {
-          "t": "It hands model selection to the gateway, which picks a provider and fails over between them.",
-          "why": "That's model-first routing, announced alongside the merge and not shipped yet. The id names a gateway on my own account, and the model string still pins @cf/llava-1.5-7b."
+          "t": "It delegates model selection to AI Gateway, which picks a provider automatically and fails over on errors.",
+          "why": "That describes model-first routing, which Cloudflare announced alongside the merge and hasn't shipped yet. Here, the id names my account's gateway while the call still pins @cf/llava-1.5-7b."
         },
         {
-          "t": "It is mandatory now: after the merge, env.AI.run rejects a call that doesn't name a gateway.",
-          "why": "The merge shipped no breaking changes, and this page ran for months without the argument. A wrong id does break the call though: a gateway that doesn't exist returns error 2001 instead of quietly carrying on, which is why the id here is a config var with an off switch."
+          "t": "It's required after the merge, because env.AI.run rejects calls that leave the gateway argument out.",
+          "why": "The argument stays optional, and this demo ran for months without it. Passing a nonexistent gateway id does return error 2001, so I keep the id in a config var with an off switch."
         }
       ]
     },
     {
-      "q": "Every demo button makes the worker console.log a JSON object like { feature, ms }. On the free plan, where do those lines end up?",
+      "q": "On every demo click, the Worker calls console.log with a JSON object like { feature, ms }. On Workers Free, where do those lines go?",
       "options": [
         {
-          "t": "In Workers Observability as structured events: searchable in the dashboard, 200,000 a day, kept 3 days.",
+          "t": "Into Workers Observability as searchable structured events, up to 200,000/day with 3-day retention.",
           "ok": true,
-          "why": "Right. One wrangler.toml flag turns plain console.log into queryable structured logs, a job that used to need a third-party service and a credit card."
+          "why": "Right. Setting [observability] enabled = true turns plain console.log output into queryable structured logs with 200,000 free events/day."
         },
         {
-          "t": "Nowhere once deployed: console.log only surfaces during wrangler dev, so keeping anything requires Logpush or a tail.",
-          "why": "That is the old prior section 3 corrects. With [observability] enabled = true, the platform captures every line from the deployed worker automatically."
+          "t": "Nowhere in production, because console.log only shows up in wrangler dev unless you pay for Logpush or a tail.",
+          "why": "That's the old workflow. Once you add [observability] enabled = true, Cloudflare collects every log line from the deployed Worker automatically."
         },
         {
-          "t": "Streamed back into this page, which is how the demo proves to you that the logging actually works.",
-          "why": "Section 3 concedes it can't show them here: the logs live in Cloudflare, so the page can only point you at the dashboard to watch them arrive."
+          "t": "Straight back to this page over a stream, which is how the browser proves logging is switched on.",
+          "why": "I can't display them here because the logs stay inside Cloudflare. You have to open Workers & Pages -> cf-garage -> Logs in the dashboard to watch them stream."
         },
         {
-          "t": "In a KV namespace the worker writes to, with a cron job rolling them up into daily summary objects.",
-          "why": "The platform captures stdout itself, with zero storage of mine involved. Section 3 gives the dashboard path where the lines stream in."
+          "t": "Into a KV namespace that the Worker writes to on each click, rolled up nightly by a cron job.",
+          "why": "Cloudflare captures stdout directly with no storage binding of mine. Every line streams to the cf-garage Logs view in the dashboard."
         }
       ]
     },
     {
-      "q": "Run the traced request twice and the first bar usually collapses from tens of milliseconds to a few. What was that first fat bar measuring?",
+      "q": "Run the traced request twice and the opening bar usually drops from tens of milliseconds to a few. What caused that wider opening bar?",
       "options": [
         {
-          "t": "A cold Durable Object: run one pays its startup cost, then the warm peek span drops to a few ms.",
+          "t": "A cold Durable Object: run 1 pays startup time, then run 2 hits the warm instance in a few ms.",
           "ok": true,
-          "why": "Right. Section 4 tells you to run it twice for exactly this: hand-written spans (new as of Jun 2026) make a platform behavior, cold versus warm, visible."
+          "why": "Right. Custom spans from ctx.tracing.enterSpan() break out each step, so you can see the cold-to-warm shift on the Durable Object peek between run 1 and run 2."
         },
         {
-          "t": "Browser caching: the second response comes straight from HTTP cache, so every span reads close to zero.",
-          "why": "Each click hits the endpoint fresh with a cache-busting timestamp, and on run two the other spans keep their normal durations; only the DO peek shrinks."
+          "t": "Browser HTTP caching: run 2 pulls the response straight from cache, so every span drops close to 0 ms.",
+          "why": "The page appends a fresh timestamp in the query string to bypass cache. On run 2, the subrequest and compute spans keep their usual timings while only the Durable Object peek shrinks."
         },
         {
-          "t": "Trace sampling: Observability sampled the first hit, and sampled requests carry extra recording overhead.",
-          "why": "Sampling decides whether a trace gets stored; the code runs at the same speed either way, and the waterfall rebuilds from span timings on every run."
+          "t": "Trace sampling: Observability sampled run 1, and recording a sampled trace adds tens of milliseconds of overhead.",
+          "why": "The sampling rate only controls whether Cloudflare stores the trace. The endpoint runs the same code either way and builds the waterfall from local span timings on every click."
         },
         {
-          "t": "JIT warmup: the compute loop gets optimized on the first run, so the JavaScript itself executes far faster after.",
-          "why": "The fat bar is the do.counter.peek span, and the compute span barely moves between runs. The Durable Object's warmth is what changed, per section 4."
+          "t": "JavaScript JIT warmup: the compute loop gets compiled on run 1, so it executes much faster on run 2.",
+          "why": "The wide opening bar is the do.counter.peek span, while the compute span barely changes between runs. Warming the Durable Object causes the drop."
         }
       ]
     },
     {
-      "q": "Browser Run is bound and buttonless here. Why does its screenshot path use a Quick Action?",
+      "q": "Browser Run is bound on cf-garage with no demo button here. Why does its screenshot route use a Quick Action?",
       "options": [
         {
-          "t": "It is one bounded screenshot operation, so the binding can own the session without bundling a whole CDP client.",
+          "t": "It runs 1 bounded screenshot call, so the binding manages the browser session without bundling Puppeteer's CDP client.",
           "ok": true,
-          "why": "Right. The native Quick Action expresses the whole operation and keeps Puppeteer's CDP implementation out of this auxiliary Worker."
+          "why": "Right. A single Quick Action call handles navigation timeouts, paint settle, and session cleanup, so Puppeteer's CDP client stays out of the Worker bundle."
         },
         {
-          "t": "The free plan refuses to provision a headless browser, so every launch gets rejected until you pay.",
-          "why": "The callout says the binding itself is the access, so the free plan provisions it fine; the route is parked only to protect the browser-minute budget."
+          "t": "The free plan blocks headless browsers, so launching a session fails until you upgrade the account to Workers Paid.",
+          "why": "Adding the binding grants access on Workers Free. I parked the button to protect the 10 browser-minutes/day cap."
         },
         {
-          "t": "Crawlers found the endpoint and drained the 10 browser-minutes/day budget before any real request could run.",
-          "why": "That's the risk the bare-hit no-op now guards against, and the budget is why the route stays parked. The original errors came from leaked sessions."
+          "t": "Web crawlers already found the route and drained the 10 browser-minutes/day cap before visitors could load the page.",
+          "why": "A bare hit returns a no-op so crawlers can't spend that budget. I left the button off the page to save those 10 minutes/day for future OG-image cards."
         },
         {
-          "t": "Puppeteer cannot screenshot inside a worker, so the on-the-fly og:image card idea turned out to be a dead end.",
-          "why": "The pipeline works end to end through Browser Run's native screenshot action, triggerable by hand with go=1. It waits for a use case to earn the budget."
+          "t": "Puppeteer can't take screenshots inside a Worker, so dynamic og:image cards can't run on Workers Free without an external box.",
+          "why": "The native screenshot Quick Action works end to end when you trigger it at /garage/cf/screenshot?go=1. I'm holding the daily quota until I need dynamic OG images."
         }
       ]
     }
