@@ -1,7 +1,8 @@
 # Booking models
 
-The two TLA+ models describe the /coffee booking design. They do not run
-the TypeScript implementation. CI exercises the implementation in
+The two TLA+ models describe the /coffee booking design and do not run the
+TypeScript implementation. A third, `ledger.tla.ts`, runs the real
+`cal/src/ledger.ts` (see "Model of the code" below). CI exercises the implementation in
 `cal/test/`, including the ledger properties and concurrent decisions.
 Run the models when changing the design or reproducing a counterexample.
 
@@ -56,10 +57,44 @@ that awaits anything else inside a ledger operation breaks that, and the
   `HOLD_TAIL_MS`) isn't modelled.
 - Left out: KV's cross-region lag (it only widened the old windows), the
   calendar feed, the weekly cap (the same code path as the daily one), and the
-  90-day sweep.
+  90-day sweep. The model of the code covers the last two and the hold tail.
 - The known gap: mail is sent at most once. A request cut after its ledger call
   keeps the change and drops the mail (`InviteDelivered` and `TellsTheTruth`
   under crashes).
+
+## Model of the code
+
+`ledger.tla.ts` imports `cal/src/ledger.ts` itself, and
+[TLA-ts](https://tla-ts.com) transpiles both to TLA+ and checks them. Each
+exported action is one ledger request (book, approve, decline, cancel, move)
+or a jump in time, and the 4 invariants are `oneHolderPerSlot`, `capsHeld`,
+`confirmedKept` and `forwardOnly`.
+
+```bash
+bun run model:check:code
+```
+
+`check-code.ts` asks Bun for the exact TLA-ts version pinned in that script,
+or runs the binary in `TLA_TS`. It runs 4 configs of the real code, each
+built so one guard alone protects its invariant, and plants one mutant per
+config that removes that guard. A config passes only when its search finishes
+with nothing left on the queue.
+
+- Bounds: 2 bookings, 2 slots, 4 points in time (an hour after day 1's slots,
+  day 3, day 8 and day 100), a 7-day pending window and 14 days of lookahead.
+- `sequence` is stored as 0. Every reschedule or cancel of a confirmed booking
+  raises it, so it made the search endless: with it, each config passed 700k
+  states without finishing (2026-12-18). No invariant reads it, so nothing here
+  checks the RFC 5545 rule it carries.
+- The sweep config needs slots on two days. `sweep()` runs only inside a
+  booking that succeeds, so with overlapping slots the second booking was
+  refused first and the sweep mutant never fired.
+
+Measured 2026-12-18 on an M-series Mac under load, with 4 workers: 8 runs in
+about 2 minutes, each real config 7 to 46 s. The distinct-state counts vary
+between runs with 4 workers (week read 1,854, 1,860 and 1,918) and repeat
+exactly with 1 worker (overlap 1,025, day 1,739, week 1,739), which took the
+sweep config 276 s. Verdicts were the same every time.
 
 ## Findings against the design before the ledger
 
