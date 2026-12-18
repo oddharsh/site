@@ -80,7 +80,8 @@
 // way, since on CI's 4 cores each live sweep of the fixture cost 2.5 to 8.5 s
 // (2026-10-19).
 //
-// What it can't see: KV, D1 and R2 are empty, so data routes render their
+// What it can't see: D1 and R2 are empty, and KV holds only what
+// tools/fixtures/cpu-sweep/kv.json seeds, so most data routes render their
 // fallback; there's no calendar secret, so /coffee/availability.json answers
 // 503; and outbound fetch is refused, so /agent-ready times its error path.
 import { spawn } from "node:child_process";
@@ -198,19 +199,50 @@ if (values.one) {
       return new Response(readFileSync(file));
     },
   };
+  type KvType = "text" | "json" | "arrayBuffer" | "stream";
+  type KvReadOptions = KvType | { type?: KvType; cacheTtl?: number };
+  // KV values the sweep seeds, by binding then key, each stored as the string
+  // KV would hold. An empty RN_KV timed /reading/list.html's "couldn't reach
+  // Curius" fallback (550 B) while production renders 120 links (85 KB), and
+  // the real render read 1.5 ms more cold under node. The fixture is the live
+  // island's list on 2026-12-18, rebuilt from its HTML: rendered, it matched
+  // the live island byte for byte once the class renames were mapped back.
+  const seed: Record<string, Record<string, string>> = {};
+  const seedFile = JSON.parse(readFileSync(join(ROOT, "tools/fixtures/cpu-sweep/kv.json"), "utf8")) as Record<string, Record<string, unknown>>;
+  for (const [ns, values] of Object.entries(seedFile)) seed[ns] = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, JSON.stringify(v)]));
   // What each binding kind answers with nothing behind it, the way an empty
   // namespace, database or bucket would.
   const none = async () => null;
-  const binding = (kind: string): unknown => {
+  const binding = (kind: string, name = ""): unknown => {
     switch (kind) {
-      case "kv":
+      case "kv": {
+        const values = seed[name] ?? {};
+        // Parsed on every read, as a json-typed read is in workerd. The Worker
+        // names the type both ways: get(key, "json") and get(key, { type, cacheTtl }).
+        const read = (key: string, opts?: KvReadOptions) => {
+          const raw = values[key];
+          if (raw === undefined) return null;
+          const type = opts === "text" || opts === "json" || opts === "arrayBuffer" || opts === "stream" ? opts : opts?.type;
+          return type === "json" ? JSON.parse(raw) : raw;
+        };
         return {
-          get: none,
-          getWithMetadata: async () => ({ value: null, metadata: null }),
+          get: async (key: string, opts?: KvReadOptions) => read(key, opts),
+          // Stamped now, so a stale-while-revalidate reader (lib/cache.ts swrKV)
+          // takes the value as fresh and starts no rebuild in waitUntil.
+          getWithMetadata: async (key: string, opts?: KvReadOptions) => {
+            const value = read(key, opts);
+            return { value, metadata: value === null ? null : { t: Date.now() } };
+          },
           put: none,
           delete: none,
-          list: async () => ({ keys: [], list_complete: true }),
+          list: async (opts?: { prefix?: string }) => ({
+            keys: Object.keys(values)
+              .filter((k) => k.startsWith(opts?.prefix ?? ""))
+              .map((k) => ({ name: k })),
+            list_complete: true,
+          }),
         };
+      }
       case "d1": {
         const stmt = {
           bind: () => stmt,
@@ -258,7 +290,10 @@ if (values.one) {
   const c = await siteConfig();
   const declared: Record<string, unknown> = { ASSETS, ...c.vars };
   const add = (list: { binding?: string; name?: string }[] | undefined, kind: string) => {
-    for (const b of list ?? []) declared[b.binding ?? b.name!] = binding(kind);
+    for (const b of list ?? []) {
+      const name = b.binding ?? b.name!;
+      declared[name] = binding(kind, name);
+    }
   };
   add(c.kv_namespaces, "kv");
   add(c.d1_databases, "d1");
