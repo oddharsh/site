@@ -243,7 +243,7 @@ phase("1i search index");
   // from the twins 1g staged.
   const { buildPassagePack, readPassagePack } = await import("../src/worker/lib/passages.ts");
   const passagePack = buildPassagePack(await passageSources(`${OUT}/public`, twinPathsHeld));
-  const { length: passages } = readPassagePack(passagePack).passages;
+  const { length: passages } = readPassagePack(passagePack).page;
   if (passages < 400) throw new Error(`passage pack: only ${passages} passages (expected 400+, 641 on 2026-12-15); did step 1g stop writing twins?`);
   await writeFile(`${OUT}/public/passages.pack`, passagePack);
   console.log(`passage pack: ${passages} passages, ${passagePack.length} bytes`);

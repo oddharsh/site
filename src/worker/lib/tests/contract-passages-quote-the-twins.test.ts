@@ -76,7 +76,7 @@ test("the page ranking settles a tie, and the answer is capped", () => {
 
 test("a pack whose lengths do not cover it is refused", () => {
   const pack = buildPassagePack(PAGES);
-  assert.equal(readPassagePack(pack).passages.length, 3);
+  assert.equal(readPassagePack(pack).page.length, 3);
   assert.throws(() => readPassagePack(pack.subarray(0, -1)), { message: `passage pack: lengths cover ${pack.length} of ${pack.length - 1} bytes` });
   assert.throws(() => readPassagePack(new TextEncoder().encode("{}")), /no header line/);
 });
@@ -88,13 +88,14 @@ const needsBuild = (t: TestContext) => !existsSync(PACK) && (t.skip("needs a bui
 
 test("every built passage is verbatim in the Markdown its page serves", (t) => {
   if (needsBuild(t)) return;
-  const { passages, bytes } = readPassagePack(readFileSync(PACK));
+  const { urls, page, starts, bytes } = readPassagePack(readFileSync(PACK));
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   const served = new Map<string, string>();
-  for (const { url, range } of passages) {
+  for (let id = 0; id < page.length; id++) {
+    const url = urls[page[id]];
     const file = url === "/" ? "/index.md" : url.endsWith(".md") ? url : url.startsWith("/writing/") ? `${url}.txt` : `${url}.md`;
     if (!served.has(url)) served.set(url, readFileSync(`.build/public${file}`, "utf8"));
-    const text = utf8.decode(bytes.subarray(...range));
+    const text = utf8.decode(bytes.subarray(starts[id], starts[id + 1]));
     assert.ok(text.length > 0 && text.length <= PASSAGE_CHARS, `${url} has a passage of ${text.length} characters`);
     assert.ok(served.get(url)!.includes(text), `${url} quotes text its Markdown does not contain: ${text.slice(0, 80)}`);
   }
@@ -105,7 +106,8 @@ test("every built passage is verbatim in the Markdown its page serves", (t) => {
 test("the binary search finds what a scan of the built index finds", (t) => {
   if (needsBuild(t)) return;
   const index = readPassagePack(readFileSync(PACK));
-  const lines = index.words
+  const lines = new TextDecoder()
+    .decode(index.words)
     .trimEnd()
     .split("\n")
     .map((line) => line.split(" "));
