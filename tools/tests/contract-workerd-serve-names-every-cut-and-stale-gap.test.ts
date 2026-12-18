@@ -37,6 +37,14 @@ test("forWorkerdServe keeps serve's keys and names every cut", () => {
   assert.deepEqual(dropped, ["account_id", "exports.default", "durable_objects.COUNTER"]);
 });
 
+// workerd 1.20261216.1 accepts `secrets` and refuses to boot without the
+// values, which routes:check never has (PR 2293's validate run 50337219425).
+test("forWorkerdServe cuts secrets even when serve accepts the key", () => {
+  const { config, dropped } = forWorkerdServe({ name: "x", main: "a.js", secrets: { required: ["SIGNING_SECRET"] } }, [...KEYS, "secrets"], "b.js");
+  assert.deepEqual(config, { name: "x", main: "b.js", no_bundle: true });
+  assert.deepEqual(dropped, ["secrets"]);
+});
+
 test("forWorkerdServe cuts nothing from a config serve already takes", () => {
   const { dropped } = forWorkerdServe({ name: "x", main: "a.js" }, KEYS, "b.js");
   assert.deepEqual(dropped, []);
