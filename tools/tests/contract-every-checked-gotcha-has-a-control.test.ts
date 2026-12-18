@@ -38,7 +38,6 @@ const UNCONTROLLED: ReadonlyMap<number, string> = new Map([
   [49, "backlog"],
   [50, "backlog; declared-deploy-loses-provision-pin, deploy-direct-loses-provision-pin run its check"],
   [52, "backlog"],
-  [55, "backlog; conflict-marker-in-garage-page, conflict-marker-in-serendipity and 5 more run its check"],
   [56, "backlog"],
   [57, "backlog"],
   [60, "backlog; declared-deploy-loses-provision-pin, deploy-direct-loses-provision-pin run its check"],
@@ -87,7 +86,6 @@ const UNCONTROLLED: ReadonlyMap<number, string> = new Map([
   [137, "backlog"],
   [138, "backlog"],
   [139, "backlog"],
-  [141, "backlog; wasm-twin-serving runs its check"],
 ]);
 
 /** What keeps the entries, the controls and the ledger from agreeing, one line per problem. */
