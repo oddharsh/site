@@ -421,6 +421,11 @@ jobs:
       - name: Install the headless shell
         run: bun x playwright-core install chromium-headless-shell
 
+      # access-select-as-wide-as-its-option reads /access in WebKit, where a
+      # select is as wide as its longest option and Chrome's is not (gotcha 109).
+      - name: Install WebKit
+        run: bun node_modules/playwright-core/cli.js install --with-deps webkit
+
       # The route-handler controls run the suite narrowed the way validate
       # does on a pull request, so they need the same map (gotcha 111).
       - name: Restore the test input map for the controls

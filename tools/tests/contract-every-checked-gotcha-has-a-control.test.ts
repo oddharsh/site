@@ -73,7 +73,6 @@ const UNCONTROLLED: ReadonlyMap<number, string> = new Map([
   [101, "backlog"],
   [106, "backlog; encodebody-dropped-at-a-call-site, static-page-twin-cache-policy run its check"],
   [107, "backlog"],
-  [109, "backlog; its control needs WebKit, and the controls job installs only chromium-headless-shell"],
   [112, "backlog; declared-deploy-loses-provision-pin, deploy-direct-loses-provision-pin run its check"],
   [113, "backlog"],
   [114, "backlog"],
