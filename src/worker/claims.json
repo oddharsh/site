@@ -111,6 +111,21 @@
       "check": { "kind": "measured", "on": "2026-08-04", "how": "stated when the node was written, commit 11be55a7" }
     },
     {
+      "id": "compression-node-dictionaries",
+      "says": "Node's zlib takes a dictionary for both brotli and zstd.",
+      "check": { "kind": "measured", "on": "2026-12-15", "how": "ran both encoders on Node 26.15.0 with and without a dictionary" }
+    },
+    {
+      "id": "horizon-caret-needs-mirror",
+      "says": "Placing a popup at a text field's caret needs a hidden mirror element wherever OpaqueRange hasn't shipped.",
+      "check": { "kind": "measured", "on": "2026-10-08", "how": "stated when the card was written, commit 614cbde92" }
+    },
+    {
+      "id": "safari27-no-service-worker",
+      "says": "sw.js is an unregister stub with no fetch handler, so the site has no use for static routing.",
+      "check": { "kind": "measured", "on": "2026-12-15", "how": "read src/client/sw.ts" }
+    },
+    {
       "id": "compression-decode-gap",
       "says": "brotli's size lead outweighs zstd's decode-speed lead on this site's pages.",
       "check": { "kind": "measured", "on": "2026-11-26", "how": "the page's size and decode tables, commit 065a92bb" }
@@ -147,11 +162,6 @@
     { "file": "src/pages/lwe/smoothing.html", "text": "at the moment it rasterizes", "why": "an instant in a pipeline, not a status" },
     { "file": "src/pages/access/index.html", "text": "vendor that currently occupies it", "why": "whichever vendor, at any time" },
     { "file": "src/pages/access/index.html", "text": "who currently sells it", "why": "whoever sells it, at any time" },
-    { "file": "src/pages/garage/resample.html", "text": "doing it right now", "why": "the demo runs in the reader's browser as they read" },
-    { "file": "src/pages/garage/av2.html", "text": "Your browser, right now", "why": "the demo runs in the reader's browser as they read" },
-    { "file": "src/pages/garage/iroh.html", "text": "you can run right now", "why": "the demo runs in the reader's browser as they read" },
-    { "file": "src/pages/garage/horizon.html", "text": "route is currently active", "why": "names CSS state, not a fact about the world" },
-    { "file": "src/pages/garage/horizon.html", "text": "header is currently stuck", "why": "names CSS state, not a fact about the world" },
     { "file": "src/pages/garage/horizon.html", "text": "would actually use right now", "why": "a comment inside a code sample" },
     { "file": "cal/src/index.ts", "text": "RIGHT NOW", "why": "names the request's instant" },
     { "file": "src/worker/lens.ts", "text": "switches currently on", "why": "names UI state" },

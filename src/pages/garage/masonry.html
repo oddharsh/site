@@ -58,8 +58,8 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 .note { font-size: var(--text-xs); color: var(--ink-quiet); margin: -6px 0 14px; min-height: 3.4em; }
 
 /* ── the contact sheet ───────────────────────────────────────────────── */
-/* FALLBACK (everywhere): fixed-area squares, object-fit:cover — what the
-   homepage ships today. one row-height, every photo cropped to 1:1. */
+/* FALLBACK (everywhere): 1:1 squares with object-fit:cover. (The live homepage
+   uses fixed 184px columns, 12 slots, and bare <img> srcset tiers.) */
 /* reserve the sheet's height while the pool loads (it ships empty with just a
    "Loading…" line, then fetches up to 40 tiles). Without this the collapsed
    sheet keeps #luq high in the viewport, so the quiz mount + tile load shove
@@ -73,9 +73,10 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 .tile img { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--surface-desktop); }
 
 /* MASONRY (where the engine has it): real Grid Lanes. columns stay fixed,
-   the masonry algorithm stacks the rows. each tile takes its photo's true
-   aspect ratio (EXIF pins it up front, so nothing reflows) → a ragged
-   contact sheet, no crop. flip the toggle to A/B it against the squares above. */
+   the masonry algorithm stacks the rows. each tile takes its photo's original
+   EXIF aspect ratio up front so nothing reflows, yielding a ragged contact
+   sheet. (Shipped thumbnails are pre-cropped 600x600 squares from zenc square,
+   so full-aspect display would also need uncropped thumbnails.) */
 @supports (display: grid-lanes) {
   .chip { color: oklch(49.32% 0.1678 142.50); border-color: oklch(49.32% 0.1678 142.50); background: oklch(97% 0.04 142); }
   .chip::before { content: "\2713 "; }
@@ -83,7 +84,6 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
   .chip .cap-yes, .note-yes { display: inline; }
   main:has(#bMasonry:checked) .sheet { display: grid-lanes; flow-tolerance: 1em; }
   main:has(#bMasonry:checked) .sheet .tile { aspect-ratio: var(--ar, 1); }
-  /* a correctly-proportioned box means object-fit:cover shows the WHOLE frame */
 }
 
 .empty { color: var(--ink-dim); font-style: italic; padding: 18px 0; }
@@ -103,7 +103,8 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
     <h1>Can CSS Grid Lanes replace our cropped square photo grid?</h1>
-    <p class="lede">The homepage grid crops every photo to a 1:1 square: <code>object-fit: cover</code> drops each one into the same cell. <strong><a href="https://drafts.csswg.org/css-grid-3/" rel="external">CSS Grid Lanes</a></strong> (<code>display: grid-lanes</code>, shipped in Safari&nbsp;27; see <a href="/garage/safari27">the Safari 27 notes</a>) lays the columns on a grid but stacks the rows <a class="term" data-t="masonry" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout/Grid_lanes" title="A layout that stacks items in columns at their natural heights, each filling the gap under the one above, like bricks in a wall." rel="external">masonry</a>-style, so a portrait and a landscape sit side by side at their true heights. No JavaScript lays anything out, no <a class="term" data-t="media-queries" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries" title="CSS rules that apply only when the screen matches a condition, such as a width range, so a page can rearrange itself." rel="external">media queries</a> fire.</p>
+    <p class="lede">The homepage photo grid displays pre-cropped 1:1 squares inside fixed-size tiles. <strong><a href="https://drafts.csswg.org/css-grid-3/" rel="external">CSS Grid Lanes</a></strong> keeps fixed columns and stacks rows <a class="term" data-t="masonry" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout/Grid_lanes" title="A layout that stacks items in columns at their natural heights, each filling the gap under the one above, like bricks in a wall." rel="external">masonry</a>-style, sizing each tile to its photo's original aspect ratio so portraits and landscapes sit at different heights.</p>
+    <p>This demo uses <code>display: grid-lanes</code>, which shipped in Safari&nbsp;27 (see <a href="/garage/safari27">the Safari 27 notes</a>). Your browser packs the tiles in CSS alone, without layout JavaScript or <a class="term" data-t="media-queries" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries" title="CSS rules that apply only when the screen matches a condition, such as a width range, so a page can rearrange itself." rel="external">media queries</a>.</p>
 
     <div class="bar">
       <span class="chip" id="cap"><code>display: grid-lanes</code> <span class="cap-yes">in your browser</span><span class="cap-no">not in your browser</span></span>
@@ -112,12 +113,17 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
         <input type="radio" name="m-mode" id="bSquares"><label for="bSquares">Fixed squares</label>
       </span>
     </div>
-    <p class="note" id="note"><span class="note-yes">Toggle to A/B the ragged masonry against the cropped squares the homepage ships.</span><span class="note-no">Your browser doesn't have Grid Lanes yet, so both buttons show the fixed-square fallback, same as the homepage. Open it in Safari 27 (or Chrome/Firefox with the flag) to see the ragged version.</span></p>
+    <p class="note" id="note"><span class="note-yes">Toggle to A/B the ragged masonry layout against the 1:1 square fallback.</span><span class="note-no">Your browser doesn't have Grid Lanes yet, so the Masonry button is disabled and the sheet stays on the 1:1 square fallback. Open this page in Safari 27 (or Chrome/Firefox with the flag) to see the ragged version.</span></p>
 
     <div class="sheet" id="sheet" aria-label="photo contact sheet"><p class="empty">Loading the pool…</p></div>
 
     <hr>
-    <p style="font-size:9pt;color:oklch(45% 0 0)">Same markup both ways. One line differs: <code>display: grid-lanes</code> behind an <code>@supports</code> guard, with <a class="term" data-t="exif" href="https://en.wikipedia.org/wiki/Exif" title="Metadata a camera writes into a photo: exposure settings, date, lens, and an Orientation tag saying which way up to show it." rel="external">EXIF</a> pinning each photo's <code>aspect-ratio</code> so nothing <a class="term" data-t="reflow" href="https://developer.mozilla.org/en-US/docs/Glossary/Reflow" title="The browser recomputing the size and position of elements on a page, which makes content jump when something like an image finishes loading." rel="external">reflows</a> as the images load. Browsers without Grid Lanes fall back to the squares. Still a prototype: the live homepage ships the squares.</p>
+    <h2>How the sheet works</h2>
+    <p>This prototype layers Grid Lanes onto its own 1:1 square fallback with <a class="term" data-t="progressive-enhancement" href="https://en.wikipedia.org/wiki/Progressive_enhancement" title="Building a page so its core content works in any browser, then layering extra features on top for browsers that support them." rel="external">progressive enhancement</a>. Inside an <code>@supports (display: grid-lanes)</code> block, the first rule switches <code>.sheet</code> to <code>display: grid-lanes</code> while Masonry is selected, with <code>flow-tolerance: 1em</code>. The second sets each tile's <code>aspect-ratio</code> from the <code>--ar</code> <a class="term" data-t="css-custom-properties" href="https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Cascading_variables/Using_custom_properties" title="Variables written in CSS, named with two leading dashes, that other style rules can read and JavaScript can change." rel="external">CSS custom property</a>.</p>
+    <p>On load, the inline script uses <a class="term" data-t="fetch-api" href="https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API" title="The browser's JavaScript function for requesting a URL from a script and reading the reply." rel="external">fetch</a> to read <code>manifest.json</code> and <code>metadata.json</code>, shuffles the pool, and picks up to 40 photos. It writes each photo's <a class="term" data-t="exif" href="https://en.wikipedia.org/wiki/Exif" title="Metadata a camera writes into a photo: exposure settings, date, lens, and an Orientation tag saying which way up to show it." rel="external">EXIF</a> width and height into <code>--ar</code> (defaulting to <code>1</code> if missing) before any image decodes.</p>
+    <p>Every tile loads the site's 600x600 <a class="term" data-t="avif" href="https://en.wikipedia.org/wiki/AVIF" title="An image format that stores a picture compressed with the AV1 video codec. Every current major browser can display it." rel="external">AVIF</a> thumbnail with a <a class="term" data-t="jpeg" href="https://en.wikipedia.org/wiki/JPEG" title="The standard photo format since 1992. It shrinks images by discarding fine detail the eye is unlikely to miss." rel="external">JPEG</a> fallback and keeps <code>object-fit: cover</code>. Pinning <code>--ar</code> up front prevents <a class="term" data-t="reflow" href="https://developer.mozilla.org/en-US/docs/Glossary/Reflow" title="The browser recomputing the size and position of elements on a page, which makes content jump when something like an image finishes loading." rel="external">reflow</a> as images decode, though the thumbnail files are already pre-cropped to 1:1 squares by <code>zenc square</code>. Showing each full uncropped frame would require shipping full-aspect thumbnails alongside those squares.</p>
+    <p>The stylesheet reserves <code>3.4em</code> for the status note and 1 <a class="term" data-t="viewport" href="https://developer.mozilla.org/en-US/docs/Glossary/Viewport" title="The part of a web page currently visible in the browser window; anything outside it needs scrolling to see." rel="external">viewport</a> (<code>100vh</code>) for the sheet. That space keeps the quiz below the fold on <a class="term" data-t="first-paint" href="https://developer.mozilla.org/en-US/docs/Glossary/First_paint" title="The moment the browser first draws anything on screen after it starts loading a page." rel="external">first paint</a> and limits <a class="term" data-t="cls" href="https://developer.mozilla.org/en-US/docs/Glossary/CLS" title="A score for how much visible content jumps around while a page loads; lower is better, and 0 means nothing moved." rel="external">Cumulative Layout Shift</a> while tiles load.</p>
+    <p>Without Grid Lanes, a browser skips the <code>@supports</code> block and renders this page's 1:1 square fallback (<code>minmax(140px, 1fr)</code> columns, <code>6px</code> gap, up to 40 <code>&lt;picture&gt;</code> tiles). The live homepage keeps its own 1:1 grid: 12 slots in fixed <code>184px</code> columns (<code>repeat(auto-fill, 184px)</code>) with bare <code>&lt;img&gt;</code> tags and AVIF <code>srcset</code> tiers. You'll see the ragged layout here in Safari&nbsp;27, or in Chrome and Firefox with the feature flag on.</p>
     <hr>
     <section id="luq" aria-label="understanding check"></section>
   </main>
@@ -164,71 +170,71 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Four questions before you close the tab. If the toggle made sense, so will these.",
+  "intro": "4 questions before you close the tab. If the toggle made sense, these will too.",
   "questions": [
     {
-      "q": "The masonry sheet and the homepage grid share the same markup. What does display: grid-lanes actually change about the layout?",
+      "q": "This prototype layers Grid Lanes onto its own 1:1 square fallback HTML. What does display: grid-lanes change?",
       "options": [
         {
-          "t": "Columns stay on fixed grid tracks while rows stack masonry-style at each photo's true height.",
+          "t": "Columns stay on fixed grid tracks while rows stack masonry-style at each tile's EXIF aspect ratio.",
           "ok": true,
-          "why": "Right. Grid Lanes leaves grid-template-columns in charge of the lanes and lets the masonry algorithm pack the rows, which is why a portrait and a landscape sit side by side uncropped."
+          "why": "Right. Grid Lanes keeps grid-template-columns for the lanes and packs rows at each tile's EXIF aspect ratio, so portraits and landscapes sit at varied heights."
         },
         {
-          "t": "It flows the tiles down each column in reading order, the way CSS multi-column layout does.",
-          "why": "That's the old columns-property masonry hack, and it scrambles left-to-right reading order. The lede says the opposite: columns stay on a grid, the rows are what stack masonry-style."
+          "t": "Tiles flow vertically down each column in order, the way CSS multi-column layout places content.",
+          "why": "That's how CSS multi-column layout works, and it scrambles left-to-right reading order. Grid Lanes keeps rows flowing across fixed column tracks."
         },
         {
-          "t": "It measures every image with JavaScript, then absolutely positions each tile in the sheet by hand.",
-          "why": "That's the Masonry.js approach this prototype exists to retire. The lede is explicit: no JavaScript lays anything out and no media queries fire, the browser does the packing."
+          "t": "JavaScript measures each loaded image and calculates absolute pixel coordinates for every tile.",
+          "why": "JavaScript masonry libraries work that way. Here, your browser packs every tile in pure CSS without layout scripts or media queries."
         },
         {
-          "t": "It stretches every photo in a row to match the height of the tallest one beside it.",
-          "why": "That would still distort or crop the frames. The whole point of the ragged sheet is that heights differ within a row because each tile takes its photo's true proportions."
+          "t": "The browser stretches every photo in a row to match the tallest frame sitting beside it.",
+          "why": "Stretching frames would distort them. With Grid Lanes, each tile keeps its own proportions, so heights vary across a row."
         }
       ]
     },
     {
-      "q": "The photos load lazily into the sheet, yet nothing shifts around as they arrive. What prevents the reflow?",
+      "q": "The photos load lazily into the sheet, yet tiles don't jump as they arrive. What prevents reflow?",
       "options": [
         {
-          "t": "Each tile's aspect-ratio is pinned from the EXIF width and height before any pixels load.",
+          "t": "Each tile's aspect-ratio is set from EXIF width and height before any image downloads.",
           "ok": true,
-          "why": "Right. The script sets --ar from metadata.json before a single image decodes, so layout settles at parse time and the images just fill boxes that already exist."
+          "why": "Right. The script writes --ar from metadata.json before any thumbnail decodes. Because the boxes already have final sizes, incoming images fill them without shifting neighbors."
         },
         {
-          "t": "The browser holds off on laying out the sheet until every last image has finished downloading.",
-          "why": "Browsers lay out immediately and reflow as intrinsic sizes trickle in; that jank is exactly what this page avoids. The footer note names the real fix: EXIF pinning each photo's aspect-ratio."
+          "t": "The browser waits to lay out the contact sheet until every last photo finishes downloading.",
+          "why": "Browsers lay out pages right away and reflow when unsized images arrive. Writing --ar from metadata.json gives every tile its height up front."
         },
         {
-          "t": "The loading=lazy attribute defers the images until the sheet's layout has already finished.",
-          "why": "Lazy loading changes when bytes get fetched, never whether an unsized image reflows the page once it decodes. Without a pinned ratio, every late arrival would still shove the sheet around."
+          "t": "The loading=lazy attribute holds every image until the initial sheet layout has finished.",
+          "why": "Lazy loading delays when the browser fetches bytes, so an unsized image still triggers reflow once it decodes. Setting aspect-ratio before decode keeps the layout steady."
         },
         {
-          "t": "Grid Lanes reserves the right amount of space on its own once it reads the image headers.",
-          "why": "Grid Lanes only packs boxes; it has no idea how tall a photo is until something declares it. The declared aspect-ratio from EXIF is what hands it real heights to pack."
+          "t": "Grid Lanes reads each image header automatically and reserves the tile's height.",
+          "why": "Grid Lanes only packs the boxes you give it. The inline script writes EXIF dimensions from metadata.json into --ar, and CSS reads var(--ar, 1) to size each tile up front."
         }
       ]
     },
     {
-      "q": "Both modes keep object-fit: cover on the img. Why does the masonry view still show each photo's whole frame?",
+      "q": "Why doesn't switching this prototype to Masonry show the uncropped full frame of each photo?",
       "options": [
         {
-          "t": "The tile box takes the photo's true aspect ratio, so cover has nothing to crop.",
+          "t": "The photo pipeline pre-crops every shipped thumbnail to a 600x600 square via zenc square.",
           "ok": true,
-          "why": "Right. cover only crops when the box and the image disagree about shape. A 1:1 box disagrees with almost every photo; a correctly-proportioned box makes cover a no-op, as the comment in the masonry CSS says."
+          "why": "Right. Grid Lanes sizes each tile box to the photo's EXIF aspect ratio, while the AVIF and JPEG thumbnails are already 1:1 squares. Uncropped display would need full-aspect thumbnails."
         },
         {
-          "t": "The masonry mode quietly swaps the img over to object-fit: contain instead.",
-          "why": "No swap happens; the img rule is identical in both modes. What changes is the box: square mode forces aspect-ratio 1, and that 1:1 shape is where the cropping actually comes from."
+          "t": "Grid Lanes forces every child image to crop to a 1:1 box even when aspect-ratio changes.",
+          "why": "Grid Lanes respects each tile's CSS aspect-ratio. The missing edges were already cropped out when zenc square generated the 600x600 thumbnails."
         },
         {
-          "t": "The masonry mode requests different, uncropped image files from the server.",
-          "why": "Same thumbnails both ways; the toggle never touches the network. The crop is purely a CSS framing decision, so the identical pixels look ragged or square depending on the box shape."
+          "t": "The prototype switches every img element to object-fit: contain whenever you click Masonry.",
+          "why": "Both modes keep object-fit: cover on the img. Switching modes changes each tile's aspect-ratio, while the thumbnail bytes themselves remain 600x600 squares."
         },
         {
-          "t": "cover scales each image down until the whole frame fits inside the tile.",
-          "why": "That behavior is contain, and it would letterbox. cover fills the box and crops the overflow; it only shows the whole frame when the box already matches the photo's shape."
+          "t": "Clicking Masonry requests low-resolution square previews before swapping in full-aspect files.",
+          "why": "The toggle makes 0 network requests and reuses the same pre-cropped 600x600 thumbnails. Full-aspect originals only load when you click a tile."
         }
       ]
     },
@@ -236,21 +242,21 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
       "q": "You open this page in a browser without Grid Lanes. What does the demo do?",
       "options": [
         {
-          "t": "The Masonry button is disabled, and both layouts render the fixed-square fallback grid.",
+          "t": "The script disables the Masonry button, and the page renders the 1:1 fixed-square fallback.",
           "ok": true,
-          "why": "Right. The chip reports no support, and the masonry rule sits behind @supports (display: grid-lanes), so an unsupported engine never applies it. The toggle would change nothing, which is why the page disables the button, and you see the same squares the homepage ships."
+          "why": "Right. Because the masonry rules sit behind @supports (display: grid-lanes), an unsupported browser skips them. With no second layout to toggle to, the page disables the Masonry button."
         },
         {
-          "t": "A small JavaScript polyfill steps in and lays out the ragged sheet anyway.",
-          "why": "There's no polyfill on purpose; the bet is one CSS line behind @supports. Unsupported browsers get the square fallback, exactly what the note under the toggle tells you."
+          "t": "A JavaScript polyfill steps in and calculates absolute coordinates for the ragged contact sheet.",
+          "why": "Unsupported browsers get the 1:1 square grid straight from CSS when they skip @supports, with no JavaScript polyfill."
         },
         {
-          "t": "The Masonry button still works but shows the photos stretched to fill their tiles.",
-          "why": "An engine without Grid Lanes ignores display: grid-lanes entirely and keeps the regular 1:1 grid, so there's nothing ragged or stretched for that button to show. It gets disabled instead."
+          "t": "The Masonry button stays active, and the browser stretches every photo to fill its square tile.",
+          "why": "An unsupported browser ignores the @supports block and keeps the 1:1 grid with object-fit: cover. Because clicking Masonry couldn't change the layout, the script disables the button."
         },
         {
-          "t": "The server sniffs the user agent and sends the square markup in place of the masonry one.",
-          "why": "The same markup ships to everyone; the capability check runs in your browser via CSS.supports and only updates the chip and buttons. The fallback lives in the CSS cascade, the server never branches."
+          "t": "The server checks the User-Agent header and sends separate HTML for the square grid.",
+          "why": "Every browser gets the same HTML. The inline script calls CSS.supports to update the chip, note, and Masonry button, while skipping @supports leaves the base 1:1 grid active."
         }
       ]
     }

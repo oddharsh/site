@@ -92,3 +92,25 @@ CI's `validate` job is the required gate. Network and account checks, native
 photo tools, and production verification have separate runbooks in
 [MAINTENANCE.md](MAINTENANCE.md). Detailed runtime measurements from the old
 manifest comments are preserved in [TOOLCHAIN-DECISIONS.md](TOOLCHAIN-DECISIONS.md).
+
+## Agent deny rules
+
+`permissions.deny` in `.claude/settings.json` blocks what an agent can't take
+back (added 2026-12-18). A deny rule beats any allow rule and every permission
+mode, and the auto-mode classifier never sees the call. Three groups:
+
+- **Discarding uncommitted work** (`git reset --hard`, `checkout --`,
+  `restore`, `clean`, `stash drop`). Several agents share this tree, so one
+  agent's cleanup deletes another's edits with no reflog to recover them.
+- **Merging** (`gh pr merge`, the merge and auto-merge API routes).
+- **Production traffic and secrets** (`deploy:direct`, `deploy:promote` past
+  `--status` and `--dry-run`, `cf workers deployments create`, every
+  `versions secret` and `deploy` spelling of `cf`, `wrangler:site` and
+  `bunx wrangler`). CLAUDE.md leaves these to the owner, and a sentence there
+  is only advice to the model.
+
+Bash rules match command text, so they stop the usual spellings and miss a
+script that wraps the same call. Repo rules load only when a cloud session has
+this one repository; CLAUDE.md and `validate` apply everywhere. Test a new rule
+with `claude -p --allowedTools "Bash(git *)"` and a harmless command it should
+catch: a working deny shows up in `permission_denials`.

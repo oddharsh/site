@@ -55,26 +55,18 @@
     <h1>Is our CDN actually compressing pages as well as it can? <span class="badge shipped">shipped</span></h1>
 
     <p class="lede">
-      Putting a site behind a <a class="term" data-t="cdn" href="https://en.wikipedia.org/wiki/Content_delivery_network" title="A content delivery network: servers spread around the world that keep copies of a site's files close to visitors so pages load faster." rel="external">CDN</a> is supposed to end the compression conversation. The edge
-      negotiates, the edge compresses, you stop thinking about it. That held here for a year,
-      and then I measured it: the edge was handing browsers <strong>more</strong> bytes than
-      its own second choice would have, and compressing at roughly a third of the effort the
-      same algorithm can reach offline.
+      Putting a site behind a <a class="term" data-t="cdn" href="https://en.wikipedia.org/wiki/Content_delivery_network" title="A content delivery network: servers spread around the world that keep copies of a site's files close to visitors so pages load faster." rel="external">CDN</a> is supposed to take compression off your plate. <a class="term" data-t="edge" href="https://en.wikipedia.org/wiki/Edge_computing" title="A network of servers spread around the world close to users, so each request is answered from somewhere nearby." rel="external">The edge</a> picks a format, compresses the response, and you stop thinking about it. That held here for a year until I measured the wire bytes: Cloudflare was sending 18.0% to 24.0% more bytes than offline <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a> at quality 11.
     </p>
     <p class="lede" style="margin-top:4px">
-      Fixing that took four rounds, three of which I spent blaming the platform for a bug in
-      my own code. This page keeps the wrong turns, because the wrong turns are the reusable
-      part.
+      Fixing that took 4 rounds, and I spent 3 of them blaming Cloudflare for a 1-line bug in my own code. I'm keeping the 3 wrong turns on this page alongside the measurements, because each suspect was a real platform behavior you can still trip over.
     </p>
 
-    <h2>What the edge was actually doing</h2>
+    <h2>Cloudflare's zstd default vs. offline brotli</h2>
     <p>
-      Cloudflare prefers <a class="term" data-t="zstd" href="https://en.wikipedia.org/wiki/Zstd" title="Zstandard, a compression algorithm from Meta built for very fast decompression. Browsers accept it as a way to shrink web pages in transit." rel="external">zstd</a> when a browser offers everything. Reasonable default. On this
-      site it lost to <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">brotli</a> on every asset I checked, because these are small text documents
-      and brotli's static dictionary is tuned for exactly that:
+      When a browser offers every format, Cloudflare defaults to <a class="term" data-t="zstd" href="https://en.wikipedia.org/wiki/Zstd" title="Zstandard, a compression algorithm from Meta built for very fast decompression. Browsers accept it as a way to shrink web pages in transit." rel="external">zstd</a>. On all 4 files I measured here, brotli beat zstd because these are small text documents that match brotli's built-in web dictionary:
     </p>
     <table class="cmp">
-      <thead><tr><th>document</th><th>raw</th><th>what browsers got</th><th>brotli q11, offline</th><th>gap</th></tr></thead>
+      <thead><tr><th scope="col">document</th><th scope="col">raw</th><th scope="col">what browsers got</th><th scope="col">brotli q11, offline</th><th scope="col">gap</th></tr></thead>
       <tbody>
         <tr><td>homepage</td><td>47,399</td><td>13,264 zstd</td><td>10,524</td><td>20.7%</td></tr>
         <tr><td>/lens</td><td>40,923</td><td>11,625</td><td>8,835</td><td>24.0%</td></tr>
@@ -83,48 +75,31 @@
       </tbody>
     </table>
     <p>
-      Two separate losses hide in that table. The edge picked the weaker algorithm, and it
-      compressed at about quality 4, because it is compressing on the fly for everyone and
-      cannot afford quality 11. Neither is a mistake on Cloudflare's part. Both are recoverable
-      by a site small enough to compress its own bytes ahead of time.
+      That 18.0% to 24.0% gap combines 2 separate effects. Cloudflare picked zstd over brotli, and it compressed on the fly around quality 4 because a shared proxy can't spend quality-11 CPU on every request. Cloudflare made a sensible tradeoff for live traffic, while a small site can pre-compress its own files at build time and keep both savings.
     </p>
 
-    <h2>Three limits that turned out innocent</h2>
+    <h2>3 false leads in Cloudflare Workers</h2>
     <p>
-      Serving my own pre-compressed bytes from a <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Worker</a> produced brotli inside brotli: a body
-      that decodes once into more compressed bytes, which no client can read. I diagnosed that
-      three times and was wrong three times. Each suspect was a <em>real</em> behavior, which is
-      what made them so convincing:
+      When I served pre-compressed bytes from a <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Worker</a>, browsers received brotli wrapped inside brotli, which decodes once into unreadable compressed bytes. I blamed 3 different platform behaviors before I traced the bug to my own code:
     </p>
     <ol>
       <li>
-        <strong>A Worker cannot read the client's <a class="term" data-t="accept-encoding" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Accept-Encoding" title="The HTTP request header where a browser lists the compression formats it can decode, such as gzip, br and zstd." rel="external">Accept-Encoding</a>.</strong> True, and worth
-        knowing. Four requests sending <code>identity</code>, <code>br</code>, <code>gzip</code>
-        and <code>br;q=0</code> all arrived at the Worker as <code>"gzip, br"</code>. The runtime
-        normalizes it, so any <code>if (acceptsBrotli(request))</code> branch is dead code that
-        always takes the true arm.
+        <strong>Workers can't read the client's <a class="term" data-t="accept-encoding" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Accept-Encoding" title="The HTTP request header where a browser lists the compression formats it can decode, such as gzip, br and zstd." rel="external">Accept-Encoding</a> header.</strong> I tested 4 requests sending <code>identity</code>, <code>br</code>, <code>gzip</code>, and <code>br;q=0</code>, and each arrived at the Worker as <code>"gzip, br"</code>. Because the runtime normalizes that header, an <code>if (acceptsBrotli(request))</code> check always takes the true branch.
       </li>
       <li>
-        <strong>The edge does not down-convert.</strong> Also true. Hand it brotli, ask as a
-        client that cannot decode brotli, and you get raw brotli anyway. So negotiation cannot
-        be faked from behind either.
+        <strong>The edge doesn't down-convert brotli for older clients.</strong> If a Worker returns brotli to a client that can't decode it, Cloudflare sends raw brotli back anyway. You can't fake format negotiation from behind the proxy.
       </li>
       <li>
-        <strong>The static-assets layer re-compresses.</strong> False, and I built a whole
-        parallel <code>/abr/</code> path to route around it before finding out.
+        <strong>The static-assets layer re-compresses responses.</strong> This assumption was wrong, though I built a parallel <code>/abr/</code> asset path to work around it before I disproved it.
       </li>
     </ol>
     <p>
-      I finally isolated it by deleting every variable: a 30-byte brotli constant, built in
-      the Worker, touching no assets at all. It came back as 34 bytes in two layers. With no
-      asset fetch in the path, the assets layer was exonerated and the bug had to be mine.
+      I broke the deadlock by cutting out every asset fetch and returning a hardcoded 30-byte brotli constant straight from the Worker. The response still came back as 34 bytes compressed in 2 layers. Since no static asset was involved, the bug sat in my own Worker code.
     </p>
 
-    <h2>The actual bug, which was one line long</h2>
+    <h2>How rebuilding a Response dropped encodeBody</h2>
     <p>
-      Cloudflare's <code>encodeBody: "manual"</code> tells the runtime a body is already
-      encoded, so leave it alone. It is <strong>write-only</strong> <a class="term" data-t="response" href="https://developer.mozilla.org/en-US/docs/Web/API/Response" title="The JavaScript object a web server or Worker builds to describe its reply: status code, headers and body." rel="external">Response</a> init. There is no
-      getter. So this, which every response on the site passed through, silently discarded it:
+      Setting <code>encodeBody: "manual"</code> tells Cloudflare's runtime that your body is already compressed and shouldn't be encoded again. It's a <strong>write-only</strong> option in the <a class="term" data-t="response" href="https://developer.mozilla.org/en-US/docs/Web/API/Response" title="The JavaScript object a web server or Worker builds to describe its reply: status code, headers and body." rel="external">Response</a> init object, with no getter on the resulting object. Every response on this site passed through a wrapper like this, which dropped the flag without warning:
     </p>
     <pre><code>return new Response(response.body, {
   status:     response.status,
@@ -132,30 +107,21 @@
   headers,          // <span class="cmt">encodeBody is gone, and content-encoding survives</span>
 });</code></pre>
     <p>
-      The runtime then saw a <code>content-encoding: br</code> header on a body it believed was
-      raw, and helpfully compressed it to match. Because a security-header wrapper rebuilt every
-      response, <code>manual</code> had never worked anywhere on this site, and the symptom looked
-      exactly like a platform that refuses to serve pre-compressed bodies. I had written that
-      conclusion into the repo's own notes before disproving it.
+      After that wrapper ran, the runtime saw a <code>content-encoding: br</code> header on a body marked for automatic encoding, so it compressed the bytes a second time. Because a security-header middleware rebuilt every reply, <code>encodeBody: "manual"</code> hadn't worked on any route. I'd even documented that false platform limit in the repo's notes before the 30-byte test disproved it.
     </p>
     <p>
-      The generalizable rule: <strong>anything that rebuilds a Response must carry
-      <code>encodeBody</code> forward.</strong> Since there is no getter, the loss is invisible
-      at the call site, and the damage surfaces one layer downstream wearing someone else's
-      clothes.
+      <strong>Any helper that constructs a new Response has to pass <code>encodeBody</code> forward explicitly.</strong> Because you can't read the option back off an existing Response, a missing flag causes no error at the call site and only breaks decoding downstream.
     </p>
 
-    <h2>Deltas, and why they ship as dcz</h2>
+    <h2>Why shared-dictionary deltas ship as dcz</h2>
     <p>
-      With the emit path fixed, <a class="term" data-t="compression-dictionaries" href="https://www.rfc-editor.org/rfc/rfc9842.html" title="A scheme where the browser keeps an earlier copy of a file and the server sends only a compressed difference against it." rel="external">shared dictionaries</a> became reachable. Every shell asset is served
-      with <code>Use-As-Dictionary</code>, so a returning <a class="term" data-t="chromium" href="https://en.wikipedia.org/wiki/Chromium_(web_browser)" title="The open-source browser project that Chrome, Edge, Brave and Opera are built on." rel="external">Chromium</a> visitor sends back the <a class="term" data-t="sha-256" href="https://en.wikipedia.org/wiki/SHA-2" title="A hash function that turns any input into a 256-bit fingerprint. Change one byte of the input and the fingerprint changes completely." rel="external">SHA-256</a>
-      of the copy it already holds, and the build has already computed the diff against it. A
-      CSS change costs 116 bytes instead of 7,615.
+      With the Response wrapper fixed, I could ship <a class="term" data-t="compression-dictionaries" href="https://www.rfc-editor.org/rfc/rfc9842.html" title="A scheme where the browser keeps an earlier copy of a file and the server sends only a compressed difference against it." rel="external">shared dictionaries</a>. The site serves every shell asset with <code>Use-As-Dictionary</code>, so a returning <a class="term" data-t="chromium" href="https://en.wikipedia.org/wiki/Chromium_(web_browser)" title="The open-source browser project that Chrome, Edge, Brave and Opera are built on." rel="external">Chromium</a> visitor sends the <a class="term" data-t="sha-256" href="https://en.wikipedia.org/wiki/SHA-2" title="A hash function that turns any input into a 256-bit fingerprint. Change one byte of the input and the fingerprint changes completely." rel="external">SHA-256</a> of its cached copy.
     </p>
     <p>
-      <a href="https://www.rfc-editor.org/rfc/rfc9842.html" rel="external">RFC 9842</a> defines two encodings for this, and Cloudflare passes both through identically, so
-      the choice is free and purely about engineering. Brotli compresses smaller. zstd decodes
-      about twice as fast:
+      The build pre-computes a diff against that cached copy. After an edit to <code>luna.css</code>, the next revision's full brotli q11 is 7,615 bytes (up from 7,590 in Table 1), and the delta drops it to 116.
+    </p>
+    <p>
+      <a href="https://www.rfc-editor.org/rfc/rfc9842.html" rel="external">RFC 9842</a> defines 2 encodings for this, and Cloudflare passes both through unchanged. Brotli compresses smaller, while zstd decodes <data value="3.45 µs vs 7.34 µs per rebuild (11,104 vs 5,219 MiB/s)">2.1x</data> faster:
     </p>
     <table class="cmp">
       <thead><tr><th>measure</th><th>dcb (brotli)</th><th>dcz (zstd)</th></tr></thead>
@@ -170,74 +136,40 @@
     </table>
     <!-- dict-measured:prose, figures checked by contract-dict-measured-matches-the-page -->
     <p>
-      I argued for brotli on bytes and got talked out of it, correctly, and then the numbers I
-      argued from turned out to be wrong in <em>both</em> directions. Re-measured against real
-      dictionaries rather than stand-ins, brotli's size edge grew from the one byte I had to 245
-      bytes across the set (6.8%, winning 11 of 12). zstd's decode edge grew from the 2x I had to
-      8.3x. A third pass on 2026-11-26 put both encoders on the build's exact settings, took the
-      835 deltas the committed dictionary history held that day, and decoded them straight through the C
-      libraries. Brotli's edge held at 7.9%. The 8.3x didn't reproduce: zstd decodes 2.1x faster.
+      I argued for brotli on wire size and got talked out of it, then found that my first measurements were wrong in <em>both</em> directions. Measured against real dictionaries (the first test used stand-ins), brotli's size edge grew from 1 byte to 245 across 12 pairs (<data value="245 of 3,589 bytes (3,344 vs 3,589)">6.8%</data>, winning 11 of 12). Over the same set, zstd's decode lead grew from 2x to <data value="0.0165 ms vs 0.1368 ms (2,752 vs 332 MiB/s)">8.3x</data>. A third pass on 2026-11-26 ran both encoders on the build's exact settings over 835 deltas from the committed dictionary history. Brotli's size edge held at 7.9%, and zstd's decode lead came out at 2.1x.
     </p>
     <p>
-      <strong>Decode still scales with the size of the file it rebuilds,</strong> so making the
-      delta smaller never makes the decode gap smaller. At 2.1x, though, the gap is a few
-      microseconds. dcb saves 55 bytes per response and costs 3.9 µs more to decode, which breaks
-      even at about 113 Mbps on a laptop. Below that dcb wins. On a phone that decodes 3x slower,
-      the line drops to about 38 Mbps. dcz still ships, and on these numbers dcb would edge it on
-      most connections, by microseconds a response.
+      <strong>Decode still scales with the size of the file it rebuilds,</strong> so shrinking the delta doesn't shrink the decode gap. That gap is now a few microseconds. dcb saves 55 bytes per response and costs 3.9 µs more to decode, so it breaks even at about 113 Mbps on a laptop, or about 38 Mbps on a phone that decodes 3x slower. Below those speeds, dcb wins.
     </p>
     <!-- /dict-measured:prose -->
     <p>
-      On July's numbers this looked lopsided toward dcz, and on these it tips slightly toward dcb.
-      The size table favours brotli by more than it ever did, and the decode gap <span class="claim" data-claim="compression-decode-gap" title="Verified 2026-11-26: the page's size and decode tables, commit 065a92bb">no longer</span>
-      outweighs it.
+      On July's 8.3x this looked lopsided toward dcz. The new numbers tip slightly toward dcb, because the decode gap <span class="claim" data-claim="compression-decode-gap" title="Verified 2026-11-26: the page's size and decode tables, commit 065a92bb">no longer</span> outweighs brotli's smaller deltas. dcz still ships, though dcb would edge it on most connections by microseconds a response.
     </p>
     <p>
-      dcz's framing is the tidier of the two as a bonus. The dictionary hash rides in a Zstandard
-      <em><a class="term" data-t="skippable-frame" href="https://www.rfc-editor.org/rfc/rfc8878.html#name-skippable-frames" title="A block inside a zstd stream that carries extra data and is marked so every decoder steps over it without reading it." rel="external">skippable frame</a></em>, which is valid zstd, so any conforming decoder steps over it
-      without special handling. dcb needs bespoke treatment of its 36-byte prefix.
+      dcz also has simpler framing. The dictionary hash rides in a Zstandard <em><a class="term" data-t="skippable-frame" href="https://www.rfc-editor.org/rfc/rfc8878.html#name-skippable-frames" title="A block inside a zstd stream that carries extra data and is marked so every decoder steps over it without reading it." rel="external">skippable frame</a></em>, which is valid zstd, so any conforming decoder steps over it without special handling. dcb needs custom code to handle its 36-byte prefix.
     </p>
     <p>
-      Cloudflare runs a live demo of the mechanism at
-      <a href="https://canicompress.com" rel="external">canicompress.com</a>: a 94KB mock <a class="term" data-t="single-page-application" href="https://en.wikipedia.org/wiki/Single-page_application" title="A web app that loads one page and then rewrites it with JavaScript as you move around, instead of fetching new pages." rel="external">SPA</a>
-      bundle redeployed every minute, each version delivered as a delta against the one before.
-      Running its curl recipe from this laptop gave 95,425 bytes raw, 21,702 through <a class="term" data-t="gzip" href="https://en.wikipedia.org/wiki/Gzip" title="The oldest compression format every browser accepts for web pages. It's fast and universal, and its files come out larger than brotli's or zstd's." rel="external">gzip</a>, and
-      <strong>134 as dcz</strong>. That is 162x under gzip. It lands in the same couple of
-      hundred bytes as a change to this site's far smaller stylesheet, because a delta is priced
-      by what changed rather than by what the file weighs.
+      Cloudflare runs a live demo at <a href="https://canicompress.com" rel="external">canicompress.com</a>: a 94KB mock <a class="term" data-t="single-page-application" href="https://en.wikipedia.org/wiki/Single-page_application" title="A web app that loads one page and then rewrites it with JavaScript as you move around, instead of fetching new pages." rel="external">SPA</a> bundle redeployed every minute as a delta against the previous build. Running its curl recipe from this laptop gave 95,425 bytes raw, 21,702 through <a class="term" data-t="gzip" href="https://en.wikipedia.org/wiki/Gzip" title="The oldest compression format every browser accepts for web pages. It's fast and universal, and its files come out larger than brotli's or zstd's." rel="external">gzip</a>, and <strong>134 as dcz</strong>.
     </p>
     <p>
-      The two do the work in different places. Cloudflare's edge holds the dictionary and computes
-      each delta on demand, so the encoder runs per request; here the build computes it once and
-      the Worker only has to pick the right file. The demo lands on dcz too, which is some outside
-      evidence for the call above.
+      That's <data value="21,702 bytes gzip vs 134 bytes dcz (161.96x)">162x</data> smaller than gzip. It lands close to this site's 116-byte stylesheet delta because delta size tracks the diff, even on a 95,425-byte bundle.
+    </p>
+    <p>
+      Cloudflare's edge holds the dictionary and computes each delta on demand, so the encoder runs on every request. Here the build computes each delta once, and the Worker only picks the matching file. Cloudflare's demo also ships dcz.
     </p>
 
-    <h2>One more over-generalization</h2>
+    <h2>Dictionary compression in Node's zlib</h2>
     <p>
-      Dictionary compression is unreachable from Node's <a class="term" data-t="zlib" href="https://en.wikipedia.org/wiki/Zlib" title="A widely used compression library. Node.js names its built-in compression module after it, and that module also covers brotli and zstd." rel="external">zlib</a>, so the deltas started life as a
-      workstation script with committed artifacts. That sentence was true of brotli. I applied it
-      to zstd without checking, and <code>zstdCompressSync</code> takes a <code>dictionary</code>
-      option. It also beats shelling out to the CLI: 116 bytes against 120.
+      I assumed Node's <a class="term" data-t="zlib" href="https://en.wikipedia.org/wiki/Zlib" title="A widely used compression library. Node.js names its built-in compression module after it, and that module also covers brotli and zstd." rel="external">zlib</a> lacked dictionary compression, so the deltas started as a workstation script with committed artifacts. That limit only applied to brotli, because <code>zstdCompressSync</code> already took a <code>dictionary</code> option. Node's encoder also beat shelling out to the CLI: 116 bytes against 120.
     </p>
     <p>
-      So the deltas moved into the build, which removed the CLI dependency, the committed
-      artifacts, a manual step, and the tripwire that existed to catch you forgetting the manual
-      step. Four things deleted because one assumption got tested. The check that mattered was
-      interop: the foreign <code>zstd -d -D</code> CLI decodes Node's output byte-exact, prefix
-      included, because the real decoder lives in a browser.
+      Moving deltas into the build deleted 4 things: the CLI dependency, the committed artifacts, a manual step, and the check guarding that step. Because browsers decode these deltas in production, I tested interop with <code>zstd -d -D</code>, which decoded Node's output to the exact input bytes, prefix included.
     </p>
     <p>
-      <strong>Update, August 2026:</strong> the brotli half expired too. Node 26 added a
-      <code>dictionary</code> option to brotli
-      (<a href="https://github.com/nodejs/node/pull/61763" rel="external">nodejs/node#61763</a>),
-      so on v26.7.0 a quality-11 compress of a 21 KB target goes from 70 bytes with no dictionary
-      to 18 with one. The limit I over-generalized was accurate about brotli the day I wrote it
-      and is now accurate about neither encoder. So a runtime limit has a shelf life, and the
-      version you measured on belongs in the note next to the measurement.
+      <strong>Update, August 2026:</strong> Node 26 added a <code>dictionary</code> option to brotli (<a href="https://github.com/nodejs/node/pull/61763" rel="external">nodejs/node#61763</a>). On v26.7.0, a quality-11 compress of a 21 KB target drops from 70 bytes to 18 with a dictionary. That limit <span class="claim" data-claim="compression-node-dictionaries" title="Verified 2026-12-15: ran both encoders on Node 26.15.0 with and without a dictionary">no longer</span> holds on either encoder, so I now record the Node version beside any runtime-limit note.
     </p>
 
-    <h2>What shipped</h2>
+    <h2>Shipped wire sizes</h2>
     <table class="cmp">
       <thead><tr><th>asset</th><th>before</th><th>every browser now</th><th>returning Chromium</th></tr></thead>
       <tbody>
@@ -248,23 +180,18 @@
       </tbody>
     </table>
     <p>
-      Roughly 19% off the shell for everyone, and 65x off a CSS change for a returning Chromium
-      visitor. An unplanned side effect: because the Worker now hands over its own brotli, a
-      client offering <code>zstd, br, gzip</code> stops getting the zstd that started this whole
-      investigation.
+      That CSS edit moved <code>luna.css</code> from Table 1's 9,522 and 7,590 bytes to 9,124 and 7,615. Pre-compressed brotli cuts <data value="4,371 of 25,033 bytes (17.5%) across nav.js and luna.css">17.5%</data> off the shipped <code>nav.js</code> and <code>luna.css</code> pair (against 18.9% in Table 1).
+    </p>
+    <p>
+      Deltas cut <data value="7,615 bytes to 116 bytes (65.6x)">65x</data> off that CSS change for returning Chromium visitors. As a side effect, clients offering <code>zstd, br, gzip</code> now get the Worker's brotli and stop receiving Cloudflare's zstd.
     </p>
 
-    <h2>The part that transfers</h2>
+    <h2>Isolating platform limits from your own code</h2>
     <p>
-      Every fact I gathered about the platform was correct. The conclusion I built out of them
-      was wrong. It survived three rounds because each new measurement confirmed a real
-      constraint, just never the one doing the damage. Accumulating true facts
-      feels like converging on a cause.
+      Every platform constraint I measured held up, yet the diagnosis I built from those checks was wrong. That diagnosis survived 3 rounds because each test confirmed a real Cloudflare behavior while my Response wrapper kept dropping <code>encodeBody</code>.
     </p>
     <p>
-      What broke the loop was a test with none of my code in the path. That is the cheap move I
-      should reach for first. The honest version of "it's a platform limit" is a reproduction
-      the platform owner could run. Until you have that, the call is coming from inside the house.
+      I broke the loop by testing 30 bytes with none of my code in the path, and that's the check I should run first next time. Before blaming a platform limit, build a minimal reproduction that the platform owner could run.
     </p>
 
     <section id="luq" aria-label="understanding check"></section>
@@ -278,35 +205,35 @@
       "q": "A Worker reads request.headers.get(\"accept-encoding\") and gets \"gzip, br\". What does that value tell you?",
       "options": [
         {
-          "t": "It describes the EDGE: the runtime normalizes the header to one constant, whatever the client sent.",
+          "t": "It describes the edge: the runtime normalizes the header to 1 constant, whatever the client sent.",
           "ok": true,
-          "why": "Four probes sending identity, br, gzip and br;q=0 all arrived as the same string. Any branch on it always takes the true arm."
+          "why": "All 4 probes sending identity, br, gzip, and br;q=0 arrived as the same string. Any branch on it always takes the true arm."
         },
         {
           "t": "That the client supports gzip and brotli but not zstd, so serving zstd would break it.",
-          "why": "The value is the same no matter what the client sent, including a client that sent identity only. It is not the client's header."
+          "why": "The value is the same no matter what the client sent, including a client that sent identity only. It isn't the client's header."
         },
         {
-          "t": "That the client refused zstd with q=0, so the edge stripped zstd out of the list before the Worker saw it.",
-          "why": "No stripping happened. A client offering zstd, br, gzip produces the identical value, because the runtime replaces the header rather than filtering it."
+          "t": "That the client rejected zstd with q=0, so the edge stripped zstd out of the list before the Worker saw it.",
+          "why": "No stripping happened. A client offering zstd, br, gzip produces the same value because the runtime overwrites the whole header."
         }
       ]
     },
     {
-      "q": "A Worker sets Content-Encoding: br with encodeBody: \"manual\", and the client still receives brotli-inside-brotli. What is the first thing to check?",
+      "q": "A Worker sets Content-Encoding: br with encodeBody: \"manual\", and the client still receives brotli-inside-brotli. What's the first thing to check?",
       "options": [
         {
-          "t": "Whether anything downstream rebuilt the Response, which silently drops the write-only encodeBody.",
+          "t": "Whether anything downstream rebuilt the Response, dropping the write-only encodeBody without warning.",
           "ok": true,
-          "why": "That was the bug here: encodeBody is write-only Response init with no getter, and a security-header wrapper reconstructed every response, so manual never applied anywhere on the site."
+          "why": "That was the bug here: encodeBody is a write-only option in the Response init object, with no getter. A security-header wrapper rebuilt every response, so \"manual\" dropped off every route."
         },
         {
           "t": "Whether the static-assets layer re-compressed the body on its way out of the asset store.",
-          "why": "Worth suspecting, and wrong here. A body built in the Worker with no asset fetch at all still double-encoded, which exonerated that layer."
+          "why": "I suspected that too, and it was wrong. A body built in the Worker with no asset fetch still double-encoded, which ruled out the static-assets layer."
         },
         {
           "t": "Whether the brotli_content_encoding compatibility flag is enabled in the Worker's config.",
-          "why": "It has been on by default since 2024-04-29, so any recent compatibility_date already has it. Not the cause."
+          "why": "It's been on by default since 2024-04-29, so any recent compatibility_date already enables it."
         }
       ]
     },
@@ -316,33 +243,33 @@
         {
           "t": "zstd rebuilds the file about twice as fast, which offsets brotli's smaller delta on fast connections.",
           "ok": true,
-          "why": "Right, though only on fast ones. Across 835 deltas dcb is 7.9% smaller and zstd decodes 2.1x faster, 3.5 µs against 7.3 µs per rebuild. dcb's 55 saved bytes beat the extra decode below about 113 Mbps on a laptop, and below about 38 Mbps on a phone that decodes 3x slower."
+          "why": "Right, though only on fast ones. Across 835 deltas, dcb is 7.9% smaller and zstd decodes 2.1x faster (3.5 µs against 7.3 µs per rebuild). dcb's 55 saved bytes beat the extra decode below about 113 Mbps on a laptop, or about 38 Mbps on a phone that decodes 3x slower."
         },
         {
           "t": "Cloudflare's edge passes dcz through to browsers, and dcb responses get stripped back to plain brotli.",
-          "why": "Both are passed through identically, on all plans. That is exactly why the choice was free to make on engineering grounds."
+          "why": "Cloudflare passes both through unchanged on every plan. That's why the choice came down to wire size and decode speed."
         },
         {
-          "t": "Brotli cannot take a custom dictionary, so the build had no way to produce a dcb delta.",
-          "why": "Brotli does custom dictionaries fine. What it lacked was a dictionary option in Node's zlib, which was a tooling gap rather than a format limit, and node 26 closed even that."
+          "t": "Brotli can't take a custom dictionary, so the build had no way to produce a dcb delta.",
+          "why": "Brotli supports custom dictionaries. Node's zlib only lacked the dictionary option until Node 26 added it."
         }
       ]
     },
     {
-      "q": "Why did the wrong diagnosis survive three rounds of measurement?",
+      "q": "Why did the wrong diagnosis survive 3 rounds of measurement?",
       "options": [
         {
-          "t": "Each round confirmed a real platform constraint, never the one doing the damage.",
+          "t": "Each test confirmed a real platform constraint while my own wrapper caused the bug.",
           "ok": true,
-          "why": "Accept-Encoding normalization and the missing down-convert are both genuinely true. Collecting true facts feels like converging on a cause, which is the trap."
+          "why": "Accept-Encoding normalization and the missing down-convert are both real Cloudflare behaviors. Each check confirmed that platform behavior without testing whether my own wrapper was the culprit."
         },
         {
           "t": "The measurements were unreliable, and local results kept disagreeing with production.",
-          "why": "The opposite. Local matched production byte-for-byte on the failure, which is what made the wrong conclusion so credible."
+          "why": "The measurements were consistent: local matched production on the double-encoding failure, so the wrong diagnosis looked solid."
         },
         {
           "t": "The bug was intermittent, so each test round passed about as often as it failed.",
-          "why": "It was perfectly deterministic: every affected response double-encoded, every time. Determinism did not help, because the reasoning was what was broken."
+          "why": "The failure was deterministic: every affected response double-encoded. Repeatable results didn't help while I was testing the wrong layer."
         }
       ]
     }

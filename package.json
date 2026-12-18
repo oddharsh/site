@@ -106,8 +106,8 @@
     "webmention:eval": "bun tools/webmention-sort-eval.ts"
   },
   "devDependencies": {
-    "@cloudflare/build-output-utils": "1.0.2",
-    "@cloudflare/config": "1.1.1",
+    "@cloudflare/build-output-utils": "1.0.3",
+    "@cloudflare/config": "1.2.0",
     "@jridgewell/sourcemap-codec": "1.6.0",
     "@types/bun": "1.4.5",
     "acorn": "8.19.2",
@@ -141,8 +141,8 @@
     "workerd": "$workerd"
   },
   "catalog": {
-    "miniflare": "https://pkg.pr.new/cloudflare/workers-sdk/miniflare@298cfd5",
-    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@298cfd5"
+    "miniflare": "https://pkg.pr.new/cloudflare/workers-sdk/miniflare@dd77839",
+    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@dd77839"
   },
   "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
 }

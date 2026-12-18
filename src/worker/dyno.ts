@@ -9,8 +9,8 @@ import { span } from "./lib/trace.ts";
 import seed from "./dyno-seed.json" with { type: "json" };
 import { DYNO_PULLS_URL } from "./routes.ts";
 
-// The machine-owned branch. `perf-history.yml` appends one line a night and
-// force-pushes nothing; /garage/dyno only ever reads.
+// The machine-owned branch. `perf-history.yml` appends one line on nights with
+// commits in the last 25 hours and force-pushes nothing; /garage/dyno only ever reads.
 //
 // A BRANCH rather than D1 or a commit to main, and the reason is the repo's own
 // rules rather than preference. `main` carries a ruleset with zero bypass
@@ -244,6 +244,7 @@ export function renderDynoPulls(read) {
   const pending = isPending(read);
   const rows = pending ? PENDING_ROWS : read;
   const empty = !pending && rows.length < 2;
+  const seededOnly = !pending && rows.length >= 2 && rows.every((r) => r.source === "baseline-note");
   const worker = pending ? null : delta(rows, "worker_gzip");
   const dots = "…";
 
@@ -273,20 +274,15 @@ export function renderDynoPulls(read) {
   // unread, so the text below it does not jump when the numbers arrive.
   const callout =
     worker || pending
-      ? `<div class="callout"><b>The worker bundle is the pull worth watching.</b>
-    It went from ${worker ? kib(worker.a).toFixed(0) : dots} to ${worker ? kib(worker.b).toFixed(0) : dots} KiB gzip between ${esc(worker ? worker.from : dots)} and
-    ${esc(worker ? worker.to : dots)}, ${worker ? (worker.pct > 0 ? "up" : "down") : dots} ${worker ? Math.abs(worker.pct).toFixed(0) : dots}%. Somebody found every one of
-    those numbers by tripping over a stale threshold rather than by watching the slope. That drift is the
-    specific failure a per-change check cannot catch and a series can.</div>`
+      ? `<div class="callout"><b>The worker bundle</b> moved from ${worker ? kib(worker.a).toFixed(0) : dots} to ${worker ? kib(worker.b).toFixed(0) : dots} KiB gzip between ${esc(worker ? worker.from : dots)} and
+    ${esc(worker ? worker.to : dots)}, ${worker ? (worker.pct > 0 ? "up" : "down") : dots} ${worker ? Math.abs(worker.pct).toFixed(0) : dots}%.${
+      seededOnly
+        ? " The live nightly series couldn't be read right now, so only the hand-entered points from <code>perf-budget.ts</code> are shown below."
+        : " Earlier jumps only showed up when someone hit a stale threshold. Because per-change checks measure 1 diff at a time, you spot slow drift by plotting the series."
+    }</div>`
       : "";
 
-  return unsafeHtml(`${
-    empty
-      ? `<div class="callout">No pulls recorded yet, or the series could not be read just now. The
-    hand-entered points below come from the baseline history in <code>perf-budget.ts</code>, which is what
-    this page exists to replace.</div>`
-      : ""
-  }
+  return unsafeHtml(`${empty ? `<div class="callout">Fewer than 2 pulls are available right now, so there's no series to plot yet.</div>` : ""}
     ${rows.length ? chart(rows, pending) : ""}
     ${callout}
     <h2>Recent pulls</h2>
@@ -360,15 +356,16 @@ td.src{font-size:var(--text-3xs);color:var(--slate-55)}
 `,
     body: html`
     <h1>How much does this site actually weigh over time?</h1>
-    <p class="lede">A dyno tells you what an engine actually puts down. The spec sheet is a claim; the rollers
-    are a measurement. This one straps the site down every night: a GitHub Action builds <code>main</code>,
-    weighs what would go over the wire, and records a pull.</p>
+    <p class="lede">A dyno measures what an engine puts down on the rollers. Whenever <code>main</code> has
+    commits in the last 25 hours, a nightly GitHub Action weighs the <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Cloudflare Workers</a>
+    bundle (<a class="term" data-t="gzip" href="https://en.wikipedia.org/wiki/Gzip" title="The oldest compression format every browser accepts for web pages. It's fast and universal, and its files come out larger than brotli's or zstd's." rel="external">gzip</a>)
+    plus pages and client assets (<a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">Brotli</a>).
+    It records 1 pull on active nights and skips quiet ones.</p>
     ${mount}
     <p class="dy-fail">The series didn't load. <a href="${PULLS_URL}">${PULLS_URL}</a> has it as plain HTML.</p>
-    <p class="foot">Every number here is deterministic: identical source bytes weigh the same every time, so a
-    flat line means nothing changed rather than that nothing was measured. Sampled figures are deliberately
-    absent, because <code>wrangler check startup</code> read 9.6, 7.6, 6.4 and 16.4&nbsp;ms across bytes nobody
-    touched, and charting that would draw weather. A dyno with a wandering needle is a decoration. Raw series at
+    <p class="foot">Every measured count is deterministic for a given tree and build config (the 4 dashed points
+    come from earlier hand notes). I don't plot sampled timings because <code>wrangler check startup</code> read
+    9.6, 7.6, and 6.4&nbsp;ms across 3 runs on identical bytes (and 16.4&nbsp;ms on a 4th). The raw series is at
     <a href="/garage/dyno.json">/garage/dyno.json</a>.</p>
 `,
     scripts: islandScript(),

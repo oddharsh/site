@@ -14,7 +14,7 @@
       "button.xp-button \"Hover me\"": { "allow": ["dead"], "why": "A specimen: it exists so a pointer can show the system title tooltip beside the CSS one. It does nothing on purpose." }
     },
     "/garage/horizon": {
-      "button#sy-block \"run one 600ms task\"": {
+      "button#sy-block \"run a 600ms task\"": {
         "allow": ["slow"],
         "why": "The demo is a 600 ms task: it blocks on purpose so scheduler.yield() has something to interrupt."
       },

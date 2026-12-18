@@ -66,30 +66,31 @@
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
 <h1>What sorts of sites benefit from HTMX 4?</h1>
-<p class="garage-intro"><a href="https://github.com/bigskysoftware/htmx" rel="external">htmx</a> shipped <a href="https://four.htmx.org/announcements/2026-08-28-htmx-4.0.0-is-released" rel="external">4.0.0</a> on the day this page was written, and it is a real improvement on 2.x: 36,716 bytes <a class="term" data-t="minification" href="https://en.wikipedia.org/wiki/Minification_(programming)" title="Stripping spaces, comments and long names out of code so it downloads smaller and still runs the same." rel="external">minified</a> against 50,917, with the history cache dropped and <code>XMLHttpRequest</code> traded for <code>fetch</code>. The size is the easy question. The one that decides adoption is how much of your existing JavaScript the library can delete, and that turns on whether your code is already shaped like a request and a swap. This site's mostly isn't. So the measurement went to the one page where htmx should have won, and it lost by <data value="2.96x (11,735 bytes of library vs 3,968 saved per submit)">a factor of three</data>.</p>
+<p class="garage-intro"><a href="https://github.com/bigskysoftware/htmx" rel="external">htmx</a> shipped <a href="https://four.htmx.org/announcements/2026-08-28-htmx-4.0.0-is-released" rel="external">4.0.0</a> on August 28, 2026, shrinking from 50,917 bytes in 2.x to 36,716 bytes <a class="term" data-t="minification" href="https://en.wikipedia.org/wiki/Minification_(programming)" title="Stripping spaces, comments and long names out of code so it downloads smaller and still runs the same." rel="external">minified</a>. The release dropped the history cache and replaced <code>XMLHttpRequest</code> with <code>fetch</code>.</p>
+<p>To tell if htmx pays off, compare its download against the JavaScript and response bytes it deletes for each visitor. I wired it into <code>/coffee</code>, the only page here built around server-rendered form submits, and it lost by <data value="2.96x (11,735 bytes of library vs 3,968 saved per submit)">2.96x</data>.</p>
 
-<h2>The library is priced per visitor</h2>
-<p>A <a class="term" data-t="hypermedia" href="https://en.wikipedia.org/wiki/Hypermedia" title="Hypertext extended with images, sound and video; on the web, pages whose links and forms tell the reader what they can do next." rel="external">hypermedia</a> library moves rendering to the server and sends HTML fragments back. That trade is good when a page holds many interactions, because the download amortizes across all of them. It is bad when a page holds one, because the visitor pays the whole library to save one response.</p>
-<p>So the honest unit is bytes per visitor, and the number you need is the count of swaps a single visitor performs. Everything below is that arithmetic, run on real bytes.</p>
+<h2>Bytes per visitor</h2>
+<p>With a <a class="term" data-t="hypermedia" href="https://en.wikipedia.org/wiki/Hypermedia" title="Hypertext extended with images, sound and video; on the web, pages whose links and forms tell the reader what they can do next." rel="external">hypermedia</a> library, the server renders HTML and sends fragments back. That trade pays off when visitors trigger multiple swaps, because the savings compound across requests.</p>
+<p>When a visitor triggers 1 swap, they download the whole library just to shrink 1 response. To decide whether htmx fits a page, track bytes per visitor and swaps per visitor.</p>
 
-<h2>The page htmx was built for</h2>
-<p>This site has 54 documents and 17 client modules, and almost none of it fetches HTML. <code>quiz.js</code> makes zero network requests. So do <code>hoist.js</code>, <code>infotip.js</code>, <code>notepad.js</code> and <code>nav-tray.js</code>. The modules that do fetch read JSON and paint structured interfaces from it, which htmx has no opinion about.</p>
-<p>One surface is different. <code>/coffee</code> is a booking form: two plain <code>method="POST"</code> forms, server-rendered responses, 874 bytes of inline script for the slot picker. Submitting it reloads the document. That is the shape htmx was designed for, so that is where the experiment went.</p>
+<h2>Why /coffee is the test case</h2>
+<p>At commit <code>3f9f2f9f</code>, this site had 54 documents and 17 client modules. Of those 17, 5 made 0 network requests: <code>quiz.js</code>, <code>hoist.js</code>, <code>infotip.js</code>, <code>notepad.js</code>, and <code>nav-tray.js</code>. The modules that hit the network fetched JSON and rendered structured UI, which doesn't follow htmx's HTML-swap model.</p>
+<p><code>/coffee</code> is the exception. It's a booking page with 2 plain <code>method="POST"</code> forms, server-rendered responses, and 874 bytes of inline script for the slot picker. Submitting a form reloads the whole page, so I ran the experiment there.</p>
 
-<h2>What was built</h2>
-<p>htmx 4.0.0 vendored as a client asset, loaded on the booking page alone, outside the shared shell, so the confirmation and decline pages pay nothing. The form keeps its <code>method</code> and <code>action</code> as the no-JavaScript fallback and gains three attributes:</p>
+<h2>The /coffee prototype</h2>
+<p>I vendored htmx 4.0.0 as a standalone client asset and loaded it only on <code>/coffee</code>, outside the shared shell. That keeps it off the confirmation and decline pages. I kept the booking form's <code>method</code> and <code>action</code> as a fallback without JavaScript and added 3 attributes:</p>
 <pre class="hb-code"><code>&lt;form class="book" id="bookform" method="POST" action="/coffee/book" novalidate
       hx-post="/coffee/book" hx-swap="outerHTML" hx-disabled-elt="#submit"&gt;</code></pre>
-<p>The <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Worker</a> grew a branch that answers the body alone when htmx asks for it, and the full document otherwise, which is what a crawler and a visitor with JavaScript off still receive:</p>
+<p>I added a branch to the <a class="term" data-t="cloudflare-workers" href="https://developers.cloudflare.com/workers/" title="Code that runs on Cloudflare's servers around the world and answers each request directly, with no server of the site's own." rel="external">Worker</a> that checks for the <code>HX-Request</code> header. Requests from htmx get just the body fragment. Crawlers and visitors with JavaScript off still get the full document:</p>
 <pre class="hb-code"><code>function bookingReply(req, env) {
   return req.headers.get("HX-Request")
     ? new Response(successFragment(env), { headers: htmlHeaders() })
     : new Response(successPage(env), { headers: htmlHeaders() });
 }</code></pre>
-<p>The build passed with no changes to it. The minifier left htmx byte-identical, since it arrives minified.</p>
+<p>The build passed with no changes. Because htmx already arrives minified, the minifier didn't alter the file.</p>
 
-<h2>The diff</h2>
-<p>Both trees went through <code>bun run perf:snapshot</code>, which self-builds through the <a class="term" data-t="wrangler" href="https://developers.cloudflare.com/workers/wrangler/" title="Cloudflare's command-line tool for developing, configuring and deploying Workers." rel="external">wrangler</a> dry run and reports <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">Brotli</a> q11, the quality the edge serves. Base is <code>3f9f2f9f</code>. Every number here is deterministic, so an unchanged file produces no row at all.</p>
+<h2>Size diff from perf:snapshot</h2>
+<p>I ran <code>bun run perf:snapshot</code> on both branches against base commit <code>3f9f2f9f</code>. It runs a <a class="term" data-t="wrangler" href="https://developers.cloudflare.com/workers/wrangler/" title="Cloudflare's command-line tool for developing, configuring and deploying Workers." rel="external">wrangler</a> dry run and measures sizes at <a class="term" data-t="brotli" href="https://en.wikipedia.org/wiki/Brotli" title="A compression algorithm from Google built for the web. It ships with a built-in dictionary of common web text, which helps on small files." rel="external">Brotli</a> q11, the compression level the edge serves.</p>
 <div class="hb-scroll"><table class="hb-table">
   <thead><tr><th>category</th><th>base</th><th>head</th><th>delta</th></tr></thead>
   <tbody>
@@ -100,10 +101,10 @@
     <tr><td>dictionary deltas</td><td colspan="2">110 deltas, 498.41 KiB</td><td class="hb-dim">no change</td></tr>
   </tbody>
 </table></div>
-<p>The page bytes hold still because <code>/coffee</code> is rendered by the Worker rather than staged as a file, so its markup lives in the bundle. The whole cost is one new asset.</p>
+<p>Static page bytes didn't change because the Worker renders <code>/coffee</code> at request time, so its markup lives in the Worker bundle (+0.09 KiB gzip). Visitors download 1 new asset: 11.46 KiB of <code>htmx.js</code>.</p>
 
-<h2>What the swap actually buys</h2>
-<p>This is htmx doing its job well. The confirmation response stops being a document and becomes a pane:</p>
+<h2>Response bytes saved per submit</h2>
+<p>With htmx, the Worker drops the page shell and sends only the confirmation markup:</p>
 <div class="hb-scroll"><table class="hb-table">
   <thead><tr><th>POST /coffee/book</th><th>raw</th><th>gzip</th><th>Brotli q11</th></tr></thead>
   <tbody>
@@ -112,14 +113,14 @@
     <tr class="hb-total"><td>saved per submit</td><td>16,486</td><td>4,810</td><td>3,968</td></tr>
   </tbody>
 </table></div>
-<p><data value="3,968 of 4,187 bytes (Brotli q11)">95%</data> off the wire on that response. If the argument were only about response size, htmx would win this page outright.</p>
+<p>That cuts <data value="3,968 of 4,187 bytes (Brotli q11)">95%</data> off the confirmation response (3,968 of 4,187 Brotli bytes). On response size alone, htmx wins this page.</p>
 
-<h2>The arithmetic that closes it</h2>
-<p>11,735 bytes of library against 3,968 bytes saved per submit is a break-even at <b>2.96 submits per visitor</b>. A booking form is submitted at most once, so the third submit never arrives.</p>
-<p>Move the sliders. The library is a first-visit cost, because the asset is cached afterwards, and the saving lands on every submit whether or not the visitor is new. Those two facts are the whole model, and they are enough to find the region where htmx wins.</p>
+<h2>Break-even math</h2>
+<p>Dividing 11,735 library bytes by 3,968 bytes saved per submit puts break-even at <b>2.96 submits per visitor</b>. Visitors submit a booking form at most once, well short of 3.</p>
+<p>You can test the tradeoff below. Visitors download the library on their first visit and cache it after that. Every form submit saves 3,968 bytes on both new and repeat visits.</p>
 <div class="hb-demo">
   <div class="hb-controls">
-    <label for="hb-book">visitors who submit the form <output id="hb-book-out">4%</output></label>
+    <label for="hb-book">visits that submit the form <output id="hb-book-out">4%</output></label>
     <input type="range" id="hb-book" min="0" max="100" value="4" step="1">
     <label for="hb-repeat">visits that are repeat visits <output id="hb-repeat-out">15%</output></label>
     <input type="range" id="hb-repeat" min="0" max="100" value="15" step="1">
@@ -131,27 +132,31 @@
       <div class="hb-bar-row"><span class="hb-bar-label">saved</span><span class="hb-bar hb-bar-save" id="hb-bar-save"></span><span class="hb-bar-num" id="hb-save"></span></div>
     </div>
     <p class="hb-verdict" id="hb-verdict"></p>
-    <p class="hb-legend">Per 1,000 visits, Brotli bytes. Library cost is 11,735 per first visit; saving is 3,968 per submit. The booking rate would have to pass <span id="hb-cross">the crossover</span> for htmx to pay for itself at the current repeat rate.</p>
+    <p class="hb-legend">Per 1,000 visits, Brotli bytes. Library cost is 11,735 per first visit; saving is 3,968 per submit. The submit rate would have to pass <span id="hb-cross">the crossover</span> for htmx to pay for itself at the current repeat rate.</p>
   </div>
 </div>
-<p>The default positions are a guess about a personal booking page, and they are the part of this page you should distrust most. The site records no funnel for <code>/coffee</code>, so the 4% is an estimate. Drag it and see how far it has to go.</p>
+<p>The default slider values (4% booking rate, 15% repeat visits) are my guess for a personal booking page. I don't track a funnel for <code>/coffee</code>, so drag both sliders to see where the bars cross.</p>
 
-<h2>Three reasons the rest of the site is worse</h2>
-<p>The booking page is htmx's best case here. The surfaces that carry the actual JavaScript are worse, for reasons that have nothing to do with the library's quality.</p>
-<h3>Rendering would move onto the scarcest resource</h3>
-<p>htmx returns HTML fragments, so every swap is Worker CPU. This account runs on the Workers free tier, where CPU under sustained load is what has actually taken surfaces down here: a signature fan-out across 28 probes clamped requests at 10 ms and blacked out <a href="/lens">the lens</a> for a window in August. Client rendering off a payload already in memory costs the platform nothing.</p>
-<h3>The caching model runs the other way</h3>
-<p>The photo tooltips read <code>/images/exif.json</code>, which is 55,674 bytes raw and <b>2,764 Brotli</b>, warmed once when the browser goes idle, and it carries the metadata for all 158 photographs. Under htmx that becomes 158 separate fragment requests, one per hover, each one a Worker invocation and a <a class="term" data-t="round-trip-time" href="https://en.wikipedia.org/wiki/Round-trip_delay" title="One request travelling to a server plus its reply coming back; the time this takes is the round-trip time." rel="external">round trip</a>. The site front-loads bytes into assets that go nearly free on the second visit, which is the opposite bet.</p>
-<h3>Boosted navigation is slower than what already ships</h3>
-<p>Every document here names a <a class="term" data-t="speculation-rules" href="https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API" title="A browser API where a page lists links the browser may fetch or fully render ahead of time, so the next page appears instantly on click." rel="external">speculation ruleset</a> at <code>moderate</code> eagerness in a <code>Speculation-Rules</code> header, so the next page is rendered before the click lands. <code>hx-boost</code> is a fetch on click, which is strictly later. The cross-document <a class="term" data-t="view-transitions" href="https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API" title="A browser API that animates the change between two views or two pages by snapshotting the old one and morphing into the new." rel="external">View Transition</a> was removed from this site in July for the same reason. htmx 4 also drops the history cache and refetches on back navigation, where the browser's own <a class="term" data-t="bfcache" href="https://developer.mozilla.org/en-US/docs/Glossary/bfcache" title="The back/forward cache: the browser keeps a page frozen in memory when you leave, so Back or Forward restores it instantly with its state intact." rel="external">bfcache</a> restores the page with its state in place.</p>
+<h2>3 constraints on the rest of the site</h2>
+<p><code>/coffee</code> is htmx's best match on this site. Using htmx on the pages with heavier client JavaScript runs into 3 constraints from how this site is hosted and cached.</p>
+<h3>CPU limits on the Workers free tier</h3>
+<p>On every htmx swap, the Worker renders HTML and spends server CPU. This site runs on the Workers free tier, where CPU limits already caused an August outage.</p>
+<p>A signature fan-out across 28 probes hit the 10 ms CPU clamp and took <a href="/lens">the lens</a> offline. Rendering on the client from an in-memory payload uses 0 Worker CPU.</p>
+<h3>Batch caching vs. per-hover fragments</h3>
+<p>Photo tooltips read <code>/images/exif.json</code>, which holds metadata for all 158 photographs in 55,674 raw bytes (<b>2,764 bytes Brotli</b>). The browser warms that file once while idle.</p>
+<p>Serving tooltips with htmx would split 1 cached file into up to 158 fragment requests, 1 per hover. Each hover would trigger a Worker invocation and a network <a class="term" data-t="round-trip-time" href="https://en.wikipedia.org/wiki/Round-trip_delay" title="One request travelling to a server plus its reply coming back; the time this takes is the round-trip time." rel="external">round trip</a>.</p>
+<h3>Prerendering and bfcache vs. hx-boost</h3>
+<p>Every document on this site sends a <code>Speculation-Rules</code> header with a <a class="term" data-t="speculation-rules" href="https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API" title="A browser API where a page lists links the browser may fetch or fully render ahead of time, so the next page appears instantly on click." rel="external">speculation ruleset</a> at <code>moderate</code> eagerness. That prerenders the next page before you click, whereas <code>hx-boost</code> fetches only after the click.</p>
+<p>I removed cross-document <a class="term" data-t="view-transitions" href="https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API" title="A browser API that animates the change between two views or two pages by snapshotting the old one and morphing into the new." rel="external">View Transition</a> support in July for the same reason. htmx 4 also dropped its history cache and refetches on Back navigation. The browser's <a class="term" data-t="bfcache" href="https://developer.mozilla.org/en-US/docs/Glossary/bfcache" title="The back/forward cache: the browser keeps a page frozen in memory when you leave, so Back or Forward restores it instantly with its state intact." rel="external">bfcache</a> restores the frozen page with its state intact.</p>
 
-<h2>What the snapshot cannot see</h2>
-<p>A wire-size diff measures files. It cannot measure round trips, and round trips are where the argument above actually lives. So the diff proves the narrow claim, which is that the library is additive on this site's one hypermedia-shaped page, and the three reasons remain unmeasured.</p>
-<p>Two smaller things the experiment left on the table. htmx landed as a plain top-level asset, outside the <a class="term" data-t="content-addressing" href="https://en.wikipedia.org/wiki/Content-addressable_storage" title="Naming each piece of data by a hash of its bytes, so the same content always gets the same name and any change gets a new one." rel="external">content-hashed</a> <code>/a/</code> tier, so it received no <a class="term" data-t="compression-dictionaries" href="https://www.rfc-editor.org/rfc/rfc9842.html" title="A scheme where the browser keeps an earlier copy of a file and the server sends only a compressed difference against it." rel="external">shared-compression dictionary</a> and the delta count held at 110. Giving it that treatment would make repeat visits nearly free and leave the first visit exactly where it is. And the inline slot picker survived untouched, because an <code>aria-pressed</code> toggle and a <code>toLocaleString</code> button label are not requests. Lines of JavaScript this deleted: zero.</p>
+<h2>Limits of the wire-size diff</h2>
+<p>A wire-size diff only measures files, so it can't measure round trips or Worker CPU under load. It proves that htmx adds bytes on <code>/coffee</code>, although I haven't measured the 3 constraints above in a live htmx build.</p>
+<p>I left <code>htmx.js</code> as a plain top-level asset outside the <a class="term" data-t="content-addressing" href="https://en.wikipedia.org/wiki/Content-addressable_storage" title="Naming each piece of data by a hash of its bytes, so the same content always gets the same name and any change gets a new one." rel="external">content-hashed</a> <code>/a/</code> tier, so it got no <a class="term" data-t="compression-dictionaries" href="https://www.rfc-editor.org/rfc/rfc9842.html" title="A scheme where the browser keeps an earlier copy of a file and the server sends only a compressed difference against it." rel="external">shared-compression dictionary</a> and the delta count stayed at 110. Adding dictionary compression would shrink repeat downloads, though the first visit still costs 11,735 bytes.</p>
+<p>I couldn't delete the 874-byte inline slot picker, because an <code>aria-pressed</code> toggle and a <code>toLocaleString</code> button label aren't network requests. The prototype deleted 0 lines of JavaScript.</p>
 
-<h2>What would change the verdict</h2>
-<p>A surface on this site with several swaps per visitor. That is the whole condition. A multi-step form, a filterable list somebody actually pages through, a comment thread: any of those move the submits-per-visitor number above three and the arithmetic flips on its own.</p>
-<p>The finding that would falsify the page is a measurement showing the fragment saving is larger than 3,968 bytes on a real interaction, or a Worker rendering cost near zero under load. The first is easy to imagine on a heavier page than this one. The second is the claim the free-tier CPU ceiling makes hard.</p>
+<h2>When htmx would win here</h2>
+<p>Adding a page where 1 visitor triggers 3 or more swaps would flip the math. A multi-step form, a filterable list that people page through, or a comment thread would clear the 2.96-submit threshold.</p>
+<p>Either of 2 measurements would also falsify this conclusion: a real interaction saving more than 3,968 bytes, or rendering costs on the Worker near 0 under load. A heavier page could produce the first result. The 10 ms CPU clamp on the Workers free tier makes the second hard to reach.</p>
     <section id="luq" aria-label="understanding check"></section>
   </main>
   <div class="xp-statusbar"><span>garage</span><span>watching</span><span>2026-08-28</span></div>
@@ -211,13 +216,13 @@
       verdict.textContent = "Exactly break-even.";
     }
 
-    // The booking rate that would pay for the library at this repeat rate. Above
-    // 100% it needs more than one submit per visitor, which a booking form cannot
+    // The submit rate per visit that would pay for the library at this repeat rate. Above
+    // 100% it needs more than 1 submit per visit, which a booking form cannot
     // produce, so the readout says so rather than printing an unreachable number.
     var needed = (1 - r) * LIB / SAVE;
     cross.textContent = needed > 1
-      ? Math.round(needed * 100) + "%, which is more than one submit per visitor"
-      : Math.round(needed * 100) + "%";
+      ? Math.round(needed * 100) + "% of visits (more than 1 submit per visit)"
+      : Math.round(needed * 100) + "% of visits";
   }
 
   book.addEventListener("input", paint);
@@ -236,93 +241,93 @@
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Three numbers decide this page. Reconstruct them before you close the hood.",
+  "intro": "Test your read of the numbers and tradeoffs on this page before you move on.",
   "questions": [
     {
-      "q": "Break-even came out at 2.96 submits per visitor. Which pair of numbers produces it?",
+      "q": "Break-even came out at 2.96 submits per visitor. Which pair of numbers gives that ratio?",
       "options": [
         {
-          "t": "The library's 11,735 Brotli bytes over the 3,968 each submit saves.",
+          "t": "The library's 11,735 Brotli bytes divided by the 3,968 Brotli bytes saved per submit.",
           "ok": true,
-          "why": "Right. The library is paid once per first visit and the saving arrives once per swap, so their ratio is the number of swaps that repay it."
+          "why": "Right. Visitors download the library once on their first visit and save 3,968 bytes on each submit, so 11,735 / 3,968 = 2.96 submits."
         },
         {
-          "t": "The library's 36,716 raw bytes over the full page's 17,001 raw bytes.",
-          "why": "Those are both real measurements, and they compare a compressed-on-the-wire cost against an uncompressed page. The edge serves Brotli, so mixing the two units gives a ratio that describes no actual visitor."
+          "t": "The library's 36,716 minified bytes divided by the full confirmation page's 17,001 raw bytes.",
+          "why": "Both numbers are uncompressed raw sizes, whereas the edge serves Brotli q11. Dividing by 17,001 also ignores the 515-byte fragment that replaces the full page."
         },
         {
-          "t": "The Worker bundle's 0.09 KiB of growth divided by the saving per submit.",
-          "why": "The bundle delta is the template change, which every visitor pays through the Worker regardless. It is far too small to drive the decision and it is not what the visitor downloads."
+          "t": "The Worker bundle's 0.09 KiB gzip increase over the saving per submit.",
+          "why": "That 0.09 KiB stays on the server in the Worker bundle, so visitors don't download it."
         },
         {
-          "t": "The 11,735-byte library over the full page's 4,187 Brotli bytes.",
-          "why": "4,187 is the whole page in Brotli. The fragment that replaces it still costs 219 bytes, so each submit saves 3,968, and that's the divisor."
+          "t": "The 11,735-byte Brotli library divided by the full page's 4,187 Brotli bytes.",
+          "why": "4,187 bytes is the full page in Brotli, and the replacement fragment still costs 219 bytes. Subtracting the fragment leaves 3,968 bytes saved per submit."
         }
       ]
     },
     {
-      "q": "The htmx fragment is 95% smaller than the full page it replaces. Why doesn't that settle the question in htmx's favour?",
+      "q": "The htmx fragment is 95% smaller than the full confirmation page. Why doesn't that make htmx a net win on /coffee?",
       "options": [
         {
-          "t": "The saving arrives once per submit, and a booking form gets one submit per visitor.",
+          "t": "Each submit saves 3,968 bytes once, and visitors submit a booking form at most once.",
           "ok": true,
-          "why": "Right. A large per-interaction saving is worth little when the interaction happens once. The size of the win and the frequency of the win are separate quantities, and only their product pays for the download."
+          "why": "Right. Per-submit savings only pay off when they repeat across multiple swaps. Multiplying 3,968 bytes by 1 submit falls short of the 11,735-byte library."
         },
         {
-          "t": "Fragments are served uncompressed, so the measured saving overstates the real one.",
-          "why": "Both figures in that table are Brotli q11, the quality the edge actually serves. The 3,968-byte saving is already a compressed comparison."
+          "t": "The Worker serves fragments uncompressed, so the table overstates the real wire savings on each submit.",
+          "why": "Both rows in that table use Brotli q11, which is the compression level the edge serves. The 3,968-byte saving already compares compressed responses."
         },
         {
-          "t": "The Worker still sends the full page alongside the fragment, for crawlers.",
-          "why": "The Worker branches on the HX-Request header and sends one response or the other. Nothing sends both."
+          "t": "The Worker still sends the full page alongside the fragment for crawlers.",
+          "why": "The Worker checks the HX-Request header and returns either the fragment or the full document. No request gets both."
         },
         {
-          "t": "The browser can't cache a fragment, so every repeat visit pays for it in full again.",
-          "why": "Neither response is cached here, and the comparison is a single submit against a single submit. Caching governs the library asset."
+          "t": "Browsers can't cache HTML fragments, so repeat visitors pay for the fragment on every load.",
+          "why": "Neither confirmation reply is cached, and the table already compares 1 submit against 1 submit. Browser caching applies to htmx.js."
         }
       ]
     },
     {
-      "q": "The site serves all 158 photographs' metadata as one 2,764-byte file warmed on idle. What does that example establish about the fragment model?",
+      "q": "The site loads metadata for all 158 photos in 1 idle-warmed 2,764-byte file. What does that show about per-item HTML fragments?",
       "options": [
         {
-          "t": "That one cached batch beats per-item fragments when a visitor touches many items.",
+          "t": "A cached batch file beats per-item fragments when visitors inspect many items.",
           "ok": true,
-          "why": "Right. The current design spends one request covering everything a visitor might hover; the fragment design spends one request per hover. The comparison is a single warm fetch against up to 158 cold ones."
+          "why": "Right. Preloading /images/exif.json spends 1 request upfront for all 158 tooltips a visitor might open. Per-hover fragments spend 1 Worker invocation and 1 round trip per hover, up to 158 times."
         },
         {
-          "t": "That JSON compresses better than HTML, so fragments would cost more bytes.",
-          "why": "The file compresses well because its keys repeat across 158 records, which is a property of the batching rather than of the format. An HTML batch would compress well too."
+          "t": "JSON always compresses better than HTML, so equivalent HTML fragments would use more bytes on the wire.",
+          "why": "The file compresses to 2,764 bytes because the same keys repeat across 158 records. Batching drives that ratio, so a batched HTML file would compress well too."
         },
         {
-          "t": "That the tooltips would break, since htmx can't swap content into a tooltip.",
-          "why": "They would work. The objection is cost: the interface would still render, and it would spend a request and Worker CPU on each hover."
+          "t": "Photo tooltips would stop working because htmx can't swap server fragments into a hover tooltip.",
+          "why": "The tooltips would still render. The drawback is cost, since every hover would trigger a network request and spend Worker CPU."
         },
         {
-          "t": "That htmx can't render EXIF fields without a JSON extension.",
-          "why": "It could render any of it perfectly well. What changes is where the rendering happens and how many times the network is asked."
+          "t": "htmx can't render photo EXIF fields unless you add a separate JSON extension to the page.",
+          "why": "The Worker can render EXIF markup on the server for htmx without any JSON extension. Moving rendering there just adds network round trips and Worker CPU per hover."
         }
       ]
     },
     {
-      "q": "The page argues hx-boost would be slower here than what already ships. What is it competing against?",
+      "q": "This page argues that hx-boost would navigate slower than what already ships here. What's it competing against?",
       "options": [
         {
-          "t": "A speculation ruleset that prerenders the next page before the click.",
+          "t": "A Speculation-Rules header that prerenders the next page before the click.",
           "ok": true,
-          "why": "Right. Boost improves on a full reload and loses to prerendering, because prerendering has already done the work when the click lands. The same reasoning removed this site's cross-document View Transition in July."
+          "why": "Right. hx-boost improves on a cold reload, while prerendering finishes the next page before you click. I removed cross-document View Transition support in July for the same reason."
         },
         {
-          "t": "A service worker that serves every page from its cache before the network.",
-          "why": "The service worker here was retired and is now a small unregister stub. Nothing on this site serves pages from it."
+          "t": "A service worker that intercepts navigation and serves every page from local cache first.",
+          "why": "This site retired its service worker, leaving only a small unregister stub. Pages load from the network or browser caches, bypassing any service worker."
         },
         {
-          "t": "Server-side rendering, which sends the destination page already built on the Worker.",
-          "why": "Both designs end with a server-rendered page. What separates them is when the request happens, which is before the click in one case and after it in the other."
+          "t": "Server-side rendering that builds the destination HTML inside the Worker.",
+          "why": "Both setups deliver server-rendered HTML. The timing differs: speculation rules fetch and render before the click; hx-boost fetches after the click."
         },
         {
-          "t": "The dictionary deltas, which already shrink the next page to a few KiB.",
-          "why": "Dictionary compression shrinks the response, and it still requires the request to be made. Prerendering is what removes the wait."
+          "t": "Shared compression dictionaries that shrink the next page down to a few KiB.",
+          "why": "Compression dictionaries shrink the response, yet the browser still waits on a network request. Prerendering removes that wait on click."
         }
       ]
     },
@@ -330,21 +335,21 @@
       "q": "What result would falsify this page's conclusion?",
       "options": [
         {
-          "t": "A surface here where one visitor performs more than three swaps.",
+          "t": "A page on this site where 1 visitor triggers 3 or more swaps.",
           "ok": true,
-          "why": "Right. The conclusion is arithmetic, so the way to overturn it is a higher swap count. A multi-step form or a list somebody genuinely pages through would do it without any new argument."
+          "why": "Right. Once a visitor triggers 3 or more swaps, the 3,968-byte savings clear the 11,735-byte library cost. A multi-step form or filterable list would flip the math."
         },
         {
-          "t": "A future htmx release that is smaller than 11,735 Brotli bytes.",
-          "why": "It moves the threshold and leaves the shape intact. htmx would have to reach zero for a page with one submit to repay it, and the fragment saving is fixed at 3,968 bytes."
+          "t": "A future htmx release that ships smaller than 11,735 Brotli bytes.",
+          "why": "A smaller library lowers the break-even ratio without flipping a 1-submit page, unless htmx drops under the 3,968-byte saving per submit."
         },
         {
-          "t": "A page where the full document response is larger than 17,001 bytes.",
-          "why": "A heavier page raises the saving per submit, which helps, but the count of submits per visitor is what the conclusion turns on. That is why the correct answer names frequency rather than size."
+          "t": "A page whose full HTML response exceeds 17,001 raw bytes.",
+          "why": "A larger document can raise the saving per submit, yet 1 submit still has to clear 11,735 Brotli bytes. Swap count per visitor is the faster lever."
         },
         {
-          "t": "Discovering that the Worker bundle grew by more than 0.09 KiB.",
-          "why": "The bundle delta is the smallest term in the comparison. Changing it in either direction moves nothing."
+          "t": "A measurement showing that the Worker bundle grew past 0.09 KiB gzip.",
+          "why": "That 0.09 KiB growth in the Worker bundle is server-side code. Changing it doesn't alter the bytes visitors download."
         }
       ]
     }

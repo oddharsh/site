@@ -114,24 +114,19 @@
   <main id="main" class="content prose">
     <h1>How can we better encode our thumbnails? <span class="badge shipped">shipped</span></h1>
     <p class="lede">
-      Every grid thumbnail ends a chain of choices: <em>format,
-      quality, <a class="term" data-t="chroma-subsampling" href="https://en.wikipedia.org/wiki/Chroma_subsampling" title="Storing colour at lower resolution than brightness, since eyes notice brightness detail more. 4:4:4 keeps full colour and 4:2:0 keeps a quarter." rel="external">chroma subsampling</a>, resolution</em>. Here I run one photo through all
-      of them with real byte counts, so you can see the tradeoffs instead of taking them on faith.
-      The actual encoders the site uses (avifenc, zenc/zenjpeg, cwebp, sips) produced the shipped
-      numbers; the corpus study that put zenjpeg in the pipeline is below.
+      Every grid thumbnail comes from 4 choices: <em>format, quality, <a class="term" data-t="chroma-subsampling" href="https://en.wikipedia.org/wiki/Chroma_subsampling" title="Storing colour at lower resolution than brightness, since eyes notice brightness detail more. 4:4:4 keeps full colour and 4:2:0 keeps a quarter." rel="external">chroma subsampling</a>, and resolution</em>.
+      I ran 1 photo through all 4 variables using the site's encoders (<code>avifenc</code>, <code>zenc</code>, <code>cwebp</code>, and <code>sips</code>) so you can inspect the byte counts directly.
     </p>
     <p class="lede" style="margin-top:4px">
-      <b>The verdict shipped:</b> the live pipeline (<code>tools/photos/add-photos.sh</code>)
-      encodes every thumbnail as <a class="term" data-t="avif" href="https://en.wikipedia.org/wiki/AVIF" title="An image format that stores a picture compressed with the AV1 video codec. Every current major browser can display it." rel="external">AVIF</a>-primary + a JPG fallback. The JPG encoder is now
-      <b>zenc</b> (<code>tools/photos/zenc/</code>, a zenjpeg wrapper: hybrid <a class="term" data-t="trellis-quantization" href="https://en.wikipedia.org/wiki/Trellis_quantization" title="An encoder search that tries alternative rounding choices for each block and keeps whichever gives the best trade of file size against error." rel="external">trellis</a> + <a class="term" data-t="progressive-jpeg" href="https://en.wikipedia.org/wiki/JPEG#JPEG_compression" title="A JPEG saved as several passes over the whole image, coarse first, so a browser can show a rough picture before the download finishes." rel="external">progressive</a>
-      scan search) at q84, which retired the from-source <a class="term" data-t="jpegli" href="https://github.com/google/jpegli" title="Google's JPEG library, a drop-in libjpeg replacement that writes ordinary JPEG files smaller than older encoders at the same visual quality." rel="external">jpegli</a> build in 2026-07 for a few percent
-      fewer bytes at equal quality. The corpus comparison that drove that switch is below.
+      <b>What ships:</b> the pipeline (<code>tools/photos/add-photos.sh</code>) encodes each thumbnail as an <a class="term" data-t="avif" href="https://en.wikipedia.org/wiki/AVIF" title="An image format that stores a picture compressed with the AV1 video codec. Every current major browser can display it." rel="external">AVIF</a> primary with a JPEG fallback.
+      The JPEG fallback runs through <b>zenc</b> (<code>tools/photos/zenc/</code>), a <code>zenjpeg</code> wrapper that pairs hybrid <a class="term" data-t="trellis-quantization" href="https://en.wikipedia.org/wiki/Trellis_quantization" title="An encoder search that tries alternative rounding choices for each block and keeps whichever gives the best trade of file size against error." rel="external">trellis</a> with <a class="term" data-t="progressive-jpeg" href="https://en.wikipedia.org/wiki/JPEG#JPEG_compression" title="A JPEG saved as several passes over the whole image, coarse first, so a browser can show a rough picture before the download finishes." rel="external">progressive</a> scan search at q84.
+      It replaced the from-source <a class="term" data-t="jpegli" href="https://github.com/google/jpegli" title="Google's JPEG library, a drop-in libjpeg replacement that writes ordinary JPEG files smaller than older encoders at the same visual quality." rel="external">jpegli</a> build in 2026-07 after the 158-photo corpus benchmark below.
     </p>
 
     <h2>Format showdown</h2>
-    <p class="note">The same detailed color frame at 400&times;266px. PNG holds the lossless
-      baseline; everything below it throws bits away. Eyeball the quality, then read the bytes.
-      <code>b/px</code> = bytes per pixel, the size-density that actually scales.</p>
+    <p class="note">Here's the same color frame at 400&times;266px, with PNG as the lossless baseline.
+      Hover over any card to magnify compression artifacts with the loupe.
+      <code>b/px</code> means bytes per pixel, the size metric that scales across dimensions.</p>
     <div class="enc-grid">
         <figure class="enc-card"><img src="/garage/enc/c-png.png?v=2" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>PNG</b> lossless<span class="enc-sz"><data value="183,013 bytes">178.7 KB</data></span><span class="enc-bpp">1.72 b/px</span></figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/c-sips82.jpg?v=2" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>JPG·sips</b> q82 · 4:2:0<span class="enc-sz"><data value="32,473 bytes">31.7 KB</data></span><span class="enc-bpp">0.31 b/px</span></figcaption></figure>
@@ -146,56 +141,44 @@
         <figure class="enc-card"><img src="/garage/enc/c-av63-444.avif?v=2" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>AVIF</b> q63 · 4:4:4<span class="enc-sz"><data value="11,538 bytes">11.3 KB</data></span><span class="enc-bpp">0.11 b/px</span></figcaption></figure>
     </div>
 
-    <h2>Why the site built jpegli from source (then moved past it)</h2>
-    <p>Look at the two JPEGs above at the shipped quality: <b>system/sips</b> q82 lands at <data value="32,473 bytes">31.7 KB</data>,
-      <b>zenc</b> q84 (the same visual quality) at <data value="16,234 bytes">15.9 KB</data>: <em>~50% fewer bytes</em>.
-      Google's <a href="https://github.com/google/jpegli" rel="external">jpegli</a> first showed the win (re-implement libjpeg, tune it psychovisually); that is
-      why the pipeline shelled out to a from-source <code>cjpegli</code> for years instead of
-      the OS encoder. The site has since moved to <b>zenc/zenjpeg</b> (the corpus study below), which
-      takes another few percent at equal quality. Being a Rust crate, it's dependabot-tracked and
-      builds on any machine with no cmake/ninja toolchain. AVIF beats both, but JPEG still backs up
-      every <code>&lt;img&gt;</code> as the universal fallback, so shrinking it still pays off.</p>
+    <h2>From sips to jpegli to zenc</h2>
+    <p>macOS <b>sips</b> at q82 writes <data value="32,473 bytes">31.7 KB</data>, while <b>zenc</b> at q84 matches its visual quality in <data value="16,234 bytes">15.9 KB</data> (about 50% smaller).
+      Google's <a href="https://github.com/google/jpegli" rel="external">jpegli</a> showed that psychovisual tuning could cut JPEG size in half, so the pipeline compiled <code>cjpegli</code> from source for years.</p>
+    <p>The pipeline now uses <b>zenc</b> (<code>zenjpeg</code>), which trims another 1.6% to 4.1% at equal quality in the corpus run below.
+      Because it's a Rust crate, Dependabot tracks updates and any machine builds it without CMake or Ninja.
+      AVIF beats both encoders, yet every <code>&lt;img&gt;</code> still carries a JPEG fallback, so shrinking that tier still pays off.</p>
 
-    <h2>Zenjpeg won and shipped <span class="badge shipped">shipped</span></h2>
-    <p>"Zenjpg" is a good shorthand, but the crate is published as
-      <a href="https://docs.rs/crate/zenjpeg/latest" rel="external"><code>zenjpeg</code></a>
-      (<a href="https://github.com/imazen/zenjpeg" rel="external">imazen/zenjpeg</a>).
-      It ships no CLI, so the site checks in a small Rust wrapper (<code>tools/photos/zenc/</code>)
-      and the photo Action builds it with cargo; dependabot tracks the pin. That retired the
-      from-source jpegli build in 2026-07. The corpus run below is the evidence that drove the switch.</p>
+    <h2>Shipping zenjpeg as zenc <span class="badge shipped">shipped</span></h2>
+    <p>People often say "zenjpg", while the published crate is <a href="https://docs.rs/crate/zenjpeg/latest" rel="external"><code>zenjpeg</code></a> (<a href="https://github.com/imazen/zenjpeg" rel="external">imazen/zenjpeg</a>).
+      Because it ships with no CLI, I checked in a small Rust wrapper at <code>tools/photos/zenc/</code> that the photo workflow builds with Cargo and tracks with Dependabot.
+      In 2026-07, I replaced the from-source <code>cjpegli</code> build with <code>zenc</code> based on the corpus run below.</p>
 
-    <p class="callout"><b>Corpus verdict (158 photos):</b> the single-fixture read below was a lead,
-      so I ran the whole library through it (112 Fuji X-T50 + 46 Leica frames, resized to the 600px
-      thumbnail tier, each normalized so both encoders and the metric see identical pixels).
-      Across all 158, zenjpeg's realistic mode (hybrid trellis) needs about <b>1.6% fewer bytes</b>
-      than <code>cjpegli -q82 -p2</code> at equal <a class="term" data-t="ssimulacra2" href="https://github.com/cloudinary/ssimulacra2" title="A perceptual image quality score from Cloudinary, built to match how people judge compressed photos. Higher is better, and about 90 is hard to tell from the original." rel="external">SSIMULACRA2</a>; its aggressive mode (hybrid plus a
-      64-candidate scan search) about <b><data value="4.1% fewer bytes (BD-rate)">4%</data></b>. zenjpeg's fast path ties cjpegli. A real win,
-      but a small one on a fallback format AVIF already beats by ~40%.</p>
+    <p class="callout"><b>158-photo corpus summary:</b> I ran all 158 library frames (112 Fuji X-T50 and 46 Leica) at 600px after normalizing each image to identical RGB pixels.
+      At equal <a class="term" data-t="ssimulacra2" href="https://github.com/cloudinary/ssimulacra2" title="A perceptual image quality score from Cloudinary, built to match how people judge compressed photos. Higher is better, and about 90 is hard to tell from the original." rel="external">SSIMULACRA2</a>, zenjpeg hybrid trellis uses <b>1.6% fewer bytes</b> than <code>cjpegli -q82 -p2</code>, and 64-candidate scan search reaches <b><data value="4.1% fewer bytes (BD-rate)">4%</data></b>.
+      The base mode without trellis trails <code>cjpegli</code> by 2.8%, and AVIF already beats JPEG by ~40%.</p>
 
-    <h3>The knobs that matter</h3>
+    <h3>Encoder knobs in zenjpeg</h3>
     <div class="enc-table-scroll">
       <table class="enc-table zen-table">
         <thead><tr><th>knob</th><th>what it changes</th><th>thumbnail read</th></tr></thead>
         <tbody>
-          <tr><td><code>quality</code></td><td>Quantization strength; zenjpeg's scale is jpegli-like and makes no promise of equal bytes.</td><td>Calibrate by output size and ignore the <code>82</code> on the label.</td></tr>
-          <tr><td><code>ChromaSubsampling</code></td><td><code>None</code> = 4:4:4; <code>Quarter</code> = 4:2:0.</td><td>4:2:0 is the likely production candidate, but this first matched run used 4:4:4 because current cjpegli did.</td></tr>
-          <tr><td><code>progressive</code></td><td>Progressive versus baseline JPEG; progressive mode also optimizes <a class="term" data-t="huffman-coding" href="https://en.wikipedia.org/wiki/Huffman_coding" title="A lossless coding method that gives short bit codes to common symbols and longer ones to rare symbols, shrinking the total." rel="external">Huffman</a> coding.</td><td>Use progressive for the jpegli comparison; baseline is a separate decode/compatibility tradeoff.</td></tr>
-          <tr><td><code>ProgressiveScanMode</code></td><td>jpegli script, MozJPEG script, or <code>ProgressiveSearch</code> over 64 scan candidates.</td><td>On the corpus, scan search took the <a class="term" data-t="bd-rate" href="https://arxiv.org/abs/2401.04039" title="Bjøntegaard delta rate: the average share of bytes one encoder saves over another at equal quality, read off their size and quality curves." rel="external">BD-rate</a> from about 1.6% to 4%, at roughly 4&times; hybrid's encode time (13&times; cjpegli).</td></tr>
-          <tr><td><code>auto_optimize(true)</code></td><td>Hybrid trellis: jpegli adaptive quantization plus rate-distortion optimization.</td><td>The mode that actually beats cjpegli (+0.5 SSIMULACRA2 at matched bytes), about 3&times; the base encode time.</td></tr>
-          <tr><td><code>OptimizationPreset</code></td><td><code>Jpegli*</code>, <code>Mozjpeg*</code>, and <code>Hybrid*</code> bundle quant tables, AQ/trellis, scan strategy, and deringing policy.</td><td>Compare named profiles rather than accumulating unexplained flags in the Action.</td></tr>
-          <tr><td><code>deringing(true)</code></td><td>Overshoot deringing around saturated, high-contrast edges; enabled by default for jpegli/hybrid paths.</td><td>Useful protection that saves no bytes: it changed nothing on this photo fixture, so it still needs an edge-heavy test image.</td></tr>
-          <tr><td><code>parallel</code></td><td>Optional Rayon-backed multi-threaded encoding, with restart markers supporting larger-image parallel work.</td><td>Moot at this scale: a 600px frame stays single-threaded, and the 158-photo batch already parallelizes at the job level. The whole library encodes in seconds either way.</td></tr>
+          <tr><td><code>quality</code></td><td>Sets quantization strength on a jpegli-like scale without guaranteeing equal bytes.</td><td>Calibrate by output size and ignore the <code>82</code> on the label.</td></tr>
+          <tr><td><code>ChromaSubsampling</code></td><td><code>None</code> encodes 4:4:4; <code>Quarter</code> encodes 4:2:0.</td><td>4:2:0 is the production fallback choice, though the first single-frame run used 4:4:4 to match current <code>cjpegli</code>.</td></tr>
+          <tr><td><code>progressive</code></td><td>Selects progressive or baseline JPEG and optimizes <a class="term" data-t="huffman-coding" href="https://en.wikipedia.org/wiki/Huffman_coding" title="A lossless coding method that gives short bit codes to common symbols and longer ones to rare symbols, shrinking the total." rel="external">Huffman</a> tables in progressive mode.</td><td>Use progressive to match <code>cjpegli</code>; baseline trades progressive paint for simpler decoding.</td></tr>
+          <tr><td><code>ProgressiveScanMode</code></td><td>Chooses the jpegli script, the MozJPEG script, or <code>ProgressiveSearch</code> over 64 scan candidates.</td><td>On the corpus, scan search moved <a class="term" data-t="bd-rate" href="https://arxiv.org/abs/2401.04039" title="Bjøntegaard delta rate: the average share of bytes one encoder saves over another at equal quality, read off their size and quality curves." rel="external">BD-rate</a> from 1.6% to <data value="4.1% fewer bytes (BD-rate)">4%</data> at 4&times; hybrid encode time (13&times; <code>cjpegli</code>).</td></tr>
+          <tr><td><code>auto_optimize(true)</code></td><td>Enables hybrid trellis: jpegli adaptive quantization plus rate-distortion optimization.</td><td>This mode beats <code>cjpegli</code> by +0.5 SSIMULACRA2 at matched bytes, taking 3&times; base encode time.</td></tr>
+          <tr><td><code>OptimizationPreset</code></td><td><code>Jpegli*</code>, <code>Mozjpeg*</code>, and <code>Hybrid*</code> bundle quant tables, AQ/trellis, scan strategy, and deringing.</td><td>Compare named presets so the workflow doesn't accumulate unexplained flags.</td></tr>
+          <tr><td><code>deringing(true)</code></td><td>Limits ringing around saturated, high-contrast edges (on by default for jpegli and hybrid paths).</td><td>Saves 0 bytes and changed nothing on this photo fixture, so it still needs an edge-heavy test frame.</td></tr>
+          <tr><td><code>parallel</code></td><td>Optional Rayon multi-threading using restart markers for larger images.</td><td>Doesn't help at 600px because a thumbnail stays single-threaded and the 158-photo batch already runs in parallel across jobs.</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h3>Full-corpus read</h3>
-    <p class="note">158 real frames resized to 600px, each normalized to one canonical RGB buffer
-      so both encoders and the metric read identical pixels (the grayscale frames carry a Gray <a class="term" data-t="icc-profile" href="https://en.wikipedia.org/wiki/ICC_profile" title="A block of data in an image file that describes its colour space, so software knows how to turn the stored numbers into real colours." rel="external">ICC</a>
-      that different decoders expand differently, which will fake a quality collapse if you skip
-      this). Quality is <b>SSIMULACRA2</b>, the perceptual metric zenjpeg's own tuning targets,
-      cross-checked with PSNR/SSIM. BD-rate is the average byte difference at equal quality over a
-      5-point sweep; negative means fewer bytes for the same quality. Single thread, Apple Silicon.</p>
+    <h3>158-photo corpus benchmark</h3>
+    <p class="note">I resized 158 frames to 600px and normalized each to 1 canonical RGB buffer so both encoders and the metric read identical pixels.
+      Skipping that step fakes a quality drop on grayscale frames because different decoders expand their Gray <a class="term" data-t="icc-profile" href="https://en.wikipedia.org/wiki/ICC_profile" title="A block of data in an image file that describes its colour space, so software knows how to turn the stored numbers into real colours." rel="external">ICC</a> profiles differently.</p>
+    <p class="note">I measured quality in <b>SSIMULACRA2</b> (the perceptual metric zenjpeg targets) and also ran PSNR and SSIM.
+      BD-rate averages the byte gap at equal quality across a 5-point sweep on 1 Apple Silicon thread; negative values mean fewer bytes.</p>
     <div class="enc-table-scroll">
       <table class="enc-table zen-table zen-results">
         <thead><tr><th>encoder / mode</th><th>BD-rate vs cjpegli 4:2:0</th><th>encode speed</th><th>whole library</th></tr></thead>
@@ -207,35 +190,22 @@
         </tbody>
       </table>
     </div>
-    <p>Read together: zenjpeg's <b>base</b> path is basically cjpegli, a hair slower and a hair larger.
-      The story is the <b>trellis</b>: it buys the byte win by spending
-      3&times; to 13&times; the encode time. At matched bytes that lands as <b>+0.5 SSIMULACRA2</b> (hybrid)
-      to <b>+0.8</b> (scan search), real but below the threshold I would trust without a visual pass.
-      And even the 13&times; mode encodes the whole library in <data value="4.23 s">about 4 seconds</data>, so encode speed does not
-      gate this decision at thumbnail scale.</p>
-    <p class="note"><b>Where this landed:</b> shipped. A 1.6% to <data value="4.1% fewer bytes (BD-rate)">4%</data> win is marginal, and on a JPEG
-      fallback that AVIF already beats by ~40%, the number alone does not force the move. But the site
-      already maintains a whole toolchain for marginally-superior output (jpegli-from-source, the
-      minified build, dependabot on a one-worker repo), so marginal-superior clears the bar here.
-      zenjpeg is
-      <a href="https://docs.rs/crate/zenjpeg/latest" rel="external">AGPL-3.0-or-later (or a $1 startup license)</a>,
-      a paper cut for a build-time encoder whose JPEG output is not a derivative work of it; the Rust
-      wrapper (<code>tools/photos/zenc/</code>) is dependabot-tracked and builds anywhere, no
-      cmake/ninja. So it replaced the from-source <code>cjpegli</code> in the pipeline.</p>
-    <p class="note"><b>The knob I hoped would change the answer, and did not:</b> "encode every photo to a
-      fixed perceptual score instead of a fixed <code>q</code>" would be worth real effort, because a
-      fixed <code>q</code> scatters wildly. On these 158 photos, <code>cjpegli -q84</code> lands anywhere
-      from SSIMULACRA2 66.8 to 85.5. But zenjpeg 0.8.4's score targets (<code>Quality::ApproxSsim2</code>,
-      <code>ApproxButteraugli</code>) are open-loop approximations with no measured loop behind them. Asked for
-      SSIMULACRA2 85, the corpus landed at a mean of 77 with roughly the same spread as fixed <code>q</code>
-      (1 photo of 158 inside &plusmn;2 of the target). It is a relabeled quality scale.
-      The measured closed loop that would actually hold a score is not in the forward encoder in this
-      release. Revisit if that ships.</p>
+    <p>Without trellis, zenjpeg's <b>base</b> mode runs slower (111.9 against 123.5 MP/s) and writes 2.8% more bytes than <code>cjpegli</code>.
+      Hybrid <b>trellis</b> produces those byte savings at 3&times; to 13&times; the encode time.
+      At matched bytes, that yields <b>+0.5 SSIMULACRA2</b> (hybrid) to <b>+0.8</b> (scan search), a gap small enough that I wouldn't trust it without a visual check.</p>
+    <p>Even the 13&times; scan-search mode encodes all 158 photos in <data value="4.23 s">about 4 seconds</data>, so encode speed doesn't block using it for thumbnails.</p>
+    <p class="note"><b>Why I shipped it:</b> a 1.6% to <data value="4.1% fewer bytes (BD-rate)">4%</data> cut is small on its own, especially on a fallback that AVIF already beats by ~40%.
+      This site already keeps a custom toolchain for small gains (minified builds and Dependabot on a single-Worker repo), so a measured 4.1% cut clears my bar.</p>
+    <p class="note">zenjpeg uses <a href="https://docs.rs/crate/zenjpeg/latest" rel="external">AGPL-3.0-or-later (or a $1 startup license)</a>, a minor friction for a build-time tool whose JPEG outputs aren't derivative works.
+      In return, the Rust wrapper (<code>tools/photos/zenc/</code>) builds with Cargo alone, so I switched from <code>cjpegli</code>.</p>
+    <p class="note"><b>Open-loop quality targets didn't hold:</b> fixed <code>q</code> spans SSIMULACRA2 66.8 to 85.5 across these 158 frames (<code>cjpegli -q84</code>), so a fixed perceptual score target would help.
+      In zenjpeg 0.8.4, <code>Quality::ApproxSsim2</code> and <code>ApproxButteraugli</code> run open-loop without measuring the encoded output.
+      When asked for SSIMULACRA2 85, zenjpeg averaged 77 across the corpus (only 1 of 158 photos within &plusmn;2), so I'll revisit this only if closed-loop scoring ships.</p>
 
     <details class="zen-hist">
-      <summary>The single-frame lead that prompted the corpus run</summary>
-      <p class="note">One 400&times;266 color fixture, <code>zenjpeg 0.8.4</code> progressive 4:4:4 vs
-        <code>cjpegli -q82 -p2</code>. Directional only; the corpus above supersedes it.</p>
+      <summary>Single-frame benchmark before the corpus run</summary>
+      <p class="note">This single-frame run (400&times;266) compares <code>zenjpeg 0.8.4</code> progressive 4:4:4 against <code>cjpegli -q82 -p2</code>.
+        These numbers were directional only, and the 158-photo corpus above supersedes them.</p>
       <div class="enc-table-scroll">
         <table class="enc-table zen-table zen-results">
           <thead><tr><th>encoder / mode</th><th>bytes</th><th>SSIM</th><th>PSNR</th></tr></thead>
@@ -249,13 +219,10 @@
       </div>
     </details>
 
-    <h2>Grayscale: drop the chroma planes</h2>
-    <p class="note">A black-and-white Leica frame (400&times;267). In a grayscale image the
-      two chroma planes carry almost nothing, so AVIF <b>4:0:0</b> (luma only) both encodes it
-      honestly and rules out any faint color cast. Dropping to 4:0:0 saves barely any bytes over 4:2:0
-      <em>because nothing lived in those planes to begin with</em>. Correctness is the reason here,
-      since the byte savings are negligible. The pipeline detects <code>sips -g space → Gray</code> and
-      switches to <code>--yuv 400</code>.</p>
+    <h2>Grayscale: 4:0:0 luma only</h2>
+    <p class="note">This black-and-white Leica frame (400&times;267px) carries no color data in its 2 chroma planes.
+      Encoding as AVIF <b>4:0:0</b> (luma only) prevents any faint color cast, though it trims only 98 bytes over 4:2:0 (10,880 to 10,782) because those planes were already empty.
+      The pipeline checks <code>sips -g space</code> for <code>Gray</code> and switches to <code>--yuv 400</code> for accurate grayscale output.</p>
     <div class="enc-grid">
         <figure class="enc-card"><img src="/garage/enc/g-png.png" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>PNG</b> lossless<span class="enc-sz"><data value="52,273 bytes">51.0 KB</data></span><span class="enc-bpp">0.49 b/px</span></figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/g-zc82.jpg" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>JPG·zenc</b> q84<span class="enc-sz"><data value="9,490 bytes">9.3 KB</data></span><span class="enc-bpp">0.09 b/px</span></figcaption></figure>
@@ -263,10 +230,10 @@
         <figure class="enc-card"><img src="/garage/enc/g-av63-400.avif" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>AVIF</b> q63 · 4:0:0<span class="enc-sz"><data value="10,782 bytes">10.5 KB</data></span><span class="enc-bpp">0.10 b/px</span></figcaption></figure>
     </div>
 
-    <h2>Resolution scales bytes ~quadratically</h2>
-    <p class="note">The color frame at three long edges, AVIF q63 vs zenc q84. Doubling the long edge
-      roughly triples the bytes, and AVIF holds a steady <em>~34&ndash;36%</em> lead over JPEG at
-      every size, which is why the grid stays AVIF-primary and small and square.</p>
+    <h2>Resolution and byte scaling</h2>
+    <p class="note">The table below compares AVIF q63 against zenc q84 on the same color frame at 3 long edges.
+      Doubling the edge from 400px to 800px multiplies file size by <data value="3.2x AVIF, 3.3x zenc">more than 3&times;</data>, while AVIF keeps a 34% to 36% lead at all 3 sizes.
+      Because bytes grow that fast, the photo grid ships small square AVIF tiles.</p>
     <table class="enc-table">
       <thead><tr><th>resolution</th><th>AVIF q63</th><th>zenc q84</th><th>AVIF saves</th></tr></thead>
       <tbody>
@@ -276,30 +243,21 @@
       </tbody>
     </table>
 
-    <h2>Progressive is a rendering choice as well as a byte one</h2>
-    <p class="note">Everything above treats <code>progressive</code> as a compression knob: it
-      optimizes Huffman coding, and <code>ProgressiveSearch</code> over 64 scan candidates took the
-      BD-rate from ~1.6% to <data value="4.1% fewer bytes (BD-rate)">~4%</data>. That is only half of what the setting does. Scan order also decides
-      <em>what the viewer sees while the file is still arriving</em>, and on a big enough image that
-      is the entire loading experience rather than a footnote to it. Kornel Lesi&nacute;ski
-      <a href="https://www.youtube.com/watch?v=jTXhYj2aCDU" rel="external">made the case at
-      perf.now() 2018</a>: the same bytes, reordered, show a recognisable picture at a quarter of the
-      file, and it costs nothing, because it needs no extra request and no placeholder tier.</p>
+    <h2>Progressive scans: size and paint order</h2>
+    <p class="note">So far I've treated <code>progressive</code> as a compression setting that optimizes Huffman tables and pushes BD-rate from 1.6% to <data value="4.1% fewer bytes (BD-rate)">4%</data> with 64-candidate scan search.
+      Scan order also controls what visitors see while a multi-megabyte photo downloads.</p>
+    <p class="note">Kornel Lesi&nacute;ski <a href="https://www.youtube.com/watch?v=jTXhYj2aCDU" rel="external">made that case at perf.now() 2018</a>: reordering the same bytes shows a recognizable image after 25% of the download.
+      You get that preview without a second request or a separate placeholder tier.</p>
 
-    <h3>What a scan actually is</h3>
-    <p class="note">A JPEG stores each 8&times;8 block as 64 quantized <a class="term" data-t="dct" href="https://en.wikipedia.org/wiki/Discrete_cosine_transform" title="Discrete cosine transform: math that rewrites a block of pixels as a sum of smooth wave patterns. JPEG stores those wave strengths instead of pixels." rel="external">DCT</a> coefficients: one DC term, the
-      block&apos;s average, and 63 AC terms for finer and finer detail. Baseline writes every block
-      complete in a single pass, top to bottom, so half the file is the top half of the picture.
-      Progressive writes the same coefficients over several passes, each called a <em>scan</em> and
-      each covering the whole frame. A scan header names its channels, a band of coefficients
-      (<code>Ss</code>..<code>Se</code>: DC alone, then coarse AC, then fine) and a bit precision
-      (<code>Ah</code>/<code>Al</code>: the high bits first, the low bits in later refinement scans).
-      Nothing is quantized twice, so the finished pixels match.</p>
-    <p class="note">The <a href="/lwe/encoding#demo-progressive">/lwe/encoding demo</a> takes that last
-      claim off the honour system. <code>jpegtran</code> rewrote the shipped q84 fixture into a baseline
-      file and into libjpeg&apos;s standard 10-scan script without decoding it, all three decode to
-      byte-identical pixels, and a slider hands each cut-off file to <em>your</em> browser&apos;s decoder.
-      The shipped file&apos;s own scan headers read:</p>
+    <h3>How JPEG scans work</h3>
+    <p class="note">A JPEG stores each 8&times;8 pixel block as 64 quantized <a class="term" data-t="dct" href="https://en.wikipedia.org/wiki/Discrete_cosine_transform" title="Discrete cosine transform: math that rewrites a block of pixels as a sum of smooth wave patterns. JPEG stores those wave strengths instead of pixels." rel="external">DCT</a> coefficients: 1 DC value for the block's average, plus 63 AC values for finer detail.
+      Baseline JPEG writes every block complete from top to bottom in 1 pass, so 50% of the file paints the top half of the frame.</p>
+    <p class="note">Progressive JPEG writes those same coefficients across several full-frame passes called <em>scans</em>.
+      Each scan header names its channels, a coefficient band (<code>Ss</code>..<code>Se</code> from DC to fine AC), and bit precision (<code>Ah</code>/<code>Al</code>, high bits before low bits).
+      Because no encoder quantizes the pixels twice, the finished image matches baseline.</p>
+    <p class="note">You can test that in the <a href="/lwe/encoding#demo-progressive">/lwe/encoding demo</a>, where <code>jpegtran</code> rewrote the shipped q84 fixture into baseline and libjpeg's 10-scan script without decoding.
+      All 3 files decode to identical pixels, and the slider feeds truncated slices directly to your browser's decoder.
+      Here are the shipped q84 file's 7 scan headers:</p>
     <table class="enc-table">
       <thead><tr><th>scan</th><th>channels</th><th>carries</th><th>starts at</th></tr></thead>
       <tbody>
@@ -313,87 +271,60 @@
       </tbody>
     </table>
 
-    <p class="note">The three files are also the byte half of the story. A progressive AC scan can code a
-      run of all-zero blocks as one symbol, and each scan carries Huffman tables fitted to its own
-      statistics; refinement scans give some of that back in correction bits. So the libjpeg script
-      lands <b>1.7% over</b> baseline (16,609 against 16,324 bytes) while zenc&apos;s searched order
-      lands <b>0.6% under</b> it (16,234). A smaller progressive file is a property of a good script.</p>
+    <p class="note">Scan scripts also change file size because an AC scan can encode runs of 0-value blocks as 1 symbol and fit dedicated Huffman tables to each pass.
+      Refinement scans spend some of that gain back on correction bits.
+      On this fixture, libjpeg's script lands <b>1.7% over</b> baseline (16,609 against 16,324 bytes), while zenc's searched order lands <b>0.6% under</b> it (16,234 bytes).</p>
 
-    <h3>Chrome paints nothing until every channel has started <span class="badge review">measured</span></h3>
-    <p class="note">Cut a progressive JPEG anywhere and Chromium draws what the coefficients so far
-      imply, missing rows and all, with one exception that decides everything: it paints nothing
-      until Y, Cb and Cr have each begun a scan. The gate is exact to the byte. On the fixture
-      the Cr DC scan header starts at byte 13,753 and its data at 13,763; a prefix ending anywhere up
-      to 13,760 fails to decode, and one ending at 13,765 paints. <code>ImageDecoder</code> fed the
-      same prefixes as a stream agrees, so this is the streaming path a visitor gets, and truncated
-      blobs are a faithful stand-in for it. Measured in Chromium 152; the starred row above is the
-      gate, and the LWE demo shows whether your engine keeps it.</p>
-    <p class="note">zenc&apos;s search scores bytes and nothing else, and at thumbnail size the winning
-      order often sends the whole luma plane before either chroma plane. On the fixture that puts
-      the gate at 84.8%, so the shipped file paints once, at the end, like a slow baseline. Across the
-      library&apos;s 255 colour JPG tiles the gate sits at a median 80% of the file: 99 paint within
-      their first quarter, and the other 156 wait past halfway.</p>
-    <p class="note"><b>On a thumbnail that barely matters.</b> The JPG tile is the fallback most
-      browsers never fetch, and it is small: a median 48.7&nbsp;KB, with the gate at a median
-      19.3&nbsp;KB. A 10-packet initial <a class="term" data-t="congestion-window" href="https://en.wikipedia.org/wiki/TCP_congestion_control#Congestion_window" title="How much data a TCP sender may have in flight before it hears back. Connections usually start at 10 packets and grow as replies arrive." rel="external">congestion window</a> carries about 14&nbsp;KB, so 116 of the 255
-      reach their gate in the opening flight and the rest one round trip later. The scan search is still worth running
-      at this size, purely for the bytes it saves.</p>
+    <h3>Chrome waits for all 3 channels to start <span class="badge review">measured</span></h3>
+    <p class="note">Truncate a progressive JPEG anywhere and Chromium draws the arriving coefficients, with 1 hard gate: it won't paint until Y, Cb, and Cr all start a scan.
+      On this fixture, the Cr DC header starts at byte 13,753 and its data at 13,763.
+      Prefixes up to byte 13,760 fail to decode, while a prefix ending at 13,765 paints.</p>
+    <p class="note">Streaming those same prefixes into <code>ImageDecoder</code> gives the same cutoff, so truncated blobs match what a visitor gets over the network.
+      I measured that cutoff in Chromium 152 (marked with the star above), and the LWE demo tests whether your browser keeps the same gate.</p>
+    <p class="note">Because <code>zenc</code> searches for byte count alone, its winning order at thumbnail size often puts the whole luma plane ahead of both chroma planes.
+      On this fixture, that pushes the paint gate to 84.8%, so the thumbnail paints once near the end like a baseline file.
+      Across all 255 color JPEG tiles, the median gate sits at 80% of the file: 99 paint within the first 25%, and 156 wait past 50%.</p>
+    <p class="note"><b>At thumbnail size, that delay rarely hurts.</b> Most browsers fetch AVIF, and the JPEG fallback tiles have a median size of 48.7&nbsp;KB (median gate at 19.3&nbsp;KB).</p>
+    <p class="note">A 10-packet initial <a class="term" data-t="congestion-window" href="https://en.wikipedia.org/wiki/TCP_congestion_control#Congestion_window" title="How much data a TCP sender may have in flight before it hears back. Connections usually start at 10 packets and grow as replies arrive." rel="external">congestion window</a> carries about 14&nbsp;KB, so 116 of 255 tiles clear the gate in flight 1 and the rest 1 round trip later.
+      Running scan search at this size is still worth it for the byte savings.</p>
+    <p class="note">Paint order matters much more at <a href="/photos">the full-size archive</a> (<code>/images/full/</code>), which serves 1 bare file with no AVIF tier and no <code>&lt;picture&gt;</code> element.
+      The Worker streamed a median 21.6&nbsp;MB progressive JPEG from R2 before moving to progressive JPEG XL in October 2026 (<data value="8.17%">8%</data> smaller on lossless repacks).
+      AVIF can't load incrementally that way: its layered mode caps at 4 stages, paints early only in Chromium, and adds <data value="+6.0% to +10.1% (median across 16 tiles)">6% to 10%</data> bytes on tiles (<a href="#layered-avif">measured below</a>).</p>
+    <p class="note">The grid uses AVIF to keep small tiles light.
+      The 20&nbsp;MB archive used progressive JPEG (and now ships as progressive JPEG XL since October 2026) so full-size photos paint early.</p>
 
-    <p class="note">It matters at <a href="/photos">the full-size archive</a>. <code>/images/full/</code>
-      is the one image surface here with no AVIF tier and no <code>&lt;picture&gt;</code> around it:
-      the worker streams a median 21.6&nbsp;MB progressive JPEG from R2 (since October 2026 as its
-      lossless JPEG XL copy, about 8% smaller), and that single file is the whole payload. That is also the awkward part of the format story, because <b>AVIF
-      can&apos;t do this</b>. Its layered mode caps at four stages, paints early only in
-      Chromium, and is staged rather than incremental the way a JPEG scan script is. On the tiles it
-      costs 6 to 10% more bytes (<a href="#layered-avif">measured below</a>), so nothing here emits
-      it. So the format that wins every byte comparison on this page
-      loses the one property that matters when a single large image <em>is</em> the page. Both are
-      true at once, which is why the grid is AVIF and the archive is a progressive JPEG.</p>
-
-    <h3>A fifth of the archive had the order wrong <span class="badge shipped">fixed</span></h3>
-    <p class="note">The gate applies to the archive too, where it costs seconds. Each of the 258 files
-      was streamed from R2 until every channel had started, giving up at 3&nbsp;MB, then again after
-      the repair below. Each cell is the group&apos;s median first paint, as a share of the file:</p>
+    <h3>Reordering 207 archive scan scripts <span class="badge shipped">fixed</span></h3>
+    <p class="note">That same 3-channel gate hits the archive, where waiting costs seconds.
+      I streamed all 258 files from R2 until every channel started (stopping at 3&nbsp;MB), then repeated the check after rewriting their scan scripts.
+      Each cell shows the group's median first paint as a share of the file:</p>
     <table class="enc-table">
       <thead><tr><th>archive files</th><th>count</th><th>before</th><th>after</th></tr></thead>
       <tbody>
-        <tr><td>colour, all of luma before any chroma</td><td class="num">53</td><td class="num">93.4%</td><td class="num">0.023%</td></tr>
-        <tr><td>colour, zenc&apos;s DC-first script</td><td class="num">154</td><td class="num">3.9%</td><td class="num">0.022%</td></tr>
-        <tr><td>colour, baseline, top rows down</td><td class="num">1</td><td class="num">0.080%</td><td class="num">0.084%</td></tr>
-        <tr><td>colour, JPG original through <code>jpegtran</code></td><td class="num">48</td><td class="num">0.53%</td><td class="num">unchanged</td></tr>
-        <tr><td>grayscale, one channel</td><td class="num">2</td><td class="num">0.34%</td><td class="num">unchanged</td></tr>
+        <tr><td>color, all of luma before any chroma</td><td class="num">53</td><td class="num">93.4%</td><td class="num">0.023%</td></tr>
+        <tr><td>color, zenc's DC-first script</td><td class="num">154</td><td class="num">3.9%</td><td class="num">0.022%</td></tr>
+        <tr><td>color, baseline, top rows down</td><td class="num">1</td><td class="num">0.080%</td><td class="num">0.084%</td></tr>
+        <tr><td>color, JPG original through <code>jpegtran</code></td><td class="num">48</td><td class="num">0.53%</td><td class="num">unchanged</td></tr>
+        <tr><td>grayscale, 1 channel</td><td class="num">2</td><td class="num">0.34%</td><td class="num">unchanged</td></tr>
       </tbody>
     </table>
-    <p class="note">All 53 were HIF re-encodes, and the cause is narrower than &quot;the search picked
-      badly&quot;. zenjpeg trial-encodes two scripts and keeps the smaller: jpegli&apos;s default,
-      which opens with each channel&apos;s DC, and the winner of a mozjpeg-style search, which zenjpeg
-      serializes with luma&apos;s DC and every luma AC scan ahead of chroma&apos;s DC. On 53 of 207
-      40&nbsp;MP frames the second script won by bytes, and every one of them started colour between 66
-      and 99% of the file. XT508165 was the worst: 98.4% of 23.8&nbsp;MB, about nine seconds of blank
-      frame on a 20&nbsp;Mbps link before a finished picture appeared in one step. The archive is
-      progressive precisely to avoid that.</p>
-    <p class="note">The repair never decodes a pixel. <code>jpegtran -progressive</code> rewrote the
-      scan script of every HIF archive, all 207, around the same quantized coefficients: collapsing
-      old and new to one baseline encoding gives byte-identical files for every one, each metadata
-      segment survives byte for byte, and <code>djpeg</code> decodes both to the same pixels.
-      mozjpeg&apos;s own search is free to interleave DC, so each file now opens with one scan that
-      starts all three channels, and Chrome&apos;s first paint lands 4 to 6&nbsp;KB in.</p>
-    <p class="note">The bytes split by group. The 53 came out 0.11% smaller. The 154 that already
-      painted by 5% came out 0.27% larger, a median 74&nbsp;KB each, and that was a deliberate trade:
-      74&nbsp;KB more on a ~22&nbsp;MB download to start painting about 800&nbsp;KB sooner. Across all
-      207 the pass costs 0.17%, and <code>add-photos.sh</code> now runs it after zenc on every new
-      HIF.</p>
-    <p class="note">The one baseline file, XT508887, is the camera&apos;s own JPEG, kept on purpose when
-      the HIF archives were re-encoded in July. Fuji writes a single baseline scan with stock Huffman
-      tables, so the same lossless pass made it progressive and 7.4% smaller, 16.4 to 15.2&nbsp;MB,
-      with its first paint at 0.084%.</p>
+    <p class="note">All 53 late-painting files were <a class="term" data-t="heif" href="https://en.wikipedia.org/wiki/High_Efficiency_Image_File_Format" title="An image container format, used by iPhones and by Fujifilm's HIF files, that usually holds HEVC-compressed pictures plus their metadata." rel="external">HIF</a> re-encodes.
+      <code>zenjpeg</code> tests 2 scripts and keeps the smaller: jpegli's default (opening with every channel's DC) and a mozjpeg-style search that writes all luma scans before chroma DC.</p>
+    <p class="note">On 53 of 207 40&nbsp;MP frames, the luma-first script won on bytes, delaying color until 66% to 99% of the file had arrived.
+      <code>XT508165</code> was the worst case: color started at 98.4% of 23.8&nbsp;MB.
+      On a 20&nbsp;Mbps link, the frame stayed blank for about 9 seconds before painting all at once.</p>
+    <p class="note">Fixing all 207 HIF archives required 0 re-encoding because <code>jpegtran -progressive</code> rewrote their scan scripts around the same quantized coefficients.
+      Collapsing old and new versions to baseline produced matching files on all 207 frames, every metadata segment matched, and <code>djpeg</code> decoded identical pixels.
+      Because mozjpeg's search interleaves DC across all 3 channels, Chrome's first paint now lands 4 to 6&nbsp;KB into the download.</p>
+    <p class="note">The 53 late-painting files also shrank by 0.11%.
+      The 154 files that already painted by 5% grew by 0.27% (median 74&nbsp;KB), a trade I accepted on a ~22&nbsp;MB download to paint ~800&nbsp;KB sooner.
+      Across all 207 files the pass adds 0.17%, and <code>add-photos.sh</code> now runs <code>jpegtran</code> after <code>zenc</code> on every new HIF.</p>
+    <p class="note">The 1 baseline file, <code>XT508887</code>, was the camera's own JPEG kept during the July re-encode.
+      Fuji writes 1 baseline scan with stock Huffman tables, so the same lossless pass made it progressive and 7.4% smaller (16.4 to 15.2&nbsp;MB), with first paint at 0.084%.</p>
 
-    <h3>What the archive tier actually costs</h3>
-    <p class="note">The archive is a second encode: a HIF is decoded to lossless PNG, then re-encoded
-      at <code>q100 4:2:2</code>. Scored against that decode with SSIMULACRA2, one 7728&times;5152
-      frame reads <data value="88.15 SSIMULACRA2">~88</data>, which looks alarming for <em>q100</em> until you sweep it. It is simply where
-      JPEG tops out on 40&nbsp;MP of sensor grain, and the metric is harsh on exactly the
-      high-frequency noise JPEG discards first.</p>
+    <h3>Quality loss in the q100 archive</h3>
+    <p class="note">Archiving a HIF creates a second lossy generation: the pipeline decodes the HIF to lossless PNG, then encodes it as JPEG at <code>q100 4:2:2</code>.
+      Scored against that PNG decode in SSIMULACRA2, a 7728&times;5152 frame lands at <data value="88.15 SSIMULACRA2">~88</data>.
+      That looks low for <code>q100</code> until you sweep lower qualities, because JPEG hits its ceiling on 40&nbsp;MP of fine sensor grain that SSIMULACRA2 penalizes heavily.</p>
     <table class="enc-table">
       <thead><tr><th>quality</th><th>SSIMULACRA2</th><th>bytes</th><th>b/px</th></tr></thead>
       <tbody>
@@ -403,23 +334,17 @@
         <tr><td><code>q84</code></td><td class="num">74.26</td><td class="num">7.8 MB</td><td class="num">1.57</td></tr>
       </tbody>
     </table>
-    <p class="note">Two other suspects for that ceiling were checked rather than assumed, and both are clean.
-      Re-encoding at 4:4:4 instead of 4:2:2 scores 88.28 against 88.15, so the chroma round-trip is
-      not the limit and 4:2:2 keeps its ~13% byte saving for free. Flattening the reference to 8-bit
-      first scores 88.08 against 88.15, so the 10-bit&rarr;8-bit step is not the limit either: JPEG is
-      8-bit, and a HIF&apos;s extra depth pays off in the edit.</p>
-    <p class="note">That generation also costs far less than it looks once an image is resized for
-      anywhere else. Comparing a direct downscale of the HIF against a downscale of the archive JPEG,
-      the same pair that reads 88.15 at full resolution reads <b>94.62 at 1080px</b>: averaging ~50
-      source pixels into one washes most encoding artifacts out. Delivery scale forgives the second
-      encode. A 20&nbsp;MB download does not, which is the whole reason the archive is progressive.</p>
+    <p class="note">Neither chroma subsampling nor the 10-bit to 8-bit drop accounts for that ceiling.
+      Re-encoding at 4:4:4 scores 88.28 against 88.15 at 4:2:2, so chroma subsampling isn't the bottleneck and 4:2:2 keeps its ~13% byte saving.
+      Flattening the reference to 8-bit first scores 88.08 against 88.15, so the 10-bit to 8-bit drop isn't the bottleneck either (a HIF's extra bit depth helps during editing).</p>
+    <p class="note">Downscaling for web display narrows that second-generation gap.
+      At 1080px, comparing a direct HIF downscale against the archive JPEG raises SSIMULACRA2 from 88.15 to <b>94.62</b>.
+      Averaging ~50 source pixels into 1 smooths away those grain-level artifacts.</p>
 
-    <h2>Chroma: hold the bytes, then compare <span class="badge shipped">shipped</span></h2>
-    <p class="note">The two AVIF q63 cards in the showdown put 4:4:4 at <data value="11,538 bytes">11.3&nbsp;KB</data> against 4:2:0&apos;s
-      <data value="10,649 bytes">10.4&nbsp;KB</data>, and this page used to conclude from them that full chroma was a byte tax. Those cards
-      hold the <em>quality knob</em> fixed, so the 4:4:4 card also comes out better, and the two halves of
-      that conclusion were never measured at once. The fair comparison fixes the bytes and lets quality
-      move. Scored that way, on the tiles the grid actually serves, the call reverses:</p>
+    <h2>AVIF chroma: 4:4:4 vs. 4:2:0 at matched bytes <span class="badge shipped">shipped</span></h2>
+    <p class="note">In the showdown above, AVIF q63 puts 4:4:4 at <data value="11,538 bytes">11.3&nbsp;KB</data> and 4:2:0 at <data value="10,649 bytes">10.4&nbsp;KB</data>, so I used to treat full chroma as a byte tax.
+      Those cards hold the <em>quality knob</em> fixed, so the 4:4:4 file also scores higher.
+      When you hold bytes fixed and let quality move on the grid's real tiles, 4:4:4 wins:</p>
     <table class="enc-table">
       <thead><tr><th>tier</th><th>shipped 4:2:0</th><th>4:4:4, same bytes</th><th>4:4:4 ahead on</th></tr></thead>
       <tbody>
@@ -428,35 +353,25 @@
         <tr><td>200&times;200</td><td class="num">79.80</td><td class="num">+0.59</td><td class="num">15 of 24</td></tr>
       </tbody>
     </table>
-    <p class="note">SSIMULACRA2 over 24 photos from both cameras, and <a class="term" data-t="butteraugli" href="https://github.com/google/butteraugli" title="Google's perceptual metric that estimates how visible the differences between two images are to a human eye. Lower is better." rel="external">butteraugli</a> agrees on every tier.
-      In bytes, 4:2:0 needs a median <b>2.2% more</b> on the 600 tile to reach 4:4:4&apos;s score.</p>
-    <p class="note"><b>Why more chroma helps when the camera recorded less.</b> Every color original here
-      is 4:2:2, but that describes the 7728&times;5152 frame. A 600px tile is the frame&apos;s centre square
-      reduced 8.6&times;, so each tile pixel averages about four color samples across and nine down, and
-      at its own size the tile carries full color. 4:2:0 then discards half of it in each direction.
-      With no compression at all, halving the color and restoring it scores 93.1 to 93.5 on the three
-      tiles against 96.3 on a crop at native resolution: the downscale is what makes subsampling expensive.
-      It barely costs bytes to keep, because full-resolution color in a reduced photo is smooth, and AV1
-      codes smooth planes for very little.</p>
-    <p class="note">It matters most under red light. Red carries only 0.299 of the brightness in the
-      <a class="term" data-t="bt-601" href="https://en.wikipedia.org/wiki/Rec._601" title="A video standard whose matrix converts red, green and blue into one brightness and two colour channels, with red weighted at 0.299 of brightness." rel="external">BT.601</a> matrix these files signal, so fine detail in a red scene lives mostly in the color planes.
-      One night frame of bare branches against red windows needs <b>35% more bytes</b> at 4:2:0 to match
-      4:4:4.</p>
-    <p class="note">Each layout was scored at the shipped tile&apos;s exact byte count. avifenc&apos;s quality
-      knob moves in steps of a few percent, so every score is interpolated between the two steps on
-      either side of the budget, and the reproduced 4:2:0 tiles matched the shipped ones byte for byte
-      (72 of 72) before anything was compared. <code>tools/photos/avif-chroma-probe.ts</code> reruns it.</p>
+    <p class="note">Those are SSIMULACRA2 scores across 24 photos from both cameras, and <a class="term" data-t="butteraugli" href="https://github.com/google/butteraugli" title="Google's perceptual metric that estimates how visible the differences between two images are to a human eye. Lower is better." rel="external">butteraugli</a> agrees on every tier.
+      On the 600px tile, 4:2:0 needs a median <b>2.2% more bytes</b> to match 4:4:4's score.</p>
+    <p class="note"><b>Why 4:4:4 wins even from 4:2:2 camera originals:</b> 4:2:2 describes the full 7728&times;5152 capture.
+      A 600px tile shrinks the center square by 8.6&times;, so each tile pixel averages about 4 chroma samples horizontally and 9 vertically.
+      At tile size the image carries full color, and 4:2:0 throws away half of it on each axis.</p>
+    <p class="note">Even with 0 compression, halving and restoring chroma drops the 3 tile sizes to SSIMULACRA2 93.1 to 93.5, compared with 96.3 on a native-resolution crop.
+      Keeping 4:4:4 adds few bytes because color in a downscaled photo is smooth, and AV1 codes smooth planes cheaply.</p>
+    <p class="note">The gap widens under red light because red carries only 0.299 of brightness in the <a class="term" data-t="bt-601" href="https://en.wikipedia.org/wiki/Rec._601" title="A video standard whose matrix converts red, green and blue into one brightness and two colour channels, with red weighted at 0.299 of brightness." rel="external">BT.601</a> matrix that these files signal, leaving fine detail in the color planes.
+      On 1 night frame of bare branches against red windows, 4:2:0 needs <b>35% more bytes</b> to match 4:4:4.</p>
+    <p class="note">I scored each layout at the shipped tile's exact byte count by interpolating between adjacent <code>avifenc</code> quality steps.
+      Before running the comparison, the script reproduced all 72 shipped 4:2:0 tiles with 0 differing bytes (<code>tools/photos/avif-chroma-probe.ts</code>).</p>
 
-    <h2>JPEG XL: where it loses, and what it would buy</h2>
-    <p class="note">Safari has decoded <a class="term" data-t="jpeg-xl" href="https://en.wikipedia.org/wiki/JPEG_XL" title="A newer image format from the JPEG committee. It compresses well, decodes in parallel, and can repack an existing JPEG losslessly into a smaller file." rel="external">JPEG XL</a> since version 17, Chrome Canary turned it on by default at
-      155, and Firefox has it on the way. So the format this page never tested needs an answer. It
-      could help this site in three places: replacing the AVIF tiles, repacking the archive JPEGs
-      without loss, or decoding faster. All three were measured.</p>
+    <h2>Testing JPEG XL on tiles and archive</h2>
+    <p class="note">Safari has decoded <a class="term" data-t="jpeg-xl" href="https://en.wikipedia.org/wiki/JPEG_XL" title="A newer image format from the JPEG committee. It compresses well, decodes in parallel, and can repack an existing JPEG losslessly into a smaller file." rel="external">JPEG XL</a> since version 17, Chrome Canary turned it on by default in 155, and Firefox followed.
+      I measured the 3 places it could help this site: replacing AVIF tiles, repacking archive JPEGs losslessly, and decoding faster.</p>
 
-    <h3>The tiles: AVIF wins every one</h3>
-    <p class="note">24 photos from both cameras. Each shipped AVIF tile was first reproduced byte for
-      byte (72 of 72), then JPEG XL was searched onto exactly its byte count, at <code>-e 9</code> with
-      its gaborish and EPF filters off, the best of the settings tried:</p>
+    <h3>Tiles: AVIF beats JPEG XL on all 24 photos</h3>
+    <p class="note">Using 24 photos from both cameras, I reproduced all 72 shipped AVIF tiles with 0 differing bytes.
+      Then I binary-searched JPEG XL at <code>-e 9</code> with gaborish and EPF filters off (its highest-scoring setting) to match each tile's exact byte count:</p>
     <table class="enc-table">
       <thead><tr><th>tier</th><th>AVIF q63 4:4:4</th><th>JPEG XL, same bytes</th><th>JPEG XL ahead on</th></tr></thead>
       <tbody>
@@ -465,27 +380,24 @@
         <tr><td>200&times;200</td><td class="num">81.54</td><td class="num">74.24</td><td class="num">0 of 24</td></tr>
       </tbody>
     </table>
-    <p class="note">SSIMULACRA2, and butteraugli agrees on 70 of the 72. To match the 600 tile, JPEG XL
-      needs a median <b>36.6% more bytes</b> (11% to 58%, over the 22 photos where the search reached a
-      match). Every other setting trailed too: filters on by 6.09, <code>-e 7</code> by 6.53, and
-      modular mode by 4.08, ahead on 2 of 24 by SSIMULACRA2 and on none by butteraugli. Both metrics
-      came out of the JPEG XL project, so if the scoring leans anywhere, it leans toward JPEG XL.</p>
-    <p class="note">These tiles sit at 0.57 to 0.92 bits per pixel, which is AV1&apos;s home ground: its
-      video tools code smooth areas like sky and out-of-focus background for almost nothing. JPEG
-      XL&apos;s published advantage is at higher bitrates, which this page hasn&apos;t measured.</p>
+    <p class="note">Butteraugli matches those SSIMULACRA2 rankings on 70 of 72 tiles.
+      To match the 600px AVIF tile, JPEG XL needs a median <b>36.6% more bytes</b> (11% to 58% across the 22 photos where the search converged).</p>
+    <p class="note">Other JPEG XL settings trailed further: keeping filters on lost by 6.09 points, and <code>-e 7</code> lost by 6.53.
+      Modular mode trailed by 4.08 points, finishing ahead on 2 of 24 photos in SSIMULACRA2 and 0 in butteraugli.
+      Both metrics came out of the JPEG XL project, so any metric bias favors JPEG XL.</p>
+    <p class="note">At 0.57 to 0.92 bits per pixel, AV1's video tools compress smooth skies and out-of-focus backgrounds cheaply.
+      JPEG XL's published lead shows up at higher bitrates, which I haven't measured here.</p>
 
     <h3>The archive: an 8% lossless repack</h3>
-    <p class="note">JPEG XL can repack an existing JPEG and give back the identical file on decode.
-      Twelve archive originals from production (3 Leica Monochrom, 9 X-T50) went from 238.1&nbsp;MB to
-      218.7&nbsp;MB, <b>8.17% smaller</b> (4.45% to 11.27% per file), and all 12 decoded back to the
-      original bytes. <code>-e 9</code> buys about 0.3% more. That&apos;s well under the ~20% usually
-      quoted, probably because every file here already carries optimized Huffman tables and the X-T50
-      ones are <code>q100</code>. Which of the two matters hasn&apos;t been isolated.</p>
+    <p class="note">JPEG XL can repack an existing JPEG and decode back to the original file with 0 differing bytes.
+      Across 12 production archive originals (3 Leica Monochrom and 9 X-T50), repacking cut total size by <b>8.17%</b>, from 238.1&nbsp;MB to 218.7&nbsp;MB (4.45% to 11.27% per file).
+      All 12 decoded back to matching bytes, and <code>-e 9</code> saves about 0.3% more.</p>
+    <p class="note">That's well below the ~20% figure people usually quote, probably because these JPEGs already use optimized Huffman tables and the X-T50 files are <code>q100</code>.
+      I haven't isolated which factor matters more.</p>
 
     <h3>Decode time</h3>
-    <p class="note">Chrome Canary 156 on an M3 Max: <code>createImageBitmap</code> on a fresh Blob,
-      median of 40 runs per tile and 7 per frame, formats interleaved. The 40&nbsp;MP AVIF and lossy
-      JPEG XL files are matched to 3.37&nbsp;MB.</p>
+    <p class="note">I timed <code>createImageBitmap</code> on a fresh Blob in Chrome Canary 156 on an M3 Max, interleaving formats across 40 runs per tile and 7 per 40&nbsp;MP frame.
+      The 40&nbsp;MP AVIF and lossy JPEG XL files both sit at 3.37&nbsp;MB.</p>
     <table class="enc-table">
       <thead><tr><th>format</th><th>600 tile</th><th>40&nbsp;MP frame</th></tr></thead>
       <tbody>
@@ -496,20 +408,17 @@
         <tr><td>JPEG XL, lossless copy of the JPEG</td><td class="num">n/a</td><td class="num">144 ms</td></tr>
       </tbody>
     </table>
-    <p class="note">On a tile everything lands under 5&nbsp;ms, so the format costs a visitor nothing
-      there. At 40&nbsp;MP JPEG XL is fastest because it decodes in parallel: the image is cut into
-      independent blocks. libjxl took 1.5 to 1.9&nbsp;s on one thread for the same frame and about
-      0.25&nbsp;s on all of them, so the lead is spare cores and should narrow on a machine with fewer.
-      The two filters run while decoding, which is why switching them off speeds it up. The archive
-      JPEG is slowest of all, since Chrome appears to decode a progressive JPEG on one thread.</p>
-    <p class="note">Hardware AV1 decoding doesn&apos;t change any of this. The color tiers are 4:4:4,
-      which is AV1&apos;s High profile, and most consumer hardware decoders implement only Main
-      (4:2:0). As far as I know, Chrome and Firefox decode AVIF in software with dav1d anyway.</p>
+    <p class="note">Every format decodes a 600px tile in under 5&nbsp;ms, so decode time isn't a bottleneck there.
+      At 40&nbsp;MP, JPEG XL leads because it splits the frame into independent blocks and decodes them across cores.
+      <code>libjxl</code> took 1.5 to 1.9&nbsp;s on 1 thread versus about 0.25&nbsp;s across all cores, so that gap should narrow on machines with fewer spare cores.</p>
+    <p class="note">Turning off JPEG XL's 2 decode-time filters cuts decode from 151&nbsp;ms to 88&nbsp;ms.
+      The progressive archive JPEG finishes last at 716&nbsp;ms because Chrome appears to decode progressive JPEGs on 1 thread.</p>
+    <p class="note">Hardware AV1 decoding doesn't change those results.
+      The color tiles use 4:4:4 (AV1 High profile), while most consumer hardware decoders only support Main profile (4:2:0).
+      As far as I know, Chrome and Firefox decode AVIF in software with <code>dav1d</code> anyway.</p>
 
-    <h3>What paints before the download finishes</h3>
-    <p class="note">The progressive section above says AVIF can&apos;t render incrementally. Measured:
-      a server sent Chrome the first part of a 40&nbsp;MP file and held the connection open, and a
-      screenshot recorded what had painted.</p>
+    <h3>Partial-download rendering</h3>
+    <p class="note">To test progressive rendering directly, I had a local server stream the start of a 40&nbsp;MP file to Chrome, hold the connection open, and screenshot what painted:</p>
     <table class="enc-table">
       <thead><tr><th>format</th><th>first paint</th><th>after that</th></tr></thead>
       <tbody>
@@ -521,14 +430,11 @@
         <tr><td>AVIF (what the tiles ship)</td><td>only when complete</td><td></td></tr>
       </tbody>
     </table>
-    <p class="note">The screenshots were 400&times;600, where a 1:8 preview already looks nearly final, so
-      the early frames would read blurrier full-screen.</p>
+    <p class="note">I took those screenshots at 400&times;600px, where a 1:8 preview already looks close to sharp, so early frames would look blurrier full-screen.</p>
 
     <h3 id="layered-avif">Layered AVIF on the tiles <span class="badge review">measured</span></h3>
-    <p class="note">That table tried layered AVIF on the archive. The tiles are the AVIF that actually
-      ships, so the question was asked again there. A layered AVIF stores a small first layer, then
-      the real image coded as a prediction from it, the way video codes a P-frame. Three recipes ran on
-      16 shipped 600px tiles, each held to the shipped tile&apos;s SSIMULACRA2 so only the bytes move:</p>
+    <p class="note">A layered AVIF stores a small base layer followed by the full image predicted from it, much like a video P-frame.
+      I ran 3 layered recipes across 16 shipped 600px tiles, matching each tile's shipped SSIMULACRA2 so only file size moved:</p>
     <table class="enc-table">
       <thead><tr><th>recipe</th><th>layer 0 ends at</th><th>bytes at the same quality</th></tr></thead>
       <tbody>
@@ -537,80 +443,54 @@
         <tr><td><code>--layered</code>, 1/4-scale preview</td><td class="num">566 B (3.1%)</td><td class="num">+7.3%</td></tr>
       </tbody>
     </table>
-    <p class="note">Each cell is the median of the 16. The <code>--progressive</code> preset costs most
-      because its first layer is a full-size frame at quality 2. The 1/8 recipe comes from
-      <a href="https://jakearchibald.com/2025/present-and-future-of-progressive-image-rendering/" rel="external">Jake
-      Archibald&apos;s post on progressive rendering</a>.</p>
-    <p class="note">The held-open server then asked what each engine paints. Chrome 156 draws layer 0 the
-      moment its last byte lands: on three tiles, nothing one byte earlier and a blur exactly at the
-      boundary, for both recipes. WebKit 27.2, the engine inside Safari, decodes the same file and
-      paints nothing until the final byte, like a single-layer AVIF. Firefox wouldn&apos;t launch on
-      this machine the day of the test; Jake reports the same Chromium-only result.</p>
-    <p class="note"><b>So the tiles stay single-layer.</b> The median tile in the sample is
-      19&nbsp;KB. A preview would cost every visitor about 6% more bytes so Chrome can show a coloured
-      blur until the rest arrives, and Safari would pay the same bytes for nothing. Shipping it would
-      also re-mint every <code>/i/</code> URL. If Safari or Firefox starts painting layer 0
-      (<a href="https://github.com/web-platform-tests/interop/issues/1459" rel="external">an Interop 2027
-      proposal</a> asks for it), the trade changes and the tiles are worth testing again.</p>
+    <p class="note">Each cell is the median across the 16 tiles.
+      The <code>--progressive</code> preset costs the most (+10.1%) because its first layer encodes a full-size frame at quality 2.
+      The 1/8-scale recipe comes from <a href="https://jakearchibald.com/2025/present-and-future-of-progressive-image-rendering/" rel="external">Jake Archibald's post on progressive rendering</a>.</p>
+    <p class="note">Next, I streamed those layered files from the held-open server to check browser behavior.
+      Chrome 156 painted layer 0 as soon as its final byte arrived (tested on 3 tiles: blank 1 byte earlier, blurred preview right at the boundary).
+      WebKit 27.2 (Safari) stayed blank until the final byte, and Firefox wouldn't launch that day (Jake also reports Chromium-only support).</p>
+    <p class="note"><b>The tiles stay single-layer.</b> On a median 19&nbsp;KB tile, a preview layer adds 6% more bytes so Chrome can flash a blur while Safari gains nothing.
+      It would also re-mint every <code>/i/</code> URL, though I'll retest if Safari or Firefox adds layer-0 painting under the <a href="https://github.com/web-platform-tests/interop/issues/1459" rel="external">Interop 2027 proposal</a>.</p>
+    <p class="note"><b>JPEG XL decision on tiles:</b> thumbnails stay AVIF because every browser that decodes JPEG XL also decodes AVIF, and AVIF wins at thumbnail bitrates.
+      The JPEG fallback only serves browsers without AVIF, which rules out JPEG XL there too.</p>
+    <p class="note">The archive was JPEG XL's best fit: a lossless repack is <data value="8.17%">8%</data> smaller, decodes <data value="4.97x (716 ms to 144 ms)">5&times;</data> faster in Chrome, and still paints early.
+      At first I skipped it because serving JPEG XL at a <code>.jpg</code> URL meant mismatched downloads, 2 R2 objects per photo, and an <code>Accept</code> cache split.</p>
+    <p class="note"><b>Update (2026-10-07): the archive now ships as JPEG XL.</b> Chrome 155 shipped JPEG XL the day before, and dropping the duplicate JPEG to serve <code>.jxl</code> directly removed all 3 objections.
+      Each original now lives in R2 as <code>&lt;stem&gt;.jxl</code> at its own URL, with 301 redirects from the old <code>.jpg</code> links and no <code>Accept</code> cache split.</p>
+    <p class="note">Every upload checks with <code>cmp</code> that <code>djxl</code> rebuilds the original JPEG with 0 differing bytes.
+      The tradeoff is browser support: older browsers can't open full-size originals (Safari before 17, Chrome before 155, and Firefox before 158, which enabled JPEG XL on 2026-10-13).</p>
 
-    <p class="note"><b>Where this lands: nothing changes.</b> The tiles stay AVIF. Every browser that
-      decodes JPEG XL also decodes AVIF, and AVIF wins at these sizes, so a JPEG XL
-      <code>&lt;source&gt;</code> would either never be picked or make the tiles worse. The JPG
-      fallback only reaches browsers without AVIF, which rules JPEG XL out there too. The archive is
-      the one real opening: a lossless copy would be <data value="8.17%">8%</data> smaller, decode about 5&times; faster in
-      Chrome, and still paint early. It wasn&apos;t shipped at first, because a visitor saving the
-      original would get JPEG XL bytes behind a <code>.jpg</code> link, and serving it meant two R2
-      objects per photo and a cache keyed on <code>Accept</code>.</p>
-    <p class="note"><b>Update, 2026-10-07: the archive is JPEG XL now.</b> Chrome 155 shipped JPEG XL
-      the day before, and both objections came from keeping the JPEG. Each original now lives in R2
-      as <code>&lt;stem&gt;.jxl</code> only, under its own URL, so a saved file is named for what it
-      holds and nothing varies on <code>Accept</code>. The JPEG survives: <code>djxl</code>
-      rebuilds it byte for byte, which every upload proves with <code>cmp</code> before it lands. The
-      old <code>.jpg</code> links answer 301. The cost is a browser without JPEG XL, which can&apos;t
-      open an original: Safari before 17, Chrome before 155, and Firefox before 158, which turned
-      JPEG XL on 2026-10-13.</p>
-
-    <h3>Two files called <code>.jxl</code></h3>
-    <p class="note">Moving the archive taught one thing the byte tables above couldn&apos;t: a
-      <code>.jxl</code> holds something different depending on what went in. A JPEG goes in with its
-      own DCT coefficients. cjxl keeps them, adds a 602-byte reconstruction box (<code>jbrd</code>),
-      and <code>djxl -J</code> hands back the original file, every byte of it.</p>
-    <p class="note">A HIF carries HEVC and an AVIF carries AV1, each with its own transforms and
-      block sizes, so neither leaves coefficients JPEG XL can adopt and no lossless repack exists.
-      cjxl won&apos;t even open either file (<code>Getting pixel data failed</code>), because it
-      reads neither container.</p>
-    <p class="note">So the HIF goes through sips to a 16-bit PNG first, and what comes out is a new
-      lossy encode at a distance somebody has to choose. (The site keeps no AVIF originals, so for
-      AVIF the refusal is all I checked.)</p>
+    <h3>2 files called <code>.jxl</code></h3>
+    <p class="note">A <code>.jxl</code> file stores different internals depending on its source format.
+      Given a JPEG, <code>cjxl</code> keeps its DCT coefficients and adds a 602-byte <code>jbrd</code> reconstruction box so <code>djxl -J</code> can rebuild every byte of the original.</p>
+    <p class="note">A HIF holds HEVC and an AVIF holds AV1, so neither carries JPEG coefficients that JPEG XL can repack losslessly.
+      <code>cjxl</code> can't read either container and exits with <code>Getting pixel data failed</code>.</p>
+    <p class="note">To convert a HIF, the pipeline decodes it to a 16-bit PNG via <code>sips</code> and runs a new lossy JPEG XL encode at a chosen distance.
+      (I don't keep AVIF originals, so I only verified that <code>cjxl</code> won't open AVIF directly.)</p>
     <div class="enc-table-scroll">
       <table class="enc-table jx-table">
         <thead><tr><th></th><th>from a JPEG</th><th>from a HIF (or an AVIF)</th></tr></thead>
         <tbody>
-          <tr><td>cjxl reads</td><td>the <code>.jpg</code> itself</td><td>decoded pixels, since it can&apos;t open a <code>.HIF</code> or an <code>.avif</code></td></tr>
-          <tr><td>keeps</td><td>the JPEG&apos;s coefficients: 8 bits, 4:2:2 chroma, 8&times;8 blocks</td><td>the HIF&apos;s full depth, recoded in JPEG XL&apos;s own XYB colour space</td></tr>
-          <tr><td>costs</td><td>nothing against the JPEG</td><td>one new lossy generation</td></tr>
-          <tr><td>way back</td><td><code>djxl -J</code> rebuilds the JPEG byte for byte</td><td>none: <code>-J</code> refuses, and a plain <code>djxl x.jpg</code> quietly writes a fresh 12.7&nbsp;MB JPEG</td></tr>
-          <tr><td>metadata</td><td>rides inside the JPEG</td><td>copied from the HIF by exif-sooc, because sips keeps 40 of 75 tags and drops every Fujifilm maker note</td></tr>
+          <tr><td>cjxl reads</td><td>the <code>.jpg</code> itself</td><td>decoded pixels, because it can't open <code>.HIF</code> or <code>.avif</code> files</td></tr>
+          <tr><td>keeps</td><td>the JPEG's coefficients (8-bit, 4:2:2 chroma, 8&times;8 blocks)</td><td>the HIF's full bit depth, recoded in JPEG XL's XYB color space</td></tr>
+          <tr><td>costs</td><td>0 quality loss against the JPEG</td><td>1 new lossy generation</td></tr>
+          <tr><td>way back</td><td><code>djxl -J</code> rebuilds the JPEG with 0 differing bytes</td><td>none: <code>-J</code> fails, and plain <code>djxl x.jpg</code> writes a fresh 12.7&nbsp;MB JPEG</td></tr>
+          <tr><td>metadata</td><td>rides inside the JPEG</td><td>copied from the HIF by <code>exif-sooc</code>, because <code>sips</code> keeps only 40 of 75 tags and drops Fujifilm maker notes</td></tr>
           <tr><td>XT509890</td><td>17.6&nbsp;MB, from a 19.4&nbsp;MB JPEG</td><td>16.0&nbsp;MB, at distance <code>0.179</code></td></tr>
         </tbody>
       </table>
     </div>
-    <p class="note">That asymmetry made the HIF route look like a bargain. Encoding from the HIF skips
-      the <code>q100</code> JPEG, a second lossy generation cut to 8 bits, and the first sweep
-      (2026-10-08) put the saving at 33%.</p>
-    <p class="note">It scored the old archive through <code>djpeg</code>, though, and a visitor never
-      sees that decode. R2 serves the repack, and a JPEG XL decoder rebuilds the same coefficients
-      more precisely: 1.9 to 3.5 SSIMULACRA2 better on 6 of 6 photos. jxl-rs, the decoder Chrome
-      ships, lands within 0.05 of libjxl.</p>
-    <p class="note">The repack decodes better than the JPEG inside it, so the bar had to move.
-      Against the repack as a browser decodes it, 102 HIF archives still shrank when re-encoded
-      from the HIF: <b>9.8%</b> in total, 2.07 to 1.86&nbsp;GB, each winning on both metrics. The
-      other 16 kept their repack, because the smallest encode that beat it was no smaller; R2 has
-      held the new files since 2026-10-16.</p>
-    <p class="note">At 1:1 the two files look the same, which is the whole job of an archive. Below
-      are two 160-pixel crops of XT509890 at full resolution: the HIF, then each file R2 has served
-      for it. Under each file sits its difference from the HIF, multiplied 32 times. The loupe works
-      on all of them.</p>
+    <p class="note">Encoding directly from the HIF skips the 8-bit <code>q100</code> JPEG step, and my first sweep on 2026-10-08 showed a 33% size cut.
+      That sweep scored the old archive through <code>djpeg</code>, which isn't what visitors see.</p>
+    <p class="note">R2 serves the JPEG XL repack, and a JPEG XL decoder reconstructs those coefficients more accurately than <code>djpeg</code>.
+      Across 6 of 6 photos, it scored 1.9 to 3.5 SSIMULACRA2 higher.
+      <code>jxl-rs</code> (Chrome's decoder) lands within 0.05 points of <code>libjxl</code>.</p>
+    <p class="note">Because the repack decodes higher than the raw JPEG, I raised the quality bar to match the browser decode.
+      Against that baseline, 102 HIF archives still shrank when encoded from the HIF, cutting total size by <b>9.8%</b> (2.07 to 1.86&nbsp;GB) while beating the repack on both metrics.
+      The other 16 kept their repack because no smaller direct encode beat it; R2 has served the updated files since 2026-10-16.</p>
+    <p class="note">At 1:1 zoom, both versions look identical.
+      Below are 2 crops of <code>XT509890</code> (160px each) at full resolution: the HIF reference, then each R2 file, with its error map amplified 32&times; underneath.
+      Hover over any crop to inspect it with the loupe.</p>
     <div class="enc-grid jx-grid">
         <figure class="enc-card"><img src="/garage/enc/jx-scaffold-hif.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>HIF</b> the reference</figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/jx-scaffold-from-jpeg.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the JPEG</b> until 10-16<span class="enc-sz">17.6 MB</span></figcaption></figure>
@@ -625,13 +505,11 @@
         <figure class="enc-card jx-err"><img src="/garage/enc/jx-paint-from-jpeg-err.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/jx-paint-from-hif-err.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
     </div>
-    <p class="note">On the scaffold both files miss in the same place, the colour edges along each
-      bar. The yellow paint pulls them apart: there the encode from the HIF moves as much red and
-      green as the repack and far more blue, 2.10 steps RMS against 0.65. That fits XYB, which spends
-      the fewest bits on blue because the eye resolves the least detail there.</p>
-    <p class="note">Both metrics still call the HIF-born file closer, at SSIMULACRA2 93.40 against
-      93.36 and butteraugli 0.143 against 0.189. <code>tools/photos/gen-jxl-source-crops.ts</code>
-      rebuilds the crops from the two R2 files.</p>
+    <p class="note">On the scaffold crop, both files miss along the same color edges on each bar.
+      On the yellow paint crop, the HIF encode shifts about the same red and green as the repack, while shifting more blue (2.10 steps RMS against 0.65).
+      That matches XYB, which allocates the fewest bits to blue because human eyes resolve the least detail there.</p>
+    <p class="note">Both metrics still score the HIF-born file closer to the reference: SSIMULACRA2 93.40 against 93.36, and butteraugli 0.143 against 0.189.
+      <code>tools/photos/gen-jxl-source-crops.ts</code> rebuilds these crops from the 2 R2 files.</p>
 
     <h3 id="archive-sweep">The sweep behind the HIF archives <span class="badge review">measured</span></h3>
     <p class="note">Every published HIF photo went through it, all 119, split by alternating sorted
@@ -670,29 +548,21 @@
       102 onto jixel would take a run of its own. <a href="/garage/ranges">ranges</a> reads these
       same files in pieces through Cloudflare&apos;s cache.</p>
 
-    <h2>What aadhar.sh actually ships</h2>
+    <h2>Shipped encoding pipeline</h2>
     <ul class="enc-ships">
-      <li><b>AVIF primary</b> (<code>q63</code>, <code>4:4:4</code> color / <code>4:0:0</code> gray) +
-        <b>zenc JPG q84</b> (zenjpeg hybrid+scan) as the universal fallback, via <code>&lt;picture&gt;</code>.</li>
-      <li><b>Pre-cropped 600/400/200 squares</b>, metadata-stripped: the file <em>holds exactly</em> the displayed
-        pixels, so no off-square or EXIF bytes ride along.</li>
-      <li><b>4:4:4 over 4:2:0</b> for color, since 2026-09-26: at equal bytes it scores higher on every
-        tile size, because a downscaled photo has full color to keep (the chroma section above).
-        The tiles ship at the same <code>q63</code>, where 4:4:4 lands about 6% heavier across the library
-        (+5.6%, +6.5% and +7.0% on the 600, 400 and 200 tiles) and scores 1.3 to 1.7 higher: the
-        equal-bytes win, plus a deliberate spend on quality. Holding bytes flat would have meant
-        <code>q62</code>, at +0.4% to +1.7% and +0.5 to +1.0.</li>
-      <li><b>Full-res originals in R2 as JPEG XL</b>, one progressive file per photo. A JPG-source
-        original is the camera&apos;s file, rearranged by <code>jpegtran</code> and repacked by cjxl,
-        both lossless, so <code>djxl -J</code> rebuilds it. A HIF photo&apos;s is encoded from the HIF
-        (by cjxl in the October migration, by jixel for photos added since 2026-11-05) at the fewest bytes that beat its old <code>q100 4:2:2</code> JPEG as a browser decodes it.
-        When nothing smaller wins, it stays that JPEG&apos;s repack. The true HEIF originals stay on
-        local disk.</li>
+      <li><b>AVIF primary</b> (<code>q63</code>, <code>4:4:4</code> color / <code>4:0:0</code> gray) plus <b>zenc JPEG q84</b> (zenjpeg hybrid trellis + scan search) as the fallback inside <code>&lt;picture&gt;</code>.</li>
+      <li><b>Pre-cropped 600, 400, and 200px squares</b> with metadata stripped, so each file holds only the displayed pixels and 0 EXIF bytes.</li>
+      <li><b>4:4:4 over 4:2:0</b> for color since 2026-09-26, because downscaled tiles keep full color and 4:4:4 scores higher at equal bytes.
+        Shipping at <code>q63</code> makes tiles ~6% heavier across the library (+5.6%, +6.5%, and +7.0% at 600, 400, and 200px) and raises SSIMULACRA2 by 1.3 to 1.7 points.
+        (Holding bytes flat at <code>q62</code> would give +0.4% to +1.7% bytes and +0.5 to +1.0 points.)</li>
+      <li><b>Full-res originals in R2 as progressive JPEG XL</b> (1 file per photo), while the camera HEIF originals stay on local disk.
+        JPEG-source originals are rearranged with <code>jpegtran</code> and repacked losslessly with <code>cjxl</code>, so <code>djxl -J</code> rebuilds every byte.
+        HIF-source originals encode directly from the HIF (with cjxl in the October migration, with jixel for photos added since 2026-11-05) at the smallest size that beats the old <code>q100 4:2:2</code> browser decode (or keep the repack when nothing smaller wins).</li>
     </ul>
 
     <footer>
       <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a></p>
-      <p><small>shipped byte counts are real output from <code style="font-family:var(--font-mono);font-size:9pt">avifenc · zenc · cwebp · cjxl · sips</code>; the corpus table is a reproducible <code style="font-family:var(--font-mono);font-size:9pt">zenjpeg 0.8.4</code> run.</small></p>
+      <p><small>Shipped byte counts come from <code style="font-family:var(--font-mono);font-size:9pt">avifenc · zenc · cwebp · cjxl · sips</code>; the corpus table is a reproducible <code style="font-family:var(--font-mono);font-size:9pt">zenjpeg 0.8.4</code> run.</small></p>
     </footer>
 
     <hr>
@@ -756,156 +626,156 @@
   "skin": "garage",
   "questions": [
     {
-      "q": "Mouse the loupe over a low-quality JPEG card and a low-quality AVIF card at the same spot. How do the two codecs fail as quality drops?",
+      "q": "Hover the loupe over a low-quality JPEG card and a low-quality AVIF card at the same spot. How do the 2 codecs degrade as quality drops?",
       "options": [
         {
-          "t": "JPEG breaks into hard 8x8 block edges; AVIF fails softer by smoothing fine detail away.",
+          "t": "JPEG breaks into hard 8x8 block seams, while AVIF smooths fine detail away.",
           "ok": true,
-          "why": "That's the signature the loupe magnifies with pixelated rendering: JPEG's DCT grid shows its seams, while AVIF's filtering blurs rather than blocks."
+          "why": "Pixelated magnification in the loupe exposes both failure modes: JPEG's 8x8 DCT grid shows block edges, while AVIF blurs fine detail."
         },
         {
-          "t": "Both degrade the same way since both are block-transform codecs; only the byte counts differ.",
-          "why": "The bytes differ AND the artifacts differ. Put the glass on the q62 zenc card, then the q40 AVIF card: the failure modes look nothing alike."
+          "t": "Both codecs produce identical block artifacts because both use transforms, so only byte counts differ.",
+          "why": "Both byte counts and artifacts differ. Compare the q62 zenc card with the q40 AVIF card under the loupe; their artifacts don't match."
         },
         {
-          "t": "AVIF collapses into blocky mosaics first; JPEG holds its shape but washes the colors out.",
-          "why": "That's the two codecs swapped. Blocking is JPEG's failure mode; AVIF trades fine detail for smoothness instead of showing block seams."
+          "t": "AVIF breaks into blocky mosaics first, while JPEG holds sharp edges and washes out color.",
+          "why": "That swaps the 2 codecs. Hard 8x8 blocking happens in JPEG, while AVIF softens fine detail as quality drops."
         },
         {
-          "t": "The loupe can't show a difference because the browser re-smooths both images when it upscales.",
-          "why": "The glass sets image-rendering to pixelated precisely so the browser's upscaler stays out of it and the encoded pixels read as-is."
+          "t": "The loupe hides codec differences because the browser smooths both files when scaling up.",
+          "why": "The loupe sets image-rendering to pixelated so the browser doesn't blur the upscaled pixels."
         }
       ]
     },
     {
-      "q": "AVIF wins the showdown outright, so why bother with a custom JPEG encoder (zenc/zenjpeg) at all?",
+      "q": "AVIF beats JPEG on every card above, so why does the site run a custom JPEG encoder (zenc) at all?",
       "options": [
         {
-          "t": "A JPEG still backs every thumbnail as the fallback, and zenc roughly halves it versus the system encoder.",
+          "t": "Every thumbnail still ships a JPEG fallback, and zenc cuts its size in half over macOS sips.",
           "ok": true,
-          "why": "15.9 KB (zenc q84) against the system encoder's 31.7 KB at the same visual quality. JPEG is the universal fallback, so shrinking that tier pays even when most browsers take the AVIF."
+          "why": "At matched visual quality, zenc q84 writes 15.9 KB against 31.7 KB from sips. Because every thumbnail keeps a JPEG fallback, halving that tier still saves bytes."
         },
         {
-          "t": "Some detailed color frames come out smaller as JPEG than as AVIF, so the pipeline picks the winner per photo.",
-          "why": "The grid shows AVIF ahead at every quality tried, and the resolution table shows the lead holding at every size. There is no per-photo horse race."
+          "t": "Some detailed color frames come out smaller in JPEG than in AVIF, so the pipeline picks per photo.",
+          "why": "AVIF beats JPEG at every quality in the showdown and holds a 34% to 36% lead at all 3 sizes in the resolution table."
         },
         {
-          "t": "zenc also emits the AVIF tier, so one tool from one Rust build covers both halves of the picture pair.",
-          "why": "zenc (zenjpeg) outputs only JPEG. The AVIF primary comes from avifenc; they are separate encoders in the pipeline."
+          "t": "zenc encodes both AVIF and JPEG, so 1 Rust binary handles both halves of the picture element.",
+          "why": "zenc (zenjpeg) outputs JPEG only. Separate tools build the pair, with avifenc producing the AVIF primary."
         },
         {
-          "t": "The system encoder strips the EXIF fields that the photo grid's hover tooltips still need to read.",
-          "why": "The ships list says the squares are metadata-stripped on purpose, so EXIF bytes ride along in neither encoder's output. The zenc win is bytes, per the shipped-quality cards."
+          "t": "macOS sips strips EXIF fields that the photo grid's hover tooltips need to display.",
+          "why": "The pipeline strips metadata from all square tiles on purpose, so 0 EXIF bytes ride along in either encoder's output. zenc is there for smaller files."
         }
       ]
     },
     {
-      "q": "For black-and-white frames the pipeline encodes AVIF as 4:0:0, luma only. What's the main reason?",
+      "q": "For black-and-white frames, the pipeline encodes AVIF as 4:0:0 (luma only). What's the main reason?",
       "options": [
         {
-          "t": "Correctness: with no chroma planes, a faint color cast is impossible.",
+          "t": "Accuracy: removing the 2 chroma planes makes a faint color cast impossible.",
           "ok": true,
-          "why": "The grayscale cards prove the bytes barely move: 4:2:0 lands at 10.6 KB and 4:0:0 at 10.5 KB, because nothing lived in those planes to begin with. Honest encoding is the reason."
+          "why": "File size moves by 98 bytes between 4:2:0 (10.6 KB) and 4:0:0 (10.5 KB) because empty chroma planes compress to almost 0 bytes. It ships to prevent color casts."
         },
         {
-          "t": "Dropping two of the image's three planes cuts the file size by roughly a third.",
-          "why": "That's the intuition the grayscale grid corrects: empty chroma planes compress to almost zero bytes, so removing them saves almost nothing."
+          "t": "Dropping 2 of the image's 3 color planes cuts the compressed AVIF file by about a third.",
+          "why": "The grayscale cards show 10.6 KB at 4:2:0 versus 10.5 KB at 4:0:0. Empty chroma planes already cost almost 0 bytes."
         },
         {
-          "t": "The encoder reinvests the saved chroma bits into a visibly sharper luma plane.",
-          "why": "Nothing measurable gets reinvested; the two files sit within 0.1 KB of each other. The win is encoding the content honestly and ruling out color casts."
+          "t": "The encoder shifts the saved chroma bits into a visibly sharper luma channel.",
+          "why": "The 2 files sit within 0.1 KB of each other with no measurable luma boost. 4:0:0 ships to encode grayscale cleanly and rule out color casts."
         },
         {
-          "t": "Luma-only AVIF files decode measurably faster when the photo grid loads.",
-          "why": "Decode speed never enters the study; every comparison on this page is bytes and visible quality. The stated reason is correctness."
+          "t": "Luma-only AVIF tiles decode much faster when the photo grid loads.",
+          "why": "The grayscale test compares bytes and color accuracy without timing 4:0:0 decoding. The pipeline switches to 4:0:0 to prevent faint color casts."
         }
       ]
     },
     {
-      "q": "Per the resolution table, what happens to file size when the thumbnail's long edge doubles from 400 to 800?",
+      "q": "In the resolution table, what happens to file size when the thumbnail's long edge doubles from 400px to 800px?",
       "options": [
         {
-          "t": "Bytes roughly triple, and AVIF's ~35% lead over the JPEG holds steady at every size.",
+          "t": "File size grows more than 3x, while AVIF keeps a 34% to 36% lead over JPEG at all 3 sizes.",
           "ok": true,
-          "why": "10.4 KB grows to 33.3 KB for AVIF, with a 34 to 36% lead over zenc at all three sizes. Under 4x because bigger images compress a bit more efficiently, and the steady lead is why the grid stays AVIF-primary, small, and square."
+          "why": "AVIF grows from 10.4 KB to 33.3 KB while keeping a 34% to 36% lead over zenc at all 3 sizes. Growth stays under 4x because larger frames give the encoder more redundancy."
         },
         {
-          "t": "Bytes roughly double, since compressed size tracks the length of the long edge.",
-          "why": "Pixel count grows with the square of the edge, so size grows much faster than the edge does. The table shows about 3x, well past doubling."
+          "t": "File size doubles, because compressed bytes scale linearly with the length of the long edge.",
+          "why": "Pixel count scales with the square of the edge, so file size grows far past 2x. In the table, doubling 400px to 800px multiplies bytes by more than 3x."
         },
         {
-          "t": "Bytes exactly quadruple, in step with the four times larger pixel count.",
-          "why": "Larger images hand the encoder more redundancy to exploit, so growth comes in under the raw pixel ratio: about 3x in the table, off from 4x."
+          "t": "File size quadruples exactly, tracking the 4x jump in total pixel count.",
+          "why": "Larger images give the encoder more redundancy to compress, so byte growth stays below 4x. The table shows 3.2x for AVIF and 3.3x for zenc."
         },
         {
-          "t": "AVIF's lead over JPEG widens with resolution, so large sizes favor AVIF even more.",
-          "why": "The saves column reads 38, 38, 35 percent: a steady lead, wider at no size. The reason to stay small is the byte growth itself."
+          "t": "AVIF's lead over JPEG widens as resolution grows, favoring AVIF even more on big frames.",
+          "why": "The saves column reads 34%, 36%, and 34%, so AVIF's lead stays flat across all 3 sizes. The grid keeps tiles small because bytes grow more than 3x when edge length doubles."
         }
       ]
     },
     {
-      "q": "The camera records 4:2:2 color, yet the AVIF thumbnails ship at full 4:4:4. Why does keeping more chroma than the original had win?",
+      "q": "The camera captures 4:2:2 color, yet the AVIF tiles ship at full 4:4:4. Why does keeping more chroma win?",
       "options": [
         {
-          "t": "A downscaled tile holds full color at its own size, and 4:4:4 scores higher at equal bytes.",
+          "t": "Downscaling gives each tile pixel full color, and 4:4:4 scores higher at matched bytes.",
           "ok": true,
-          "why": "A 600px tile is the frame reduced about 9x, so each tile pixel averages several color samples and 4:2:0 would discard real detail. Scored at the shipped tile's exact byte count, 4:4:4 comes out about 0.5 SSIMULACRA2 ahead on all three tile sizes, and 4:2:0 needs a median 2.2% more bytes to catch up."
+          "why": "Shrinking a 7728x5152 frame to 600px averages about 4 chroma samples across and 9 down per pixel. At matched bytes, 4:4:4 leads by 0.45 to 0.59 SSIMULACRA2 on all 3 tiers."
         },
         {
-          "t": "It doesn't win per byte; the site simply chose to pay about 8% more for better color at q63.",
-          "why": "It wins before any extra byte is spent: at equal bytes 4:4:4 scores 0.45 to 0.59 higher. The shipped tiles do run about 6% heavier at q63, and that buys more quality on top of the free part."
+          "t": "It loses per byte, so the site pays an extra 8% tax at q63 just to keep sharper red edges.",
+          "why": "4:4:4 already leads at equal bytes (+0.45 to +0.59 SSIMULACRA2), while 4:2:0 needs 2.2% more bytes on 600px tiles to match it. Keeping q63 adds ~6% bytes for extra quality on top."
         },
         {
-          "t": "4:4:4 restores the color detail the camera's 4:2:2 recording threw away at capture.",
-          "why": "Nothing can restore what the sensor pipeline never kept. The gain comes from the downscale: averaging many source pixels into one tile pixel leaves full-resolution color at tile size, which 4:2:0 would then halve."
+          "t": "4:4:4 recovers color detail that the camera's 4:2:2 recording discarded at capture time.",
+          "why": "An encoder can't recover detail the camera never recorded. Downscaling averages multiple source pixels into 1 tile pixel, leaving full color at tile resolution that 4:2:0 would halve."
         },
         {
-          "t": "Browsers upsample 4:2:0 chroma badly, so any subsampled AVIF looks smeared on screen.",
-          "why": "The scores come from the reference decoder, with no browser involved. Halving the color and restoring it with no compression at all already costs a tile 6.5 to 6.9 points, so the loss is in the halving itself."
+          "t": "Browsers upsample 4:2:0 badly, smearing subsampled AVIF tiles on screen.",
+          "why": "The reference decoder produced these scores with no browser involved. Halving and restoring chroma with 0 compression already drops tiles to 93.1-93.5 SSIMULACRA2."
         }
       ]
     },
     {
-      "q": "The corpus win is only 1.6% to 4%, on a JPEG fallback AVIF already beats by ~40%. Why did the site ship zenjpeg anyway?",
+      "q": "zenjpeg only saves 1.6% to 4.1% on a JPEG fallback that AVIF already beats by ~40%. Why did it ship?",
       "options": [
         {
-          "t": "The site maintains a whole toolchain for marginally-superior output, and a measured gain clears that bar.",
+          "t": "This site already maintains custom tooling for small wins, and a measured 4.1% cut clears that bar.",
           "ok": true,
-          "why": "Same doctrine as building jpegli from source and minifying the client scripts: on this site marginal-superior is the point. A measured 1.6% (hybrid) to 4% (scan search) at equal quality qualifies. AGPL is a paper cut for a build-time encoder, and the Rust wrapper is dependabot-tracked and builds anywhere."
+          "why": "Like building jpegli from source and minifying client scripts, this site keeps custom tooling when a benchmark proves a gain. zenjpeg's Rust wrapper also builds anywhere without CMake or Ninja."
         },
         {
-          "t": "Because zenjpeg is dramatically smaller than jpegli, which made the switch an obvious call.",
-          "why": "The gap is ~1.6% to 4% fewer bytes at equal quality. It shipped because the site treats a real marginal gain as worth the toolchain."
+          "t": "zenjpeg slashes JPEG sizes by nearly half compared with jpegli, making the switch a huge win.",
+          "why": "The 50% cut was against macOS sips; over cjpegli the gain is 1.6% to 4.1%. That measured gain plus simpler Rust builds justified switching."
         },
         {
-          "t": "Because hybrid trellis is free: it costs nothing extra in encode time over cjpegli.",
-          "why": "It spends 3x to 13x the encode time. That is only seconds for the 158-frame batch, so speed did not gate it, but the cost is real."
+          "t": "Hybrid trellis adds 0 extra encode time over cjpegli, so the extra byte savings come for free.",
+          "why": "Hybrid trellis takes 3x to 13x longer to encode than cjpegli. It still shipped because all 158 thumbnails finish in 4.23 seconds."
         },
         {
-          "t": "Because its closed-loop target makes every photo a consistent SSIMULACRA2, ending the fixed-q scatter.",
-          "why": "That knob (ApproxSsim2) is open-loop in 0.8.4 and did not hold the target on the corpus. The byte win plus the site's craft doctrine were the reasons to ship."
+          "t": "zenjpeg's ApproxSsim2 target locks every photo to 1 SSIMULACRA2 score, ending fixed-q spread.",
+          "why": "In zenjpeg 0.8.4, ApproxSsim2 runs open-loop and landed only 1 of 158 photos within 2 points of the target. The byte savings and simpler builds drove the switch."
         }
       ]
     },
     {
-      "q": "AVIF beats JPEG by ~34-36% at every resolution on this page, and the grid is AVIF-primary because of it. So why isn't the full-size archive at /images/full/ AVIF?",
+      "q": "AVIF beats JPEG by 34% to 36% across the resolution table. Why doesn't the full-size archive at /images/full/ use AVIF?",
       "options": [
         {
-          "t": "At 20 MB the loading order is the whole experience, and AVIF can't paint incrementally like JPEG.",
+          "t": "At 20 MB, progressive rendering controls early paint, and AVIF can't paint incrementally across browsers.",
           "ok": true,
-          "why": "Both facts hold at once. The archive is one bare file with no picture element, so scan order IS the loading experience. AVIF wins every byte comparison here and still loses that property: its layered mode caps at four stages, paints early only in Chromium, and is staged rather than incremental. The grid is AVIF because bytes dominate at 49 KB; the archive is a progressive JPEG, stored since October 2026 as its lossless JPEG XL copy, because rendering order dominates at 20 MB."
+          "why": "Because /images/full/ serves 1 bare file, early paint matters most at 20 MB. Layered AVIF caps at 4 stages, paints early only in Chromium, and adds 6% to 10% bytes on tiles. The grid ships AVIF for smaller tiles, while the archive moved from progressive JPEG to progressive JPEG XL."
         },
         {
-          "t": "AVIF loses its byte advantage at full resolution, so JPEG is simply the smaller file there.",
-          "why": "The resolution table shows the opposite: AVIF holds a steady ~34-36% lead at every size tested. The archive skips AVIF even though AVIF would be smaller."
+          "t": "AVIF loses its compression lead at 40 MP, so JPEG produces smaller files at full camera resolution.",
+          "why": "AVIF holds a steady 34% to 36% lead at every tested size and still compresses well at 40 MP. The archive skips AVIF because it lacks broad progressive rendering."
         },
         {
-          "t": "Browsers cannot decode AVIF above a certain resolution, so a 40 MP frame would need a fallback anyway.",
-          "why": "Every engine that decodes AVIF decodes it at full resolution. The real constraint is progressive rendering."
+          "t": "Browsers cap AVIF decoding below 40 MP, so full-resolution frames would break without a fallback.",
+          "why": "Browsers decode 40 MP AVIF frames fine (228 ms in Chrome Canary 156 on an M3 Max). Progressive rendering is the constraint that ruled AVIF out."
         },
         {
-          "t": "The archive keeps the camera original untouched, and cameras write HEIF or JPEG, never AVIF.",
-          "why": "Half true and still not the reason. A JPG-source original does go up byte-for-byte, but 207 of the 258 archive files are re-encoded from HIF and could have been AVIF. They are JPEG so a 20 MB download paints progressively."
+          "t": "The archive only serves untouched camera originals, and cameras write HEIF or JPEG and never AVIF.",
+          "why": "Only JPEG-source originals go up lossless from the camera. The HIF frames are re-encoded anyway and could have become AVIF, except a 20 MB download needs progressive paint."
         }
       ]
     }
