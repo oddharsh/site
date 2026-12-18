@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { ISLAND_MARKER, island, islandPreload, islandResponse, islandScript } from "../lib/island.ts";
 import { html } from "../lib/html.ts";
 import { handleWhoareyouValues, parseUA, renderWhoareyouPage, renderWhoareyouValues, VALUES_URL } from "../whoareyou.ts";
+import { withSecurityHeaders } from "../lib/security.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 
 test("the island loader is one constant script that checks the marker the response sends", () => {
@@ -148,6 +149,18 @@ test("/whoareyou/values.html names the network from cf.asOrganization and fetche
   const body = await (await handleWhoareyouValues(req, {}, { waitUntil() {} })).text();
   assert.match(body, /ISP \/ ASN<\/dt>\s*<dd>Columbia University \(AS14\)<\/dd>/);
   assert.doesNotMatch(body, /Registered to|Allocated range/);
+});
+
+test("/whoareyou alone lets the browser connect to the 5 RDAP registries", () => {
+  const page = (path) =>
+    withSecurityHeaders(new Response("<!doctype html>", { headers: { "content-type": "text/html; charset=utf-8" } }), path).headers.get(
+      "content-security-policy",
+    );
+  assert.match(
+    page("/whoareyou"),
+    /connect-src 'self' https:\/\/rdap\.arin\.net https:\/\/rdap\.db\.ripe\.net https:\/\/rdap\.apnic\.net https:\/\/rdap\.lacnic\.net https:\/\/rdap\.afrinic\.net;/,
+  );
+  assert.match(page("/privacy"), /connect-src 'self';/);
 });
 
 test("Ladybird is named before the Chrome token it carries for compatibility", () => {

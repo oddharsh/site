@@ -4,6 +4,7 @@ export const control: ControlFile = ({ contract }) => ({
   id: "paint-diff-hashes-the-staged-worker",
   plants:
     "servedHash() skips .build/worker, the bundle wrangler uploads, so a PR that changes only the Worker reads as serving identical bytes and paint:diff never launches Chrome",
+  gotcha: 129,
   mutations: [
     {
       file: "tools/lib/changed-pages.ts",

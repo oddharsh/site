@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { ROOT, assert, readFile, test } from "./contract-shared.ts";
 import { repoFiles } from "../lib/repo-files.ts";
+import { checkedBy } from "../lib/gotchas.ts";
 
 // The gotchas live in docs/GOTCHAS.md and code cites them by number. A number
 // that names two entries, or none, makes every citation of it ambiguous, and
@@ -73,23 +74,7 @@ test("every gotcha reference in the repository resolves to an entry", async () =
 // what fails when the mistake comes back, and each file it names cites the
 // gotcha by number. That second half is what keeps the line honest: delete or
 // rename the check and this fails, where a bare path would go on pointing at a
-// file that no longer checks anything.
-const NOTHING = /^nothing \((judgment|fails loudly|how to measure)\)\.$/;
-const CHECKS = /^`[^`]+`(, `[^`]+`)*\.$/;
-
-/** Every entry's `Checked by:` value, or the problem with it. */
-export function checkedBy(section) {
-  return section.split(/\n(?=\d+\. \*\*)/).flatMap((entry) => {
-    const n = entry.match(/^(\d+)\. \*\*/)?.[1];
-    if (!n) return [];
-    const lines = [...entry.matchAll(/^ +Checked by: (.*)$/gm)].map((m) => m[1]);
-    if (lines.length !== 1) return [{ n, problem: `${lines.length} Checked by lines` }];
-    const [value] = lines;
-    if (NOTHING.test(value)) return [{ n, files: [] }];
-    if (!CHECKS.test(value)) return [{ n, problem: `unreadable Checked by: ${value}` }];
-    return [{ n, files: [...value.matchAll(/`([^`]+)`/g)].map((m) => m[1]) }];
-  });
-}
+// file that no longer checks anything. The reader is tools/lib/gotchas.ts.
 
 test("the Checked by reader takes both forms and refuses everything else", () => {
   const read = (body) => checkedBy(`\n## Gotchas\n\n${body}`);
@@ -104,13 +89,15 @@ test("every gotcha says what checks it, and every named check cites it back", as
   const entries = checkedBy(await gotchaSection());
   // Same floor as above: a reader that stopped matching reads as all clear.
   assert.ok(entries.length >= 30, `only ${entries.length} entries read`);
-  const named = entries.filter((e) => e.files?.length);
+  const named = entries.filter((e) => "files" in e && e.files.length);
   // 26 on 2026-10-14. Fewer means entries were relabelled `nothing`.
   assert.ok(named.length >= 20, `only ${named.length} gotchas name a check`);
 
   const owned = new Set(repoFiles());
-  const problems = entries.filter((e) => e.problem).map((e) => `gotcha ${e.n}: ${e.problem}`);
-  for (const { n, files = [] } of entries) {
+  const problems = entries.flatMap((e) => ("problem" in e ? [`gotcha ${e.n}: ${e.problem}`] : []));
+  for (const e of entries) {
+    if (!("files" in e)) continue;
+    const { n, files } = e;
     for (const file of files) {
       if (!owned.has(file)) {
         problems.push(`gotcha ${n}: ${file} is not a file in the repo`);

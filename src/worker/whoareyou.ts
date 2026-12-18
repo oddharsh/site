@@ -9,10 +9,11 @@ import { WHOAREYOU_VALUES_URL } from "./routes.ts";
 // /whoareyou shows the visitor what their HTTP request revealed. It stores
 // nothing, logs nothing beyond the one line dispatch.ts writes for every
 // request (/privacy says what that line holds), and calls no third party.
-// The network owner is the edge's cf.asOrganization. Until 2026-12-18 an RDAP
-// lookup to rdap.arin.net added the block's registrant and CIDR, but ARIN, RIPE
+// The network owner is the edge's cf.asOrganization. Until 2026-12-18 the Worker
+// also asked rdap.arin.net for the block's registrant and CIDR, but ARIN, RIPE
 // and LACNIC refused a TLS 1.3 handshake offering only X25519MLKEM768 (probed
 // that day), which Cloudflare requires of Worker subrequests from 2027-02-02.
+// The visitor's browser asks instead (the Registry record, src/client/whoareyou.ts).
 
 // gather everything one HTTP request revealed: the cf.* edge signals, the
 // request headers, and a parsed UA. shared by the /whoareyou page and the
@@ -501,6 +502,22 @@ footer .signature small { color: var(--ink-faint); }
     </dl>
     <p class="dim" id="trace-note">Fetching…</p>
 
+    <h2>Registry record</h2>
+    <p class="lede">Who your IP's address block is registered to, which is often
+    narrower than the network above (a university rather than its upstream ISP).
+    The Worker can't ask: the registries don't speak the post-quantum TLS that
+    Cloudflare requires of it. So your browser asks
+    <code>rdap.arin.net</code> itself, using the address from the Edge Trace, and
+    follows its redirect to RIPE, APNIC, LACNIC or AFRINIC when one of them holds
+    the block. The registry gets your IP and no cookies or referrer.</p>
+    <dl class="field-grid" id="rdap-grid">
+      <dt>Registered to</dt>        <dd data-rdap="owner">…</dd>
+      <dt>Network name</dt>         <dd data-rdap="network">…</dd>
+      <dt>Allocated range</dt>      <dd data-rdap="range">…</dd>
+      <dt>Block registered</dt>     <dd data-rdap="registered">…</dd>
+    </dl>
+    <p class="dim" id="rdap-note">Waiting for the Edge Trace…</p>
+
     <hr>
 
     <h2>What I Can't See</h2>
@@ -532,11 +549,13 @@ footer .signature small { color: var(--ink-faint); }
       referrer is this page, so your browser fills that row in from what it sent
       with the page.
       <br><br>
-      Your browser never speaks to a third party. Two requests leave this page
-      after it loads, both to this same origin: the values, and the Edge Trace
-      section's read of <code>/cdn-cgi/trace</code>, because those seven fields
-      are the ones the worker is never told. Nothing leaves the server: the
-      network owner is the name Cloudflare's edge attaches to your ASN. The data
+      Three requests leave this page after it loads. Two go to this same
+      origin: the values, and the Edge Trace section's read of
+      <code>/cdn-cgi/trace</code>, because those seven fields are the ones the
+      worker is never told. The third goes from your browser to your IP's
+      registry for the Registry record, without cookies or a referrer. Nothing
+      leaves the server: the network owner is the name Cloudflare's edge
+      attaches to your ASN. The data
       above lives for as long as it takes to render, then nothing writes it to
       storage. View-source if you
       want, since it's a single JavaScript file you can read end-to-end.
@@ -576,13 +595,12 @@ footer .signature small { color: var(--ink-faint); }
     </footer>
 
 `,
-    // Two scripts. The first fills the Edge Trace section from /cdn-cgi/trace,
-    // the only source for those fields (request.cf never carries them), and the
-    // referrer row from document.referrer, both now and after every island swap.
-    // Failure is reported rather than hidden, because a page whose whole subject
-    // is what a request reveals should not quietly show blanks where it could not
-    // look. The second is lib/island.ts's shared loader, byte-identical on every
-    // page that uses it. build.ts hashes both into script-src (step 7c).
+    // Three scripts. The first fills the referrer row from document.referrer, now
+    // and after every island swap. The second runs src/client/whoareyou.ts, which
+    // fills the Edge Trace from /cdn-cgi/trace (request.cf never carries those
+    // fields) and then the Registry record from the trace's ip=. The third is
+    // lib/island.ts's shared loader, byte-identical on every page that uses it.
+    // build.ts hashes all three into script-src (step 7c).
     scripts: html`${unsafeHtml(`<script>
 (function () {
   // The referrer row. The values request's own Referer is this page, so the
@@ -594,33 +612,9 @@ footer .signature small { color: var(--ink-faint); }
   }
   ref();
   document.addEventListener("island", ref);
-  var grid = document.getElementById("trace-grid");
-  var note = document.getElementById("trace-note");
-  if (!grid || !note || !window.fetch) return;
-  var PRETTY = { plaintext: "no, sent in the clear", encrypted: "yes (ECH)", off: "no", on: "yes", none: "none" };
-  fetch("/cdn-cgi/trace", { cache: "no-store" })
-    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-    .then(function (text) {
-      var kv = {};
-      text.trim().split("\\n").forEach(function (line) {
-        var i = line.indexOf("=");
-        if (i > 0) kv[line.slice(0, i)] = line.slice(i + 1);
-      });
-      var missing = 0;
-      grid.querySelectorAll("[data-trace]").forEach(function (cell) {
-        var raw = kv[cell.getAttribute("data-trace")];
-        if (raw === undefined) { cell.textContent = "not reported"; cell.className = "dim"; missing++; return; }
-        cell.textContent = PRETTY[raw] || raw;
-      });
-      note.textContent = "Read from /cdn-cgi/trace by your browser at " + new Date().toISOString() +
-        (missing ? " (" + missing + " field(s) absent from the response)" : "") + ".";
-    })
-    .catch(function (e) {
-      grid.querySelectorAll("[data-trace]").forEach(function (cell) { cell.textContent = "unavailable"; cell.className = "dim"; });
-      note.textContent = "Could not reach /cdn-cgi/trace (" + e.message + ").";
-    });
 })();
-</script>`)}${islandScript()}`,
+</script>
+<script type="module">import { init } from "/whoareyou.js"; init();</script>`)}${islandScript()}`,
     headers: {
       "x-robots-tag": "noindex",
       "referrer-policy": "strict-origin-when-cross-origin",

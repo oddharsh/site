@@ -370,6 +370,9 @@ export function renderPrivacyPage() {
         the page you scanned, so that site sees your visit like any page you open.</li>
       <li><strong>A representation capture</strong> (an MCP tool): the URL and its
         normalized response headers, never the body, with no record of who asked.</li>
+      <li><strong><a href="/whoareyou">/whoareyou</a></strong>: your browser, not this
+        server, sends your IP address to its regional internet registry's public RDAP
+        service to show who the address block is registered to.</li>
     </ul>
 
     <h2>Serendipity</h2>

@@ -26,6 +26,10 @@ the browser fills that row in from what it sent with the page.
 - **Edge Trace**: seven fields Cloudflare's edge knows about the connection that
   the Worker itself is never told. Your browser fetches these from
   `/cdn-cgi/trace` on this same origin.
+- **Registry record**: who your IP's address block is registered to, its range
+  and when it was registered. Your browser asks your IP's regional internet
+  registry over RDAP, starting at `rdap.arin.net`, without cookies or a
+  referrer.
 - **Computer**: what the `User-Agent` and client hints claim about your device,
   operating system, and browser.
 - **This session**: cookies, language hints, referrer, and `DNT`.
@@ -53,9 +57,10 @@ the browser fills that row in from what it sent with the page.
 
 ## About the page
 
-The Cloudflare edge renders it, and your browser never speaks to a third party.
-Two requests leave the page after it loads, both to this same origin: the
-values, and the Edge Trace section's read of `/cdn-cgi/trace`. Nothing leaves
+The Cloudflare edge renders it. Three requests leave the page after it loads.
+Two go to this same origin: the values, and the Edge Trace section's read of
+`/cdn-cgi/trace`. The third goes from your browser to your IP's registry for
+the Registry record. Nothing leaves
 the server: the network owner is the name Cloudflare's edge attaches to your
 ASN. The data lives for as long
 as it takes to render, then nothing writes it to storage.

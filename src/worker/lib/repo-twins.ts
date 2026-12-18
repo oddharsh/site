@@ -62,6 +62,7 @@ export const REPO_TWINS: Readonly<Record<string, string>> = {
   "/quiz.src.js": "src/client/quiz.ts",
   "/notepad.src.js": "src/client/notepad.ts",
   "/photos-view.src.js": "src/client/photos-view.ts",
+  "/whoareyou.src.js": "src/client/whoareyou.ts",
   "/lwe/ask.src.js": "src/client/lwe/ask.ts",
 };
 

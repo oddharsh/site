@@ -55,6 +55,13 @@ export function forWorkerdServe(
     if (keys.includes(key)) out[key] = value;
     else dropped.push(key);
   }
+  // serve takes `secrets` from workerd 1.20261216.1 and then exits 1 at boot
+  // unless every `secrets.required` name is in its environment. The arm runs
+  // with no secret values, as it did when older pins refused the key.
+  if ("secrets" in out) {
+    delete out.secrets;
+    dropped.push("secrets");
+  }
   // serve's `exports` takes only the durable-object variant; the site's
   // `default` and `CachedPages` are `type: "worker"`.
   const exportsDecl = asRecord(out.exports);
