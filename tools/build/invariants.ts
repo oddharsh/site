@@ -2,8 +2,6 @@
 // Deterministic failures hard-block the build; taste calls warn only.
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { transform as transformCss } from "lightningcss";
 import { navFenceBody, readFenceBody, readManifest, runProfilesBody, workerModule } from "../gen-manifest.ts";
 import { planServedTree, ServedTreeCollision } from "../lib/served-tree.ts";
@@ -56,7 +54,7 @@ export async function checkInvariants(checkTaskbarFloors: TaskbarFloorCheck): Pr
 
   // 1 (hard) — every Worker route is covered by run_worker_first.
   const wrangler = await siteConfigText();
-  const routeModule = (await import(pathToFileURL(resolve("src/worker/routes.ts")).href)) as {
+  const routeModule = (await import("../../src/worker/routes.ts")) as {
     EXACT_PATHS: readonly string[];
     PREFIX_ROUTES: readonly { probe: string }[];
     uncoveredRoutes: (allow: string[]) => string[];
