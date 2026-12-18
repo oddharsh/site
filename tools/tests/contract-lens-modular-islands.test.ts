@@ -11,7 +11,7 @@
 import { assert, readFileSync, test } from "./contract-shared.ts";
 import { esc } from "../../src/worker/lib/http.ts";
 import { browserJavaScript } from "../lib/browser-source.ts";
-import { hashOrder, minifiedScripts } from "../lib/client-assets.ts";
+import { CLIENT_ASSETS, hashOrder, loaderRewrites, minifiedScripts } from "../lib/client-assets.ts";
 import { agentTrace, lensAI, lensDiscovery, lensFocus, lensStructured, lensTerms, machineBrief, webmcpSection } from "../../src/client/lens-panels.ts";
 import { lensReadinessBody, readinessCopy } from "../../src/client/lens-readiness.ts";
 import { deltaViewBody } from "../../src/client/lens-delta.ts";
@@ -47,6 +47,22 @@ test("every extracted ES module island is registered as a module and hashed befo
     assert.ok(row, `${file} must be registered in CLIENT_ASSETS`);
     assert.equal(row.module, true, `${file} should ship as an ES module`);
     assert.ok(order.indexOf(file) < lensAt, `${file} must be hashed before lens.js`);
+  }
+});
+
+test("lens.js prefetches every island in the shape the build rewrites, above the WebMCP return", () => {
+  const client = readFileSync("./src/client/lens.ts", "utf8");
+  const bail = client.indexOf("if (!wmBridge) return;");
+  assert.ok(bail > 0, "the WebMCP early return is where this test reads it");
+  for (const file of ["lens-panels.js", "lens-readiness.js", "lens-delta.js", "lens-vs.js"]) {
+    const asset = CLIENT_ASSETS.find((a) => a.file === file);
+    assert.ok(asset, `${file} is registered`);
+    const fetchLoader = asset.load?.find((l) => l.via === "fetch");
+    assert.ok(fetchLoader, `${file} declares a fetch loader, so the build rewrites its prefetch`);
+    const [[pattern]] = loaderRewrites(asset, fetchLoader, `/a/${file}`);
+    const at = client.search(pattern);
+    assert.ok(at > 0, `lens.ts prefetches ${file} with a literal the build rewrites`);
+    assert.ok(at < bail, `the ${file} prefetch runs before the WebMCP early return`);
   }
 });
 

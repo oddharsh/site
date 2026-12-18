@@ -281,7 +281,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     marker: "lensStructured",
     scope: "shell",
     budget: "unbudgeted",
-    load: [IMPORT],
+    load: [IMPORT, { via: "fetch" }],
     loadedBy: ["public/lens.js"],
   },
   {
@@ -290,7 +290,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     marker: "lensReadinessBody",
     scope: "shell",
     budget: "unbudgeted",
-    load: [IMPORT],
+    load: [IMPORT, { via: "fetch" }],
     loadedBy: ["public/lens.js"],
   },
   {
@@ -299,7 +299,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     marker: "deltaViewBody",
     scope: "shell",
     budget: "unbudgeted",
-    load: [IMPORT],
+    load: [IMPORT, { via: "fetch" }],
     loadedBy: ["public/lens.js"],
   },
   {
@@ -308,7 +308,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     marker: "renderVsHtml",
     scope: "shell",
     budget: "unbudgeted",
-    load: [IMPORT],
+    load: [IMPORT, { via: "fetch" }],
     loadedBy: ["public/lens.js"],
   },
   // The WebMCP-capable idle shell loads only this registrar.
