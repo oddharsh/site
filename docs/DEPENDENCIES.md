@@ -648,8 +648,8 @@ does not make a failed write safe to ignore.
 
   Microsoft's tsc is not a dependency, and it's still the reference. Since
   2026-10-17 the canary's bun leg downloads the native tsc at
-  `TSC_REFERENCE` (7.0.2, which the pinned checker matches byte for byte on
-  all 8 programs, measured 2026-10-17) by exact version
+  `TSC_REFERENCE` (7.1.2 since 2026-12-18, which bun 1.5.0 matches on all
+  8 programs; 7.0.2 before, which 1.4 matched byte for byte) by exact version
   and registry sha512, then diffs every nightly canary's `bun check` against
   it on each program `bun run typecheck` checks (`checkerAgreementGate` in
   `tools/lib/bun-gates.ts`). A canary that drops or invents a diagnostic files
