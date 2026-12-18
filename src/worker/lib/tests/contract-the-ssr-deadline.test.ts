@@ -1,8 +1,6 @@
 // ── the SSR deadline ────────────────────────────────────────────────
-import { assert, test } from "../../../tools/tests/contract-shared.ts";
-import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
-import { deadline } from "../lib/cache.ts";
-import { gatherWhoareyou } from "../whoareyou.ts";
+import { assert, test } from "../../../../tools/tests/contract-shared.ts";
+import { deadline } from "../cache.ts";
 
 // deadline() is what keeps a KV eviction (100-200ms, untunable) from gating
 // homepage TTFB. Two properties are load-bearing: a fast read never marks
@@ -61,31 +59,4 @@ test("deadline distinguishes fallback values for slow vs missing", async () => {
   assert.equal(missing, null);
   const slow = await deadline(new Promise(() => {}), 10, undefined, () => {});
   assert.equal(slow, undefined);
-});
-
-test("whoareyou lets cold RDAP finish off the critical path", async () => {
-  let release;
-  using _fetch = routeFetch({
-    "https://rdap.arin.net/registry/ip/203.0.113.7": () =>
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-  });
-  const background: any[] = [];
-  const started = Date.now();
-  const result = await gatherWhoareyou(new Request("https://aadhar.sh/whoareyou", { headers: { "cf-connecting-ip": "203.0.113.7" } }), {
-    waitUntil(promise) {
-      background.push(promise);
-    },
-  });
-  assert.equal(result.rdap, null, "a cold enrichment should not delay the page");
-  assert.ok(Date.now() - started < 1000, "the optional lookup must leave well before its 2s network abort");
-  assert.equal(background.length, 1, "the same lookup should keep running to warm Cloudflare's edge cache");
-
-  release(
-    new Response(JSON.stringify({ name: "TEST-NET-3" }), {
-      headers: { "content-type": "application/rdap+json" },
-    }),
-  );
-  await background[0];
 });

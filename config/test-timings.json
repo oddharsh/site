@@ -18,7 +18,7 @@
     "src/worker/lib/tests/contract-the-tools-lens-schema-in-form-plan-out.test.ts": 953,
     "src/client/garage/tests/contract-av2-decoder-matches-avm.test.ts": 897,
     "src/client/garage/tests/contract-pixel-peeper-av2-tiles-are-av02.test.ts": 820,
-    "src/worker/tests/contract-the-ssr-deadline.test.ts": 749,
+    "src/worker/lib/tests/contract-the-ssr-deadline.test.ts": 749,
     "tools/tests/contract-tool-prerequisite-census.test.ts": 741,
     "tools/tests/contract-main-module-guards-survive-a-symlinked-path.test.ts": 649,
     "tools/tests/contract-wrangler-shared-evaluation.test.ts": 590,
