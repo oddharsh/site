@@ -166,7 +166,7 @@ test("whoareyou: the Server group names the commit beside the version, and omits
   const data = new Proxy({}, { get: () => "x" });
   const ua = { browser: "b", os: "o", device: "d" };
   const server = (groups) => groups.find((g) => g.title === "Server")?.fields ?? [];
-  const both = server(buildWhoareyouGroups(data, ua, null, "v-1", { commit: COMMIT, branch: "production", build: null }));
+  const both = server(buildWhoareyouGroups(data, ua, "v-1", { commit: COMMIT, branch: "production", build: null }));
   assert.deepEqual(
     both.map((f) => [f.k, f.v]),
     [
@@ -175,11 +175,11 @@ test("whoareyou: the Server group names the commit beside the version, and omits
     ],
   );
   assert.deepEqual(
-    server(buildWhoareyouGroups(data, ua, null, "v-1", null)).map((f) => f.k),
+    server(buildWhoareyouGroups(data, ua, "v-1", null)).map((f) => f.k),
     ["Serving version"],
   );
   assert.equal(
-    buildWhoareyouGroups(data, ua, null, undefined, null).some((g) => g.title === "Server"),
+    buildWhoareyouGroups(data, ua, undefined, null).some((g) => g.title === "Server"),
     false,
   );
 });

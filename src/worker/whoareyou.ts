@@ -1,116 +1,23 @@
 // whoareyou.ts — /whoareyou (System Properties), its values island, and the
 // /whoareyou.json feed the tray and the release canary read. Bundled by wrangler.
-import { BOT_UA } from "./lib/botauth.ts";
 import { BUILD_INFO } from "./lib/build-info.ts";
-import { deadline } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { html, unsafeHtml } from "./lib/html.ts";
 import { PENDING, isPending, island, islandResponse, islandScript } from "./lib/island.ts";
-import { asList, asNumber, asRecord, asText } from "./lib/parse.ts";
 import { WHOAREYOU_VALUES_URL } from "./routes.ts";
 
-/** How long Cloudflare keeps an RDAP answer, keyed by the IP in its URL. /privacy prints it. */
-export const RDAP_CACHE_TTL_S = 86400;
-
-const RDAP_BUDGET_MS = 250;
-
 // /whoareyou shows the visitor what their HTTP request revealed. It stores
-// nothing and logs nothing beyond the one line dispatch.ts writes for every
-// request (/privacy says what that line holds). One server-side outbound call
-// to ARIN's RDAP service enriches the IP with its registration metadata
-// (network name, owner, CIDR), so the visitor's browser never speaks to a third
-// party. RDAP results are CF-edge-cached by URL for 24h, so visitors from the
-// same IP block don't re-hit ARIN.
-
-// RDAP returns the registered owner of the IP block — often more
-// specific than the ASN's operator (e.g. "Columbia University" rather
-// than the upstream ISP). ARIN's endpoint handles IANA-bootstrap
-// redirects to whichever RIR is authoritative for the queried IP, so
-// one URL works for all five RIRs as long as we follow redirects.
-export async function fetchRdap(ip) {
-  if (!ip || ip === "—") return null;
-  // basic shape check to avoid sending garbage to ARIN
-  if (!/^[0-9a-fA-F:.]+$/.test(ip)) return null;
-  try {
-    const res = await fetch(`https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`, {
-      headers: {
-        "user-agent": BOT_UA,
-        "accept": "application/rdap+json",
-      },
-      redirect: "follow",
-      // cap the enrichment: a slow/unreachable RIR must not block the page.
-      // on abort the catch below returns null and the page renders without the
-      // optional owner/CIDR/registration lines (they refill once the 24h edge
-      // cache warms). RDAP is non-essential enrichment, so 2s is deliberate.
-      signal: AbortSignal.timeout(2000),
-      cf: { cacheTtl: RDAP_CACHE_TTL_S, cacheEverything: true }, // CF edge cache, keyed by URL
-    });
-    if (!res.ok) return null;
-    const data = asRecord(await res.json());
-    if (!data) return null;
-
-    // network name — short identifier for the allocated block (e.g.
-    // "COMCAST-1", "COLUMBIA-UNIV"). `handle` falls back to ARIN's
-    // internal NET- handle if `name` isn't populated.
-    const networkName = asText(data.name) || asText(data.handle) || null;
-
-    // CIDR — prefer the structured cidr0_cidrs[0]; otherwise compose
-    // from startAddress/endAddress (less precise but always present).
-    let cidr: string | null = null;
-    const c = asRecord(Array.isArray(data.cidr0_cidrs) ? data.cidr0_cidrs[0] : null);
-    if (c) {
-      const prefix = asText(c.v4prefix) || asText(c.v6prefix);
-      const length = asNumber(c.length);
-      if (prefix && length !== null) cidr = `${prefix}/${length}`;
-    }
-    const startAddress = asText(data.startAddress);
-    const endAddress = asText(data.endAddress);
-    if (!cidr && startAddress && endAddress) {
-      cidr = `${startAddress} – ${endAddress}`;
-    }
-
-    // registered owner — pulled from the entity with role "registrant".
-    // RDAP encodes entity contact info as a vCard 4.0 jCard structure;
-    // the "fn" (formatted name) property is the human-readable owner.
-    let owner: string | null = null;
-    const entities = asList(data.entities).flatMap((raw) => {
-      const entity = asRecord(raw);
-      return entity ? [entity] : [];
-    });
-    const registrant = entities.find((entity) => Array.isArray(entity.roles) && entity.roles.includes("registrant"));
-    const vcard = registrant?.vcardArray;
-    if (Array.isArray(vcard) && Array.isArray(vcard[1])) {
-      const fn = vcard[1].find((v) => Array.isArray(v) && v[0] === "fn");
-      if (fn && asText(fn[3]) !== null) owner = asText(fn[3]);
-    }
-
-    const events = asList(data.events).flatMap((raw) => {
-      const event = asRecord(raw);
-      return event ? [event] : [];
-    });
-    const regEvent = events.find((event) => event.eventAction === "registration");
-    const lastChanged = events.find((event) => event.eventAction === "last changed");
-
-    // allocation type — "DIRECT ASSIGNMENT", "REASSIGNED", "ALLOCATED PORTABLE", etc.
-    const allocType = asText(data.type);
-
-    return {
-      networkName,
-      owner,
-      cidr,
-      allocType,
-      registered: asText(regEvent?.eventDate),
-      lastChanged: asText(lastChanged?.eventDate),
-    };
-  } catch (_e) {
-    return null;
-  }
-}
+// nothing, logs nothing beyond the one line dispatch.ts writes for every
+// request (/privacy says what that line holds), and calls no third party.
+// The network owner is the edge's cf.asOrganization. Until 2026-12-18 an RDAP
+// lookup to rdap.arin.net added the block's registrant and CIDR, but ARIN, RIPE
+// and LACNIC refused a TLS 1.3 handshake offering only X25519MLKEM768 (probed
+// that day), which Cloudflare requires of Worker subrequests from 2027-02-02.
 
 // gather everything one HTTP request revealed: the cf.* edge signals, the
-// request headers, a parsed UA, and the (optional, cached) RDAP enrichment.
-// shared by the /whoareyou page and the /whoareyou.json popout feed.
-export async function gatherWhoareyou(request, ctx, url = new URL(request.url)) {
+// request headers, and a parsed UA. shared by the /whoareyou page and the
+// /whoareyou.json popout feed.
+export function gatherWhoareyou(request, url = new URL(request.url)) {
   const cf = request.cf || {};
   const h = request.headers;
 
@@ -164,44 +71,17 @@ export async function gatherWhoareyou(request, ctx, url = new URL(request.url)) 
     when: new Date().toISOString(),
   };
 
-  const ua = parseUA(data.userAgent);
-
-  // RDAP enrichment is optional. Give a warm edge-cached response a short place
-  // on the critical path, then render without it while the same read finishes in
-  // the background and warms the colo. fetchRdap's own 2s abort remains the
-  // outer bound; a cold or unreachable RIR no longer makes the page pay it.
-  let rdapTimedOut = false;
-  const rdapRead = fetchRdap(data.ip);
-  const rdap = await deadline(rdapRead, RDAP_BUDGET_MS, null, () => {
-    rdapTimedOut = true;
-  });
-  if (rdapTimedOut) {
-    if (ctx) ctx.waitUntil(rdapRead);
-    else void rdapRead;
-  }
-
-  return { data, ua, rdap };
+  return { data, ua: parseUA(data.userAgent) };
 }
 
 // the fields-only model behind the System Properties views. values are plain
-// strings; extra detail that is itself DATA (continent, allocation type,
-// last-changed date, QUIC) rides inline. pure explanation (what a field means,
-// why it matters) is omitted — the popout shows fields, the page carries prose.
-export function buildWhoareyouGroups(data, ua, rdap, version, build = BUILD_INFO) {
+// strings; extra detail that is itself DATA (continent, QUIC) rides inline.
+// pure explanation (what a field means, why it matters) is omitted — the
+// popout shows fields, the page carries prose.
+export function buildWhoareyouGroups(data, ua, version, build = BUILD_INFO) {
   const net = [
     { k: "IP address", v: data.ip },
     { k: "ISP / ASN", v: `${data.asOrg} (AS${data.asn})` },
-    rdap && rdap.owner ? { k: "Registered to", v: rdap.owner } : null,
-    rdap && rdap.networkName ? { k: "Network name", v: rdap.networkName + (rdap.allocType ? ` (${rdap.allocType.toLowerCase()})` : "") } : null,
-    rdap && rdap.cidr ? { k: "Allocated range", v: rdap.cidr } : null,
-    rdap && rdap.registered
-      ? {
-          k: "Block registered",
-          v:
-            rdap.registered.slice(0, 10) +
-            (rdap.lastChanged && rdap.lastChanged.slice(0, 10) !== rdap.registered.slice(0, 10) ? ` (changed ${rdap.lastChanged.slice(0, 10)})` : ""),
-        }
-      : null,
     { k: "Country", v: data.country + (data.continent !== "—" ? ` (${data.continent}${data.isEU ? ", EU" : ""})` : "") },
     { k: "Region", v: data.region },
     { k: "City", v: data.city + (data.postalCode !== "—" ? ` (${data.postalCode})` : "") },
@@ -275,7 +155,7 @@ export function buildWhoareyouGroups(data, ua, rdap, version, build = BUILD_INFO
 }
 
 export async function handleWhoareyouJson(request, env, ctx, url = new URL(request.url)) {
-  const { data, ua, rdap } = await gatherWhoareyou(request, ctx, url);
+  const { data, ua } = gatherWhoareyou(request, url);
   const version = env?.CF_VERSION_METADATA?.id;
   // `build` is the same facts as the Server group, for a reader that wants them
   // without walking the groups. Null when there is neither a version binding nor
@@ -284,7 +164,7 @@ export async function handleWhoareyouJson(request, env, ctx, url = new URL(reque
     version || BUILD_INFO
       ? { version: version ?? null, commit: BUILD_INFO?.commit ?? null, branch: BUILD_INFO?.branch ?? null, build: BUILD_INFO?.build ?? null }
       : null;
-  const body = JSON.stringify({ groups: buildWhoareyouGroups(data, ua, rdap, version), build });
+  const body = JSON.stringify({ groups: buildWhoareyouGroups(data, ua, version), build });
   return new Response(body, {
     headers: {
       "content-type": "application/json; charset=utf-8",
@@ -319,7 +199,7 @@ const DOTS = "…";
 // fields a browser visitor normally has (coords, a round-trip, delivery rate,
 // stream priority, the TLS extensions hash) are DOTS rather than null, so
 // their rows are already standing when the values land. Fields most visitors
-// never carry (RDAP until the colo is warm, JA3/JA4, a bot score) stay null.
+// never carry (JA3/JA4, a bot score) stay null.
 const PLACEHOLDER_DATA = {
   host: "aadhar.sh",
   scheme: "https",
@@ -363,7 +243,7 @@ const PLACEHOLDER_UA = { browser: DOTS, os: DOTS, device: "" };
 
 const unit = (v, u) => (v === DOTS ? v : `${v} ${u}`);
 
-export function renderWhoareyouValues(read, liveUa, rdap) {
+export function renderWhoareyouValues(read, liveUa) {
   const pending = isPending(read);
   const data = pending ? PLACEHOLDER_DATA : read;
   const ua = pending ? PLACEHOLDER_UA : liveUa;
@@ -387,10 +267,6 @@ export function renderWhoareyouValues(read, liveUa, rdap) {
     <dl class="field-grid">
       <dt>IP address</dt>           <dd>${data.ip}</dd>
       <dt>ISP / ASN</dt>            <dd>${data.asOrg} (AS${data.asn})</dd>
-      ${rdap?.owner ? html`<dt>Registered to</dt>       <dd>${rdap.owner}${dim("per RDAP, usually more specific than the ASN operator")}</dd>` : ""}
-      ${rdap?.networkName ? html`<dt>Network name</dt>        <dd>${rdap.networkName}${rdap.allocType ? dim(rdap.allocType.toLowerCase()) : ""}</dd>` : ""}
-      ${rdap?.cidr ? html`<dt>Allocated range</dt>     <dd>${rdap.cidr}</dd>` : ""}
-      ${rdap?.registered ? html`<dt>Block registered</dt>    <dd>${rdap.registered.slice(0, 10)}${rdap.lastChanged && rdap.lastChanged.slice(0, 10) !== rdap.registered.slice(0, 10) ? dim(`last changed ${rdap.lastChanged.slice(0, 10)}`) : ""}</dd>` : ""}
       <dt>Country</dt>              <dd>${data.country}${data.continent !== "—" ? dim(`${data.continent}${data.isEU ? ", EU" : ""}`) : ""}</dd>
       <dt>Region</dt>               <dd>${data.region}</dd>
       <dt>City</dt>                 <dd>${data.city} ${data.postalCode !== "—" ? `(${data.postalCode})` : ""}</dd>
@@ -439,8 +315,8 @@ export function renderWhoareyouValues(read, liveUa, rdap) {
 
 // The island. Everything in it is this one request's, so it is never cached.
 export async function handleWhoareyouValues(request, env, ctx, url = new URL(request.url)) {
-  const { data, ua, rdap } = await gatherWhoareyou(request, ctx, url);
-  return islandResponse(renderWhoareyouValues(data, ua, rdap), {
+  const { data, ua } = gatherWhoareyou(request, url);
+  return islandResponse(renderWhoareyouValues(data, ua), {
     "referrer-policy": "strict-origin-when-cross-origin",
   });
 }
@@ -449,7 +325,7 @@ export function renderWhoareyouPage() {
   const { head, mount } = island({
     id: "wy-values",
     url: VALUES_URL,
-    placeholder: renderWhoareyouValues(PENDING, null, null),
+    placeholder: renderWhoareyouValues(PENDING, null),
     fallback: { says: "These values arrive", shows: "them for your request", json: "/whoareyou.json" },
   });
   return lunaPage({
@@ -659,10 +535,10 @@ footer .signature small { color: var(--ink-faint); }
       Your browser never speaks to a third party. Two requests leave this page
       after it loads, both to this same origin: the values, and the Edge Trace
       section's read of <code>/cdn-cgi/trace</code>, because those seven fields
-      are the ones the worker is never told. One call leaves the server: an RDAP
-      lookup to your IP's registry, which the edge caches for 24h so visitors
-      from the same block don't re-hit ARIN. The data above lives for as long as
-      it takes to render, then nothing writes it to storage. View-source if you
+      are the ones the worker is never told. Nothing leaves the server: the
+      network owner is the name Cloudflare's edge attaches to your ASN. The data
+      above lives for as long as it takes to render, then nothing writes it to
+      storage. View-source if you
       want, since it's a single JavaScript file you can read end-to-end.
       <br><br>
       <strong>Every script on this page is mine, and that is newer than it

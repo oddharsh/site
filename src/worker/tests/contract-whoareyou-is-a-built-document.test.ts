@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { ISLAND_MARKER, island, islandPreload, islandResponse, islandScript } from "../lib/island.ts";
 import { html } from "../lib/html.ts";
 import { handleWhoareyouValues, parseUA, renderWhoareyouPage, renderWhoareyouValues, VALUES_URL } from "../whoareyou.ts";
+import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 
 test("the island loader is one constant script that checks the marker the response sends", () => {
   const a = islandScript().html;
@@ -103,7 +104,7 @@ test("the placeholder and the live values share one renderer and one row set for
     ja4: null,
     when: "2026-09-25T12:00:00.000Z",
   };
-  const live = renderWhoareyouValues(data, { browser: "Chrome", os: "macOS", device: "" }, null).html;
+  const live = renderWhoareyouValues(data, { browser: "Chrome", os: "macOS", device: "" }).html;
   const page = renderWhoareyouPage();
   return page.text().then((shell) => {
     const island = shell.slice(shell.indexOf("data-island="), shell.indexOf("<noscript>", shell.indexOf("data-island=")));
@@ -133,6 +134,20 @@ test("/whoareyou/values.html answers with this request's values and the island m
   // the transport decides; before the fix both rows rendered on HTTP/2.
   assert.doesNotMatch(body, /QUIC round-trip/);
   assert.doesNotMatch(body, /<html|<head/i, "a fragment, never a document");
+});
+
+test("/whoareyou/values.html names the network from cf.asOrganization and fetches nothing", async () => {
+  // An empty route table: any fetch is a recorded miss that fails the run, even
+  // one the handler catches. The RDAP lookup this replaced fetched rdap.arin.net,
+  // which refuses the post-quantum-only TLS 1.3 handshake Cloudflare requires of
+  // Worker subrequests from 2027-02-02 (probed 2026-12-18).
+  using _fetch = routeFetch({});
+  const req = Object.assign(new Request("https://aadhar.sh" + VALUES_URL, { headers: { "cf-connecting-ip": "128.59.105.24" } }), {
+    cf: { asn: 14, asOrganization: "Columbia University" },
+  });
+  const body = await (await handleWhoareyouValues(req, {}, { waitUntil() {} })).text();
+  assert.match(body, /ISP \/ ASN<\/dt>\s*<dd>Columbia University \(AS14\)<\/dd>/);
+  assert.doesNotMatch(body, /Registered to|Allocated range/);
 });
 
 test("Ladybird is named before the Chrome token it carries for compatibility", () => {

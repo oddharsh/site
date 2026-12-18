@@ -74,7 +74,7 @@ test("real fragments hold nothing the policy would block", async () => {
     "/ledger/lines.html": renderLedgerLines(PENDING, PENDING),
     "/reading/list.html": renderReadingList({ items: [] }, {}),
     "/rn/tracks.html": renderTrackListHtml({ tracks: [] }),
-    "/whoareyou/values.html": renderWhoareyouValues({}, "<script>ua()</script>", null),
+    "/whoareyou/values.html": renderWhoareyouValues({}, "<script>ua()</script>"),
   };
   for (const [name, fragment] of Object.entries(fragments)) {
     const body = typeof fragment === "string" ? fragment : fragment.html;

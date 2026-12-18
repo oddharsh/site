@@ -16,7 +16,6 @@ import { OPERATIONS, exampleUrl } from "../lib/public-api.ts";
 import { missJson } from "../lib/not-found.ts";
 import { ASK_BUDGET } from "../ask-rank.ts";
 import { LENS_BUDGETS } from "../lens-pipeline.ts";
-import { RDAP_CACHE_TTL_S } from "../whoareyou.ts";
 import { TTL_BOOKING_DAYS } from "../../../cal/src/ledger.ts";
 import { UID_COOKIE, UID_COOKIE_MAX_AGE_S } from "../../../serendipity/serendipity.ts";
 
@@ -62,7 +61,6 @@ test("/privacy prints the retention and lifetimes the code enforces", async () =
   assert.ok(page.includes(`one cookie, ${UID_COOKIE}`), "the cookie is named by its constant");
   const years = UID_COOKIE_MAX_AGE_S / (365 * 86400);
   assert.ok(page.includes(`lasts ${["", "one year", "two years", "three years"][years]}`), "the cookie lifetime is serendipity's Max-Age");
-  assert.ok(page.includes(`for ${RDAP_CACHE_TTL_S / 3600} hours`), "the RDAP cache is whoareyou's cacheTtl");
 });
 
 test("/developers lists every operation /openapi.json describes, with the code's limits and its real 404", async () => {

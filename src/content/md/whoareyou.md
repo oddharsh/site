@@ -20,8 +20,7 @@ the browser fills that row in from what it sent with the page.
 ## What the live page shows
 
 - **Network adapter**: the IP that connected, its ASN and network operator, and
-  the coarse geo the edge resolves it to. Enriched by one server-side RDAP
-  lookup against your IP's registry.
+  the coarse geo the edge resolves it to.
 - **Transport and security**: HTTP version, TLS version and cipher, and whether
   the connection was reused.
 - **Edge Trace**: seven fields Cloudflare's edge knows about the connection that
@@ -56,9 +55,9 @@ the browser fills that row in from what it sent with the page.
 
 The Cloudflare edge renders it, and your browser never speaks to a third party.
 Two requests leave the page after it loads, both to this same origin: the
-values, and the Edge Trace section's read of `/cdn-cgi/trace`. One call leaves
-the server: an RDAP lookup to your IP's registry, which the edge caches for 24h
-so visitors from the same block don't re-hit ARIN. The data lives for as long
+values, and the Edge Trace section's read of `/cdn-cgi/trace`. Nothing leaves
+the server: the network owner is the name Cloudflare's edge attaches to your
+ASN. The data lives for as long
 as it takes to render, then nothing writes it to storage.
 
 Every script on this page is mine, and that is newer than it sounds. From 2026-08-06

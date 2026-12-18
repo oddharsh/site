@@ -26,7 +26,6 @@ import { API_READ_BUDGET } from "./lib/api-limits.ts";
 import { RATE_WINDOW_S, rateLimitPolicy } from "./lib/ratelimit.ts";
 import { ASK_BUDGET } from "./ask-rank.ts";
 import { LENS_BUDGETS } from "./lens-pipeline.ts";
-import { RDAP_CACHE_TTL_S } from "./whoareyou.ts";
 import { TTL_BOOKING_DAYS } from "../../cal/src/ledger.ts";
 import { UID_COOKIE, UID_COOKIE_MAX_AGE_S } from "../../serendipity/serendipity.ts";
 
@@ -284,7 +283,7 @@ export function renderContactPage() {
 // speculation.ts (Analytics Engine), serendipity/serendipity.ts (the one
 // cookie, contributor cookies, attendees), cal/src/booking.ts (90-day
 // bookings), webmention.ts, ask-rank.ts and lwe-ask (AI Gateway),
-// whoareyou.ts (RDAP), lens.ts (isitagentready, KV caches), representation.ts,
+// lens.ts (isitagentready, KV caches), representation.ts,
 // pixel-peeper-crowd.ts.
 export const PRIVACY_REVIEWED = "2026-10-15";
 
@@ -371,9 +370,6 @@ export function renderPrivacyPage() {
         the page you scanned, so that site sees your visit like any page you open.</li>
       <li><strong>A representation capture</strong> (an MCP tool): the URL and its
         normalized response headers, never the body, with no record of who asked.</li>
-      <li><strong><a href="/whoareyou">/whoareyou</a></strong>: to name your network, the
-        server sends your IP address to ARIN's public RDAP service, and Cloudflare caches
-        that answer for ${RDAP_CACHE_TTL_S / 3600} hours.</li>
     </ul>
 
     <h2>Serendipity</h2>
