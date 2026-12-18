@@ -218,15 +218,25 @@ phase("1i search index");
   await writeFile(`${OUT}/public/search-index.json`, searchIndex);
   twinHeadStart(searchIndex);
   // The same index as the Worker reads it (src/worker/lib/search-pack.ts): the
-  // bodies kept out of the JSON, so a cold search parses 60 KB rather than 750.
-  // Unpacked here and compared, because a pack that drifted from the JSON would
-  // rank a different corpus from the one /ask publishes, and nothing would say.
+  // bodies kept as bytes a search decodes only for the rows it returns, and a
+  // word index that says which bodies hold a term. Unpacked here and compared,
+  // because a pack that drifted from the JSON would rank a different corpus
+  // from the one /ask publishes, and nothing would say. The word index is held
+  // to the regex the JSON path runs, on every 25th body word and its prefixes.
   const { packSearchIndex, unpackSearchIndex } = await import("../src/worker/lib/search-pack.ts");
   const pack = packSearchIndex(index);
-  if (JSON.stringify(unpackSearchIndex(pack)) !== searchIndex) throw new Error("search index: search-index.pack does not unpack to search-index.json");
+  const unpacked = unpackSearchIndex(pack.buffer);
+  if (JSON.stringify(unpacked.index) !== searchIndex) throw new Error("search index: search-index.pack does not unpack to search-index.json");
+  const bodyWords = [...new Set(index.records.flatMap((r) => r.text.toLowerCase().split(/[^\p{L}\p{N}]+/u)))].filter((w, i) => w.length > 1 && i % 25 === 0);
+  for (const term of bodyWords.flatMap((w) => [w, w.slice(0, 2), w.slice(0, 3), w.slice(-3)])) {
+    const pattern = new RegExp(term, "i");
+    const matches = unpacked.bodiesMatching(term);
+    const wrong = index.records.find((r, at) => matches(at) !== pattern.test(r.text));
+    if (wrong) throw new Error(`search index: the word index and the body text disagree on "${term}" in ${wrong.url}`);
+  }
   await writeFile(`${OUT}/public/search-index.pack`, pack);
   console.log(
-    `search index: ${index.records.length} records staged (${manual} from the surface registry), pack header ${pack.indexOf("\n")} of ${pack.length} characters`,
+    `search index: ${index.records.length} records staged (${manual} from the surface registry), pack ${pack.length} bytes, ${bodyWords.length} body words checked against the word index`,
   );
 
   // The passages /ask and search_site quote (src/worker/lib/passages.ts), cut
