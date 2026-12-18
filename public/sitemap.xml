@@ -293,6 +293,12 @@
     <priority>0.3</priority>
   </url>
   <url>
+    <loc>https://aadhar.sh/garage/font-fallback</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
     <loc>https://aadhar.sh/garage/controls</loc>
     <lastmod>2026-11-09</lastmod>
     <changefreq>monthly</changefreq>

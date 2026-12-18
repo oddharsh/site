@@ -1,0 +1,98 @@
+{
+  "id": "font-fallback",
+  "title": "Why did one arrow character slow the homepage's first paint?",
+  "description": "The homepage took 171 ms at 4x CPU between its first byte and its first paint, and most of it went to finding a font for one arrow. Let's measure that search on your device.",
+  "status": "shipped",
+  "added": "2026-12-18",
+  "bodyHtml": "<h1>Why did one arrow character slow the homepage&apos;s first paint?</h1>\n<p class=\"garage-intro\">The first thing the homepage paints is a paragraph of text. On 2026-12-17, with the CPU throttled 4x, Chrome took 171 ms from the page's first byte to that paint, and script ran for under 4 ms of it. One layout pass over 222 boxes took 107 to 138 ms, and most of that went to finding a font for one arrow.</p>\n\n<h2>Where 171 ms went</h2>\n<p>Largest Contentful Paint (LCP) marks when the biggest block of text or image first paints. A text block has nothing to download, so everything between the response and the paint counts as render delay. On the homepage that block is the intro paragraph.</p>\n<p>A Chrome trace of 7 loads (median, 4x CPU, a 412 px phone viewport, 50 Mbps) split a 187 ms window like this: layout 103 ms, style 5 ms, HTML parsing 5 ms, script under 4 ms. Deferring scripts had nothing to win. The page also holds its first frame until the desktop icons parse (<code>&lt;link rel=expect blocking=render&gt;</code>), and dropping that hold changed LCP by 0 ms, 208 against 208, because the whole 38 KB page arrives in one network read.</p>\n<p>222 boxes should lay out in a few milliseconds. When I forced every element onto <code>system-ui</code>, layout fell to 44 ms, so the time was going to fonts. Then I took the page&apos;s non-ASCII characters out one at a time.</p>\n<div class=\"ff-scroll\"><table class=\"ff-table\" aria-label=\"layout pass per homepage variant\">\n<thead><tr><th>Homepage variant, 7 traced loads at 4x</th><th>Layout pass</th></tr></thead>\n<tbody>\n<tr><td>as served</td><td>130 to 138 ms</td></tr>\n<tr><td>without U+2197, the north east arrow on the playlist link</td><td>60 ms</td></tr>\n<tr><td>without U+2318, the command key on the Start button</td><td>120 ms</td></tr>\n<tr><td>without U+FE0E, the selector asking for the arrow&apos;s text form</td><td>122 ms</td></tr>\n<tr><td>without U+266A, the music note on the Music icon</td><td>131 ms</td></tr>\n<tr><td>without all four</td><td>42 ms</td></tr>\n</tbody></table></div>\n\n<h2>What Chrome does with a character no font has</h2>\n<p>The homepage&apos;s text asks for Tahoma, then Verdana, then Geneva, then the browser&apos;s default sans-serif. Chrome walks that list for each character it lays out. None of the three named fonts has the north east arrow or the command key, so Chrome asked macOS which installed font does.</p>\n<p>For the arrow, macOS answered Hiragino Sans W3, a 7.8 MB Japanese font with 13,861 characters mapped. For the command key it answered Lucida Grande. I read both off the DevTools protocol (<code>CSS.getPlatformFontsForNode</code>), the same data as the Rendered Fonts list in the Elements panel.</p>\n<p>The music note costs nothing because Verdana is in the Music icon&apos;s list and has it. A character pays for the system search only when every font in its list misses. Every page on the site paid for the command key, since the Start button showed it, and each of my 15 loads in a fresh browser context paid again.</p>\n\n<h2>Three fixes, measured</h2>\n<p>Anything that skips the search should remove the cost. I built three versions of the production homepage and loaded each 15 times at 4x CPU, alternating the order.</p>\n<div class=\"ff-scroll\"><table class=\"ff-table\">\n<thead><tr><th>Fix</th><th>Render delay</th><th>What it changes</th></tr></thead>\n<tbody>\n<tr><td>none, as served</td><td>147 ms</td><td></td></tr>\n<tr><td>small inline SVG drawings</td><td>91 ms</td><td>the same look, 744 B more HTML</td></tr>\n<tr><td>ASCII: <code>-&gt;</code> and <code>Ctrl K</code></td><td>87 ms</td><td>a plainer look, 4 B more</td></tr>\n<tr><td>a named font, <code>&quot;Apple Symbols&quot;</code> first</td><td>87 ms</td><td>the real characters, one font per platform</td></tr>\n</tbody></table></div>\n<p>LCP times came in 4 ms steps, so the SVG&apos;s extra 4 ms is one step. The named font works because Apple Symbols, an 874 KB font, has all three characters, so Chrome never asks macOS. The list also needs a font for Windows, Android and iOS, and on a platform where every name misses, the full search comes back with nothing in the build to say so.</p>\n<p>The site shipped ASCII in <a href=\"https://github.com/oddharsh/site/pull/2285\">PR 2285</a>. The arrow became <code>-&gt;</code>, the Start button reads <code>Ctrl K</code>, and Macs get <code>Cmd K</code> once the page&apos;s script runs. Against the same build with the old characters put back, render delay fell from 211 to 111 ms at 4x CPU and from 55 to 35 ms unthrottled. The machine was busier during that run than during the table above, which is why both baselines sit higher.</p>\n\n<h2>What I didn&apos;t measure</h2>\n<p>Every number above came from headless Chromium on macOS. Windows, Android and iOS each run their own search, and iOS ships no Tahoma at all, so its homepage starts from Verdana. The Run dialog still shows the arrow; it loads after the first paint, so it can&apos;t delay it.</p>\n\n<h2>Measure the search on your device</h2>\n<p>This page never shows the arrow or the command key, so your browser hasn&apos;t searched for either yet. Each button lays out one character in the homepage&apos;s fonts, off screen, and times that one layout. Press them in any order. Each button works once, because a second layout finds the font already loaded; reload the page to start over.</p>\n<section class=\"ff-demo\" aria-label=\"time the first layout of one character\">\n  <div class=\"ff-buttons\">\n    <button type=\"button\" class=\"xp-button compact\" data-cp=\"4B\" data-name=\"Latin K (control)\">Latin K</button>\n    <button type=\"button\" class=\"xp-button compact\" data-cp=\"2197\" data-name=\"U+2197 north east arrow\">U+2197 arrow</button>\n    <button type=\"button\" class=\"xp-button compact\" data-cp=\"2318\" data-name=\"U+2318 command key\">U+2318 command key</button>\n    <button type=\"button\" class=\"xp-button compact\" data-cp=\"266A\" data-name=\"U+266A music note\">U+266A music note</button>\n  </div>\n  <div class=\"ff-scroll\"><table class=\"ff-table\">\n    <thead><tr><th>Press</th><th>Character</th><th>Shown</th><th>First layout</th></tr></thead>\n    <tbody id=\"ff-out\" aria-live=\"polite\"></tbody>\n  </table></div>\n  <div id=\"ff-box\" aria-hidden=\"true\"></div>\n  <noscript><p>The timer needs JavaScript. The table below has my numbers.</p></noscript>\n</section>\n<p>In Chromium on my Mac, after the page had loaded, the order decided the cost. Pressing the arrow first read 6.6 ms and the command key after it 0.2 ms; pressing the command key first read 3.9 ms and the arrow after it 0.8 ms. The Latin control read 0.1 ms and the music note under 0.2 ms either way (medians of 7 fresh contexts).</p>\n<p>So the first miss on a page pays to start the search, and each later miss pays far less. Both orders read less than the 16 to 20 ms the characters cost the homepage at load, unthrottled. I think some of the work is already done by the time a button can run, but I haven&apos;t found which part.</p>",
+  "pageCss": ".ff-scroll{overflow-x:auto;margin:0 0 12px}\n.ff-table{border-collapse:collapse;width:100%;font-size:var(--text-sm)}\n.ff-table th,.ff-table td{border:1px solid var(--slate-82);padding:4px 8px;text-align:left;vertical-align:top}\n.ff-table thead th{background:var(--slate-92);font-family:var(--font-caption);color:var(--luna-44)}\n.ff-table tbody tr:nth-child(even){background:var(--row-alt)}\n.ff-demo{border:1px solid var(--slate-73);background:var(--row-alt);box-shadow:inset 1px 1px 0 var(--highlight);padding:8px 10px;margin:10px 0}\n.ff-buttons{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}\n#ff-box{position:absolute;left:-9999px;top:0;visibility:hidden;font-family:var(--font-ui,Tahoma,Verdana,Geneva,sans-serif)}",
+  "pageJs": "(function(){\n  var D = document, box = D.getElementById(\"ff-box\"), out = D.getElementById(\"ff-out\");\n  if (!box || !out) return;\n  var presses = 0;\n  [].forEach.call(D.querySelectorAll(\".ff-demo [data-cp]\"), function(button){\n    button.addEventListener(\"click\", function(){\n      var ch = String.fromCodePoint(parseInt(button.getAttribute(\"data-cp\"), 16));\n      var probe = D.createElement(\"span\");\n      probe.textContent = \"x\" + ch + \"y\";\n      box.appendChild(probe);\n      var t0 = performance.now();\n      void probe.offsetWidth;\n      var ms = performance.now() - t0;\n      presses++;\n      var row = D.createElement(\"tr\");\n      [String(presses), button.getAttribute(\"data-name\"), ch, ms.toFixed(1) + \" ms\"].forEach(function(text){\n        var cell = D.createElement(\"td\");\n        cell.textContent = text;\n        row.appendChild(cell);\n      });\n      out.appendChild(row);\n      button.disabled = true;\n    });\n  });\n})();",
+  "editorial": {
+    "reader": "Someone who builds a text-first site and has watched DevTools blame its LCP on render delay with no script left to cut.",
+    "problem": "A text LCP has nothing to download, so its render delay looks like script or CSS work, yet deferring scripts and dropping the render hold moved nothing here.",
+    "thesis": "A character that no font in its stack has makes Chrome search the system during the first layout, and on this homepage that search was most of the render delay.",
+    "evidence": [
+      "Removing 4 characters cut the homepage's first layout from 138 to 42 ms at 4x CPU, and the arrow alone accounted for about 70 ms.",
+      "Inline SVG, ASCII and a named symbol font each cut render delay from 147 ms to between 87 and 91 ms.",
+      "The shipped ASCII build cut render delay from 211 to 111 ms at 4x CPU and from 55 to 35 ms unthrottled."
+    ],
+    "uncertainty": "Every number comes from headless Chromium on macOS. Windows, Android and iOS search their own ways, which is why the page times the search on the reader's device."
+  },
+  "understanding": {
+    "intro": "Check the font search in 4 questions.",
+    "questions": [
+      {
+        "q": "Why did the music note on the Music icon cost nothing when the arrow cost about 70 ms of layout at 4x?",
+        "options": [
+          {
+            "t": "Verdana is in the icon's font list and has the note, so Chrome never asked macOS.",
+            "ok": true,
+            "why": "Right. Chrome tries the listed fonts first, and a character pays for the system search only when every font in its list misses."
+          },
+          {
+            "t": "The icon is part of the desktop shell, so Chrome lays it out after the first paint.",
+            "why": "The first frame waits for the desktop icons to parse, so the note sits in the same first layout as the arrow."
+          },
+          {
+            "t": "The note is older Unicode than the arrow, so every font on every system carries it.",
+            "why": "Both characters date from Unicode 1.1, and Tahoma and Trebuchet MS lack the note as well."
+          }
+        ]
+      },
+      {
+        "q": "Why did naming Apple Symbols in the font list remove the cost on macOS?",
+        "options": [
+          {
+            "t": "Naming any font tells Chrome to skip the fallback search for that element.",
+            "why": "Chrome still searches when every named font misses. A name helps only when that font has the character."
+          },
+          {
+            "t": "Apple Symbols has all three characters, so the list matches before any search.",
+            "ok": true,
+            "why": "Right. The search runs only after the list is exhausted, and Apple Symbols stops it one step earlier."
+          },
+          {
+            "t": "Apple Symbols is a smaller file than Hiragino, so loading it takes less time.",
+            "why": "The variant matched the floor with no special characters at all, which points at the search ending, beyond any one file loading faster."
+          }
+        ]
+      },
+      {
+        "q": "On a phone that has none of the named fonts, what does the named-font fix do?",
+        "options": [
+          {
+            "t": "Chrome draws an empty box, since the page asked for fonts it doesn't have.",
+            "why": "Chrome draws the character from any installed font that has it. An empty box appears only when no installed font does."
+          },
+          {
+            "t": "CSS swaps in a plain-text stand-in, so the page shows ASCII after all.",
+            "why": "CSS has no text stand-in for a missing glyph. The character stays, and Chrome keeps looking for a font."
+          },
+          {
+            "t": "Every name misses, so Chrome searches the system again and the cost comes back.",
+            "ok": true,
+            "why": "Right. The fix only works where a named font exists, and nothing in the build notices when one doesn't."
+          }
+        ]
+      },
+      {
+        "q": "You press the command key button first and the arrow second. What do you predict?",
+        "options": [
+          {
+            "t": "The command key reads a few ms and the arrow reads under 1 ms.",
+            "ok": true,
+            "why": "Right. On my Mac the first miss started the search for 3.9 ms, and the arrow after it read 0.8 ms."
+          },
+          {
+            "t": "Both read a few ms, since each character runs its own search.",
+            "why": "The second miss read under 1 ms in both orders, so most of the cost belongs to whichever miss comes first."
+          },
+          {
+            "t": "The arrow reads more whatever the order, since its font is larger.",
+            "why": "The order decided it: the arrow read 6.6 ms when pressed first and 0.8 ms when pressed second."
+          }
+        ]
+      }
+    ]
+  }
+}

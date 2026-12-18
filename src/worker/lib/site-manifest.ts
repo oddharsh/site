@@ -385,6 +385,12 @@ export const AGENT_SURFACES = [
     "description": "The /coffee booking flow wrote to three stores that couldn't commit together, so I pointed a TLA+ model checker at it. Let's step through the races it caught and try fixing them."
   },
   {
+    "path": "/garage/font-fallback",
+    "title": "Why did one arrow character slow the homepage's first paint?",
+    "mimeType": "text/html",
+    "description": "The homepage took 171 ms at 4x CPU between its first byte and its first paint, and most of it went to finding a font for one arrow. Let's measure that search on your device."
+  },
+  {
     "path": "/bot",
     "title": "AadharshBot",
     "mimeType": "text/html",
@@ -494,6 +500,7 @@ export const WEBMENTION_PATHS = [
   "/garage/controls",
   "/garage/html-over-js",
   "/garage/coffee-races",
+  "/garage/font-fallback",
   "/inbox"
 ];
 export const WEBMENTION_SECTIONS = [
