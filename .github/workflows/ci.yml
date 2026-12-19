@@ -400,21 +400,26 @@ jobs:
   # tree; this proves they can still fail. Its own runner because it plants in
   # place (CI=true; the checkout is private) and validate's background steps
   # read the same tree, and continue-on-error because a blind guard is a
-  # finding about the checks, never a reason to hold up a release. A push
-  # splits it across two runners, because promote-production waits for the
-  # whole run and this was its longest job (460 s on 2026-12-07). A pull
-  # request keeps one runner and plants only the controls its diff reaches
-  # (reached() in tools/lib/controls.ts), since nothing required waits on it
-  # and the push after merge plants every one.
+  # finding about the checks, never a reason to hold up a release. It splits
+  # across two runners: on a push because promote-production waits for the
+  # whole run and this was its longest job (460 s on 2026-12-07), and on a
+  # pull request because a wide diff outgrew one (the matrix says by how
+  # much). A pull request plants only the controls its diff reaches
+  # (reached() in tools/lib/controls.ts), and the push after merge plants
+  # every one.
   controls:
-    name: controls${{ matrix.shard != '1/1' && format(' ({0})', matrix.shard) || '' }}
+    name: controls (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'push' && '["1/2", "2/2"]' || '["1/1"]') }}
+        # Pull requests shard too: a diff that reached 90 checks spent 528 s on
+        # baselines alone and hit the 15-minute limit twice on one runner
+        # (#2344, 2026-12-19), while each push shard runs every control in
+        # 487 to 653 s.
+        shard: ["1/2", "2/2"]
     steps:
       # Depth 2: a pull request checks out its merge commit, whose first
       # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
