@@ -46,8 +46,7 @@ async function openSqlite(): Promise<Sqlite | null> {
 
 // The D1 surface webmention.ts uses (prepare, bind, run, first), over SQLite, so
 // the statements' conflict and WHERE clauses run for real. One database for the
-// file, because webmention.ts creates its table once per module (ensureTable);
-// each test uses its own source URL instead.
+// file, so each test uses its own source URL.
 const shared = openSqlite().then((sqlite) => {
   if (!sqlite) return null;
   return {
