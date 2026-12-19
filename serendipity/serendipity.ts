@@ -709,6 +709,7 @@ function renderMcpInfo(path) {
       ${tool("list_events", "when, rsvp, q, limit", "Events in the pool with a head count + an RSVP tier. By default returns only events a contributor actually RSVP&apos;d to / hosts (the ones with rosters), plus a count of browsed-but-not-RSVP&apos;d events hidden; rsvp:&quot;all&quot; includes those (first-class first), rsvp:&quot;discovered&quot; returns only them.")}
       ${tool("get_event", "id", "One event in full: description, hosts, the guest list (who&apos;s going), contributors.")}
       ${tool("search_people", "q, limit", "Find people by name; returns role/company/socials and their events split into going_to and been_to.")}
+      ${tool("lookup_handles", "handles", "Match up to 50 X handles to the people who list them on Luma, with the same events split; unmatched handles come back null.")}
       ${tool("list_contributors", "", "The people feeding the pool: a label, an id prefix, and how many events each fed in.")}
       ${tool("contributor_events", "contributor", "One contributor&apos;s whole footprint (by cookie id, id prefix, or label), split into going_to and been_to.")}
       ${tool("frequent_people", "when, limit", "Who shows up across the most events (who you&apos;re seeing a lot), with an event count.")}
@@ -882,7 +883,7 @@ async function handleCover(request, env, ctx) {
 export const SERENDIPITY_MCP_SERVER_INFO = { name: "serendipity", title: "Serendipity", version: "2.0.0" };
 export const SERENDIPITY_MCP_CAPABILITIES = { tools: {} };
 export const SERENDIPITY_MCP_INSTRUCTIONS =
-  "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people. Public data only.";
+  "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people, or match X handles with lookup_handles. Public data only.";
 
 const MCP = mcpServer({
   serverInfo: SERENDIPITY_MCP_SERVER_INFO,
