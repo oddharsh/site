@@ -26,10 +26,9 @@
 // FAIL CLOSED. A binding or export type this does not know throws, because the
 // failure it prevents is silent: a harness booted without a binding production
 // has reads as a route bug, not a config bug.
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 export const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -103,23 +102,20 @@ const text = (value: unknown, what: string): string => {
   return s;
 };
 
-// Imported by a file URL keyed on the file's bytes: both runtimes cache a
-// module by specifier, so the query is what lets a long-lived process (the
-// contract suite, which runs under bun AND node) see an edit without a restart.
-// The dev pair imports production's config by a plain specifier, which neither
-// runtime will re-read, so an edit to cloudflare.config.ts reaches the DEV
-// projection only in a fresh process. Nothing here edits a config mid-run.
-async function load(file: string) {
-  const key = createHash("sha256")
-    .update(readFileSync(join(REPO, file)))
-    .digest("hex")
-    .slice(0, 12);
-  return asRecord((await import(`${pathToFileURL(join(REPO, file)).href}?v=${key}`)).default);
-}
+// One constant specifier per config, so `bun build --compile --aot` compiles
+// each into the executable; a computed specifier names a file it can't see.
+// Until 2026-12-18 this imported `<url>?v=<sha256 of the file>` so a
+// long-lived process would see an edit, but nothing edits a config mid-run,
+// and the dev pair already imported production's config by a plain specifier.
+const CONFIGS = {
+  ".": () => import("../../cloudflare.config.ts"),
+  [DEV_CONFIG_DIR]: () => import("../../config/dev/cloudflare.config.ts"),
+  [COUNTER_CONFIG_DIR]: () => import("../../counter/cloudflare.config.ts"),
+};
 
-async function loadConfig(dir: string) {
+async function loadConfig(dir: keyof typeof CONFIGS) {
   const file = dir === "." ? "cloudflare.config.ts" : `${dir}/cloudflare.config.ts`;
-  return need(await load(file), `${file} default export`);
+  return need(asRecord((await CONFIGS[dir]()).default), `${file} default export`);
 }
 
 // Round-tripped through JSON, so a caller gets exactly what parseJsonc handed

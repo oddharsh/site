@@ -2,8 +2,7 @@
 // cited repository path checks (7b paths), and inline-script CSP hashing (7c).
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { dirname } from "node:path";
 import { minifyInput } from "../lib/client-assets.ts";
 import { requireParser, scanDocument } from "../lib/csp-scan.ts";
 import { PAGE_MARKERS } from "../lib/html-markers.ts";
@@ -87,7 +86,7 @@ export async function verifyInternalLinks(out: string): Promise<void> {
 
   const [wranglerSrc, routeMod, manifestRaw] = await Promise.all([
     siteConfigText(),
-    import(pathToFileURL(resolve("src/worker/routes.ts")).href) as Promise<{ EXACT_PATHS: readonly string[] }>,
+    import("../../src/worker/routes.ts") as Promise<{ EXACT_PATHS: readonly string[] }>,
     readFile("config/site-manifest.json", "utf8"),
   ]);
   const linkRouteKeys = new Set<string>(routeMod.EXACT_PATHS);
