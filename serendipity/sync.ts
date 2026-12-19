@@ -119,7 +119,7 @@ export async function dispatchEnrich(env, fetchImpl: EnrichFetch | null) {
   // The owner chose to keep the path wired and switched off, over setting the
   // key or deleting the code. That makes this skip the expected production
   // state: an audit that reads it as a dropped fix should stop here. To turn it
-  // on, set the secret (`bun run wrangler:site versions secret put
+  // on, set the secret (`bun run secret:version put
   // EXA_API_KEY`), declare it in cloudflare.config.ts, and deploy.
   if (!env.EXA_API_KEY) return { skipped: "EXA_API_KEY not set" };
   if (!fetchImpl) return { skipped: "no loopback binding" };

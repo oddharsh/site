@@ -5,7 +5,7 @@ with the exact command and the gotcha that bit me last time. Deep design notes
 and the full conventions list live in [CLAUDE.md](../CLAUDE.md); this is the ops sheet.
 
 One site Worker, with three source islands:
-- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28, with a `wrangler.config.ts` beside it until 2026-12-07; docs/GOTCHAS.md gotcha 48): it points `main` at `.build/worker/index.js`, the assets tree is `ASSETS_DIRECTORY` (`.build/public`), and every deploy runs `build.ts` first (`BUILD_COMMAND`), so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, booted in bare workerd by `bun run dev` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `wrangler versions secret put`.
+- **public/** (aadhar.sh): the **Cloudflare Worker with static assets** (migrated off Pages 2026-06-30). Config is `cloudflare.config.ts` at the repo root (`wrangler.jsonc` until 2026-09-28, with a `wrangler.config.ts` beside it until 2026-12-07; docs/GOTCHAS.md gotcha 48): it points `main` at `.build/worker/index.js`, the assets tree is `ASSETS_DIRECTORY` (`.build/public`), and every deploy runs `build.ts` first (`BUILD_COMMAND`), so `assets.run_worker_first` (an allowlist derived from the route list in `src/worker/routes.ts`; static is the default) applies to the built tree; `workers_dev:false` (custom domain only). **Production deploy: merge to `main`; GitHub CI promotes the exact tested commit to the machine-owned `production` branch, then Cloudflare Workers Builds deploys it.** The config self-builds, so the Workers Build Deploy command ships the minified tree; local dev uses `config/dev/`, production plus a dev overlay, booted in bare workerd by `bun run dev` (readable source, fast reload). A local `wrangler deploy` is fallback-only. Verify after every deploy with `bun tools/verify-routes.ts https://aadhar.sh` (now also asserts `/nav.js` minified + `.src` twins resolve). All site bindings live in `cloudflare.config.ts`; secrets via `bun run secret:version put` (tools/secret-version.ts).
 - **cal/** (coffee booking module): **LIVE** at `aadhar.sh/coffee`, dispatched by the same `aadhar-sh` Worker. Availability still serves from an SWR calendar snapshot (KV `cal:busy`, 4s upstream deadline, stale fallback); the GET page edge-caches 30s; booking fails closed if the calendar can't be vouched for. See [cal/README.md](../cal/README.md). `cal/wrangler.test.toml` is test-only; it is not a deployment target.
 - **serendipity/** (event dashboard module): **LIVE** at `aadhar.sh/serendipity`, dispatched by the same `aadhar-sh` Worker. Its D1, secrets, route-specific CSP, and dashboard cache policy remain isolated in the module and shared root bindings.
 
@@ -123,7 +123,7 @@ goes green. A SessionStart hook runs it for every Claude Code session here.
 
 ## Rotate Cal's calendar or approval secret
 
-Run these from the repository root. `wrangler versions secret put` creates a
+Run these from the repository root. `bun run secret:version put` creates a
 new Worker version with the updated secret; production keeps its current version
 until you deploy the new one. See [Cloudflare's secrets documentation](https://developers.cloudflare.com/workers/configuration/secrets/).
 
@@ -162,7 +162,7 @@ Create a new Google Calendar **secret address in iCal format** (or the
 equivalent read-only iCloud feed), then replace the secret:
 
 ```bash
-bun run wrangler:site versions secret put ICAL_URL
+bun run secret:version put ICAL_URL
 ```
 
 Paste the new feed URL when prompted, then deploy the returned version as above.
@@ -187,8 +187,8 @@ only an `https://calendar.app.google/...` destination. Set the destination
 first, then the new random-looking path segment:
 
 ```bash
-bun run wrangler:site versions secret put WORK_CALENDAR_URL
-bun run wrangler:site versions secret put WORK_CALENDAR_SLUG
+bun run secret:version put WORK_CALENDAR_URL
+bun run secret:version put WORK_CALENDAR_SLUG
 ```
 
 The second command returns a version that carries both changes. Promote it
@@ -214,8 +214,8 @@ unset the path 404s and the work-calendar slug keeps working. Set them the
 same way, URL first:
 
 ```bash
-bun run wrangler:site versions secret put CALENDAR_LINK_URL
-bun run wrangler:site versions secret put CALENDAR_LINK_SLUG
+bun run secret:version put CALENDAR_LINK_URL
+bun run secret:version put CALENDAR_LINK_SLUG
 ```
 
 ### Rotate the Cal approval/decline signing secret (`SIGNING_SECRET`)
@@ -223,7 +223,7 @@ bun run wrangler:site versions secret put CALENDAR_LINK_SLUG
 Generate a new value and replace the Worker secret:
 
 ```bash
-openssl rand -hex 32 | bun run wrangler:site versions secret put SIGNING_SECRET
+openssl rand -hex 32 | bun run secret:version put SIGNING_SECRET
 ```
 
 Deploy the returned version to 100% as above, or let the next release carry it
@@ -245,7 +245,7 @@ before the soonest `exp`. Either answer clears it:
 
 - **Extend.** Move that key's `exp` forward, under a year out, and deploy.
 - **Rotate.** Put the new secret in with
-  `bun run wrangler:site versions secret put RN_SIGNING_KEY_JWK` (or
+  `bun run secret:version put RN_SIGNING_KEY_JWK` (or
   `RN_SIGNING_KEY_MLDSA_JWK` for sig2), and in the same change replace the
   public key in the directory, with `kid` set to its RFC 7638 thumbprint, `nbf`
   set to the deploy time and a new `exp`. The handler 503s whenever a secret
@@ -1553,7 +1553,7 @@ to degrade without its credential. Stage a secret with the versions command,
 then use the normal release path:
 
 ```bash
-bun run wrangler:site versions secret put <NAME>
+bun run secret:version put <NAME>
 ```
 
 The versioned command avoids an immediate traffic change. The Cal rotation
@@ -1740,14 +1740,14 @@ was REST-only and needed a token:
 ```bash
 # Cloudflare dashboard -> API Tokens -> Create Custom Token
 #   Permission: Account · Browser Rendering · Edit
-bun run wrangler:site versions secret put BROWSER_RUN_TOKEN
+bun run secret:version put BROWSER_RUN_TOKEN
 ```
 
 **That is an EDIT scope.** It lives as a Worker secret, never in GitHub, so the
 repo's no-write-token rule is untouched — but it is not a read token and should
 not be described as one. The binding now wins whenever it exists, so production
 no longer reads this secret. Deleting it and the REST branch of `runBrowserAction` is the open
-follow-up; do it with `versions secret delete` and read gotcha 25 first.
+follow-up; do it with `bun run secret:version delete` and read gotcha 25 first.
 
 `browser=kitesurf` is documented only on Cloudflare's Kitesurf page, not in the
 Quick Actions reference. The code therefore tries the parameter, falls back once
