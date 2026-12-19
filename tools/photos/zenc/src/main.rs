@@ -18,6 +18,7 @@ use zenjpeg::encoder::ChromaSubsampling;
 mod avif;
 mod histogram;
 mod jpeg;
+mod jpegtran;
 mod pixels;
 mod resize;
 mod frame;
@@ -70,6 +71,10 @@ fn main() {
     // pixel half of gen-pixel-peeper.ts, which took over from Pillow.
     if args.get(1).map(String::as_str) == Some("frame") {
         exit(frame::run(&args[2..]));
+    }
+    // Lossless progressive rewrite, byte-identical to mozjpeg jpegtran.
+    if args.get(1).map(String::as_str) == Some("jpegtran") {
+        exit(jpegtran::run(&args[2..]));
     }
     if args.get(1).map(String::as_str) == Some("jpeg-search") {
         exit(search::run(&args[2..]));

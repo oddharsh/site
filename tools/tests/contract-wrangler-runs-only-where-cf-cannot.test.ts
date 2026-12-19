@@ -5,13 +5,11 @@ import { ROOT, assert, readFile, readdir, test } from "./contract-shared.ts";
 // below is a place wrangler still runs, with the measurement that kept it.
 // They were tested side by side on 2026-12-09; the ones that matched moved to
 // cf (vitals-report, both tail scripts, lwe-ask's dev, the runbook's reads).
+// The Workers AI evals and observe-check left on 2026-12-18: they only took a
+// token from wrangler, and cf's login now supplies it (apiToken in lib/cf.ts).
 // A new wrangler call fails this test until it earns an entry the same way: run
 // the cf command beside it and write down what differed.
 const TOOLS_THAT_REACH_WRANGLER: Record<string, string> = {
-  "tools/ask-rank-eval.ts": "reports Workers AI latency; a cf spawn adds ~350 ms per call (618 vs 265 ms median, 8 paired calls)",
-  "tools/ask-facts-eval.ts": "one Workers AI call a question under --clef; same spawn cost as ask-rank-eval",
-  "tools/webmention-sort-eval.ts": "reports Workers AI latency; same spawn cost as ask-rank-eval",
-  "tools/observe-check.ts": "reads invocations over up to 30 days from GraphQL; cf's SQL dataset starts 27 days back, and cf has no GraphQL command",
   "tools/wrangler-site.ts": "`versions secret put` makes a version without deploying it; `cf workers secrets update` calls the script-level endpoint",
   "tools/canary-wrangler.ts": "is the canary that evaluates wrangler itself",
   "tools/check-routes-harness.ts": "imports createTestHarness, which only the wrangler package exports",
@@ -26,7 +24,7 @@ const REACHES_WRANGLER = /from "(?:\.\.?\/)(?:lib\/)?wrangler-bin\.ts"|from "wra
 const RUNS_WRANGLER = /(?:^|[\s;&|(])wrangler\s/;
 
 test("the wrangler matchers read the shapes tools use and nothing else", () => {
-  assert.ok(REACHES_WRANGLER.test(`import { apiToken } from "./lib/wrangler-bin.ts";`));
+  assert.ok(REACHES_WRANGLER.test(`import { WRANGLER_ENTRY } from "./lib/wrangler-bin.ts";`));
   assert.ok(REACHES_WRANGLER.test(`import { wranglerCommand } from "../lib/wrangler-bin.ts";`));
   assert.ok(REACHES_WRANGLER.test(`import { createTestHarness } from "wrangler";`));
   assert.ok(REACHES_WRANGLER.test(`join(wt, "node_modules", "wrangler", "bin", "wrangler.js")`));

@@ -2372,7 +2372,7 @@ bun run observe:check --days 30   # widen the window (logs and traces keep 7)
 It exits 1 on any BROKEN row. Logs, traces, Analytics Engine, Issues and the
 Issues route (automations, Notifications policies and webhooks) read through
 `bun run cf` and its login (`bun run cf auth login`). Invocations read from GraphQL with `CLOUDFLARE_API_TOKEN`, or the
-wrangler login when that's unset; GraphQL rate-limits after about a dozen
+same cf login when that's unset; GraphQL rate-limits after about a dozen
 reads, and the row then prints UNREADABLE. The wrangler login can't stand in
 for cf: every `logs.*` dataset answers it 403.
 [`OBSERVABILITY-DRILL.md`](OBSERVABILITY-DRILL.md) has what each row means,

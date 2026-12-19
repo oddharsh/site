@@ -98,8 +98,15 @@ test("a decision link for a mention that is gone answers 404", async () => {
   await send(env);
   const id = db.rows[0].id;
   await send(env, "<html><p>no link</p></html>"); // the sender retracts a pending mention
-  assert.equal(db.rows.length, 0);
+  assert.deepEqual(
+    db.rows.map((r) => r.status),
+    ["retracted"],
+  );
 
   assert.deepEqual(await decide(env, id, "approve"), { status: 404, body: "No such mention. The sender may have retracted it.\n" });
-  assert.equal(db.rows.length, 0, "an approve link cannot conjure a row");
+  assert.deepEqual(
+    db.rows.map((r) => r.status),
+    ["retracted"],
+    "an approve link cannot conjure a mention",
+  );
 });

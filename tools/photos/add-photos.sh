@@ -212,10 +212,12 @@ fi
 # hybrid trellis + progressive scan search, ~4% smaller than the retired cjpegli
 # at equal quality (see /garage/encoding). It builds from source with cargo, so
 # any machine with rust runs this pipeline; dependabot tracks the zenjpeg pin.
-# q84 is calibrated to match the old cjpegli q82 quality at fewer bytes. mozjpeg's
-# jpegtran survives ONLY for phase 2's progressive rearrangement of the R2 copies
-# (every archive, HIF re-encode or JPG original), which reorders coefficients and
-# has no alignment constraint. It did the EXIF-orientation rotation until
+# q84 is calibrated to match the old cjpegli q82 quality at fewer bytes. Phase 2's
+# progressive rearrangement of the R2 copies (every archive, HIF re-encode or JPG
+# original) is `zenc jpegtran`, a port of mozjpeg 4.1.5 `jpegtran -progressive
+# -copy all` that writes the same bytes (tools/photos/jpegtran-diff.ts checks it;
+# mozjpeg's jpegtran ran here until 2026-12-18). It reorders coefficients and has
+# no alignment constraint. jpegtran did the EXIF-orientation rotation until
 # 2026-08-26; that is `zenc square --orient` now, for the reason CLAUDE.md
 # gotcha 3 measures.
 ZENC_DIR="$(cd "$(dirname "$0")/zenc" && pwd)"
@@ -234,8 +236,6 @@ ZENC_Q=84   # The linear-light geometry preserves high-frequency energy that sip
             # quantization. q84/63 changes one variable instead of two, so the
             # corpus is strictly better than what it replaced rather than better
             # on one axis and worse on another.
-MOZJPEG_DIR="$(brew --prefix mozjpeg)/bin"
-MOZ_JTRAN="$MOZJPEG_DIR/jpegtran"
 
 if [ ! -x "$WRANGLER" ]; then
   echo "error: pinned wrangler not found at $WRANGLER" >&2
@@ -265,11 +265,6 @@ source "$SCRIPT_DIR/require-exif-sooc.sh"
 source "$SCRIPT_DIR/require-zenc.sh"
 require_zenc_avif "$ZENC_DIR"
 
-if [ ! -x "$MOZ_JTRAN" ]; then
-  echo "error: jpegtran not installed at $MOZJPEG_DIR" >&2
-  echo "  install with: brew install mozjpeg" >&2
-  exit 1
-fi
 mkdir -p "$DEST" "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -377,7 +372,7 @@ prepare_one() {  # source, index, existing JPEG, object key, stem
   if [ -n "$original" ]; then
     if [ "${REMOTE_RENDER_ONLY:-0}" = "1" ]; then
       out="$original"  # these already ARE the remote bytes
-    elif ! "$MOZ_JTRAN" -progressive -copy all -outfile "$out" "$original" 2>/dev/null || [ ! -s "$out" ]; then
+    elif ! "$ZENC" jpegtran "$original" "$out" 2>/dev/null || [ ! -s "$out" ]; then
       # Lossless rearrangement is optional. Discard a rejected partial copy;
       # the receipt must name the untouched bytes that are actually uploaded.
       rm -f "$out"
@@ -394,7 +389,7 @@ prepare_one() {  # source, index, existing JPEG, object key, stem
     # vertical chroma it did record). By Butteraugli 4:2:2 ties/beats both; by
     # SSIMULACRA2 it gives up ~0.1-0.5 pt vs 4:4:4 for ~14% fewer bytes. /garage/encoding.
     #
-    # jpegtran then rewrites zenc's scan script, losslessly, into one that opens
+    # zenc jpegtran then rewrites zenc's scan script, losslessly, into one that opens
     # with every channel's DC in a single interleaved scan. zenc's search keeps
     # whichever of two scripts is smaller, and one of them sends ALL of luma before
     # any chroma; Chromium paints nothing until every channel has begun a scan, so
@@ -410,7 +405,7 @@ prepare_one() {  # source, index, existing JPEG, object key, stem
     tmppng="$FULLS/${stem}.decode.png"; tmpjpg="$FULLS/${stem}.zenc.jpg"
     if ! sips -s format png "$f" --out "$tmppng" >/dev/null 2>&1 \
        || ! "$ZENC" "$tmppng" "$tmpjpg" -q 100 --yuv 422 >/dev/null 2>&1 \
-       || ! "$MOZ_JTRAN" -copy all -progressive -outfile "$out" "$tmpjpg" 2>/dev/null \
+       || ! "$ZENC" jpegtran "$tmpjpg" "$out" 2>/dev/null \
        || ! exif-sooc -TagsFromFile "$f" -all:all -overwrite_original "$out" >/dev/null 2>&1; then
       rm -f "$tmppng" "$tmpjpg" "$out"; mark fail "$idx"; printf "✗"; return
     fi

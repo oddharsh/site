@@ -239,9 +239,9 @@ export function buildTwins(root = ".", opts: { generatedRoot?: string; read?: ty
       continue;
     }
 
-    let doc = null,
+    let doc: ReturnType<typeof readDocument> | null = null,
       body = "",
-      note = null;
+      note: string | null = null;
 
     // A hand-authored twin outranks the generated tier below, and the order is
     // load-bearing rather than incidental: /bot has BOTH a hand twin and staged

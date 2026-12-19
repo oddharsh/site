@@ -374,6 +374,24 @@ jobs:
       - name: Build the dry-run bundle
         run: bun run perf-budget
 
+      # Collecting, from 2026-12-18: the same bundle timed in bare workerd, the
+      # runtime production bills, so its readings can replace the V8-in-node
+      # factors and ceilings above once 20 calibrated runs exist (the plan in
+      # tools/cpu-sweep-workerd.ts). It gates nothing yet, so a crash here
+      # leaves the gate below to run. 5.3 s on an M3 Max, 2026-12-18.
+      - name: Time CPU per route in workerd
+        continue-on-error: true
+        shell: bash
+        run: bun tools/cpu-sweep-workerd.ts --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the workerd CPU readings
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cpu-sweep-workerd
+          path: .build/cpu-sweep-workerd.json
+          if-no-files-found: warn
+
       - name: Check CPU per route
         run: node tools/cpu-sweep.ts --gate --markdown
 
@@ -404,11 +422,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
@@ -477,11 +490,6 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
       - name: Set up bun
         uses: ./.github/actions/setup-bun
 
@@ -522,11 +530,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
@@ -576,11 +579,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun

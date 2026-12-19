@@ -241,9 +241,9 @@
       "bin": "jpegtran",
       "path": "/opt/homebrew/opt/mozjpeg/bin/jpegtran",
       "install": "brew install mozjpeg",
-      "why": "progressive rearrangement of the R2 share copies, a coefficient reorder. It did EXIF-orientation rotation until 2026-08-26; that is `zenc square --orient` now, per docs/GOTCHAS.md gotcha 3",
+      "why": "the two -revert scan-order twins of c-zc84.jpg on /garage/encoding and /lwe/encoding, a coefficient reorder. It did the progressive rearrangement of the R2 share copies until 2026-12-18, which is `zenc jpegtran` now, and EXIF-orientation rotation until 2026-08-26, which is `zenc square --orient` (docs/GOTCHAS.md gotcha 3)",
       "required_by": [
-        "tools/photos/add-photos.sh"
+        "tools/photos/gen-encoding-samples.sh"
       ],
       "version": {
         "flag": "-version",

@@ -14,10 +14,12 @@
 // response, not wrangler's reshaped output. Callers normalize field names.
 
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { wranglerErrorLines } from "./wrangler-error.ts";
 
 export const CF_ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "1c99acdb6141579023fb97d24261ea58";
@@ -61,6 +63,25 @@ export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) 
   }
   // cf prints the API's `result` already; unwrap a whole envelope if one comes.
   return parsed?.result ?? parsed;
+}
+
+// cf prints no token, so this reads the profile file `cf auth whoami` names
+// in authSource. whoami runs first because it refreshes an expired login and
+// writes the new token back to that file (cf 1.1.0, read 2026-12-18). One
+// spawn per run: the Workers AI evals fetch the token before timing any call.
+/** CLOUDFLARE_API_TOKEN, or the token behind `cf auth login`. Throws when there is neither. */
+export async function apiToken(): Promise<string> {
+  if (process.env.CLOUDFLARE_API_TOKEN) return process.env.CLOUDFLARE_API_TOKEN;
+  const whoami = await cf(["auth", "whoami"]);
+  const profile = /^OAuth token from (.+\.json)$/.exec(String(whoami?.authSource))?.[1];
+  if (!whoami?.tokenValid || !profile) {
+    throw new Error(`no CLOUDFLARE_API_TOKEN, and cf has no valid OAuth login (authSource: ${whoami?.authSource}); run \`bun run cf auth login\``);
+  }
+  const token = asText(asRecord(JSON.parse(await readFile(profile, "utf8")))?.oauth_token);
+  if (!token) {
+    throw new Error(`${profile} holds no oauth_token (a keyring login encrypts it); export CLOUDFLARE_API_TOKEN instead`);
+  }
+  return token;
 }
 
 /** SQL API rows from the selected account, in the JSON format shared by all datasets. */

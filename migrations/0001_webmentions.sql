@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS webmentions (
   author_url TEXT,
   title TEXT,
   excerpt TEXT,
-  status TEXT NOT NULL DEFAULT 'pending',  -- pending until the host approves
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | declined | retracted (a tombstone the sender's later send left)
   received_at INTEGER NOT NULL,
   approved_at INTEGER,
   UNIQUE (source, target)           -- a re-send updates, never duplicates

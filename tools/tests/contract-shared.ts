@@ -213,10 +213,29 @@ function fakeD1() {
     const s = sql.replace(/\s+/g, " ").trim();
     statements.push(s);
     if (/^CREATE/i.test(s)) return { results: [], meta: { changes: 0 } };
+    // retract(): a tombstone, unless the row is declined or a newer send wrote it.
+    if (/^INSERT INTO webmentions .* VALUES \(\?, \?, \?, 'retracted', \?\)/i.test(s)) {
+      const [id, source, target, received_at] = args;
+      const existing = rows.find((r) => r.source === source && r.target === target);
+      if (!existing) rows.push({ id, source, target, kind: "mention", status: "retracted", received_at, approved_at: null });
+      else if (existing.status === "declined" || received_at < existing.received_at) return { meta: { changes: 0 } };
+      else Object.assign(existing, { status: "retracted", approved_at: null, received_at });
+      return { meta: { changes: 1 } };
+    }
     if (/^INSERT INTO webmentions/i.test(s)) {
       const [id, source, target, kind, author, author_url, title, excerpt, received_at] = args;
       const existing = rows.find((r) => r.source === source && r.target === target);
-      if (existing) Object.assign(existing, { kind, author, author_url, title, excerpt, received_at });
+      if (existing && received_at < existing.received_at) return null; // a stale send: the WHERE drops it
+      if (existing)
+        Object.assign(existing, {
+          kind,
+          author,
+          author_url,
+          title,
+          excerpt,
+          received_at,
+          status: existing.status === "retracted" ? "pending" : existing.status,
+        });
       else rows.push({ id, source, target, kind, author, author_url, title, excerpt, status: "pending", received_at, approved_at: null });
       if (/RETURNING status/i.test(s)) return existing || rows.at(-1);
       return { meta: { changes: 1 } };
@@ -240,12 +259,10 @@ function fakeD1() {
       }
       return { meta: { changes: r ? 1 : 0 } };
     }
-    if (/^DELETE FROM webmentions WHERE source/i.test(s)) {
-      const [source, target] = args;
-      const keepDeclined = /AND status != 'declined'/i.test(s);
-      const i = rows.findIndex((x) => x.source === source && x.target === target && !(keepDeclined && x.status === "declined"));
-      if (i >= 0) rows.splice(i, 1);
-      return { meta: { changes: i >= 0 ? 1 : 0 } };
+    if (/^DELETE FROM webmentions WHERE status = 'retracted' AND received_at < \?/i.test(s)) {
+      const before = rows.length;
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].status === "retracted" && rows[i].received_at < args[0]) rows.splice(i, 1);
+      return { meta: { changes: before - rows.length } };
     }
     if (/^SELECT source, target/i.test(s)) {
       return { results: rows.filter((r) => r.status === "approved").sort((a, b) => b.approved_at - a.approved_at) };

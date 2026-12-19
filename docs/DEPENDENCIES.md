@@ -440,7 +440,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- workerd 1.20261214.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261216.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
@@ -456,7 +456,7 @@ does not make a failed write safe to ignore.
   same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
   585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
   if `bun.lock` resolves a second workerd version.
-- @cloudflare/config 1.2.0 is the exact root pin for the helpers
+- @cloudflare/config 1.3.0 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -506,6 +506,14 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
+- amaro 1.3.0 is an exact root pin, since 2026-12-18, for the build's
+  browser-island type stripping (`tools/lib/browser-source.ts`, Bun only;
+  Node 26 strips with `node:module`). It is spokeshave's own amaro: the build
+  used to reach it through spokeshave by a resolved path, which
+  `bun build --compile --aot` refuses for a file it compiled in, and the root
+  pin gives the build a constant specifier.
+  `contract-amaro-matches-spokeshave` fails when a spokeshave bump moves its
+  amaro, so bump the two together.
 - acorn 8.19.2 is an exact root pin, since 2026-12-01, for the key a minify
   pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
   parsed program, so a comment edit keeps a pick fresh. It was already in the
@@ -666,7 +674,7 @@ does not make a failed write safe to ignore.
   age floor elapsed. That delay needed no permanent package exemption:
   `minimumReleaseAgeExcludes` matches a package name across future versions,
   so adding one to bypass a same-day delay would outlive its reason.
-- playwright-core 1.66.0 is the exact root pin for the browser probes. It was
+- playwright-core 1.66.1 is the exact root pin for the browser probes. It was
   caret-ranged until 2026-09-10, on the reasoning that it drives the locally
   installed Google Chrome rather than a bundled browser, so there was no exact
   pin worth stating. That argument is about the BROWSER, and it left the half a
@@ -888,7 +896,7 @@ the reason, rather than written here with the caret quietly dropped.
   installation, and `wrangler:pin` changes the catalog once.
 
   **`cf` 1.1.0 is the exact root pin**, with
-  @cloudflare/build-output-utils 1.0.3 alongside it. The `cloudflare-toolchain` group
+  @cloudflare/build-output-utils 1.0.4 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
