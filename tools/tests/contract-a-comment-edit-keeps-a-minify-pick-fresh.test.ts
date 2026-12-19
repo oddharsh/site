@@ -67,19 +67,27 @@ test("on every built twin, a seeded comment edit keeps the digest and every pipe
   let edits = 0;
   for (const row of minifiedScripts()) {
     const source = readFileSync(minifyInput(row.file), "utf8");
-    const gaps: number[] = [];
+    const gaps: { at: number; breaks: boolean }[] = [];
     let previous: { end: number; label: string } | null = null;
     try {
       for (const t of tokenizer(source, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true })) {
-        if (previous && !TEMPLATE.has(previous.label) && !TEMPLATE.has(t.type.label) && t.type.label !== "eof") gaps.push(previous.end);
+        if (previous && !TEMPLATE.has(previous.label) && !TEMPLATE.has(t.type.label) && t.type.label !== "eof") {
+          gaps.push({ at: previous.end, breaks: source.slice(previous.end, t.start).includes("\n") });
+        }
         previous = { end: t.end, label: t.type.label };
       }
     } catch {
       continue; // a classic-only script; the module twins and the rest still run
     }
     const options = { filename: row.file, kind: row.module ? "module" : "script", toplevel: row.module } as const;
-    const at = gaps[next(gaps.length)];
-    const edited = source.slice(0, at) + COMMENTS[next(COMMENTS.length)] + source.slice(at);
+    // A comment holding a line break goes only where a break already is: the
+    // grammar forbids one before `=>` or after `return`, so anywhere else it
+    // makes a different program. Seed 1 put one before `=>` on 2026-12-19.
+    const comment = COMMENTS[next(COMMENTS.length)];
+    const eligible = comment.includes("\n") ? gaps.filter((gap) => gap.breaks) : gaps;
+    assert.ok(eligible.length > 0, `${row.file}: no gap takes ${JSON.stringify(comment)}`);
+    const { at } = eligible[next(eligible.length)];
+    const edited = source.slice(0, at) + comment + source.slice(at);
     assert.equal(codeDigest(edited), codeDigest(source), `${row.file}: a comment at ${at} changed the digest`);
     for (const pipeline of SITE_PIPELINES) {
       assert.equal(
