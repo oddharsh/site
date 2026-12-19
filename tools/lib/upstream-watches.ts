@@ -342,12 +342,18 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
     // css-parse.ts has Lightning CSS expand it, so 20 custom-media queries in
     // 10 files would stop matching (oven-sh/bun custom-media request drafted).
     {
+      // Watches the empty chunk, the one part upstream plans to change:
+      // oven-sh/bun#51133 (Jarred Sumner, open 2026-12-19) stops a script-less
+      // page from getting a JS file and fixes #16920. Bun's docs scope minify
+      // to JS and CSS, so the kept comments are by design and ride in the
+      // detail. The decline in bun-minifier-not-a-swap.md holds either way:
+      // after #51133 the page comes out unchanged, which is still 0%.
       name: "verdict-bun-html-minify-is-a-no-op",
       memory: "bun-minifier-not-a-swap.md",
-      issue: "https://github.com/oven-sh/bun",
-      landed: "`Bun.build({ minify: true })` on an HTML entry drops its comments and comes out smaller than it went in",
+      issue: "https://github.com/oven-sh/bun/pull/51133",
+      landed: "`Bun.build({ minify: true })` on an HTML entry with no script writes no JS file and injects no <script>",
       measured:
-        "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671: 192 B in, 261 B out, both comments kept, plus an injected <script> for an empty chunk, as on 1.4.2",
+        "2026-12-19, bun 1.5.0+9749a871a: 192 B in, 261 B out, a 0 B chunk and its <script> injected, both comments kept; 2026-10-29 on 1.4.4-canary.20261028.1+11c3671 read the same",
       runtime: "bun",
       script: `
         const page = "<!doctype html>\\n<html lang=\\"en\\">\\n  <head>\\n    <!-- one -->\\n    <title>watch</title>\\n  </head>\\n  <body>\\n    <main>\\n      <p>   one   two   </p>\\n      <!-- two -->\\n    </main>\\n  </body>\\n</html>\\n";
@@ -356,7 +362,9 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         if (!r.success) throw new Error(String(r.logs[0]));
         const html = await Bun.file("out/w.html").text();
         const kept = (html.match(/<!--/g) || []).length;
-        ${out('{ landed: kept === 0 && html.length < page.length, detail: page.length + " B in, " + html.length + " B out, " + kept + " of 2 comments kept" }')}
+        const chunks = r.outputs.filter((o) => o.path.endsWith(".js")).length;
+        const injected = html.includes("<script");
+        ${out('{ landed: chunks === 0 && !injected, detail: page.length + " B in, " + html.length + " B out, " + chunks + " JS file(s), <script> " + (injected ? "injected" : "absent") + ", " + kept + " of 2 comments kept" }')}
       `,
     },
     {
