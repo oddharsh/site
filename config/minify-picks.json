@@ -1,16 +1,17 @@
 {
   "dotfiles.js": {
-    "pipeline": "oxc",
-    "code_sha256": "1dab31ff1f506165facc35109b181df1ce32620fe2c8f0439e00f589a6e99326",
+    "pipeline": "swc>oxc",
+    "code_sha256": "dc00d9d9bfe1b648aa3c666099649c543fc642c9891a99f634045535b1e5f447",
     "module": true,
     "engines": {
+      "swc": "1.16.22",
       "oxc": "0.159.0",
       "terser": "5.51.3"
     },
-    "renames": "t n t n t n r i t s t - t n r r - t u t t c t t - t t r t n i t n s t n - t n t r - u t n - u t - - e - t n - - t r t r t r t n r i s - t r r i l l - u t t - t t t - e",
+    "renames": "- - - n n r a - o - t - n r r i - - - - - - - - - - - n - n r a o t - r r a o o i",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 1934,
-    "brotli_pick": 1911
+    "brotli_oxc": 1488,
+    "brotli_pick": 1465
   },
   "garage/av2-decode.js": {
     "pipeline": "swc>oxc",
