@@ -25,6 +25,8 @@
       "Bash(bun run wrangler:site versions deploy*)",
       "Bash(bun run wrangler:site versions secret*)",
       "Bash(bun run wrangler:site secret*)",
+      "Bash(bun run secret:version*)",
+      "Bash(bun tools/secret-version.ts*)",
       "Bash(bun run cf deploy*)",
       "Bash(bun run cf workers deployments create*)",
       "Bash(bun run cf workers secret*)",

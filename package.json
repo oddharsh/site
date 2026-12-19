@@ -38,6 +38,7 @@
     "deps:audit": "bun audit",
     "check-wrangler": "bun tools/check-wrangler.ts",
     "wrangler:site": "bun tools/wrangler-site.ts",
+    "secret:version": "bun tools/secret-version.ts",
     "cf": "bun tools/cf.ts",
     "routes:check": "bun tools/check-routes-workerd.ts",
     "routes:check:remote": "bun tools/check-routes-preview.ts",
