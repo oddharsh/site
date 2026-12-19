@@ -333,14 +333,14 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
     // RETIRED 2026-12-19: `verdict-bun-css-ignores-browser-targets`. It
     // watched oven-sh/bun#40368 and #40369, and bun 1.5.0 shipped both: newer
     // default targets and a `cssTarget` option. Re-measured over all 10
-    // stylesheets in src/styles against lightningcss 1.33.0 with no targets,
-    // brotli q11 in one run: lightningcss 16,947 B, bun 16,965 B by default,
-    // 16,898 B with cssTarget "esnext" (-49 B, -0.29%), 0 display-p3 or lab()
-    // fallbacks. The +47% premise is gone, and Bun.build's `files` option
-    // minifies inline <style> strings too. The decline in
-    // bun-minifier-not-a-swap.md still holds: the gap is under the 2% bar, and
-    // Bun keeps `@media (--narrow)` unresolved where css-parse.ts has Lightning
-    // CSS expand it, so 12 custom-media queries in 9 files would stop matching.
+    // stylesheets in src/styles, brotli q11, 2 runs: the site's own step
+    // (parseCss with minify) 16,805 B, bun 16,898 B with cssTarget "esnext"
+    // (+93 B, +0.55%), 0 display-p3 or lab() fallbacks. The +47% premise is
+    // gone, and Bun.build's `files` option minifies inline <style> strings too.
+    // The decline in bun-minifier-not-a-swap.md still holds: the gap is under
+    // the 2% bar, and Bun keeps `@media (--narrow)` unresolved where
+    // css-parse.ts has Lightning CSS expand it, so 20 custom-media queries in
+    // 10 files would stop matching (oven-sh/bun custom-media request drafted).
     {
       name: "verdict-bun-html-minify-is-a-no-op",
       memory: "bun-minifier-not-a-swap.md",
