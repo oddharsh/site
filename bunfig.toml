@@ -421,6 +421,15 @@ correctness = "error"
 # serendipity.ts that keeps its suppression because it rethrows the caught
 # value unchanged. It fires on a planted `throw 0`.
 "@typescript-eslint/only-throw-error" = "error"
+# `x!` tells the checker a value is there without checking, so when it isn't,
+# the TypeError lands wherever x is next used rather than where the claim was
+# made. Taken from @cloudflare/oxlint-config 0.3.0. 158 findings, measured
+# 2026-12-19: 96 in 38 source files, now narrowed by a check the checker can
+# follow, made total (`?? c` after an escape regex that only yields the map's
+# keys), or turned into an Error that names what was missing. The other 62 are
+# in test files, exempt below as the preset exempts them. It fires on a planted
+# `m.get(k)!`.
+"typescript/no-non-null-assertion" = "error"
 # `n! == 1` reads as `n !== 1` at a glance and means the opposite. Taken from
 # @cloudflare/oxlint-config 0.1.0. 0 findings, measured 2026-11-20; it fires on
 # a planted `n! == 1`.
@@ -621,6 +630,14 @@ files = [
 files = ["**/test/**", "**/*.test.*", "tools/tests/contract-shared.ts"]
 [lint.overrides.rules]
 "typescript/no-floating-promises" = "off"
+
+# A test that asserts a value exists and then reads it with `!` fails at that
+# line either way, so the assertion carries no risk there. Same globs as
+# @cloudflare/oxlint-config's test override; 62 findings, measured 2026-12-19.
+[[lint.overrides]]
+files = ["**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}", "**/__tests__/**/*.{ts,tsx,mts,cts}"]
+[lint.overrides.rules]
+"typescript/no-non-null-assertion" = "off"
 
 # bun-types declares every matcher as returning `void`, including the ones behind
 # `.resolves` and `.rejects`, while at runtime those return a promise the test

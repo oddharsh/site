@@ -183,7 +183,7 @@ if (JSON_OUT) {
   );
 }
 
-if (WRITE) {
+if (WRITE && GROUP) {
   const mine = bumps.filter((b) => b.group === GROUP);
   if (!mine.length) {
     console.log(`group ${GROUP} has nothing to bump`);
@@ -214,6 +214,6 @@ if (WRITE) {
   // first, and a plain install succeeding does not prove it.
   install("", true);
   if (lensReader) install("lens-reader", true);
-  if (BODY_OUT) writeFileSync(BODY_OUT, prBody(GROUP!, mine) + "\n");
+  if (BODY_OUT) writeFileSync(BODY_OUT, prBody(GROUP, mine) + "\n");
   console.log(`wrote ${GROUP}: ${mine.length} bump(s)`);
 }

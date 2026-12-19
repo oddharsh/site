@@ -36,7 +36,7 @@
 
   function esc(s: string) {
     return String(s).replace(/[&<>"]/g, (c) => {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!;
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c;
     });
   }
   // Notepad's F5 stamp. Intl does the formatting and the two formatters are
