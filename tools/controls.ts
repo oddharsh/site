@@ -250,6 +250,7 @@ const results = await pool(runnable, (c, w) =>
 for (const { c, verdict, detail, r } of results) {
   const label = verdict.padEnd(13);
   console.log(`${label} ${c.id}${r ? ` (${secs(r.ms)})` : ""}: ${detail}`);
+  if (r) for (const line of r.out.split("\n")) if (line.startsWith("TRACE") || line.startsWith("NOTE")) console.log(`      ${c.id} ${line}`);
   if (verdict !== "CAUGHT") {
     failed++;
     console.log(`      plants: ${c.plants}`);

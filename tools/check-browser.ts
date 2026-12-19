@@ -156,6 +156,7 @@ const paths = values.changed === undefined ? every : await changedPages({ root, 
 declare global {
   var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[]; reported: number };
   var __flushShifts: () => void;
+  var __trace: unknown[];
 }
 
 /** Installed before any page script: counts layout shift and every Intl call. */
@@ -194,6 +195,7 @@ function instrument() {
       // and under isMobile it stamps an input at load, so a page that moves
       // right after load would read 0 on a phone (gotcha 102).
       const value = Number(Reflect.get(entry, "value"));
+      (globalThis.__trace ??= []).push({ v: +value.toFixed(4), t: Math.round(entry.startTime), cb: Math.round(performance.now()) });
       seen.shift += value;
       if (value > 0.005) seen.moved.push(...movedNodes(entry).slice(0, 2).map(name));
     }
@@ -291,6 +293,21 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
   const unsettled = await settle(page, requests);
   if (unsettled) errors.push(unsettled);
   const seen = await page.evaluate(() => (globalThis.__flushShifts(), globalThis.__seen));
+  const trace = await page.evaluate(() => {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+    const fcp = performance.getEntriesByName("first-contentful-paint")[0];
+    const res = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).map(
+      (r) => `${r.initiatorType}:${r.name.split("/").slice(3).join("/")}@${Math.round(r.startTime)}-${Math.round(r.responseEnd)}`,
+    );
+    return {
+      read: Math.round(performance.now()),
+      load: Math.round(nav.loadEventEnd),
+      fcp: fcp ? Math.round(fcp.startTime) : -1,
+      shifts: globalThis.__trace ?? [],
+      res: res.slice(-6),
+    };
+  });
+  console.error(`TRACE ${url.replace(/^https?:\/\/[^/]+/, "")} ${plant ? "planted" : "plain"} ${unsettled ?? "settled"} ${JSON.stringify(trace)}`);
   const styled = await page.evaluate(() => {
     const taskbar = document.getElementById("axp-taskbar");
     return !!taskbar && getComputedStyle(taskbar).position === "fixed";
