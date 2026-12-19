@@ -1174,6 +1174,8 @@ window.__horizonCaps = (() => {
     "soft-nav": () => peHas("soft-navigation"),
     "sanitizer": () => typeof Element !== "undefined" && "setHTML" in Element.prototype,
     "tc39-trio": () => typeof Math.sumPrecise === "function" && typeof Map.prototype.getOrInsert === "function" && typeof Iterator !== "undefined" && typeof Iterator.concat === "function",
+    "using-decl": () => typeof DisposableStack === "function" && typeof Symbol.dispose === "symbol",
+    "iter-2027": () => typeof Iterator !== "undefined" && typeof Iterator.zip === "function",
     "focus-visible-opt": () => { let seen = false; document.createElement("button").focus({ get focusVisible() { seen = true; return false; } }); return seen; },
     "paint-time": () => { const e = performance.getEntriesByType("paint")[0]; return !!(e && "paintTime" in e); },
     "content-type-rt": () => { const e = performance.getEntriesByType("resource")[0]; return !!(e && "contentType" in e); },
@@ -2995,17 +2997,19 @@ navigation.addEventListener("navigate", (e) =&gt; {
         clock.
       </p>
       <p class="replaces">
-        The Worker sticks to <code>Date</code> because Cloudflare's runtime keeps
-        V8's <code>Temporal</code> switched off and offers no compatibility flag. When
-        it turned on once in production
+        The Worker still uses <code>Date</code>. When Cloudflare's runtime turned
+        <code>Temporal</code> on once in production
         (<a href="https://github.com/cloudflare/workerd/issues/6907">workerd#6907</a>),
-        <code>Temporal.Now</code> returned the Unix epoch.
+        <code>Temporal.Now</code> returned the Unix epoch, and a server-side
+        <code>typeof Temporal</code> guard would have sent every visitor down that
+        broken path. <code>/serendipity</code> dropped its <code>Temporal</code> branch
+        that week.
       </p>
       <p class="replaces">
-        A server-side <code>typeof Temporal</code> guard would have sent every visitor
-        down that broken path, so <code>/serendipity</code> dropped its
-        <code>Temporal</code> branch. A nightly probe now checks for a workerd build
-        whose <code>Temporal</code> clock matches <code>Date.now()</code>.
+        workerd now exposes <code>Temporal</code> by default from compatibility date
+        2026-12-01, and this Worker runs at 2026-12-09. On 2026-12-19 the workerd probe
+        read <code>Temporal.Now.instant()</code> 1&nbsp;ms off <code>Date.now()</code>,
+        so the epoch clock is gone and server code can adopt it.
       </p>
       <p class="unsupported">Your browser doesn't expose <code>Temporal</code> yet, as the box above reports.</p>
     </section>
@@ -3565,7 +3569,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="import-text" data-cap="import-text">
       <h2>
         <span>Text module imports <span class="mono">with { type: &quot;text&quot; }</span></span>
-        <span class="stat cross">TC39 stage 3 &middot; Chrome 155 &middot; FF 153 &middot; Safari 27.3</span>
+        <span class="stat cross">ES2027 &middot; Chrome 155 &middot; FF 153 &middot; Safari 27.3</span>
       </h2>
       <p class="note">
         Import attributes gave JSON modules <code>with { type: "json" }</code>, and
@@ -3577,7 +3581,9 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="note">
         Firefox&nbsp;153 shipped it by default, Chrome&nbsp;155 followed, and
-        Safari&nbsp;27.3 shipped it on 2026-12-14.
+        Safari&nbsp;27.3 shipped it on 2026-12-14. TC39 moved it to stage&nbsp;4 in
+        November&nbsp;2026, so it lands in ECMAScript&nbsp;2027. workerd still
+        refuses the attribute (&quot;not yet supported&quot; on 2026-12-19).
       </p>
       <p class="replaces">
         On the site: <code>/writing</code> stores posts as plain <code>.txt</code>
@@ -4266,6 +4272,65 @@ navigation.addEventListener("navigate", (e) =&gt; {
         ECMAScript&nbsp;2026 across 3 browser engines, so they're past this page's bar.
       </p>
       <p class="unsupported">At least 1 of the 3 is missing here; the output lists which.</p>
+    </section>
+
+    <!-- ───────────────────── explicit resource management ───────────────────── -->
+    <section class="demo shipped" id="using-decl" data-cap="using-decl">
+      <h2>
+        <span>using declarations <span class="mono">DisposableStack &middot; Symbol.dispose</span></span>
+        <span class="stat cross">ES2027 &middot; Chrome &middot; Safari &middot; workerd</span>
+      </h2>
+      <p class="ship-tag">✓ shipped on the site</p>
+      <p class="note">
+        <code>using conn = open()</code> calls <code>conn[Symbol.dispose]()</code> when
+        the block exits, by return or by throw, and <code>await using</code> awaits
+        <code>Symbol.asyncDispose</code>. Several resources dispose in reverse order, the
+        way nested <code>try</code>/<code>finally</code> blocks unwind.
+      </p>
+      <p class="note">
+        It reached stage&nbsp;4 for ECMAScript&nbsp;2027. On 2026-12-19, Chrome&nbsp;159,
+        Safari&nbsp;27.4, Bun&nbsp;1.5, Node&nbsp;26.15, and workerd at this site's
+        compatibility date all ran both forms. I didn't check Firefox. This button
+        runs the same order with <code>DisposableStack</code>:
+      </p>
+      <p><button class="xp-button" id="using-go">Open 2, then dispose</button></p>
+      <pre class="out" id="using-out">press the button</pre>
+      <p class="replaces">
+        On the site: the Worker's Lens wire opens a browser-rendering CDP session with
+        <code>await using</code> and its WebSocket with <code>using</code>, so a
+        failed render still closes the socket, then ends the session.
+      </p>
+      <p class="unsupported">No <code>DisposableStack</code> here, so the demo can't run.</p>
+    </section>
+
+    <!-- ───────────────────── ES2027 iterator methods ───────────────────── -->
+    <section class="demo" id="iter-2027" data-cap="iter-2027">
+      <h2>
+        <span>Iterator methods for 2027 <span class="mono">zip &middot; includes &middot; join &middot; chunks</span></span>
+        <span class="stat cross">ES2027 &middot; Safari 27.4 &middot; Chrome 159 partial</span>
+      </h2>
+      <p class="note">
+        Joint iteration was already in ECMAScript&nbsp;2027, and chunking,
+        <code>includes</code>, and <code>join</code> joined it at TC39's
+        September&nbsp;2026 meeting. <code>Iterator.zip</code> walks several iterables in step, and
+        <code>zipKeyed</code> does the same for an object of them.
+        <code>includes</code> and <code>join</code> work on an iterator without first
+        spreading it into an array.
+      </p>
+      <p class="note">
+        <code>chunks(n)</code> yields fixed-size batches and <code>windows(n)</code>
+        yields sliding ones. On 2026-12-19 only Safari&nbsp;27.4 and Bun ran all 4;
+        Chrome&nbsp;159 and workerd lacked <code>chunks</code> and <code>windows</code>,
+        and Node&nbsp;26.15 lacked all 4. I didn't check Firefox.
+      </p>
+      <p><button class="xp-button" id="iter-go">Run all 4</button></p>
+      <pre class="out" id="iter-out">press the button</pre>
+      <p class="replaces">
+        On the site: none yet. Worker code could call <code>zip</code>,
+        <code>includes</code>, and <code>join</code>, but my test suite also runs it under
+        Node, which has none of them.
+      </p>
+      <p class="unsupported">No <code>Iterator.zip</code> here; the output lists what's missing.</p>
     </section>
 
     <!-- ───────────────────── image-rendering: crisp-edges ───────────────────── -->
@@ -7682,6 +7747,32 @@ navigation.addEventListener("navigate", (e) =&gt; {
         lines.push("", "[...Iterator.concat([1,2], [3,4])] -> [" + Array.from(Iterator.concat([1, 2], [3, 4])).join(", ") + "]");
       } else lines.push("", "Iterator.concat: not in this browser");
       $("tc39-out").textContent = lines.join("\n");
+    });
+
+    on("using-go", () => {
+      if (typeof DisposableStack !== "function") { $("using-out").textContent = "DisposableStack: not in this browser"; return; }
+      const lines = [], stack = new DisposableStack();
+      stack.defer(() => lines.push("disposed: CDP session   (opened 1st, closed 2nd)"));
+      stack.defer(() => lines.push("disposed: WebSocket     (opened 2nd, closed 1st)"));
+      lines.push("render ran", "");
+      stack.dispose();
+      lines.push("", "stack.disposed -> " + stack.disposed);
+      $("using-out").textContent = lines.join("\n");
+    });
+
+    on("iter-go", () => {
+      const lines = [], has = (m) => typeof Iterator !== "undefined" && (m in Iterator || m in Iterator.prototype);
+      if (has("zip")) lines.push("Iterator.zip([['a','b','c'], [1,2,3]]) -> " + Array.from(Iterator.zip([["a", "b", "c"], [1, 2, 3]]), (p) => p.join("")).join(" "));
+      else lines.push("Iterator.zip: not in this browser");
+      if (has("includes")) lines.push("[1,2,3].values().includes(2) -> " + [1, 2, 3].values().includes(2));
+      else lines.push("Iterator.prototype.includes: not in this browser");
+      if (has("join")) lines.push("['XP','Luna','Blue'].values().join(' / ') -> " + ["XP", "Luna", "Blue"].values().join(" / "));
+      else lines.push("Iterator.prototype.join: not in this browser");
+      if (has("chunks") && has("windows")) {
+        const show = (it) => Array.from(it, (c) => "[" + c.join(",") + "]").join(" ");
+        lines.push("[1..5].values().chunks(2)  -> " + show([1, 2, 3, 4, 5].values().chunks(2)), "[1..5].values().windows(2) -> " + show([1, 2, 3, 4, 5].values().windows(2)));
+      } else lines.push("chunks/windows: not in this browser");
+      $("iter-out").textContent = lines.join("\n");
     });
 
     const sarOut = $("sar-out");
