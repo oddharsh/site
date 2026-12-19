@@ -78,14 +78,19 @@ const schedule: Record<string, { start: string; lts?: string; maintenance?: stri
 
 const today = new Date();
 const day = (iso: string | undefined) => (iso ? new Date(`${iso}T00:00:00Z`) : null);
+function requiredDay(iso: string, field: string) {
+  const date = day(iso);
+  if (date === null) throw new Error(`the node schedule's ${field} date is empty`);
+  return date;
+}
 const daysBetween = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 86_400_000);
 
 /** Where a major sits today, in the vocabulary nodejs/Release itself uses. */
 function phaseOf(entry: { start: string; lts?: string; maintenance?: string; end: string }) {
-  const start = day(entry.start)!;
+  const start = requiredDay(entry.start, "start");
   const lts = day(entry.lts);
   const maintenance = day(entry.maintenance);
-  const end = day(entry.end)!;
+  const end = requiredDay(entry.end, "end");
   if (today < start) return "unreleased";
   if (today >= end) return "end-of-life";
   if (maintenance && today >= maintenance) return "maintenance";
@@ -104,7 +109,7 @@ if (!entry) {
 }
 
 const phase = phaseOf(entry);
-const end = day(entry.end)!;
+const end = requiredDay(entry.end, "end");
 const daysToEnd = daysBetween(today, end);
 const maintenance = day(entry.maintenance);
 const lts = day(entry.lts);

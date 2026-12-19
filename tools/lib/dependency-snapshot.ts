@@ -114,8 +114,8 @@ export function snapshotResolved(parsed: Record<string, unknown>) {
     const key = resolveKey(packages, "", name);
     if (key !== null) direct.add(key);
   }
-  while (queue.length) {
-    const [key, s] = queue.shift()!;
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    const [key, s] = next;
     const { meta } = readEntry(packages[key]);
     for (const field of EDGE_FIELDS) for (const dep of Object.keys(asMap(meta[field]))) reach(resolveKey(packages, key, dep), s);
   }

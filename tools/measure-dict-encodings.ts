@@ -71,13 +71,22 @@ function buildDecodeBench(out: string): string {
 
 function main(): void {
   const added = firstAdded();
+  const addedAt = (rel: string) => {
+    const time = added.get(rel);
+    if (time === undefined) throw new Error(`${rel} has no add commit; commit it before measuring`);
+    return time;
+  };
   const families = new Map<string, { page: boolean; paths: string[] }>();
   for (const dir of DIRS) {
     for (const name of readdirSync(join(ROOT, dir))) {
       const rel = `${dir}/${name}`;
       if (!added.has(rel)) throw new Error(`${rel} has no add commit; commit it before measuring`);
       const { key, page } = family(dir, name);
-      const entry = families.get(key) ?? families.set(key, { page, paths: [] }).get(key)!;
+      let entry = families.get(key);
+      if (entry === undefined) {
+        entry = { page, paths: [] };
+        families.set(key, entry);
+      }
       entry.paths.push(rel);
     }
   }
@@ -87,7 +96,7 @@ function main(): void {
     const ids: string[] = [];
     const meta = new Map<string, { page: boolean; file: string; raw: number; dcb: number; dcz: number }>();
     for (const [key, { page, paths }] of families) {
-      paths.sort((a, b) => added.get(a)! - added.get(b)! || a.localeCompare(b));
+      paths.sort((a, b) => addedAt(a) - addedAt(b) || a.localeCompare(b));
       for (let i = 1; i < paths.length; i++) {
         const dictionary = read(join(ROOT, paths[i - 1]));
         const raw = read(join(ROOT, paths[i]));
