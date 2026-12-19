@@ -1092,8 +1092,9 @@ skips it.
     `refuses_a_colour_chunk_libjxl_would_honour` run in `validate`.
     Checked by: `tools/photos/photo-metrics/src/main.rs`.
 
-102. **Under Playwright's `isMobile`, Chrome marks every layout shift
-    `hadRecentInput`, so a reading that skips those reads 0 on a phone.**
+102. **Under Playwright's `isMobile`, Chrome stamps an input at load and
+    marks every layout shift in the next 500 ms `hadRecentInput`, so a
+    reading that skips those reads 0 on a phone.**
     browser:check skipped input-driven shifts the way CLS does, and its
     phone load used `isMobile: true`. On 2026-11-16 a 300px block pushed in
     above /search's content read 0.0696 with `hadRecentInput: true` at
@@ -1101,7 +1102,10 @@ skips it.
     false. The shift plant only ran at 1280px, so the 390px reading had read
     0 on every page since 2026-11-10 and nothing said so. The harness sends
     no input, so it counts every shift, and `controls()` plants a shift in
-    each viewport the run reads.
+    each viewport the run reads. The flag is a window, not a property of
+    phones: on 2026-12-19 `lastInputTime` read within 5 ms of
+    `loadEventEnd`, and a shift 600 ms after load came back unflagged
+    (gotcha 143).
     Checked by: `tools/check-browser.ts`.
 
 103. **`content-visibility: auto` paints its placeholder size first, and
@@ -1697,3 +1701,20 @@ skips it.
     252 s, so a button that breaks only before another button has been
     pressed can still be missed.
     Checked by: `tools/check-interactions.ts`, `tools/lib/controls/act-check-a-button-that-throws-at-the-default.ts`.
+
+143. **A timer can't place a plant on one side of a browser's timing
+    window, and a fixed settle can't wait for a busy page.** On 2026-12-19
+    one of two browser:check controls went BLIND in 4 of 5 CI `controls`
+    runs, 4 workers on 4 cores, and neither ever did locally. The shift
+    plant fired 300 ms after load to land inside Chrome's 500 ms
+    `hadRecentInput` window (gotcha 102); traced, it landed 608 ms after
+    Chrome's input stamp, so the planted skip had nothing to skip.
+    /garage/round-trip fills its results after 2 rounds of fetches; traced
+    loads shifted 1466 to 2540 ms after navigation, up to 780 ms of render
+    after the last response, and the 1500 ms settle read 456 ms after the
+    latest. The shift plant now acts inside a real click, which Chrome flags
+    in the same frame at any delay. A reading now waits until every request
+    has its response headers, the main thread is idle and two frames have
+    passed, then takes the observer's queued entries. Plant against an event
+    that opens the window, never a delay.
+    Checked by: `tools/check-browser.ts`.
