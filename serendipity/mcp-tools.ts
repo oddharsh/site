@@ -166,9 +166,14 @@ export function xHandle(raw: string) {
 
 // The person who lists each handle on Luma, most-seen first when two do.
 // Luma stores the handle as typed: a sample of 96 on 2026-12-19 had 25 in mixed
-// case, none as URLs. The lower(ltrim(...)) key can't use an index, so a call
-// scans attendees once (26,795 rows that day); batching handles keeps it to one.
+// case, none as URLs. Without this index the lower(ltrim(...)) key scanned all
+// 26,795 attendees a call that day. The query's key and its IS NOT NULL must
+// match the index word for word, or SQLite won't use it. Migration 0007.
+export const ATTENDEE_HANDLE_INDEX_DDL =
+  "CREATE INDEX IF NOT EXISTS idx_attendees_handle ON attendees(lower(ltrim(trim(twitter_handle), '@'))) WHERE twitter_handle IS NOT NULL";
+
 async function mcpLookupHandles(d, handles: string[]) {
+  await d.prepare(ATTENDEE_HANDLE_INDEX_DDL).run();
   const key = "lower(ltrim(trim(a.twitter_handle), '@'))";
   const rows = await withCompanies((c) =>
     d

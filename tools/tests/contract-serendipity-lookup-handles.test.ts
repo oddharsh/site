@@ -8,24 +8,25 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
 import { handleSerendipity } from "../../serendipity/serendipity.ts";
-import { LOOKUP_HANDLES_MAX, xHandle } from "../../serendipity/mcp-tools.ts";
+import { ATTENDEE_HANDLE_INDEX_DDL, LOOKUP_HANDLES_MAX, xHandle } from "../../serendipity/mcp-tools.ts";
 
 const MIGRATIONS = ["0001_init.sql", "0004_attendee_companies.sql"];
+const migration = (name: string) => readFileSync(new URL(`../../serendipity/migrations/${name}`, import.meta.url), "utf8");
 
 function pool() {
   const db = new DatabaseSync(":memory:");
-  for (const m of MIGRATIONS) db.exec(readFileSync(new URL(`../../serendipity/migrations/${m}`, import.meta.url), "utf8"));
+  for (const m of MIGRATIONS) db.exec(migration(m));
   return db;
 }
 
-function d1(db: DatabaseSync) {
+function d1(db: DatabaseSync, prepared: string[] = []) {
   const statement = (sql: string, params: unknown[] = []) => ({
     bind: (...p: unknown[]) => statement(sql, p),
     first: async () => db.prepare(sql).get(...(params as never[])) ?? null,
     all: async () => ({ results: db.prepare(sql).all(...(params as never[])) }),
     run: async () => db.prepare(sql).run(...(params as never[])),
   });
-  return { prepare: (sql: string) => statement(sql), batch: async () => [] };
+  return { prepare: (sql: string) => (prepared.push(sql), statement(sql)), batch: async () => [] };
 }
 
 type Person = [id: string, name: string, handle: string | null];
@@ -39,13 +40,13 @@ function seed(db: DatabaseSync, events: [id: string, start: string][], people: P
   for (const [event, person] of seen) ea.run(event, person);
 }
 
-async function call(db: DatabaseSync, handles: unknown) {
+async function call(db: DatabaseSync, handles: unknown, prepared: string[] = []) {
   const request = new Request("https://aadhar.sh/serendipity/mcp", {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "lookup_handles", arguments: { handles } } }),
   });
-  const res = await handleSerendipity(request, { SERENDIPITY_DB: d1(db) }, { waitUntil() {} });
+  const res = await handleSerendipity(request, { SERENDIPITY_DB: d1(db, prepared) }, { waitUntil() {} });
   return (await res.json()).result;
 }
 
@@ -145,4 +146,29 @@ test("lookup_handles agrees with a direct scan on seeded pools", async () => {
       `seed ${seedValue}`,
     );
   }
+});
+
+// Migration 0007's index turns the handle match from a scan of every attendee
+// into a search. SQLite only picks it while the query's key and IS NOT NULL
+// match the index word for word, so this reads the plan of the SQL the tool ran.
+test("lookup_handles builds migration 0007's index on first use and searches through it", async () => {
+  const handleIndex = "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_attendees_handle'";
+  const migrated = migration("0007_attendee_handle_index.sql")
+    .split("\n")
+    .filter((l) => l.trim() && !l.startsWith("--"))
+    .join("\n")
+    .trim();
+  assert.equal(migrated, ATTENDEE_HANDLE_INDEX_DDL + ";");
+  const db = pool();
+  assert.equal(db.prepare(handleIndex).get(), undefined);
+  const prepared: string[] = [];
+  await call(db, ["acme"], prepared);
+  assert.equal(db.prepare(handleIndex).get()?.name, "idx_attendees_handle");
+  const lookup = prepared.filter((sql) => sql.includes("handle_key"));
+  assert.equal(lookup.length, 1);
+  const plan = db
+    .prepare(`EXPLAIN QUERY PLAN ${lookup[0]}`)
+    .all("acme")
+    .map((row) => row.detail);
+  assert.ok(plan.includes("SEARCH a USING INDEX idx_attendees_handle (<expr>=?)"), plan.join("; "));
 });
