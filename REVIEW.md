@@ -41,9 +41,12 @@ don't post the finding.
   one of those would fail, CI says so first.
 - **Generated or derived files.** `bun.lock`; anything under `.build/` or
   `config/.generated/`; and every output `config/derivations.json` declares,
-  including `public/images/*.json`, `public/og/`, `public/cars/`,
-  `public/pixel-peeper/`, `public/llms.txt` and
-  `src/worker/lib/tool-schemas.json`. Review the generator instead.
+  including `public/images/*.json`, `public/og/`, the images in
+  `public/cars/`, `public/pixel-peeper/` and
+  `src/worker/lib/tool-schemas.json`. Review the generator instead. In
+  `public/llms.txt` only the block between `<!-- endpoints` and
+  `<!-- /endpoints -->` is generated; the rest of that file, and
+  `public/cars/CREDITS.txt`, are written by hand and reviewed like any page.
 - **The Luna look.** Windows XP styling is deliberate (`design/DESIGN.md`).
   Don't suggest modernizing it.
 - **Prerelease pins.** Bun canary, wrangler from `pkg.pr.new` and other
