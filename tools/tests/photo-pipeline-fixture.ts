@@ -115,6 +115,13 @@ case "$1" in
       esac
       shift
     done ;;
+  jpegtran)
+    # Phase 2's lossless reorder. It fails, so a JPG falls back to its source,
+    # unless uploadFixture is recording which copies were reordered.
+    [ -f "$FIXTURE_ROOT/progressive-paths" ] || exit 1
+    printf '%s\\t%s\\n' "$2" "$3" >> "$FIXTURE_ROOT/progressive-paths"
+    printf progressive > "$3"
+    [ "\${COPY_FAIL:-0}" != 1 ] || exit 7 ;;
   *) printf encoded > "$2" ;;
 esac`,
     );
@@ -175,15 +182,6 @@ export async function uploadFixture(run) {
   await fixture(async (f) => {
     await f.put("uploads", "");
     await f.put("progressive-paths", "");
-    await f.command(
-      "mozjpeg/bin/jpegtran",
-      `
-while [ "$1" != -outfile ]; do shift; done
-shift; out="$1"; src="$2"
-printf '%s\\t%s\\n' "$src" "$out" >> "$FIXTURE_ROOT/progressive-paths"
-printf progressive > "$out"
-[ "\${COPY_FAIL:-0}" != 1 ] || exit 7`,
-    );
     await f.put(
       "upload.mjs",
       `

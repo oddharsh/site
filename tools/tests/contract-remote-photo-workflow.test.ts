@@ -242,7 +242,6 @@ test("photo scripts resolve encoder executables from the active installation", a
     await command("bin/brew", 'test "$*" = "--prefix mozjpeg"\necho "$RUNNER_TEMP/alternate brew/mozjpeg"');
     await command("bin/avifenc", "exit 0");
     for (const [file, variable, expected] of [
-      ["add-photos.sh", "MOZJPEG_DIR", `${root}/alternate brew/mozjpeg/bin`],
       ["gen-encoding-grids.sh", "MOZ_CJPEG", `${root}/alternate brew/mozjpeg/bin/cjpeg`],
       ["add-car-photo.sh", "AVIFENC", `${root}/bin/avifenc`],
     ]) {

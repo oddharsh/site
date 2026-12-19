@@ -43,7 +43,7 @@ since jpegtran exits 2 there and phase 2 keeps the original. On 2026-12-18
 inputs (46 camera JPEGs, 118 HIFs through sips and `-q 100 --yuv 422`) and in
 agreement on 20,000 cjpeg-generated inputs (seed 1: 19,393 identical, 607
 refused by both). It takes 2.5 s to jpegtran's 1.2 s on a 10 MB Leica file.
-add-photos.sh still calls jpegtran.
+add-photos.sh phase 2 runs it in place of jpegtran since 2026-12-18.
 
 ## Validation
 
