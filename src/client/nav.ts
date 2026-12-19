@@ -1294,6 +1294,7 @@
         near.removeEventListener("focusin", load);
       }
       var script = D.createElement("script");
+      script.type = "module";
       script.src = tag.getAttribute("src") || "";
       tag.after(script);
     };

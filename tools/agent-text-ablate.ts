@@ -455,7 +455,7 @@ async function grade(task: Task, tree: string, text: string, dir: string, baseli
   for (const [i, probe] of task.typeProbes.entries()) {
     const target = join(tree, probe.as);
     if (existsSync(target)) fail(`${probe.as} already exists in ${tree}`);
-    const stem = probe.as.split("/").pop()!.replace(/\.ts$/, "");
+    const stem = probe.as.slice(probe.as.lastIndexOf("/") + 1).replace(/\.ts$/, "");
     const typecheck = async (source: string, name: string) => {
       cpSync(source, target);
       const logPath = join(dir, `type-${i}-${name}.log`);
@@ -700,7 +700,8 @@ async function judge(out: string, spec: Spec, ids: string[], passes: number): Pr
   await pool(jobs, 6, async ({ id, pass }) => {
     const target = join(dir, `pass${pass}`, `${map[id]}.txt`);
     if (judgeScore(readText(target)) !== null) return;
-    const task = spec.tasks.find((t) => id.startsWith(`${t.id}-`))!;
+    const task = spec.tasks.find((t) => id.startsWith(`${t.id}-`));
+    if (task === undefined) fail(`no task in the spec owns run ${id}`);
     const blinded = readFileSync(join(out, "grade", id, "diff.patch"), "utf8")
       .split("\n")
       .filter((l) => !/^index [0-9a-f]+\.\.[0-9a-f]+/.test(l))
@@ -764,7 +765,8 @@ function report(out: string, spec: Spec, scores: Map<string, Score>, judged: Map
     lines.push(`${s.id.padEnd(8)} ${String(s.bytes).padStart(6)}  ${s.perTask.map((x) => String(x ?? "?").padStart(9)).join("  ")}  ${s.medianSum ?? "?"}`);
 
   const complete = sums.every((s) => s.medianSum !== null);
-  const verdicts = complete ? prune(sums.map((s) => ({ id: s.id, medianSum: s.medianSum! }))) : [];
+  const known = sums.flatMap((s) => (s.medianSum === null ? [] : [{ id: s.id, medianSum: s.medianSum }]));
+  const verdicts = complete ? prune(known) : [];
   lines.push("");
   if (!complete) lines.push("prune rule: not applied, some runs have no score or no judge score");
   for (const v of verdicts)
@@ -778,8 +780,9 @@ function report(out: string, spec: Spec, scores: Map<string, Score>, judged: Map
     const text = readText(join(out, "runs", `${r.id}.audit.json`));
     if (text) audits.set(r.id, parseAudit(JSON.parse(text), `runs/${r.id}.audit.json`));
   }
-  for (const v of spec.variants.filter((v) => v.skills)) {
-    for (const skill of readdirSync(v.skills!)) {
+  for (const v of spec.variants) {
+    if (!v.skills) continue;
+    for (const skill of readdirSync(v.skills)) {
       const fired = [...audits].some(([id, a]) => id.split("-")[1] === v.id && a.skills.some((s) => s.includes(skill)));
       if (!fired) lines.push(`${v.id}'s skill ${skill} never fired: no verdict on it (rule 3)`);
     }
@@ -859,12 +862,18 @@ async function main() {
   await pool(order, concurrency, async ({ task, variant, rep }) => {
     const id = `${task.id}-${variant.id}-${rep}`;
     const tree = await variantTree(out, task, variant);
-    scores.set(id, await grade(task, join(out, "runs", id), tree.text, join(out, "grade", id), await baseline(out, task, variant)));
-    log(`${id}: graded ${scores.get(id)!.auto}/${maxAuto(task)}`);
+    const score = await grade(task, join(out, "runs", id), tree.text, join(out, "grade", id), await baseline(out, task, variant));
+    scores.set(id, score);
+    log(`${id}: graded ${score.auto}/${maxAuto(task)}`);
   });
   const ids = order.map(({ task, variant, rep }) => `${task.id}-${variant.id}-${rep}`);
   const judged = await judge(out, spec, ids, passes);
-  report(out, spec, new Map(ids.map((id) => [id, scores.get(id)!])), judged);
+  const scored = ids.map((id) => {
+    const score = scores.get(id);
+    if (score === undefined) fail(`run ${id} was never graded`);
+    return [id, score] as const;
+  });
+  report(out, spec, new Map(scored), judged);
 }
 
 if (import.meta.main) await main();

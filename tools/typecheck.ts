@@ -94,7 +94,9 @@ export function checkProgram(root: string, config: string, owns: readonly (strin
   const { files, diagnostics } = check(root, config, ["--listFiles"], executable);
   const counts: Record<string, number> = {};
   for (const line of diagnostics) {
-    const file = /^(.+?)\(\d+,\d+\):/.exec(line)![1];
+    const at = /^(.+?)\(\d+,\d+\):/.exec(line);
+    if (at === null) throw new Error(`a diagnostic line names no file(line,col): ${line}`);
+    const file = at[1];
     if (owned(file, owns)) counts[file] = (counts[file] ?? 0) + 1;
   }
   return { files, counts };

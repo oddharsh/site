@@ -113,6 +113,12 @@ async function mcpSearchPeople(d, q, limit) {
       )
       .all(term, limit),
   );
+  return withEvents(d, people);
+}
+
+// one IN(...) query for every listed person's events, returned in the order
+// the people came in.
+async function withEvents(d, people) {
   if (!people.length) return [];
   const ids = people.map((p) => p.id);
   const ph = ids.map(() => "?").join(",");
@@ -142,6 +148,48 @@ async function mcpSearchPeople(d, q, limit) {
     o.been_to = evs.filter((e) => e.start_at && new Date(e.start_at).getTime() < now); // already DESC
     return o;
   });
+}
+
+export const LOOKUP_HANDLES_MAX = 50;
+
+/** An X handle as a caller passes it ("@Acme", "acme", "https://x.com/acme"),
+ *  lowercased, or null when it is not one. X handles are 1 to 15 letters,
+ *  digits and underscores, and X matches them without case. */
+export function xHandle(raw: string) {
+  const handle = raw
+    .trim()
+    .replace(/^(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\//i, "")
+    .replace(/^@/, "")
+    .replace(/[/?#].*$/, "");
+  return /^[A-Za-z0-9_]{1,15}$/.test(handle) ? handle.toLowerCase() : null;
+}
+
+// The person who lists each handle on Luma, most-seen first when two do.
+// Luma stores the handle as typed: a sample of 96 on 2026-12-19 had 25 in mixed
+// case, none as URLs. Without this index the lower(ltrim(...)) key scanned all
+// 26,795 attendees a call that day. The query's key and its IS NOT NULL must
+// match the index word for word, or SQLite won't use it. Migration 0007.
+export const ATTENDEE_HANDLE_INDEX_DDL =
+  "CREATE INDEX IF NOT EXISTS idx_attendees_handle ON attendees(lower(ltrim(trim(twitter_handle), '@'))) WHERE twitter_handle IS NOT NULL";
+
+async function mcpLookupHandles(d, handles: string[]) {
+  await d.prepare(ATTENDEE_HANDLE_INDEX_DDL).run();
+  const key = "lower(ltrim(trim(a.twitter_handle), '@'))";
+  const rows = await withCompanies((c) =>
+    d
+      .prepare(
+        `SELECT ${pubCols(c)}, ${key} AS handle_key
+       FROM attendees a ${c.join}
+      WHERE a.twitter_handle IS NOT NULL AND ${key} IN (${handles.map(() => "?").join(",")})
+      ORDER BY times_seen DESC, a.id ASC`,
+      )
+      .all(...handles),
+  );
+  const best = new Map();
+  for (const row of rows) if (!best.has(row.handle_key)) best.set(row.handle_key, row);
+  const people = await withEvents(d, [...best.values()]);
+  const byHandle = new Map([...best.keys()].map((handle, i) => [handle, people[i]]));
+  return handles.map((handle) => ({ handle, person: byHandle.get(handle) ?? null }));
 }
 
 // resolve a contributor (by their cookie id / user_key, a user_key prefix, or
@@ -409,6 +457,25 @@ const MCP_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "lookup_handles",
+    annotations: { readOnlyHint: true },
+    description:
+      "Look up to 50 X handles at once. For each, returns the person who lists it on Luma (the most-seen one when two do) or null: role/company/socials and their events split into going_to and been_to. Handles match without case, with or without @ or an x.com URL; anything else comes back in invalid.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handles: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          maxItems: LOOKUP_HANDLES_MAX,
+          description: 'X handles, e.g. ["@acme", "jane_doe"]',
+        },
+      },
+      required: ["handles"],
+    },
+  },
+  {
     name: "list_contributors",
     annotations: { readOnlyHint: true },
     description:
@@ -597,6 +664,14 @@ export async function mcpCallTool(d, name, args): Promise<McpToolResult> {
     const limit = Math.min(Math.max(parseInt(args.limit, 10) || 25, 1), 100);
     const people = await mcpSearchPeople(d, q, limit);
     return { query: q, returned: people.length, people };
+  }
+  if (name === "lookup_handles") {
+    const listed: string[] = Array.isArray(args.handles) ? args.handles.map((h) => String(h)) : [];
+    if (!listed.length || listed.length > LOOKUP_HANDLES_MAX) return { _error: `handles must list 1 to ${LOOKUP_HANDLES_MAX} X handles, got ${listed.length}` };
+    const handles = [...new Set(listed.flatMap((h) => xHandle(h) ?? []))];
+    const invalid = listed.filter((h) => xHandle(h) === null);
+    const results = handles.length ? await mcpLookupHandles(d, handles) : [];
+    return { requested: listed.length, matched: results.filter((r) => r.person).length, results, invalid };
   }
   if (name === "list_contributors") {
     return { contributors: await mcpListContributors(d) };

@@ -1164,7 +1164,9 @@ export function compareVersionAffinity(declared, zoneName: string, observed: Rea
       return;
     }
 
-    const entry = asRecord(Object.entries(rule.action_parameters.headers).find(([h]) => h.toLowerCase() === wanted)?.[1]) ?? {};
+    const found = Object.entries(rule.action_parameters.headers).find(([h]) => h.toLowerCase() === wanted);
+    if (found === undefined) throw new Error(`the ${declared.header} Transform Rule matched by header name has no ${declared.header} header`);
+    const entry = asRecord(found[1]) ?? {};
 
     // "Set dynamic" comes back as an `expression`; "Set static" comes back as a
     // `value`. The difference is not cosmetic here: a static key is the SAME key

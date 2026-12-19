@@ -20,7 +20,6 @@
 // middle, shift) passes straight through to it. Each window is enhanced
 // independently — hence the per-window enhance() below.
 (() => {
-  "use strict";
   var D = document;
 
   type MenuAction = { id: string; label: string; acc?: string; check?: () => boolean; fn: () => void };
@@ -39,7 +38,7 @@
 
   function esc(s: string) {
     return String(s).replace(/[&<>"]/g, (c) => {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!;
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c;
     });
   }
   // Notepad's F5 stamp. Intl does the formatting and the two formatters are
@@ -270,11 +269,11 @@
     if (!("closedBy" in HTMLDialogElement.prototype)) {
       var pressedOutside = false;
 
-      function outside(e: MouseEvent) {
+      var outside = (e: MouseEvent) => {
         if (e.target !== box) return false;
         var rect = box.getBoundingClientRect();
         return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
-      }
+      };
       // A text-selection drag that starts inside must not become a backdrop click.
       box.addEventListener("pointerdown", (e) => {
         pressedOutside = e.button === 0 && outside(e);

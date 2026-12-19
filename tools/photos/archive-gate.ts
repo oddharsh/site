@@ -80,7 +80,7 @@ async function one(stem: string) {
 const queue = [...stems];
 await Promise.all(
   Array.from({ length: 8 }, async () => {
-    while (queue.length) await one(queue.shift()!);
+    for (let stem = queue.shift(); stem !== undefined; stem = queue.shift()) await one(stem);
   }),
 );
 rows.sort((a, b) => a.stem.localeCompare(b.stem));

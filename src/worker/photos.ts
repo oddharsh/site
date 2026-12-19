@@ -983,7 +983,7 @@ export function renderPhotosPage(photos, altMap) {
     width: 980,
     description: `All ${curated.length} photos, straight out of camera. FUJIFILM X-T50 + Leica M.`,
     menubar: VIEW_MENUBAR,
-    scripts: html`<script src="/photos-view.js" defer></script>`,
+    scripts: html`<script type="module" src="/photos-view.js"></script>`,
     // The unfurl card shows the sheet's first photo, the same one the page opens on.
     ogImage: curated[0].thumb_jpg,
     ogImageAlt: (altMap && altMap[curated[0].stem]) || curated[0].stem,

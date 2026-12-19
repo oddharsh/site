@@ -281,7 +281,8 @@ export async function hifArchive(hif: string, baseline: string, out: string) {
     });
     if (d === null) return await transcode(`no distance down to ${RANGE.floor} beats the baseline on both metrics`);
 
-    const chosen = tried.get(d)!;
+    const chosen = tried.get(d);
+    if (chosen === undefined) throw new Error(`searchDistance answered ${d}, a distance it never scored`);
     await sh([await encoder(), raw, out, String(d)]);
     const gap = Math.abs(codestreamBytes(out) - chosen.codestream);
     if (gap > 256) throw new Error(`the oriented encode's codestream differs from the scored one by ${gap} bytes`);

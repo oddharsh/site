@@ -629,7 +629,8 @@ function diff(a: string, b: string, controls: string[], repeats: string[] = []):
   // diffs against those pages of a full record.
   const files = readdirSync(b).filter((f) => f.endsWith(".json"));
   for (const f of files) {
-    const rb = read(b, f)!;
+    const rb = read(b, f);
+    if (rb === null) throw new Error(`${b}/${f} is not readable JSON, though readdir listed it`);
     const ra = read(a, f);
     const rcs = controls.map((c) => read(c, f));
     const rrs = repeats.map((r) => read(r, f));

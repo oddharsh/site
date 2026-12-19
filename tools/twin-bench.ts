@@ -104,9 +104,15 @@ const ROW_COPIES = [1, 50, 250];
 const pinned = (name: string) => readFileSync(join(FIXTURES, `${name}.html`), "utf8");
 const groups: Group[] = JSON.parse(readFileSync(join(FIXTURES, "model.json"), "utf8")).groups;
 const pages = new Map<string, string>();
+const pageNamed = (name: string) => {
+  const page = pages.get(name);
+  if (page === undefined) throw new Error(`twin-bench has no page named ${name}`);
+  return page;
+};
 for (const name of ["tabs-js", "tabs-radio", "filter-js", "filter-radio", "dialog-js", "dialog-html", "pop-js", "pop-html"]) pages.set(name, pinned(name));
-pages.set("filter-sibling", siblingOf(pinned("filter-radio"), groups));
-pages.set("filter-sibling-fs", inFieldset(pages.get("filter-sibling")!));
+const sibling = siblingOf(pinned("filter-radio"), groups);
+pages.set("filter-sibling", sibling);
+pages.set("filter-sibling-fs", inFieldset(sibling));
 pages.set("tabs-slow", slowed(pinned("tabs-js"), PLANT_WORK_MS));
 pages.set("tabs-radio-slow", slowedChange(pinned("tabs-radio"), PLANT_WORK_MS));
 for (const copies of ROW_COPIES) {
@@ -119,7 +125,7 @@ for (const copies of ROW_COPIES) {
 }
 const ROW_VARIANTS: Record<string, string> = { cv: SKIP_ROWS, grid: GRID_ROWS, "grid-cv": GRID_ROWS + SKIP_ROWS };
 for (const twin of ["js", "radio", "sibling"])
-  for (const [name, rule] of Object.entries(ROW_VARIANTS)) pages.set(`filter250-${twin}-${name}`, withRule(pages.get(`filter250-${twin}`)!, name, rule));
+  for (const [name, rule] of Object.entries(ROW_VARIANTS)) pages.set(`filter250-${twin}-${name}`, withRule(pageNamed(`filter250-${twin}`), name, rule));
 const luna = readFileSync(join(root, "src/styles/luna.css"));
 
 // Cross-origin isolated, so performance.now() resolves below 1 ms in every engine.
@@ -173,7 +179,7 @@ function bytes() {
   const css = (s: string) => (s ? parseCss("c.css", s, { minify: true }) : "");
   const pick = (page: string, re: RegExp) => page.match(re)?.[1] ?? "";
   const measure = (name: string) => {
-    const page = pages.get(name)!;
+    const page = pageNamed(name);
     const part = {
       css: css(pick(page, /<style id="c-css">([\s\S]*?)<\/style>/)),
       html: minifyHtml(pick(page, /<!--c-->([\s\S]*?)<!--\/c-->/)),

@@ -400,9 +400,15 @@ async function main(): Promise<number> {
   if (per > 0) {
     // n per band, spaced evenly by shipped bpp through each band, so a band's
     // pick covers its range rather than bunching at one end
-    const known = stems.filter((s) => tier.has(s));
+    const known = stems.flatMap((s) => {
+      const bpp = tier.get(s);
+      return bpp === undefined ? [] : [{ s, bpp }];
+    });
     stems = BANDS.flatMap((_, b) => {
-      const pool = known.filter((s) => bandOf(tier.get(s)!) === b).sort((x, y) => tier.get(x)! - tier.get(y)!);
+      const pool = known
+        .filter((k) => bandOf(k.bpp) === b)
+        .sort((x, y) => x.bpp - y.bpp)
+        .map((k) => k.s);
       if (pool.length <= per) return pool;
       return Array.from({ length: per }, (_, i) => pool[Math.floor(((i + 0.5) * pool.length) / per)]);
     }).sort();

@@ -298,7 +298,8 @@ if (values.one) {
   const declared: Record<string, unknown> = { ASSETS, ...c.vars };
   const add = (list: { binding?: string; name?: string }[] | undefined, kind: string) => {
     for (const b of list ?? []) {
-      const name = b.binding ?? b.name!;
+      const name = b.binding ?? b.name;
+      if (name === undefined) throw new Error(`a ${kind} binding in the site config has neither binding nor name`);
       declared[name] = binding(kind, name);
     }
   };
@@ -333,7 +334,9 @@ if (values.one) {
   if (!values["cold-platform"])
     for (let k = 0; k < 3; k++) {
       await crypto.subtle.digest("SHA-256", new Uint8Array(64));
-      await new Request("https://warm.invalid/", { method: "POST", body: "{}" }).body!.getReader().read();
+      const body = new Request("https://warm.invalid/", { method: "POST", body: "{}" }).body;
+      if (body === null) throw new Error("a Request built with a string body has a null .body");
+      await body.getReader().read();
     }
   // Every byte allocated before this line decides whether a scavenge lands inside
   // the timed request: under --trace-gc, one fired in the window of every /finger
@@ -441,7 +444,11 @@ if (recorded) {
   control = recorded.control.samples;
   const taken = new Map(recorded.rows.map((r) => [r.route, r.raw]));
   screen = new Map(recorded.rows.map((r) => [r.route, { ms: r.raw[0], status: r.status }]));
-  again = async (route) => taken.get(route)!.slice(1, 1 + CONFIRMS);
+  again = async (route) => {
+    const raw = taken.get(route);
+    if (raw === undefined) throw new Error(`the recorded sweep has no samples for ${route}`);
+    return raw.slice(1, 1 + CONFIRMS);
+  };
   const short = recorded.rows.filter((r) => confirms(r.route, r.raw[0]) && r.raw.length < 1 + CONFIRMS).map((r) => r.route);
   if (short.length) {
     console.error(`cpu-sweep: this budget re-samples ${short.join(", ")}, which ${values.replay} took once; sweep again instead`);
@@ -465,7 +472,8 @@ if (recorded) {
 const floor = iqr(control);
 const rows = await pool(
   routes.map((route) => async () => {
-    const first = screen.get(route)!;
+    const first = screen.get(route);
+    if (first === undefined) throw new Error(`the screen pass never timed ${route}`);
     const raw = [first.ms];
     if (confirms(route, first.ms)) raw.push(...(await again(route)));
     return { route, status: first.status, ms: median(raw) * scale, rawMs: median(raw), ceilingMs: ceiling(route), samples: raw.length, raw };
@@ -510,8 +518,8 @@ const units = calibrated
 const pct = (x: number) => `${x > 0 ? "+" : ""}${Math.round(x * 100)}%`;
 const verdict = noisy
   ? `inconclusive: the control's spread was ${(floor * scale).toFixed(2)} ms (over ${FLOOR_MAX_MS})`
-  : offModel
-    ? `inconclusive: its ${ratios.length} reference routes read a median ${pct(drift)} off their usual EPYC 7763 ms (over ±${Math.round(budget.reference!.drift * 100)}%), so this runner is off its model`
+  : offModel && budget.reference
+    ? `inconclusive: its ${ratios.length} reference routes read a median ${pct(drift)} off their usual EPYC 7763 ms (over ±${Math.round(budget.reference.drift * 100)}%), so this runner is off its model`
     : `${over.length} of ${rows.length} routes over their ceiling, against a ${(floor * scale).toFixed(2)} ms floor`;
 const notes = [
   ...unknown.map((r) => `config/cpu-budget.json names ${r}, which the sweep doesn't know`),

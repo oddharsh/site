@@ -68,8 +68,8 @@ type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
  *  which agrees inside the BMP and disagrees past it; stems are ASCII today
  *  and this keeps the tie from ever mattering. */
 const byCodePoint = (a: string, b: string): number => {
-  const A = Array.from(a, (c) => c.codePointAt(0)!),
-    B = Array.from(b, (c) => c.codePointAt(0)!);
+  const A = Array.from(a, (c) => c.codePointAt(0) ?? 0),
+    B = Array.from(b, (c) => c.codePointAt(0) ?? 0);
   for (let i = 0; i < Math.min(A.length, B.length); i += 1) if (A[i] !== B[i]) return A[i] - B[i];
   return A.length - B.length;
 };

@@ -79,5 +79,8 @@ export function browserJavaScripts(sources: ReadonlyMap<string, string>): Map<st
 }
 
 export function browserJavaScript(source: string, filename: string): string {
-  return filename.endsWith(".ts") ? browserJavaScripts(new Map([[filename, source]])).get(filename)! : source;
+  if (!filename.endsWith(".ts")) return source;
+  const erased = browserJavaScripts(new Map([[filename, source]])).get(filename);
+  if (erased === undefined) throw new Error(`browser TypeScript erasure returned nothing for ${filename}`);
+  return erased;
 }
