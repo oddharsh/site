@@ -53,7 +53,7 @@
 // a report-only policy csp must hear and not count. A reading that misses its
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
-import type { Browser, BrowserContext, Response } from "playwright-core";
+import type { Browser, BrowserContext, Page, Request, Response } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -129,8 +129,16 @@ const viewports: Viewport[] = values.viewport === undefined ? NAMES : NAMES.filt
 if (!viewports.length) throw new Error(`--viewport takes ${NAMES.join(" or ")}, got ${values.viewport}`);
 /** A layout shift under this is a sub-pixel settle, not content moving. */
 const SHIFT_MAX = 0.01;
-/** Long enough for an island's fetch and swap to land under throttle. */
+/**
+ * How long after load a reading watches at the least, for a timer that moves
+ * content without a request. A fetch and its swap are waited for by settle(),
+ * however long they take.
+ */
 const SETTLE_MS = 1500;
+/** Waves of requests a page may start, each after the last went quiet, before it counts as never settling. */
+const SETTLE_ROUNDS = 10;
+/** How long one wave's requests may wait for their response headers. */
+const REQUESTS_MS = 15_000;
 /** Pages open at once. Three keeps a 4-core runner from starving the throttle. */
 const PARALLEL = 3;
 // /rn answers 302 to Spotify, so there is no page of ours to measure.
@@ -145,6 +153,7 @@ const paths = values.changed === undefined ? every : await changedPages({ root, 
 
 declare global {
   var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[]; reported: number };
+  var __flushShifts: () => void;
 }
 
 /** Installed before any page script: counts layout shift and every Intl call. */
@@ -167,14 +176,20 @@ function instrument() {
   );
   const name = (node: Node | null) =>
     node instanceof Element ? node.tagName.toLowerCase() + (node.id ? `#${node.id}` : "") + (node.classList.length ? `.${node.classList[0]}` : "") : "?";
-  const shifts = new PerformanceObserver((list) => {
-    for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] })[]) {
-      // No hadRecentInput skip: this harness sends no input, and under
-      // isMobile Chrome flags every shift as following input (gotcha 102).
+  const count = (entries: PerformanceEntryList) => {
+    for (const entry of entries as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] })[]) {
+      // No hadRecentInput skip: Chrome flags a shift within 500 ms of input,
+      // and under isMobile it stamps an input at load, so a page that moves
+      // right after load would read 0 on a phone (gotcha 102).
       seen.shift += entry.value;
       if (entry.value > 0.005) seen.moved.push(...entry.sources.slice(0, 2).map((s) => name(s.node)));
     }
-  });
+  };
+  const shifts = new PerformanceObserver((list) => count(list.getEntries()));
+  // An entry Chrome has recorded can still wait for its observer callback when
+  // the page is read: under contention that task runs late. The reading takes
+  // the queued records itself.
+  globalThis.__flushShifts = () => count(shifts.takeRecords());
   if (PerformanceObserver.supportedEntryTypes.includes("layout-shift")) shifts.observe({ type: "layout-shift", buffered: true });
   for (const key of ["DateTimeFormat", "NumberFormat", "Collator", "Segmenter", "PluralRules", "RelativeTimeFormat", "ListFormat", "DisplayNames"] as const) {
     const real = Intl[key];
@@ -238,11 +253,19 @@ async function prepared(ctx: BrowserContext, base: string): Promise<BrowserConte
   return ctx;
 }
 
-/** One throttled load. `plant` runs in the page once it has loaded, before the settle. */
-async function load(ctx: BrowserContext, url: string, widths: number[], plant?: () => void): Promise<Reading> {
+/**
+ * One throttled load. `plant` runs in the page once it has loaded, before the
+ * settle; with `click`, a real click follows it, so the plant can act inside
+ * input Chrome counts.
+ */
+async function load(ctx: BrowserContext, url: string, widths: number[], plant?: () => void, click = false): Promise<Reading> {
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 160)));
+  const requests = { unanswered: new Set<Request>(), started: 0 };
+  page.on("request", (request) => (requests.unanswered.add(request), requests.started++));
+  page.on("response", (response) => requests.unanswered.delete(response.request()));
+  page.on("requestfailed", (request) => requests.unanswered.delete(request));
   if (reads("shift")) {
     const cdp = await ctx.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -250,8 +273,11 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
   await page.addInitScript(instrument);
   const response = await page.goto(url, { waitUntil: "load", timeout: 45_000 });
   if (plant) await page.evaluate(plant);
+  if (click) await page.mouse.click(1, 1);
   await page.waitForTimeout(SETTLE_MS);
-  const seen = await page.evaluate(() => globalThis.__seen);
+  const unsettled = await settle(page, requests);
+  if (unsettled) errors.push(unsettled);
+  const seen = await page.evaluate(() => (globalThis.__flushShifts(), globalThis.__seen));
   const styled = await page.evaluate(() => {
     const taskbar = document.getElementById("axp-taskbar");
     return !!taskbar && getComputedStyle(taskbar).position === "fixed";
@@ -266,6 +292,46 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
   }
   await page.close();
   return { status: response?.status() ?? 0, ...seen, errors, scroll, cut, styled, served };
+}
+
+/**
+ * Waits until every request the page made has its response headers, its main
+ * thread has gone idle without starting another, and two frames have passed,
+ * so the layout of what the last task changed has been measured. Headers, not
+ * the finished body: Chrome never finishes a body nobody reads, which is
+ * /whoareyou's trace fetch on a 404 and every speculation-rules prefetch. A
+ * body that comes in after its headers and gets read is not waited for; from
+ * the local boot it arrives with them. On 2026-12-19 a CI controls run
+ * filled /garage/round-trip's results 1466 to 2540 ms after navigation, up to
+ * 780 ms of render after the last response, while a fixed 1500 ms after load
+ * read 456 ms after the latest of them; a busier runner read before it
+ * (gotcha 143).
+ * Returns why the page never settled, or null.
+ */
+async function settle(page: Page, requests: { unanswered: Set<Request>; started: number }): Promise<string | null> {
+  for (let round = 0; round < SETTLE_ROUNDS; round++) {
+    const pending = [...requests.unanswered];
+    const drained = Promise.all(pending.map((request) => request.response()));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<"expired">((done) => {
+      timer = setTimeout(() => done("expired"), REQUESTS_MS);
+    });
+    const outcome = await Promise.race([drained, expired]);
+    clearTimeout(timer);
+    if (outcome === "expired") return `never settled: no response after ${REQUESTS_MS} ms: ${pending.map((r) => r.url()).join(", ")}`.slice(0, 160);
+    const started = requests.started;
+    // Only an engine that reads shift waits for idle and frames: WebKit has
+    // no layout-shift entries to measure.
+    if (reads("shift"))
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) => {
+            requestIdleCallback(() => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+          }),
+      );
+    if (requests.started === started && !requests.unanswered.size) return null;
+  }
+  return `never settled: the page kept starting requests through ${SETTLE_ROUNDS} quiet rounds`;
 }
 
 /** The cache and encoding headers, and each inline script checked against the policy that came with it. */
@@ -309,11 +375,22 @@ async function controls(browser: Browser, base: string) {
       blind.push(`the control page /search is unstyled in ${engine.name} at ${at}: its taskbar is not position: fixed, so no page was read as it ships`);
     if (clean.shift > SHIFT_MAX || clean.intl.length || clean.csp.length || clean.errors.length)
       blind.push(`the control page /search is not clean itself at ${at}: ${JSON.stringify(clean)}`);
+    // Pushed in by the click's own pointerdown, so Chrome flags the shift
+    // hadRecentInput on every run. A timer 300 ms after load landed on either
+    // side of the 500 ms window under CI load (gotchas 102 and 143).
     const shifted = !reads("shift")
       ? null
-      : await load(ctx, url, [], () => {
-          setTimeout(() => document.querySelector("main")?.insertAdjacentHTML("afterbegin", '<div style="height:300px"></div>'), 300);
-        });
+      : await load(
+          ctx,
+          url,
+          [],
+          () => {
+            const block = () => document.querySelector("main")?.insertAdjacentHTML("afterbegin", '<div style="height:300px"></div>');
+            addEventListener("pointerdown", block, { once: true, capture: true });
+            addEventListener("click", (e) => e.preventDefault(), { once: true, capture: true });
+          },
+          true,
+        );
     if (shifted && shifted.shift <= SHIFT_MAX) blind.push(`shift: a 300px block pushed in above /search's content read ${shifted.shift} at ${at}`);
     const formatted = await load(ctx, url, [], () => void (1234).toLocaleString());
     if (!formatted.intl.includes("toLocaleString")) blind.push(`intl: a number formatted on /search went uncounted at ${at}`);
