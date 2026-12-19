@@ -3,7 +3,7 @@ import { SUBREQUEST_CAP_FREE, createBudget, recordBudget } from "../src/worker/l
 import type { Budget } from "../src/worker/lib/budget.ts";
 import { setAttributes, span } from "../src/worker/lib/trace.ts";
 import type { SpanAttrs } from "../src/worker/lib/span-vocabulary.ts";
-import { asRecord, asText } from "../src/worker/lib/parse.ts";
+import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { db } from "./queries.ts";
 import { SERENDIPITY_SYNC_LIMITS, syncEvents, GUEST_SYNC_KEY, syncGuests, syncDescriptions } from "./luma.ts";
 import { enrichBatchLimit } from "./enrichment.ts";
@@ -246,13 +246,15 @@ export const SYNC_ATTEMPT_KEY = "serendipity_sync_last_attempt";
 export const SYNC_OK_KEY = "serendipity_sync_last_ok";
 
 /** What one tick did, in the shape both the span and the settings record use. */
+const SYNC_SESSIONS = ["ok", "rejected", "error", "none"] as const;
+
 export type SyncRecord = {
   at: string;
   ok: boolean;
   error?: string;
   // "ok" every set synced, "rejected" Luma answered 401/403 to a stored
   // session, "error" anything else failed, "none" no set was enabled.
-  session: "ok" | "rejected" | "error" | "none";
+  session: (typeof SYNC_SESSIONS)[number];
   sets?: number;
   jar_written?: boolean;
   events_fetched?: number;
@@ -375,7 +377,40 @@ async function writeSyncRecord(d, r: SyncRecord) {
   await d.batch(S);
 }
 
-/** Both records, or nulls. Unparseable JSON reads as missing. */
+// SyncRecord's optional fields by kind, for reading a stored record back. A
+// name here that SyncRecord does not have fails `satisfies`.
+const SYNC_COUNTS = [
+  "sets",
+  "events_fetched",
+  "events_new",
+  "events_updated",
+  "event_pages",
+  "guest_events",
+  "guests_synced",
+  "guest_errors",
+  "guest_partial",
+  "guest_skipped",
+  "fetches",
+  "budget",
+  "descriptions_filled",
+  "descriptions_remaining",
+] as const satisfies readonly (keyof SyncRecord)[];
+const SYNC_FLAGS = ["jar_written", "budget_exhausted"] as const satisfies readonly (keyof SyncRecord)[];
+const SYNC_NOTES = ["error", "enrich", "tag"] as const satisfies readonly (keyof SyncRecord)[];
+
+function isSyncRecord(rec: Record<string, unknown>): rec is SyncRecord {
+  return (
+    asText(rec.at) !== null &&
+    (rec.ok === true || rec.ok === false) &&
+    SYNC_SESSIONS.some((session) => session === rec.session) &&
+    SYNC_COUNTS.every((name) => rec[name] === undefined || asNumber(rec[name]) !== null) &&
+    SYNC_FLAGS.every((name) => rec[name] === undefined || rec[name] === true || rec[name] === false) &&
+    SYNC_NOTES.every((name) => rec[name] === undefined || rec[name] === "" || asText(rec[name]) !== null)
+  );
+}
+
+/** Both records, or nulls. Unparseable JSON, or a record missing a field
+ *  SyncRecord requires, reads as missing. */
 export async function readSyncHealth(d): Promise<{ attempt: SyncRecord | null; lastOk: SyncRecord | null }> {
   const rows = await d.prepare(`SELECT key, value FROM settings WHERE key IN (?, ?)`).all(SYNC_ATTEMPT_KEY, SYNC_OK_KEY);
   const parse = (key: string): SyncRecord | null => {
@@ -383,7 +418,7 @@ export async function readSyncHealth(d): Promise<{ attempt: SyncRecord | null; l
     if (!row) return null;
     try {
       const rec = asRecord(JSON.parse(row.value));
-      return rec && asText(rec.at) ? (rec as SyncRecord) : null;
+      return rec && isSyncRecord(rec) ? rec : null;
     } catch {
       return null;
     }

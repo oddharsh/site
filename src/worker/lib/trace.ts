@@ -76,6 +76,7 @@ function apply(span: Span, attrs: SpanAttrs<string> | undefined) {
     // being statically known: `for...in` widens to string no matter what the
     // object's type is. Callers are checked at the call site, which is where
     // the name and the attribute literal are both in hand.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the for...in key the comment above describes; callers are checked where the literal is in hand
     if (value !== undefined) span.setAttribute(key as never, value);
   }
 }

@@ -32,6 +32,7 @@
 import { readFileSync } from "node:fs";
 import { gateClass, paintGate } from "../lib/jpeg-paint-gate.ts";
 import type { PaintGate } from "../lib/jpeg-paint-gate.ts";
+import { recordAt, textAt } from "./lib/fields.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => {
@@ -41,10 +42,11 @@ const flag = (name: string) => {
 const origin = (flag("--origin") ?? "https://aadhar.sh").replace(/\/$/, "");
 const maxPct = Number(flag("--max") ?? 10);
 const prefix = Number(flag("--prefix-mb") ?? 3) * 1024 * 1024;
-const index = JSON.parse(readFileSync(new URL("../../src/worker/photo-index.json", import.meta.url), "utf8")) as Record<
-  string,
-  { full: string; size?: number }
->;
+const index: Record<string, { full: string }> = {};
+for (const [stem, entry] of Object.entries(
+  recordAt(JSON.parse(readFileSync(new URL("../../src/worker/photo-index.json", import.meta.url), "utf8")), "photo-index.json"),
+))
+  index[stem] = { full: textAt(recordAt(entry, `photo-index.json ${stem}`), "full", `photo-index.json ${stem}`) };
 const only = flag("--stems")?.split(",");
 for (const s of only ?? [])
   if (!index[s]) {

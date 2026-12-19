@@ -166,7 +166,7 @@ function get(base: string, path: string, acceptEncoding: string): Promise<Got> {
         res.on("end", () =>
           resolve({
             status: res.statusCode ?? 0,
-            encoding: (res.headers["content-encoding"] as string) ?? null,
+            encoding: res.headers["content-encoding"] ?? null,
             body: Buffer.concat(chunks),
           }),
         );
@@ -281,7 +281,8 @@ async function main() {
   if (drifted.length) {
     console.log(`\n${drifted.length} at q11 size in a different stream (encoder drift across platforms, or a re-encode that cost nothing):`);
     for (const r of drifted.slice(0, 10)) {
-      const v = r.v as Extract<Verdict, { verdict: "q11-size" }>;
+      const v = r.v;
+      if (v?.verdict !== "q11-size") throw new Error(`check-q11: ${r.path} is in the drifted list with verdict ${v?.verdict}`);
       console.log(`  note  ${r.path}  ${v.encoding} ${v.wire} B, q11 here is ${v.q11} B (${v.wire >= v.q11 ? "+" : ""}${v.wire - v.q11})`);
     }
     if (drifted.length > 10) console.log(`  ...and ${drifted.length - 10} more`);

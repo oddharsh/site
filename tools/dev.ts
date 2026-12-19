@@ -36,7 +36,7 @@ import { parseArgs, parseEnv } from "node:util";
 
 import { WORKER_SOURCE } from "../cloudflare.config.ts";
 import { FARM, stage, watchClientSources } from "./dev-stage.ts";
-import { devSiteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
+import { configVars, devSiteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
 import { bundleWorker } from "./lib/worker-bundle.ts";
 import { startWorkerd, writeConfig } from "./lib/workerd-boot.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
@@ -60,7 +60,7 @@ for (const path of skipped) console.warn(`dev: left out ${path} (the build deriv
 const devVars = join(ROOT, ".dev.vars");
 const secrets = existsSync(devVars) ? parseEnv(readFileSync(devVars, "utf8")) : {};
 const configured = withoutRemoteOnly(await devSiteConfig());
-const site = { ...configured, vars: { ...(configured.vars as Record<string, unknown>), ...secrets } };
+const site = { ...configured, vars: { ...configVars(configured), ...secrets } };
 
 // Bundles the Worker and rewrites the config (which rebundles the counter).
 // writeConfig links the bundle to DIR/index.js, so the old link goes first.

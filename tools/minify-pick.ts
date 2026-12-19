@@ -24,7 +24,18 @@ import { parseArgs } from "node:util";
 import { engineVersions, minify } from "spokeshave";
 import { renameForBrotli } from "spokeshave/rename";
 import { minifiedScripts, minifyInput } from "./lib/client-assets.ts";
-import { enginesFor, freshness, PICKS_PATH, picksJson, readPicks, renameOptions, renamerDigest, SITE_PIPELINES, codeDigest } from "./lib/minify-picks.ts";
+import {
+  enginesFor,
+  freshness,
+  parsePipeline,
+  PICKS_PATH,
+  picksJson,
+  readPicks,
+  renameOptions,
+  renamerDigest,
+  SITE_PIPELINES,
+  codeDigest,
+} from "./lib/minify-picks.ts";
 import type { Picks } from "./lib/minify-picks.ts";
 
 const { values } = parseArgs({ options: { all: { type: "boolean", default: false } } });
@@ -49,7 +60,7 @@ for (const row of minifiedScripts()) {
   const oxc = result.candidates.find((c) => c.pipeline === "oxc");
   const chosen = result.candidates.find((c) => c.pipeline === result.pipeline);
   if (oxc?.brotli == null || chosen?.brotli == null) throw new Error(`${row.file}: no measured oxc or chosen candidate`);
-  const pipeline = result.pipeline.split(">") as Parameters<typeof enginesFor>[0];
+  const pipeline = parsePipeline(result.pipeline);
   // The search keeps a rename only when it shrinks q11 and proves the result
   // alpha-equivalent; otherwise it returns an empty map.
   const renamed = renameForBrotli(result.code, renameOptions(row.module));

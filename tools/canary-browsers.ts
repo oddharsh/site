@@ -235,10 +235,15 @@ async function snapshot(name: string): Promise<Snapshot> {
     await page.goto(pathToFileURL(pagePath).href, { waitUntil: "domcontentloaded" });
     const probes = await page.evaluate((honest: string) => {
       const re = new RegExp(honest);
-      const h = (window as unknown as { __horizonCaps?: { checks: Record<string, () => boolean>; state: Record<string, boolean> } }).__horizonCaps;
-      if (!h) return null;
+      // The page writes this object, so read it as the page's data: its checks
+      // (each probe function) and the state it settled on for each.
+      const caps: unknown = Reflect.get(window, "__horizonCaps");
+      if (caps === undefined) return null;
+      const checks: unknown = caps instanceof Object ? Reflect.get(caps, "checks") : undefined;
+      const state: unknown = caps instanceof Object ? Reflect.get(caps, "state") : undefined;
+      if (!(checks instanceof Object) || !(state instanceof Object)) throw new Error("__horizonCaps carries no checks and state objects");
       const out: Record<string, { value: boolean; honest: boolean }> = {};
-      for (const k of Object.keys(h.checks)) out[k] = { value: h.state[k] === true, honest: !re.test(String(h.checks[k])) };
+      for (const [k, check] of Object.entries(checks)) out[k] = { value: Reflect.get(state, k) === true, honest: !re.test(String(check)) };
       return out;
     }, HONEST_FALSE.source);
     if (!probes) throw new Error(`${name}: the page exposed no __horizonCaps`);

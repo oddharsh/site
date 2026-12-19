@@ -277,14 +277,15 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
         const state = [...document.querySelectorAll("input, textarea, select")].map((el) =>
           el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")
             ? `<!--control ${el.checked}-->`
-            : `<!--control ${JSON.stringify((el as HTMLInputElement).value)}-->`,
+            : `<!--control ${JSON.stringify(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.value : "")}-->`,
         );
         // Islands append to <head> in whatever order they start: quiz.ts's
         // sheet and lwe/ask.ts's style swapped places in 4 of 74 pages across 3
         // records of one build on 2026-12-05. That order is the browser's
         // scheduling, never the minifier's, so head children serialize sorted, on a
         // clone. A cascade that depends on it still shows in --classes' computed styles.
-        const root = document.documentElement.cloneNode(true) as HTMLElement;
+        const root = document.documentElement.cloneNode(true);
+        if (!(root instanceof HTMLElement)) throw new Error("check-minify-diff: cloning the document element gave no element");
         const head = root.querySelector("head");
         if (head) head.append(...[...head.children].sort((a, b) => a.outerHTML.localeCompare(b.outerHTML)));
         return root.outerHTML + state.join("");
@@ -562,7 +563,9 @@ async function captureOutbound() {
     writeFileSync(OUTBOUND, "{}\n");
     const seen = await withSite("capture", async (base) => {
       await sweep(base, VISITS, undefined, scratch);
-      return (await (await fetch(`${base}/__minify-diff/outbound`)).json()) as { [key: string]: unknown };
+      const outbound = asRecord(await (await fetch(`${base}/__minify-diff/outbound`)).json());
+      if (!outbound) throw new Error("check-minify-diff: /__minify-diff/outbound did not answer with a JSON object");
+      return outbound;
     });
     const kept = Object.keys(seen)
       .filter((key) => hosts.has(new URL(key.slice(key.indexOf(" ") + 1)).host))
@@ -585,7 +588,7 @@ const classMapText = (): string | null => {
   try {
     return readFileSync(".build/class-names.json", "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
     throw e;
   }
 };
@@ -594,7 +597,7 @@ const readMeta = (dir: string): RecordMeta | null => {
   try {
     return JSON.parse(readFileSync(join(dir, RECORD_META), "utf8"));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
     throw e;
   }
 };
@@ -637,8 +640,8 @@ function diff(a: string, b: string, controls: string[], repeats: string[] = []):
       dirty++;
       continue;
     }
-    const others = rcs as Record[];
-    const again = rrs as Record[];
+    const others = rcs.filter((r): r is Record => r !== null);
+    const again = rrs.filter((r): r is Record => r !== null);
     const problems: string[] = [];
     const steps = Math.max(ra.steps.length, rb.steps.length);
     for (let i = 0; i < steps; i++) {

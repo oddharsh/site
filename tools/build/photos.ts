@@ -4,6 +4,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as albumsModule from "../../src/worker/albums.ts";
+import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { buildPhotoSearchIndex, encodePhotoSearchIndex } from "../../src/worker/lib/photo-search.ts";
 import { buildExifIndex, buildImageFingerprints, serializeExifIndex, serializeFingerprints } from "../lib/photo-indexes.ts";
 import { unpackHistogram } from "../photos/build-histogram-index.ts";
@@ -16,7 +17,8 @@ export async function generatePhotoIndexes(out: string, io: BuildIO): Promise<vo
   if (stems.length < 100) {
     throw new Error(`exif index: only ${stems.length} stems (expected 100+) — is public/images/metadata.json readable and whole?`);
   }
-  const hashes = JSON.parse(await readFile("public/images/hashes.json", "utf8")) as Record<string, unknown>;
+  const hashes = asRecord(JSON.parse(await readFile("public/images/hashes.json", "utf8")));
+  if (!hashes) throw new Error("public/images/hashes.json must be an object keyed by photo stem");
   const uncovered = Object.keys(hashes).filter((stem) => !exif[stem]);
   if (uncovered.length) {
     throw new Error(
@@ -41,8 +43,14 @@ export async function generatePhotoIndexes(out: string, io: BuildIO): Promise<vo
   );
 
   // 1a2: per-photo /images/meta/<stem>.json derived from staged exif.json + histograms.json.
-  const stagedExif = JSON.parse(await readFile(`${out}/public/images/exif.json`, "utf8").catch(() => "{}")) as Record<string, Record<string, unknown>>;
-  const packed = JSON.parse(await readFile(`${out}/public/images/histograms.json`, "utf8").catch(() => "{}")) as Record<string, string>;
+  const exifFile = `${out}/public/images/exif.json`;
+  const stagedExif = recordOf(JSON.parse(await readFile(exifFile, "utf8").catch(() => "{}")), exifFile, (value, where) => {
+    const record = asRecord(value);
+    if (!record) throw new Error(`${where} must be an object, got ${JSON.stringify(value)}`);
+    return record;
+  });
+  const histogramsFile = `${out}/public/images/histograms.json`;
+  const packed = recordOf(JSON.parse(await readFile(histogramsFile, "utf8").catch(() => "{}")), histogramsFile, textAt);
   await mkdir(`${out}/public/images/meta`, { recursive: true });
   const entries = Object.entries(stagedExif);
   await Promise.all(
@@ -58,10 +66,31 @@ export async function generatePhotoIndexes(out: string, io: BuildIO): Promise<vo
   console.log(`meta twins: ${written} per-photo files derived from exif.json + histograms.json`);
 }
 
+/** A JSON object's values, each read through `read`, which names `file` and the key when one is wrong. */
+function recordOf<T>(json: unknown, file: string, read: (value: unknown, where: string) => T): Record<string, T> {
+  const record = asRecord(json);
+  if (!record) throw new Error(`${file} must be an object, got ${JSON.stringify(json)}`);
+  const out: Record<string, T> = {};
+  for (const [key, value] of Object.entries(record)) out[key] = read(value, `${file}: ${key}`);
+  return out;
+}
+
+function textAt(value: unknown, where: string): string {
+  const text = asText(value);
+  if (text === null) throw new Error(`${where} must be a non-empty string, got ${JSON.stringify(value)}`);
+  return text;
+}
+
 type PhotoEntry = { stem: string; uploaded?: string };
 type PhotoGridModule = {
   deterministicTwelve: (pool: PhotoEntry[]) => PhotoEntry[];
   renderPhotoSlots: (photos: PhotoEntry[], altMap: Record<string, string>, opts: { histograms: Record<string, string> }) => string;
+};
+
+/** The two fields the bake reads; the entry keeps every other field for the renderer. */
+const isPhotoEntry = (value: unknown): value is PhotoEntry => {
+  const entry = asRecord(value);
+  return entry !== null && asText(entry.stem) !== null && (entry.uploaded === undefined || asText(entry.uploaded) !== null);
 };
 
 /** Step 1d: bakes the 12 deterministic fallback tiles and last-modified date into index.html. */
@@ -72,21 +101,27 @@ export async function bakeHomepageGrid(
   selectTwelve: (grid: PhotoGridModule, pool: PhotoEntry[]) => PhotoEntry[],
 ): Promise<void> {
   const nonce = `?build=${buildNonce}`;
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the staged copy of photo-grid.ts, imported by a cache-busting URL TypeScript can't resolve, so nothing types it but this cast
   const grid = (await import(pathToFileURL(resolve(out, "src/worker/lib/photo-grid.ts")).href + nonce)) as PhotoGridModule;
   const photos = await import(pathToFileURL(resolve(out, "src/worker/photos.ts")).href + nonce);
-  const pool = photos.curatedPool(
-    photos.derivePhotoPool(
-      JSON.parse(await readFile(`${out}/src/worker/photo-index.json`, "utf8")),
-      JSON.parse(await readFile(`${out}/public/images/hashes.json`, "utf8")),
+  const curated = asList(
+    photos.curatedPool(
+      photos.derivePhotoPool(
+        JSON.parse(await readFile(`${out}/src/worker/photo-index.json`, "utf8")),
+        JSON.parse(await readFile(`${out}/public/images/hashes.json`, "utf8")),
+      ),
     ),
-  ) as PhotoEntry[];
+  );
+  const pool = curated.filter(isPhotoEntry);
+  if (pool.length !== curated.length)
+    throw new Error(`homepage bake: ${curated.length - pool.length} curated photo(s) carry no stem or a non-string uploaded date`);
   if (!pool.length) throw new Error("homepage bake: the photo pool is empty — the grid fallback would ship as bare frames");
   const [altMap, histograms] = await Promise.all([
     readFile(`${out}/public/images/alt.json`, "utf8")
-      .then((s) => JSON.parse(s) as Record<string, string>)
+      .then((s) => recordOf(JSON.parse(s), `${out}/public/images/alt.json`, textAt))
       .catch((): Record<string, string> => ({})),
     readFile(`${out}/public/images/histograms.json`, "utf8")
-      .then((s) => JSON.parse(s) as Record<string, string>)
+      .then((s) => recordOf(JSON.parse(s), `${out}/public/images/histograms.json`, textAt))
       .catch((): Record<string, string> => ({})),
   ]);
   const twelve = selectTwelve(grid, pool);
@@ -124,6 +159,7 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
     import(pathToFileURL(resolve(out, "src/worker/bot.ts")).href + nonce),
     import(pathToFileURL(resolve(out, "src/worker/trust.ts")).href + nonce),
     import(pathToFileURL(resolve(out, "src/worker/lib/openapi.ts")).href + nonce),
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the staged copy of albums.ts, imported by a cache-busting URL TypeScript can't resolve; its type is the source module's
     import(pathToFileURL(resolve(out, "src/worker/albums.ts")).href + nonce) as Promise<typeof albumsModule>,
   ]);
 
@@ -189,7 +225,9 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
 export async function generateUpdatesAndRestorePages(out: string, buildNonce: string, io: BuildIO): Promise<void> {
   const nonce = `?build=${buildNonce}`;
   const updates = await import(pathToFileURL(resolve(out, "src/worker/updates.ts")).href + nonce);
-  const points = JSON.parse(await readFile(`${out}/src/worker/checkpoints.json`, "utf8")) as Array<{ version: string }>;
+  const staged = asList(JSON.parse(await readFile(`${out}/src/worker/checkpoints.json`, "utf8")));
+  const points = staged.filter((point): point is { version: string } => asText(asRecord(point)?.version) !== null);
+  if (points.length !== staged.length) throw new Error(`updates/restore: ${staged.length - points.length} checkpoint(s) in checkpoints.json carry no version`);
   if (!points.length) throw new Error("updates/restore: the checkpoint projection is empty — both pages would ship with no log");
   const cp = { points, state: "ok" };
 

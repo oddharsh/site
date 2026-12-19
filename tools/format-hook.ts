@@ -22,6 +22,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { parseHookInput } from "./lib/hook-input.ts";
 
 type HookInput = { cwd?: string; tool_input?: { file_path?: string } };
 
@@ -41,7 +42,7 @@ export function target(input: HookInput, root: string): { cwd: string; file: str
 
 if (import.meta.main) {
   try {
-    const input = JSON.parse(readFileSync(0, "utf8")) as HookInput;
+    const input = parseHookInput(JSON.parse(readFileSync(0, "utf8")));
     const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
     const edit = target(input, root);
     if (edit)

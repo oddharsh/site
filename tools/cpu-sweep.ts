@@ -93,6 +93,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { asRecord } from "../src/worker/lib/parse.ts";
 import { warmIcu } from "./lib/warm-icu.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -208,8 +209,14 @@ if (values.one) {
   // island's list on 2026-12-18, rebuilt from its HTML: rendered, it matched
   // the live island byte for byte once the class renames were mapped back.
   const seed: Record<string, Record<string, string>> = {};
-  const seedFile = JSON.parse(readFileSync(join(ROOT, "tools/fixtures/cpu-sweep/kv.json"), "utf8")) as Record<string, Record<string, unknown>>;
-  for (const [ns, values] of Object.entries(seedFile)) seed[ns] = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, JSON.stringify(v)]));
+  const seedPath = "tools/fixtures/cpu-sweep/kv.json";
+  const seedFile = asRecord(JSON.parse(readFileSync(join(ROOT, seedPath), "utf8")));
+  if (!seedFile) throw new Error(`${seedPath} must be an object of namespaces`);
+  for (const [ns, raw] of Object.entries(seedFile)) {
+    const values = asRecord(raw);
+    if (!values) throw new Error(`${seedPath}: namespace ${ns} must be an object of keys`);
+    seed[ns] = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, JSON.stringify(v)]));
+  }
   // What each binding kind answers with nothing behind it, the way an empty
   // namespace, database or bucket would.
   const none = async () => null;
@@ -305,7 +312,7 @@ if (values.one) {
   add(c.workflows, "workflow");
   for (const k of ["browser", "images", "ai", "analytics"]) if (c[k]?.binding) declared[c[k].binding] = stub();
   if (c.version_metadata?.binding) declared[c.version_metadata.binding] = binding("version");
-  const env = new Proxy(declared, { get: (t, k) => (k in t ? t[k as string] : /^[A-Z][A-Z0-9_]*$/.test(String(k)) ? stub() : undefined) });
+  const env = new Proxy(declared, { get: (t, k) => (k in t ? Reflect.get(t, k) : /^[A-Z][A-Z0-9_]*$/.test(String(k)) ? stub() : undefined) });
   const ctx = { waitUntil() {}, passThroughOnException() {} };
   const worker = (await import(pathToFileURL(BUNDLE).href)).default;
   const run = async (spec: string) => {
@@ -341,7 +348,7 @@ if (values.one) {
   // /photos/query.json 13.7-20.2 to 10.0-10.7 raw ms, the control unchanged. A
   // full GC doubled the control (2.1 to 4.0 ms on CI), so it's minor only.
   setFlagsFromString("--expose-gc");
-  (runInNewContext("gc") as (options: { type: "minor" }) => void)({ type: "minor" });
+  runInNewContext('gc({ type: "minor" })');
   const t0 = process.cpuUsage();
   const status = await run(values.one);
   const d = process.cpuUsage(t0);

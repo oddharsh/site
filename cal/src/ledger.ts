@@ -24,6 +24,8 @@
 // against a Map with no runtime.
 
 import type { Booking } from "./booking.ts";
+import type { Interval } from "./availability.ts";
+import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 /** The instance every booking lives in. */
 export const LEDGER_NAME = "coffee-ledger";
@@ -34,12 +36,16 @@ export const LEDGER_NAME = "coffee-ledger";
  *  `updated` is the last write, which retention counts from. */
 export type LedgerBooking = Booking & { day: string; week: string; expiresAt: number; updated: number };
 
+/** Every status a booking can hold; booking.ts derives Booking["status"] from it. */
+export const BOOKING_STATUSES = ["pending", "confirmed", "declined", "expired", "cancelled"] as const;
+
 export type Limits = { daily: number; weekly: number };
 export type Slot = { start: number; end: number; day: string; week: string };
 
 /** Why an operation changed nothing. Each is an answer the route renders, never
  *  an error. */
-export type Unchanged = "missing" | "exists" | "status" | "lapsed" | "taken" | "cap" | "same-slot";
+const UNCHANGED = ["missing", "exists", "status", "lapsed", "taken", "cap", "same-slot"] as const;
+export type Unchanged = (typeof UNCHANGED)[number];
 export type Answer = { changed: true; booking: LedgerBooking } | { changed: false; why: Unchanged; booking: LedgerBooking | null };
 
 /** What the Durable Object's storage offers, narrowed to what this file uses. */
@@ -49,6 +55,51 @@ export type LedgerStorage = {
   delete(key: string): Promise<boolean>;
   list(options: { prefix: string }): Promise<Map<string, unknown>>;
 };
+
+// Storage outlives deploys, and cal reads the replies from a Durable Object
+// that may still run its previous code, so both read their values back through
+// these rather than trusting what an older write left.
+const isString = (value: unknown) => value === "" || asText(value) !== null;
+const isStatus = (value: unknown): value is Booking["status"] => BOOKING_STATUSES.some((status) => status === value);
+const isUnchanged = (value: unknown): value is Unchanged => UNCHANGED.some((why) => why === value);
+
+/** Is this a booking as write() stores it? Checks every field LedgerBooking names. */
+export function isLedgerBooking(value: unknown): value is LedgerBooking {
+  const r = asRecord(value);
+  if (r === null) return false;
+  const text = asText(r.id) !== null && isString(r.name) && isString(r.email) && isString(r.topic) && isString(r.day) && isString(r.week);
+  const times = [r.start, r.end, r.created, r.expiresAt, r.updated].every((n) => asNumber(n) !== null);
+  const optional =
+    (r.acted_at === undefined || asNumber(r.acted_at) !== null) &&
+    (r.sequence === undefined || asNumber(r.sequence) !== null) &&
+    (r.area === undefined || isString(r.area)) &&
+    (r.location === undefined || isString(r.location));
+  return text && times && optional && isStatus(r.status);
+}
+
+/** An operation's Answer as serve() sent it, or null for anything else. */
+export function parseAnswer(value: unknown): Answer | null {
+  const r = asRecord(value);
+  if (r === null) return null;
+  if (r.changed === true) return isLedgerBooking(r.booking) ? { changed: true, booking: r.booking } : null;
+  if (r.changed !== false || !isUnchanged(r.why)) return null;
+  if (r.booking === null) return { changed: false, why: r.why, booking: null };
+  return isLedgerBooking(r.booking) ? { changed: false, why: r.why, booking: r.booking } : null;
+}
+
+/** held()'s slots as serve() sent them, or null if any is not a slot. */
+export function parseIntervals(value: unknown): Interval[] | null {
+  if (!Array.isArray(value)) return null;
+  const intervals: Interval[] = [];
+  for (const item of value) {
+    const r = asRecord(item);
+    const start = asNumber(r?.start);
+    const end = asNumber(r?.end);
+    if (start === null || end === null) return null;
+    intervals.push({ start, end });
+  }
+  return intervals;
+}
 
 const PREFIX = "b:";
 const SEEDED = "seeded";
@@ -96,15 +147,18 @@ export function current(booking: LedgerBooking, now: number): LedgerBooking {
 const isLive = (booking: LedgerBooking) => booking.status === "pending" || booking.status === "confirmed";
 
 async function read(storage: LedgerStorage, id: string, now: number): Promise<LedgerBooking | null> {
-  // SAFETY: every value under PREFIX was written by this file as a LedgerBooking.
-  const stored = (await storage.get(key(id))) as LedgerBooking | undefined;
-  return stored ? current(stored, now) : null;
+  const stored = await storage.get(key(id));
+  if (!stored) return null;
+  if (!isLedgerBooking(stored)) throw new Error(`ledger: ${key(id)} holds a value that is not a booking`);
+  return current(stored, now);
 }
 
 async function readAll(storage: LedgerStorage, now: number): Promise<LedgerBooking[]> {
-  // SAFETY: as in read().
-  const stored = [...(await storage.list({ prefix: PREFIX })).values()] as LedgerBooking[];
-  return stored.map((booking) => current(booking, now));
+  const stored = [...(await storage.list({ prefix: PREFIX })).entries()];
+  return stored.map(([name, booking]) => {
+    if (!isLedgerBooking(booking)) throw new Error(`ledger: ${name} holds a value that is not a booking`);
+    return current(booking, now);
+  });
 }
 
 async function write(storage: LedgerStorage, booking: LedgerBooking, now: number): Promise<LedgerBooking> {

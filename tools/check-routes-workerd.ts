@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { siteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
 import { bootSite, startWorkerd } from "./lib/workerd-boot.ts";
 import { forWorkerdServe, servableKeys, sortRows, workerdBin } from "./lib/workerd-serve.ts";
@@ -106,6 +107,13 @@ function verify(base: string, file: string): Row[] {
     env: { ...process.env, VERIFY_BUILT: "1", VERIFY_REPORT: report },
   });
   if (!existsSync(report)) throw new Error("verify-routes.ts wrote no report, so no row was read");
-  // SAFETY: verify-routes.ts wrote this file in the line above, from its own typed rows.
-  return JSON.parse(readFileSync(report, "utf8")) as Row[];
+  return asList(JSON.parse(readFileSync(report, "utf8"))).map((item, i) => {
+    const row = asRecord(item);
+    const path = asText(row?.path);
+    const pass = row?.pass;
+    const flaky = row?.flaky;
+    if (path === null || (pass !== true && pass !== false) || (flaky !== true && flaky !== false))
+      throw new Error(`verify-routes.ts report row ${i} must be { path, pass, flaky }, got ${JSON.stringify(item)}`);
+    return { path, pass, flaky };
+  });
 }

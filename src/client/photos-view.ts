@@ -30,9 +30,12 @@
   var main = mainFound,
     bar = barFound,
     sheet = sheetFound;
-  var btn = D.getElementById("ph-view") as HTMLButtonElement;
-  var drop = D.getElementById("ph-views") as HTMLElement;
-  var items = [].slice.call(drop.querySelectorAll("[data-view]")) as HTMLButtonElement[];
+  var btnFound = D.getElementById("ph-view");
+  var dropFound = D.getElementById("ph-views");
+  if (!(btnFound instanceof HTMLButtonElement) || !dropFound) throw new Error("photos-view: the page has no #ph-view button or #ph-views menu");
+  var btn = btnFound;
+  var drop = dropFound;
+  var items = Array.from(drop.querySelectorAll<HTMLButtonElement>("[data-view]"));
 
   // Must match tooltip.ts's META_V, since the URL is the cache key both share.
   // contract-the-photos-view-menu fails when the two disagree.
@@ -43,10 +46,12 @@
   type Photo = { stem: string; link: HTMLAnchorElement; tile: HTMLElement; alt: string; jpg: string };
 
   var photos: Photo[] = [].slice.call(sheet.querySelectorAll(".ph")).map((tile: HTMLElement) => {
-    var link = tile.querySelector(".ph-open") as HTMLAnchorElement;
-    var img = tile.querySelector("img") as HTMLImageElement;
+    var link = tile.querySelector<HTMLAnchorElement>(".ph-open");
+    var img = tile.querySelector("img");
+    var name = tile.querySelector(".ph-name");
+    if (!link || !img || !name) throw new Error("photos-view: a .ph tile is missing its link, img or name");
     return {
-      stem: (tile.querySelector(".ph-name") as HTMLElement).textContent || "",
+      stem: name.textContent || "",
       link: link,
       tile: tile,
       alt: img.alt,
@@ -173,7 +178,8 @@
       .join("");
     // The caption is the table's accessible name, hidden visually: the window's
     // title bar already says what this is to a sighted reader.
-    (list as HTMLElement).innerHTML = "<table><caption>Photos</caption><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>";
+    if (!list) throw new Error("photos-view: drawList ran before showList built the list");
+    list.innerHTML = "<table><caption>Photos</caption><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>";
   }
   // A sort moves the rows that exist and repaints the header in place, so the
   // header button keeps focus and nothing inside a row is rebuilt (Modern Web
@@ -196,7 +202,7 @@
     var body = table.tBodies[0];
     var rowOf = new Map<number, HTMLTableRowElement>();
     [].forEach.call(body.rows, (tr: HTMLTableRowElement) => {
-      rowOf.set(+(tr.dataset.n as string), tr);
+      rowOf.set(Number(tr.dataset.n), tr);
       [].forEach.call(tr.cells, (td: HTMLTableCellElement, i: number) => td.classList.toggle("sorted", i === sortBy));
     });
     // moveBefore is newer than the DOM lib this repo types against.
@@ -219,9 +225,10 @@
       list = D.createElement("div");
       list.className = "ph-list";
       list.addEventListener("click", (e) => {
-        var head = (e.target as HTMLElement).closest<HTMLElement>("[data-col]");
+        var t = e.target;
+        var head = t instanceof Element ? t.closest<HTMLElement>("[data-col]") : null;
         if (!head) return;
-        var i = +(head.dataset.col as string);
+        var i = Number(head.dataset.col);
         sortDir = i === sortBy ? -sortDir : 1;
         sortBy = i;
         sortList();
@@ -283,7 +290,11 @@
     // redraws the facts, and a new <img> then would blank the frame to repaint
     // the same photo.
     if (!film) throw new Error("drawFrame ran before showFilm built the filmstrip");
-    var frame = film.querySelector(".ph-frame") as HTMLElement;
+    var frame = film.querySelector<HTMLElement>(".ph-frame");
+    var info = film.querySelector<HTMLElement>(".ph-info");
+    var prev = film.querySelector<HTMLButtonElement>("[data-step='-1']");
+    var next = film.querySelector<HTMLButtonElement>("[data-step='1']");
+    if (!frame || !info || !prev || !next) throw new Error("photos-view: the filmstrip is missing its frame, info or step buttons");
     var picture =
       '<a href="' +
       esc(p.link.getAttribute("href")) +
@@ -295,7 +306,7 @@
       esc(p.alt) +
       '" width="600" height="600" decoding="async"></picture></a>';
     if (shown !== picture) frame.innerHTML = shown = picture;
-    (film.querySelector(".ph-info") as HTMLElement).innerHTML =
+    info.innerHTML =
       "<h2>" +
       esc(p.stem) +
       "</h2><dl>" +
@@ -305,8 +316,8 @@
         .join("") +
       "</dl>" +
       histSvg(hist[p.stem] || null);
-    (film.querySelector("[data-step='-1']") as HTMLButtonElement).disabled = current === 0;
-    (film.querySelector("[data-step='1']") as HTMLButtonElement).disabled = current === photos.length - 1;
+    prev.disabled = current === 0;
+    next.disabled = current === photos.length - 1;
     if (!(p.stem in hist)) {
       var stem = p.stem;
       hist[stem] = null;
@@ -357,8 +368,9 @@
         '<button type="button" class="xp-button" data-step="1" aria-label="Next picture">Next &#9658;</button>' +
         '</div></div><div class="ph-info" aria-live="polite"></div>';
       film.addEventListener("click", (e) => {
-        var step = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
-        if (step) select(current + +(step.dataset.step as string));
+        var t = e.target;
+        var step = t instanceof Element ? t.closest<HTMLElement>("[data-step]") : null;
+        if (step) select(current + Number(step.dataset.step));
       });
       sheet.before(film);
     }
@@ -382,7 +394,8 @@
   // frame above is the link to the original. A modified click still opens.
   sheet.addEventListener("click", (e) => {
     if (view !== "filmstrip" || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
-    var link = (e.target as HTMLElement).closest(".ph-open");
+    var t = e.target;
+    var link = t instanceof Element ? t.closest(".ph-open") : null;
     var i = photos.findIndex((p) => p.link === link);
     if (i < 0) return;
     e.preventDefault();
@@ -390,11 +403,13 @@
   });
   main.addEventListener("keydown", (e) => {
     if (view !== "filmstrip" || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (!sheet.contains(e.target as Node) && !(film && film.contains(e.target as Node))) return;
+    var t = e.target;
+    if (!(t instanceof Node)) return;
+    if (!sheet.contains(t) && !(film && film.contains(t))) return;
     var to = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: photos.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    select(to, sheet.contains(e.target as Node));
+    select(to, sheet.contains(t));
   });
 
   // ── switching ──────────────────────────────────────────────────────────────
@@ -447,11 +462,12 @@
   // Safari focuses nothing when a button is pressed, and closing then would
   // drop the click on the item being pressed.
   bar.addEventListener("focusout", (e) => {
-    var to = e.relatedTarget as Node | null;
-    if (to && !bar.contains(to) && drop.matches(":popover-open")) drop.hidePopover();
+    var to = e.relatedTarget;
+    if (to instanceof Node && !bar.contains(to) && drop.matches(":popover-open")) drop.hidePopover();
   });
   drop.addEventListener("keydown", (e) => {
-    var at = items.indexOf(D.activeElement as HTMLButtonElement);
+    var active = D.activeElement;
+    var at = active instanceof HTMLButtonElement ? items.indexOf(active) : -1;
     var key = e.key,
       to = -1;
     if (key === "Escape" || key === "Tab") {
@@ -478,7 +494,8 @@
   });
   for (var item of items) {
     item.addEventListener("click", (e) => {
-      var picked = (e.currentTarget as HTMLElement).dataset.view as string;
+      var target = e.currentTarget;
+      var picked = target instanceof HTMLElement ? (target.dataset.view ?? "") : "";
       close();
       setView(picked);
     });

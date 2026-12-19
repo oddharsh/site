@@ -890,7 +890,7 @@ test("nav.js beacons every shape of a paid-off speculation, before anything wait
   // a click that beat the deferred nav.js shows only in activationStart, and is checked first
   assert.match(
     block,
-    /navEntry\.activationStart\) activated\("early"\);\s*else if \(navEntry && navEntry\.deliveryType === "navigational-prefetch"\) activated\("prefetch"\)/,
+    /navEntry\.activationStart\) activated\("early"\);\s*else if \(navEntry && "deliveryType" in navEntry && navEntry\.deliveryType === "navigational-prefetch"\) activated\("prefetch"\)/,
   );
   assert.ok(head < nav.indexOf("bootAfterStaticPaint"), "registered before the paint-gated boot, since a prerender is not painted until activated");
 });

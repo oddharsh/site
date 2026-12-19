@@ -14,8 +14,8 @@
 // import the renderer without a `typeof document` guard standing in for a
 // contract.
 
-type Write = { domain: string; key: string; type: "int" | "float" | "bool" | "string"; value: string | number | boolean; host?: "current" };
-type Option = {
+export type Write = { domain: string; key: string; type: "int" | "float" | "bool" | "string"; value: string | number | boolean; host?: "current" };
+export type Option = {
   id: string;
   group: string;
   label: string;
@@ -28,7 +28,7 @@ type Option = {
   sudo?: boolean;
   fullDiskAccess?: boolean;
 };
-type Data = { options: Option[] };
+export type Data = { options: Option[] };
 
 // What each `restart` token costs the visitor, and the line that pays it. The
 // killall processes are deduped into one line at the end of the script; the
@@ -118,10 +118,13 @@ export function renderScript(data: Data, picked: Set<string> | null = null) {
   return out.join("\n");
 }
 
-/** Read the page's data block. Exported so the generator parses it the same way. */
-export function parseData(json) {
-  const data = JSON.parse(json);
-  if (!Array.isArray(data.options)) throw new Error("dotfiles-data: no options array");
+/** Read the page's data block. tools/gen-dotfiles.ts parses every field of the
+ *  same block at build time, and contract-dotfiles-script-matches-the-page
+ *  runs it, so the browser checks only that there is a list to render. */
+export function parseData(json: string): Data {
+  const data: unknown = JSON.parse(json);
+  if (!(data instanceof Object) || !Array.isArray(Reflect.get(data, "options"))) throw new Error("dotfiles-data: no options array");
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the page's own data block; parsePageData in tools/gen-dotfiles.ts checks every field at build time
   return data as Data;
 }
 
@@ -131,9 +134,9 @@ export function parseData(json) {
 export function init() {
   const block = document.getElementById("dotfiles-data");
   const list = document.getElementById("df-list");
-  const out = document.getElementById("df-out") as HTMLTextAreaElement | null;
+  const out = document.getElementById("df-out");
   const count = document.getElementById("df-count");
-  if (!block || !list || !out || !count) return;
+  if (!block || !list || !(out instanceof HTMLTextAreaElement) || !count) return;
   const data = parseData(block.textContent || "");
 
   // Build the tree: a bold group row, then one checkbox row per option. The
@@ -169,7 +172,7 @@ export function init() {
     list.append(row);
   }
 
-  const boxes = () => [...list.querySelectorAll("input[type=checkbox]")] as HTMLInputElement[];
+  const boxes = () => [...list.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
   const picked = () =>
     new Set(
       boxes()

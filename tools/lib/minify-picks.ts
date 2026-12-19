@@ -165,7 +165,18 @@ export const codeDigest = (source: string): string => {
   return sourceDigest(tree);
 };
 
-export const pipelineOf = (pick: Pick): Pipeline => pick.pipeline.split(">") as Pipeline;
+// Every engine spokeshave names, so a new one fails typecheck here before a pick can name it.
+const ENGINE_NAMES: Record<EngineName, true> = { oxc: true, bun: true, swc: true, terser: true };
+const isEngineName = (name: string): name is EngineName => Object.hasOwn(ENGINE_NAMES, name);
+
+/** Reads a pipeline written as engine names joined by ">", the way picks store it. */
+export const parsePipeline = (text: string): Pipeline =>
+  text.split(">").map((name) => {
+    if (!isEngineName(name)) throw new Error(`minify picks: pipeline ${JSON.stringify(text)} names ${JSON.stringify(name)}, which is not a spokeshave engine`);
+    return name;
+  });
+
+export const pipelineOf = (pick: Pick): Pipeline => parsePipeline(pick.pipeline);
 
 export const renamerDigest = (): string => sourceDigest(readFileSync(fileURLToPath(import.meta.resolve("spokeshave/rename")), "utf8"));
 
@@ -209,7 +220,8 @@ export const freshness = (pick: Pick | undefined, source: string, versions: Reco
   if (pick.code_sha256 !== codeDigest(source)) return { kind: "stale", reason: "the code changed" };
   if (pick.renames?.length && pick.renamer !== renamerDigest()) return { kind: "stale", reason: "spokeshave's renamer changed" };
   for (const [name, version] of Object.entries(enginesFor(pipelineOf(pick), versions, pick.renames ?? []))) {
-    if (pick.engines[name as EngineName] !== version) return { kind: "stale", reason: `${name} is ${version}, picked on ${pick.engines[name as EngineName]}` };
+    if (!isEngineName(name)) throw new Error(`minify picks: enginesFor returned ${JSON.stringify(name)}, which is not a spokeshave engine`);
+    if (pick.engines[name] !== version) return { kind: "stale", reason: `${name} is ${version}, picked on ${pick.engines[name]}` };
   }
   return { kind: "fresh", pick };
 };

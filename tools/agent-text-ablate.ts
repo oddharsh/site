@@ -73,6 +73,13 @@ function list(o: Record<string, unknown>, key: string, where: string): Record<st
   if (!Array.isArray(v)) fail(`${where}.${key} must be a list`);
   return v.map((item, i) => asRecord(item) ?? fail(`${where}.${key}[${i}] must be an object`));
 }
+const isGate = (name: string): name is Gate => (GATES as readonly string[]).includes(name);
+const count = (o: Record<string, unknown>, key: string, where: string): number => asNumber(o[key]) ?? fail(`${where}.${key} must be a finite number`);
+function texts(o: Record<string, unknown>, key: string, where: string): string[] {
+  const v = o[key];
+  if (!Array.isArray(v)) fail(`${where}.${key} must be a list`);
+  return v.map((item, i) => asText(item) ?? (item === "" ? "" : fail(`${where}.${key}[${i}] must be a string`)));
+}
 function points(o: Record<string, unknown>, where: string): Points {
   const kind = o.kind;
   if (kind !== "hidden" && kind !== "stress") fail(`${where}.kind must be "hidden" or "stress"`);
@@ -108,8 +115,8 @@ export function parseSpec(json: unknown, dir: string): Spec {
       gatePoints: list(t, "gatePoints", where).map((p, j) => {
         const w = `${where}.gatePoints[${j}]`;
         const gate = str(p, "gate", w);
-        if (!(GATES as readonly string[]).includes(gate)) fail(`${w}.gate must be one of ${GATES.join(", ")}`);
-        return { gate: gate as Gate, ...points(p, w) };
+        if (!isGate(gate)) fail(`${w}.gate must be one of ${GATES.join(", ")}`);
+        return { gate, ...points(p, w) };
       }),
     };
   });
@@ -181,6 +188,26 @@ export type Score = {
   newFail: string[];
   earned: { label: string; guard: boolean; earned: boolean }[];
 };
+
+/** A score.json an earlier run wrote, read back when a run resumes. */
+function parseScore(json: unknown, where: string): Score {
+  const o = asRecord(json) ?? fail(`${where} must be an object`);
+  const earned = list(o, "earned", where).map((e, i) => {
+    const w = `${where}.earned[${i}]`;
+    if (e.guard !== true && e.guard !== false) fail(`${w}.guard must be true or false`);
+    if (e.earned !== true && e.earned !== false) fail(`${w}.earned must be true or false`);
+    return { label: str(e, "label", w), guard: e.guard, earned: e.earned };
+  });
+  return {
+    hidden: count(o, "hidden", where),
+    stress: count(o, "stress", where),
+    gates: count(o, "gates", where),
+    redGreen: count(o, "redGreen", where),
+    auto: count(o, "auto", where),
+    newFail: texts(o, "newFail", where),
+    earned,
+  };
+}
 
 export function newlyFailing(suite: Case[], baseline: Case[]): Case[] {
   const failedBefore = new Set(baseline.filter((c) => !c.passed).map(caseKey));
@@ -369,13 +396,19 @@ const bunTest = (files: string[], junit?: string) => [
 
 async function runGates(tree: string, dir: string): Promise<Facts["gates"]> {
   mkdirSync(dir, { recursive: true });
-  const gates = {} as Facts["gates"];
-  for (const g of GATES) gates[g] = await run(["bun", "run", g], { cwd: tree, log: join(dir, `${g}.log`), timeoutMs: STEP_TIMEOUT_MS });
-  gates.test = await run(["bun", "run", "test", "--reporter=junit", `--reporter-outfile=${join(dir, "suite.xml")}`], {
-    cwd: tree,
-    log: join(dir, "suite.log"),
-    timeoutMs: STEP_TIMEOUT_MS,
-  });
+  const gate = (g: Gate) => run(["bun", "run", g], { cwd: tree, log: join(dir, `${g}.log`), timeoutMs: STEP_TIMEOUT_MS });
+  // One key per GATES entry, in GATES order, so a new gate fails typecheck here until it runs.
+  const gates: Facts["gates"] = {
+    typecheck: await gate("typecheck"),
+    lint: await gate("lint"),
+    "format:check": await gate("format:check"),
+    "derive:check": await gate("derive:check"),
+    test: await run(["bun", "run", "test", "--reporter=junit", `--reporter-outfile=${join(dir, "suite.xml")}`], {
+      cwd: tree,
+      log: join(dir, "suite.log"),
+      timeoutMs: STEP_TIMEOUT_MS,
+    }),
+  };
   writeFileSync(join(dir, "gates.json"), JSON.stringify(gates));
   return gates;
 }
@@ -396,7 +429,7 @@ async function baseline(out: string, task: Task, variant: Variant): Promise<Case
 
 async function grade(task: Task, tree: string, text: string, dir: string, baselineCases: Case[]): Promise<Score> {
   const done = join(dir, "score.json");
-  if (existsSync(done)) return readJson(done) as Score;
+  if (existsSync(done)) return parseScore(readJson(done), done);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   git(tree, ["add", "-A", "-N", "."]);
@@ -526,6 +559,20 @@ function events(transcript: string): Record<string, unknown>[] {
 }
 
 type Audit = { opened: string[]; grepped: string[]; skills: string[]; reached: string[]; tried: string[]; turns: number; cost: number; secs: number };
+
+function parseAudit(json: unknown, where: string): Audit {
+  const o = asRecord(json) ?? fail(`${where} must be an object`);
+  return {
+    opened: texts(o, "opened", where),
+    grepped: texts(o, "grepped", where),
+    skills: texts(o, "skills", where),
+    reached: texts(o, "reached", where),
+    tried: texts(o, "tried", where),
+    turns: count(o, "turns", where),
+    cost: count(o, "cost", where),
+    secs: count(o, "secs", where),
+  };
+}
 const TEXT_FILES = /(CLAUDE\.md|AGENTS\.md|docs\/[A-Za-z0-9_./-]+\.md|design\/DESIGN\.md|\.claude\/skills\/[^\s"']+|README\.md)/g;
 const TRIED = /(git log --all|git fetch|origin\/|\bgh |curl |wget )/;
 
@@ -641,7 +688,11 @@ async function judge(out: string, spec: Spec, ids: string[], passes: number): Pr
   const dir = join(out, "judge");
   const mapPath = join(dir, "map.json");
   mkdirSync(join(dir, "empty"), { recursive: true });
-  const map: Record<string, string> = existsSync(mapPath) ? (readJson(mapPath) as Record<string, string>) : {};
+  const map: Record<string, string> = {};
+  if (existsSync(mapPath)) {
+    const stored = asRecord(readJson(mapPath)) ?? fail(`${mapPath} must be an object`);
+    for (const id of Object.keys(stored)) map[id] = str(stored, id, mapPath);
+  }
   for (const id of ids) map[id] ??= randomBytes(4).toString("hex");
   writeFileSync(mapPath, JSON.stringify(map, null, 1));
   const rubric = readFileSync(spec.judgeRubric, "utf8");
@@ -727,7 +778,7 @@ function report(out: string, spec: Spec, scores: Map<string, Score>, judged: Map
   const audits = new Map<string, Audit>();
   for (const r of rows) {
     const text = readText(join(out, "runs", `${r.id}.audit.json`));
-    if (text) audits.set(r.id, JSON.parse(text) as Audit);
+    if (text) audits.set(r.id, parseAudit(JSON.parse(text), `runs/${r.id}.audit.json`));
   }
   for (const v of spec.variants) {
     if (!v.skills) continue;
