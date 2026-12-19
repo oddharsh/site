@@ -8,23 +8,37 @@ import * as nodeModule from "node:module";
 
 type StripFn = (source: string) => string;
 
-let cachedStrip: StripFn | null = null;
+type Stripper = { strip: StripFn; identity: string };
 
-function resolveStripper(): StripFn {
-  if (cachedStrip) return cachedStrip;
+let cachedStripper: Stripper | null = null;
+
+function resolveStripper(): Stripper {
+  if (cachedStripper) return cachedStripper;
   const native = (nodeModule as { stripTypeScriptTypes?: (code: string, opts?: { mode?: "strip" | "transform" }) => string }).stripTypeScriptTypes;
   if (native) {
-    cachedStrip = (source: string) => native(source, { mode: "strip" });
-    return cachedStrip;
+    // Node's embedded amaro moves with Node, not with the root pin.
+    const embedded: string | undefined = process.versions.amaro;
+    cachedStripper = {
+      strip: (source: string) => native(source, { mode: "strip" }),
+      identity: `node:module amaro ${embedded ?? `of node ${process.version}`}`,
+    };
+    return cachedStripper;
   }
-  const amaro = nodeModule.createRequire(import.meta.url)("amaro") as {
+  const require = nodeModule.createRequire(import.meta.url);
+  const amaro = require("amaro") as {
     transformSync: (code: string, opts?: { mode?: "strip-only" | "transform" }) => { code: string };
   };
-  cachedStrip = (source: string) => amaro.transformSync(source, { mode: "strip-only" }).code;
-  return cachedStrip;
+  const { version } = require("amaro/package.json") as { version: string };
+  cachedStripper = { strip: (source: string) => amaro.transformSync(source, { mode: "strip-only" }).code, identity: `amaro ${version}` };
+  return cachedStripper;
 }
 
-/** Path to the active erasure package manifest (for build-cache keying). */
+/** The stripper this runtime erases with, for the build cache's key. */
+export function eraserIdentity(): string {
+  return resolveStripper().identity;
+}
+
+/** Path to the root amaro pin's manifest, the stripper Bun erases with. */
 export function eraserVersionPath(): string {
   return nodeModule.createRequire(import.meta.url).resolve("amaro/package.json");
 }
@@ -49,7 +63,7 @@ function eraseOne(file: string, source: string, strip: StripFn): string {
 
 export function browserJavaScripts(sources: ReadonlyMap<string, string>): Map<string, string> {
   if (sources.size === 0) return new Map();
-  const strip = resolveStripper();
+  const { strip } = resolveStripper();
   const out = new Map<string, string>();
   for (const [file, source] of sources) out.set(file, eraseOne(file, source, strip));
   return out;

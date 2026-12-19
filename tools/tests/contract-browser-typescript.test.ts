@@ -1,10 +1,13 @@
 // Owned programs stay TypeScript. Browser erasure must preserve the served
 // JavaScript contract in the build, local staging, and subsequent dev edits.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { browserJavaScript, browserJavaScripts } from "../lib/browser-source.ts";
 import { repoFiles } from "../lib/repo-files.ts";
@@ -88,4 +91,27 @@ test("both staging adapters serve JavaScript URLs and dev edits recompile and re
     watcher?.close();
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+// The build caches erased islands under a key naming the stripper. Node erases
+// with the amaro it embeds and Bun with the root pin, so a key read from the
+// root pin alone would let one runtime reuse the other's output once the two
+// amaros differ.
+test("the erasure cache key names the stripper each runtime runs", () => {
+  const sourceUrl = new URL("../lib/browser-source.ts", import.meta.url).href;
+  const keyUnder = (bin: string) =>
+    execFileSync(bin, ["-e", `import(${JSON.stringify(sourceUrl)}).then((m) => process.stdout.write(m.eraserIdentity()))`], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  const node = process.versions.bun ? "node" : process.execPath;
+  const bun = process.versions.bun ? process.execPath : "bun";
+  const nodeAmaro = execFileSync(node, ["-p", "process.versions.amaro"], { encoding: "utf8" }).trim();
+  // amaro's exports map leaves out package.json, which Node enforces, so read it beside dist/.
+  const amaroEntry = createRequire(import.meta.url).resolve("amaro");
+  const pinnedAmaro = (JSON.parse(readFileSync(join(dirname(amaroEntry), "..", "package.json"), "utf8")) as { version: string }).version;
+
+  assert.equal(keyUnder(bun), `amaro ${pinnedAmaro}`);
+  assert.equal(keyUnder(node), `node:module amaro ${nodeAmaro}`);
+  assert.notEqual(keyUnder(bun), keyUnder(node), "control: the same amaro version still keys apart by runtime");
 });

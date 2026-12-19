@@ -27,7 +27,7 @@ import { familyDictionaryName, pageDeltaName, pageSlug, parsePageSnapshot, parse
 import { taskRow } from "../src/worker/lib/explorer.ts";
 import { buildCache, buildCacheEnabled } from "./lib/build-cache.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
-import { browserJavaScripts, eraserVersionPath } from "./lib/browser-source.ts";
+import { browserJavaScripts, eraserIdentity } from "./lib/browser-source.ts";
 import { clientScriptProblems, minifiedScripts, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
 import { parseCss } from "./lib/css-parse.ts";
 import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
@@ -115,8 +115,8 @@ await Promise.all([
   mkdir(`${OUT}/serendipity`, { recursive: true }),
 ]);
 
-const eraserSource = ["tools/lib/browser-source.ts", eraserVersionPath()].map((p) => createHash("sha256").update(readFileSync(p)).digest("hex"));
-const ERASE = `browser-source ${eraserSource.join(" ")}`;
+const eraserSource = createHash("sha256").update(readFileSync("tools/lib/browser-source.ts")).digest("hex");
+const ERASE = `browser-source ${eraserSource} ${eraserIdentity()}`;
 const erase = async (sources: ReadonlyMap<string, string>): Promise<Map<string, string>> => {
   const islands = [...sources];
   const texts = await cache.memoBatch(ERASE, islands, async (missed) => {
