@@ -353,7 +353,7 @@ export function calSuiteGate(exe: string, root: string, timeoutMs = 5 * 60_000):
 // file that has none today, which is most of them: the baseline only notices
 // counts that move in files it already lists.
 //
-// So the reference is Microsoft's own tsc at 7.0.2, the release the pinned
+// So the reference is Microsoft's own tsc at TSC_REFERENCE, the release the pinned
 // checker matches byte for byte (measured below), fetched from the registry
 // by exact version and checked against its sha512. Diagnostics compare as a multiset of blocks
 // (the `file(l,c): error TSn:` line plus the chain lines under it), so output
@@ -365,7 +365,12 @@ export function calSuiteGate(exe: string, root: string, timeoutMs = 5 * 60_000):
 // tsc 7.0.2, the eight programs `bun run typecheck` checks: 1629 diagnostics
 // (that checkout had no wrangler, so no generated Workers types), and stdout
 // byte-identical program by program.
-export const TSC_REFERENCE = "7.0.2";
+//
+// Moved to 7.1.2 on 2026-12-18 for bun 1.5.0, whose checker follows
+// TypeScript 7.1: 1.5.0 and tsc 7.1.2 print the same 471 diagnostics across
+// the eight programs, while against 7.0.2 it differed on 2 in tools (a new
+// error code and a shorter printed type). The pinned 1.4 disagrees in 1.
+export const TSC_REFERENCE = "7.1.2";
 
 /** Fetch Microsoft's native tsc for this host into `work` and return its path. Its lib .d.ts files sit beside it. Throws. */
 export async function downloadTsc(work: string, version: string = TSC_REFERENCE): Promise<string> {
@@ -426,6 +431,22 @@ export function diffDiagnostics(reference: string[], candidate: string[]) {
 }
 
 /**
+ * What a checker's exit says, compared instead of the raw code. tsc 7.0 exits
+ * 1 when `--noEmit` finds errors, tsc 7.1 exits 2 (outputs skipped), and
+ * `bun check` exits 1 on both lines (measured 2026-12-18: tsc 7.1.2 and bun
+ * 1.5.0 print identical diagnostics on config/tsconfig.json, exits 2 and 1).
+ * An exit of 2 with no diagnostic printed is a crash, as is anything else.
+ */
+const isTsError = (block: string) => /\berror TS\d+:/.test(block);
+
+export function checkerVerdict(status: number | null, diagnostics: number): "clean" | "errors" | "crashed" {
+  if (status === 0) return "clean";
+  if (status === 1) return "errors";
+  if (status === 2 && diagnostics > 0) return "errors";
+  return "crashed";
+}
+
+/**
  * The candidate's `bun check` against tsc, program by program, with the pinned
  * bun read the same way so the notes say whether a disagreement is new. THROWS
  * when tsc itself cannot finish a program, because then there is no reference.
@@ -439,15 +460,16 @@ export function checkerAgreementGate(candidate: string, pinned: string, tsc: str
   let pinnedDisagreeing = 0;
   for (const config of programs) {
     const ref = run(tsc, ["-p", config, "--noEmit", "--pretty", "false"], opts);
-    if (ref.error || ref.status === null || ref.status > 1)
-      throw new Error(`tsc ${TSC_REFERENCE} could not check ${config} (exit ${ref.status}): ${outputTail(ref, 4)}`);
     const reference = diagnosticBlocks(ref.stdout);
+    const refVerdict = checkerVerdict(ref.status, reference.filter(isTsError).length);
+    if (ref.error || refVerdict === "crashed") throw new Error(`tsc ${TSC_REFERENCE} could not check ${config} (exit ${ref.status}): ${outputTail(ref, 4)}`);
     total += reference.length;
     const cand = bunCheck(candidate, config);
-    const d = diffDiagnostics(reference, diagnosticBlocks(cand.stdout ?? ""));
+    const candBlocks = diagnosticBlocks(cand.stdout ?? "");
+    const d = diffDiagnostics(reference, candBlocks);
     const pin = diffDiagnostics(reference, diagnosticBlocks(bunCheck(pinned, config).stdout ?? ""));
     if (!pin.agree) pinnedDisagreeing++;
-    if (d.agree && cand.status === ref.status) continue;
+    if (d.agree && checkerVerdict(cand.status, candBlocks.filter(isTsError).length) === refVerdict) continue;
     disagreeing++;
     notes.push(
       `${config}: tsc exit ${ref.status} with ${reference.length}, candidate exit ${cand.status}, ${d.onlyReference.length} only in tsc, ${d.onlyCandidate.length} only in bun check; the pinned bun ${pin.agree ? "agrees with tsc, so this is new" : "disagrees too"}`,

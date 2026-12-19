@@ -96,7 +96,13 @@ differing build file, `phases.json`, the build's own timings (gotcha 68). On
 diagnostics as 1.4.3 for all seven programs, and the lint matches oxlint.
 It is past bunfig's 24 h window. While the pin sits on the
 canary channel, the nightly bumper walks dated canaries; it returns to
-releases by hand once one carries `bun lint`. The rolling source still
+releases by hand once one carries `bun lint`. On 2026-12-19 it did: 1.5.0
+(published 2026-12-18T22:12Z, pinned once past the 24 h window) carries
+`bun lint`, `bun check` and the 1.4.5 canary's fixes, so the pin moved from
+`1.4.5-canary.20261202.1+c24943a` back to the release channel, and the
+nightly bumper now walks releases. 1.5's Rust brotli and zstd encoders
+compress about 5x faster and write .br 0.39% and .dcz 0.36% larger on this
+site, which the owner accepted on 2026-12-18. The rolling source still
 works if the owner selects it again: `.github/install-bun.sh` reads one GitHub
 release metadata snapshot, checks the archive's SHA-256 and the binary's full
 commit, verifies `bun check` is available, and writes `bun.install.json` beside
@@ -658,8 +664,8 @@ does not make a failed write safe to ignore.
 
   Microsoft's tsc is not a dependency, and it's still the reference. Since
   2026-10-17 the canary's bun leg downloads the native tsc at
-  `TSC_REFERENCE` (7.0.2, which the pinned checker matches byte for byte on
-  all 8 programs, measured 2026-10-17) by exact version
+  `TSC_REFERENCE` (7.1.2 since 2026-12-18, which bun 1.5.0 matches on all
+  8 programs; 7.0.2 before, which 1.4 matched byte for byte) by exact version
   and registry sha512, then diffs every nightly canary's `bun check` against
   it on each program `bun run typecheck` checks (`checkerAgreementGate` in
   `tools/lib/bun-gates.ts`). A canary that drops or invents a diagnostic files
