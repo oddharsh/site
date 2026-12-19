@@ -27,6 +27,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { analyticsRows } from "./lib/cf.ts";
 import { aggregate, bootstrapDelta, compare, parseLogRow, readTree, rowsQuery } from "./lib/user-bytes.ts";
 import type { AnalyticsRow } from "../src/worker/ledger.ts";
@@ -60,7 +61,7 @@ function treeRoot(arg: string): string {
 const [rootA, rootB] = positionals.map(treeRoot);
 
 // A saved file is the same rows, so it takes the same parse.
-const rows: LogRow[] = values.traffic ? (JSON.parse(readFileSync(values.traffic, "utf8")) as AnalyticsRow[]).map(parseLogRow) : await fetchRows(days);
+const rows: LogRow[] = values.traffic ? savedRows(JSON.parse(readFileSync(values.traffic, "utf8")), values.traffic).map(parseLogRow) : await fetchRows(days);
 if (values["save-traffic"]) writeFileSync(values["save-traffic"], JSON.stringify(rows));
 
 const paths = new Set(aggregate(rows, days, "loose").views.map((v) => v.path));
@@ -125,6 +126,22 @@ function report(t: Traffic, a: Tree, b: Tree) {
     console.log(`  a returning visitor earns it back after ${Math.ceil(once / holderSaving)} more page views at ${holderSaving.toFixed(0)} B saved each`);
   else if (once > 0) console.log("  a returning visitor never earns it back: B saves them nothing per view once settled");
   console.log("");
+}
+
+/** A --traffic file: a list of rows whose cells are each a string, a number or null. */
+function savedRows(json: unknown, file: string): AnalyticsRow[] {
+  if (!Array.isArray(json)) throw new Error(`${file} must be a JSON list of rows, as --save-traffic writes`);
+  return json.map((item, i) => {
+    const row = asRecord(item);
+    if (!row) throw new Error(`${file}: row ${i} must be an object`);
+    const cells: AnalyticsRow = {};
+    for (const [name, value] of Object.entries(row)) {
+      const cell = value === null ? null : (asNumber(value) ?? asText(value) ?? (value === "" ? "" : undefined));
+      if (cell === undefined) throw new Error(`${file}: row ${i}.${name} must be a string, a number or null, got ${JSON.stringify(value)}`);
+      cells[name] = cell;
+    }
+    return cells;
+  });
 }
 
 async function fetchRows(days: number): Promise<LogRow[]> {

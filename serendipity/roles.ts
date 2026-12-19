@@ -22,7 +22,7 @@
 // cron's role pass (classifyRoles in serendipity.ts) uses env.AI through
 // askRole and stores one answer per bio, which attendeeScore ranks by.
 
-import { readChoice } from "./event-tags.ts";
+import { labelsOf, readChoice } from "./event-tags.ts";
 import { runClef } from "../src/worker/lib/clef.ts";
 import type { ClefEnv, ClefModel } from "../src/worker/lib/clef.ts";
 
@@ -53,7 +53,7 @@ export const ROLE_CRITERIA = Object.freeze({
 });
 
 export type RoleLabel = keyof typeof ROLE_CRITERIA;
-export const ROLE_LABELS = Object.freeze(Object.keys(ROLE_CRITERIA)) as readonly RoleLabel[];
+export const ROLE_LABELS = labelsOf(ROLE_CRITERIA);
 
 // bio_short is short by name, but nothing enforces it. The cap is the event
 // tagger's argument (distraction, not room) at a bio's scale.

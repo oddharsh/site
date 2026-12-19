@@ -38,6 +38,7 @@ import {
   PUBLISHES_CF,
   PUBLISHES_WRANGLER,
   provisioningPinsFor,
+  readEarlyDataAttempt,
   SHARED_DICTIONARY_SECTION,
   ZERO_RTT_SECTION,
 } from "../lib/infra-compare.ts";
@@ -718,12 +719,28 @@ test("early data: a rejection is advisory on a hosted runner and a drift on a wo
   assert.equal(compareEdgeCheck(check, { kind: "early-data", result: { skip: "no openssl" } }, { hostedRunner: false, now: TEST_NOW })[0].level, "warn");
 });
 
+// The three "rejections" infra:check reported on 2026-12-19 were full
+// handshakes: the edge had not resumed the ticket, so no early data was sent at
+// all. The first two are lines OpenSSL 4.1.1's s_client printed that day against
+// aadhar.sh. All 18 resumed handshakes that day accepted, so the third is the
+// same output with only the verdict line changed.
+test("early data: only a resumed handshake is a sample", () => {
+  const resumedAccepted = "CONNECTED(00000005)\nReused, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol: TLSv1.3\nEarly data was accepted\n";
+  const fullRejected = "CONNECTED(00000005)\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol: TLSv1.3\nEarly data was rejected\n";
+  const resumedRejected = "CONNECTED(00000005)\nReused, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol: TLSv1.3\nEarly data was rejected\n";
+  assert.equal(readEarlyDataAttempt(resumedAccepted), "accepted");
+  assert.equal(readEarlyDataAttempt(fullRejected), "not-resumed");
+  assert.equal(readEarlyDataAttempt(resumedRejected), "rejected");
+  assert.equal(readEarlyDataAttempt("connect:errno=65\n"), "not-resumed");
+});
+
 // gotcha 112. The two etags are the ones measured on 2026-11-22: production
 // answered / with no etag at all while Cloudflare Fonts re-encoded the twin,
 // and the workers.dev preview of the same
 // version answered with the twin's own validator.
 test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails when the edge re-encoded it", () => {
-  const check = edgeCheck("html-twin-reaches-the-wire");
+  // The assertion alone; the accepted window has its own test below.
+  const check = { ...edgeCheck("html-twin-reaches-the-wire"), accepted: undefined };
   assert.deepEqual(check.request, { "accept-encoding": "br" });
 
   const twin = compareEdgeCheck(
@@ -748,6 +765,47 @@ test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails w
     { hostedRunner: false, now: TEST_NOW },
   );
   assert.equal(delta[0].level, "fail");
+});
+
+// An accepted drift warns with its reason until `until`, then fails like any
+// other, so the decision gets looked at again. The dates bracket the
+// declaration's own 2027-03-19.
+test("edge: an accepted drift warns until its date and fails from it", () => {
+  const check = edgeCheck("html-twin-reaches-the-wire");
+  assert.equal(check.accepted.until, "2027-03-19");
+  const reencoded: EdgeObservation = { kind: "response", headers: { "content-encoding": "br" } };
+
+  const before = compareEdgeCheck(check, reencoded, { hostedRunner: false, now: new Date("2027-03-18T23:59:59Z") });
+  assert.equal(before.length, 1);
+  assert.equal(before[0].level, "warn");
+  assert.ok(before[0].message.includes("(accepted until 2027-03-19: Search for Agents"), before[0].message);
+
+  const from = compareEdgeCheck(check, reencoded, { hostedRunner: false, now: new Date("2027-03-19T00:00:00Z") });
+  assert.equal(from[0].level, "fail");
+
+  // A held check still passes inside the window, and says its accepted block is
+  // stale: the drift it excused is gone, so the block would only hide the next one.
+  const held = compareEdgeCheck(
+    check,
+    { kind: "response", headers: { "content-encoding": "br", "etag": 'W/"1e59175172b699000a54210f217055b8-br"' } },
+    { hostedRunner: false, now: new Date("2027-03-18T00:00:00Z") },
+  );
+  assert.deepEqual(held, [
+    { level: "pass", message: "edge html-twin-reaches-the-wire holds" },
+    {
+      level: "warn",
+      message: "edge check html-twin-reaches-the-wire holds but still carries accepted (until 2027-03-19); delete its accepted block in config/infra.json",
+    },
+  ]);
+
+  assert.throws(
+    () => compareEdgeCheck({ ...check, accepted: { until: "soon", reason: "x" } }, reencoded, { hostedRunner: false, now: TEST_NOW }),
+    /accepted\.until "soon" is not a date/,
+  );
+  assert.throws(
+    () => compareEdgeCheck({ ...check, accepted: { until: "2027-03-19", reason: "" } }, reencoded, { hostedRunner: false, now: TEST_NOW }),
+    /accepted has no reason/,
+  );
 });
 
 test("edge: an observation of the wrong kind, a missing body and a missing check are advisories", () => {

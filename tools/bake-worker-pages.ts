@@ -28,7 +28,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { siteConfig } from "./lib/site-config.ts";
+import { configVars, siteConfig } from "./lib/site-config.ts";
 
 const OUT = process.argv[2] ?? ".build";
 const PAGES = process.argv[3] ?? `${OUT}/public`;
@@ -189,8 +189,8 @@ await writeFile(`${PAGES}/serendipity/mcp-info.html`, mcpInfoHtml);
 // availability shown to every visitor until the next deploy.
 {
   const cal = await import(pathToFileURL(resolve(OUT, "cal/src/templates.ts")).href);
-  const vars = (await siteConfig()).vars as Record<string, string> | undefined;
-  if (!vars?.HOST_TIMEZONE || !vars.HOST_NAME) throw new Error("static /coffee: the site config carries no HOST_* vars");
+  const vars = configVars(await siteConfig());
+  if (!vars.HOST_TIMEZONE || !vars.HOST_NAME) throw new Error("static /coffee: the site config carries no HOST_* vars");
   const calEnv = { ...vars, BASE_PATH: "/coffee" };
   const coffeeHtml = cal.bookingPage(calEnv);
   if (coffeeHtml !== cal.bookingPage(calEnv)) throw new Error("static /coffee renderer is not deterministic");

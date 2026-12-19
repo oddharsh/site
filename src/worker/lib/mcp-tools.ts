@@ -68,6 +68,7 @@ const UNTRUSTED_CONTENT_TOOLS = new Set([
   "list_events",
   "get_event",
   "search_people",
+  "lookup_handles",
   "list_contributors",
   "contributor_events",
   "frequent_people",

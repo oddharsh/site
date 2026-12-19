@@ -232,7 +232,7 @@ export async function checkOrigin(manifest: ServedManifest, opts: CheckOptions):
         return { url, verdict: "agent-metadata" };
       return { url, verdict: "mismatch", detail: `${body.length} B, ${r.headers.get("content-type") ?? "no type"}` };
     } catch (e) {
-      return { url, verdict: "error", detail: (e as Error).message };
+      return { url, verdict: "error", detail: e instanceof Error ? e.message : String(e) };
     }
   };
   const lanes = Array.from({ length: Math.max(1, opts.concurrency ?? 8) }, async () => {

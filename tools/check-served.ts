@@ -28,6 +28,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { asText } from "../src/worker/lib/parse.ts";
 import { downloadManifest as fetchManifest, originBuild } from "./lib/ci-manifest.ts";
 import { changedUrls, checkOrigin, parseManifest } from "./lib/served-manifest.ts";
 import type { ServedManifest, UrlResult } from "./lib/served-manifest.ts";
@@ -55,7 +56,7 @@ async function productionCommit(): Promise<{ commit: string | null; version: str
   try {
     return await originBuild(values.origin);
   } catch (e) {
-    instrument((e as Error).message);
+    instrument(e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -68,7 +69,10 @@ function attested(path: string): boolean {
     gh(["attestation", "verify", path, "--repo", values.repo, "--signer-workflow", SIGNER, "--source-ref", "refs/heads/main"]);
     return true;
   } catch (e) {
-    const err = (e as { stderr?: string }).stderr?.trim().split("\n").slice(-1)[0];
+    const err = asText(e instanceof Object && "stderr" in e ? e.stderr : undefined)
+      ?.trim()
+      .split("\n")
+      .slice(-1)[0];
     console.log(`  attestation: NOT verified (${err || "gh attestation verify failed"})`);
     return false;
   }

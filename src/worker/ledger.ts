@@ -140,7 +140,7 @@ async function viaBinding(env: Env, dataset: string, build: AnalyticsQuery): Pro
     const r = await Promise.race([env.ANALYTICS.query<AnalyticsRow>({ query }), deadline]);
     return { ok: true, data: Array.isArray(r?.data) ? r.data : [], via: "binding" };
   } catch (e) {
-    return { ok: false, reason: String((e as Error)?.message ?? e).slice(0, 200) };
+    return { ok: false, reason: (e instanceof Error ? e.message : String(e)).slice(0, 200) };
   } finally {
     clearTimeout(timer);
   }

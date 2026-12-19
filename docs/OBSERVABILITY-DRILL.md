@@ -237,7 +237,7 @@ later, once CI holds a token that can read observability data.
    in the routine prompt that closes `Potential vulnerability scan` Issues
    without investigating would cover it.
 3. **Build the drill.** That means the route, `DRILL_TOKEN` (set with
-   `bun run wrangler:site versions secret put`, promoted only as
+   `bun run secret:version put`, promoted only as
    `docs/MAINTENANCE.md` "Rotate Cal's calendar or approval secret" allows), the routine's
    step 0, and `observe:drill`. The route ships through a normal PR and the
    release path. No drill runs before that PR merges and the owner says go.

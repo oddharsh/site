@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { repoFiles } from "./lib/repo-files.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
@@ -231,6 +232,54 @@ const config :Workerd.Config = (services = [
 // A file either failed to load or ran its tests; the harness reports one or the other.
 type FileRun = { file: string; fileTouched: string[]; loadError: string } | { file: string; fileTouched: string[]; results: WorkerdResult[] };
 const reports = new Map<string, FileRun>();
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+// A string that may be "", which asText alone would read as absent.
+const anyText = (value: unknown): string | null => asText(value) ?? (value === "" ? "" : null);
+const isStatus = (status: unknown): status is Status => status === "pass" || status === "fail" || status === "skip";
+
+/** One REPORT line the harness printed, checked against the two FileRun shapes. */
+function parseFileRun(json: unknown): FileRun {
+  const run = asRecord(json) ?? fail(`test-workerd: a ${REPORT}line must hold an object, got ${JSON.stringify(json)}`);
+  const file = asText(run.file) ?? fail(`test-workerd: a report needs a file, got ${JSON.stringify(json)}`);
+  const paths = (value: unknown, at: string) => asList(value).map((p, i) => asText(p) ?? fail(`test-workerd: ${file} ${at}[${i}] must be a non-empty string`));
+  const fileTouched = paths(run.fileTouched, "fileTouched");
+  if (run.loadError !== undefined) return { file, fileTouched, loadError: anyText(run.loadError) ?? fail(`test-workerd: ${file} loadError must be a string`) };
+  if (!Array.isArray(run.results)) return fail(`test-workerd: ${file} reported neither loadError nor results`);
+  const results = run.results.map((item, i): WorkerdResult => {
+    const r = asRecord(item) ?? fail(`test-workerd: ${file} results[${i}] must be an object`);
+    if (!isStatus(r.status)) return fail(`test-workerd: ${file} results[${i}].status must be pass, fail or skip, got ${JSON.stringify(r.status)}`);
+    const result: WorkerdResult = {
+      name: anyText(r.name) ?? fail(`test-workerd: ${file} results[${i}].name must be a string`),
+      status: r.status,
+      touched: paths(r.touched, `results[${i}].touched`),
+    };
+    if (r.error !== undefined) result.error = anyText(r.error) ?? fail(`test-workerd: ${file} results[${i}].error must be a string`);
+    return result;
+  });
+  return { file, fileTouched, results };
+}
+
+const isCause = (cause: unknown): cause is Gap["cause"] => cause === "workerd" || cause === "lane" || cause === "test-code";
+
+/** The declared gaps file, entry by entry. */
+function parseGaps(json: unknown, where: string): Gap[] {
+  if (!Array.isArray(json)) return fail(`${where} must be a JSON list of gaps`);
+  return json.map((item, i) => {
+    const g = asRecord(item) ?? fail(`${where}[${i}] must be an object`);
+    if (!isCause(g.cause)) return fail(`${where}[${i}].cause must be workerd, lane or test-code, got ${JSON.stringify(g.cause)}`);
+    const gap: Gap = {
+      test: asText(g.test) ?? fail(`${where}[${i}].test must be a non-empty string`),
+      cause: g.cause,
+      why: asText(g.why) ?? fail(`${where}[${i}].why must be a non-empty string`),
+    };
+    const link = asText(g.link);
+    if (link !== null) gap.link = link;
+    return gap;
+  });
+}
 const entrypoint = new Map(allTests.map((t, i) => [`file_${i}`, t]));
 // Each round runs every file not yet reported, and usually the first round is
 // the only one. A round that ends early (workerd crashed or ran out of time)
@@ -248,8 +297,7 @@ for (let round = 0; round < lane.length && reports.size < lane.length; round++) 
   const before = reports.size;
   for (const line of run.stdout.split("\n")) {
     if (!line.startsWith(REPORT)) continue;
-    // SAFETY: the harness above writes every REPORT line from one of the two FileRun shapes.
-    const report = JSON.parse(line.slice(REPORT.length)) as FileRun;
+    const report = parseFileRun(JSON.parse(line.slice(REPORT.length)));
     reports.set(report.file, report);
   }
   // A file workerd started that never reported failed outside the harness's
@@ -270,7 +318,7 @@ const files = lane.map((f) => reports.get(f) ?? { file: f, loadError: "harness: 
 rmSync(scratch, { recursive: true, force: true });
 
 // ── 5. compare ──────────────────────────────────────────────────────────────
-const gaps = new Map<string, Gap>((JSON.parse(readFileSync(join(ROOT, GAPS), "utf8")) as Gap[]).map((g) => [g.test, g]));
+const gaps = new Map<string, Gap>(parseGaps(JSON.parse(readFileSync(join(ROOT, GAPS), "utf8")), GAPS).map((g) => [g.test, g]));
 const tally = { agree: 0, host: 0, known: 0, new: 0 };
 const differing = new Set<string>();
 const fresh: string[] = [];

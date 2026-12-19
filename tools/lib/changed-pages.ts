@@ -112,3 +112,16 @@ export function probeReason(changed: readonly string[], identical: boolean): str
   if (own) return `${own} changed, which moves the probe itself`;
   return identical ? null : "the merge serves bytes its base doesn't";
 }
+
+/**
+ * Whether a failed verify-routes run looks like a preview still starting up:
+ * at least 1 hard failure, and every one a 5xx. On 2026-12-19 the previews for
+ * #2331 and #2332 answered Cloudflare's 1101 "Worker threw exception" (a 500)
+ * on every remote row for several minutes after Workers Builds named their URLs,
+ * then 200 with no new deploy. A 404, a wrong content type or a missing marker
+ * is a real answer from a running version, so any of those reads as settled.
+ */
+export function stillStarting(oracleOutput: string): boolean {
+  const fails = oracleOutput.split("\n").filter((line) => line.startsWith("FAIL "));
+  return fails.length > 0 && fails.every((line) => /^FAIL\s+5\d\d\s/.test(line));
+}

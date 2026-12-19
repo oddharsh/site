@@ -166,9 +166,9 @@ export interface EnvVars {
 // cloudflare.config.ts's `bindings.secret()` entries, which makes them a
 // DEPLOY GATE: wrangler refuses to publish unless each is configured on the
 // Worker. That gate is what earns them a non-optional type here. Set one with
-// the versions form, since `wrangler secret put` deploys immediately, and
+// the versions form, since the script-level secret commands deploy at once, and
 // promote it only as CLAUDE.md's Release path allows:
-//   bun run wrangler:site versions secret put <NAME>
+//   bun run secret:version put <NAME>
 // ---------------------------------------------------------------------------
 export interface EnvSecrets {
   CENSUS_KEY: string;

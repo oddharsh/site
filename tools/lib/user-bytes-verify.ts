@@ -33,9 +33,8 @@ async function read(browser: Browser, origin: string, path: string): Promise<See
     const entries: Seen = await page.evaluate(() =>
       performance
         .getEntriesByType("resource")
-        .map((e) => e as PerformanceResourceTiming & { renderBlockingStatus?: string })
         .filter((e) => new URL(e.name).pathname.startsWith("/a/"))
-        .map((e) => ({ url: new URL(e.name).pathname, blocking: e.renderBlockingStatus === "blocking" })),
+        .map((e) => ({ url: new URL(e.name).pathname, blocking: "renderBlockingStatus" in e && e.renderBlockingStatus === "blocking" })),
     );
     const byUrl = new Map<string, boolean>();
     for (const e of entries) byUrl.set(e.url, (byUrl.get(e.url) ?? false) || e.blocking);

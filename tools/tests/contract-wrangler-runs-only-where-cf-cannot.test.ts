@@ -10,7 +10,10 @@ import { ROOT, assert, readFile, readdir, test } from "./contract-shared.ts";
 // A new wrangler call fails this test until it earns an entry the same way: run
 // the cf command beside it and write down what differed.
 const TOOLS_THAT_REACH_WRANGLER: Record<string, string> = {
-  "tools/wrangler-site.ts": "`versions secret put` makes a version without deploying it; `cf workers secrets update` calls the script-level endpoint",
+  // wrangler-site's secret commands moved to tools/secret-version.ts on
+  // 2026-12-18 (same request as wrangler 4.175.0, byte for byte). Its other
+  // passthroughs (workflows, d1 execute, versions list) have not been run beside cf yet.
+  "tools/wrangler-site.ts": "the runbooks' workflows, d1 and versions reads; not yet compared with cf",
   "tools/canary-wrangler.ts": "is the canary that evaluates wrangler itself",
   "tools/check-routes-harness.ts": "imports createTestHarness, which only the wrangler package exports",
 };

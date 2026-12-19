@@ -323,7 +323,7 @@ export async function registerTool(def: ToolDef): Promise<"registered" | "taken"
     }
   }
 
-  const tool: Record<string, unknown> = {
+  const tool: ModelContextToolInit = {
     name: def.name,
     description: registeredDescription(def),
     // A UI-only page tool is honestly not read-only, yet repainting the Lens
@@ -368,7 +368,7 @@ export async function registerTool(def: ToolDef): Promise<"registered" | "taken"
           throw signal.reason;
         }
         record(def.name, started, "failed", gated);
-        const message = (error && (error as Error).message) || String(error);
+        const message = (error instanceof Error && error.message) || String(error);
         return { content: [{ type: "text", text: "Tool failed: " + message }], isError: true };
       }
     },
@@ -378,14 +378,14 @@ export async function registerTool(def: ToolDef): Promise<"registered" | "taken"
   try {
     const taken = (await listTools()).some((t) => t.name === def.name);
     if (taken) return "taken";
-    await MC.registerTool(tool as any);
+    await MC.registerTool(tool);
     registered += 1;
     notify();
     return "registered";
   } catch (error) {
     // The catalog is shared with whatever the edge injected, so losing a race
     // for a name is an expected outcome rather than a fault.
-    const message = (error && (error as Error).message) || "";
+    const message = (error instanceof Error && error.message) || "";
     return /Duplicate tool name/i.test(message) ? "taken" : "failed";
   }
 }

@@ -21,15 +21,21 @@
 // view, but restoring it here would swap the sheet for a table after first
 // paint, a layout shift on every visit by someone who once chose Details.
 (() => {
-  "use strict";
   var D = document;
-  var main = D.getElementById("main");
-  var bar = D.querySelector<HTMLElement>(".ph-menubar");
-  var sheet = D.querySelector<HTMLElement>(".sheet");
-  if (!main || !bar || !sheet || !("showPopover" in HTMLElement.prototype)) return;
-  var btn = D.getElementById("ph-view") as HTMLButtonElement;
-  var drop = D.getElementById("ph-views") as HTMLElement;
-  var items = [].slice.call(drop.querySelectorAll("[data-view]")) as HTMLButtonElement[];
+  var mainFound = D.getElementById("main");
+  var barFound = D.querySelector<HTMLElement>(".ph-menubar");
+  var sheetFound = D.querySelector<HTMLElement>(".sheet");
+  if (!mainFound || !barFound || !sheetFound || !("showPopover" in HTMLElement.prototype)) return;
+  // Bound after the check so the hoisted functions below see them as present.
+  var main = mainFound,
+    bar = barFound,
+    sheet = sheetFound;
+  var btnFound = D.getElementById("ph-view");
+  var dropFound = D.getElementById("ph-views");
+  if (!(btnFound instanceof HTMLButtonElement) || !dropFound) throw new Error("photos-view: the page has no #ph-view button or #ph-views menu");
+  var btn = btnFound;
+  var drop = dropFound;
+  var items = Array.from(drop.querySelectorAll<HTMLButtonElement>("[data-view]"));
 
   // Must match tooltip.ts's META_V, since the URL is the cache key both share.
   // contract-the-photos-view-menu fails when the two disagree.
@@ -40,10 +46,12 @@
   type Photo = { stem: string; link: HTMLAnchorElement; tile: HTMLElement; alt: string; jpg: string };
 
   var photos: Photo[] = [].slice.call(sheet.querySelectorAll(".ph")).map((tile: HTMLElement) => {
-    var link = tile.querySelector(".ph-open") as HTMLAnchorElement;
-    var img = tile.querySelector("img") as HTMLImageElement;
+    var link = tile.querySelector<HTMLAnchorElement>(".ph-open");
+    var img = tile.querySelector("img");
+    var name = tile.querySelector(".ph-name");
+    if (!link || !img || !name) throw new Error("photos-view: a .ph tile is missing its link, img or name");
     return {
-      stem: (tile.querySelector(".ph-name") as HTMLElement).textContent || "",
+      stem: name.textContent || "",
       link: link,
       tile: tile,
       alt: img.alt,
@@ -52,7 +60,7 @@
   });
 
   function esc(s: string | number | null | undefined) {
-    return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+    return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
   }
   function getJson(url: string) {
     return fetch(url).then((r) => {
@@ -128,10 +136,6 @@
 
   // ── Details: a sortable table over the same photos ────────────────────────
   var list: HTMLElement | null = null;
-  // One message per sort, from a region that exists before the first one and
-  // sits outside the table, since drawList replaces the table's contents
-  // (Modern Web Guidance, sortable-table, 2026-11-20).
-  var sortStatus: HTMLElement | null = null;
   var sortBy = 0,
     sortDir = 1;
   // Photo indexes in the current sort. Blank fields sort last in both
@@ -174,7 +178,8 @@
       .join("");
     // The caption is the table's accessible name, hidden visually: the window's
     // title bar already says what this is to a sighted reader.
-    (list as HTMLElement).innerHTML = "<table><caption>Photos</caption><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>";
+    if (!list) throw new Error("photos-view: drawList ran before showList built the list");
+    list.innerHTML = "<table><caption>Photos</caption><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody></table>";
   }
   // A sort moves the rows that exist and repaints the header in place, so the
   // header button keeps focus and nothing inside a row is rebuilt (Modern Web
@@ -182,12 +187,14 @@
   // moveBefore keeps a moved node's state; append is the fallback that moves
   // it too, in engines without it.
   function sortList() {
-    var table = (list as HTMLElement).querySelector("table")!;
-    [].forEach.call(table.tHead!.rows[0].cells, (th: HTMLTableCellElement, i: number) => {
+    var table = list && list.querySelector("table");
+    if (!table || !table.tHead) throw new Error("sortList ran before drawList built the Details table");
+    [].forEach.call(table.tHead.rows[0].cells, (th: HTMLTableCellElement, i: number) => {
       var on = i === sortBy;
       if (on) th.setAttribute("aria-sort", sortDir > 0 ? "ascending" : "descending");
       else th.removeAttribute("aria-sort");
-      var button = th.querySelector("button")!;
+      var button = th.querySelector("button");
+      if (!button) throw new Error("Details column " + i + " has no sort button");
       var arrow = button.querySelector("span");
       if (arrow) arrow.remove();
       if (on) button.insertAdjacentHTML("beforeend", '<span aria-hidden="true">' + (sortDir > 0 ? " ▴" : " ▾") + "</span>");
@@ -195,39 +202,48 @@
     var body = table.tBodies[0];
     var rowOf = new Map<number, HTMLTableRowElement>();
     [].forEach.call(body.rows, (tr: HTMLTableRowElement) => {
-      rowOf.set(+(tr.dataset.n as string), tr);
+      rowOf.set(Number(tr.dataset.n), tr);
       [].forEach.call(tr.cells, (td: HTMLTableCellElement, i: number) => td.classList.toggle("sorted", i === sortBy));
     });
     // moveBefore is newer than the DOM lib this repo types against.
     var mover = body as HTMLTableSectionElement & { moveBefore?: (node: Node, child: Node | null) => void };
     var move = mover.moveBefore ? (tr: Node) => mover.moveBefore(tr, null) : (tr: Node) => body.append(tr);
-    for (var n of ordered()) move(rowOf.get(n)!);
+    for (var n of ordered()) {
+      var tr = rowOf.get(n);
+      if (!tr) throw new Error("Details table has no row for photo " + n);
+      move(tr);
+    }
   }
   function showList() {
     if (!list) {
+      // One message per sort, from a region that exists before the first one and
+      // sits outside the table, since drawList replaces the table's contents
+      // (Modern Web Guidance, sortable-table, 2026-11-20).
+      var status = D.createElement("span");
+      status.setAttribute("role", "status");
+      Object.assign(status.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
       list = D.createElement("div");
       list.className = "ph-list";
       list.addEventListener("click", (e) => {
-        var head = (e.target as HTMLElement).closest<HTMLElement>("[data-col]");
+        var t = e.target;
+        var head = t instanceof Element ? t.closest<HTMLElement>("[data-col]") : null;
         if (!head) return;
-        var i = +(head.dataset.col as string);
+        var i = Number(head.dataset.col);
         sortDir = i === sortBy ? -sortDir : 1;
         sortBy = i;
         sortList();
-        sortStatus!.textContent = "Sorted by " + COLUMNS[i].label + ", " + (sortDir > 0 ? "ascending" : "descending") + ", " + photos.length + " rows";
+        status.textContent = "Sorted by " + COLUMNS[i].label + ", " + (sortDir > 0 ? "ascending" : "descending") + ", " + photos.length + " rows";
       });
-      sortStatus = D.createElement("span");
-      sortStatus.setAttribute("role", "status");
-      Object.assign(sortStatus.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
-      sheet!.before(list, sortStatus);
+      sheet.before(list, status);
     }
     list.hidden = false;
     drawList();
     var pending = loadData();
     list.setAttribute("aria-busy", "true");
+    var shownList = list;
     // loadData never rejects: each file catches its own failure.
     void pending.then(() => {
-      list!.removeAttribute("aria-busy");
+      shownList.removeAttribute("aria-busy");
       if (view === "details") drawList();
     });
   }
@@ -273,7 +289,12 @@
     // The picture is rebuilt only when it would change: a histogram landing
     // redraws the facts, and a new <img> then would blank the frame to repaint
     // the same photo.
-    var frame = film!.querySelector(".ph-frame") as HTMLElement;
+    if (!film) throw new Error("drawFrame ran before showFilm built the filmstrip");
+    var frame = film.querySelector<HTMLElement>(".ph-frame");
+    var info = film.querySelector<HTMLElement>(".ph-info");
+    var prev = film.querySelector<HTMLButtonElement>("[data-step='-1']");
+    var next = film.querySelector<HTMLButtonElement>("[data-step='1']");
+    if (!frame || !info || !prev || !next) throw new Error("photos-view: the filmstrip is missing its frame, info or step buttons");
     var picture =
       '<a href="' +
       esc(p.link.getAttribute("href")) +
@@ -285,7 +306,7 @@
       esc(p.alt) +
       '" width="600" height="600" decoding="async"></picture></a>';
     if (shown !== picture) frame.innerHTML = shown = picture;
-    (film!.querySelector(".ph-info") as HTMLElement).innerHTML =
+    info.innerHTML =
       "<h2>" +
       esc(p.stem) +
       "</h2><dl>" +
@@ -295,8 +316,8 @@
         .join("") +
       "</dl>" +
       histSvg(hist[p.stem] || null);
-    (film!.querySelector("[data-step='-1']") as HTMLButtonElement).disabled = current === 0;
-    (film!.querySelector("[data-step='1']") as HTMLButtonElement).disabled = current === photos.length - 1;
+    prev.disabled = current === 0;
+    next.disabled = current === photos.length - 1;
     if (!(p.stem in hist)) {
       var stem = p.stem;
       hist[stem] = null;
@@ -322,9 +343,9 @@
     // Scroll the strip alone: scrollIntoView would also scroll the page to the
     // strip, under the frame, on every step.
     var r = photos[current].tile.getBoundingClientRect(),
-      s = sheet!.getBoundingClientRect();
-    if (r.left < s.left) sheet!.scrollLeft -= s.left - r.left + 8;
-    else if (r.right > s.right) sheet!.scrollLeft += r.right - s.right + 8;
+      s = sheet.getBoundingClientRect();
+    if (r.left < s.left) sheet.scrollLeft -= s.left - r.left + 8;
+    else if (r.right > s.right) sheet.scrollLeft += r.right - s.right + 8;
     drawFrame();
   }
   // The tiles past the first twelve name their URLs in data-srcset and data-src
@@ -332,9 +353,9 @@
   // watches the page scroller, which a sideways strip never moves, so this one
   // watches the strip and fills tiles a strip's width ahead.
   function hydrate(scope: Element) {
-    for (var s of scope.querySelectorAll<HTMLImageElement>("img[data-srcset]")) if (!s.srcset && s.dataset.photoJpg) s.srcset = s.dataset.srcset!;
+    for (var s of scope.querySelectorAll<HTMLImageElement>("img[data-srcset]")) if (!s.srcset && s.dataset.photoJpg) s.srcset = s.dataset.srcset ?? "";
     var img = scope.querySelector<HTMLImageElement>("img[data-src]");
-    if (img && !img.getAttribute("src")) img.src = img.dataset.src!;
+    if (img && !img.getAttribute("src")) img.src = img.dataset.src ?? "";
   }
   var strip: IntersectionObserver | null = null;
   function showFilm() {
@@ -347,10 +368,11 @@
         '<button type="button" class="xp-button" data-step="1" aria-label="Next picture">Next &#9658;</button>' +
         '</div></div><div class="ph-info" aria-live="polite"></div>';
       film.addEventListener("click", (e) => {
-        var step = (e.target as HTMLElement).closest<HTMLElement>("[data-step]");
-        if (step) select(current + +(step.dataset.step as string));
+        var t = e.target;
+        var step = t instanceof Element ? t.closest<HTMLElement>("[data-step]") : null;
+        if (step) select(current + Number(step.dataset.step));
       });
-      sheet!.before(film);
+      sheet.before(film);
     }
     film.hidden = false;
     strip =
@@ -372,7 +394,8 @@
   // frame above is the link to the original. A modified click still opens.
   sheet.addEventListener("click", (e) => {
     if (view !== "filmstrip" || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
-    var link = (e.target as HTMLElement).closest(".ph-open");
+    var t = e.target;
+    var link = t instanceof Element ? t.closest(".ph-open") : null;
     var i = photos.findIndex((p) => p.link === link);
     if (i < 0) return;
     e.preventDefault();
@@ -380,11 +403,13 @@
   });
   main.addEventListener("keydown", (e) => {
     if (view !== "filmstrip" || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (!sheet!.contains(e.target as Node) && !film!.contains(e.target as Node)) return;
+    var t = e.target;
+    if (!(t instanceof Node)) return;
+    if (!sheet.contains(t) && !(film && film.contains(t))) return;
     var to = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: photos.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    select(to, sheet!.contains(e.target as Node));
+    select(to, sheet.contains(t));
   });
 
   // ── switching ──────────────────────────────────────────────────────────────
@@ -392,7 +417,7 @@
   function setView(next: string) {
     if (next === view) return;
     view = next;
-    main!.dataset.view = next;
+    main.dataset.view = next;
     items.forEach((item) => item.setAttribute("aria-checked", String(item.dataset.view === next)));
     if (film) film.hidden = next !== "filmstrip";
     if (list) list.hidden = next !== "details";
@@ -437,11 +462,12 @@
   // Safari focuses nothing when a button is pressed, and closing then would
   // drop the click on the item being pressed.
   bar.addEventListener("focusout", (e) => {
-    var to = e.relatedTarget as Node | null;
-    if (to && !bar!.contains(to) && drop.matches(":popover-open")) drop.hidePopover();
+    var to = e.relatedTarget;
+    if (to instanceof Node && !bar.contains(to) && drop.matches(":popover-open")) drop.hidePopover();
   });
   drop.addEventListener("keydown", (e) => {
-    var at = items.indexOf(D.activeElement as HTMLButtonElement);
+    var active = D.activeElement;
+    var at = active instanceof HTMLButtonElement ? items.indexOf(active) : -1;
     var key = e.key,
       to = -1;
     if (key === "Escape" || key === "Tab") {
@@ -468,7 +494,8 @@
   });
   for (var item of items) {
     item.addEventListener("click", (e) => {
-      var picked = (e.currentTarget as HTMLElement).dataset.view as string;
+      var target = e.currentTarget;
+      var picked = target instanceof HTMLElement ? (target.dataset.view ?? "") : "";
       close();
       setView(picked);
     });

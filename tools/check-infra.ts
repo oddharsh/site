@@ -80,6 +80,7 @@ import {
   compareWorkersBuilds,
   compareZoneSetting,
   dnsQueries,
+  readEarlyDataAttempt,
 } from "./lib/infra-compare.ts";
 import type { ChainCertificate, DnsAlias, EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
 import {
@@ -156,12 +157,19 @@ async function probeEarlyData(host: string): Promise<EarlyDataResult> {
     // Spacing between attempts, never before the first: a healthy zone answers on
     // attempt 1 and pays none of this. Only a probe already heading for a drift
     // report spends the extra seconds, which is the run where being right matters.
-    const BACKOFF_MS = [0, 1500, 4000];
+    // Five attempts because only a resumed handshake is a sample, and on
+    // 2026-12-19 the edge resumed about half the tickets it issued: three
+    // attempts left a 1 in 8 chance of no sample at all.
+    const BACKOFF_MS = [0, 1500, 4000, 4000, 4000];
     // A resumption only counts as rejected when the handshake before it completed.
     // s_client prints "New, TLSv1.3, Cipher is ..." once it has one; a host it
     // cannot reach (a sandbox with no direct egress) prints only the error, and
     // that run used to report "rejected on 3 spaced resumptions" as drift.
+    // The second connection has to resume too (readEarlyDataAttempt): a full
+    // handshake there carries no early data whatever the zone says, and those
+    // were the three "rejections" infra:check reported on 2026-12-19.
     let resumptions = 0;
+    let handshakes = 0;
     for (let attempt = 0; attempt < BACKOFF_MS.length; attempt++) {
       if (BACKOFF_MS[attempt])
         await new Promise((r) => {
@@ -173,15 +181,18 @@ async function probeEarlyData(host: string): Promise<EarlyDataResult> {
         { timeout: 20000 },
       ).catch((e: unknown) => ({ stdout: `${asText(asRecord(e)?.stdout, "")}${asText(asRecord(e)?.stderr, "")}` }));
       if (!/^New, TLS/m.test(first.stdout || "")) continue;
-      resumptions++;
+      handshakes++;
       const out = await execFileP(
         "sh",
         ["-c", `"${ossl}" s_client -connect "${host}:443" -servername "${host}" -sess_in "${sess}" -early_data "${req}" </dev/null 2>&1`],
         { timeout: 20000 },
       ).catch((e: unknown) => ({ stdout: `${asText(asRecord(e)?.stdout, "")}${asText(asRecord(e)?.stderr, "")}` }));
-      if (/early data was accepted/i.test(out.stdout || "")) return { accepted: true, attempts: attempt + 1 };
+      const verdict = readEarlyDataAttempt(out.stdout || "");
+      if (verdict === "accepted") return { accepted: true, attempts: attempt + 1 };
+      if (verdict === "rejected") resumptions++;
     }
-    if (!resumptions) return { skip: `no TLS handshake with ${host}:443 completed in ${BACKOFF_MS.length} attempts, so there was no session to resume` };
+    if (!handshakes) return { skip: `no TLS handshake with ${host}:443 completed in ${BACKOFF_MS.length} attempts, so there was no session to resume` };
+    if (!resumptions) return { skip: `${host}:443 resumed none of ${handshakes} session tickets, so no early data was ever offered` };
     return { accepted: false, attempts: resumptions };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});

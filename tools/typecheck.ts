@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { parseJsonc } from "./lib/jsonc.ts";
 import { repoFiles } from "./lib/repo-files.ts";
 
@@ -93,7 +94,9 @@ export function checkProgram(root: string, config: string, owns: readonly (strin
   const { files, diagnostics } = check(root, config, ["--listFiles"], executable);
   const counts: Record<string, number> = {};
   for (const line of diagnostics) {
-    const file = /^(.+?)\(\d+,\d+\):/.exec(line)![1];
+    const at = /^(.+?)\(\d+,\d+\):/.exec(line);
+    if (at === null) throw new Error(`a diagnostic line names no file(line,col): ${line}`);
+    const file = at[1];
     if (owned(file, owns)) counts[file] = (counts[file] ?? 0) + 1;
   }
   return { files, counts };
@@ -123,7 +126,11 @@ export function coverageProblems(owned: string[], covered: Set<string>, named: S
 
 /** Every program the root tsconfig.json references, in its order. */
 export function referencedPrograms(root = REPO) {
-  return (parseJsonc(readFileSync(join(root, "tsconfig.json"), "utf8")).references as { path: string }[]).map((r) => r.path);
+  return asList(asRecord(parseJsonc(readFileSync(join(root, "tsconfig.json"), "utf8")))?.references).map((reference, i) => {
+    const path = asText(asRecord(reference)?.path);
+    if (path === null) throw new Error(`tsconfig.json: references[${i}].path must be a non-empty string`);
+    return path;
+  });
 }
 
 /** What a run with no arguments checks: the references minus the ones with their own node_modules. */

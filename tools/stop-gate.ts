@@ -25,13 +25,12 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseHookInput } from "./lib/hook-input.ts";
 import { passedBefore, remember, treeId } from "./push-gate.ts";
 
 export const SCRIPT = "check:fast";
 export const MAX_BLOCKS = 3;
 const TIMEOUT_MS = 540_000; // under the 600 s hook timeout in settings.json
-
-type StopInput = { session_id?: string; cwd?: string };
 
 /** Whether this stop should run the check at all. */
 export function inCloud(env: Record<string, string | undefined>): boolean {
@@ -92,7 +91,7 @@ function run(root: string): Promise<{ code: number; out: string }> {
 
 if (import.meta.main) {
   try {
-    const input = JSON.parse(readFileSync(0, "utf8")) as StopInput;
+    const input = parseHookInput(JSON.parse(readFileSync(0, "utf8")));
     const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
     if (inCloud(process.env)) {
       const tree = treeId(root);

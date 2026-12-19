@@ -42,7 +42,7 @@ export function toolError(message) {
 // The MCP encoder over a lens outcome (lens-pipeline.ts). The lens tools run the
 // same spec as their HTTP twins, so validation, the budget and the refusal
 // wording are one implementation whichever door an agent knocks on.
-function lensToolResult<V>(o: LensOutcome<V>, map: (value: V) => Record<string, any> = (v) => v as Record<string, any>): Record<string, unknown> {
+function lensToolResult<V>(o: LensOutcome<V>, map: (value: V) => Record<string, any> = (v) => asRecord(v) ?? {}): Record<string, unknown> {
   if (o.kind === "ok") return map(o.value);
   return toolError(o.kind === "failed" ? (asText(o.payload.error) ?? "The lens failed.") : o.error);
 }

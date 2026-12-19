@@ -34,7 +34,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { probeReason, servedHash } from "./lib/changed-pages.ts";
+import { probeReason, servedHash, stillStarting } from "./lib/changed-pages.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 // The check run Workers Builds posts for the site Worker (cloudflare.config.ts, `name`).
@@ -101,12 +101,26 @@ if (previewUrl === undefined) {
 }
 
 console.log(`routes:check:remote: ${sha.slice(0, 8)} is ${previewUrl}`);
-const oracle = spawnSync(process.execPath, ["tools/verify-routes.ts", previewUrl], {
-  cwd: root,
-  stdio: "inherit",
-  env: { ...process.env, VERIFY_REMOTE_ONLY: "1" },
-});
-process.exit(oracle.status ?? 1);
+// A fresh preview can throw on every remote row for minutes after Workers
+// Builds names it (stillStarting says what that looks like). Rerun the oracle
+// while that holds, up to SETTLE_MS; any other failure, or the deadline,
+// reports at once. The job's 15 minutes cover --wait 600 plus this.
+const SETTLE_MS = 300_000;
+const RETRY_MS = 30_000;
+const settleBy = Date.now() + SETTLE_MS;
+for (let attempt = 1; ; attempt++) {
+  const oracle = spawnSync(process.execPath, ["tools/verify-routes.ts", previewUrl], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, VERIFY_REMOTE_ONLY: "1" },
+  });
+  process.stdout.write(oracle.stdout);
+  const status = oracle.status ?? 1;
+  if (status === 0 || !stillStarting(oracle.stdout) || Date.now() + RETRY_MS > settleBy) process.exit(status);
+  console.log(`routes:check:remote: attempt ${attempt} saw only 5xx, so the preview may still be starting; retrying in ${RETRY_MS / 1000} s`);
+  await sleep(RETRY_MS);
+}
 
 // Build `ref` in a worktree beside HEAD, both with perf-budget (the build and
 // the generated wrangler config servedHash reads), and compare what each serves.

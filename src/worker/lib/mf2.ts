@@ -31,7 +31,7 @@
 // built by one regex tokenizer with a node cap and a depth cap, so a hostile page
 // can make the parse shorter and never longer. Values are capped too.
 
-import { asList, asRecord, asText } from "./parse.ts";
+import { asRecord, asText } from "./parse.ts";
 
 export type Mf2Item = {
   type: string[];
@@ -455,10 +455,9 @@ function impliedUrl(el: El, base: string): string {
 }
 
 /** A property value as an item, when it is one. Values are built here, so the
- *  parse.ts primitives are the whole check: an item is the record with a type. */
+ *  union is the whole check: an item is the object with a non-empty type. */
 function asItem(v: Mf2Value): Mf2Item | null {
-  const r = asRecord(v);
-  return r && asList(r.type).length ? (r as Mf2Item) : null;
+  return v instanceof Object && "type" in v && Array.isArray(v.type) && v.type.length > 0 ? v : null;
 }
 
 /** The text a value stands for: a plain value, or the `value` an embedded

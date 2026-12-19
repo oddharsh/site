@@ -449,50 +449,25 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
   return slots;
 }
 
-// timezone helpers using Intl. enough for our purposes — we don't need
-// arbitrary tz math, just "what's the local day/hour for this instant?"
+// Time-zone helpers. Every one reads the wall clock through wallParts, which
+// asks Temporal for the fields of an instant in a zone. They replaced one
+// cached Intl.DateTimeFormat per zone read with formatToParts (2026-10-07: a
+// fresh formatter per call made /coffee/availability.json the site's worst
+// route at 16 ms cold). A differential run on 2026-12-19 compared the two over
+// nine zones, every 37 minutes of 2026, each offset change minute by minute
+// and 20,000 seeded instants per zone from 1970 to 2100, under bun 1.5.0 with
+// TZ=UTC and TZ=America/Los_Angeles and node 26.15.1: 312,193 inputs, nine
+// outputs each, one disagreement (a fractional ms, pinned in
+// cal/test/availability.test.ts).
 //
-// ONE FORMATTER PER ZONE, reused. Every toLocaleString/toLocaleDateString call
-// that names a timeZone builds a fresh Intl.DateTimeFormat, and generateSlots
-// made several per day across the lookahead window: /coffee/availability.json
-// cost 16 ms of CPU on a cold isolate, the worst route on the site (build-off
-// CPU sweep, 2026-10-07). The helpers below read numeric fields off one cached
-// formatter with formatToParts instead.
-//
-// They also rebuild each wall clock with Date.UTC and read it back with the
-// UTC getters. The old code parsed the formatted string, which reads it in the
-// PROCESS's local zone, so around the process's own DST change an offset came
-// out an hour wrong (run cal's tests with TZ=America/Los_Angeles on the old
-// code and the New York offset at 2026-11-01T06:30Z reads 240, not 300). The
-// Workers runtime runs in UTC, where the two readings are identical: 1.08
-// million old-against-new comparisons under TZ=UTC (nine zones, every 37
-// minutes of 2026 and each DST transition minute by minute, bun and node) found
-// no difference. cal/test/availability.test.ts pins the helpers against known
-// values at both 2026 New York transitions, in any process zone.
-const ZONE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
-function zoneFormatter(tz: string): Intl.DateTimeFormat {
-  let f = ZONE_FORMATTERS.get(tz);
-  if (!f) {
-    // Throws RangeError on an unknown zone, as toLocaleString did; callers that
-    // tolerate junk TZIDs (icsZoneOffsetMinutes) catch it.
-    f = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      second: "numeric",
-    });
-    ZONE_FORMATTERS.set(tz, f);
-  }
-  return f;
-}
-// The wall-clock fields of `ms` in `tz`: month is 1-based, as formatted.
+// The wall clock comes back as a Date.UTC instant so the UTC getters read its
+// fields with no process zone in between: the old string-parsing code read an
+// offset an hour wrong around the process's own DST change.
+// The wall-clock fields of `ms` in `tz`: month is 1-based. Throws RangeError on
+// an unknown zone; callers that tolerate junk TZIDs (icsZoneOffsetMinutes)
+// catch it.
 function wallParts(ms: number, tz: string) {
-  // UTC needs no time-zone data, so it skips ICU entirely. The UTC getters give
-  // exactly what a UTC formatter would (whole seconds, milliseconds dropped).
+  // UTC needs no time-zone data. The UTC getters give whole seconds, as below.
   if (tz === "UTC") {
     const d = new Date(ms);
     return {
@@ -504,11 +479,9 @@ function wallParts(ms: number, tz: string) {
       second: d.getUTCSeconds(),
     };
   }
-  const p = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
-  for (const { type, value } of zoneFormatter(tz).formatToParts(ms)) {
-    if (type in p) p[type] = +value;
-  }
-  return p;
+  // Date truncates a fractional ms toward zero; Temporal throws on one.
+  const z = Temporal.Instant.fromEpochMilliseconds(Math.trunc(ms)).toZonedDateTimeISO(tz);
+  return { year: z.year, month: z.month, day: z.day, hour: z.hour, minute: z.minute, second: z.second };
 }
 // The wall clock of `ms` in `tz`, encoded as if it were a UTC instant, so the
 // UTC getters read its fields back and two of them subtract with no process

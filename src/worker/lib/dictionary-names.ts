@@ -163,12 +163,12 @@ export function dczHeader(digest: Uint8Array): Uint8Array {
   return header;
 }
 
-export function parseDcz<T extends Uint8Array>(bytes: T): { digest: T; frame: T } | null {
+export function parseDcz(bytes: Uint8Array): { digest: Uint8Array; frame: Uint8Array } | null {
   if (bytes.length < DCZ_HEADER_BYTES) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(0, true) !== DCZ_MAGIC || view.getUint32(4, true) !== DCZ_DIGEST_BYTES) return null;
   return {
-    digest: bytes.subarray(8, DCZ_HEADER_BYTES) as T,
-    frame: bytes.subarray(DCZ_HEADER_BYTES) as T,
+    digest: bytes.subarray(8, DCZ_HEADER_BYTES),
+    frame: bytes.subarray(DCZ_HEADER_BYTES),
   };
 }

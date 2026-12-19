@@ -91,6 +91,12 @@ export const GROUPS: Group[] = [
 ];
 export const CATCH_ALL = "minor-and-patch";
 
+// Pins whose version another package owns, keyed to that owner. The planner
+// never proposes one alone: it moves when its owner does. amaro is
+// spokeshave's own amaro (contract-amaro-matches-spokeshave), so a lone amaro
+// bump fails validate, as deps-pin's amaro 2.0.1 PR did on 2026-12-18.
+export const FOLLOWERS: ReadonlyMap<string, string> = new Map([["amaro", "spokeshave"]]);
+
 const DEP_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "catalog"] as const;
 
 type Semver = { major: number; minor: number; patch: number; pre: string[] };
@@ -126,9 +132,11 @@ export function compareSemver(a: string, b: string): number {
 }
 
 export function updateType(from: string, to: string): UpdateType {
-  const a = parseSemver(from)!;
-  const b = parseSemver(to)!;
+  const b = parseSemver(to);
+  if (b === null) throw new Error(`not semver: ${to}`);
   if (b.pre.length) return "prerelease";
+  const a = parseSemver(from);
+  if (a === null) throw new Error(`not semver: ${from}`);
   if (a.major !== b.major) return "major";
   if (a.minor !== b.minor) return "minor";
   return "patch";
@@ -189,15 +197,18 @@ export function planBumps({
   nowMs,
   minAgeSeconds,
   groups = GROUPS,
+  followers = FOLLOWERS,
 }: {
   manifests: Manifest[];
   registry: Map<string, RegistryDoc>;
   nowMs: number;
   minAgeSeconds: number;
   groups?: Group[];
+  followers?: ReadonlyMap<string, string>;
 }): Bump[] {
   const bumps: Bump[] = [];
   for (const [pkg, byVersion] of exactPins(manifests)) {
+    if (followers.has(pkg)) continue;
     const doc = registry.get(pkg);
     if (!doc) continue;
     for (const [from, paths] of byVersion) {

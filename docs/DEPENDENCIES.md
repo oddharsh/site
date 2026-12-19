@@ -440,7 +440,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- workerd 1.20261216.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261217.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
@@ -492,7 +492,7 @@ does not make a failed write safe to ignore.
   from files outside terser's package exports, so a terser bump inside
   spokeshave needs spokeshave's own conformance run, which fails if they move.
   Since 2026-11-22 it also runs build step 5e's class census
-  (`spokeshave/classes`). That brings amaro 1.3.0, Node's own TypeScript
+  (`spokeshave/classes`). That brings amaro 2.0.1 (1.3.0 until 2026-12-19, spokeshave#22), Node's own TypeScript
   stripper, in strip-only mode: it blanks types to spaces, so a class position
   found in the Worker's TypeScript is the source's own offset.
   Since 2026-12-08 the census parses and resolves scopes with yuku 0.30.0
@@ -506,14 +506,16 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
-- amaro 1.3.0 is an exact root pin, since 2026-12-18, for the build's
+- amaro 2.0.1 (1.3.0 until 2026-12-19) is an exact root pin, since 2026-12-18, for the build's
   browser-island type stripping (`tools/lib/browser-source.ts`, Bun only;
   Node 26 strips with `node:module`). It is spokeshave's own amaro: the build
   used to reach it through spokeshave by a resolved path, which
   `bun build --compile --aot` refuses for a file it compiled in, and the root
   pin gives the build a constant specifier.
   `contract-amaro-matches-spokeshave` fails when a spokeshave bump moves its
-  amaro, so bump the two together.
+  amaro, so bump the two together. Node 26.15.1 still embeds its own 1.3.0,
+  which blanks a type alias that amaro 2.0 erases to `;`; the build keys its
+  erasure cache on the stripper that ran, so the two never share entries.
 - acorn 8.19.2 is an exact root pin, since 2026-12-01, for the key a minify
   pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
   parsed program, so a comment edit keeps a pick fresh. It was already in the
@@ -895,7 +897,7 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` 1.1.0 is the exact root pin**, with
+  **`cf` 1.2.0 is the exact root pin**, with
   @cloudflare/build-output-utils 1.0.4 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
