@@ -41,6 +41,7 @@ export const DOC_ALIASES = [
   // is the half a lockfile can hold still.
   { prose: "playwright-core", pkg: "playwright-core" },
   { prose: "acorn", pkg: "acorn" },
+  { prose: "amaro", pkg: "amaro" },
   { prose: "@jridgewell/sourcemap-codec", pkg: "@jridgewell/sourcemap-codec" },
 ];
 
