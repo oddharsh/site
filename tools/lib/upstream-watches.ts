@@ -340,7 +340,30 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
     // The decline in bun-minifier-not-a-swap.md still holds: the gap is under
     // the 2% bar, and Bun keeps `@media (--narrow)` unresolved where
     // css-parse.ts has Lightning CSS expand it, so 20 custom-media queries in
-    // 10 files would stop matching (oven-sh/bun custom-media request drafted).
+    // 10 files would stop matching. That blocker is the next watch.
+    {
+      // The repro from oven-sh/bun#51204, which this repository filed on
+      // 2026-12-19. Custom media is the last thing keeping css-parse.ts on
+      // Lightning CSS, so the day bun substitutes the name, the CSS half of
+      // the decline is open again. Landed needs both halves: the name gone
+      // from the query and the definition's condition in its place, so a bun
+      // that drops the rule outright still reads false.
+      name: "verdict-bun-css-keeps-custom-media",
+      memory: "bun-minifier-not-a-swap.md",
+      issue: "https://github.com/oven-sh/bun/issues/51204",
+      landed: "`Bun.build({ minify: true })` replaces `@media (--narrow)` with the `@custom-media` definition's condition",
+      measured: "2026-12-19, bun 1.4.6, 1.5.0+9749a871a and 1.5.0-canary.1+086e1593d: `@media (--narrow)` passes through unchanged",
+      runtime: "bun",
+      script: `
+        await Bun.write("in.css", "@custom-media --narrow (max-width: 600px);\\n@media (--narrow) { .a { margin: 0px } }\\n");
+        const r = await Bun.build({ entrypoints: ["./in.css"], minify: true, outdir: "out" });
+        if (!r.success) throw new Error(String(r.logs[0]));
+        const css = await r.outputs[0].text();
+        const named = css.includes("(--narrow)");
+        const substituted = /@media\\s*\\((?:max-width:\\s*600px|width\\s*<=\\s*600px)\\)/.test(css);
+        ${out("{ landed: !named && substituted, detail: css.trim().slice(0, 120) }")}
+      `,
+    },
     {
       // Watches the empty chunk, the one part upstream plans to change:
       // oven-sh/bun#51133 (Jarred Sumner, open 2026-12-19) stops a script-less
