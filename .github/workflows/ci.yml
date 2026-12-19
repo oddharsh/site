@@ -596,9 +596,9 @@ jobs:
   # Model-checks the real cal/src/ledger.ts with TLA-ts (cal/model/README.md,
   # "Model of the code"): 4 configs of the code plus a planted mutant per
   # config, about 2 minutes on a 4-core M-series Mac (2026-12-18). Pull requests
-  # only, so promote-production.yml never waits on it, and only when the diff
-  # reaches the ledger, its model, or booking.ts, whose Booking type ledger.ts
-  # builds on; nothing else can change a verdict.
+  # only, so promote-production.yml never waits on it. --since skips the
+  # checker unless the diff reaches a file the model runs, a list check-code.ts
+  # walks from the import graph (modelInputs) rather than one kept here.
   # continue-on-error because an invariant a change breaks is a finding to
   # read in the trace, never a reason to hold up a release.
   model-check:
@@ -615,23 +615,11 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Check whether the diff reaches the ledger
-        id: reach
-        run: |
-          if git diff --quiet HEAD^1 -- cal/src/ledger.ts cal/src/booking.ts cal/model; then
-            echo "reached=false" >> "$GITHUB_OUTPUT"
-            echo "The diff leaves cal/src/ledger.ts, cal/src/booking.ts and cal/model alone; skipping."
-          else
-            echo "reached=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Set up bun
-        if: steps.reach.outputs.reached == 'true'
         uses: ./.github/actions/setup-bun
 
-      - name: Model-check the ledger
-        if: steps.reach.outputs.reached == 'true'
-        run: bun run model:check:code
+      - name: Model-check the ledger if the diff reaches it
+        run: bun run model:check:code -- --since HEAD^1
 
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts
