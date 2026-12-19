@@ -482,6 +482,18 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
 export type EarlyDataResult = { skip: string; accepted?: undefined; attempts?: undefined } | { accepted: boolean; attempts: number; skip?: undefined };
 
+/** What one `s_client -sess_in -early_data` run says about 0-RTT. Only a
+ *  resumed handshake can carry early data, so a full handshake ("New, TLS")
+ *  measured nothing about the zone setting. On 2026-12-19 the edge resumed 4
+ *  of 8 tickets over IPv4 and 4 of 8 over IPv6, and every resumed handshake
+ *  accepted early data; the probe had been counting the other half as
+ *  rejections. */
+export function readEarlyDataAttempt(output: string): "accepted" | "rejected" | "not-resumed" {
+  if (!/^Reused, TLS/m.test(output)) return "not-resumed";
+  if (/^Early data was accepted/m.test(output)) return "accepted";
+  return "rejected";
+}
+
 /** A handshake that offered exactly one TLS version: the version it completed
  *  on, or the alert the edge refused it with. */
 export type TlsHandshakeResult = { negotiated: string; refusal?: undefined } | { refusal: string; negotiated?: undefined };
