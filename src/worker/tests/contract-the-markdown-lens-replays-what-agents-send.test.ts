@@ -272,8 +272,8 @@ test("every lazily-loaded lens island has a cache rule in _headers", async () =>
   const lens = await readFile(new URL("../../client/lens.ts", import.meta.url), "utf8");
   const headers = await readFile(new URL("../../../public/_headers", import.meta.url), "utf8");
 
-  const loaded = [...lens.matchAll(/["'`](\/lens-[a-z-]+\.js)\?v=1["'`]/g)].map((m) => m[1]);
-  assert.ok(loaded.length >= 5, `expected the on-demand islands, found ${loaded.length}`);
+  const loaded = [...new Set([...lens.matchAll(/import\(["'`](\/lens-[a-z-]+\.js)["'`]\)/g)].map((m) => m[1]))];
+  assert.ok(loaded.length >= 10, `expected the on-demand islands, found ${loaded.length}`);
 
   // Parsed into blocks rather than matched with a RegExp built from `path`.
   // Building one would need every metacharacter in the data escaped, and the
