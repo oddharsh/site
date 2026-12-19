@@ -1120,6 +1120,7 @@ window.__horizonCaps = (() => {
     "snap-events": "onscrollsnapchange",
     "trusted-types": "trustedTypes",
     "js-profiler": "Profiler",
+    "menu-elements": "HTMLMenuBarElement",
     "idle-callback": "requestIdleCallback",
     "layout-shift": "LayoutShift",
     "contact-picker": "ContactsManager",
@@ -1236,19 +1237,28 @@ window.__horizonCaps = (() => {
       <a href="https://webkit.org/standards-positions/" rel="external">webkit.org/standards-positions</a>.
     </p>
     <p class="note">
-      <strong>Safari status refreshed 2026-11-13:</strong> Safari&nbsp;27.3 is
-      in beta. Its <a href="https://developer.apple.com/documentation/safari-release-notes/safari-27_3-release-notes" rel="external">release notes</a>
-      and Technology&nbsp;Preview&nbsp;250 to&nbsp;256 set the Safari badges
-      below. Chrome and Firefox rows reflect the 2026-10-30 sweep.
+      <strong>Last swept 2026-12-19:</strong> I checked Chrome&nbsp;159 (160 in
+      beta, Canary&nbsp;162), Safari&nbsp;27.3 plus
+      <a class="term" data-t="safari-technology-preview" href="https://developer.apple.com/safari/technology-preview/" title="Apple's early-release Safari for developers, updated every few weeks with web features that haven't reached regular Safari yet." rel="external">Technology&nbsp;Preview</a>,
+      and Firefox&nbsp;162 (163 in beta). Every badge was checked against MDN
+      browser-compat-data&nbsp;8.1.14 and the
+      <a href="https://developer.apple.com/documentation/safari-release-notes/safari-27_3-release-notes" rel="external">Safari&nbsp;27.3</a>
+      and Firefox&nbsp;161 and 162 release notes. Earlier sweeps ran on
+      2026-10-30, 2026-10-08, and 2026-08-10, with a Safari-only refresh on
+      2026-11-13.
     </p>
     <p class="note">
-      <strong>Last swept 2026-10-30:</strong> I checked Chrome&nbsp;156
-      (157 stable on 2026-11-03, 158 in beta), Safari&nbsp;27.2 plus
-      <a class="term" data-t="safari-technology-preview" href="https://developer.apple.com/safari/technology-preview/" title="Apple's early-release Safari for developers, updated every few weeks with web features that haven't reached regular Safari yet." rel="external">Technology&nbsp;Preview</a>,
-      and Firefox&nbsp;159 (160 in beta). Every badge from that sweep was
-      checked against MDN browser-compat-data&nbsp;8.1.7. Earlier sweeps ran on
-      2026-10-08 and 2026-08-10, and 3 cards moved between them after a canary
-      run.
+      <strong>The 12-19 sweep</strong> came 7 weeks after the last one, which
+      was too long: Safari&nbsp;27.3 left beta on 2026-12-14, and Firefox
+      shipped 161 and 162 in between. 25 badges moved, and 3 cards reached a
+      2nd stable engine: <code>corner-shape</code> and the
+      <code>prefetch</code> half of Speculation Rules through Safari&nbsp;27.3,
+      and <code>:heading</code> through Firefox&nbsp;162. Safari ships only
+      <code>prefetch</code>, and the site&apos;s ruleset only prerenders, so
+      Safari visitors still get no speculation here. Chrome&nbsp;162 also added
+      a card for the new <a href="#menu-elements">menu elements</a>. The
+      forecast this page carried for SVG path data (Chrome&nbsp;159) missed
+      by 3 releases.
     </p>
     <p class="note">
       A status page rots in 2 ways: new features arrive, and already-written
@@ -1617,7 +1627,7 @@ pointerout   -&gt; hidePopover()
     <section class="demo" id="popover-hint" data-cap="popover-hint">
       <h2>
         <span>popover=<span class="mono">hint</span></span>
-        <span class="stat cross">Chrome 151 &middot; FF 153 &middot; Safari 27.3 beta</span>
+        <span class="stat cross">Chrome 151 &middot; FF 153 &middot; Safari 27.3</span>
       </h2>
       <p class="note">
         <code>popover="hint"</code> adds a 3rd popover mode between
@@ -1630,7 +1640,7 @@ pointerout   -&gt; hidePopover()
         Chrome&nbsp;151 and Firefox&nbsp;153 ship the current behavior (updating
         earlier drafts from Chrome&nbsp;133 and Firefox&nbsp;149). WebKit added
         it in Technology&nbsp;Preview&nbsp;249 after 2 silent years, skipped
-        Safari&nbsp;27, and now includes it in <strong>Safari&nbsp;27.3 beta</strong>.
+        Safari&nbsp;27, and shipped it in <strong>Safari&nbsp;27.3</strong> on 2026-12-14.
         Open each button below and click elsewhere to compare.
       </p>
       <div class="ph-row">
@@ -1734,8 +1744,11 @@ pointerout   -&gt; hidePopover()
         Same-document transitions ship in Chrome&nbsp;111, Safari&nbsp;18, and
         Firefox&nbsp;144 (Oct&nbsp;2025). Cross-document
         <code>@view-transition&nbsp;{ navigation: auto }</code> ships in
-        Chrome&nbsp;126 and Safari&nbsp;18.2 (Firefox hasn&apos;t shipped it
-        yet). Click the toggle below: the panel has its own
+        Chrome&nbsp;126, Safari&nbsp;18.2, and Firefox&nbsp;162 (2026-12-08).
+        Chrome&nbsp;162 adds a <code>shadowRoots</code> option to
+        <code>startViewTransition()</code> so transitions can find named elements
+        inside shadow trees; Canary&nbsp;162 read it by default on 2026-12-19.
+        Click the toggle below: the panel has its own
         <code>view-transition-name</code>, so only that box animates.
       </p>
       <div class="vt-stage">
@@ -1844,7 +1857,7 @@ pointerout   -&gt; hidePopover()
     <section class="demo" id="corner-shape" data-cap="corner-shape">
       <h2>
         <span>corner-shape <span class="mono">+ superellipse()</span></span>
-        <span class="stat trial">Chrome 139 &middot; Safari 27.3 beta &middot; FF Nightly</span>
+        <span class="stat cross">Chrome 139 &middot; Safari 27.3 &middot; FF Nightly</span>
       </h2>
       <p class="note">
         <code>corner-shape</code> adds a 2nd axis to <code>border-radius</code>.
@@ -1880,11 +1893,13 @@ pointerout   -&gt; hidePopover()
         border without clipping.
       </p>
       <p class="replaces">
-        Safari&nbsp;27.3 is in beta, while Firefox&nbsp;158 keeps it in Nightly
-        behind <code>layout.css.corner-shape.enabled</code>. Chrome plans
-        <code>corner</code> shorthands (<code>corner-top-left</code>,
-        <code>corner-top</code>, <code>corner-block-start</code>) for
-        version&nbsp;160 to set radius and shape together. Plain
+        Safari&nbsp;27.3 shipped it on 2026-12-14, making it 2-engine, while
+        Firefox&nbsp;162 still keeps it in Nightly behind
+        <code>layout.css.corner-shape.enabled</code>. The <code>corner</code>
+        shorthands (<code>corner-top-left</code>, <code>corner-top</code>,
+        <code>corner-block-start</code>) set radius and shape together; they
+        sit in Chrome&nbsp;160 beta, and <code>CSS.supports("corner: round")</code>
+        returned true in Canary&nbsp;162 on 2026-12-19. Plain
         <code>border-radius</code> remains the fallback, as every box above
         shows.
       </p>
@@ -2100,8 +2115,8 @@ ctx.drawElementImage(el, 0, 0);            // el is a drawable child of canvas
     </section>
 
     <section class="demo" id="text-overflow-string">
-      <h2><span>text-overflow <span class="mono">/ custom marker</span></span><span class="stat cross">Firefox 9 &middot; Chrome 157 &middot; Safari 27.3 beta</span></h2>
-      <p class="note">A <a href="https://chromestatus.com/feature/6294595288825856" rel="external">string value</a> lets a clipped line end with a custom marker while the full text stays in the DOM. Firefox has shipped this since version&nbsp;9 (per MDN compat data). Chrome&nbsp;157 made it 2 stable engines on 2026-11-03, and Safari&nbsp;27.3 beta adds it.</p>
+      <h2><span>text-overflow <span class="mono">/ custom marker</span></span><span class="stat cross">Firefox 9 &middot; Chrome 157 &middot; Safari 27.3</span></h2>
+      <p class="note">A <a href="https://chromestatus.com/feature/6294595288825856" rel="external">string value</a> lets a clipped line end with a custom marker while the full text stays in the DOM. Firefox has shipped this since version&nbsp;9 (per MDN compat data). Chrome&nbsp;157 made it 2 stable engines on 2026-11-03, and Safari&nbsp;27.3 adds it.</p>
       <p style="width:180px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-overflow:' [more]'">My Documents and other very long folder names</p>
       <p class="replaces">On the site: taskbar labels already clip with an ellipsis. A custom marker is a style choice, and unsupported browsers fall back to the ellipsis above.</p>
     </section>
@@ -2109,7 +2124,7 @@ ctx.drawElementImage(el, 0, 0);            // el is a drawable child of canvas
     <section class="demo" id="masonry" data-cap="masonry">
       <h2>
         <span>CSS Masonry <span class="mono">/ Grid Lanes</span></span>
-        <span class="stat trial">Safari 26.4 &middot; Chrome flag</span>
+        <span class="stat trial">Safari 26.4 &middot; FF Nightly &middot; Chrome flag</span>
       </h2>
       <p class="note">
         CSS masonry packs uneven-height tiles into columns, dropping each new
@@ -2128,8 +2143,9 @@ ctx.drawElementImage(el, 0, 0);            // el is a drawable child of canvas
         <code>fit-tolerance</code> while keeping <code>flow-tolerance</code> as
         a deprecated alias. Chrome keeps Grid Lanes behind its experimental
         flag, Firefox&nbsp;159 deleted its Nightly-only
-        <code>grid-template-rows: masonry</code> syntax, and MDN lists no
-        Firefox Grid Lanes yet.
+        <code>grid-template-rows: masonry</code> syntax, and MDN compat data
+        8.1.14 (2026-12-17) lists <code>display: grid-lanes</code> in Firefox
+        Nightly.
       </p>
       <p class="note">
         The grid below renders real Grid Lanes in Safari&nbsp;26.4+ and falls
@@ -2573,7 +2589,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="note">
         Chrome&nbsp;158 adds <code>::highlight(*)</code> at 0 specificity so a base style
-        can sit under per-name rules. Safari&nbsp;27.3 beta adds that catch-all plus
+        can sit under per-name rules. Safari&nbsp;27.3 adds that catch-all plus
         <code>CSS.highlights.highlightsFromPoint()</code> for hit-testing hover tooltips.
         The 2 phrases below are highlighted without touching the markup:
       </p>
@@ -2812,7 +2828,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="close-watcher" data-cap="close-watcher">
       <h2>
         <span>CloseWatcher API</span>
-        <span class="stat cross">Chrome 126 &middot; FF 149 &middot; Safari 27.3 beta</span>
+        <span class="stat cross">Chrome 126 &middot; FF 149 &middot; Safari 27.3</span>
       </h2>
       <p class="note">
         <code>CloseWatcher</code> unifies close requests across <kbd>Esc</kbd> on desktop
@@ -2822,9 +2838,9 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="note">
         Until the 08-10 sweep, this card read &quot;Chrome&nbsp;120 &middot; Safari&nbsp;26,&quot;
         and both numbers were wrong. Chrome shipped it in&nbsp;126, and
-        <strong>Firefox&nbsp;149</strong> made it 2-engine. Safari still has no stable
-        release: Technology Preview&nbsp;249 added it first, and Safari&nbsp;27.3 beta
-        includes it with <code>closedby</code> on <code>&lt;dialog&gt;</code>.
+        <strong>Firefox&nbsp;149</strong> made it 2-engine. Technology Preview&nbsp;249
+        added it to Safari first, and Safari&nbsp;27.3 shipped it on 2026-12-14 with
+        <code>closedby</code> on <code>&lt;dialog&gt;</code>, so all 3 engines have it.
       </p>
       <p><button class="xp-button" id="cw-open">Open panel</button></p>
       <div id="cw-panel" class="cw-panel" hidden><span>Press <kbd>Esc</kbd> (or Android back) to close. 1 handler covers both.</span> <button class="xp-button" id="cw-close">close</button></div>
@@ -2860,7 +2876,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="css-if" data-cap="css-if">
       <h2>
         <span>if() &amp; sibling-index() <span class="mono">/ CSS Values 5</span></span>
-        <span class="stat cross">sibling-index() cross &middot; if() Chrome + Safari 27.3 beta</span>
+        <span class="stat cross">sibling-index() cross &middot; if() Chrome 137 + Safari 27.3</span>
       </h2>
       <p class="note">
         <code>if()</code> puts inline conditionals (<code>style()</code> and
@@ -2872,7 +2888,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         Their browser support has split: <code>sibling-index()</code> works in
         Chrome&nbsp;138, Safari&nbsp;26.2, and Firefox&nbsp;154 by default (after
         <code>layout.css.tree-counting-functions.enabled</code> in&nbsp;153).
-        <code>if()</code> sits in Chrome and Safari&nbsp;27.3 beta (which also lets
+        <code>if()</code> ships in Chrome&nbsp;137 and Safari&nbsp;27.3 (which also lets
         container queries test <code>sibling-index()</code>), while Firefox hasn't
         shipped it. Each row below delays by <code>sibling-index() &times; 90ms</code>
         (reload to replay):
@@ -2952,7 +2968,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo shipped" id="temporal" data-cap="temporal">
       <h2>
         <span>Temporal <span class="mono">/ the date/time rewrite</span></span>
-        <span class="stat cross">ES2027 &middot; Chrome 144 &middot; FF 139 &middot; Safari 27.3 beta</span>
+        <span class="stat cross">ES2027 &middot; Chrome 144 &middot; FF 139 &middot; Safari 27.3</span>
       </h2>
       <p class="ship-tag">✓ shipped on the site</p>
       <p class="note">
@@ -2966,8 +2982,8 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="note">
         Blink and Gecko shipped it in spring&nbsp;2026, while Safari&nbsp;27 beta left
         it out. On 2026-07-30, <strong>Technology Preview&nbsp;249</strong> enabled
-        <code>Temporal</code> by default, and <strong>Safari&nbsp;27.3 beta</strong>
-        includes it while stable Safari hasn't shipped it yet. Live output from
+        <code>Temporal</code> by default, and <strong>Safari&nbsp;27.3</strong>
+        shipped it to stable on 2026-12-14. Live output from
         <code>Temporal.Now.zonedDateTimeISO()</code>:
       </p>
       <div class="tmp-out" id="tmp-out">checking for Temporal&hellip;</div>
@@ -3033,7 +3049,10 @@ navigation.addEventListener("navigate", (e) =&gt; {
         positive positions from Mozilla and WebKit on the parser change. On 2026-10-08,
         Chromium&nbsp;152 parsed <code>&lt;?marker?&gt;</code> as a processing
         instruction without flags (older parsers made a bogus comment) and placed
-        <code>&lt;template for&gt;</code> content there.
+        <code>&lt;template for&gt;</code> content there. Chrome&nbsp;162 extends
+        patching to SVG and MathML targets, parsing template content in the
+        target&apos;s namespace
+        (<a href="https://chromestatus.com/feature/5150585446858752" rel="external">chromestatus</a>).
       </p>
       <p class="note">
         Another explainer in the same repo replaces <code>insertAdjacentHTML</code>
@@ -3041,9 +3060,13 @@ navigation.addEventListener("navigate", (e) =&gt; {
         <code>append</code>, <code>prepend</code>, and <code>replaceWith</code> methods.
         It also adds <code>streamHTML()</code> and <code>streamAppendHTML()</code>
         returning a <code>WritableStream</code>, plus <code>{ runScripts: true }</code>
-        to formalize <code>createContextualFragment</code>'s behavior. Chrome lists these
-        insertion and streaming methods for
-        <a href="https://chromestatus.com/feature/5054329641893888" rel="external">157</a>.
+        to formalize <code>createContextualFragment</code>'s behavior. Chrome shipped
+        the insertion and streaming methods in
+        <a href="https://chromestatus.com/feature/5054329641893888" rel="external">157</a>
+        as <code>appendHTML()</code>, <code>beforeHTML()</code>,
+        <code>streamHTML()</code> and their <code>Unsafe</code> twins; stable
+        Chrome&nbsp;159 exposed both <code>appendHTML</code> and
+        <code>streamHTML</code> on 2026-12-19. Safari and Firefox have neither.
       </p>
       <p class="note">
         <strong>Correction (2026-07-30):</strong> this card previously credited
@@ -3131,11 +3154,45 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
     </section>
 
+    <!-- ───────────────────── Menu elements ───────────────────── -->
+    <section class="demo" id="menu-elements" data-cap="menu-elements">
+      <h2>
+        <span>Menu elements <span class="mono">&lt;menubar&gt; &middot; &lt;menulist&gt; &middot; &lt;menuitem&gt;</span></span>
+        <span class="stat trial">Chrome 162 planned &middot; Safari/FF no</span>
+      </h2>
+      <p class="note">
+        6 new HTML elements build application menus without ARIA plumbing:
+        <code>&lt;menubar&gt;</code>, <code>&lt;menulist&gt;</code>,
+        <code>&lt;menuitem&gt;</code>, <code>&lt;submenu&gt;</code>,
+        <code>&lt;menuitemradio&gt;</code>, and <code>&lt;menuitemcheckbox&gt;</code>.
+        They build on popover and anchor positioning, and the browser supplies the
+        roles and arrow-key movement that a <code>role="menubar"</code> of buttons
+        has to script by hand.
+      </p>
+      <p class="note">
+        Chrome lists them as on by default in
+        <a href="https://chromestatus.com/feature/5206029088063488" rel="external">162</a>.
+        On 2026-12-19, Canary&nbsp;162.0.8225.0 created <code>HTMLUnknownElement</code>
+        for <code>&lt;menubar&gt;</code> by default and <code>HTMLMenuBarElement</code>
+        only with the experimental flag on, so the flip hadn&apos;t landed yet. Safari
+        and Firefox have no implementation, and MDN compat data 8.1.14 has no key.
+      </p>
+      <p class="replaces">
+        On the site: 3 menus are hand-built. Notepad on <code>/writing</code>
+        (<code>notepad.ts</code>) tracks <code>aria-expanded</code>, roving
+        <code>tabindex</code>, and popover state itself; the Photos View menu
+        (<code>photos.ts</code>) and the <code>/access</code> View menu each repeat a
+        smaller copy. Native menus would own that state, but with 1 engine planned and
+        none shipped, the scripts stay.
+      </p>
+      <p class="unsupported">No <code>HTMLMenuBarElement</code> here, so <code>&lt;menubar&gt;</code> parses as an unknown element.</p>
+    </section>
+
     <!-- ───────────────────── background-clip: border-area ───────────────────── -->
     <section class="demo" id="border-area-card" data-cap="background-clip-border-area">
       <h2>
         <span>background-clip <span class="mono">: border-area</span></span>
-        <span class="stat cross">Safari 18.2 &middot; Chrome 150 &middot; FF no</span>
+        <span class="stat cross">Safari 18.2 &middot; Chrome 150 &middot; FF 162</span>
       </h2>
       <p class="note">
         Set a gradient background, a transparent border, and
@@ -3145,7 +3202,8 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="note">
         <strong>Safari&nbsp;18.2 shipped it first</strong> in December&nbsp;2024, and
-        Chrome&nbsp;150 caught up 18 months later. Firefox still doesn't support it.
+        Chrome&nbsp;150 caught up 18 months later. Firefox&nbsp;162 (2026-12-08) made
+        it 3 engines.
         The frame below puts a clipped gradient inside a transparent border:
       </p>
       <div style="margin-top:8px;padding:12px 14px;border:6px solid transparent;border-radius:8px;background:linear-gradient(120deg, oklch(55% 0.20 264), oklch(72% 0.15 190));background-clip:border-area;font:bold 10pt Tahoma, sans-serif;color:oklch(30% 0.03 264)">background-clip: border-area</div>
@@ -3183,20 +3241,21 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="css-random" data-cap="css-random">
       <h2>
         <span>CSS <span class="mono">random()</span></span>
-        <span class="stat cross">Safari 26.2 &middot; Chrome 156 &middot; FF Nightly</span>
+        <span class="stat cross">Safari 26.2 &middot; Chrome 156 &middot; FF 161</span>
       </h2>
       <p class="note">
         <code>random(25%, 100%)</code> resolves to a random number in that range at
         computed-value time, and an element-scoped keyword lets each element draw its
-        own. <strong>Safari&nbsp;26.2</strong> was first to ship it, and Firefox keeps
-        it in Nightly behind <code>layout.css.random.enabled</code>.
+        own. <strong>Safari&nbsp;26.2</strong> was first to ship it, and
+        Firefox&nbsp;161 turned it on by default after months behind
+        <code>layout.css.random.enabled</code> in Nightly.
       </p>
       <p class="note">
         Chrome gated it from about 148 until stable Chrome&nbsp;156 shipped it on
         2026-10-20, bringing it to 2 engines (MDN records 156). In the 2026-09-30
         nightly canary, <code>CSS.supports("width: random(1px, 2px)")</code> returned
         false in Chromium&nbsp;153 and true in Chrome Beta&nbsp;156. Safari&nbsp;27.3
-        beta adds <code>random-item()</code>, <code>random()</code> in custom
+        adds <code>random-item()</code>, <code>random()</code> in custom
         properties, and the <code>property-scoped</code> and
         <code>property-index-scoped</code> keywords.
       </p>
@@ -3295,6 +3354,9 @@ navigation.addEventListener("navigate", (e) =&gt; {
         border, border image, focus ring, and shadow all follow that path.
         <code>clip-path</code> slices off the border and forces a fake stroke, whereas
         <code>border-shape</code> keeps a real border and clips only the interior.
+        Chrome&nbsp;162 aligns its dashed, dotted, and double borders, its
+        <code>background-clip</code>, and its filter bounds with the spec
+        (<a href="https://chromestatus.com/feature/5137293731037184" rel="external">chromestatus</a>).
       </p>
       <p class="replaces">
         On the site: very little use, because Luna is rectilinear on purpose.
@@ -3314,24 +3376,31 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="heading-pseudo" data-cap="heading-pseudo">
       <h2>
         <span>:heading <span class="mono">and :heading()</span></span>
-        <span class="stat trial">Safari 27 &middot; FF 142 flag &middot; Chrome no</span>
+        <span class="stat cross">Safari 27 &middot; FF 162 &middot; Chrome flag</span>
       </h2>
       <p class="note">
         Selectors&nbsp;5 adds <code>:heading</code> to match <code>h1</code> through
         <code>h6</code>, plus <code>:heading(2, 3)</code> to match specific levels.
         Safari&nbsp;27 (stable since 2026-09-14) ships <code>:heading</code> without
-        <code>:heading()</code>; Firefox gates it behind
-        <code>layout.css.heading-selector.enabled</code>, and Chrome lacks it.
-        Safari&nbsp;27.3 beta adds the HTML half (<code>headingoffset</code> and
-        <code>headingreset</code>), letting a container shift an embedded
-        <code>h1</code> to report as level&nbsp;3.
+        <code>:heading()</code>. Firefox&nbsp;162 (2026-12-08) ships both after
+        months behind <code>layout.css.heading-selector.enabled</code>, which makes
+        it 2-engine. Chrome lacks the selector.
+      </p>
+      <p class="note">
+        The HTML half, <code>headingoffset</code> and <code>headingreset</code>,
+        lets a container shift an embedded <code>h1</code> to report as
+        level&nbsp;3. It shipped in Safari&nbsp;27.3 and Firefox&nbsp;162, while
+        Chrome keeps it behind the experimental flag: Canary&nbsp;162 exposed
+        <code>headingOffset</code> only with that flag on, on 2026-12-19.
       </p>
       <p class="replaces">
         On the site: garage pages repeat <code>h1, h2, h3</code> across several rules
         because Luna styles headings as a family before changing their sizes. Because
         those stylesheets ship inline in the HTML, that repetition adds bytes to every
-        request. It's a small saving per rule across 15 garage pages, waiting on a 2nd
-        engine.
+        request. It's a small saving per rule across 15 garage pages. The selector
+        now clears the 2-engine bar, but a rule written with <code>:heading</code>
+        would drop every heading style in Chrome, so the list stays until Chrome
+        ships it.
       </p>
       <p class="unsupported">Your browser doesn't support <code>:heading</code>, so the selector doesn't match.</p>
     </section>
@@ -3496,7 +3565,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="import-text" data-cap="import-text">
       <h2>
         <span>Text module imports <span class="mono">with { type: &quot;text&quot; }</span></span>
-        <span class="stat cross">TC39 stage 3 &middot; Chrome 155 &middot; FF 153 &middot; Safari 27.3 beta</span>
+        <span class="stat cross">TC39 stage 3 &middot; Chrome 155 &middot; FF 153 &middot; Safari 27.3</span>
       </h2>
       <p class="note">
         Import attributes gave JSON modules <code>with { type: "json" }</code>, and
@@ -3508,7 +3577,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="note">
         Firefox&nbsp;153 shipped it by default, Chrome&nbsp;155 followed, and
-        Safari&nbsp;27.3 beta adds it.
+        Safari&nbsp;27.3 shipped it on 2026-12-14.
       </p>
       <p class="replaces">
         On the site: <code>/writing</code> stores posts as plain <code>.txt</code>
@@ -3519,7 +3588,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="replaces">
         It's tempting, though it couples content edits to Worker deploys. With Chrome,
-        Firefox, and Safari&nbsp;27.3 beta all supporting it by default, that coupling
+        Firefox, and Safari&nbsp;27.3 all supporting it by default, that coupling
         is the only open question.
       </p>
     </section>
@@ -3556,7 +3625,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="cross-doc-vt" data-cap="cross-doc-vt">
       <h2>
         <span>Cross-document transitions <span class="mono">@view-transition</span></span>
-        <span class="stat cross">Chrome 126 &middot; Safari 18.2 &middot; FF building</span>
+        <span class="stat cross">Chrome 126 &middot; Safari 18.2 &middot; FF 162</span>
       </h2>
       <p class="note">
         Add <code>@view-transition { navigation: auto }</code> to both pages and the
@@ -3573,8 +3642,10 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="replaces">
         By click time, activation is instant, so the transition spent ~200ms animating
-        a finished navigation. Firefox lacks the opt-in and cuts straight to the next
-        page, which is what I went back to.
+        a finished navigation. Cutting straight to the next page is what I went back
+        to. Firefox&nbsp;162 (2026-12-08) shipped the opt-in along with
+        <code>pageswap</code> and <code>pagereveal</code>, so all 3 engines now
+        support it; the reason for removing it hasn&apos;t changed.
       </p>
     </section>
 
@@ -3586,7 +3657,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </h2>
       <p class="note">
         <code>shape()</code> works like <code>path()</code> with percentages and any
-        CSS length unit, so the clip scales with its box. Safari&nbsp;27.3 beta also
+        CSS length unit, so the clip scales with its box. Safari&nbsp;27.3 also
         accepts <code>shape()</code> and <code>path()</code> in
         <code>shape-outside</code>, letting text wrap along the clipped outline. The
         pennant below uses 1 <code>clip-path: shape(&hellip;)</code> rule and stays
@@ -3627,20 +3698,20 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="css-function" data-cap="css-function">
       <h2>
         <span>@function <span class="mono">custom CSS functions</span></span>
-        <span class="stat cross">Chrome 139 &middot; Safari 27.3 beta &middot; FF no</span>
+        <span class="stat cross">Chrome 139 &middot; Safari 27.3 &middot; FF no</span>
       </h2>
       <p class="note">
         <code>@function</code> brings live, parameterized functions to CSS, like
         native Sass mixins:
         <code>@function --bevel(--l) { result: oklch(from var(--c) calc(l - var(--l)) c h) }</code>.
         Chrome&nbsp;139 shipped it, WebKit added it in Technology&nbsp;Preview&nbsp;249,
-        and <strong>Safari&nbsp;27.3 beta</strong> includes it. Firefox doesn't
-        support it yet.
+        and <strong>Safari&nbsp;27.3</strong> shipped it on 2026-12-14. Firefox&nbsp;162
+        doesn&apos;t support it.
       </p>
       <p class="replaces">
         On the site: the repeated <code>oklch(from &hellip; calc(l &minus; 0.19) &hellip;)</code>
         bevel math on every raised and sunken edge would collapse into 1 named
-        function. Safari&nbsp;27.3 beta adds a 2nd engine, yet without Firefox, bevels
+        function. Safari&nbsp;27.3 makes it 2-engine, yet without Firefox, bevels
         still need the longhand fallback.
       </p>
       <p class="unsupported">Your browser doesn't support <code>@function</code> yet.</p>
@@ -3722,9 +3793,18 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo shipped" id="speculation-rules" data-cap="speculation-rules">
       <h2>
         <span>Speculation Rules <span class="mono">prefetch / prerender</span></span>
-        <span class="stat chrome">Chrome &middot; Safari 26.2 (off) &middot; FF no</span>
+        <span class="stat cross">Chrome &middot; Safari 27.3 prefetch &middot; FF Nightly</span>
       </h2>
       <p class="ship-tag">✓ shipped on the site</p>
+      <p class="note">
+        <strong>Safari&nbsp;27.3</strong> (2026-12-14) turned on the
+        <code>prefetch</code> action after shipping it switched off since 26.2,
+        and Firefox Nightly has a partial build. Neither runs
+        <code>prerender</code>. The site&apos;s ruleset holds only a
+        <code>prerender</code> rule (<code>tools/photos/shell-data.ts</code>), so
+        Safari&nbsp;27.3 speculates nothing here yet. A separate
+        <code>prefetch</code> rule would give Safari the network half.
+      </p>
       <p class="note">
         A <code>&lt;script type="speculationrules"&gt;</code> JSON block tells the browser which
         links to prefetch or <em>prerender</em> before you click. The next page is already painted
@@ -3992,6 +4072,10 @@ navigation.addEventListener("navigate", (e) =&gt; {
         <code>sourceFunctionName</code>, <code>sourceCharPosition</code>, and
         <code>invokerType</code>. Entries also include <code>forcedStyleAndLayoutDuration</code>
         for layout thrash and <code>pauseDuration</code> for synchronous stalls.
+        Chrome&nbsp;158 added <code>forcedStyleDuration</code> and
+        <code>forcedLayoutDuration</code> beside it on script entries, so the 2 costs
+        read apart; stable Chrome&nbsp;159 exposed
+        <code>forcedLayoutDuration</code> on 2026-12-19.
       </p>
       <p class="note">
         Chrome&nbsp;123 shipped it in February&nbsp;2024, with no support in Safari or Firefox. It
@@ -4285,7 +4369,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="margin-trim" data-cap="margin-trim">
       <h2>
         <span>margin-trim</span>
-        <span class="stat cross">Safari 16.4 &middot; Chrome 155 &middot; FF no</span>
+        <span class="stat cross">Safari 16.4 &middot; Chrome 155 &middot; FF Nightly</span>
       </h2>
       <p class="note">
         <code>margin-trim</code> strips margins from a container's first and last children, so
@@ -4299,9 +4383,10 @@ navigation.addEventListener("navigate", (e) =&gt; {
         Edge&nbsp;153, and true in Chrome Beta&nbsp;155 and Edge Dev&nbsp;155.
       </p>
       <p class="note">
-        Firefox holds a positive position with no milestone. Safari&nbsp;27.3 beta narrowed its
+        Firefox holds a positive position with no milestone, though MDN compat data
+        8.1.14 lists it in Nightly (<a href="https://bugzil.la/2051240" rel="external">bug&nbsp;2051240</a>). Safari&nbsp;27.3 narrowed its
         implementation after a CSSWG resolution. <code>margin-trim</code> <span class="claim" data-claim="horizon-margin-trim-grid" title="Verified 2026-11-12: stated at the last edit to the card, commit e1c69d79">now applies</span> only to block
-        and multi-column boxes (grid dropped in 27.3 beta; flex dropped in
+        and multi-column boxes (grid dropped in 27.3; flex dropped in
         Technology&nbsp;Preview&nbsp;251).
       </p>
       <div class="mt-grid">
@@ -4442,7 +4527,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="supports-at-rule" data-cap="supports-at-rule">
       <h2>
         <span>@supports at-rule() <span class="mono">+ named-feature()</span></span>
-        <span class="stat cross">Chrome 148 &middot; FF 157 &middot; Safari 27.3 beta</span>
+        <span class="stat cross">Chrome 148 &middot; FF 157 &middot; Safari 27.3</span>
       </h2>
       <p class="note">
         <code>@supports</code> has tested property-value pairs and selectors for years, yet it
@@ -4467,7 +4552,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="replaces">
         Showing "no" beats faking a positive check, and <code>at-rule()</code> can turn some of
         those into real answers. Firefox&nbsp;157 shipped <code>at-rule()</code> on 2026-09-29, and
-        Safari&nbsp;27.3 beta adds both halves.
+        Safari&nbsp;27.3 adds both halves.
       </p>
       <p class="replaces">
         Stable Chrome and Firefox ship <code>at-rule()</code>, while stable Chrome also ships
@@ -4770,7 +4855,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="attr-type" data-cap="attr-type">
       <h2>
         <span>attr() <span class="mono">with type() outside content</span></span>
-        <span class="stat cross">Chrome 133 &middot; FF 155 &middot; Safari 27.3 beta</span>
+        <span class="stat cross">Chrome 133 &middot; FF 155 &middot; Safari 27.3</span>
       </h2>
       <p class="note">
         Since CSS&nbsp;2, <code>attr()</code> only worked inside <code>content</code>
@@ -4791,8 +4876,8 @@ navigation.addEventListener("navigate", (e) =&gt; {
         Our histograms in photo tooltips and <a href="/garage/dyno">dyno</a> charts
         <span class="claim" data-claim="horizon-bars-need-js" title="Verified 2026-11-12: stated at the last edit to the card, commit e1c69d79">are the last bars</span> that need JS to write heights into <code>style</code>
         attributes. Typed <code>attr()</code> lets the server emit pure markup that
-        lays out without scripts. Firefox&nbsp;155 and Safari&nbsp;27.3 beta both
-        support it, though stable Safari still needs the JS fallback.
+        lays out without scripts. Since Safari&nbsp;27.3 (2026-12-14), all 3
+        engines support it, so the JS fallback only serves older browsers.
       </p>
       <p class="unsupported">Typed <code>attr()</code> isn't supported here, so the bars fall back to their 8px default height.</p>
     </section>
@@ -4801,13 +4886,13 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="text-decoration-inset" data-cap="text-decoration-inset">
       <h2>
         <span>text-decoration-inset</span>
-        <span class="stat cross">Firefox 146 &middot; Chrome 157 &middot; Safari 27.3 beta</span>
+        <span class="stat cross">Firefox 146 &middot; Chrome 157 &middot; Safari 27.3</span>
       </h2>
       <p class="note">
         <code>text-decoration-inset</code> trims an underline inward from both ends
         so it clears descenders and edge padding. <strong>Gecko shipped it first</strong>
         in Firefox&nbsp;146, and Chrome&nbsp;157 followed on 2026-11-03 (per MDN
-        compat data). Safari&nbsp;27.3 beta adds it too, with percentage insets from
+        compat data). Safari&nbsp;27.3 adds it too, with percentage insets from
         Technology&nbsp;Preview&nbsp;252.
       </p>
       <p class="note">
@@ -4817,7 +4902,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         <code>:has-slotted</code>, and string <code>text-overflow</code> (in
         Firefox since version&nbsp;9).
       </p>
-      <p class="s8-tdi">An <u>inset underline</u> stops short of the word's edges (Firefox&nbsp;146+, Chrome&nbsp;157+, Safari&nbsp;27.3 beta).</p>
+      <p class="s8-tdi">An <u>inset underline</u> stops short of the word's edges (Firefox&nbsp;146+, Chrome&nbsp;157+, Safari&nbsp;27.3).</p>
       <p class="replaces">
         This is minor polish for Notepad and folder-index links, where underlines
         <span class="claim" data-claim="horizon-underline-butts-punctuation" title="Verified 2026-08-10: stated when the card was written, commit 375c7a3c">currently</span> touch adjacent punctuation. It can ship as progressive enhancement
@@ -5139,7 +5224,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="inherit-fn" data-cap="inherit-fn">
       <h2>
         <span>CSS inherit() <span class="mono">/ inherit(--x)</span></span>
-        <span class="stat trial">Safari 27.3 beta &middot; Chrome flag &middot; FF no</span>
+        <span class="stat trial">Safari 27.3 &middot; Chrome flag &middot; FF Nightly</span>
       </h2>
       <p class="note">
         <code>inherit(--x)</code> reads a parent element's computed custom property,
@@ -5151,9 +5236,10 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="note">
         Chromium filed its intent to prototype on 2025-10-14, gating custom-property
         support behind Chrome's Experimental Web Platform features flag
-        (<code>experimental</code>) with no chromestatus milestone. Firefox tracks
-        it in bug 1703986, while Technology&nbsp;Preview&nbsp;251 and
-        <strong>Safari&nbsp;27.3 beta</strong> include it. The
+        (<code>experimental</code>) with no chromestatus milestone. Firefox Nightly
+        has it (<a href="https://bugzil.la/2091710" rel="external">bug&nbsp;2091710</a>),
+        and <strong>Safari&nbsp;27.3</strong> shipped it on 2026-12-14 after
+        Technology&nbsp;Preview&nbsp;251. The
         <a href="https://github.com/web-platform-tests/interop/issues/1453" rel="external">Interop&nbsp;2027 proposal</a>
         points to the WPT <code>inherit-function</code> tests.
       </p>
@@ -5175,14 +5261,14 @@ navigation.addEventListener("navigate", (e) =&gt; {
         tree, which already indents nested levels using plain <code>ul</code>
         margins (15px per level).
       </p>
-      <p class="unsupported"><code>inherit()</code> isn't enabled here (expected outside Safari&nbsp;27.3 beta and Chrome with the experimental flag), so the 3 boxes sit flush left.</p>
+      <p class="unsupported"><code>inherit()</code> isn't enabled here (expected outside Safari&nbsp;27.3 and Chrome with the experimental flag), so the 3 boxes sit flush left.</p>
     </section>
 
     <!-- ───────────────────── ident() ───────────────────── -->
     <section class="demo" id="ident-fn" data-cap="ident-fn">
       <h2>
         <span>CSS ident() <span class="mono">/ ident(&quot;item-&quot; 1)</span></span>
-        <span class="stat trial">Safari 27.3 beta &middot; Chromium test flag &middot; FF no</span>
+        <span class="stat trial">Safari 27.3 &middot; FF 163 beta &middot; Chromium test flag</span>
       </h2>
       <p class="note">
         <code>ident()</code> builds a CSS identifier from strings, integers, and
@@ -5193,13 +5279,13 @@ navigation.addEventListener("navigate", (e) =&gt; {
         from CSS Values&nbsp;5, the same family as <code>var()</code>.
       </p>
       <p class="note">
-        <strong>Safari&nbsp;27.3 beta</strong> leads after Technology&nbsp;Preview&nbsp;251
+        <strong>Safari&nbsp;27.3</strong> leads after Technology&nbsp;Preview&nbsp;251
         added it, paired with the
         <a href="https://github.com/web-platform-tests/interop/issues/1452" rel="external">Interop&nbsp;2027 proposal</a>
         and WPT <code>ident-function</code> tests. Chromium's flag (intent
         2025-05-13) stays at <code>status: "test"</code>, 1 rung below Experimental
-        Web Platform features, with no Chrome channel or milestone. Firefox is still
-        on open bug 1942078.
+        Web Platform features, with no Chrome channel or milestone. MDN compat data
+        8.1.14 lists it for Firefox&nbsp;163, in beta until 2027-01-12.
       </p>
       <p class="replaces">
         <code>/garage/tooltips</code> names its 3 anchor slots by hand:
@@ -5438,13 +5524,13 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="object-view-box" data-cap="object-view-box">
       <h2>
         <span>object-view-box <span class="mono">/ crop a replaced element</span></span>
-        <span class="stat cross">Chrome 104 &middot; Safari 27.3 beta &middot; FF no</span>
+        <span class="stat cross">Chrome 104 &middot; Safari 27.3 &middot; FF no</span>
       </h2>
       <p class="note">
         <code>object-view-box</code> crops and zooms an <code>img</code>, <code>video</code>, or <code>canvas</code> to an inset region: <code>inset(25% 20% 15% 0%)</code> scales that rectangle to fill the box. Otherwise, you need an <code>overflow: hidden</code> wrapper around a scaled image, or a separate cropped file.
       </p>
       <p class="note">
-        Chrome&nbsp;104 shipped it in 2022. Safari Technology Preview&nbsp;251 added it on 2026-08-26, Safari&nbsp;27 shipped without it, and <strong>Safari&nbsp;27.3 beta</strong> adds it after 4 years. Technology&nbsp;Preview&nbsp;256 also extends it to SVG documents in <code>&lt;embed&gt;</code> and <code>&lt;object&gt;</code>.
+        Chrome&nbsp;104 shipped it in 2022. Safari Technology Preview&nbsp;251 added it on 2026-08-26, Safari&nbsp;27 shipped without it, and <strong>Safari&nbsp;27.3</strong> adds it after 4 years. Technology&nbsp;Preview&nbsp;256 also extends it to SVG documents in <code>&lt;embed&gt;</code> and <code>&lt;object&gt;</code>.
       </p>
       <p class="note">
         Firefox has no BCD support entry, and the <a href="https://github.com/web-platform-tests/interop/issues/1385" rel="external">Interop&nbsp;2027 proposal</a> resubmits last year's unselected pitch. Below is the same SVG twice, with <code>object-view-box: inset(0 50% 50% 0)</code> on the 2nd:
@@ -5456,20 +5542,20 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="replaces">
         On the site: the photo pipeline squares every photo at encode time, baking each homepage crop into its own files (<code>object-fit: cover</code> only trims sub-pixel rounding). <code>object-view-box</code> could show a zoomed detail straight from the file that the grid already loaded. Even with 2 engines on board, Firefox would show the whole frame, so we'll keep the baked crops.
       </p>
-      <p class="unsupported">No <code>object-view-box</code> support here (expected outside Chrome and Safari&nbsp;27.3 beta), so the 2nd image shows the whole square.</p>
+      <p class="unsupported">No <code>object-view-box</code> support here (expected outside Chrome and Safari&nbsp;27.3), so the 2nd image shows the whole square.</p>
     </section>
 
     <!-- ───────────────────── line-clamp ───────────────────── -->
     <section class="demo" id="line-clamp" data-cap="line-clamp">
       <h2>
         <span>line-clamp <span class="mono">/ unprefixed</span></span>
-        <span class="stat trial">Chrome/FF flag &middot; Safari TP</span>
+        <span class="stat trial">Chrome 162 planned &middot; FF Nightly &middot; Safari TP</span>
       </h2>
       <p class="note">
         Unprefixed <code>line-clamp: 3</code> trims a block to 3 lines with an ellipsis, and <code>block-ellipsis</code> sets custom end text. Sites still write the legacy recipe: <code>display: -webkit-box</code>, <code>-webkit-box-orient: vertical</code>, <code>-webkit-line-clamp</code>, and <code>overflow: hidden</code>. That recipe works across all 3 engines because they still carry the 2009 flexbox model.
       </p>
       <p class="note">
-        No stable browser ships unprefixed <code>line-clamp</code> yet: Chrome and Firefox keep it behind flags, while Safari Technology Preview shipped fixes in releases 251 and 252. Release&nbsp;256 (2026-11-05) added <code>continue: collapse</code>, which the <code>line-clamp</code> shorthand now sets. Safari&nbsp;27.3 beta also dropped the non-standard percentage value from <code>-webkit-line-clamp</code>.
+        No stable browser ships unprefixed <code>line-clamp</code> yet. Chrome lists it as on by default in <a href="https://chromestatus.com/feature/4885575595458560" rel="external">162</a>, but Canary&nbsp;162.0.8225.0 still answered <code>CSS.supports("line-clamp: 2")</code> with false on 2026-12-19, and true only with the experimental flag on. MDN compat data 8.1.14 lists Firefox in Nightly, while Safari Technology Preview shipped fixes in releases 251 and 252. Release&nbsp;256 (2026-11-05) added <code>continue: collapse</code>, which the <code>line-clamp</code> shorthand now sets. Safari&nbsp;27.3 also dropped the non-standard percentage value from <code>-webkit-line-clamp</code>.
       </p>
       <p class="note">
         Safari&nbsp;18.2 exposed unprefixed <code>line-clamp</code> by accident before 18.4 pulled it. After 2022, 2025, and 2026, this <a href="https://github.com/web-platform-tests/interop/issues/1379" rel="external">Interop&nbsp;2027 proposal</a> is its 4th attempt. Below is the legacy recipe clamped to 2 lines, followed by <code>line-clamp: 2</code> alone:
@@ -5488,13 +5574,13 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="justify-self-block">
       <h2>
         <span>justify-self in block layout <span class="mono">/ justify-items too</span></span>
-        <span class="stat cross">Chrome 130 &middot; Safari 27.3 beta &middot; FF no</span>
+        <span class="stat cross">Chrome 130 &middot; Safari 27.3 &middot; FF no</span>
       </h2>
       <p class="note">
         <code>justify-self</code> and <code>justify-items</code> have long worked on grid items and absolutely positioned boxes. CSS Align&nbsp;3 extends them to ordinary block-level boxes, letting <code>justify-self: center</code> do the same centering job as <code>margin-inline: auto</code>.
       </p>
       <p class="note">
-        Chrome&nbsp;130 shipped it in 2024. Safari Technology Preview&nbsp;249 added it on 2026-07-29, and Safari&nbsp;27.3 beta includes block-level <code>justify-self</code>. Firefox still tracks it in open bug 1930584, and the <a href="https://github.com/web-platform-tests/interop/issues/1360" rel="external">Interop&nbsp;2027 proposal</a> repeats last year's 25-vote pitch.
+        Chrome&nbsp;130 shipped it in 2024. Safari Technology Preview&nbsp;249 added it on 2026-07-29, and Safari&nbsp;27.3 includes block-level <code>justify-self</code>. Firefox still tracks it in open bug 1930584, and the <a href="https://github.com/web-platform-tests/interop/issues/1360" rel="external">Interop&nbsp;2027 proposal</a> repeats last year's 25-vote pitch.
       </p>
       <p class="note">
         Feature detection can't catch this because every engine already parses <code>justify-self: center</code> for grid layout. Check the bar below: it sits centered if your browser supports block-level <code>justify-self</code>.
@@ -5720,13 +5806,13 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="link-params" data-cap="link-params">
       <h2>
         <span>CSS linked parameters <span class="mono">/ link-parameters &middot; param()</span></span>
-        <span class="stat trial">FF Nightly &middot; Safari TP 254 &middot; Chrome no</span>
+        <span class="stat trial">FF Nightly &middot; Safari TP 254 &middot; Chrome flag</span>
       </h2>
       <p class="note">
         CSS linked parameters pass custom properties into external SVGs so 1 icon file can take page colors like inline SVG does. There are 3 spellings: <code>link-parameters: param(--color, blue)</code> on <code>&lt;img&gt;</code>, a <code>#:~:param(--color,blue)</code> URL fragment, and <code>url(&quot;icon.svg&quot;, param(--color, blue))</code> in CSS. Inside, the SVG reads <code>var(--color)</code>.
       </p>
       <p class="note">
-        MDN's compat data lists Firefox as preview-only (Nightly), with <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=1812163" rel="external">bug&nbsp;1812163</a> still open. Safari Technology&nbsp;Preview&nbsp;254 (2026-10-08) added <code>link-parameters</code> and <code>param()</code>, while Chrome hasn't shipped them.
+        MDN's compat data lists Firefox as preview-only (Nightly), with <a href="https://bugzilla.mozilla.org/show_bug.cgi?id=1812163" rel="external">bug&nbsp;1812163</a> still open. Safari Technology&nbsp;Preview&nbsp;254 (2026-10-08) added <code>link-parameters</code> and <code>param()</code>. Chrome&nbsp;162 opens a <a href="https://chromestatus.com/feature/5095153430822912" rel="external">developer trial</a> behind a flag; on 2026-12-19, Canary&nbsp;162.0.8225.0 accepted <code>link-parameters: none</code> only with the experimental flag on.
       </p>
       <p class="note">
         Current workarounds listed in the <a href="https://github.com/web-platform-tests/interop/issues/1346" rel="external">Interop&nbsp;2027 proposal</a> include inlining every icon, using <code>&lt;svg&gt;&lt;use&gt;</code>, and painting colors through <code>mask-image</code>.
@@ -6138,8 +6224,10 @@ navigation.addEventListener("navigate", (e) =&gt; {
         Baseline in February&nbsp;2026. The
         <a href="https://github.com/web-platform-tests/interop/issues/1465" rel="external">Interop&nbsp;2027 proposal</a>
         targets 20 to 50 failing WPT tests per engine; Firefox's main miss is a tentative
-        <code>fromLiteral</code> test that no browser ships yet. Ask this browser which
-        type each sink takes:
+        <code>fromLiteral</code> test that no browser ships yet. Chrome&nbsp;162 opens an
+        <a href="https://chromestatus.com/feature/5199775795380224" rel="external">origin trial</a>
+        that lets <code>&lt;iframe csp&gt;</code> require Trusted Types inside an embedded
+        document. Ask this browser which type each sink takes:
       </p>
       <p><button class="xp-button" id="ic-tt-go" type="button">Read the sink map</button></p>
       <div class="ic-out" id="ic-tt-out">Click to query trustedTypes for 4 sinks.</div>
@@ -6226,6 +6314,12 @@ navigation.addEventListener("navigate", (e) =&gt; {
         only on pages that request it. The chip checks
         <code>&quot;Profiler&quot; in window</code> to detect the API. Try calling the
         constructor on this page, which doesn't send that header:
+      </p>
+      <p class="note">
+        Chrome&nbsp;162 adds an optional <code>marker</code> to each sample naming
+        what the browser was doing (script, gc, style, layout, paint, or other),
+        so a gap between JavaScript stacks gets a cause
+        (<a href="https://chromestatus.com/feature/5201297767792640" rel="external">chromestatus</a>).
       </p>
       <p><button class="xp-button" id="ic-prof-go" type="button">new Profiler()</button></p>
       <div class="ic-out" id="ic-prof-out">Click to try starting a profiler on this page.</div>
@@ -6323,7 +6417,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
     <section class="demo" id="import-maps-multi">
       <h2>
         <span>Multiple import maps <span class="mono">/ &lt;script type=&quot;importmap&quot;&gt; &times; n</span></span>
-        <span class="stat cross">Chrome 133 &middot; Safari 18.4 &middot; FF flag</span>
+        <span class="stat cross">Chrome 133 &middot; Safari 18.4 &middot; FF 162</span>
       </h2>
       <p class="note">
         Import maps originally allowed only 1 map per document, placed before any module
@@ -6334,8 +6428,9 @@ navigation.addEventListener("navigate", (e) =&gt; {
         The
         <a href="https://github.com/web-platform-tests/interop/issues/1399" rel="external">Interop&nbsp;2027 proposal</a>
         cites Shopify storefronts where multiple teams assemble code on 1 page.
-        Chrome&nbsp;133 and Safari&nbsp;18.4 ship multi-map merging; Firefox has kept it
-        behind <code>dom.multiple_import_maps.enabled</code> since&nbsp;150.
+        Chrome&nbsp;133 and Safari&nbsp;18.4 ship multi-map merging, and Firefox&nbsp;162
+        (2026-12-08) turned it on after 12 releases behind
+        <code>dom.multiple_import_maps.enabled</code>.
         Chrome&nbsp;154 passes 11 of 12 WPT subtests (2026-10-06 run), Safari&nbsp;27
         passes 10, and Firefox&nbsp;157 passes 6.
       </p>
@@ -6648,7 +6743,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
         <li><code>&lt;use href=&quot;icons.svg&quot;&gt;</code> without a <code>#fragment</code>: Chrome&nbsp;137 and Safari&nbsp;27 (per WebKit's release notes) ship it; Firefox lacks support.</li>
         <li><code>context-fill</code> and <code>context-stroke</code> paint markers or <code>&lt;use&gt;</code> copies in the referrer's color: Chrome&nbsp;124 and Firefox&nbsp;111 ship both, and WebKit marks them unimplemented. <a href="https://github.com/WebKit/standards-positions/issues/331" rel="external" class="wk non">WebKit: no position</a></li>
         <li>SVG filters ship in all 3 engines but diverge on details, such as CSS <code>filter</code> on SVG elements (Chrome&nbsp;89 and Firefox&nbsp;35 support it; Safari ignores it).</li>
-        <li><code>getPathData()</code> and <code>setPathData()</code>: Firefox&nbsp;137 ships both; Chrome targets the structured path data API for <a href="https://chromestatus.com/feature/4787972240179200" rel="external">159</a>.</li>
+        <li><code>getPathData()</code> and <code>setPathData()</code>: Firefox&nbsp;137 ships both. Chrome first targeted 159, then moved the structured path data API to <a href="https://chromestatus.com/feature/4787972240179200" rel="external">162</a>; on 2026-12-19, Canary&nbsp;162.0.8225.0 exposed it only with the experimental flag on.</li>
       </ul>
       <p class="note">The dots below use <code>fill=&quot;context-stroke&quot;</code>, so each row should match its line's color:</p>
       <svg class="id-ctx" viewBox="0 0 240 44" width="240" height="44" role="img" aria-label="2 lines whose end markers take the line color through context-stroke">
@@ -7070,7 +7165,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       </p>
       <p class="note">
         <code>ImageDecoder</code> trails in Chrome&nbsp;94, Firefox&nbsp;133, and
-        Safari&nbsp;27.3 beta. The
+        Safari&nbsp;27.3. The
         <a href="https://github.com/web-platform-tests/interop/issues/1378" rel="external">Interop&nbsp;2027 proposal</a>
         reports crashes and memory leaks on mobile WebKit. Safari&nbsp;26.4 and 27 each
         fixed a <code>VideoDecoder</code> bug that emitted frames out of order.
@@ -7135,6 +7230,9 @@ navigation.addEventListener("navigate", (e) =&gt; {
         I pulled engine versions per feature from MDN&apos;s browser-compat-data 8.1.5 and web-features 3.41.0 (both published 2026-10-08). On 2026-10-30, I diffed 8.1.5 against 8.1.7 (2026-10-22) and updated 5 rows: <code>random()</code> reached 2 engines, while <code>scroll-snap-type: pair</code> and <code>focusgroup</code> each reached 1. HTML insertion methods also landed in Chrome&nbsp;157 beta, and speculation rules landed in Firefox Nightly.
       </p>
       <p class="note">
+        On 2026-12-19, I diffed 8.1.7 against 8.1.14 (2026-12-17) and moved 20 rows. 4 reached all 3 engines: <code>@supports at-rule()</code> and Temporal through Safari&nbsp;27.3, <code>random()</code> through Firefox&nbsp;161, and multiple import maps through Firefox&nbsp;162. 8 more reached a 2nd engine, most through Safari&nbsp;27.3 (2026-12-14). The <code>margin-trim</code> row had read &quot;Chrome no&quot; since 10-08, although its card listed Chrome&nbsp;155. Compat data now covers <code>inherit()</code>, <code>ident()</code>, and hidden-iframe media pausing.
+      </p>
+      <p class="note">
         Beta versions stay labeled as beta and don&apos;t count toward a row&apos;s group. &quot;Bug list&quot; rows already ship in all 3 engines, so those proposals track where engines disagree.
       </p>
       <p class="note">
@@ -7146,14 +7244,18 @@ navigation.addEventListener("navigate", (e) =&gt; {
             <tr><th>proposal</th><th>stable engines</th><th>you</th></tr>
           </thead>
           <tbody>
-          <tr class="i27-g"><th colspan="3">Ships in all 3 engines (7)</th></tr>
+          <tr class="i27-g"><th colspan="3">Ships in all 3 engines (11)</th></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1465" rel="external">Trusted Types</a> <a class="c" href="#trusted-types">&uarr;&nbsp;card</a><br><span class="s">Requires input to pass through a sanitizer policy before reaching any DOM API that could execute it.</span></td><td><span class="y">Chrome&nbsp;83</span> <span class="y">Firefox&nbsp;148</span> <span class="y">Safari&nbsp;26</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1460" rel="external">Improve CSS <code>sibling-&#8288;count()</code> and <code>sibling-&#8288;index()</code> functions interop.</a> <a class="c" href="#css-if">&uarr;&nbsp;card</a><br><span class="s">Fixes the remaining cross-engine test failures.</span></td><td><span class="y">Chrome&nbsp;138</span> <span class="y">Firefox&nbsp;154</span> <span class="y">Safari&nbsp;26.2</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1447" rel="external">WebVTT</a> <a class="c" href="#webvtt">&uarr;&nbsp;card</a><br><span class="s">Loads caption files via <code>&lt;track&gt;</code>, while <code>VTTCue</code> creates or updates timed cues from script.</span></td><td><span class="y">Chrome&nbsp;23</span> <span class="y">Firefox&nbsp;31</span> <span class="y">Safari&nbsp;6</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1446" rel="external">CSS <code>@counter-&#8288;style</code></a> <a class="c" href="#counter-style">&uarr;&nbsp;card</a><br><span class="s">Defines custom counter styles for list items, like a custom sequence of symbols.</span></td><td><span class="y">Chrome&nbsp;91</span> <span class="y">Firefox&nbsp;33</span> <span class="y">Safari&nbsp;17</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1434" rel="external">CSS <code>@supports&nbsp;at-&#8288;rule()</code></a> <a class="c" href="#supports-at-rule">&uarr;&nbsp;card</a><br><span class="s">Checks whether the browser supports a given CSS at-rule.</span></td><td><span class="y">Chrome&nbsp;148</span> <span class="y">Firefox&nbsp;157</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1399" rel="external">Multiple import maps</a> <a class="c" href="#import-maps-multi">&uarr;&nbsp;card</a><br><span class="s">Supports multiple import maps per document and lets modules load before unrelated maps.</span></td><td><span class="y">Chrome&nbsp;133</span> <span class="y">Firefox&nbsp;162</span> <span class="y">Safari&nbsp;18.4</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1387" rel="external"><code>ariaNotify()</code></a> <a class="c" href="#aria-notify">&uarr;&nbsp;card</a><br><span class="s">Tells assistive technology, such as a screen reader, to announce a message.</span></td><td><span class="y">Chrome&nbsp;141</span> <span class="y">Firefox&nbsp;150</span> <span class="y">Safari&nbsp;27</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1381" rel="external">JavaScript <code>Temporal</code></a> <a class="c" href="#temporal">&uarr;&nbsp;card</a><br><span class="s">Replaces <code>Date</code> with an immutable, time-zone-aware date and time API.</span></td><td><span class="y">Chrome&nbsp;144</span> <span class="y">Firefox&nbsp;139</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1378" rel="external">Improve interoperability of the WebCodecs API</a> <a class="c" href="#webcodecs">&uarr;&nbsp;card</a><br><span class="s">Gives script low-level access to individual video frames and audio sample chunks.</span></td><td><span class="y">Chrome&nbsp;94</span> <span class="y">Firefox&nbsp;130</span> <span class="y">Safari&nbsp;26</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1361" rel="external">CSS <code>AccentColor</code> system color reflects <code>accent-&#8288;color</code></a> <a class="c" href="#accent-color">&uarr;&nbsp;card</a><br><span class="s">Exposes the resolved <code>accent-&#8288;color</code> so custom form controls can match native ones.</span></td><td><span class="y">Chrome&nbsp;149</span> <span class="y">Firefox&nbsp;103</span> <span class="y">Safari&nbsp;16.5</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1354" rel="external">CSS <code>random()</code> function</a> <a class="c" href="#css-random">&uarr;&nbsp;card</a><br><span class="s">Picks a random CSS numeric value inside a given range.</span></td><td><span class="y">Chrome&nbsp;156</span> <span class="y">Firefox&nbsp;161</span> <span class="y">Safari&nbsp;26.2</span></td><td>&hellip;</td></tr>
           <tr class="i27-g"><th colspan="3">Ships in all 3 engines; proposal is a bug list (8)</th></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1441" rel="external">Preserve history state after cross-document navigation</a> <a class="c" href="#nav-state">&uarr;&nbsp;card</a><br><span class="s">Some browsers discard <code>history.state</code> after cross-document navigations, but keep it for same-document navigations.</span></td><td><span class="n">bug list</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1427" rel="external">Improve interoperability of pointer events on touch devices</a> <a class="c" href="#pointer-touch">&uarr;&nbsp;card</a></td><td><span class="y">Chrome&nbsp;55</span> <span class="y">Firefox&nbsp;59</span> <span class="y">Safari&nbsp;13</span></td><td>&hellip;</td></tr>
@@ -7163,34 +7265,41 @@ navigation.addEventListener("navigate", (e) =&gt; {
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1390" rel="external">Improve <code>createImageBitmap()</code> resizing and cropping</a> <a class="c" href="#bitmap-resize">&uarr;&nbsp;card</a><br><span class="s">Aligns resizing, cropping, and thumbnailing quality when creating an <code>ImageBitmap</code>.</span></td><td><span class="y">Chrome&nbsp;59</span> <span class="y">Firefox&nbsp;98</span> <span class="y">Safari&nbsp;17.2</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1386" rel="external">JavaScript modules in more contexts</a> <a class="c" href="#modules-contexts">&uarr;&nbsp;card</a><br><span class="s">Supports <code>&lt;script&nbsp;type=&quot;module&quot;&gt;</code> in XHTML and SVG documents, plus module background scripts in extensions.</span></td><td><span class="y">Chrome&nbsp;61</span> <span class="y">Firefox&nbsp;60</span> <span class="y">Safari&nbsp;11</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1334" rel="external">Correct handling of powerless and missing color components</a> <a class="c" href="#color-none">&uarr;&nbsp;card</a><br><span class="s">Fixes <code>none</code> and powerless components in <code>color-&#8288;mix()</code>, relative color syntax, and gradients.</span></td><td><span class="n">bug list</span></td><td>&hellip;</td></tr>
-          <tr class="i27-g"><th colspan="3">Ships in 2 engines (22)</th></tr>
+          <tr class="i27-g"><th colspan="3">Ships in 2 engines (26)</th></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1469" rel="external">Targeted SVG improvements</a> <a class="c" href="#svg-targeted">&uarr;&nbsp;card</a><br><span class="s">SVG filters, <code>context-&#8288;fill</code>/<code>context-&#8288;stroke</code>, <code>&lt;use&gt;</code> without a fragment, and path data APIs.</span></td><td><span class="y">Chrome&nbsp;124</span> <span class="y">Firefox&nbsp;111</span> <span class="n">Safari&nbsp;no</span> <span class="k">(status shown: context-fill/stroke)</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1467" rel="external">Brotli support in <code>CompressionStream</code> and <code>DecompressionStream</code></a> <a class="c" href="#brotli-stream">&uarr;&nbsp;card</a></td><td><span class="n">Chrome&nbsp;no</span> <span class="y">Firefox&nbsp;147</span> <span class="y">Safari&nbsp;18.4</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1466" rel="external">JavaScript CSS module imports</a> <a class="c" href="#css-modules">&uarr;&nbsp;card</a><br><span class="s">Loads CSS files as constructable stylesheets via <code>import&nbsp;…&nbsp;with&nbsp;{&nbsp;type:&nbsp;&quot;css&quot;&nbsp;}</code>.</span></td><td><span class="y">Chrome&nbsp;123</span> <span class="y">Firefox&nbsp;147</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1457" rel="external">CSS anchor positioning with transforms and animations</a> <a class="c" href="#anchor-positioning">&uarr;&nbsp;card</a><br><span class="s">Anchor-positioned elements track transforms on their anchors, and changes to <code>anchor()</code> values trigger transitions.</span></td><td><span class="y">Chrome&nbsp;144</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;27</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1450" rel="external">CSS <code>baseline-&#8288;source</code> property</a> <a class="c" href="#baseline-source">&uarr;&nbsp;card</a><br><span class="s">Picks which baseline aligns multi-line inline boxes with surrounding text.</span></td><td><span class="y">Chrome&nbsp;111</span> <span class="y">Firefox&nbsp;115</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1434" rel="external">CSS <code>@supports&nbsp;at-&#8288;rule()</code></a> <a class="c" href="#supports-at-rule">&uarr;&nbsp;card</a><br><span class="s">Checks whether the browser supports a given CSS at-rule.</span></td><td><span class="y">Chrome&nbsp;148</span> <span class="y">Firefox&nbsp;157</span> <span class="b">Safari&nbsp;preview</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1444" rel="external">CSS <code>margin-&#8288;trim</code></a> <a class="c" href="#margin-trim">&uarr;&nbsp;card</a><br><span class="s">Trims child margins where they touch the container&apos;s edges.</span></td><td><span class="y">Chrome&nbsp;155</span> <span class="b">Firefox&nbsp;preview</span> <span class="y">Safari&nbsp;16.4</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1432" rel="external">CSS <code>symbols()</code> function</a> <a class="c" href="#symbols-fn">&uarr;&nbsp;card</a><br><span class="s">Defines a counter style inline (for example in <code>list-&#8288;style</code>) with no separate <code>@counter-&#8288;style</code> block.</span></td><td><span class="y">Chrome&nbsp;155</span> <span class="y">Firefox&nbsp;35</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1428" rel="external">Media Session <code>togglecamera</code>, <code>togglemicrophone</code>, and <code>voiceactivity</code> actions</a> <a class="c" href="#media-toggles">&uarr;&nbsp;card</a><br><span class="s">Exposes camera, mic, and voice-activity controls in OS UI and hardware, such as picture-in-picture mute buttons.</span></td><td><span class="y">Chrome&nbsp;93</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;18.4</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1417" rel="external">WebDriver BiDi</a> <a class="c" href="#webdriver-bidi">&uarr;&nbsp;card</a><br><span class="s">Extends classic WebDriver with bidirectional messages for browser automation.</span></td><td><span class="y">Chrome&nbsp;126</span> <span class="y">Firefox&nbsp;117</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1413" rel="external">Scheduler API</a> <a class="c" href="#scheduler-yield">&uarr;&nbsp;card</a><br><span class="s">Chunks up main-thread work and yields back to user input or higher-priority tasks.</span></td><td><span class="y">Chrome&nbsp;129</span> <span class="y">Firefox&nbsp;142</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1412" rel="external">HTML <code>headingoffset</code> and <code>headingreset</code> attributes</a> <a class="c" href="#heading-pseudo">&uarr;&nbsp;card</a><br><span class="s">Shifts the heading level of descendant <code>&lt;h1&gt;</code> to <code>&lt;h6&gt;</code> elements, and adds the CSS <code>:heading()</code> pseudo-class.</span></td><td><span class="b">Chrome&nbsp;flag</span> <span class="y">Firefox&nbsp;162</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1409" rel="external">Keyboard lock in <code>requestFullscreen()</code></a> <a class="c" href="#fullscreen-kbd-lock">&uarr;&nbsp;card</a><br><span class="s">Lets fullscreen pages (like games) keep Escape from exiting fullscreen and capture reserved shortcuts.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="y">Firefox&nbsp;151</span> <span class="y">Safari&nbsp;26.4</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1400" rel="external"><code>103&nbsp;Early&nbsp;Hints</code> preloading</a> <a class="c" href="#early-hints">&uarr;&nbsp;card</a><br><span class="s">Lets browsers preconnect and preload assets while the server still builds the page, with consistent resource timing entries.</span></td><td><span class="y">Chrome&nbsp;103</span> <span class="y">Firefox&nbsp;123</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1399" rel="external">Multiple import maps</a> <a class="c" href="#import-maps-multi">&uarr;&nbsp;card</a><br><span class="s">Supports multiple import maps per document and lets modules load before unrelated maps.</span></td><td><span class="y">Chrome&nbsp;133</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;18.4</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1398" rel="external"><code>requestIdleCallback</code></a> <a class="c" href="#idle-callback">&uarr;&nbsp;card</a><br><span class="s">Queues low-priority work for idle browser time, at frame end or when the user is inactive.</span></td><td><span class="y">Chrome&nbsp;47</span> <span class="y">Firefox&nbsp;55</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1393" rel="external">Customizable/stylable <code>&lt;select&gt;</code></a> <a class="c" href="#base-select">&uarr;&nbsp;card</a><br><span class="s">Styles the button, selected value, picker popup, and options with plain CSS.</span></td><td><span class="y">Chrome&nbsp;135</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;27</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1391" rel="external">CSS <code>box-&#8288;decoration-&#8288;break</code> without a vendor prefix</a> <a class="c" href="#box-decoration-break">&uarr;&nbsp;card</a><br><span class="s">Sets whether borders and backgrounds wrap each fragment of a box split across lines, columns, or pages.</span></td><td><span class="y">Chrome&nbsp;130</span> <span class="y">Firefox&nbsp;32</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1385" rel="external">CSS <code>object-&#8288;view-&#8288;box</code> property</a> <a class="c" href="#object-view-box">&uarr;&nbsp;card</a><br><span class="s">Crops and zooms to an inset area of an image.</span></td><td><span class="y">Chrome&nbsp;104</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1384" rel="external">Allow CSS transitioning/animating <code>display</code> and <code>content-&#8288;visibility</code></a> <a class="c" href="#starting-style">&uarr;&nbsp;card</a><br><span class="s">Delays <code>display:&nbsp;none</code> until an exit animation finishes.</span></td><td><span class="y">Chrome&nbsp;117</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;18</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1381" rel="external">JavaScript <code>Temporal</code></a> <a class="c" href="#temporal">&uarr;&nbsp;card</a><br><span class="s">Replaces <code>Date</code> with an immutable, time-zone-aware date and time API.</span></td><td><span class="y">Chrome&nbsp;144</span> <span class="y">Firefox&nbsp;139</span> <span class="b">Safari&nbsp;preview</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1368" rel="external">CSS <code>corner-&#8288;shape</code> property</a> <a class="c" href="#corner-shape">&uarr;&nbsp;card</a><br><span class="s">Shapes <code>border-&#8288;radius</code> corners into squircles, bevels, and other curves.</span></td><td><span class="y">Chrome&nbsp;139</span> <span class="b">Firefox&nbsp;preview</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1360" rel="external">CSS <code>justify-&#8288;items</code> and <code>justify-&#8288;self</code> in block layout</a> <a class="c" href="#justify-self-block">&uarr;&nbsp;card</a></td><td><span class="y">Chrome&nbsp;130</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1357" rel="external">CSS <code>@function</code></a> <a class="c" href="#css-function">&uarr;&nbsp;card</a><br><span class="s">Defines custom functions that take arguments and return a CSS value.</span></td><td><span class="y">Chrome&nbsp;139</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1355" rel="external">DOM <code>moveBefore()</code></a> <a class="c" href="#move-before">&uarr;&nbsp;card</a><br><span class="s">Moves a DOM node while keeping focus and animations intact, or moves an iframe without reloading it.</span></td><td><span class="y">Chrome&nbsp;133</span> <span class="y">Firefox&nbsp;144</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1354" rel="external">CSS <code>random()</code> function</a> <a class="c" href="#css-random">&uarr;&nbsp;card</a><br><span class="s">Picks a random CSS numeric value inside a given range.</span></td><td><span class="y">Chrome&nbsp;156</span> <span class="b">Firefox&nbsp;preview</span> <span class="y">Safari&nbsp;26.2</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1343" rel="external">CSS <code>if()</code> function</a> <a class="c" href="#css-if">&uarr;&nbsp;card</a><br><span class="s">Picks a CSS value inline from a list of conditions.</span></td><td><span class="y">Chrome&nbsp;137</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1342" rel="external">Deprecate customized built-in elements (via the <code>is</code> attribute)</a> <a class="c" href="#is-builtins">&uarr;&nbsp;card</a><br><span class="s">Removes customized built-in elements from both the spec and the 2 engines that ship them.</span></td><td><span class="y">Chrome&nbsp;67</span> <span class="y">Firefox&nbsp;63</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1336" rel="external">Sanitizer API, via <code>document.parseHTML()</code> and <code>element.setHTML()</code></a> <a class="c" href="#sanitizer-card">&uarr;&nbsp;card</a><br><span class="s">Sanitizes HTML strings before inserting them into the DOM, blocking XSS.</span></td><td><span class="y">Chrome&nbsp;146</span> <span class="y">Firefox&nbsp;148</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr class="i27-g"><th colspan="3">Ships in 1 engine (44)</th></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1335" rel="external">Speculation Rules API</a> <a class="c" href="#speculation-rules">&uarr;&nbsp;card</a><br><span class="s">Tells the browser which next pages to prefetch or prerender in the background.</span></td><td><span class="y">Chrome&nbsp;109</span> <span class="b">Firefox&nbsp;preview</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
+          <tr class="i27-g"><th colspan="3">Ships in 1 engine (42)</th></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1471" rel="external">Streaming HTML insertion with sanitizing</a> <a class="c" href="#patching-card">&uarr;&nbsp;card</a><br><span class="s"><code>streamHTML()</code> and <code>streamAppendHTML()</code> return writable streams that insert sanitized HTML incrementally.</span></td><td><span class="y">Chrome&nbsp;157</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1470" rel="external">HTML <code>&lt;iframe&nbsp;allow=&quot;cross-&#8288;origin-&#8288;isolated&quot;&gt;</code></a> <a class="c" href="#iframe-coi">&uarr;&nbsp;card</a><br><span class="s">Enables cross-origin isolated APIs like <code>SharedArrayBuffer</code> inside iframes.</span></td><td><span class="y">Chrome&nbsp;87</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1468" rel="external">Pause media in hidden iframes</a> <a class="c" href="#iframe-media-pause">&uarr;&nbsp;card</a><br><span class="s"><code>media-&#8288;playback-&#8288;while-&#8288;not-&#8288;visible</code> pauses audible media inside hidden iframes.</span></td><td><span class="y">Chrome&nbsp;155</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1453" rel="external">CSS <code>inherit()</code> function</a> <a class="c" href="#inherit-fn">&uarr;&nbsp;card</a><br><span class="s">Works like <code>var()</code>, reading the parent element&apos;s custom property value.</span></td><td><span class="b">Chrome&nbsp;flag</span> <span class="b">Firefox&nbsp;preview</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1452" rel="external">CSS <code>ident()</code> function</a> <a class="c" href="#ident-fn">&uarr;&nbsp;card</a><br><span class="s">Builds an identifier from strings, integers, and other identifiers, such as <code>view-&#8288;transition-&#8288;name:&nbsp;ident(&quot;item-&#8288;&quot;&nbsp;sibling-&#8288;index())</code>.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="b">Firefox&nbsp;163 beta</span> <span class="y">Safari&nbsp;27.3</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1449" rel="external">CSS <code>filter(image,&nbsp;...filters)</code></a> <a class="c" href="#filter-fn">&uarr;&nbsp;card</a><br><span class="s">Applies CSS filters directly to an image value and returns the filtered image.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;9.1</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1445" rel="external">CSS grid lanes (masonry)</a> <a class="c" href="#masonry">&uarr;&nbsp;card</a><br><span class="s"><code>display:&nbsp;grid-&#8288;lanes</code> packs variable-height items tightly into parallel lanes.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;26.4</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1444" rel="external">CSS <code>margin-&#8288;trim</code></a> <a class="c" href="#margin-trim">&uarr;&nbsp;card</a><br><span class="s">Trims child margins where they touch the container&apos;s edges.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;16.4</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1445" rel="external">CSS grid lanes (masonry)</a> <a class="c" href="#masonry">&uarr;&nbsp;card</a><br><span class="s"><code>display:&nbsp;grid-&#8288;lanes</code> packs variable-height items tightly into parallel lanes.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="b">Firefox&nbsp;preview</span> <span class="y">Safari&nbsp;26.4</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1443" rel="external">Responsive iframes</a> <a class="c" href="#frame-sizing">&uarr;&nbsp;card</a><br><span class="s"><code>frame-&#8288;sizing</code> sizes an <code>&lt;iframe&gt;</code> to its content so it needs no inner scrollbar.</span></td><td><span class="y">Chrome&nbsp;154</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1440" rel="external">Viewport Segments API</a> <a class="c" href="#viewport-segments">&uarr;&nbsp;card</a><br><span class="s">Adapts layouts to split displays such as foldable phones.</span></td><td><span class="y">Chrome&nbsp;138</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1439" rel="external">Device Posture API</a> <a class="c" href="#device-posture">&uarr;&nbsp;card</a><br><span class="s">Exposes device posture (like whether a foldable is bent or flat) to CSS and script.</span></td><td><span class="y">Chrome&nbsp;132</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
@@ -7201,24 +7310,21 @@ navigation.addEventListener("navigate", (e) =&gt; {
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1424" rel="external"><code>Connection-&#8288;Allowlist</code> header</a> <a class="c" href="#connection-allowlist">&uarr;&nbsp;card</a><br><span class="s">Restricts which origins a page can contact through <code>fetch()</code> and other network APIs.</span></td><td><span class="y">Chrome&nbsp;152</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1419" rel="external">Element-scoped view transitions</a> <a class="c" href="#view-transitions">&uarr;&nbsp;card</a><br><span class="s"><code>element.startViewTransition()</code> scopes a transition to 1 element&apos;s subtree, so multiple transitions can run at once.</span></td><td><span class="y">Chrome&nbsp;147</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1418" rel="external">CSS <code>polygon()</code> vertex rounding</a> <a class="c" href="#polygon-round">&uarr;&nbsp;card</a><br><span class="s">Rounds polygon corners inline, as in <code>polygon(round&nbsp;20px,&nbsp;…)</code>.</span></td><td><span class="y">Chrome&nbsp;150</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1416" rel="external">Additional sanitizing HTML methods and trusted types integration</a> <a class="c" href="#patching-card">&uarr;&nbsp;card</a><br><span class="s">Adds <code>beforeHTML()</code>, <code>appendHTML()</code>, and <code>replaceWithHTML()</code> to insert sanitized HTML into an existing tree.</span></td><td><span class="y">Chrome&nbsp;157</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1414" rel="external"><code>MediaStreamTrackProcessor</code> and <code>VideoTrackGenerator</code> APIs</a> <a class="c" href="#track-processor">&uarr;&nbsp;card</a><br><span class="s">Turns media tracks into readable and writable streams for real-time video processing.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="y">Safari&nbsp;18</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1406" rel="external">CSS <code>::scroll-&#8288;marker</code> and <code>::scroll-&#8288;marker-&#8288;group</code> pseudo-elements</a> <a class="c" href="#css-carousel">&uarr;&nbsp;card</a><br><span class="s">Generates CSS-only navigation dots and markers for carousels, tabs, and tables of contents.</span></td><td><span class="y">Chrome&nbsp;135</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1405" rel="external">HTML <code>&lt;input&nbsp;type=&quot;week&quot;&gt;</code></a> <a class="c" href="#input-week">&uarr;&nbsp;card</a></td><td><span class="y">Chrome&nbsp;20</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1404" rel="external">Web app manifest <code>share_target</code></a> <a class="c" href="#share-target">&uarr;&nbsp;card</a><br><span class="s">Registers an installed web app as a destination in the OS share sheet.</span></td><td><span class="y">Chrome&nbsp;89</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1397" rel="external"><code>NotRestoredReasons</code> in the Performance API</a> <a class="c" href="#bfcache-reasons">&uarr;&nbsp;card</a><br><span class="s">Reports why the browser blocked the current page from the back/forward cache.</span></td><td><span class="y">Chrome&nbsp;125</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1385" rel="external">CSS <code>object-&#8288;view-&#8288;box</code> property</a> <a class="c" href="#object-view-box">&uarr;&nbsp;card</a><br><span class="s">Crops and zooms to an inset area of an image.</span></td><td><span class="y">Chrome&nbsp;104</span> <span class="n">Firefox&nbsp;no</span> <span class="b">Safari&nbsp;preview</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1382" rel="external">Extended lifetime <code>SharedWorker</code>s</a> <a class="c" href="#shared-worker-life">&uarr;&nbsp;card</a><br><span class="s">Gives a <code>SharedWorker</code> extra time to finish work after its last tab closes.</span></td><td><span class="y">Chrome&nbsp;148</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1374" rel="external">CSS gap decorations</a> <a class="c" href="#gap-decorations">&uarr;&nbsp;card</a><br><span class="s"><code>column-&#8288;rule</code> and <code>row-&#8288;rule</code> draw divider lines between rows and columns in flex, grid, and multi-column layouts.</span></td><td><span class="y">Chrome&nbsp;149</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1373" rel="external">CSS <code>interpolate-&#8288;size</code> property and <code>calc-&#8288;size()</code> function</a> <a class="c" href="#interpolate-size">&uarr;&nbsp;card</a><br><span class="s">Animates to <code>height:&nbsp;auto</code> and lets you use intrinsic sizes inside CSS math.</span></td><td><span class="y">Chrome&nbsp;129</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1372" rel="external"><code>PerformanceLongAnimationFrameTiming</code> entries in the Performance API</a> <a class="c" href="#loaf">&uarr;&nbsp;card</a><br><span class="s">Reports rendering updates that block the main thread past 50ms.</span></td><td><span class="y">Chrome&nbsp;123</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1371" rel="external">CSS <code>border-&#8288;shape</code> property</a> <a class="c" href="#border-shape">&uarr;&nbsp;card</a><br><span class="s">Sets a custom border-box shape that borders, outlines, and shadows all follow.</span></td><td><span class="y">Chrome&nbsp;147</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1368" rel="external">CSS <code>corner-&#8288;shape</code> property</a> <a class="c" href="#corner-shape">&uarr;&nbsp;card</a><br><span class="s">Shapes <code>border-&#8288;radius</code> corners into squircles, bevels, and other curves.</span></td><td><span class="y">Chrome&nbsp;139</span> <span class="b">Firefox&nbsp;preview</span> <span class="b">Safari&nbsp;preview</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1366" rel="external">Out-of-order streaming with <code>&lt;template&nbsp;for&gt;</code></a> <a class="c" href="#patching-card">&uarr;&nbsp;card</a><br><span class="s">Streams partial HTML updates out of order into named ranges or insertion points.</span></td><td><span class="y">Chrome&nbsp;150</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1364" rel="external">CSS container scroll-state queries</a> <a class="c" href="#scroll-state">&uarr;&nbsp;card</a><br><span class="s"><code>@container&nbsp;scroll-&#8288;state(...)</code> styles descendants when a container is stuck, snapped, or scrollable.</span></td><td><span class="y">Chrome&nbsp;133</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1363" rel="external">CSS anchored container queries</a> <a class="c" href="#anchored-cq">&uarr;&nbsp;card</a><br><span class="s"><code>@container&nbsp;anchored(fallback:&nbsp;…)</code> styles an anchored element based on which fallback position won.</span></td><td><span class="y">Chrome&nbsp;143</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1360" rel="external">CSS <code>justify-&#8288;items</code> and <code>justify-&#8288;self</code> in block layout</a> <a class="c" href="#justify-self-block">&uarr;&nbsp;card</a></td><td><span class="y">Chrome&nbsp;130</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1358" rel="external">Interest invokers</a> <a class="c" href="#interestfor">&uarr;&nbsp;card</a><br><span class="s"><code>interestfor</code> triggers a target element on hover, focus, or long-press.</span></td><td><span class="y">Chrome&nbsp;142</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1357" rel="external">CSS <code>@function</code></a> <a class="c" href="#css-function">&uarr;&nbsp;card</a><br><span class="s">Defines custom functions that take arguments and return a CSS value.</span></td><td><span class="y">Chrome&nbsp;139</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1356" rel="external">CSS <code>:has-&#8288;slotted</code> pseudo-class</a> <a class="c" href="#has-slotted">&uarr;&nbsp;card</a><br><span class="s">Matches <code>&lt;slot&gt;</code> elements when they hold slotted content.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="y">Firefox&nbsp;136</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1353" rel="external">CSS <code>text-&#8288;size-&#8288;adjust</code> property</a> <a class="c" href="#text-size-adjust">&uarr;&nbsp;card</a><br><span class="s">Controls or turns off mobile browsers&apos; automatic text inflation.</span></td><td><span class="y">Chrome&nbsp;54</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1352" rel="external"><code>LayoutShift</code> entries in the Performance API</a> <a class="c" href="#layout-shift">&uarr;&nbsp;card</a><br><span class="s">Reports unexpected element shifts so you can measure cumulative layout shift (CLS).</span></td><td><span class="y">Chrome&nbsp;84</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
@@ -7227,22 +7333,14 @@ navigation.addEventListener("navigate", (e) =&gt; {
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1348" rel="external">HTML <code>focusgroup</code> attribute</a> <a class="c" href="#focusgroup">&uarr;&nbsp;card</a><br><span class="s">Groups descendant controls into 1 tab stop with built-in arrow-key navigation.</span></td><td><span class="y">Chrome&nbsp;150</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1347" rel="external"><code>CSSPseudoElement</code> API</a> <a class="c" href="#pseudo-api">&uarr;&nbsp;card</a><br><span class="s">Exposes pseudo-elements to JavaScript so you can detect events like clicks on <code>::backdrop</code>.</span></td><td><span class="y">Chrome&nbsp;149</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1345" rel="external">CSS scroll snap events</a> <a class="c" href="#snap-events">&uarr;&nbsp;card</a><br><span class="s">Fires <code>scrollsnapchanging</code> and <code>scrollsnapchange</code> as a scroll gesture picks a new snap target.</span></td><td><span class="y">Chrome&nbsp;129</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1343" rel="external">CSS <code>if()</code> function</a> <a class="c" href="#css-if">&uarr;&nbsp;card</a><br><span class="s">Picks a CSS value inline from a list of conditions.</span></td><td><span class="y">Chrome&nbsp;137</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1335" rel="external">Speculation Rules API</a> <a class="c" href="#speculation-rules">&uarr;&nbsp;card</a><br><span class="s">Tells the browser which next pages to prefetch or prerender in the background.</span></td><td><span class="y">Chrome&nbsp;109</span> <span class="b">Firefox&nbsp;preview</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1333" rel="external">Shadow DOM <code>referenceTarget</code></a> <a class="c" href="#reference-target">&uarr;&nbsp;card</a><br><span class="s">Forwards IDrefs (such as <code>for</code> and <code>aria-&#8288;labelledby</code>) to an element inside a shadow root.</span></td><td><span class="y">Chrome&nbsp;152</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1331" rel="external">WebUSB API</a> <a class="c" href="#webusb">&uarr;&nbsp;card</a><br><span class="s">Exposes USB-compatible devices to web pages.</span></td><td><span class="y">Chrome&nbsp;61</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr class="i27-g"><th colspan="3">Ships in 0 stable engines (6)</th></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1471" rel="external">Streaming HTML insertion with sanitizing</a> <a class="c" href="#patching-card">&uarr;&nbsp;card</a><br><span class="s"><code>streamHTML()</code> and <code>streamAppendHTML()</code> return writable streams that insert sanitized HTML incrementally.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
+          <tr class="i27-g"><th colspan="3">Ships in 0 stable engines (3)</th></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1462" rel="external">Contact Picker API</a> <a class="c" href="#contact-picker">&uarr;&nbsp;card</a><br><span class="s"><code>navigator.contacts</code> lets users share chosen entries from their address book.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1416" rel="external">Additional sanitizing HTML methods and trusted types integration</a> <a class="c" href="#patching-card">&uarr;&nbsp;card</a><br><span class="s">Adds <code>beforeHTML()</code>, <code>appendHTML()</code>, and <code>replaceWithHTML()</code> to insert sanitized HTML into an existing tree.</span></td><td><span class="b">Chrome&nbsp;157 beta</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1412" rel="external">HTML <code>headingoffset</code> and <code>headingreset</code> attributes</a> <a class="c" href="#heading-pseudo">&uarr;&nbsp;card</a><br><span class="s">Shifts the heading level of descendant <code>&lt;h1&gt;</code> to <code>&lt;h6&gt;</code> elements, and adds the CSS <code>:heading()</code> pseudo-class.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1379" rel="external">CSS <code>line-&#8288;clamp</code> property</a> <a class="c" href="#line-clamp">&uarr;&nbsp;card</a><br><span class="s">Clamps a block to a set line count and supports custom text at the overflow end.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="n">Firefox&nbsp;no</span> <span class="b">Safari&nbsp;preview</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1346" rel="external">CSS linked parameters</a> <a class="c" href="#link-params">&uarr;&nbsp;card</a><br><span class="s">Passes CSS custom properties like colors into external SVG files.</span></td><td><span class="n">Chrome&nbsp;no</span> <span class="b">Firefox&nbsp;preview</span> <span class="n">Safari&nbsp;no</span></td><td>&hellip;</td></tr>
-          <tr class="i27-g"><th colspan="3">Not in MDN compat data yet (13)</th></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1468" rel="external">Pause media in hidden iframes</a> <a class="c" href="#iframe-media-pause">&uarr;&nbsp;card</a><br><span class="s"><code>media-&#8288;playback-&#8288;while-&#8288;not-&#8288;visible</code> pauses audible media inside hidden iframes.</span></td><td><span class="n">not in compat data yet</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1379" rel="external">CSS <code>line-&#8288;clamp</code> property</a> <a class="c" href="#line-clamp">&uarr;&nbsp;card</a><br><span class="s">Clamps a block to a set line count and supports custom text at the overflow end.</span></td><td><span class="b">Chrome&nbsp;flag</span> <span class="b">Firefox&nbsp;preview</span> <span class="b">Safari&nbsp;preview</span></td><td>&hellip;</td></tr>
+          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1346" rel="external">CSS linked parameters</a> <a class="c" href="#link-params">&uarr;&nbsp;card</a><br><span class="s">Passes CSS custom properties like colors into external SVG files.</span></td><td><span class="b">Chrome&nbsp;flag</span> <span class="b">Firefox&nbsp;preview</span> <span class="b">Safari&nbsp;preview</span></td><td>&hellip;</td></tr>
+          <tr class="i27-g"><th colspan="3">Not in MDN compat data yet (10)</th></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1459" rel="external">Progressive rendering of JPEG XL and AVIF images</a> <a class="c" href="#jpeg-xl">&uarr;&nbsp;card</a><br><span class="s">Renders an early preview of the image while the remaining bytes download.</span></td><td><span class="n">not in compat data yet</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1453" rel="external">CSS <code>inherit()</code> function</a> <a class="c" href="#inherit-fn">&uarr;&nbsp;card</a><br><span class="s">Works like <code>var()</code>, reading the parent element&apos;s custom property value.</span></td><td><span class="n">not in compat data yet</span></td><td>&hellip;</td></tr>
-          <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1452" rel="external">CSS <code>ident()</code> function</a> <a class="c" href="#ident-fn">&uarr;&nbsp;card</a><br><span class="s">Builds an identifier from strings, integers, and other identifiers, such as <code>view-&#8288;transition-&#8288;name:&nbsp;ident(&quot;item-&#8288;&quot;&nbsp;sibling-&#8288;index())</code>.</span></td><td><span class="n">not in compat data yet</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1436" rel="external">Single-axis scroll containers</a> <a class="c" href="#single-axis-scroll">&uarr;&nbsp;card</a><br><span class="s">Lets <code>overflow:&nbsp;scroll&nbsp;clip</code> split scrolling by axis so <code>position:&nbsp;sticky</code> can bind to separate containers per axis.</span></td><td><span class="n">not in compat data yet</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1430" rel="external">Web app installation via <code>&lt;install&gt;</code> and <code>navigator.install()</code></a> <a class="c" href="#install-note">&uarr;&nbsp;card</a><br><span class="s">Prompts the user to install a progressive web app.</span></td><td><span class="n">not in compat data yet</span></td><td>&hellip;</td></tr>
           <tr><td><a href="https://github.com/web-platform-tests/interop/issues/1415" rel="external">WebRTC SFrame encryption</a> <a class="c" href="#webrtc-sframe">&uarr;&nbsp;card</a><br><span class="s">Adds native WebRTC end-to-end encryption while keeping keys away from JavaScript.</span></td><td><span class="n">not in compat data yet</span></td><td>&hellip;</td></tr>
@@ -7304,7 +7402,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
 
     <footer>
       <p>&larr; back to the <a href="/garage">garage</a> &middot; <a href="/">aadhar.sh</a></p>
-      <p><small>&copy; 2026 Aadharsh Pannirselvam &middot; built in the open. Sources: chromestatus.com, chrome://flags (Canary), webkit.org/standards-positions, and MDN browser-compat-data. Last swept 2026-10-30 (MDN browser-compat-data 8.1.7, Interop 2027 index); Safari rows refreshed 2026-11-11 from 27.3 and Technology Preview 256 release notes.</small></p>
+      <p><small>&copy; 2026 Aadharsh Pannirselvam &middot; built in the open. Sources: chromestatus.com, chrome://flags (Canary), webkit.org/standards-positions, and MDN browser-compat-data. Last swept 2026-12-19 (MDN browser-compat-data 8.1.14, Interop 2027 index, Safari 27.3 and Firefox 161 and 162 release notes).</small></p>
     </footer>
 
     <hr>
@@ -8008,7 +8106,7 @@ navigation.addEventListener("navigate", (e) =&gt; {
       ["flex-wrap-balance", "flex-wrap:balance"], ["host-has", ":host(:has())"], ["anchored-cq", "anchored CQ"], ["has-slotted", ":has-slotted"],
       ["pseudo-api", "CSSPseudoElement"], ["link-params", "link-parameters"], ["snap-events", "scrollsnapchange"], ["frame-sizing"],
       ["viewport-segments", "viewport.segments"], ["device-posture", "devicePosture"], ["is-builtins", "is= built-ins"],
-      ["input-week", "type=week"], ["brotli-stream", "brotli stream"], ["trusted-types", "Trusted Types"], ["js-profiler", "Profiler"],
+      ["input-week", "type=week"], ["brotli-stream", "brotli stream"], ["trusted-types", "Trusted Types"], ["js-profiler", "Profiler"], ["menu-elements", "<menubar>"],
       ["idle-callback", "idle callback"], ["bfcache-reasons", "notRestoredReasons"], ["layout-shift", "LayoutShift"],
       ["opaque-range", "OpaqueRange"], ["svg-targeted", "context-fill"], ["iframe-media-pause", "iframe media pause"],
       ["contact-picker", "Contact Picker"], ["webvtt", "VTTCue"], ["media-toggles", "togglecamera"], ["aria-notify", "ariaNotify()"],
