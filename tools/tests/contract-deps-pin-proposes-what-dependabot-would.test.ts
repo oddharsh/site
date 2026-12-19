@@ -80,6 +80,19 @@ test("only exact pins are planned", () => {
   assert.deepEqual(bumps, []);
 });
 
+test("a follower pin is never proposed alone, while its neighbor in the same manifest is", () => {
+  const bumps = planBumps({
+    manifests: [manifest("package.json", { amaro: "1.3.0", "oxc-minify": "0.151.0" })],
+    registry: new Map([
+      ["amaro", doc(["1.3.0", 400], ["2.0.1", 200])],
+      ["oxc-minify", doc(["0.151.0", 400], ["0.152.0", 200])],
+    ]),
+    nowMs: NOW,
+    minAgeSeconds: DAY,
+  });
+  assert.deepEqual(bumps, [{ pkg: "oxc-minify", from: "0.151.0", to: "0.152.0", type: "minor", group: "minifiers", manifests: ["package.json"] }]);
+});
+
 test("one package pinned in two manifests moves as one bump", () => {
   const [b, ...rest] = planBumps({
     manifests: [manifest("package.json", { typescript: "7.0.2" }), manifest("cal/package.json", { typescript: "7.0.2" })],
