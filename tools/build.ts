@@ -14,7 +14,6 @@
 // THIS BUILD REQUIRES BUN: lib/link-integrity.ts and lib/csp-scan.ts parse with
 // HTMLRewriter (available in Bun and workerd, not Node).
 
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -185,18 +184,21 @@ phase("5 worker css");
 await minifyWorkerCss(OUT, minifyCss, io);
 
 const BAKED = `${OUT}/baked`;
-const bake = new Promise<{ code: number | null; log: string }>((done) => {
-  const child = spawn(process.execPath, ["tools/bake-worker-pages.ts", OUT, BAKED], { stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  child.stdout.on("data", (d: Buffer | string) => {
-    log += d;
-  });
-  child.stderr.on("data", (d: Buffer | string) => {
-    log += d;
-  });
-  child.once("error", (e) => done({ code: -1, log: log + String(e) }));
-  child.once("close", (code) => done({ code, log }));
+// The bake renders in a module graph of its own (Bun.ModuleGraph, bun 1.5),
+// which evaluates every staged module afresh: it has to read lib/twins.ts as
+// step 1g2 rewrote it and chrome.ts as step 5 minified it, both of which this
+// process imported earlier (bake-worker-pages.ts says why). Until 2026-12-19 a
+// child process gave it that fresh module cache. The graph's own `process`
+// carries the bake's argv; everything else is shared with this process.
+const bakeGraph = new Bun.ModuleGraph({
+  globals: { process: Object.create(process, { argv: { value: [process.argv[0], "tools/bake-worker-pages.ts", OUT, BAKED] } }) },
 });
+// Settled into a value here, so a bake that fails before step 5b awaits it is
+// not an unhandled rejection.
+const bake = bakeGraph.import("./tools/bake-worker-pages.ts").then(
+  () => null,
+  (error: unknown) => error,
+);
 
 // ── feeds, search index, article-ld, homepage, shells, luna.css ──────────────
 phase("1h feeds");
@@ -260,7 +262,7 @@ phase("3 shells");
   const pickVersions = await engineVersions();
   const stalePicks: string[] = [];
 
-  for (const { file, twin: srcPath, marker, module } of minifiedScripts()) {
+  const minified = minifiedScripts().map(async ({ file, twin: srcPath, marker, module }) => {
     const src = await readFile(`${OUT}/public/${file}`, "utf8");
     // The type-erased source, unserved: `bun run minify:pick` re-picks from exactly
     // these bytes. The readable twin is a redirect to src/client on GitHub.
@@ -272,7 +274,6 @@ phase("3 shells");
     if (state?.kind === "fresh") {
       code = await replayPick(state.pick, src, { filename: file, module });
     } else {
-      if (state?.kind === "stale") stalePicks.push(`${file} (${state.reason})`);
       code = module
         ? minifyJavaScript(`src/client/${file}`, src, { ...OXC_MINIFY_OPTIONS, module: true, mangle: { toplevel: true } })
         : minifyJavaScript(`src/client/${file}`, src);
@@ -285,7 +286,14 @@ phase("3 shells");
     }
 
     await writeFile(`${OUT}/public/${file}`, min);
-    console.log(`${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`);
+    return {
+      stale: state?.kind === "stale" ? `${file} (${state.reason})` : null,
+      line: `${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`,
+    };
+  });
+  for (const { stale, line } of await Promise.all(minified)) {
+    if (stale !== null) stalePicks.push(stale);
+    console.log(line);
   }
 
   if (stalePicks.length) {
@@ -301,9 +309,9 @@ await minifySharedStylesheets(OUT, minifyCss, io);
 // ── collect baked worker pages, mangle, extract quiz, inline critical css ────
 phase("5b rendered pages");
 {
-  const baked = await bake;
-  if (baked.log) process.stdout.write(baked.log);
-  if (baked.code !== 0) throw new Error(`static renders: tools/bake-worker-pages.ts exited ${baked.code}`);
+  const bakeError = await bake;
+  bakeGraph.dispose();
+  if (bakeError !== null) throw new Error("static renders: tools/bake-worker-pages.ts failed", { cause: bakeError });
   for (const rel of await readdir(BAKED, { recursive: true })) {
     const from = `${BAKED}/${rel}`;
     if ((await stat(from)).isDirectory()) continue;

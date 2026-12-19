@@ -77,6 +77,10 @@ const WRITES = [
   /\bBun\.write\s*\(/, // bun
   /\bopen\s*\([^)]*["']w[b+]?["']\s*\)/, // python
   /\bcreateWriteStream\s*\(/,
+  // EXTRACTING IS WRITING too. bun-gates.ts unpacked tarballs through
+  // Bun.Archive unseen, and read as a writer only for its `unzip` branch's
+  // writeFileSync until that branch went on 2026-12-19.
+  /\bBun\.Archive\([^)]*\)\.extract\s*\(/,
 ];
 
 /**

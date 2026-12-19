@@ -90,7 +90,13 @@ export function programFiles(root: string, config: string, named = false, execut
 const owned = (file: string, owns: readonly (string | RegExp)[]) => owns.some((scope) => (scope instanceof RegExp ? scope.test(file) : file.startsWith(scope)));
 
 export function checkProgram(root: string, config: string, owns: readonly (string | RegExp)[], executable = process.execPath) {
-  const { files, diagnostics } = check(root, config, ["--listFiles"], executable);
+  // -i keeps a <config>.bun-check.tsbuildinfo beside each config, so a warm
+  // local run rechecks only what changed. Measured 2026-12-19 on bun 1.5.0 over
+  // all 10 programs, 5 rounds: 404-414 ms full, 130-133 ms warm. The same 352
+  // diagnostics and 2,312 listed files on the tools program either way, and a
+  // planted break in a shared export drew the same 6 errors. CI starts with no
+  // tsbuildinfo, so validate is always a full check.
+  const { files, diagnostics } = check(root, config, ["--listFiles", "-i"], executable);
   const counts: Record<string, number> = {};
   for (const line of diagnostics) {
     const file = /^(.+?)\(\d+,\d+\):/.exec(line)![1];
