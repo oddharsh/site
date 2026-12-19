@@ -38,6 +38,7 @@ import {
   PUBLISHES_CF,
   PUBLISHES_WRANGLER,
   provisioningPinsFor,
+  readEarlyDataAttempt,
   SHARED_DICTIONARY_SECTION,
   ZERO_RTT_SECTION,
 } from "../lib/infra-compare.ts";
@@ -716,6 +717,21 @@ test("early data: a rejection is advisory on a hosted runner and a drift on a wo
   );
   // A machine that cannot run the probe has measured nothing.
   assert.equal(compareEdgeCheck(check, { kind: "early-data", result: { skip: "no openssl" } }, { hostedRunner: false, now: TEST_NOW })[0].level, "warn");
+});
+
+// The three "rejections" infra:check reported on 2026-12-19 were full
+// handshakes: the edge had not resumed the ticket, so no early data was sent at
+// all. The first two are lines OpenSSL 4.1.1's s_client printed that day against
+// aadhar.sh. All 18 resumed handshakes that day accepted, so the third is the
+// same output with only the verdict line changed.
+test("early data: only a resumed handshake is a sample", () => {
+  const resumedAccepted = "CONNECTED(00000005)\nReused, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol: TLSv1.3\nEarly data was accepted\n";
+  const fullRejected = "CONNECTED(00000005)\nNew, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol: TLSv1.3\nEarly data was rejected\n";
+  const resumedRejected = "CONNECTED(00000005)\nReused, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384\nProtocol: TLSv1.3\nEarly data was rejected\n";
+  assert.equal(readEarlyDataAttempt(resumedAccepted), "accepted");
+  assert.equal(readEarlyDataAttempt(fullRejected), "not-resumed");
+  assert.equal(readEarlyDataAttempt(resumedRejected), "rejected");
+  assert.equal(readEarlyDataAttempt("connect:errno=65\n"), "not-resumed");
 });
 
 // gotcha 112. The two etags are the ones measured on 2026-11-22: production
