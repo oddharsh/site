@@ -100,7 +100,7 @@ export function parse(src: string): TomlTable {
   };
   const set = (obj: TomlTable, keys: string[], v: TomlValue) => {
     const into = descend(obj, keys.slice(0, -1));
-    const last = keys.at(-1) as string;
+    const last = keys.at(-1) ?? fail("empty key");
     if (last in into) fail(`duplicate key ${keys.join(".")}`);
     into[last] = v;
   };
@@ -163,11 +163,11 @@ export function parse(src: string): TomlTable {
       if (!src.startsWith(many ? "]]" : "]", i)) fail("unclosed table header");
       i += many ? 2 : 1;
       const parent = descend(root, keys.slice(0, -1));
-      const last = keys.at(-1) as string;
+      const last = keys.at(-1) ?? fail("empty table header");
       if (many) {
         const list = (parent[last] ??= []);
         if (!Array.isArray(list)) fail(`${keys.join(".")} is not an array of tables`);
-        (list as TomlValue[]).push((table = {}));
+        else list.push((table = {}));
       } else {
         table = descend(parent, [last]);
       }

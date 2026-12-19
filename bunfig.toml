@@ -421,15 +421,27 @@ correctness = "error"
 # serendipity.ts that keeps its suppression because it rethrows the caught
 # value unchanged. It fires on a planted `throw 0`.
 "@typescript-eslint/only-throw-error" = "error"
+
+# `x as T` asks the checker to trust a fact nobody checked, so when the value
+# came from JSON, storage, a flag or the DOM, a wrong guess travels on as the
+# wrong type until something far away throws. Taken from
+# @cloudflare/oxlint-config 0.1.0. 475 findings, measured 2026-12-19: 91 in
+# tests, exempt below, and 384 in source. 363 are fixed: outside input now goes
+# through src/worker/lib/parse.ts (no-restricted-syntax keeps `typeof` there) or
+# tools/photos/lib/fields.ts and fails naming the field, DOM lookups use
+# `instanceof` or `querySelector<T>`, and the rest got their real type where
+# they're created. 21 keep a one-line suppression that says why no runtime
+# check can prove them: wasm exports, generics a lens spec pins down, staged
+# imports and test stand-ins. It fires on a planted `JSON.parse(s) as Rows`.
+"typescript/no-unsafe-type-assertion" = "error"
 # `n! == 1` reads as `n !== 1` at a glance and means the opposite. Taken from
 # @cloudflare/oxlint-config 0.1.0. 0 findings, measured 2026-11-20; it fires on
 # a planted `n! == 1`.
 #
 # The same day's counts for the rest of that preset's additions, so nobody has
 # to re-run them. no-eval and unbound-method already run here. The others need
-# their own PR because each has sites to fix: eqeqeq 206, no-unsafe-type-assertion
-# 330, no-non-null-assertion 114, consistent-type-specifier-style 96,
-# no-unnecessary-type-assertion 73, no-promise-executor-return 30,
+# their own PR because each has sites to fix: eqeqeq 206, no-non-null-assertion
+# 114, consistent-type-specifier-style 96, no-unnecessary-type-assertion 73, no-promise-executor-return 30,
 # consistent-type-imports 28, use-unknown-in-catch-callback-variable 26,
 # prefer-set-has 15 and only-throw-error 5 (4 of those 5 are in tooltip.ts, a
 # hashed client asset, gotcha 35).
@@ -618,6 +630,14 @@ files = [
 files = ["**/test/**", "**/*.test.*", "tools/tests/contract-shared.ts"]
 [lint.overrides.rules]
 "typescript/no-floating-promises" = "off"
+
+# Tests build partial stand-ins on purpose (a fake ExecutionContext, a fetch
+# double, a fixture row), and a cast is how they say so. The rule stays on
+# everywhere the stand-in is consumed.
+[[lint.overrides]]
+files = ["**/*.{test,spec,integration,e2e}.{ts,tsx,mts,cts}", "**/__tests__/**/*.{ts,tsx,mts,cts}"]
+[lint.overrides.rules]
+"typescript/no-unsafe-type-assertion" = "off"
 
 # bun-types declares every matcher as returning `void`, including the ones behind
 # `.resolves` and `.rejects`, while at runtime those return a promise the test

@@ -40,6 +40,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { asList, asNumber, asRecord, asScalarText, asText } from "../src/worker/lib/parse.ts";
 
 const BASE = "origin/main";
 /** Days since a branch's last commit before it stops counting as live. */
@@ -91,9 +92,10 @@ export const ALLOCATORS: Allocator[] = [
         return new Map(); // conflict markers or a half-written file: nothing to compare
       }
       const out = new Map<string, string>();
-      const { derivations = [], writers = {} } = json as { derivations?: { id: string }[]; writers?: { exempt?: Record<string, unknown> } };
-      for (const d of derivations) out.set(`id ${d.id}`, JSON.stringify(d));
-      for (const [path, why] of Object.entries(writers.exempt ?? {})) if (path !== "$comment") out.set(`writers.exempt ${path}`, JSON.stringify(why));
+      const root = asRecord(json);
+      for (const d of asList(root?.derivations)) out.set(`id ${asScalarText(asRecord(d)?.id)}`, JSON.stringify(d));
+      for (const [path, why] of Object.entries(asRecord(asRecord(root?.writers)?.exempt) ?? {}))
+        if (path !== "$comment") out.set(`writers.exempt ${path}`, JSON.stringify(why));
       return out;
     },
   },
@@ -150,6 +152,27 @@ export const branchItems = (root: string, branches: Branch[]): Promise<Item[]> =
   );
 
 export type PrRow = { number: number; title: string; headRefName: string; headRefOid: string; files: { path: string }[] };
+
+/** `gh pr list --json number,title,headRefName,headRefOid,files`, checked field by field. */
+function parsePrRows(json: unknown): PrRow[] {
+  if (!Array.isArray(json)) throw new Error("gh pr list did not print a JSON list");
+  return json.map((item, i) => {
+    const pr = asRecord(item);
+    const text = (key: string) => {
+      const value = asText(pr?.[key]) ?? (pr?.[key] === "" ? "" : null);
+      if (value === null) throw new Error(`gh pr list [${i}].${key} must be a string, got ${JSON.stringify(pr?.[key])}`);
+      return value;
+    };
+    const number = asNumber(pr?.number);
+    if (number === null) throw new Error(`gh pr list [${i}].number must be a number, got ${JSON.stringify(pr?.number)}`);
+    const files = asList(pr?.files).map((file, j) => {
+      const path = asText(asRecord(file)?.path);
+      if (path === null) throw new Error(`gh pr list [${i}].files[${j}].path must be a non-empty string`);
+      return { path };
+    });
+    return { number, title: text("title"), headRefName: text("headRefName"), headRefOid: text("headRefOid"), files };
+  });
+}
 
 export async function prItems(root: string, rows: PrRow[]): Promise<Item[]> {
   const present = new Set(
@@ -254,10 +277,11 @@ async function openPrs(root: string): Promise<{ ok: true; rows: PrRow[] } | { ok
       cwd: root,
       timeout: GH_TIMEOUT_MS,
     });
-    return { ok: true, rows: JSON.parse(stdout) as PrRow[] };
+    return { ok: true, rows: parsePrRows(JSON.parse(stdout)) };
   } catch (error) {
     // execFile's message repeats the argv; gh's own first stderr line names the cause.
-    const { stderr, killed } = error as { stderr?: string; killed?: boolean };
+    const killed = error instanceof Object && "killed" in error && error.killed === true;
+    const stderr = asText(error instanceof Object && "stderr" in error ? error.stderr : undefined);
     return { ok: false, why: killed ? `no answer in ${GH_TIMEOUT_MS} ms` : (stderr?.trim().split("\n")[0] ?? String(error)) };
   }
 }

@@ -41,7 +41,7 @@
 
 import { runClef } from "./lib/clef.ts";
 import type { ClefEnv, ClefModel } from "./lib/clef.ts";
-import { asNumber, asText } from "./lib/parse.ts";
+import { asNumber, asRecord, asText } from "./lib/parse.ts";
 
 export const WALL_MODEL: ClefModel = "clef";
 // The natural cut for a calibrated yes probability: more likely a wall than
@@ -95,7 +95,7 @@ export function buildWallRequest(candidates: readonly View[]) {
   const byKey = new Map<string, { id: string; views: View[] }>();
   const questions: Record<string, unknown> = {};
   for (const v of candidates) {
-    const body = v[VIEW_SAMPLE] as string;
+    const body = v[VIEW_SAMPLE] ?? "";
     const key = wallDedupeKey(body);
     let g = byKey.get(key);
     if (!g) {
@@ -136,7 +136,7 @@ export async function classifyWalls(views: readonly View[], env: ClefEnv): Promi
     for (const v of candidates) v.wall = { p: null, model: WALL_MODEL, error: r.error };
     return { asked: candidates.length, distinct: groups.length, flagged: 0, outcome: r.error };
   }
-  const answers = (r.body as any)?.answers;
+  const answers = asRecord(asRecord(r.body)?.answers);
   let flagged = 0;
   for (const g of groups) {
     const p = readNoul(answers?.[g.id]);

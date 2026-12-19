@@ -25,6 +25,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { asRecord, asText } from "../src/worker/lib/parse.ts";
 import { minimumReleaseAgeSeconds } from "./lib/bun-pin.ts";
 import { DOC_ALIASES, SUB_MANIFEST_POLICY, VERSIONLESS, parseCargoDeps, planDocPinRewrites } from "./lib/dependency-docs.ts";
 import type { Bump, Manifest, RegistryDoc } from "./lib/deps-plan.ts";
@@ -67,8 +68,24 @@ async function fetchDoc(pkg: string): Promise<RegistryDoc | null> {
     console.error(`  registry ${res.status} for ${pkg}; skipped`);
     return null;
   }
-  const doc = (await res.json()) as RegistryDoc;
-  return { versions: doc.versions, time: doc.time };
+  return parseRegistryDoc(await res.json(), pkg);
+}
+
+/** The two fields the bump policy reads: each version's deprecation, and each version's publish time. */
+function parseRegistryDoc(json: unknown, pkg: string): RegistryDoc {
+  const doc = asRecord(json);
+  if (!doc) throw new Error(`registry document for ${pkg} is not an object`);
+  const versions: NonNullable<RegistryDoc["versions"]> = {};
+  for (const [version, meta] of Object.entries(asRecord(doc.versions) ?? {})) {
+    const deprecated = asText(asRecord(meta)?.deprecated);
+    versions[version] = deprecated === null ? {} : { deprecated };
+  }
+  const time: Record<string, string> = {};
+  for (const [version, at] of Object.entries(asRecord(doc.time) ?? {})) {
+    const text = asText(at);
+    if (text !== null) time[version] = text;
+  }
+  return { versions, time };
 }
 
 async function registryFor(names: string[]) {

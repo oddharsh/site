@@ -55,7 +55,7 @@ const wait = (ms: number): Step => ({ do: "wait", ms });
 const imgsReady = (sel: string, min = 1): Step => ({
   do: "waitFor",
   fn: ([sel, min]) => {
-    const im = [...document.querySelectorAll(sel)] as HTMLImageElement[];
+    const im = [...document.querySelectorAll<HTMLImageElement>(sel)];
     return im.length >= min && im.slice(0, Math.max(min, 1)).every((i) => i.complete && i.naturalWidth > 0);
   },
   arg: [sel, min],
@@ -189,7 +189,7 @@ export const CLIPS: Clip[] = [
         do: "waitFor",
         ms: 40000,
         fn: () => {
-          const im = [...document.querySelectorAll(".tile img")] as HTMLImageElement[];
+          const im = [...document.querySelectorAll<HTMLImageElement>(".tile img")];
           return im.length >= 2 && im.every((i) => i.complete && i.naturalWidth > 0) && !/decoding/i.test(document.querySelector(".hint")?.textContent ?? "");
         },
       },
@@ -219,11 +219,26 @@ export const CLIPS: Clip[] = [
     maxH: 450,
     setup: [
       imgsReady("#sheet .tile img", 12),
-      { do: "eval", fn: () => ((document.querySelector("#sheet") as HTMLElement).style.maxWidth = "740px") },
+      {
+        do: "eval",
+        fn: () => {
+          const sheet = document.querySelector<HTMLElement>("#sheet");
+          if (!sheet) throw new Error("#sheet is missing");
+          sheet.style.maxWidth = "740px";
+        },
+      },
       wait(400),
     ],
     steps: [740, 600, 450, 600, 740].flatMap((w): Step[] => [
-      { do: "eval", fn: (w) => ((document.querySelector("#sheet") as HTMLElement).style.maxWidth = `${w}px`), arg: w },
+      {
+        do: "eval",
+        fn: (w) => {
+          const sheet = document.querySelector<HTMLElement>("#sheet");
+          if (!sheet) throw new Error("#sheet is missing");
+          sheet.style.maxWidth = `${w}px`;
+        },
+        arg: w,
+      },
       wait(900),
     ]),
   },

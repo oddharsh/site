@@ -223,6 +223,7 @@ const metrics = () => crate("photo-metrics", process.env.PHOTO_METRICS_BIN);
 const encoder = () => crate("jixel-enc", process.env.JIXEL_ENC_BIN);
 
 async function score(ref: string, img: string): Promise<Score> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the finite checks below prove both fields; tools/tests/photo-pipeline-fixture.ts copies this file without parse.ts, so it cannot narrow with it
   const { s2, ba3 } = JSON.parse(await sh([await metrics(), ref, img])) as { s2: number; ba3: number };
   if (!Number.isFinite(s2) || !Number.isFinite(ba3)) throw new Error(`unreadable scores for ${path.basename(img)}`);
   return { s2, ba3 };
@@ -319,7 +320,7 @@ if (import.meta.main) {
     console.log(JSON.stringify(await hifArchive(hif, baseline, out)));
   } catch (e) {
     fs.rmSync(out, { force: true });
-    console.error(`hif-archive: ${path.basename(hif)}: ${(e as Error).message}`);
+    console.error(`hif-archive: ${path.basename(hif)}: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 }

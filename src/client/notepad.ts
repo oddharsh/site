@@ -32,7 +32,9 @@
   function el(h: string) {
     var t = D.createElement("template");
     t.innerHTML = h.trim();
-    return t.content.firstChild as HTMLElement;
+    var node = t.content.firstChild;
+    if (node instanceof HTMLElement) return node;
+    throw new Error("notepad: el() built no element from " + h.slice(0, 40));
   }
 
   function esc(s: string) {
@@ -203,18 +205,19 @@
       pressedOpen = opened ? opened.btn : null;
     });
     menubar.addEventListener("focusout", (e) => {
-      if (!menubar.contains(e.relatedTarget as Node | null)) close();
+      var to = e.relatedTarget;
+      if (!(to instanceof Node && menubar.contains(to))) close();
     });
     menubar.addEventListener("keydown", (e) => {
       pressedOpen = null;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       var active = D.activeElement;
-      var top = buttons.indexOf(active as HTMLElement);
+      var top = active instanceof HTMLElement ? buttons.indexOf(active) : -1;
       var rows = opened ? opened.rows : [];
-      var row = rows.indexOf(active as HTMLElement);
+      var row = active instanceof HTMLElement ? rows.indexOf(active) : -1;
       if (top < 0 && row < 0) return;
       var key = e.key,
-        index = top >= 0 ? top : buttons.indexOf((opened as OpenMenu).btn);
+        index = top >= 0 ? top : opened ? buttons.indexOf(opened.btn) : -1;
       if (key === "Tab") {
         close(true);
         return;
@@ -362,7 +365,8 @@
           '<div class="np-about-body"><p><b>Notepad</b>, a resto-mod of the Windows&nbsp;XP app.</p>' +
           "<p>This is a real text field: edit it however you like. Nothing saves, so a reload restores my canonical version. The writing here is always in flux.</p>" +
           '<div class="np-about-btns"><button type="submit" class="xp-button default" autofocus>OK</button></div></div></form></dialog>',
-      ) as HTMLDialogElement;
+      );
+      if (!(box instanceof HTMLDialogElement)) throw new Error("notepad: the About box is not a <dialog>");
       Dialog(box);
     }
 
@@ -475,9 +479,10 @@
       // let a modified / non-primary click through so the real /writing/<slug>
       // permalink still opens (Cmd/Ctrl-click new tab, middle-click, etc.).
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-      var a = (e.target as Element).closest("a[data-note]");
-      if (!a) return;
-      var pop = D.getElementById("note-" + (a as HTMLElement).dataset.note);
+      var t = e.target;
+      var a = t instanceof Element ? t.closest("a[data-note]") : null;
+      if (!(a instanceof HTMLElement)) return;
+      var pop = D.getElementById("note-" + a.dataset.note);
       if (!pop) return;
       e.preventDefault();
       openNote(pop);

@@ -77,7 +77,7 @@ export const minifyJsonScript = (label: string, body: string): string => {
   try {
     value = JSON.parse(body);
   } catch (error) {
-    throw new Error(`${label}: JSON script body does not parse: ${(error as Error).message}`);
+    throw new Error(`${label}: JSON script body does not parse: ${error instanceof Error ? error.message : String(error)}`);
   }
   const out = JSON.stringify(JSON.parse(body, preserveNumbers)).replace(/<\//g, "<\\/").replace(/<!--/g, "\\u003c!--");
   // Every claim this pass makes, re-proven per block: the guard left nothing

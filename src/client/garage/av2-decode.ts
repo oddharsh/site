@@ -161,7 +161,8 @@ function load(wasm: string | BufferSource = WASM_URL) {
       ArrayBuffer.isView(wasm) || wasm instanceof ArrayBuffer
         ? await WebAssembly.instantiate(wasm, imports)
         : await WebAssembly.instantiateStreaming(fetch(wasm), imports);
-    const x = instance.exports as unknown as Av2Exports;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a wasm module's exports carry no signatures at runtime; Av2Exports is the C API av2-decode.wasm was built from
+    const x = instance.exports as Av2Exports;
     memory = x.memory;
     x._initialize();
     return { x, stderr: () => stderr };
@@ -230,8 +231,12 @@ export async function decode(buf: ArrayBuffer, { wasm = WASM_URL, planes = false
 // node, where self is undefined (node) or an onmessage handler holds the event
 // loop open so the process never exits (bun, measured 2026-10-13).
 if ("WorkerGlobalScope" in globalThis) {
-  const scope: { onmessage: ((e: MessageEvent<{ id: number; buf: ArrayBuffer }>) => void) | null; postMessage(msg: unknown, transfer?: Transferable[]): void } =
-    globalThis as any;
+  type WorkerScope = {
+    onmessage: ((e: MessageEvent<{ id: number; buf: ArrayBuffer }>) => void) | null;
+    postMessage(msg: unknown, transfer?: Transferable[]): void;
+  };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- this file is typed against the DOM lib, where globalThis is a Window; the `in` test above proves it is a worker scope
+  const scope = globalThis as WorkerScope;
   scope.onmessage = ({ data: { id, buf } }) => {
     decode(buf).then(
       (r) => scope.postMessage({ id, ...r }, [r.rgba]),

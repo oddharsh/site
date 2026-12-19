@@ -119,6 +119,7 @@ import { HOLDOUT, TRAIN } from "./codec-knob-probe.ts";
 import { AV2_BUILD, AV2_BUILD_COMMAND, AV2_TUNED_BUILD } from "./av2-tone.ts";
 import { JXL_ARGS } from "./gen-pixel-peeper.ts";
 import { photoMetrics } from "./photo-metrics.ts";
+import { tierMapAt } from "./lib/fields.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
@@ -131,7 +132,7 @@ const BUILD = path.resolve(arg("build") ?? (fs.existsSync(path.join(AV2_TUNED_BU
 const ZENC = process.env.ZENC ?? path.join(HERE, "zenc/target/release/zenc");
 const WORK = path.join(os.tmpdir(), "av2-tile-probe");
 const EXCLUDE = new Set([...TRAIN, ...HOLDOUT, "XT507495"]);
-const HASHES = JSON.parse(fs.readFileSync(path.join(REPO, "public/images/hashes.json"), "utf8")) as Record<string, { a: string }>;
+const HASHES = tierMapAt(JSON.parse(fs.readFileSync(path.join(REPO, "public/images/hashes.json"), "utf8")), "public/images/hashes.json");
 const shippedAvif = (stem: string) => path.join(REPO, "public/i", `${stem}.${HASHES[stem]?.a}.avif`);
 // a 600px tile is 360,000 pixels, so bits per pixel is bytes * 8 / 360000
 const TILE_PX = 600 * 600;
@@ -368,8 +369,8 @@ const signed = (x: number, d = 2) => `${x >= 0 ? "+" : ""}${x.toFixed(d)}`;
 
 async function main(): Promise<number> {
   const src = arg("src");
-  const codec = (arg("codec") ?? "avm") as Codec;
-  if (!src || !CODECS[codec]) {
+  const codec = arg("codec") ?? "avm";
+  if (!src || (codec !== "avm" && codec !== "jxl")) {
     console.error(
       "usage: bun tools/photos/av2-tile-probe.ts --src <folder of originals> [--codec avm|jxl] [--stems a,b] [--configs base,qmseg12] [--json out]",
     );

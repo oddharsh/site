@@ -31,7 +31,7 @@ export function memoryCounterNamespace() {
     let found = instances.get(name);
     if (!found) {
       const stored: Stored = new Map();
-      // SAFETY: Counter reads only `state.storage`, and only the methods above.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Counter reads only `state.storage`, and only the methods above; a runtime check can't prove what a constructor will read
       found = { counter: new Counter({ storage: memoryStorage(stored) } as ConstructorParameters<typeof Counter>[0]), stored, queue: Promise.resolve() };
       instances.set(name, found);
     }
