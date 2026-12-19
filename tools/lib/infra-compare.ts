@@ -515,9 +515,6 @@ export type EdgeOptions = {
 };
 
 export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts: EdgeOptions): Finding[] {
-  const out = collector();
-  // Prefix findings so nobody reads a production drift as a regression in the
-  // branch being reviewed.
   // `accepted` is the owner keeping a known drift on purpose, with its reason
   // and a date to look again. Before `until` the drift reports as a warning that
   // names the reason; from `until` on it fails like any other, so an accepted
@@ -528,6 +525,21 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
     if (Number.isNaN(until.getTime())) throw new Error(`${check.id}: accepted.until ${JSON.stringify(accepted.until)} is not a date; write it as YYYY-MM-DD`);
     if (!accepted.reason) throw new Error(`${check.id}: accepted has no reason; say why the drift is kept`);
   }
+  // A check that holds while it still carries `accepted` means the drift went
+  // away, so the block now excuses nothing and would hide the next drift. Every
+  // pass below goes through out.pass, so this wraps it once.
+  const base = collector();
+  const out = accepted
+    ? {
+        ...base,
+        pass: (m: string) => {
+          base.pass(m);
+          base.warn(`edge check ${check.id} holds but still carries accepted (until ${accepted.until}); delete its accepted block in config/infra.json`);
+        },
+      }
+    : base;
+  // Prefix findings so nobody reads a production drift as a regression in the
+  // branch being reviewed.
   const drift = (m: string) => {
     if (accepted && opts.now < new Date(accepted.until)) out.warn(`production edge: ${m} (accepted until ${accepted.until}: ${accepted.reason})`);
     else out.fail(`production edge: ${m}`);

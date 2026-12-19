@@ -767,13 +767,20 @@ test("edge: an accepted drift warns until its date and fails from it", () => {
   const from = compareEdgeCheck(check, reencoded, { hostedRunner: false, now: new Date("2027-03-19T00:00:00Z") });
   assert.equal(from[0].level, "fail");
 
-  // Acceptance covers the drift only: a held check still passes inside the window.
+  // A held check still passes inside the window, and says its accepted block is
+  // stale: the drift it excused is gone, so the block would only hide the next one.
   const held = compareEdgeCheck(
     check,
     { kind: "response", headers: { "content-encoding": "br", "etag": 'W/"1e59175172b699000a54210f217055b8-br"' } },
     { hostedRunner: false, now: new Date("2027-03-18T00:00:00Z") },
   );
-  assert.deepEqual(held, [{ level: "pass", message: "edge html-twin-reaches-the-wire holds" }]);
+  assert.deepEqual(held, [
+    { level: "pass", message: "edge html-twin-reaches-the-wire holds" },
+    {
+      level: "warn",
+      message: "edge check html-twin-reaches-the-wire holds but still carries accepted (until 2027-03-19); delete its accepted block in config/infra.json",
+    },
+  ]);
 
   assert.throws(
     () => compareEdgeCheck({ ...check, accepted: { until: "soon", reason: "x" } }, reencoded, { hostedRunner: false, now: TEST_NOW }),
