@@ -597,7 +597,8 @@ jobs:
   # "Model of the code"): 4 configs of the code plus a planted mutant per
   # config, about 2 minutes on a 4-core M-series Mac (2026-12-18). Pull requests
   # only, so promote-production.yml never waits on it, and only when the diff
-  # reaches the ledger or its model, since nothing else can change a verdict.
+  # reaches the ledger, its model, or booking.ts, whose Booking type ledger.ts
+  # builds on; nothing else can change a verdict.
   # continue-on-error because an invariant a change breaks is a finding to
   # read in the trace, never a reason to hold up a release.
   model-check:
@@ -617,9 +618,9 @@ jobs:
       - name: Check whether the diff reaches the ledger
         id: reach
         run: |
-          if git diff --quiet HEAD^1 -- cal/src/ledger.ts cal/model; then
+          if git diff --quiet HEAD^1 -- cal/src/ledger.ts cal/src/booking.ts cal/model; then
             echo "reached=false" >> "$GITHUB_OUTPUT"
-            echo "The diff leaves cal/src/ledger.ts and cal/model alone; skipping."
+            echo "The diff leaves cal/src/ledger.ts, cal/src/booking.ts and cal/model alone; skipping."
           else
             echo "reached=true" >> "$GITHUB_OUTPUT"
           fi

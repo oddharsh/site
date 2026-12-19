@@ -79,8 +79,8 @@ or runs the binary in `TLA_TS`. It runs 4 configs of the real code, each
 built so one guard alone protects its invariant, and plants one mutant per
 config that removes that guard. A config passes only when its search finishes
 with nothing left on the queue. CI runs it as `model check (ledger)` on pull
-requests whose diff reaches `cal/src/ledger.ts` or `cal/model`; the job can
-fail without failing the run.
+requests whose diff reaches `cal/src/ledger.ts`, `cal/src/booking.ts` or
+`cal/model`; the job can fail without failing the run.
 
 - Bounds: 2 bookings, 2 slots, 4 points in time (an hour after day 1's slots,
   day 3, day 8 and day 100), a 7-day pending window and 14 days of lookahead.
