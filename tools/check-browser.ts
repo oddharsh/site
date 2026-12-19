@@ -294,14 +294,15 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
   if (unsettled) errors.push(unsettled);
   const seen = await page.evaluate(() => (globalThis.__flushShifts(), globalThis.__seen));
   const trace = await page.evaluate(() => {
-    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+    const nav = performance.getEntriesByType("navigation").find((e) => e instanceof PerformanceNavigationTiming);
     const fcp = performance.getEntriesByName("first-contentful-paint")[0];
-    const res = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).map(
-      (r) => `${r.initiatorType}:${r.name.split("/").slice(3).join("/")}@${Math.round(r.startTime)}-${Math.round(r.responseEnd)}`,
-    );
+    const res = performance
+      .getEntriesByType("resource")
+      .filter((e) => e instanceof PerformanceResourceTiming)
+      .map((r) => `${r.initiatorType}:${r.name.split("/").slice(3).join("/")}@${Math.round(r.startTime)}-${Math.round(r.responseEnd)}`);
     return {
       read: Math.round(performance.now()),
-      load: Math.round(nav.loadEventEnd),
+      load: Math.round(nav?.loadEventEnd ?? -1),
       fcp: fcp ? Math.round(fcp.startTime) : -1,
       shifts: globalThis.__trace ?? [],
       res: res.slice(-6),
