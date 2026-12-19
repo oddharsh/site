@@ -204,7 +204,7 @@ async function record(browser, cardPage, luna, c: Clip, out) {
   await page.evaluate(
     (sels) => {
       for (const sel of sels) {
-        const el = document.querySelector(sel) as HTMLElement | null;
+        const el = document.querySelector<HTMLElement>(sel);
         if (el) el.style.minHeight = `${el.getBoundingClientRect().height}px`;
       }
     },
@@ -261,7 +261,9 @@ async function record(browser, cardPage, luna, c: Clip, out) {
         const im = new Image();
         im.src = url;
         await im.decode();
-        (document.getElementById("s") as HTMLElement).style.backgroundImage = `url(${url})`;
+        const shot = document.getElementById("s");
+        if (!shot) throw new Error("the card page has no #s element");
+        shot.style.backgroundImage = `url(${url})`;
         await new Promise((r) => {
           requestAnimationFrame(() => requestAnimationFrame(r));
         });
@@ -297,7 +299,7 @@ export async function recordClips(out: string, only: Set<string> | null = null):
         console.log(`  ok ${r.id}  ${r.frames} frames from ${r.painted} paints, ${r.ms} ms`);
         done.push(c.id);
       } catch (e) {
-        console.log(`  FAIL ${c.id}  ${(e as Error).message}`);
+        console.log(`  FAIL ${c.id}  ${e instanceof Error ? e.message : String(e)}`);
       }
     }
   } finally {

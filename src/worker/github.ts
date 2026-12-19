@@ -197,11 +197,15 @@ async function buildGithubActivity(env): Promise<GithubActivity> {
   };
 }
 
-const isActivity = (p: unknown): p is GithubActivity =>
-  !!asRecord(p) &&
-  Array.isArray((p as GithubActivity).prs?.repos) &&
-  Array.isArray((p as GithubActivity).issues?.items) &&
-  Array.isArray((p as GithubActivity).commits?.repos);
+const isActivity = (p: unknown): p is GithubActivity => {
+  const activity = asRecord(p);
+  return (
+    activity !== null &&
+    Array.isArray(asRecord(activity.prs)?.repos) &&
+    Array.isArray(asRecord(activity.issues)?.items) &&
+    Array.isArray(asRecord(activity.commits)?.repos)
+  );
+};
 
 export async function handleGithubJson(request, env, ctx) {
   let payload: GithubActivity | null = null;

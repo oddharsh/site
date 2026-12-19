@@ -28,6 +28,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DCZ_HEADER_BYTES } from "../src/worker/lib/dictionary-names.ts";
+import { SITE_MANIFEST, parseSurfaces } from "./lib/site-surfaces.ts";
 import { brotliDecompressSync, constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 
 const ORIGIN = "https://aadhar.sh";
@@ -76,7 +77,7 @@ function medianMs(fn: () => void, runs = 25): number {
   return Number(t[runs >> 1].toFixed(3));
 }
 
-const manifest = JSON.parse(readFileSync(new URL("../config/site-manifest.json", import.meta.url), "utf8"));
+const surfaces = parseSurfaces(JSON.parse(readFileSync(new URL(`../${SITE_MANIFEST}`, import.meta.url), "utf8")), SITE_MANIFEST);
 const home = spawnSync("curl", ["-sI", ORIGIN + "/"]).stdout.toString();
 const dictPath = home.match(/<(\/a\/page-family\.[0-9a-f]+\.dict)>; rel="compression-dictionary"/)?.[1];
 if (!dictPath) throw new Error("the homepage names no family dictionary");
@@ -86,7 +87,7 @@ const asDocument = ["Sec-Fetch-Dest: document", "Accept: text/html"];
 
 const delta: string[] = [];
 const rows: Row[] = [];
-for (const { path } of manifest.surfaces as { path: string }[]) {
+for (const { path } of surfaces) {
   const live = curl(path, [...asDocument, "Accept-Encoding: br, zstd, dcz", available]);
   if (live.status !== 200 || !live.type.startsWith("text/html")) continue;
   if (live.encoding === "dcz") {

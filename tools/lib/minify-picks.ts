@@ -69,7 +69,45 @@ export type Pick = {
 
 export type Picks = Record<string, Pick>;
 
-export const readPicks = (path = PICKS_PATH): Picks => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+// On disk a rename map is one string: the names in ordinal order, split by
+// spaces, with UNRENAMED for an ordinal the map skips. Stored as pairs, the
+// formatter gave each one 4 lines, so 1,990 renames filled 7,960 of the
+// file's 8,421 lines; it has 429 now (2026-12-19). A name is an identifier,
+// so it can't be UNRENAMED or hold a space.
+const UNRENAMED = "-";
+
+type StoredPicks = Record<string, Omit<Pick, "renames"> & { renames: string }>;
+
+export const encodeRenames = (map: RenameMap): string => {
+  const names: string[] = [];
+  for (const [ordinal, name] of map) {
+    if (ordinal < names.length) throw new Error(`rename ordinals must increase, got ${ordinal} after ${names.length - 1}`);
+    if (name === UNRENAMED || name === "" || name.includes(" ")) throw new Error(`rename ${ordinal} is not an identifier: ${JSON.stringify(name)}`);
+    while (names.length < ordinal) names.push(UNRENAMED);
+    names.push(name);
+  }
+  return names.join(" ");
+};
+
+export const decodeRenames = (text: string): RenameMap =>
+  text === "" ? [] : text.split(" ").flatMap((name, ordinal): RenameMap => (name === UNRENAMED ? [] : [[ordinal, name]]));
+
+export const readPicks = (path = PICKS_PATH): Picks => {
+  if (!existsSync(path)) return {};
+  const stored: StoredPicks = JSON.parse(readFileSync(path, "utf8"));
+  return Object.fromEntries(Object.entries(stored).map(([file, pick]) => [file, { ...pick, renames: decodeRenames(pick.renames) }]));
+};
+
+// The text of PICKS_PATH, sorted by file so a re-pick's diff touches only the
+// scripts it moved.
+export const picksJson = (picks: Picks): string => {
+  const stored: StoredPicks = Object.fromEntries(
+    Object.entries(picks)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([file, pick]) => [file, { ...pick, renames: encodeRenames(pick.renames) }]),
+  );
+  return JSON.stringify(stored, null, 2) + "\n";
+};
 
 export const sourceDigest = (source: string): string => createHash("sha256").update(source).digest("hex");
 
@@ -127,7 +165,18 @@ export const codeDigest = (source: string): string => {
   return sourceDigest(tree);
 };
 
-export const pipelineOf = (pick: Pick): Pipeline => pick.pipeline.split(">") as Pipeline;
+// Every engine spokeshave names, so a new one fails typecheck here before a pick can name it.
+const ENGINE_NAMES: Record<EngineName, true> = { oxc: true, bun: true, swc: true, terser: true };
+const isEngineName = (name: string): name is EngineName => Object.hasOwn(ENGINE_NAMES, name);
+
+/** Reads a pipeline written as engine names joined by ">", the way picks store it. */
+export const parsePipeline = (text: string): Pipeline =>
+  text.split(">").map((name) => {
+    if (!isEngineName(name)) throw new Error(`minify picks: pipeline ${JSON.stringify(text)} names ${JSON.stringify(name)}, which is not a spokeshave engine`);
+    return name;
+  });
+
+export const pipelineOf = (pick: Pick): Pipeline => parsePipeline(pick.pipeline);
 
 export const renamerDigest = (): string => sourceDigest(readFileSync(fileURLToPath(import.meta.resolve("spokeshave/rename")), "utf8"));
 
@@ -171,7 +220,8 @@ export const freshness = (pick: Pick | undefined, source: string, versions: Reco
   if (pick.code_sha256 !== codeDigest(source)) return { kind: "stale", reason: "the code changed" };
   if (pick.renames?.length && pick.renamer !== renamerDigest()) return { kind: "stale", reason: "spokeshave's renamer changed" };
   for (const [name, version] of Object.entries(enginesFor(pipelineOf(pick), versions, pick.renames ?? []))) {
-    if (pick.engines[name as EngineName] !== version) return { kind: "stale", reason: `${name} is ${version}, picked on ${pick.engines[name as EngineName]}` };
+    if (!isEngineName(name)) throw new Error(`minify picks: enginesFor returned ${JSON.stringify(name)}, which is not a spokeshave engine`);
+    if (pick.engines[name] !== version) return { kind: "stale", reason: `${name} is ${version}, picked on ${pick.engines[name]}` };
   }
   return { kind: "fresh", pick };
 };

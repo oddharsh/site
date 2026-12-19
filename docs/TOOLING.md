@@ -106,8 +106,8 @@ mode, and the auto-mode classifier never sees the call. Three groups:
 - **Production traffic and secrets** (`deploy:direct`, `deploy:promote` past
   `--status` and `--dry-run`, `cf workers deployments create`, every
   `versions secret` and `deploy` spelling of `cf`, `wrangler:site` and
-  `bunx wrangler`). CLAUDE.md leaves these to the owner, and a sentence there
-  is only advice to the model.
+  `bunx wrangler`, and `secret:version`). CLAUDE.md leaves these to the
+  owner, and a sentence there is only advice to the model.
 
 Bash rules match command text, so they stop the usual spellings and miss a
 script that wraps the same call. Repo rules load only when a cloud session has

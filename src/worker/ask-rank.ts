@@ -38,6 +38,7 @@
 // Pure apart from the runClef call, and node-safe (gotcha 16).
 
 import { runClef } from "./lib/clef.ts";
+import { asRecord } from "./lib/parse.ts";
 import type { ClefEnv, ClefModel } from "./lib/clef.ts";
 
 export const ASK_MODEL: ClefModel = "clef";
@@ -87,11 +88,12 @@ export async function clefRank(
   const { request, ids } = buildAskRequest(query, records);
   const r = await runClef(env, ASK_MODEL, request, ASK_DEADLINE_MS);
   if ("error" in r) return r;
-  const answer = (r.body as any)?.answers?.best;
-  if (!answer || answer.type !== "choice" || !answer.probabilities) return { error: "unparseable" };
+  const answer = asRecord(asRecord(asRecord(r.body)?.answers)?.best);
+  const answerProbabilities = asRecord(answer?.probabilities);
+  if (!answer || answer.type !== "choice" || !answerProbabilities) return { error: "unparseable" };
   const probabilities = new Map<string, number>();
   ids.forEach((id, i) => {
-    const p = Number(answer.probabilities[id]);
+    const p = Number(answerProbabilities[id]);
     if (Number.isFinite(p) && p >= 0 && p <= 1) probabilities.set(records[i].url, p);
   });
   return probabilities.size ? { probabilities } : { error: "unparseable" };

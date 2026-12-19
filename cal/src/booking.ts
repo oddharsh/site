@@ -16,9 +16,9 @@
 
 import type { Interval } from "./availability.ts";
 import { bookingKeys } from "./availability.ts";
-import { current, LEDGER_NAME } from "./ledger.ts";
+import { current, isLedgerBooking, LEDGER_NAME, parseAnswer, parseIntervals } from "./ledger.ts";
 import { asRecord } from "../../src/worker/lib/parse.ts";
-import type { Answer, LedgerBooking, Limits, Reply, Slot } from "./ledger.ts";
+import type { Answer, BOOKING_STATUSES, LedgerBooking, Limits, Reply, Slot } from "./ledger.ts";
 
 // The booking record. cal/test/booking.test.ts types its fixtures against it,
 // so `bun run typecheck` fails there if a field changes shape.
@@ -35,7 +35,7 @@ export type Booking = {
   created: number;
   // A union rather than a string because the whole approve/decline flow turns on
   // it, and `expired` in particular is the value that makes a record unactionable.
-  status: "pending" | "confirmed" | "declined" | "expired" | "cancelled";
+  status: (typeof BOOKING_STATUSES)[number];
   /** epoch ms, set when the host decides */
   acted_at?: number;
   /** Where in NYC the REQUESTER is, in their own words. Free text on purpose:
@@ -95,10 +95,13 @@ async function call(env, op: string, body: unknown): Promise<Reply> {
   return reply;
 }
 
-function result<T>(op: string, reply: Reply): T {
+// The op's result through the parser for its type. undefined means it did not
+// parse, since null is a real answer to "get".
+function result<T>(op: string, reply: Reply, parse: (value: unknown) => T | undefined): T {
   if (!reply.ok) throw new LedgerUnavailable(`ledger ${op}: ${reply.error}`);
-  // SAFETY: ledger.ts serve() answers each op with that op's return type.
-  return reply.result as T;
+  const parsed = parse(reply.result);
+  if (parsed === undefined) throw new LedgerUnavailable(`ledger ${op}: the result is not that op's`);
+  return parsed;
 }
 
 // A write seeds the ledger the first time, then asks again.
@@ -108,7 +111,7 @@ async function write(env, op: string, body: unknown): Promise<Answer> {
     await seedFromKv(env);
     reply = await call(env, op, body);
   }
-  return result<Answer>(op, reply);
+  return result(op, reply, (value) => parseAnswer(value) ?? undefined);
 }
 
 const limitsOf = (env): Limits => ({ daily: +env.DAILY_LIMIT, weekly: +env.WEEKLY_LIMIT });
@@ -157,14 +160,14 @@ export async function getBooking(env, id: string): Promise<Booking | null> {
     const raw = await legacyBooking(env, id);
     return raw ? current(ledgered(env, raw), Date.now()) : null;
   }
-  return result<Booking | null>("get", reply);
+  return result("get", reply, (value) => (value === null ? null : isLedgerBooking(value) ? value : undefined));
 }
 
 /** Every held slot, for generateSlots. */
 export async function listHeld(env): Promise<Interval[]> {
   const reply = await call(env, "held", {});
   if (!reply.ok && reply.error === "unseeded") return (await legacyHeld(env)).map(({ slot }) => slot);
-  return result<Interval[]>("held", reply);
+  return result("held", reply, (value) => parseIntervals(value) ?? undefined);
 }
 
 // ── before the ledger: the KV records, read-only ────────────────────────────────
@@ -201,5 +204,5 @@ async function seedFromKv(env) {
     const booking = id ? await legacyBooking(env, id) : null;
     if (booking) bookings.push(ledgered(env, booking));
   }
-  result("seed", await call(env, "seed", { bookings }));
+  result("seed", await call(env, "seed", { bookings }), (value) => value);
 }

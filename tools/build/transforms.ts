@@ -12,12 +12,14 @@ import { NON_BLOCKING_PAGES, nonBlocking, nonBlockingPage } from "../lib/critica
 import { spliceMinLiterals } from "../lib/css-literal.ts";
 import { hashClientAssets } from "../lib/hash-client-assets.ts";
 import { HTML_MARKERS } from "../lib/html-markers.ts";
+import { asList, asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { minifyHtml } from "../lib/html-minify.ts";
 import { RESERVED, applyMangle, assertIntegrity, assertNoDynamicPropertyNames, planNames, pruneUnread, unresolved } from "../lib/mangle-custom-properties.ts";
 import { hash8 } from "../lib/page-family.ts";
 import { repauseAfterFirstFold } from "../lib/parser-pause.ts";
 import { extractQuizData, quizBase, quizReference } from "../lib/quiz-data.ts";
 import { renderQuizHtml } from "../lib/quiz-html.ts";
+import { parseSurfaces, SITE_MANIFEST } from "../lib/site-surfaces.ts";
 import { speculationRulesJson } from "../photos/gen-desktop-partial.ts";
 import { digestFile, resolveFromTools } from "./context.ts";
 import type { BuildCache, BuildIO, CssMinifier } from "./context.ts";
@@ -115,9 +117,11 @@ export async function minifySharedStylesheets(out: string, minifyCss: CssMinifie
 
 /** Step 5b ratchet: every registered surface is either built or named in config/per-request-pages.json. */
 export async function checkPerRequestRatchet(out: string): Promise<void> {
-  const manifest = JSON.parse(await readFile("config/site-manifest.json", "utf8")) as { surfaces: { path: string }[] };
-  const ledger = (JSON.parse(await readFile("config/per-request-pages.json", "utf8")) as { pages?: Record<string, string> }).pages ?? {};
-  const surfaces = new Set<string>(manifest.surfaces.map((s) => s.path));
+  const registered = parseSurfaces(JSON.parse(await readFile(SITE_MANIFEST, "utf8")));
+  const pagesRaw = asRecord(JSON.parse(await readFile("config/per-request-pages.json", "utf8")))?.pages;
+  const ledger = asRecord(pagesRaw) ?? {};
+  if (pagesRaw !== undefined && ledger !== pagesRaw) throw new Error(`config/per-request-pages.json: pages must be an object, got ${JSON.stringify(pagesRaw)}`);
+  const surfaces = new Set<string>(registered.map((s) => s.path));
   if (surfaces.size < 60) throw new Error(`per-request ratchet read only ${surfaces.size} registered surfaces — the scanner has lost the registry`);
   const built = (p: string) => existsSync(`${out}/public${p === "/" ? "/index" : p}.html`) || existsSync(`${out}/public${p}/index.html`);
   const problems: string[] = [];
@@ -130,7 +134,7 @@ export async function checkPerRequestRatchet(out: string): Promise<void> {
   for (const [p, why] of Object.entries(ledger)) {
     if (!surfaces.has(p)) problems.push(`${p} is in config/per-request-pages.json but is not a registered surface`);
     else if (built(p)) problems.push(`${p} is built now: remove it from config/per-request-pages.json`);
-    if (String(why ?? "").trim().length < 20) problems.push(`${p} needs a reason in config/per-request-pages.json, not ${JSON.stringify(why)}`);
+    if ((asText(why) ?? "").trim().length < 20) problems.push(`${p} needs a reason in config/per-request-pages.json, not ${JSON.stringify(why)}`);
   }
   if (problems.length) throw new Error(`per-request ratchet:\n  ${problems.join("\n  ")}`);
   console.log(
@@ -145,7 +149,13 @@ export async function loadStagedPagesForTwinCheck(
 ): Promise<{ pages: Array<{ rel: string; html: string }>; twinRoutes: string[] }> {
   const twinRoutes = [...twinFiles.keys()].filter((rel) => rel.endsWith(".md")).map((rel) => (rel === "/index.md" ? "/" : rel.slice(0, -3)));
   const staged = await readFile(`${out}/src/worker/lib/twins.ts`, "utf8");
-  const listed = new Set<string>(JSON.parse(/^export const TWIN_PATHS = (.*); \/\/ build:twins$/m.exec(staged)?.[1] ?? "[]") as string[]);
+  const listed = new Set<string>(
+    asList(JSON.parse(/^export const TWIN_PATHS = (.*); \/\/ build:twins$/m.exec(staged)?.[1] ?? "[]")).map((route, i) => {
+      const text = asText(route);
+      if (text === null) throw new Error(`twin links: staged lib/twins.ts TWIN_PATHS[${i}] must be a non-empty string, got ${JSON.stringify(route)}`);
+      return text;
+    }),
+  );
   if (listed.size !== twinRoutes.length || twinRoutes.some((route) => !listed.has(route))) {
     throw new Error("twin links: the staged lib/twins.ts TWIN_PATHS disagrees with the twins 1g wrote");
   }
@@ -198,6 +208,29 @@ export async function mangleCustomProperties(out: string, shellRanked: ReadonlyS
   );
 }
 
+type Renamed = { map: Array<[string, string]>; changed: Array<[string, string]>; names: number; tainted: number };
+
+/** Reads a class-name plan back from the step cache, which an older build may have written. */
+function parseRenamed(text: string): Renamed {
+  const where = "class names: the cached plan";
+  const plan = asRecord(JSON.parse(text));
+  const pairs = (key: string): Array<[string, string]> =>
+    asList(plan?.[key]).map((item, i) => {
+      const first = Array.isArray(item) ? item[0] : undefined;
+      const second = Array.isArray(item) ? item[1] : undefined;
+      const left = asText(first);
+      const right = asText(second) ?? (second === "" ? "" : null);
+      if (left === null || right === null) throw new Error(`${where}: ${key}[${i}] must be a [name, text] pair, got ${JSON.stringify(item)}`);
+      return [left, right];
+    });
+  const count = (key: string): number => {
+    const value = asNumber(plan?.[key]);
+    if (value === null) throw new Error(`${where}: ${key} must be a number, got ${JSON.stringify(plan?.[key])}`);
+    return value;
+  };
+  return { map: pairs("map"), changed: pairs("changed"), names: count("names"), tainted: count("tainted") };
+}
+
 /** Step 5e: shortens CSS class names across the staged tree and runs the proof on a worker thread. */
 export async function mangleClassNames(
   out: string,
@@ -228,7 +261,6 @@ export async function mangleClassNames(
   const FLOOR = 600;
   const CLASS_NAMES_STEP = `class-names floor ${FLOOR} ${digestFile("tools/lib/class-names.ts")} spokeshave ${digestFile(resolveFromTools("spokeshave/classes"))} ${digestFile(resolveFromTools("spokeshave/package.json"))}`;
   const parts = [JSON.stringify([...shellRanked].sort()), ...[...before].flatMap(([rel, text]) => [rel, text])];
-  type Renamed = { map: Array<[string, string]>; changed: Array<[string, string]>; names: number; tainted: number };
 
   const planned = Promise.withResolvers<Renamed>();
   proven = cache
@@ -247,7 +279,7 @@ export async function mangleClassNames(
       return [JSON.stringify(renamed)];
     })
     .then(
-      ([text]) => planned.resolve(JSON.parse(text) as Renamed),
+      ([text]) => planned.resolve(parseRenamed(text)),
       (error: unknown) => {
         planned.reject(error);
         throw error;

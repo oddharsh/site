@@ -24,26 +24,34 @@
   var form = document.getElementById("lx-form");
   if (!form) return; // not the /lens page
 
-  var urlInput = document.getElementById("lx-url") as HTMLInputElement;
-  var panes = document.getElementById("lx-panes") as HTMLElement;
-  var humanBody = document.getElementById("lx-human-body") as HTMLElement;
-  var machineBody = document.getElementById("lx-machine-body") as HTMLElement;
-  var machineTop = document.getElementById("lx-machine-top") as HTMLElement;
+  // The /lens shell renders every element below. The ones read without a null
+  // check come through need(), so a shell missing one stops here with its id.
+  function need<T extends HTMLElement>(id: string, kind: { new (): T; prototype: T }): T {
+    var el = document.getElementById(id);
+    if (el instanceof kind) return el;
+    throw new Error("lens: #" + id + " is missing or not a " + kind.name);
+  }
+  var urlInput = need("lx-url", HTMLInputElement);
+  var panes = need("lx-panes", HTMLElement);
+  var humanBody = need("lx-human-body", HTMLElement);
+  var machineBody = need("lx-machine-body", HTMLElement);
+  var machineTop = document.getElementById("lx-machine-top");
   // The machine pane's single scroller, wrapping the static block, the tab
   // strip and the lens report. Null on any older cached shell, which every use
   // guards for.
   var machineScroll = document.getElementById("lx-machine-scroll");
-  var browserBody = document.getElementById("lx-browser-body") as HTMLElement;
-  var machineH = document.getElementById("lx-machine-h") as HTMLElement;
-  var humanH = document.getElementById("lx-human-h") as HTMLElement;
-  var modeNote = document.getElementById("lx-mode-note") as HTMLElement;
-  var statusBar = document.getElementById("lx-status") as HTMLElement;
-  var toolbar = document.getElementById("lx-toolbar") as HTMLElement;
-  var vsRow = document.getElementById("lx-addr-vs") as HTMLElement;
-  var vsInput = document.getElementById("lx-url-vs") as HTMLInputElement;
-  var vsToggle = document.getElementById("lx-vs-toggle") as HTMLElement;
-  var vsCloseBtn = document.getElementById("lx-vs-close") as HTMLElement;
-  var vsSection = document.getElementById("lx-vs") as HTMLElement;
+  var browserBody = need("lx-browser-body", HTMLElement);
+  var machineH = need("lx-machine-h", HTMLElement);
+  var humanH = document.getElementById("lx-human-h");
+  var modeNote = document.getElementById("lx-mode-note");
+  var statusBar = need("lx-status", HTMLElement);
+  var toolbar = document.getElementById("lx-toolbar");
+  var vsRow = document.getElementById("lx-addr-vs");
+  var vsInputEl = document.getElementById("lx-url-vs");
+  var vsInput = vsInputEl instanceof HTMLInputElement ? vsInputEl : null;
+  var vsToggle = document.getElementById("lx-vs-toggle");
+  var vsCloseBtn = document.getElementById("lx-vs-close");
+  var vsSection = need("lx-vs", HTMLElement);
 
   var data: any = null; // last successful HTTP envelope
 
@@ -418,7 +426,7 @@
   // only on a click now: the panel used to pop itself open once a session, which
   // meant the tool greeted you with something to dismiss. No-op with no dialog.
   function openStateWeb() {
-    var d = document.getElementById("lx-sow-dialog") as HTMLDialogElement;
+    var d = document.querySelector<HTMLDialogElement>("#lx-sow-dialog");
     if (d && !d.open && d.showModal) {
       try {
         d.showModal();
@@ -758,6 +766,9 @@
   // Browser Run is deliberately lazy. The normal HTTP scan stays cheap and
   // identified as AadharshBot; this action opts into rendered JavaScript and
   // a separate Cloudflare Browser Run observation.
+  // Loaded lazy feature islands (ES modules imported on demand).
+  var loadedIslands: Partial<Record<LensIslandName, LensIsland>> = {};
+
   function renderBrowser() {
     if (!data) {
       // "Run Browser Run after a URL scan" defined the button by its own name.
@@ -766,7 +777,7 @@
         '<div class="lx-empty">Scan a URL first.<span>Then this pane fetches it with a real Chrome, so the site\'s JavaScript runs. Many pages look empty until it does.</span></div>';
       return;
     }
-    var lb = window.LensBrowser;
+    var lb = loadedIslands.LensBrowser;
     if (!lb || !lb.mount) {
       browserBody.innerHTML =
         '<div class="lx-browser-intro"><b>Browser Run:</b> rendered HTML, screenshot, Markdown, and accessibility tree.' +
@@ -813,7 +824,7 @@
     const stale = () => data !== owner;
     function runLoaded() {
       if (data !== owner) return;
-      var lb = window.LensBrowser;
+      var lb = loadedIslands.LensBrowser;
       if (!lb || !lb.run) {
         browserBusy = false;
         renderBrowser();
@@ -840,19 +851,21 @@
         recipeId,
       );
     }
-    if (window.LensBrowser) {
+    if (loadedIslands.LensBrowser) {
       runLoaded();
       return;
     }
-    var script = document.createElement("script");
-    script.src = "/lens-browser.js?v=1";
-    script.onload = runLoaded;
-    script.onerror = () => {
-      if (data !== owner) return;
-      browserBusy = false;
-      renderBrowser();
-    };
-    document.head.appendChild(script);
+    import("/lens-browser.js").then(
+      (m) => {
+        loadedIslands.LensBrowser = m.LensBrowser;
+        runLoaded();
+      },
+      () => {
+        if (data !== owner) return;
+        browserBusy = false;
+        renderBrowser();
+      },
+    );
   }
 
   // The readable view: title + outline + stripped text. It is the FIRST thing
@@ -1265,13 +1278,13 @@
     // The catalogue's controls are real nodes rather than markup, because they
     // carry a stranger's tool names and enum labels. Built after the pane's HTML
     // lands, exactly like bindCounterfactuals.
-    if (lens === "tools" && window.LensTools && window.LensTools.bind) window.LensTools.bind(machineBody, toolsData, renderMachine);
+    if (lens === "tools" && loadedIslands.LensTools && loadedIslands.LensTools.bind) loadedIslands.LensTools.bind(machineBody, toolsData, renderMachine);
     // Same reason as the line above: the result rows carry a stranger's strings
     // and are built as nodes after the pane's HTML lands.
-    if (lens === "nlweb" && window.LensNlweb && window.LensNlweb.bind) window.LensNlweb.bind(machineBody);
+    if (lens === "nlweb" && loadedIslands.LensNlweb && loadedIslands.LensNlweb.bind) loadedIslands.LensNlweb.bind(machineBody);
     // And again: every content-type and byte count in the replay table came off
     // somebody else's server.
-    if (lens === "markdown" && window.LensMarkdown && window.LensMarkdown.bind) window.LensMarkdown.bind(machineBody);
+    if (lens === "markdown" && loadedIslands.LensMarkdown && loadedIslands.LensMarkdown.bind) loadedIslands.LensMarkdown.bind(machineBody);
     // The strip sits in machineTop in Machine view and inside the body in every
     // other one, so look in both rather than in whichever was true last week.
     var scoreBtn = machineBody.querySelector(".lx-verdict-score") || (machineTop && machineTop.querySelector(".lx-verdict-score"));
@@ -1291,7 +1304,7 @@
   // It remains opt-in on its own tab. Agent-ready? also asks for it automatically,
   // because Readability's independent extraction is one named third of that score.
   function lensReader() {
-    if (window.LensReader && window.LensReader.mount) return window.LensReader.mount(readerData, readerBusy, data);
+    if (loadedIslands.LensReader && loadedIslands.LensReader.mount) return loadedIslands.LensReader.mount(readerData, readerBusy, data);
     // Pre-module fallback. It has to be self-contained: the module may never
     // arrive (offline, blocked), and a bare empty pane would read as a bug.
     return section(
@@ -1316,7 +1329,7 @@
   // while busy, so dropping the reply left the tab "asking…" until the next scan.
   function runLazyTab(t: {
     island: "LensReader" | "LensWire" | "LensTools" | "LensNlweb" | "LensMarkdown";
-    src: string;
+    load: () => Promise<Record<string, LensIsland>>;
     setBusy: (busy: boolean) => void;
     start: (run: (...args: any[]) => any, targetUrl: string, done: (json: any) => void, failed: () => void) => void;
     done: (json: any) => void;
@@ -1344,7 +1357,7 @@
     renderMachine();
     function loaded() {
       if (!sameScan()) return;
-      var island = window[t.island];
+      var island = loadedIslands[t.island];
       var run = island && island.run;
       if (!run) return stop();
       t.start(
@@ -1363,21 +1376,23 @@
         },
       );
     }
-    if (window[t.island]) return loaded();
-    var script = document.createElement("script");
-    script.src = t.src;
-    script.onload = loaded;
-    script.onerror = () => {
-      if (sameScan()) stop();
-    };
-    document.head.appendChild(script);
+    if (loadedIslands[t.island]) return loaded();
+    t.load().then(
+      (m) => {
+        loadedIslands[t.island] = m[t.island];
+        loaded();
+      },
+      () => {
+        if (sameScan()) stop();
+      },
+    );
   }
 
   function runReader() {
     if (readerBusy || !data) return;
     runLazyTab({
       island: "LensReader",
-      src: "/lens-reader.js?v=1",
+      load: () => import("/lens-reader.js"),
       setBusy: (b) => (readerBusy = b),
       start: (run, _url, done, failed) => run(data, done, failed),
       done: (json) => (readerData = json),
@@ -1393,7 +1408,7 @@
   // score that quietly spends the site's browser budget every time somebody
   // opens a tab is a score nobody can afford to look at.
   function lensWire() {
-    if (window.LensWire && window.LensWire.mount) return window.LensWire.mount(wireData, wireBusy, data);
+    if (loadedIslands.LensWire && loadedIslands.LensWire.mount) return loadedIslands.LensWire.mount(wireData, wireBusy, data);
     // Pre-module fallback, self-contained because the module may never arrive.
     return section(
       "What it costs",
@@ -1409,7 +1424,7 @@
     if (wireBusy || !data) return;
     runLazyTab({
       island: "LensWire",
-      src: "/lens-wire.js?v=1",
+      load: () => import("/lens-wire.js"),
       setBusy: (b) => (wireBusy = b),
       start: (run, _url, done, failed) => run(data, done, failed),
       done: (json) => (wireData = json),
@@ -1437,7 +1452,8 @@
   }
 
   function lensTools() {
-    if (window.LensTools && window.LensTools.render) return window.LensTools.render(toolsBusy ? { pending: true } : toolsData) + webmcpSection();
+    if (loadedIslands.LensTools && loadedIslands.LensTools.render)
+      return loadedIslands.LensTools.render(toolsBusy ? { pending: true } : toolsData) + webmcpSection();
     return (
       section(
         "What it accepts",
@@ -1454,7 +1470,7 @@
     if (toolsBusy || !data) return;
     runLazyTab({
       island: "LensTools",
-      src: "/lens-tools.js?v=1",
+      load: () => import("/lens-tools.js"),
       setBusy: (b) => (toolsBusy = b),
       start: (run, url, done, failed) => run(url, done, failed),
       done: (json) => (toolsData = json),
@@ -1466,7 +1482,7 @@
   // either: a run is a real question put to somebody else's retrieval endpoint,
   // which costs them a lookup and, on an LLM-backed instance, a model call.
   function lensNlweb() {
-    if (window.LensNlweb && window.LensNlweb.render) return window.LensNlweb.render(nlwebBusy ? { pending: true } : nlwebData);
+    if (loadedIslands.LensNlweb && loadedIslands.LensNlweb.render) return loadedIslands.LensNlweb.render(nlwebBusy ? { pending: true } : nlwebData);
     return section(
       "What it answers",
       { text: "not run" },
@@ -1481,13 +1497,13 @@
     if (nlwebBusy || !data) return;
     // Read the box BEFORE the pane repaints into its pending state, or the
     // visitor's question is gone by the time the request is built.
-    if (window.LensNlweb && window.LensNlweb._question) {
-      nlwebQuery = window.LensNlweb._question(machineBody) || nlwebQuery;
+    if (loadedIslands.LensNlweb && loadedIslands.LensNlweb._question) {
+      nlwebQuery = loadedIslands.LensNlweb._question(machineBody) || nlwebQuery;
     }
     var askedFor = nlwebQuery;
     runLazyTab({
       island: "LensNlweb",
-      src: "/lens-nlweb.js?v=1",
+      load: () => import("/lens-nlweb.js"),
       setBusy: (b) => (nlwebBusy = b),
       // a visitor may change the QUESTION as well as the URL while a request is
       // in flight, and a late reply must not be labelled with the new question
@@ -1502,7 +1518,8 @@
   // rather than like Tools: a run is ten plain requests for this one page,
   // which costs the origin bandwidth every time somebody clicks.
   function lensMarkdownTab() {
-    if (window.LensMarkdown && window.LensMarkdown.render) return window.LensMarkdown.render(markdownBusy ? { pending: true } : markdownData);
+    if (loadedIslands.LensMarkdown && loadedIslands.LensMarkdown.render)
+      return loadedIslands.LensMarkdown.render(markdownBusy ? { pending: true } : markdownData);
     return section(
       "What agents get",
       { text: "not run" },
@@ -1518,7 +1535,7 @@
     if (markdownBusy || !data) return;
     runLazyTab({
       island: "LensMarkdown",
-      src: "/lens-markdown.js?v=1",
+      load: () => import("/lens-markdown.js"),
       setBusy: (b) => (markdownBusy = b),
       start: (run, url, done, failed) => run(url, done, failed),
       done: (json) => (markdownData = json),
@@ -1839,13 +1856,15 @@
       }
     });
   });
-  if (vsToggle)
-    vsToggle.addEventListener("click", () => {
+  if (vsToggle) {
+    var toggle = vsToggle;
+    toggle.addEventListener("click", () => {
       if (!vsRow) return;
       var hidden = vsRow.classList.toggle("lx-off");
-      vsToggle.setAttribute("aria-expanded", hidden ? "false" : "true");
+      toggle.setAttribute("aria-expanded", hidden ? "false" : "true");
       if (!hidden && vsInput) vsInput.focus();
     });
+  }
   if (vsCloseBtn)
     vsCloseBtn.addEventListener("click", () => {
       exitVs(true);
@@ -1873,7 +1892,8 @@
   function arrowKeys(selector) {
     return (e) => {
       var items = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((b) => b.getClientRects().length > 0);
-      var i = items.indexOf(document.activeElement as HTMLElement);
+      var active = document.activeElement;
+      var i = active instanceof HTMLElement ? items.indexOf(active) : -1;
       if (i < 0) return;
       var n = items.length;
       var k = e.key;
@@ -1903,8 +1923,8 @@
     machineBody.addEventListener(
       "error",
       (e) => {
-        var t = e.target as HTMLElement | null;
-        if (t && t.matches && t.matches(".lx-ogcard img")) t.style.display = "none";
+        var t = e.target;
+        if (t instanceof HTMLElement && t.matches(".lx-ogcard img")) t.style.display = "none";
       },
       true,
     );
@@ -1912,7 +1932,7 @@
 
   // Fallback modal openers where Invoker Commands (commandfor="...") are not yet
   // supported; closing is handled natively by <form method="dialog"> everywhere.
-  var abtDialog = document.getElementById("lx-abt-dialog") as HTMLDialogElement;
+  var abtDialog = document.querySelector<HTMLDialogElement>("#lx-abt-dialog");
   if (!("commandForElement" in HTMLButtonElement.prototype)) {
     [].forEach.call(document.querySelectorAll("[data-sow-open]"), (b) => {
       b.addEventListener("click", openStateWeb);
@@ -2022,7 +2042,7 @@
         showError(initialData);
       }
     } else if (qp) {
-      if ((document as any).prerendering) {
+      if ("prerendering" in document && document.prerendering) {
         document.addEventListener(
           "prerenderingchange",
           () => {

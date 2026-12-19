@@ -156,12 +156,14 @@ export function createWorld(seed: number, root: string) {
   class SimDate extends RealDate {
     constructor(...args: ConstructorParameters<DateConstructor> | []) {
       if (args.length === 0) super(clock);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Date's overloaded constructor can't take a spread of a union of tuples; the arguments pass through unchanged
       else super(...(args as [string]));
     }
     static now() {
       return clock;
     }
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SimDate has no call signature; Date() called without new would get a SimDate instead of a string
   globalThis.Date = SimDate as DateConstructor;
   Object.defineProperty(performance, "now", { value: () => clock - clockStart, configurable: true });
   Math.random = () => rand.float();
@@ -210,9 +212,12 @@ export function createWorld(seed: number, root: string) {
   // crypto.subtle runs on Bun's native thread pool, so its promises settle
   // in real time. Tracking them is what lets quiesce wait for each one.
   for (const method of ["digest", "sign", "verify", "importKey", "exportKey", "getPublicKey"] as const) {
-    const subtle = crypto.subtle as unknown as Record<string, ((...a: unknown[]) => Promise<unknown>) | undefined>;
-    const original = subtle[method]?.bind(crypto.subtle);
-    if (original) Object.defineProperty(crypto.subtle, method, { value: (...args: unknown[]) => tracked(original(...args)), configurable: true });
+    const original: unknown = Reflect.get(crypto.subtle, method);
+    if (original instanceof Function)
+      Object.defineProperty(crypto.subtle, method, {
+        value: (...args: unknown[]) => tracked(Reflect.apply(original, crypto.subtle, args)),
+        configurable: true,
+      });
   }
 
   // ── the op queue ───────────────────────────────────────────────────────────

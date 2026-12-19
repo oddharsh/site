@@ -223,6 +223,7 @@ const metrics = () => crate("photo-metrics", process.env.PHOTO_METRICS_BIN);
 const encoder = () => crate("jixel-enc", process.env.JIXEL_ENC_BIN);
 
 async function score(ref: string, img: string): Promise<Score> {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the finite checks below prove both fields; tools/tests/photo-pipeline-fixture.ts copies this file without parse.ts, so it cannot narrow with it
   const { s2, ba3 } = JSON.parse(await sh([await metrics(), ref, img])) as { s2: number; ba3: number };
   if (!Number.isFinite(s2) || !Number.isFinite(ba3)) throw new Error(`unreadable scores for ${path.basename(img)}`);
   return { s2, ba3 };
@@ -280,7 +281,8 @@ export async function hifArchive(hif: string, baseline: string, out: string) {
     });
     if (d === null) return await transcode(`no distance down to ${RANGE.floor} beats the baseline on both metrics`);
 
-    const chosen = tried.get(d)!;
+    const chosen = tried.get(d);
+    if (chosen === undefined) throw new Error(`searchDistance answered ${d}, a distance it never scored`);
     await sh([await encoder(), raw, out, String(d)]);
     const gap = Math.abs(codestreamBytes(out) - chosen.codestream);
     if (gap > 256) throw new Error(`the oriented encode's codestream differs from the scored one by ${gap} bytes`);
@@ -319,7 +321,7 @@ if (import.meta.main) {
     console.log(JSON.stringify(await hifArchive(hif, baseline, out)));
   } catch (e) {
     fs.rmSync(out, { force: true });
-    console.error(`hif-archive: ${path.basename(hif)}: ${(e as Error).message}`);
+    console.error(`hif-archive: ${path.basename(hif)}: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 }

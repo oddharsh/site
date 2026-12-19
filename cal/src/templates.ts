@@ -499,26 +499,27 @@ function cssStr(s: string) {
 const PENDING_DAYS = 5;
 const PENDING_PER_DAY = 8;
 
-// ONE FORMATTER PER ZONE AND SHAPE, reused, as availability.ts does for its
-// arithmetic. toLocaleDateString and toLocaleTimeString build a fresh
-// Intl.DateTimeFormat on every call, about 33 µs each under node, and a slot
-// listing made two per slot: 8 ms of the 18 ms /coffee/slots.html cost on a
-// cold isolate (a CPU sweep, 2026-10-08). A cached formatter's format() is the
-// same string by spec, since both shapes name their own fields and so take no
-// defaults; cal/test/templates.test.ts holds the two together across both
-// 2026 New York transitions.
-const SLOT_LABELS = new Map<string | undefined, { day: Intl.DateTimeFormat; time: Intl.DateTimeFormat; short: Intl.DateTimeFormat }>();
-export function slotLabels(tz: string | undefined) {
-  let l = SLOT_LABELS.get(tz);
-  if (!l) {
-    l = {
-      day: new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric" }),
-      time: new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }),
-      short: new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
-    };
-    SLOT_LABELS.set(tz, l);
-  }
-  return l;
+// The labels a slot listing shows, built from Temporal's fields with English
+// names. Any Intl.DateTimeFormat in an isolate pays ICU's start-up first
+// (about 9 ms in workerd, 2026-12-19), and these labels were the last Intl on
+// the slot listing's path once availability.ts read zones through Temporal.
+// The strings are workerd's and node's en-US output exactly: plain space before
+// AM/PM, and a comma before the time in `short` (bun prints " at " there).
+// cal/test/templates.test.ts holds them to Intl across both 2026 New York
+// transitions.
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export function slotLabels(ms: number, tz: string | undefined) {
+  // No zone means the runtime's own, as Intl.DateTimeFormat takes it.
+  const z = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(tz ?? Temporal.Now.timeZoneId());
+  const weekday = WEEKDAYS[z.dayOfWeek - 1];
+  const month = MONTHS[z.month - 1];
+  const time = `${z.hour % 12 || 12}:${String(z.minute).padStart(2, "0")} ${z.hour < 12 ? "AM" : "PM"}`;
+  return {
+    day: `${weekday}, ${month} ${z.day}`,
+    time,
+    short: `${weekday.slice(0, 3)}, ${month.slice(0, 3)} ${z.day}, ${time}`,
+  };
 }
 
 type SlotModel = { pending: true } | { slots: { start: number; end: number }[]; picked?: number; invalid?: boolean };
@@ -533,10 +534,9 @@ export function renderSlotList(model: SlotModel, env) {
     return day.repeat(PENDING_DAYS);
   }
   // Slots bucketed by day label, so the keys are dates the feed supplied.
-  const labels = slotLabels(env.HOST_TIMEZONE);
   const groups: Record<string, any[]> = {};
   for (const s of model.slots) {
-    const dayKey = labels.day.format(s.start);
+    const dayKey = slotLabels(s.start, env.HOST_TIMEZONE).day;
     (groups[dayKey] = groups[dayKey] || []).push(s);
   }
   if (Object.keys(groups).length === 0) {
@@ -554,8 +554,8 @@ export function renderSlotList(model: SlotModel, env) {
         <div class="xp-day-label">${esc(day)}</div>
         <ul class="slots">${list
           .map((s) => {
-            const t = labels.time.format(s.start);
-            rules.push(`:root:has(input[name="start"][value="${esc(s.start)}"]:checked){--picked:"${cssStr(labels.short.format(s.start))}"}`);
+            const { time: t, short } = slotLabels(s.start, env.HOST_TIMEZONE);
+            rules.push(`:root:has(input[name="start"][value="${esc(s.start)}"]:checked){--picked:"${cssStr(short)}"}`);
             // `required` on the group is what the browser checks on submit; the
             // aria-label names the day too, since the visible label is only the time.
             const picked = "picked" in model && model.picked === s.start ? " checked" : "";
@@ -881,10 +881,9 @@ export function reschedulePage(booking, env, action, sig, slots) {
   });
   const live = booking.status === "confirmed";
 
-  const labels = slotLabels(env.HOST_TIMEZONE);
   const groups: Record<string, any[]> = {};
   for (const sl of slots) {
-    const dayKey = labels.day.format(sl.start);
+    const dayKey = slotLabels(sl.start, env.HOST_TIMEZONE).day;
     (groups[dayKey] = groups[dayKey] || []).push(sl);
   }
 
@@ -900,7 +899,7 @@ export function reschedulePage(booking, env, action, sig, slots) {
         <ul class="slots">
           ${list
             .map((sl) => {
-              const t = labels.time.format(sl.start);
+              const t = slotLabels(sl.start, env.HOST_TIMEZONE).time;
               return `<li><label class="slot-radio">
               <input type="radio" name="start" value="${sl.start}" required> ${esc(t)}
             </label></li>`;

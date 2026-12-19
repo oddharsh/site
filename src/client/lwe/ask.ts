@@ -66,10 +66,16 @@
       '<div class="lwe-gate"><button class="lwe-btn lwe-verify" type="button">🚗 verify you\'re human to ask: click the cars</button></div>' +
       '<div class="lwe-status" role="status"></div>' +
     '</div>';
-  var form = (compose.querySelector("form.lwe-row") as HTMLFormElement),
-      q = (compose.querySelector(".lwe-q") as HTMLInputElement),
-      go = (compose.querySelector(".lwe-go") as HTMLButtonElement),
-      verifyBtn = (compose.querySelector(".lwe-verify") as HTMLButtonElement),
+  // Every element pick() reads was written by the innerHTML just above it.
+  function pick<T extends Element>(root: ParentNode, sel: string, kind: { new (): T; prototype: T }): T {
+    var el = root.querySelector(sel);
+    if (el instanceof kind) return el;
+    throw new Error("lwe-ask: no " + sel);
+  }
+  var form = pick(compose, "form.lwe-row", HTMLFormElement),
+      q = pick(compose, ".lwe-q", HTMLInputElement),
+      go = pick(compose, ".lwe-go", HTMLButtonElement),
+      verifyBtn = pick(compose, ".lwe-verify", HTMLButtonElement),
       barStatus = compose.querySelector(".lwe-ask > .lwe-status");
   var askToken: any = null, askExp = 0;
 
@@ -87,13 +93,13 @@
       '<button class="lwe-btn lwe-cancel" value="cancel">cancel</button></form>' +
     '</div>';
   D.body.appendChild(dlg);
-  var tilesEl = (dlg.querySelector(".lwe-tiles") as HTMLElement),
+  var tilesEl = pick(dlg, ".lwe-tiles", HTMLElement),
       dlgStatus = dlg.querySelector(".lwe-dlg-foot .lwe-status");
 
   function setBar(s, cls?: any) { barStatus.innerHTML = s || ""; barStatus.className = "lwe-status " + (cls || ""); }
   function setDlg(s, cls?: any) { dlgStatus.innerHTML = s || ""; dlgStatus.className = "lwe-status " + (cls || ""); }
   function scrollLog() { var sc = D.querySelector(".window > .content"); if (sc) sc.scrollTop = sc.scrollHeight; }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!; }); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function fmtAnswer(s) { return esc(s).replace(/\[(\d)\]/g, '<sup class="lwe-cite">[$1]</sup>').replace(/\n+/g, "<br>"); }
 
   function appendMsg(who, html) {
@@ -112,9 +118,9 @@
         return '<label class="lwe-tile"><input type="checkbox" value="' + i + '"><img loading="lazy" decoding="async" src="/images/' + esc(s) + '.jpg" alt=""></label>';
       }).join("");
       setBar(""); setDlg("");
-       (dlg.querySelector(".lwe-submit") as HTMLButtonElement).onclick = function () {
+       pick(dlg, ".lwe-submit", HTMLButtonElement).onclick = function () {
         setDlg("checking…");
-        var selected = Array.from(tilesEl.querySelectorAll("input:checked"), function (el) { return Number((el as HTMLInputElement).value); });
+        var selected = Array.from(tilesEl.querySelectorAll<HTMLInputElement>("input:checked"), function (el) { return Number(el.value); });
         fetch("/lwe/ask/verify", { method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ stems: ch.stems, exp: ch.exp, token: ch.token, selected: selected }) })
           .then(function (r) { return r.json(); }).then(function (v) {

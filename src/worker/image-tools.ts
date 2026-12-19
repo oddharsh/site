@@ -122,8 +122,11 @@ function safeNumber(value, min, max, fallback) {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
 }
 
+// Own keys only, so "toString" or "constructor" is not a preset.
+const isPresetName = (name: string): name is keyof typeof PRESETS => Object.hasOwn(PRESETS, name);
+
 function transformOptions(args: ImageToolArgs = {}): TransformSpec | ImageFailure {
-  const presetKey = args.preset && args.preset in PRESETS ? (args.preset as keyof typeof PRESETS) : null;
+  const presetKey = args.preset && isPresetName(args.preset) ? args.preset : null;
   const preset: ImagePreset = presetKey ? PRESETS[presetKey] : {};
   const format = normalizeFormat(args.format || preset.format, "avif");
   if (!MIME_BY_FORMAT[format]) return { error: "format must be avif, webp, or jpeg" };

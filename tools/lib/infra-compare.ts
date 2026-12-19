@@ -32,6 +32,7 @@
 // findings are plain data, and tools/lib/infra-report.ts redacts every message
 // on the way into its store.
 
+import { asRecord, asScalarText, asText } from "../../src/worker/lib/parse.ts";
 import { agentRepresentation } from "./agent-representation.ts";
 import type { AgentSurface } from "./agent-representation.ts";
 
@@ -482,6 +483,18 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
 export type EarlyDataResult = { skip: string; accepted?: undefined; attempts?: undefined } | { accepted: boolean; attempts: number; skip?: undefined };
 
+/** What one `s_client -sess_in -early_data` run says about 0-RTT. Only a
+ *  resumed handshake can carry early data, so a full handshake ("New, TLS")
+ *  measured nothing about the zone setting. On 2026-12-19 the edge resumed 4
+ *  of 8 tickets over IPv4 and 4 of 8 over IPv6, and every resumed handshake
+ *  accepted early data; the probe had been counting the other half as
+ *  rejections. */
+export function readEarlyDataAttempt(output: string): "accepted" | "rejected" | "not-resumed" {
+  if (!/^Reused, TLS/m.test(output)) return "not-resumed";
+  if (/^Early data was accepted/m.test(output)) return "accepted";
+  return "rejected";
+}
+
 /** A handshake that offered exactly one TLS version: the version it completed
  *  on, or the alert the edge refused it with. */
 export type TlsHandshakeResult = { negotiated: string; refusal?: undefined } | { refusal: string; negotiated?: undefined };
@@ -515,10 +528,35 @@ export type EdgeOptions = {
 };
 
 export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts: EdgeOptions): Finding[] {
-  const out = collector();
+  // `accepted` is the owner keeping a known drift on purpose, with its reason
+  // and a date to look again. Before `until` the drift reports as a warning that
+  // names the reason; from `until` on it fails like any other, so an accepted
+  // drift can't outlive the decision behind it.
+  const accepted = check.accepted;
+  if (accepted) {
+    const until = new Date(accepted.until);
+    if (Number.isNaN(until.getTime())) throw new Error(`${check.id}: accepted.until ${JSON.stringify(accepted.until)} is not a date; write it as YYYY-MM-DD`);
+    if (!accepted.reason) throw new Error(`${check.id}: accepted has no reason; say why the drift is kept`);
+  }
+  // A check that holds while it still carries `accepted` means the drift went
+  // away, so the block now excuses nothing and would hide the next drift. Every
+  // pass below goes through out.pass, so this wraps it once.
+  const base = collector();
+  const out = accepted
+    ? {
+        ...base,
+        pass: (m: string) => {
+          base.pass(m);
+          base.warn(`edge check ${check.id} holds but still carries accepted (until ${accepted.until}); delete its accepted block in config/infra.json`);
+        },
+      }
+    : base;
   // Prefix findings so nobody reads a production drift as a regression in the
   // branch being reviewed.
-  const drift = (m: string) => out.fail(`production edge: ${m}`);
+  const drift = (m: string) => {
+    if (accepted && opts.now < new Date(accepted.until)) out.warn(`production edge: ${m} (accepted until ${accepted.until}: ${accepted.reason})`);
+    else out.fail(`production edge: ${m}`);
+  };
 
   if (!seen) {
     out.warn(`edge check ${check.id} could not run: no observation was recorded for it`);
@@ -536,9 +574,11 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
 
   // An assertion handed the wrong kind of observation was not checked. Say so
   // rather than letting a response without the headers it wants compare clean.
+  const isKind = <K extends EdgeObservation["kind"]>(observed: EdgeObservation, kind: K): observed is Extract<EdgeObservation, { kind: K }> =>
+    observed.kind === kind;
   const expect = <K extends EdgeObservation["kind"]>(kind: K) => {
-    if (seen.kind !== kind) throw new Error(`the observation is ${JSON.stringify(seen.kind)} where this assertion needs ${JSON.stringify(kind)}`);
-    return seen as Extract<EdgeObservation, { kind: K }>;
+    if (!isKind(seen, kind)) throw new Error(`the observation is ${JSON.stringify(seen.kind)} where this assertion needs ${JSON.stringify(kind)}`);
+    return seen;
   };
 
   try {
@@ -799,7 +839,7 @@ export function compareR2Buckets(wrangler, buckets: Read<any> | undefined): Find
 
 export function compareD1Databases(wrangler, databases: Read<any[]> | undefined): Finding[] {
   return section("D1 databases", "D1:Read", databases, (d1, out) => {
-    const dbs = new Map(d1.map((d) => [d.uuid, d.name])) as Map<string, string>;
+    const dbs = new Map(d1.map((d) => [asScalarText(d.uuid), asScalarText(d.name)]));
     for (const d of wrangler.d1_databases || []) {
       if (!dbs.has(d.database_id)) out.fail(`D1 binding ${d.binding} points at database ${d.database_id}, which does not exist`);
       else if (dbs.get(d.database_id) !== d.database_name)
@@ -835,8 +875,8 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
 
     // The docs show a bare trigger object; a list endpoint may wrap it. Accept
     // either rather than guessing which, and say so if it is neither.
-    const wrapped = raw as { triggers?: unknown } | null | undefined;
-    const triggers: any[] | null = Array.isArray(raw) ? raw : Array.isArray(wrapped?.triggers) ? wrapped.triggers : null;
+    const wrapped = asRecord(raw)?.triggers;
+    const triggers: any[] | null = Array.isArray(raw) ? raw : Array.isArray(wrapped) ? wrapped : null;
     if (!triggers) {
       out.warn(`release config unchecked: unexpected triggers response shape (${JSON.stringify(raw).slice(0, 160)})`);
       return;
@@ -911,7 +951,7 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
 // which is invisible from inside this repo.
 export function compareWorkerInventory(workers, scripts: Read<any[]> | undefined): Finding[] {
   return section("Worker inventory", "Workers Scripts:Read", scripts, (listing, out) => {
-    const live = new Set(listing.map((s) => s.id)) as Set<string>;
+    const live = new Set(listing.map((s) => asScalarText(s.id)));
     for (const w of workers.expected) {
       if (live.has(w.name)) out.pass(`Worker ${w.name} deployed`);
       else out.fail(`Worker ${w.name} is declared but not deployed`);
@@ -955,7 +995,7 @@ export function compareTokens(infra, accountId: string, tokens: Read<any[]> | un
     const accountResource = `com.cloudflare.api.account.${accountId}`;
     const writeGroup = new RegExp(infra.tokens.write_group_pattern, "i");
 
-    const byName = new Map((listing || []).map((t) => [t.name, t])) as Map<string, any>;
+    const byName = new Map((listing || []).map((t) => [asScalarText(t.name), t]));
 
     // `checked` is an explicit flag rather than a read of `location`, and the
     // first draft is why: it filtered on location.includes("GitHub"), and the
@@ -1124,7 +1164,9 @@ export function compareVersionAffinity(declared, zoneName: string, observed: Rea
       return;
     }
 
-    const entry = Object.entries(rule.action_parameters.headers).find(([h]) => h.toLowerCase() === wanted)![1] as { value?: string; expression?: string };
+    const found = Object.entries(rule.action_parameters.headers).find(([h]) => h.toLowerCase() === wanted);
+    if (found === undefined) throw new Error(`the ${declared.header} Transform Rule matched by header name has no ${declared.header} header`);
+    const entry = asRecord(found[1]) ?? {};
 
     // "Set dynamic" comes back as an `expression`; "Set static" comes back as a
     // `value`. The difference is not cosmetic here: a static key is the SAME key
@@ -1137,7 +1179,7 @@ export function compareVersionAffinity(declared, zoneName: string, observed: Rea
       );
       return;
     }
-    if (String(entry.expression || "").trim() !== String(declared.value).trim()) {
+    if ((asText(entry.expression) ?? "").trim() !== String(declared.value).trim()) {
       out.fail(
         `${declared.header} is derived from ${JSON.stringify(entry.expression)} but infra.json declares ${JSON.stringify(declared.value)}. The dashboard is the live value, so fix it there`,
       );
@@ -1238,7 +1280,7 @@ export function compareRulesets(repo, core: Read<RulesetsObservation> | undefine
 
   const byName = new Map(live.map((r) => [r.name, r]));
   for (const want of repo.rulesets) {
-    const found = byName.get(want.name) as { id?: string } | undefined;
+    const found = byName.get(want.name);
     byName.delete(want.name);
     if (!found) {
       out.fail(`${slug} has no ruleset named ${JSON.stringify(want.name)}: the ${want.name} branch is unprotected`);

@@ -283,7 +283,7 @@ export const BUN_WATCHES: Watch[] = [
 // is the same cue as a moved one: the premise broke, so re-measure before
 // retiring the row.
 //
-// All four premises move with BUN, which is why they ride the bun leg: the
+// These premises all move with BUN, which is why they ride the bun leg: the
 // canary answers first, so a flip arrives as `changed` a pin bump early
 // rather than as a silent "landed in both" after one. Declines whose premise
 // is a browser's paint, a CI timing, or a judgement call stay out; the PR that
@@ -390,35 +390,14 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         ${out('{ landed: chunks === 0 && !injected, detail: page.length + " B in, " + html.length + " B out, " + chunks + " JS file(s), <script> " + (injected ? "injected" : "absent") + ", " + kept + " of 2 comments kept" }')}
       `,
     },
-    {
-      // The checker ships inside bun since 1.4.3, so a canary that moves its
-      // TypeScript lib moves this row. Two controls ride in the probe: a line
-      // the lib has typed since ES2024 must check clean, so "landed" is
-      // reachable, and a planted unknown method must error, so a checker that
-      // ran nothing reads as "did not run" rather than as either answer. Node
-      // lacking Math.sumPrecise is the decline's other half, and this leg
-      // cannot see it.
-      name: "verdict-checker-lacks-es2026-types",
-      memory: "es2026-adoption-audit.md",
-      issue: "https://github.com/microsoft/typescript-go",
-      landed: '`bun check` with `lib: ["esnext"]` types Math.sumPrecise, Iterator.concat and JSON.rawJSON',
-      measured: "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671: all three draw TS2339; Array.fromAsync checks clean and the planted Math.notAMethod() errors",
-      runtime: "bun",
-      script: `
-        const { spawnSync } = require("node:child_process");
-        const { writeFileSync } = require("node:fs");
-        writeFileSync("tsconfig.json", JSON.stringify({ compilerOptions: { lib: ["esnext"], target: "esnext", module: "esnext", strict: true, noEmit: true, types: [] }, files: ["w.ts"] }));
-        const lines = ["Math.sumPrecise([1, 2])", "Iterator.concat([1].values())", 'JSON.rawJSON("1")', "Array.fromAsync([1])", "Math.notAMethod()"];
-        writeFileSync("w.ts", lines.map((l, i) => "export const v" + i + " = " + l + ";").join("\\n") + "\\n");
-        const r = spawnSync(process.execPath, ["check", "-p", "tsconfig.json", "--no-pretty"], { encoding: "utf8" });
-        const said = (r.stdout || "") + (r.stderr || "");
-        const errs = (n) => said.split("\\n").some((l) => l.startsWith("w.ts(" + n + ","));
-        if (!errs(5)) throw new Error("the planted Math.notAMethod() drew no error, so the checker did not run: " + said.trim().split("\\n")[0]);
-        if (errs(4)) throw new Error("Array.fromAsync drew an error, so the lib is not esnext: " + said.trim().split("\\n")[0]);
-        const missing = ["Math.sumPrecise", "Iterator.concat", "JSON.rawJSON"].filter((_, i) => errs(i + 1));
-        ${out('{ landed: missing.length === 0, detail: missing.length ? "bun check lacks " + missing.join(", ") : "bun check types all three" }')}
-      `,
-    },
+    // RETIRED 2026-12-19: `verdict-checker-lacks-es2026-types`. It read
+    // whether `bun check`'s esnext lib types Math.sumPrecise, Iterator.concat
+    // and JSON.rawJSON. bun 1.5.0 ships TypeScript 7.1 and types all three
+    // (the probe's controls held: Array.fromAsync clean, Math.notAMethod() an
+    // error), so the row read landed under the pin and the canary alike. The
+    // decline in es2026-adoption-audit.md rested on this checker alone once
+    // the owner took Node out of the premise on 2026-12-18; bun and workerd
+    // run all three, so adopting them is its own change.
   ] satisfies VerdictWatch[]
 ).map((w) => ({ ...w, landed: `${w.landed}; that breaks the premise of the declined verdict in memory ${w.memory}, so re-measure it` }));
 
