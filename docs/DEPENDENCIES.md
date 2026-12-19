@@ -506,6 +506,14 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
+- amaro 1.3.0 is an exact root pin, since 2026-12-18, for the build's
+  browser-island type stripping (`tools/lib/browser-source.ts`, Bun only;
+  Node 26 strips with `node:module`). It is spokeshave's own amaro: the build
+  used to reach it through spokeshave by a resolved path, which
+  `bun build --compile --aot` refuses for a file it compiled in, and the root
+  pin gives the build a constant specifier.
+  `contract-amaro-matches-spokeshave` fails when a spokeshave bump moves its
+  amaro, so bump the two together.
 - acorn 8.19.2 is an exact root pin, since 2026-12-01, for the key a minify
   pick is stored under (`codeDigest` in `tools/lib/minify-picks.ts`): the
   parsed program, so a comment edit keeps a pick fresh. It was already in the
