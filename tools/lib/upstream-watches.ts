@@ -336,10 +336,11 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
     // stylesheets in src/styles against lightningcss 1.33.0 with no targets,
     // brotli q11 in one run: lightningcss 16,947 B, bun 16,965 B by default,
     // 16,898 B with cssTarget "esnext" (-49 B, -0.29%), 0 display-p3 or lab()
-    // fallbacks. The +47% premise is gone; the decline in
-    // bun-minifier-not-a-swap.md still holds because the gap is under the 2%
-    // bar and Bun.build takes entrypoints, while build.ts minifies inline
-    // <style> blocks and Worker literals from strings.
+    // fallbacks. The +47% premise is gone, and Bun.build's `files` option
+    // minifies inline <style> strings too. The decline in
+    // bun-minifier-not-a-swap.md still holds: the gap is under the 2% bar, and
+    // Bun keeps `@media (--narrow)` unresolved where css-parse.ts has Lightning
+    // CSS expand it, so 12 custom-media queries in 9 files would stop matching.
     {
       name: "verdict-bun-html-minify-is-a-no-op",
       memory: "bun-minifier-not-a-swap.md",
