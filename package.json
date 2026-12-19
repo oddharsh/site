@@ -52,6 +52,7 @@
     "tools:check": "bun tools/check-tools.ts",
     "claims": "bun tools/claims.ts",
     "controls": "bun tools/controls.ts",
+    "controls:fit": "bun tools/controls-fit.ts",
     "sim": "bun tools/sim.ts",
     "derive:check": "bun tools/check-derivations.ts",
     "model:check": "bun cal/model/check.ts",
