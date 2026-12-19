@@ -636,7 +636,7 @@ export function twinPolicy(headers: Record<string, string> = {}): Record<string,
       // split between entries only: a comma inside <...> belongs to a URL
       const kept = value
         .split(/,\s*(?=<)/)
-        .filter((entry) => !/;\s*rel="?preload"?/i.test(entry))
+        .filter((entry) => !/;\s*rel="?(?:module)?preload"?/i.test(entry))
         .join(", ");
       if (kept) out[name] = kept;
       continue;

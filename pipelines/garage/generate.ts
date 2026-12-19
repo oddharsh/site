@@ -112,7 +112,7 @@ ${spec.bodyHtml}
 </div>
 ${pageJs}
 ${renderUnderstanding(spec.understanding, "garage")}
-<script src="/nav.js" defer></script>
+<script type="module" src="/nav.js"></script>
 <!-- axp:shell -->${DESKTOP_CHROME}<!-- /axp:shell -->
 </body>
 </html>
