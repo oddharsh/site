@@ -17,7 +17,7 @@
 // Outcomes agree when both tools write identical bytes, or both refuse. jpegtran
 // exits 2 on a libjpeg warning and add-photos.sh keeps the original on any
 // nonzero exit, so the port refuses exactly where jpegtran would warn.
-// Every disagreeing input is copied to --keep (default ./jpegtran-diff-fails)
+// Every disagreeing input is copied to --keep (default $TMPDIR/jpegtran-diff-fails)
 // to be pinned as a literal case under tools/photos/zenc/tests/jpegtran/.
 //
 // Exit 0 when every input agrees, 1 on any disagreement.
@@ -32,7 +32,7 @@ const flag = (name: string) => {
 };
 const generated = Number(flag("--generated") ?? 0);
 const seed = Number(flag("--seed") ?? 1);
-const keep = flag("--keep") ?? "jpegtran-diff-fails";
+const keep = flag("--keep") ?? join(tmpdir(), "jpegtran-diff-fails");
 const listFile = flag("--files");
 const jobs = Number(flag("--jobs") ?? cpus().length);
 const zenc = flag("--zenc") ?? new URL("zenc/target/release/zenc", import.meta.url).pathname;
