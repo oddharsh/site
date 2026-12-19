@@ -212,8 +212,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     load: [IMPORT],
     loadedBy: ["public/nav.js"],
   },
-  // The six /lens feature modules, each loaded by lens.js as script.src. The
-  // ?v=1 ritual retires at the rewrite: the hash IS the version.
+  // The six /lens feature modules, loaded lazily by lens.js with import().
   //
   // lens-browser's envelope was raised from 4/3.5 on 2026-08-08 for the
   // interaction recipes: the chip row, the before/after screenshot pair, and
@@ -221,56 +220,56 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // +1.4 KiB gzip, 3.0 -> 4.4. Bumped deliberately rather than discovered by CI.
   {
     file: "lens-browser.js",
-    kind: "script",
+    kind: "module",
     marker: "LensBrowser",
     scope: "shell",
     budget: { role: "optional browser island", gzipKiB: 5, brotliKiB: 4.5 },
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-reader.js",
-    kind: "script",
+    kind: "module",
     marker: "LensReader",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-wire.js",
-    kind: "script",
+    kind: "module",
     marker: "LensWire",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-tools.js",
-    kind: "script",
+    kind: "module",
     marker: "LensTools",
     scope: "shell",
     budget: { role: "optional MCP-form island", gzipKiB: 7, brotliKiB: 6 },
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-nlweb.js",
-    kind: "script",
+    kind: "module",
     marker: "LensNlweb",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-markdown.js",
-    kind: "script",
+    kind: "module",
     marker: "LensMarkdown",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   // On-demand ES module views extracted from lens.js so the default Compare +
