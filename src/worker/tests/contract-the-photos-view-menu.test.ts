@@ -30,7 +30,7 @@ test("/photos ships the View menu between caption and address bar, with Thumbnai
     menubar = page.indexOf('class="ph-menubar"'),
     address = page.indexOf('class="axp-address');
   assert.ok(caption > 0 && caption < menubar && menubar < address, `caption ${caption}, menu bar ${menubar}, address ${address}`);
-  assert.ok(page.includes('<script src="/photos-view.js" defer></script>'), "the page loads the script that wires its menu");
+  assert.ok(page.includes('<script type="module" src="/photos-view.js"></script>'), "the page loads the script that wires its menu");
 });
 
 // An album page loads no photos-view.js, so a menu there would be dead. The

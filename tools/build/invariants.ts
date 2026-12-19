@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { transform as transformCss } from "lightningcss";
+import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { navFenceBody, readFenceBody, readManifest, runProfilesBody, workerModule } from "../gen-manifest.ts";
 import { planServedTree, ServedTreeCollision } from "../lib/served-tree.ts";
 import type { ServedTreePlan } from "../lib/served-tree.ts";
@@ -148,10 +149,17 @@ export async function checkInvariants(checkTaskbarFloors: TaskbarFloorCheck): Pr
   // 7 (hard) — every agent-skills digest matches the file it points at.
   let skillsChecked = 0;
   try {
-    const idx = JSON.parse(await read("public/.well-known/agent-skills/index.json")) as {
-      skills?: Array<{ name: string; url: string; digest: string }>;
-    };
-    for (const s of idx.skills || []) {
+    const skillsFile = "public/.well-known/agent-skills/index.json";
+    const skills = asList(asRecord(JSON.parse(await read(skillsFile)))?.skills).map((item, i) => {
+      const skill = asRecord(item);
+      const field = (key: string): string => {
+        const value = asText(skill?.[key]);
+        if (value === null) throw new Error(`${skillsFile}: skills[${i}].${key} must be a non-empty string, got ${JSON.stringify(skill?.[key])}`);
+        return value;
+      };
+      return { name: field("name"), url: field("url"), digest: field("digest") };
+    });
+    for (const s of skills) {
       const path = "public" + new URL(s.url).pathname;
       const actual =
         "sha256:" +
@@ -222,7 +230,7 @@ export async function checkInvariants(checkTaskbarFloors: TaskbarFloorCheck): Pr
     const gallery = (await read("src/pages/garage/index.html")).replace(/<!-- axp:shell -->[\s\S]*?<!-- \/axp:shell -->/g, "");
     const galLinks = new Set([...gallery.matchAll(/href="(\/(?:garage\/[a-z0-9][a-z0-9-]*|pixel-peeper))"/g)].map((m) => m[1]));
 
-    const want = (f: string) => surfaces.filter((s) => (s.flags as Record<string, boolean>)[f]).map((s) => s.path);
+    const want = (f: string) => surfaces.filter((s) => s.flags[f]).map((s) => s.path);
     const bidi = (label: string, wantPaths: string[], have: Set<string>, opts: { subsetOnly?: boolean } = {}) => {
       const w = new Set<string>(wantPaths);
       for (const p of w) if (!have.has(p)) hard.push(`${label}: ${p} is flagged in site-manifest.json but missing from the surface`);
@@ -235,8 +243,12 @@ export async function checkInvariants(checkTaskbarFloors: TaskbarFloorCheck): Pr
     for (const p of smLocs)
       if (/^\/(garage|lwe)\//.test(p) && !surfaces.some((s) => s.path === p))
         hard.push(`sitemap: ${p} has a <loc> but is not registered in site-manifest.json`);
-    const posts = JSON.parse(await read("src/content/writing/posts.json")) as Array<{ slug: string }>;
-    for (const post of posts) if (!smLocs.has(`/writing/${post.slug}`)) hard.push(`sitemap: /writing/${post.slug} is in posts.json but has no <loc>`);
+    const slugs = asList(JSON.parse(await read("src/content/writing/posts.json"))).map((item, i) => {
+      const slug = asText(asRecord(item)?.slug);
+      if (slug === null) throw new Error(`src/content/writing/posts.json: [${i}].slug must be a non-empty string`);
+      return slug;
+    });
+    for (const slug of slugs) if (!smLocs.has(`/writing/${slug}`)) hard.push(`sitemap: /writing/${slug} is in posts.json but has no <loc>`);
 
     const BARE = new Set(["index.html", "vt-b.html", "vt-check.html"]);
     const known = new Set(surfaces.map((s) => s.path));

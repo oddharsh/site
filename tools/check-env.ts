@@ -56,7 +56,7 @@ const bindings = new Set<string>();
     return;
   }
   if (node instanceof Object) {
-    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(node)) {
       const name = k === "binding" ? asName(v) : null;
       if (name) bindings.add(name);
       else walk(v);

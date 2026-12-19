@@ -40,11 +40,12 @@ import { fileURLToPath } from "node:url";
 import { bracketed } from "./codec-knob-probe.ts";
 import { AVIF_ARGS, bestCrop, butter, decodeFmt, loadSource, ssim2 } from "./gen-pixel-peeper.ts";
 import { PHOTO_SOURCE_DIR } from "./photo-inputs.ts";
+import { flagAt, listAt, numberAt, recordAt, textAt, tierMapAt } from "./lib/fields.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC_DIR = PHOTO_SOURCE_DIR;
 const ZENC = path.join(REPO, "tools", "photos", "zenc", "target", "release", "zenc");
-const HASHES = JSON.parse(fs.readFileSync(path.join(REPO, "public", "images", "hashes.json"), "utf8")) as Record<string, { a: string; s: string; x: string }>;
+const HASHES = tierMapAt(JSON.parse(fs.readFileSync(path.join(REPO, "public", "images", "hashes.json"), "utf8")), "public/images/hashes.json");
 // size, the /i/ filename suffix, and the hashes.json key
 const TIERS = [
   [600, "", "a"],
@@ -57,7 +58,8 @@ const TIERS = [
 type Rgb = { w: number; h: number; px: Uint8Array };
 const readPpm = (file: string): Rgb => {
   const buf = fs.readFileSync(file);
-  const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(buf.subarray(0, 40).toString("latin1")) as RegExpExecArray;
+  const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(buf.subarray(0, 40).toString("latin1"));
+  if (m === null) throw new Error(`${file} is not an 8-bit binary PPM (P6, maxval 255)`);
   const w = Number(m[1]),
     h = Number(m[2]);
   return { w, h, px: new Uint8Array(buf.buffer, buf.byteOffset + m[0].length, w * h * 3) };
@@ -113,6 +115,33 @@ function roundTrip420(im: Rgb, out: string): void {
 type Score = { s2: number; bu: number };
 type Tier = { size: number; bytes: number; control: boolean; base: Score; y420: Score; y422: Score; y444: Score; rt420: number };
 type Result = { stem: string; tiers: Tier[]; rt420native: number; equiv: number | null };
+// A --worker child's stdout, read back by the parent.
+const scoreAt = (value: unknown, where: string): Score => {
+  const rec = recordAt(value, where);
+  return { s2: numberAt(rec, "s2", where), bu: numberAt(rec, "bu", where) };
+};
+const tierAt = (value: unknown, where: string): Tier => {
+  const rec = recordAt(value, where);
+  return {
+    size: numberAt(rec, "size", where),
+    bytes: numberAt(rec, "bytes", where),
+    control: flagAt(rec, "control", where),
+    base: scoreAt(rec.base, `${where}.base`),
+    y420: scoreAt(rec.y420, `${where}.y420`),
+    y422: scoreAt(rec.y422, `${where}.y422`),
+    y444: scoreAt(rec.y444, `${where}.y444`),
+    rt420: numberAt(rec, "rt420", where),
+  };
+};
+const resultAt = (value: unknown, where: string): Result => {
+  const rec = recordAt(value, where);
+  return {
+    stem: textAt(rec, "stem", where),
+    tiers: listAt(rec.tiers, `${where}.tiers`).map((t, i) => tierAt(t, `${where}.tiers[${i}]`)),
+    rt420native: numberAt(rec, "rt420native", where),
+    equiv: rec.equiv === null ? null : numberAt(rec, "equiv", where),
+  };
+};
 const withYuv = (yuv: string) => AVIF_ARGS.map((a, i) => (AVIF_ARGS[i - 1] === "--yuv" ? yuv : a));
 
 /** The budget multiple at which 4:2:0 reaches `want`, to 0.3%: 1 when it
@@ -220,7 +249,9 @@ async function main(): Promise<number> {
   const argv = process.argv.slice(2);
   const arg = (k: string) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : null);
   if (argv.includes("--worker")) {
-    process.stdout.write(`${JSON.stringify(work(arg("--stem") as string))}\n`);
+    const stem = arg("--stem");
+    if (!stem) throw new Error("--worker needs --stem <stem>");
+    process.stdout.write(`${JSON.stringify(work(stem))}\n`);
     return 0;
   }
   const stems = sample(Number(arg("--n") ?? 24));
@@ -238,13 +269,14 @@ async function main(): Promise<number> {
         });
         p.on("close", (code) => resolve(code === 0 ? buf : ""));
       });
-      if (out) results.push(JSON.parse(out) as Result);
+      if (out) results.push(resultAt(JSON.parse(out), `the --worker output for ${stem}`));
       else console.error(`  x ${stem}`);
       console.error(`  · ${stem}`);
     }
   };
   await Promise.all(Array.from({ length: Number(arg("--jobs") ?? 5) }, one));
-  if (arg("--json")) fs.writeFileSync(arg("--json") as string, `${JSON.stringify(results, null, 1)}\n`);
+  const jsonOut = arg("--json");
+  if (jsonOut) fs.writeFileSync(jsonOut, `${JSON.stringify(results, null, 1)}\n`);
 
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const sgn = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}`;
@@ -254,7 +286,11 @@ async function main(): Promise<number> {
   console.log("each layout at the shipped tier's exact bytes, as Δ against the shipped encode (s2 up / bu down is better)");
   console.log("tier   shipped s2   420 Δs2  420 Δbu   422 Δs2  422 Δbu   444 Δs2  444 Δbu  444>420  rt420 s2 (no compression)");
   for (const [size] of TIERS) {
-    const ts = results.map((r) => r.tiers.find((t) => t.size === size) as Tier);
+    const ts = results.map((r) => {
+      const tier = r.tiers.find((t) => t.size === size);
+      if (tier === undefined) throw new Error(`${r.stem} has no ${size}px tier`);
+      return tier;
+    });
     const d = (k: "y420" | "y422" | "y444", m: "s2" | "bu") => sgn(mean(ts.map((t) => t[k][m] - t.base[m]))).padStart(8);
     const wins = ts.filter((t) => t.y444.s2 > t.y420.s2).length;
     console.log(

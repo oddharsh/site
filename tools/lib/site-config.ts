@@ -102,6 +102,14 @@ const text = (value: unknown, what: string): string => {
   return s;
 };
 
+/** A projected config's plain-text vars, which project() writes as strings, or none when it has no vars key. */
+export function configVars(config: Record<string, unknown>): Record<string, string> {
+  if (config.vars === undefined) return {};
+  const vars: Record<string, string> = {};
+  for (const [name, value] of Object.entries(need(config.vars, "vars"))) vars[name] = text(value, `vars.${name}`);
+  return vars;
+}
+
 // One constant specifier per config, so `bun build --compile --aot` compiles
 // each into the executable; a computed specifier names a file it can't see.
 // Until 2026-12-18 this imported `<url>?v=<sha256 of the file>` so a

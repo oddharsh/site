@@ -146,7 +146,7 @@ function eventDescription(ev, d: Date | null, going: number): string {
   return `${name}, ${when}${where}.${who} From Serendipity, a shared pool of events worth going to.`;
 }
 
-const EVENT_SCRIPT = '<script src="/serendipity.js" defer></script>';
+const EVENT_SCRIPT = '<script type="module" src="/serendipity.js"></script>';
 
 // ── identity: a long-lived per-browser uid cookie (Web Crypto, edge-native) ──
 export const UID_COOKIE = "serendipity-uid";
@@ -367,7 +367,7 @@ function eventCard(e, isPast) {
   // "browsed" badge) so the real events stand out.
   const going = e.user_status === "going";
   const counts: string[] = [];
-  if (Number(e.host_count) > 0) counts.push(`${e.host_count} host${e.host_count == 1 ? "" : "s"}`);
+  if (Number(e.host_count) > 0) counts.push(`${e.host_count} host${Number(e.host_count) === 1 ? "" : "s"}`);
   if (Number(e.attendee_count) > 0) counts.push(`${e.attendee_count} going`);
   const d = eventDate(e.start_at);
   return `<a class="ev${going ? "" : " disc"}" data-tier="${going ? "going" : "browsed"}" href="${PREFIX}/event/${esc(e.id)}" data-start="${d ? d.toISOString() : ""}"${e._coverHref ? ` data-cover="${esc(e._coverHref)}"` : ""}>
@@ -458,7 +458,7 @@ async function renderDashboardEvents(d, env) {
   );
   // A concurrent sync may have removed an event since the schedule read.
   const card = (e, isPast) => (cards.has(e.id) ? eventCard({ ...e, ...cards.get(e.id) }, isPast) : "");
-  return `<p class="lede">${events.length} event${events.length == 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount == 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
+  return `<p class="lede">${events.length} event${events.length === 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount === 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
       ${upcoming.length ? `<div class="grp" data-grp>Upcoming (${upcoming.length})</div>${upcoming.map((e) => card(e, false)).join("")}` : ""}
       ${pastAll.length ? `<div class="grp" data-grp>Past ${pastAll.length > PAST_CAP ? `(${PAST_CAP} of ${pastAll.length})` : `(${pastAll.length})`}</div>${past.map((e) => card(e, true)).join("")}` : ""}`;
 }
@@ -568,9 +568,9 @@ export async function renderContribute(d, path, uid, msg) {
   const own = summary?.user_key ? summary : null;
   const cnt = own ? Number(own.event_count) : 0;
   const body = `<h1 class="page">Contribute</h1>
-    <p class="lede">Serendipity pools events worth going to &mdash; and who&apos;s going &mdash; into one public view. Add an event by link, or connect your Luma feed to sync everything. ${n} active contributor${n == 1 ? "" : "s"} so far.</p>
+    <p class="lede">Serendipity pools events worth going to &mdash; and who&apos;s going &mdash; into one public view. Add an event by link, or connect your Luma feed to sync everything. ${n} active contributor${n === 1 ? "" : "s"} so far.</p>
     ${banner(msg)}
-    ${own ? `<div class="connected">&#10003; You&apos;re contributing as <b>${esc(own.label || "unnamed")}</b> &mdash; ${cnt} event${cnt == 1 ? "" : "s"} from your feed are in the pool. Re-paste below to refresh your Luma session.</div>` : ""}
+    ${own ? `<div class="connected">&#10003; You&apos;re contributing as <b>${esc(own.label || "unnamed")}</b> &mdash; ${cnt} event${cnt === 1 ? "" : "s"} from your feed are in the pool. Re-paste below to refresh your Luma session.</div>` : ""}
 
     <div class="grp">Add events by link</div>
     <p class="note" style="margin:0 0 8px">Paste public Luma links (<code>lu.ma/&hellip;</code> or <code>luma.com/&hellip;</code>) &mdash; one per line. No login needed. A single <b>event</b> comes in whole; a <b>calendar</b> (e.g. <code>luma.com/newinterfaces</code>) or a <b>discovery page</b> (<code>luma.com/crypto</code>, <code>/ai</code>, <code>/nyc</code>) expands into its events, up to ${LIST_CAP} per link. Added events show as &ldquo;browsed&rdquo; until someone going syncs their feed and fills the guest list.</p>
@@ -709,6 +709,7 @@ function renderMcpInfo(path) {
       ${tool("list_events", "when, rsvp, q, limit", "Events in the pool with a head count + an RSVP tier. By default returns only events a contributor actually RSVP&apos;d to / hosts (the ones with rosters), plus a count of browsed-but-not-RSVP&apos;d events hidden; rsvp:&quot;all&quot; includes those (first-class first), rsvp:&quot;discovered&quot; returns only them.")}
       ${tool("get_event", "id", "One event in full: description, hosts, the guest list (who&apos;s going), contributors.")}
       ${tool("search_people", "q, limit", "Find people by name; returns role/company/socials and their events split into going_to and been_to.")}
+      ${tool("lookup_handles", "handles", "Match up to 50 X handles to the people who list them on Luma, with the same events split; unmatched handles come back null.")}
       ${tool("list_contributors", "", "The people feeding the pool: a label, an id prefix, and how many events each fed in.")}
       ${tool("contributor_events", "contributor", "One contributor&apos;s whole footprint (by cookie id, id prefix, or label), split into going_to and been_to.")}
       ${tool("frequent_people", "when, limit", "Who shows up across the most events (who you&apos;re seeing a lot), with an event count.")}
@@ -882,7 +883,7 @@ async function handleCover(request, env, ctx) {
 export const SERENDIPITY_MCP_SERVER_INFO = { name: "serendipity", title: "Serendipity", version: "2.0.0" };
 export const SERENDIPITY_MCP_CAPABILITIES = { tools: {} };
 export const SERENDIPITY_MCP_INSTRUCTIONS =
-  "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people. Public data only.";
+  "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people, or match X handles with lookup_handles. Public data only.";
 
 const MCP = mcpServer({
   serverInfo: SERENDIPITY_MCP_SERVER_INFO,

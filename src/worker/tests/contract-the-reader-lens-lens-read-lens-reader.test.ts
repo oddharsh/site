@@ -129,7 +129,7 @@ test("the idle Lens shell defers its full client without losing the first action
 
   assert.match(
     server,
-    /scripts: (?:unsafeHtml\()?`<script src="\/lens-boot\.js" defer><\/script>`/,
+    /scripts: (?:unsafeHtml\()?`<script type="module" src="\/lens-boot\.js"><\/script>`/,
     "the server-rendered idle shell must load only the bootstrap",
   );
   assert.doesNotMatch(server, /scripts: (?:unsafeHtml\()?`<script src="\/lens\.js"/, "the full Lens application must not sit on the passive render path");
@@ -172,7 +172,7 @@ test("the idle Lens shell defers its full client without losing the first action
   // hashes in is derived from the declared loaders (tools/lib/client-assets.ts).
   assert.deepEqual(
     minifiedScripts().find((row) => row.file === "lens-boot.js"),
-    { file: "lens-boot.js", twin: "/lens-boot.src.js", marker: "requestSubmit", module: false },
+    { file: "lens-boot.js", twin: "/lens-boot.src.js", marker: "requestSubmit", module: true },
     "the bootstrap must be minified with a readable source twin",
   );
   const order = hashOrder().map((asset) => asset.file);

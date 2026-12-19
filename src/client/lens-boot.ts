@@ -7,8 +7,6 @@
 // They are bound to the Lens content root rather than the document, so the
 // desktop shell's own controls never wait on a module they do not use.
 (() => {
-  "use strict";
-
   var app: Promise<void> | null = null;
   var ready = false;
   var replaying = false;

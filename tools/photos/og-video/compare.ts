@@ -85,7 +85,7 @@ async function cheapest(dir, codec, picks) {
   return best ?? { k: "-", bytes: NaN, score: NaN, file: null };
 }
 
-const rows: object[] = [];
+const rows: { id: string }[] = [];
 for (const id of readdirSync(out).filter((d) => existsSync(path.join(out, d, "frames")) && (!only || only.has(d)))) {
   const dir = path.join(out, id);
   const n = readdirSync(path.join(dir, "frames")).length;
@@ -104,5 +104,5 @@ for (const id of readdirSync(out).filter((d) => existsSync(path.join(out, d, "fr
 }
 // Rows for clips this run didn't touch are kept, so a run over three clips
 // doesn't drop the other nine from the file.
-const ran = new Set(rows.map((r) => (r as { id: string }).id));
+const ran = new Set(rows.map((r) => r.id));
 await Bun.write(jsonPath, JSON.stringify([...Object.values(prev).filter((r) => !ran.has(r.id)), ...rows], null, 2));

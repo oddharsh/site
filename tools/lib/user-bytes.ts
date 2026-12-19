@@ -525,7 +525,8 @@ export function compare(views: Views[], a: Tree, b: Tree, link: Link): Compariso
     c.b += v.views * total(cb);
     classes.set(label, c);
     if (v.tag !== null) {
-      const first = priceVisit(v, b, a)!;
+      const first = priceVisit(v, b, a);
+      if (first === null) throw new Error(`compare: ${v.path} priced against b once and not on its first visit`);
       returning += v.views;
       sum.first.bytes += v.views * total(first);
       sum.first.ms += v.views * criticalMs(first.html, first.blocking, link);

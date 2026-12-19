@@ -94,8 +94,9 @@ const ENGINES = {
   webkit: { name: "WebKit", reads: ["scroll", "cut", "intl", "error"], launch: () => webkit.launch({ headless: true }) },
 } satisfies Record<string, { name: string; reads: string[]; launch: () => Promise<Browser> }>;
 const engineName = values.engine ?? "chromium";
-if (!(engineName in ENGINES)) throw new Error(`--engine takes ${Object.keys(ENGINES).join(" or ")}, got ${engineName}`);
-const engine = ENGINES[engineName as keyof typeof ENGINES];
+const isEngine = (name: string): name is keyof typeof ENGINES => Object.hasOwn(ENGINES, name);
+if (!isEngine(engineName)) throw new Error(`--engine takes ${Object.keys(ENGINES).join(" or ")}, got ${engineName}`);
+const engine = ENGINES[engineName];
 const reads = (reading: string) => engine.reads.includes(reading);
 
 /**
@@ -124,7 +125,8 @@ const VIEWPORTS = {
   },
 } satisfies Record<string, { at: string; widths: number[]; open: (b: Browser) => Promise<BrowserContext> }>;
 type Viewport = keyof typeof VIEWPORTS;
-const NAMES = Object.keys(VIEWPORTS) as Viewport[];
+const isViewport = (name: string): name is Viewport => Object.hasOwn(VIEWPORTS, name);
+const NAMES = Object.keys(VIEWPORTS).filter(isViewport);
 const viewports: Viewport[] = values.viewport === undefined ? NAMES : NAMES.filter((v) => v === values.viewport);
 if (!viewports.length) throw new Error(`--viewport takes ${NAMES.join(" or ")}, got ${values.viewport}`);
 /** A layout shift under this is a sub-pixel settle, not content moving. */
@@ -176,13 +178,24 @@ function instrument() {
   );
   const name = (node: Node | null) =>
     node instanceof Element ? node.tagName.toLowerCase() + (node.id ? `#${node.id}` : "") + (node.classList.length ? `.${node.classList[0]}` : "") : "?";
+  // A layout-shift entry's value and sources are LayoutShift fields the DOM
+  // typings don't declare, so they are read off the entry by name.
+  const movedNodes = (entry: PerformanceEntry): (Node | null)[] => {
+    const sources: unknown = Reflect.get(entry, "sources");
+    if (!Array.isArray(sources)) return [];
+    return sources.map((source) => {
+      const node: unknown = source instanceof Object ? Reflect.get(source, "node") : null;
+      return node instanceof Node ? node : null;
+    });
+  };
   const count = (entries: PerformanceEntryList) => {
-    for (const entry of entries as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] })[]) {
+    for (const entry of entries) {
       // No hadRecentInput skip: Chrome flags a shift within 500 ms of input,
       // and under isMobile it stamps an input at load, so a page that moves
       // right after load would read 0 on a phone (gotcha 102).
-      seen.shift += entry.value;
-      if (entry.value > 0.005) seen.moved.push(...entry.sources.slice(0, 2).map((s) => name(s.node)));
+      const value = Number(Reflect.get(entry, "value"));
+      seen.shift += value;
+      if (value > 0.005) seen.moved.push(...movedNodes(entry).slice(0, 2).map(name));
     }
   };
   const shifts = new PerformanceObserver((list) => count(list.getEntries()));

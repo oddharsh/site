@@ -1,12 +1,10 @@
 // lens-islands.d.ts — the /lens machine tabs and lazy view modules, as the shell sees them.
 //
-// The six classic <script src> islands (lens-browser.js, lens-reader.js,
-// lens-wire.js, lens-tools.js, lens-nlweb.js, lens-markdown.js) register on `window`
-// when loaded lazily, so every member on Window is optional and guarded by lens.js.
-//
-// The four ES module islands (lens-panels.js, lens-readiness.js, lens-delta.js,
-// lens-vs.js) are loaded on demand with import() and share the shell's formatting
-// and glossary helpers through LensUiKit so tooltips and escaping stay single-source.
+// All ten lazy /lens islands are ES modules loaded on demand with import():
+// six standalone feature tabs (lens-browser.js, lens-reader.js, lens-wire.js,
+// lens-tools.js, lens-nlweb.js, lens-markdown.js) and four view modules
+// (lens-panels.js, lens-readiness.js, lens-delta.js, lens-vs.js) that share the
+// shell's formatting and glossary helpers through LensUiKit.
 
 interface LensUiKit {
   esc: (s: unknown) => string;
@@ -74,12 +72,8 @@ interface LensWebMcpBridge {
   readonly switches: readonly string[];
 }
 
+type LensIslandName = "LensBrowser" | "LensReader" | "LensWire" | "LensTools" | "LensNlweb" | "LensMarkdown";
+
 interface Window {
-  LensBrowser?: LensIsland;
-  LensReader?: LensIsland;
-  LensWire?: LensIsland;
-  LensTools?: LensIsland;
-  LensNlweb?: LensIsland;
-  LensMarkdown?: LensIsland;
   LensWebMcp?: LensWebMcpBridge;
 }

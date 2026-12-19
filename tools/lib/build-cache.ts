@@ -222,7 +222,10 @@ export function buildCache({ dir = BUILD_CACHE_DIR, enabled }: { dir?: string; e
         out[i] = made[j];
       });
     }
-    return out as string[];
+    return out.map((text, i) => {
+      if (text === undefined) throw new Error(`build cache: ${name} left item ${i} without a text`);
+      return text;
+    });
   }
 
   // At most once a day, remove every entry this build did not use that was

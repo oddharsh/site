@@ -77,7 +77,7 @@ export function planClassNames(census: ClassCensus, shellFiles: ReadonlySet<stri
   };
 
   const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const tier1 = [...shellUses.keys()].sort((a, b) => shellUses.get(b)! - shellUses.get(a)! || byName(a, b));
+  const tier1 = [...shellUses.keys()].sort((a, b) => (shellUses.get(b) ?? 0) - (shellUses.get(a) ?? 0) || byName(a, b));
   const overflow: string[] = [];
   const renames = (name: string) => census.renameable.has(name) && !TOOLING_RESERVED.has(name);
   tier1.forEach((name, rank) => {

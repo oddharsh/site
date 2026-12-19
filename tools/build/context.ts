@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import { brotliCompress, brotliDecompressSync, constants as zlibConstants, zstdDecompressSync } from "node:zlib";
 import { DCZ_ZSTD_LEVEL } from "../../src/worker/lib/dictionary-names.ts";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { sourceDigest } from "../lib/build-cache.ts";
 import type { buildCache } from "../lib/build-cache.ts";
 import { readDocument } from "../lib/html-to-md.ts";
@@ -47,8 +48,9 @@ export function digestFile(path: string): string {
 
 export function toolVersion(pkg: string): string {
   const pkgPath = requireFromTools.resolve(`${pkg}/package.json`);
-  const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as { version: string };
-  return `${pkg}@${parsed.version}`;
+  const version = asText(asRecord(JSON.parse(readFileSync(pkgPath, "utf8")))?.version);
+  if (version === null) throw new Error(`${pkgPath}: version must be a non-empty string`);
+  return `${pkg}@${version}`;
 }
 
 export function resolveFromTools(spec: string): string {

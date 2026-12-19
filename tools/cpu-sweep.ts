@@ -93,6 +93,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
+import { asRecord } from "../src/worker/lib/parse.ts";
 import { warmIcu } from "./lib/warm-icu.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -208,8 +209,14 @@ if (values.one) {
   // island's list on 2026-12-18, rebuilt from its HTML: rendered, it matched
   // the live island byte for byte once the class renames were mapped back.
   const seed: Record<string, Record<string, string>> = {};
-  const seedFile = JSON.parse(readFileSync(join(ROOT, "tools/fixtures/cpu-sweep/kv.json"), "utf8")) as Record<string, Record<string, unknown>>;
-  for (const [ns, values] of Object.entries(seedFile)) seed[ns] = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, JSON.stringify(v)]));
+  const seedPath = "tools/fixtures/cpu-sweep/kv.json";
+  const seedFile = asRecord(JSON.parse(readFileSync(join(ROOT, seedPath), "utf8")));
+  if (!seedFile) throw new Error(`${seedPath} must be an object of namespaces`);
+  for (const [ns, raw] of Object.entries(seedFile)) {
+    const values = asRecord(raw);
+    if (!values) throw new Error(`${seedPath}: namespace ${ns} must be an object of keys`);
+    seed[ns] = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, JSON.stringify(v)]));
+  }
   // What each binding kind answers with nothing behind it, the way an empty
   // namespace, database or bucket would.
   const none = async () => null;
@@ -291,7 +298,8 @@ if (values.one) {
   const declared: Record<string, unknown> = { ASSETS, ...c.vars };
   const add = (list: { binding?: string; name?: string }[] | undefined, kind: string) => {
     for (const b of list ?? []) {
-      const name = b.binding ?? b.name!;
+      const name = b.binding ?? b.name;
+      if (name === undefined) throw new Error(`a ${kind} binding in the site config has neither binding nor name`);
       declared[name] = binding(kind, name);
     }
   };
@@ -304,7 +312,7 @@ if (values.one) {
   add(c.workflows, "workflow");
   for (const k of ["browser", "images", "ai", "analytics"]) if (c[k]?.binding) declared[c[k].binding] = stub();
   if (c.version_metadata?.binding) declared[c.version_metadata.binding] = binding("version");
-  const env = new Proxy(declared, { get: (t, k) => (k in t ? t[k as string] : /^[A-Z][A-Z0-9_]*$/.test(String(k)) ? stub() : undefined) });
+  const env = new Proxy(declared, { get: (t, k) => (k in t ? Reflect.get(t, k) : /^[A-Z][A-Z0-9_]*$/.test(String(k)) ? stub() : undefined) });
   const ctx = { waitUntil() {}, passThroughOnException() {} };
   const worker = (await import(pathToFileURL(BUNDLE).href)).default;
   const run = async (spec: string) => {
@@ -326,7 +334,9 @@ if (values.one) {
   if (!values["cold-platform"])
     for (let k = 0; k < 3; k++) {
       await crypto.subtle.digest("SHA-256", new Uint8Array(64));
-      await new Request("https://warm.invalid/", { method: "POST", body: "{}" }).body!.getReader().read();
+      const body = new Request("https://warm.invalid/", { method: "POST", body: "{}" }).body;
+      if (body === null) throw new Error("a Request built with a string body has a null .body");
+      await body.getReader().read();
     }
   // Every byte allocated before this line decides whether a scavenge lands inside
   // the timed request: under --trace-gc, one fired in the window of every /finger
@@ -338,7 +348,7 @@ if (values.one) {
   // /photos/query.json 13.7-20.2 to 10.0-10.7 raw ms, the control unchanged. A
   // full GC doubled the control (2.1 to 4.0 ms on CI), so it's minor only.
   setFlagsFromString("--expose-gc");
-  (runInNewContext("gc") as (options: { type: "minor" }) => void)({ type: "minor" });
+  runInNewContext('gc({ type: "minor" })');
   const t0 = process.cpuUsage();
   const status = await run(values.one);
   const d = process.cpuUsage(t0);
@@ -434,7 +444,11 @@ if (recorded) {
   control = recorded.control.samples;
   const taken = new Map(recorded.rows.map((r) => [r.route, r.raw]));
   screen = new Map(recorded.rows.map((r) => [r.route, { ms: r.raw[0], status: r.status }]));
-  again = async (route) => taken.get(route)!.slice(1, 1 + CONFIRMS);
+  again = async (route) => {
+    const raw = taken.get(route);
+    if (raw === undefined) throw new Error(`the recorded sweep has no samples for ${route}`);
+    return raw.slice(1, 1 + CONFIRMS);
+  };
   const short = recorded.rows.filter((r) => confirms(r.route, r.raw[0]) && r.raw.length < 1 + CONFIRMS).map((r) => r.route);
   if (short.length) {
     console.error(`cpu-sweep: this budget re-samples ${short.join(", ")}, which ${values.replay} took once; sweep again instead`);
@@ -458,7 +472,8 @@ if (recorded) {
 const floor = iqr(control);
 const rows = await pool(
   routes.map((route) => async () => {
-    const first = screen.get(route)!;
+    const first = screen.get(route);
+    if (first === undefined) throw new Error(`the screen pass never timed ${route}`);
     const raw = [first.ms];
     if (confirms(route, first.ms)) raw.push(...(await again(route)));
     return { route, status: first.status, ms: median(raw) * scale, rawMs: median(raw), ceilingMs: ceiling(route), samples: raw.length, raw };
@@ -503,8 +518,8 @@ const units = calibrated
 const pct = (x: number) => `${x > 0 ? "+" : ""}${Math.round(x * 100)}%`;
 const verdict = noisy
   ? `inconclusive: the control's spread was ${(floor * scale).toFixed(2)} ms (over ${FLOOR_MAX_MS})`
-  : offModel
-    ? `inconclusive: its ${ratios.length} reference routes read a median ${pct(drift)} off their usual EPYC 7763 ms (over ±${Math.round(budget.reference!.drift * 100)}%), so this runner is off its model`
+  : offModel && budget.reference
+    ? `inconclusive: its ${ratios.length} reference routes read a median ${pct(drift)} off their usual EPYC 7763 ms (over ±${Math.round(budget.reference.drift * 100)}%), so this runner is off its model`
     : `${over.length} of ${rows.length} routes over their ceiling, against a ${(floor * scale).toFixed(2)} ms floor`;
 const notes = [
   ...unknown.map((r) => `config/cpu-budget.json names ${r}, which the sweep doesn't know`),

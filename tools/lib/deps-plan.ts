@@ -132,9 +132,11 @@ export function compareSemver(a: string, b: string): number {
 }
 
 export function updateType(from: string, to: string): UpdateType {
-  const a = parseSemver(from)!;
-  const b = parseSemver(to)!;
+  const b = parseSemver(to);
+  if (b === null) throw new Error(`not semver: ${to}`);
   if (b.pre.length) return "prerelease";
+  const a = parseSemver(from);
+  if (a === null) throw new Error(`not semver: ${from}`);
   if (a.major !== b.major) return "major";
   if (a.minor !== b.minor) return "minor";
   return "patch";

@@ -16,7 +16,9 @@
 //   bun run speculation:report                # last 30 days, from aadhar.sh
 //   bun run speculation:report -- --min 20    # only paths speculated 20+ times
 
-import type { SpeculationRow } from "../src/worker/speculation.ts";
+import { asList, asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
+import { REACHED } from "../src/worker/speculation.ts";
+import type { Reached, SpeculationRow } from "../src/worker/speculation.ts";
 
 const ORIGIN = process.env.SPECULATION_ORIGIN || "https://aadhar.sh";
 const minArg = process.argv.indexOf("--min");
@@ -25,7 +27,42 @@ const MIN = minArg === -1 ? 10 : Number(process.argv[minArg + 1] || 10);
 type LedgerReport = { ok: boolean; reason?: string; window_days?: number; rows?: SpeculationRow[] };
 
 const res = await fetch(`${ORIGIN}/ledger/speculation.json`, { headers: { accept: "application/json" } });
-const report = (await res.json()) as LedgerReport;
+const report = parseReport(await res.json());
+
+/** /ledger/speculation.json as the Worker's summarizeSpeculation() writes it. */
+function parseReport(json: unknown): LedgerReport {
+  const raw = asRecord(json);
+  const where = `${ORIGIN}/ledger/speculation.json`;
+  const count = (v: unknown, at: string) => {
+    const n = asNumber(v);
+    if (n === null) throw new Error(`${where}: ${at} must be a number, got ${JSON.stringify(v)}`);
+    return n;
+  };
+  const out: LedgerReport = { ok: raw?.ok === true };
+  const reason = asText(raw?.reason);
+  if (reason !== null) out.reason = reason;
+  const days = asNumber(raw?.window_days);
+  if (days !== null) out.window_days = days;
+  if (raw?.rows === undefined) return out;
+  out.rows = asList(raw.rows).map((item, i) => {
+    const row = asRecord(item);
+    const path = asText(row?.path);
+    if (path === null) throw new Error(`${where}: rows[${i}].path must be a non-empty string`);
+    const reachedRaw = asRecord(row?.reached);
+    const reached: Reached = { complete: 0, interactive: 0, early: 0, prefetch: 0, unrecorded: 0 };
+    for (const k of [...REACHED, "unrecorded" as const]) reached[k] = asNumber(reachedRaw?.[k]) ?? 0;
+    return {
+      path,
+      prefetch: count(row?.prefetch, `rows[${i}].prefetch`),
+      prerender: count(row?.prerender, `rows[${i}].prerender`),
+      activated: count(row?.activated, `rows[${i}].activated`),
+      speculated: count(row?.speculated, `rows[${i}].speculated`),
+      rate: row?.rate === null ? null : count(row?.rate, `rows[${i}].rate`),
+      reached,
+    };
+  });
+  return out;
+}
 if (!report.ok) {
   console.error(`speculation:report — ${ORIGIN} answered ${res.status}: ${report.reason || "unreadable"}`);
   process.exit(1);
@@ -76,7 +113,7 @@ if (!activations) {
 // already starts in time, and starting sooner would only add misses.
 const reached = all.reduce(
   (t, r) => {
-    for (const k of Object.keys(t) as (keyof typeof t)[]) t[k] += r.reached?.[k] ?? 0;
+    for (const k of [...REACHED, "unrecorded" as const]) t[k] += r.reached[k];
     return t;
   },
   { complete: 0, interactive: 0, early: 0, prefetch: 0, unrecorded: 0 },

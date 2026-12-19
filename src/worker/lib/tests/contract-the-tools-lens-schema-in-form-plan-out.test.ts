@@ -1,19 +1,11 @@
-import { runInThisContext } from "node:vm";
 import { browserJavaScript } from "../../../../tools/lib/browser-source.ts";
 // ── the Tools lens: schema in, form plan out ────────────────────────────────
 import { assert, readFileSync, test } from "../../../../tools/tests/contract-shared.ts";
+import { LensTools } from "../../../client/lens-tools.ts";
 
-// The planner is a browser IIFE, so it is loaded here the way a browser would
-// and then exercised directly. Only the DOM builders touch `document`, and they
-// are never reached at module scope, so a bare `window` object is enough. The
-// alternative was a structural test, and a structural test cannot tell whether a
-// numeric enum survives — which is the one property this thing exists to have.
-function loadLensTools() {
-  const src = browserJavaScript(readFileSync("./src/client/lens-tools.ts", "utf8"), "client.ts");
-  const win: Record<string, any> = {};
-  runInThisContext(`(function (window, document) {${src}\n})`)(win, undefined);
-  return win.LensTools;
-}
+// Only the DOM builders touch `document`, and they are never reached at module
+// scope, so the ES module imports directly here.
+const loadLensTools = () => LensTools as Record<string, any>;
 
 // A server that answers 401 did answer: it has an MCP door that wants sign-in.
 // The target is this origin because lib/outbound.ts sends only aadhar.sh

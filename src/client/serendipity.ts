@@ -70,14 +70,13 @@
   }
   function apply() {
     // Re-read after island hydration so filters typed before it arrives survive.
-    var cards = document.querySelectorAll(".ev[href]"),
-      grps = document.querySelectorAll(".grp[data-grp]");
+    var cards = document.querySelectorAll<HTMLElement>(".ev[href]"),
+      grps = document.querySelectorAll<HTMLElement>(".grp[data-grp]");
     var q = ((search && search.value) || "").trim().toLowerCase(),
       now = Date.now(),
       wk = now + 7 * 864e5,
       shown = 0;
-    cards.forEach((card) => {
-      var c = card as HTMLElement;
+    cards.forEach((c) => {
       var okq = !q || (c.textContent || "").toLowerCase().indexOf(q) !== -1;
       var s = c.dataset.start ? new Date(c.dataset.start).getTime() : NaN,
         okw = true;
@@ -87,8 +86,7 @@
       c.hidden = !visible;
       if (visible) shown++;
     });
-    grps.forEach((group) => {
-      var g = group as HTMLElement;
+    grps.forEach((g) => {
       var any = false,
         n = g.nextElementSibling;
       while (n && !n.classList.contains("grp")) {
@@ -119,8 +117,8 @@
   }
   if (chips)
     chips.addEventListener("click", (event) => {
-      var target = event.target as HTMLElement;
-      var button = target.closest(".chip");
+      var target = event.target;
+      var button = target instanceof Element ? target.closest(".chip") : null;
       if (!button) return;
       when = button.getAttribute("data-when") || "all";
       editing = false;

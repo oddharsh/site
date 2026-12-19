@@ -8,8 +8,8 @@ export const control: ControlFile = (_kit) => ({
   mutations: [
     {
       file: "tools/check-browser.ts",
-      find: "      seen.shift += entry.value;",
-      replace: "      if (entry.hadRecentInput) continue;\n      seen.shift += entry.value;",
+      find: '      const value = Number(Reflect.get(entry, "value"));',
+      replace: '      if (Reflect.get(entry, "hadRecentInput")) continue;\n      const value = Number(Reflect.get(entry, "value"));',
     },
   ],
   run: ["bun", "tools/check-browser.ts", "--only", "/search", "--viewport", "phone"],

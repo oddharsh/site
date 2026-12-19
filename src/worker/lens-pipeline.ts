@@ -290,6 +290,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
     if (!pair) {
       const v = validateLensTarget(raw || "");
       if (!v.ok) return refused(400, "bad_target", String(v.error));
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- targets() returned a string here (not a record), so T is a string type, and the validated URL stands in for it
       target = v.url as T;
       first = v.url;
     } else {
@@ -299,6 +300,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
         if (!v.ok) return refused(400, "bad_target", `${label}: ${v.error}`);
         out[label] = v.url;
       }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- targets() returned a record of labels here, and out holds the same labels, each validated
       target = out as T;
       first = Object.values(out)[0] ?? "";
     }
@@ -306,6 +308,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
     // 2. Arguments derived after the target is valid. Before the precondition
     //    on purpose, so a typo'd recipe answers the same 400 on a deployment
     //    with no Browser Run as on one with it.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A defaults to undefined and a spec with no args() leaves it there; the spec's type pairs them, which this body can't see
     let args = undefined as A;
     if (spec.args) {
       const a = spec.args(input, target);
@@ -342,6 +345,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
           s.setAttribute("lens.target_host", host);
           s.setAttribute("lens.cache", "hit");
           if (body === "png") s.setAttribute("lens.png_bytes", hit.byteLength);
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- usable() above is the spec's own check that a cache entry is a V; the generic can't carry that proof
           return { kind: "ok", value: hit as V, fromCache: true, budgets };
         });
       }
@@ -378,7 +382,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
         const stored = ran.store === undefined ? ran.value : ran.store;
         if (usable(stored)) {
           const bytes = body === "png" ? stored : JSON.stringify(stored);
-          const size = body === "png" ? (stored as ArrayBuffer).byteLength : (bytes as string).length;
+          const size = bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes) ? bytes.byteLength : asText(bytes, "").length;
           if (size > LENS_KV_MAX) {
             s.setAttribute("lens.cache_skipped", size);
           } else {
@@ -397,10 +401,12 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
   return {
     run,
     async handle(request, env, ctx?, url = new URL(request.url)) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- handle() is the entry for lenses whose input is the query string; In is URLSearchParams for every lens that calls it
       const outcome = await run(url.searchParams as In, request, env, ctx);
       // The outcome code names a 5xx in the dispatcher's log line, so a 502 from
       // here reads `not_an_image` without a trace lookup (lib/failure-note.ts).
       if (outcome.kind !== "ok") noteFailure(request, outcome.reason);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a png lens's V is the screenshot's ArrayBuffer, and its default usable() checks exactly that before a hit is served
       return body === "png" ? lensPng(outcome as LensOutcome<ArrayBuffer>) : lensJson(outcome);
     },
   };

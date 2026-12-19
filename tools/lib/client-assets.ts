@@ -212,8 +212,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     load: [IMPORT],
     loadedBy: ["public/nav.js"],
   },
-  // The six /lens feature modules, each loaded by lens.js as script.src. The
-  // ?v=1 ritual retires at the rewrite: the hash IS the version.
+  // The six /lens feature modules, loaded lazily by lens.js with import().
   //
   // lens-browser's envelope was raised from 4/3.5 on 2026-08-08 for the
   // interaction recipes: the chip row, the before/after screenshot pair, and
@@ -221,56 +220,56 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // +1.4 KiB gzip, 3.0 -> 4.4. Bumped deliberately rather than discovered by CI.
   {
     file: "lens-browser.js",
-    kind: "script",
+    kind: "module",
     marker: "LensBrowser",
     scope: "shell",
     budget: { role: "optional browser island", gzipKiB: 5, brotliKiB: 4.5 },
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-reader.js",
-    kind: "script",
+    kind: "module",
     marker: "LensReader",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-wire.js",
-    kind: "script",
+    kind: "module",
     marker: "LensWire",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-tools.js",
-    kind: "script",
+    kind: "module",
     marker: "LensTools",
     scope: "shell",
     budget: { role: "optional MCP-form island", gzipKiB: 7, brotliKiB: 6 },
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-nlweb.js",
-    kind: "script",
+    kind: "module",
     marker: "LensNlweb",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-markdown.js",
-    kind: "script",
+    kind: "module",
     marker: "LensMarkdown",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   // On-demand ES module views extracted from lens.js so the default Compare +
@@ -418,7 +417,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The server-rendered idle Lens shell emits only this interaction bootstrap.
   {
     file: "lens-boot.js",
-    kind: "script",
+    kind: "module",
     marker: "requestSubmit",
     scope: "shell",
     budget: { role: "idle Lens bootstrap", gzipKiB: 1, brotliKiB: 1 },
@@ -440,7 +439,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // Page-scoped since it joined /a/ on 2026-10-02.
   {
     file: "serendipity.js",
-    kind: "script",
+    kind: "module",
     marker: "data-event-time",
     scope: "page",
     budget: "unbudgeted",
@@ -449,7 +448,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "quiz.js",
-    kind: "script",
+    kind: "module",
     marker: "luq-data",
     scope: "shell",
     budget: { role: "understanding-check island", gzipKiB: 6, brotliKiB: 5 },
@@ -458,7 +457,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "notepad.js",
-    kind: "script",
+    kind: "module",
     marker: "np-window",
     scope: "shell",
     budget: { role: "writing-only island", gzipKiB: 4, brotliKiB: 3.5 },
@@ -468,7 +467,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The /photos View menu: Filmstrip and Details over the contact sheet.
   {
     file: "photos-view.js",
-    kind: "script",
+    kind: "module",
     marker: "ph-menubar",
     scope: "page",
     // 3.4 KiB gzip and 3.1 KiB brotli q11 on 2026-11-07.
@@ -505,7 +504,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // at the edge's q4 against 2,833 with a q11 twin); /lwe/ask.js stays served.
   {
     file: "lwe/ask.js",
-    kind: "script",
+    kind: "module",
     marker: "lwe-q",
     base: "ask",
     scope: "page",
@@ -623,13 +622,16 @@ export function hashOrder(assets: readonly ClientAsset[] = CLIENT_ASSETS): Clien
   for (const dep of assets) {
     for (const path of dep.loadedBy) {
       const dependent = byStaged.get(path);
-      if (dependent) waitsFor.get(dependent)!.add(dep);
+      if (!dependent) continue;
+      const waits = waitsFor.get(dependent);
+      if (waits === undefined) throw new Error(`hashOrder: ${stagedPath(dependent)} has no waitsFor entry`);
+      waits.add(dep);
     }
   }
   const order: ClientAsset[] = [];
   const done = new Set<ClientAsset>();
   while (order.length < assets.length) {
-    const next = assets.find((a) => !done.has(a) && [...waitsFor.get(a)!].every((d) => done.has(d)));
+    const next = assets.find((a) => !done.has(a) && [...(waitsFor.get(a) ?? [])].every((d) => done.has(d)));
     if (!next) {
       const stuck = assets.filter((a) => !done.has(a)).map((a) => a.file);
       throw new Error(`client assets: a dependency cycle among ${stuck.join(", ")}; a content hash cannot name bytes that contain it`);

@@ -6,7 +6,7 @@ import { cachedRender, shouldUseWorkersCache } from "./lib/cache.ts";
 import { PHOTO_QUERY_LIMITS, clampParam } from "./lib/api-limits.ts";
 import { EMPTY, html, joinHtml, unsafeHtml } from "./lib/html.ts";
 import type { Html } from "./lib/html.ts";
-import { asScalarText } from "./lib/parse.ts";
+import { asNumber, asRecord, asScalarText, asText } from "./lib/parse.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { ARCHIVE_VERSION } from "./lib/const.ts";
 import { errorResp, esc, publicJsonResponse } from "./lib/http.ts";
@@ -368,7 +368,8 @@ export function _resetPhotoCaches() {
   _altMap = undefined;
   _thumbHashes = undefined;
   _histograms = undefined;
-  _photoJson.clear();
+  _photoMetadata = undefined;
+  _photoSemantics = undefined;
   _photoSearch = undefined;
 }
 
@@ -414,24 +415,66 @@ const PHOTO_PUBLIC_FIELDS = [
 // immutable for a Worker version, and queryPhotos used to fetch and parse both
 // on every request. Memoised per isolate like _altMap, with one difference: only a
 // successful read is kept, so a transient ASSETS failure costs one request its
-// answer instead of pinning an empty archive to the isolate.
-const _photoJson = new Map<string, unknown>();
+// answer instead of pinning an empty archive to the isolate. A read that parses
+// to the wrong shape counts as a failure too.
+type PhotoSemantics = Record<string, { terms?: unknown }>;
+let _photoMetadata: PhotoIndexMap | undefined;
+let _photoSemantics: PhotoSemantics | undefined;
 
-async function getStaticPhotoJson<T>(env, path, fallback: T): Promise<T> {
-  if (_photoJson.has(path)) return _photoJson.get(path) as T;
+async function readStaticPhotoJson(env, path: string): Promise<unknown> {
   try {
     const r = await env.ASSETS.fetch(`https://assets.local/${path}`);
-    if (!r.ok) return fallback;
-    const value = (await r.json()) as T;
-    _photoJson.set(path, value);
-    return value;
+    return r.ok ? await r.json() : undefined;
   } catch {
-    return fallback;
+    return undefined;
   }
 }
 
-function readPhotoMetadata(env) {
-  return getStaticPhotoJson<PhotoIndexMap>(env, "images/metadata.json", {});
+const isNullableText = (v: unknown) => v === undefined || v === null || v === "" || asText(v) !== null;
+const isNullableScalar = (v: unknown) => isNullableText(v) || asNumber(v) !== null;
+
+/** Is this a metadata.json record? Checks each field PhotoRecord declares. */
+function isPhotoRecord(value: unknown): value is PhotoRecord {
+  const r = asRecord(value);
+  if (r === null) return false;
+  const recipe = r.recipe === undefined ? {} : asRecord(r.recipe);
+  return (
+    (r.full === undefined || isNullableText(r.full)) &&
+    (r.size === undefined || asNumber(r.size) !== null) &&
+    isNullableText(r.uploaded) &&
+    isNullableText(r.album) &&
+    isNullableText(r.heif) &&
+    isNullableScalar(r.camera) &&
+    isNullableScalar(r.lens) &&
+    isNullableScalar(r.film) &&
+    isNullableScalar(r.date) &&
+    recipe !== null &&
+    Object.values(recipe).every((v) => v !== undefined && (isNullableScalar(v) || v === true || v === false))
+  );
+}
+
+function isPhotoIndex(value: unknown): value is PhotoIndexMap {
+  const r = asRecord(value);
+  return r !== null && Object.values(r).every(isPhotoRecord);
+}
+
+function isPhotoSemantics(value: unknown): value is PhotoSemantics {
+  const r = asRecord(value);
+  return r !== null && Object.values(r).every((entry) => asRecord(entry) !== null);
+}
+
+async function readPhotoMetadata(env): Promise<PhotoIndexMap> {
+  if (_photoMetadata) return _photoMetadata;
+  const value = await readStaticPhotoJson(env, "images/metadata.json");
+  if (!isPhotoIndex(value)) return {};
+  return (_photoMetadata = value);
+}
+
+async function readPhotoSemantics(env): Promise<PhotoSemantics | null> {
+  if (_photoSemantics) return _photoSemantics;
+  const value = await readStaticPhotoJson(env, "images/semantics.json");
+  if (!isPhotoSemantics(value)) return null;
+  return (_photoSemantics = value);
 }
 
 function photoMetadata(record) {
@@ -441,7 +484,7 @@ function photoMetadata(record) {
 // ── ranking ───────────────────────────────────────────────────────────────
 // The ranker and its index live in lib/photo-search.ts. build.ts bakes the
 // index into /images/photo-search.bin; this decodes it once per isolate and,
-// like _photoJson, keeps only a successful read. null where no baked file
+// like _photoMetadata, keeps only a successful read. null where no baked file
 // exists (local dev, the contract fixtures), and queryPhotos then builds the
 // same index from the JSON it read.
 let _photoSearch: PhotoSearchIndex | undefined;
@@ -519,7 +562,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
     readPhotoMetadata(env),
     getAltMap(env),
     getThumbHashes(env),
-    getStaticPhotoJson<Record<string, { terms?: unknown }> | null>(env, "images/semantics.json", null),
+    readPhotoSemantics(env),
     q ? getPhotoSearchIndex(env) : null,
   ]);
 
@@ -940,7 +983,7 @@ export function renderPhotosPage(photos, altMap) {
     width: 980,
     description: `All ${curated.length} photos, straight out of camera. FUJIFILM X-T50 + Leica M.`,
     menubar: VIEW_MENUBAR,
-    scripts: html`<script src="/photos-view.js" defer></script>`,
+    scripts: html`<script type="module" src="/photos-view.js"></script>`,
     // The unfurl card shows the sheet's first photo, the same one the page opens on.
     ogImage: curated[0].thumb_jpg,
     ogImageAlt: (altMap && altMap[curated[0].stem]) || curated[0].stem,
