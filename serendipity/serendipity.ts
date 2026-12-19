@@ -146,7 +146,7 @@ function eventDescription(ev, d: Date | null, going: number): string {
   return `${name}, ${when}${where}.${who} From Serendipity, a shared pool of events worth going to.`;
 }
 
-const EVENT_SCRIPT = '<script src="/serendipity.js" defer></script>';
+const EVENT_SCRIPT = '<script type="module" src="/serendipity.js"></script>';
 
 // ── identity: a long-lived per-browser uid cookie (Web Crypto, edge-native) ──
 export const UID_COOKIE = "serendipity-uid";

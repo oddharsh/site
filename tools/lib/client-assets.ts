@@ -418,7 +418,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The server-rendered idle Lens shell emits only this interaction bootstrap.
   {
     file: "lens-boot.js",
-    kind: "script",
+    kind: "module",
     marker: "requestSubmit",
     scope: "shell",
     budget: { role: "idle Lens bootstrap", gzipKiB: 1, brotliKiB: 1 },
@@ -440,7 +440,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // Page-scoped since it joined /a/ on 2026-10-02.
   {
     file: "serendipity.js",
-    kind: "script",
+    kind: "module",
     marker: "data-event-time",
     scope: "page",
     budget: "unbudgeted",
@@ -449,7 +449,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "quiz.js",
-    kind: "script",
+    kind: "module",
     marker: "luq-data",
     scope: "shell",
     budget: { role: "understanding-check island", gzipKiB: 6, brotliKiB: 5 },
@@ -458,7 +458,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "notepad.js",
-    kind: "script",
+    kind: "module",
     marker: "np-window",
     scope: "shell",
     budget: { role: "writing-only island", gzipKiB: 4, brotliKiB: 3.5 },
@@ -468,7 +468,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The /photos View menu: Filmstrip and Details over the contact sheet.
   {
     file: "photos-view.js",
-    kind: "script",
+    kind: "module",
     marker: "ph-menubar",
     scope: "page",
     // 3.4 KiB gzip and 3.1 KiB brotli q11 on 2026-11-07.
@@ -505,7 +505,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // at the edge's q4 against 2,833 with a q11 twin); /lwe/ask.js stays served.
   {
     file: "lwe/ask.js",
-    kind: "script",
+    kind: "module",
     marker: "lwe-q",
     base: "ask",
     scope: "page",

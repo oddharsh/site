@@ -21,7 +21,6 @@
 // view, but restoring it here would swap the sheet for a table after first
 // paint, a layout shift on every visit by someone who once chose Details.
 (() => {
-  "use strict";
   var D = document;
   var main = D.getElementById("main");
   var bar = D.querySelector<HTMLElement>(".ph-menubar");

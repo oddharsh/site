@@ -120,7 +120,7 @@ export function writingShell(o) {
     DESKTOP_TOP +
     o.body +
     DESKTOP_CHROME +
-    '<script src="/notepad.js" defer></script><script src="/nav.js" defer></script></body></html>'
+    '<script type="module" src="/notepad.js"></script><script src="/nav.js" defer></script></body></html>'
   );
 }
 
