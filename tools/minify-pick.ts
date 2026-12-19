@@ -24,7 +24,7 @@ import { parseArgs } from "node:util";
 import { engineVersions, minify } from "spokeshave";
 import { renameForBrotli } from "spokeshave/rename";
 import { minifiedScripts, minifyInput } from "./lib/client-assets.ts";
-import { enginesFor, freshness, PICKS_PATH, readPicks, renameOptions, renamerDigest, SITE_PIPELINES, codeDigest } from "./lib/minify-picks.ts";
+import { enginesFor, freshness, PICKS_PATH, picksJson, readPicks, renameOptions, renamerDigest, SITE_PIPELINES, codeDigest } from "./lib/minify-picks.ts";
 import type { Picks } from "./lib/minify-picks.ts";
 
 const { values } = parseArgs({ options: { all: { type: "boolean", default: false } } });
@@ -72,7 +72,6 @@ for (const row of minifiedScripts()) {
     `${row.file}: ${result.pipeline}, ${oxc.brotli} -> ${chosen.brotli} B brotli, ${renamed.map.length} renames -> ${picks[row.file].brotli_pick} B${state.kind === "stale" ? ` [${state.reason}]` : ""}${rejected.length ? `; rejected ${rejected.join(", ")}` : ""}`,
   );
 }
-const ordered = Object.fromEntries(Object.entries(picks).sort(([a], [b]) => a.localeCompare(b)));
-writeFileSync(PICKS_PATH, JSON.stringify(ordered, null, 2) + "\n");
+writeFileSync(PICKS_PATH, picksJson(picks));
 const total = (k: "brotli_oxc" | "brotli_pick") => Object.values(picks).reduce((sum, p) => sum + p[k], 0);
 console.log(`minify:pick: ${changed} pick(s) changed; ${total("brotli_oxc")} -> ${total("brotli_pick")} B brotli across ${Object.keys(picks).length} scripts`);
