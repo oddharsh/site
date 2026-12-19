@@ -53,8 +53,11 @@ test("CI is one required job named validate that cannot be skipped or softened",
   // `routes-remote` (2026-12-05) probes the route oracle's remote rows on the
   // pull request's preview URL. Production content moving under a row is a
   // finding, so it reports the same way too.
-  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "attest"]);
-  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote"]) {
+  // `model-check` (2026-12-18) model-checks cal/src/ledger.ts with TLA-ts on a
+  // pull request that reaches it. A broken invariant is a finding with a trace,
+  // so it reports the same way.
+  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "model-check", "attest"]);
+  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "model-check"]) {
     const job = workflow.jobs[name];
     assert.equal(job["continue-on-error"], true, `${name} may fail its job, never the run promote-production waits on`);
     assert.equal(job.needs, undefined, `nothing waits on ${name}, and it waits on nothing`);

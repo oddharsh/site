@@ -54,6 +54,7 @@
     "sim": "bun tools/sim.ts",
     "derive:check": "bun tools/check-derivations.ts",
     "model:check": "bun cal/model/check.ts",
+    "model:check:code": "bun cal/model/check-code.ts",
     "gotcha:next": "bun tools/gotcha-next.ts",
     "ci:census": "bun tools/ci-census.ts",
     "ua:survey": "bun tools/ua-survey.ts",

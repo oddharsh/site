@@ -591,6 +591,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun run routes:check:remote -- HEAD^2 --wait 600 --unless-serving HEAD^1
 
+  # Model-checks the real cal/src/ledger.ts with TLA-ts (cal/model/README.md,
+  # "Model of the code"): 4 configs of the code plus a planted mutant per
+  # config, about 2 minutes on a 4-core M-series Mac (2026-12-18). Pull requests
+  # only, so promote-production.yml never waits on it. --since skips the
+  # checker unless the diff reaches a file the model runs, a list check-code.ts
+  # walks from the import graph (modelInputs) rather than one kept here.
+  # continue-on-error because an invariant a change breaks is a finding to
+  # read in the trace, never a reason to hold up a release.
+  model-check:
+    name: model check (ledger)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      # Depth 2: the merge commit's first parent is the base tip.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Model-check the ledger if the diff reaches it
+        run: bun run model:check:code -- --since HEAD^1
+
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts
   # verifies it with `gh attestation verify --signer-workflow` before trusting
