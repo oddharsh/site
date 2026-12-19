@@ -207,7 +207,7 @@ export function lunaPage({
   // Only for a page that takes indexing at all: a canonical on a noindex page
   // asks a crawler to index the URL the robots tag just told it to drop.
   const linkCanonical = route && !/\bnoindex\b/.test(robots) ? html`\n<link rel="canonical" href="https://aadhar.sh${route}">` : EMPTY;
-  const scriptHtml = html`${scripts}\n<script src="/nav.js" defer></script>`;
+  const scriptHtml = html`${scripts}\n<script type="module" src="/nav.js"></script>`;
   // Back/Forward ship in the HTML so the caption has its final geometry at first
   // paint (tools/photos/gen-desktop-partial.ts, HISTNAV_HTML, says what
   // injecting it cost).

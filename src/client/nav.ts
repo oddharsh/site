@@ -17,7 +17,6 @@
 // colors, 1px bevels, squared corners, instant motion. honesty: every entry resolves
 // to a real destination; nothing decorative pretends to be interactive.
 (() => {
-  "use strict";
   var W = window as Window & typeof globalThis & { __axpNav?: boolean; webkitAudioContext?: typeof AudioContext };
   if (W.__axpNav) return;
   W.__axpNav = true;

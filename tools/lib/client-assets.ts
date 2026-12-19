@@ -399,7 +399,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // only loses the immutable cache, which nothing else would notice.
   {
     file: "nav.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-histnav",
     scope: "shell",
     budget: { role: "shared deferred shell", gzipKiB: 20, brotliKiB: 18 },

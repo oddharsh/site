@@ -461,7 +461,7 @@ ${head}<style>:root{--font-caption:"Trebuchet MS",Verdana,Geneva,sans-serif;--fo
 </div>${
     onShell
       ? `${DESKTOP_CHROME}
-<script src="/nav.js" defer></script>`
+<script type="module" src="/nav.js"></script>`
       : ""
   }
 </body>
