@@ -106,8 +106,8 @@
     "webmention:eval": "bun tools/webmention-sort-eval.ts"
   },
   "devDependencies": {
-    "@cloudflare/build-output-utils": "1.0.3",
-    "@cloudflare/config": "1.2.0",
+    "@cloudflare/build-output-utils": "1.0.4",
+    "@cloudflare/config": "1.3.0",
     "@jridgewell/sourcemap-codec": "1.6.0",
     "@types/bun": "1.4.5",
     "acorn": "8.19.2",
