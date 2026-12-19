@@ -530,7 +530,20 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
   const out = collector();
   // Prefix findings so nobody reads a production drift as a regression in the
   // branch being reviewed.
-  const drift = (m: string) => out.fail(`production edge: ${m}`);
+  // `accepted` is the owner keeping a known drift on purpose, with its reason
+  // and a date to look again. Before `until` the drift reports as a warning that
+  // names the reason; from `until` on it fails like any other, so an accepted
+  // drift can't outlive the decision behind it.
+  const accepted = check.accepted;
+  if (accepted) {
+    const until = new Date(accepted.until);
+    if (Number.isNaN(until.getTime())) throw new Error(`${check.id}: accepted.until ${JSON.stringify(accepted.until)} is not a date; write it as YYYY-MM-DD`);
+    if (!accepted.reason) throw new Error(`${check.id}: accepted has no reason; say why the drift is kept`);
+  }
+  const drift = (m: string) => {
+    if (accepted && opts.now < new Date(accepted.until)) out.warn(`production edge: ${m} (accepted until ${accepted.until}: ${accepted.reason})`);
+    else out.fail(`production edge: ${m}`);
+  };
 
   if (!seen) {
     out.warn(`edge check ${check.id} could not run: no observation was recorded for it`);
