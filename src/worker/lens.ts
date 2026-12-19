@@ -593,7 +593,7 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
     // lens client first, rewrites that exact URL into the bootstrap, then hashes the
     // bootstrap itself. A fresh shell therefore cannot pair with either stale layer.
     // The plain files stay served, short-cached, for dev and stale HTML.
-    scripts: unsafeHtml(`<script src="/lens-boot.js" defer></script>`),
+    scripts: unsafeHtml(`<script type="module" src="/lens-boot.js"></script>`),
     cache: "public, max-age=60, s-maxage=300",
     headers: {
       // No x-robots-tag here: the bare shell is meant to be indexed. handleLens
