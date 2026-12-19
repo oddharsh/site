@@ -9,6 +9,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { runInNewContext } from "node:vm";
 import { browserJavaScript, browserJavaScripts } from "../lib/browser-source.ts";
 import { repoFiles } from "../lib/repo-files.ts";
 import { copyServedTree, linkServedTree, planServedTree } from "../lib/served-tree.ts";
@@ -29,7 +30,16 @@ test("erasure retains readable comments and rejects syntax that requires runtime
   assert.ok(js.includes("// The visitor can read this decision."));
   assert.ok(!js.includes(": Label"));
   assert.ok(js.includes("\n   \n"), "whitespace inside a template literal is data");
-  assert.equal(js.split("\n")[1], "", "an erased type line has no trailing whitespace");
+  // amaro 2.0 keeps a `;` where the alias opened a statement; Node 26's
+  // embedded amaro 1.3.0 blanks the line. Either way no padding survives.
+  assert.match(js.split("\n")[1], /^;?$/, "an erased type line has no trailing whitespace");
+  // A `;` that separates two statements is load-bearing: blank it and the
+  // parenthesized line calls the number on the line above.
+  const hazard = browserJavaScript("let n = 1\ntype T = number\n(globalThis as { out?: number }).out = n\n", "asi.ts");
+  assert.equal(hazard.split("\n")[1], ";");
+  const context: { out?: number } = {};
+  runInNewContext(hazard, context);
+  assert.equal(context.out, 1);
   const unicode = "雪😀".repeat(12000);
   const large = browserJavaScript(`const text: string = ${JSON.stringify(unicode)};`, "unicode.ts");
   assert.ok(large.includes(JSON.stringify(unicode)), "UTF-8 source survives pipe chunk boundaries");

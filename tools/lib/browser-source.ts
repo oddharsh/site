@@ -50,10 +50,12 @@ function eraseOne(file: string, source: string, strip: StripFn): string {
     return (
       strip(source)
         .split("\n")
-        // An erased type declaration leaves a whitespace-only line. Remove only
-        // those lines' padding; authored blank lines inside template literals keep
-        // their bytes. This also keeps generated HTML free of trailing whitespace.
-        .map((line, i) => (/^[\t ]+$/.test(line) && original[i]?.trim() ? "" : line))
+        // An erased type declaration leaves a whitespace-only line, or since
+        // amaro 2.0 a `;` and padding when it opened a statement (the `;` keeps
+        // the next line from joining the previous one). Trim only lines erasure
+        // changed; authored lines inside template literals keep their bytes.
+        // This also keeps generated HTML free of trailing whitespace.
+        .map((line, i) => (line !== original[i] && /^[\t ]*;?[\t ]*$/.test(line) ? line.trimEnd() : line))
         .join("\n")
     );
   } catch (error) {
