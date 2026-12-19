@@ -330,36 +330,16 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         ${out('{ landed: gap <= 0, detail: "bun " + bun + " B vs oxc " + oxc + " B brotli q11 on the frozen fixtures (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
       `,
     },
-    {
-      // The live luna.css, read by both sides in one run, so the file can
-      // drift without moving a constant. The browserslist gives bun its best
-      // chance: the memory found it changes nothing, and the day it does,
-      // bun stops emitting the fallbacks and the gap closes. oven-sh/bun#40369
-      // (newer default targets) would close it here unaided; #40368 asks for
-      // a `cssTarget` option, and if that ships, pass it in this probe too.
-      name: "verdict-bun-css-ignores-browser-targets",
-      memory: "bun-minifier-not-a-swap.md",
-      issue: "https://github.com/oven-sh/bun/issues/40368",
-      landed:
-        "`Bun.build({ minify: true })` on luna.css, with a `last 1 chrome version` browserslist beside it, produces no more brotli q11 bytes than lightningcss with no targets, the way build.ts calls it",
-      measured:
-        "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671 and lightningcss 1.33.0: bun 12540 B against 9843 B, +2697 B (+27%); bun's output carries 137 color(display-p3) and 137 lab() fallbacks and lightningcss's carries none",
-      runtime: "bun",
-      script: `
-        const { transform } = require(${JSON.stringify(dependency("lightningcss"))});
-        const { readFileSync, writeFileSync } = require("node:fs");
-        const br = ${brotliQ11};
-        const src = readFileSync(${JSON.stringify(REPO + "src/styles/luna.css")});
-        const lightning = br(transform({ filename: "luna.css", code: src, minify: true }).code);
-        writeFileSync("luna.css", src);
-        writeFileSync("package.json", JSON.stringify({ browserslist: ["last 1 chrome version"] }));
-        const r = await Bun.build({ entrypoints: ["./luna.css"], minify: true, outdir: "out" });
-        if (!r.success) throw new Error(String(r.logs[0]));
-        const bun = br(await r.outputs[0].text());
-        const gap = bun - lightning;
-        ${out('{ landed: gap <= 0, detail: "luna.css: bun " + bun + " B vs lightningcss " + lightning + " B brotli q11 (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
-      `,
-    },
+    // RETIRED 2026-12-19: `verdict-bun-css-ignores-browser-targets`. It
+    // watched oven-sh/bun#40368 and #40369, and bun 1.5.0 shipped both: newer
+    // default targets and a `cssTarget` option. Re-measured over all 10
+    // stylesheets in src/styles against lightningcss 1.33.0 with no targets,
+    // brotli q11 in one run: lightningcss 16,947 B, bun 16,965 B by default,
+    // 16,898 B with cssTarget "esnext" (-49 B, -0.29%), 0 display-p3 or lab()
+    // fallbacks. The +47% premise is gone; the decline in
+    // bun-minifier-not-a-swap.md still holds because the gap is under the 2%
+    // bar and Bun.build takes entrypoints, while build.ts minifies inline
+    // <style> blocks and Worker literals from strings.
     {
       name: "verdict-bun-html-minify-is-a-no-op",
       memory: "bun-minifier-not-a-swap.md",
