@@ -50,7 +50,11 @@ test("webmention verifies the source really links back, then moderates before pu
   let res = await handleWebmention(wmPost(source, target), env, ctx1);
   assert.equal(res.status, 202, "the sender is always accepted; verification is async");
   await ctx1.settle();
-  assert.equal(db.rows.length, 0, "an unverified mention must never be stored");
+  assert.deepEqual(
+    db.rows.map((r) => r.status),
+    ["retracted"],
+    "an unverified mention must never be stored, only a tombstone for the pair",
+  );
 
   // 2. a source that DOES link back is stored, but only as pending.
   page = `<html><head><title>Resto-mod web</title><meta name="author" content="Mari"></head>
@@ -63,7 +67,7 @@ test("webmention verifies the source really links back, then moderates before pu
   assert.equal(db.rows[0].status, "pending", "nothing is displayed unmoderated");
   assert.equal(db.rows[0].kind, "reply", "u-in-reply-to reads as a reply");
   assert.equal(db.rows[0].author, "Mari");
-  const upserts = db.statements.filter((sql) => /^INSERT INTO webmentions/i.test(sql));
+  const upserts = db.statements.filter((sql) => /^INSERT INTO webmentions/i.test(sql) && !/VALUES \(\?, \?, \?, 'retracted'/.test(sql));
   assert.equal(upserts.length, 1, "a verified mention is stored by one upsert");
   assert.match(upserts[0], /RETURNING status/i, "the upsert returns the moderation status it preserved");
   assert.equal(
@@ -115,7 +119,11 @@ test("webmention verifies the source really links back, then moderates before pu
   res = await handleWebmention(wmPost(source, target), env, ctx4);
   assert.equal(res.status, 202);
   await ctx4.settle();
-  assert.equal(db.rows.length, 0, "a mention whose source dropped the link is retracted");
+  assert.deepEqual(
+    db.rows.map((r) => r.status),
+    ["retracted"],
+    "a mention whose source dropped the link is retracted",
+  );
 });
 
 test("/inbox degrades honestly when the mention store is unbound", async () => {
