@@ -17,7 +17,7 @@
 // lexical columns are this script's own run of the real searchSiteRanked.
 //
 // Workstation-only: it spends Workers AI through the REST API, with
-// CLOUDFLARE_API_TOKEN when set and wrangler's own login otherwise. It writes
+// CLOUDFLARE_API_TOKEN when set and cf's own login otherwise. It writes
 // nothing.
 
 import { readFile } from "node:fs/promises";
@@ -26,7 +26,7 @@ import { fileURLToPath } from "node:url";
 import { ASK_MODEL, buildAskRequest } from "../src/worker/ask-rank.ts";
 import { _resetSearchIndex, searchSiteRanked } from "../src/worker/search.ts";
 import { siteConfig } from "./lib/site-config.ts";
-import { apiToken } from "./lib/wrangler-bin.ts";
+import { apiToken } from "./lib/cf.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 

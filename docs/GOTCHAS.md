@@ -312,9 +312,10 @@ skips it.
     `contract-wrangler-runs-only-where-cf-cannot.test.ts` lists, and for the
     photo upload: `cf r2 objects put --dry-run` still shows `/` in a key sent
     as `%2F` (1.1.0, 2026-12-15), and R2's API says slashes must go literally.
-    The Workers AI evals keep `wrangler auth token`, because cf has no command
-    that prints its token. Re-audit when `versions create` ships a
-    no-provision switch.
+    Tools that `fetch` the API take their token from `apiToken()` in
+    `tools/lib/cf.ts`, which reads the profile file `cf auth whoami` names,
+    since cf has no command that prints its token. Re-audit when
+    `versions create` ships a no-provision switch.
     Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`, `tools/tests/contract-the-cf-helper-reads-what-the-config-declares.test.ts`.
 
 51. **A Rust compiler bump can fail strict Clippy on unchanged source.**
