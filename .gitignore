@@ -14,6 +14,8 @@
 .bun-candidate/
 .bun-canary/
 .build.pinned-baseline/
+# bun check -i state, one per typecheck program (tools/typecheck.ts)
+*.tsbuildinfo
 
 # local dev's served URL root (tools/dev-stage.ts): a symlink farm merging
 # public/ + src/pages/ + src/content/ + src/client/ + src/styles/, because

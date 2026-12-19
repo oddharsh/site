@@ -22,7 +22,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 import { ZSTD_DICTIONARY_PROBE, interpretZstdProbe } from "./bun-pin.ts";
@@ -44,14 +44,9 @@ export async function downloadBun(url: string, work: string, integrity?: string)
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   const bytes = await fetchVerified(url, integrity);
-  // Bun.Archive reads tar and tgz only ("Unrecognized archive format" on a ZIP, bun 1.4.4), so the release ZIP keeps unzip.
-  if (url.endsWith(".tgz")) await new Bun.Archive(bytes).extract(work);
-  else {
-    const archive = join(work, "bun.zip");
-    writeFileSync(archive, bytes);
-    const unpack = run("unzip", ["-qo", archive, "-d", work]);
-    if (unpack.status !== 0) throw new Error(`unzip failed: ${(unpack.stderr || "").trim()}`);
-  }
+  // Bun.Archive reads the release ZIP too since bun 1.5.0 (oven-sh/bun#27077);
+  // before that the ZIP went through the system `unzip`.
+  await new Bun.Archive(bytes).extract(work);
 
   const findBun = (dir: string): string | null => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {

@@ -94,13 +94,16 @@ test("the check accepts both the rendered and the minified shapes, and only in <
   assert.equal(twinHref("/lens/census"), "/lens/census.md");
 });
 
-test("build.ts bakes 5b in a fresh process, completes the panes 1g2 did not draw, and checks every page", async () => {
+test("build.ts bakes 5b in a fresh module graph, completes the panes 1g2 did not draw, and checks every page", async () => {
   const build = await src("tools/build.ts");
-  // a child process either way: spawnSync until 2026-10-08, then spawn, started
-  // early beside steps 1h to 4 (contract-the-early-bake-writes-only-where-it-is-told)
-  assert.match(build, /spawn(?:Sync)?\(process\.execPath, \["tools\/bake-worker-pages\.ts", OUT/);
-  // An in-process import of the bake would put it back in the stale graph.
-  assert.doesNotMatch(build, /import\([^)]*bake-worker-pages/);
+  // a fresh module graph since 2026-12-19 (a child process before: spawnSync
+  // until 2026-10-08, then spawn), started early beside steps 1h to 4
+  // (contract-the-early-bake-writes-only-where-it-is-told)
+  assert.match(build, /new Bun\.ModuleGraph\(/);
+  assert.match(build, /bakeGraph\.import\("\.\/tools\/bake-worker-pages\.ts"\)/);
+  // A plain import() of the bake runs it in build.ts's own registry, the stale
+  // one: 26 pages lost their twin links when that was tried on 2026-12-19.
+  assert.doesNotMatch(build, /(?<!\.)\bimport\([^)]*bake-worker-pages/);
   assert.doesNotMatch(build, /import[^;]*from "\.\/bake-worker-pages/);
   // No 5b renderer is imported by build.ts itself any more.
   for (const mod of ["whoareyou", "dyno", "security", "search", "lens", "run", "writing", "ledger", "around", "inbox", "census", "reading"]) {
@@ -110,7 +113,10 @@ test("build.ts bakes 5b in a fresh process, completes the panes 1g2 did not draw
   assert.match(build, /taskRow\(\{ href: twin, label: "Read this as Markdown"/);
 
   const bake = await src("tools/bake-worker-pages.ts");
-  assert.ok(!/\+ nonce|\?build=\$\{/.test(bake), "a fresh process needs no cache-busting query; one here means somebody is importing it in-process again");
+  assert.ok(
+    !/\+ nonce|\?build=\$\{/.test(bake),
+    "a fresh graph needs no cache-busting query; one here means somebody is importing it into build.ts's registry again",
+  );
   assert.match(bake, /twinFor\("\/coffee"\)/);
 });
 
