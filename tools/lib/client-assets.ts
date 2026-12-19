@@ -623,13 +623,16 @@ export function hashOrder(assets: readonly ClientAsset[] = CLIENT_ASSETS): Clien
   for (const dep of assets) {
     for (const path of dep.loadedBy) {
       const dependent = byStaged.get(path);
-      if (dependent) waitsFor.get(dependent)!.add(dep);
+      if (!dependent) continue;
+      const waits = waitsFor.get(dependent);
+      if (waits === undefined) throw new Error(`hashOrder: ${stagedPath(dependent)} has no waitsFor entry`);
+      waits.add(dep);
     }
   }
   const order: ClientAsset[] = [];
   const done = new Set<ClientAsset>();
   while (order.length < assets.length) {
-    const next = assets.find((a) => !done.has(a) && [...waitsFor.get(a)!].every((d) => done.has(d)));
+    const next = assets.find((a) => !done.has(a) && [...(waitsFor.get(a) ?? [])].every((d) => done.has(d)));
     if (!next) {
       const stuck = assets.filter((a) => !done.has(a)).map((a) => a.file);
       throw new Error(`client assets: a dependency cycle among ${stuck.join(", ")}; a content hash cannot name bytes that contain it`);

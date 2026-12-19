@@ -72,7 +72,7 @@ const report = (name, ok, detail) => {
 // release that would clear it.
 {
   const committed = (await readdir("src/dict/a-dict")).filter((n) => parseShellAsset(n));
-  const bases = new Set(committed.map((n) => parseShellAsset(n)!.base));
+  const bases = new Set(committed.flatMap((n) => parseShellAsset(n)?.base ?? []));
 
   // Discovery has to match the ROLL's, or this assertion grades a different set from the
   // one the nightly job adopts. It walks the same documents (SHELL_DISCOVERY_ROOTS, one

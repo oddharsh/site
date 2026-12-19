@@ -130,8 +130,12 @@ for (let step = 0; step <= plan.length; step++) {
     const n = Math.floor(random() * 1e6);
     for (const root of [warm, clean]) {
       const path = join(root, file);
-      if (!originals.has(file)) originals.set(file, readFileSync(path, "utf8"));
-      writeFileSync(path, label.startsWith("revert-") ? originals.get(file)! : apply(readFileSync(path, "utf8"), n));
+      let original = originals.get(file);
+      if (original === undefined) {
+        original = readFileSync(path, "utf8");
+        originals.set(file, original);
+      }
+      writeFileSync(path, label.startsWith("revert-") ? original : apply(readFileSync(path, "utf8"), n));
     }
   }
   // CI and WORKERS_CI turn the cache off (buildCacheEnabled), so the warm side

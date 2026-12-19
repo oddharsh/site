@@ -24,7 +24,7 @@ export function createRun(options) {
     if (!(node instanceof HTMLElement)) throw new Error("Run island template must produce an element");
     return node;
   }
-  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!; }); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function tag(kind, o) { o.kind = kind; return o; }
 
 
@@ -221,7 +221,7 @@ export function createRun(options) {
     // group. Debounced fetch; the results fold in on a later render with the same query.
     if (q && q.length >= 3) {
       if (semantic.q === q) {
-        var have: Record<string, any> = {}; items.forEach((it) => { have[it.path!] = 1; });
+        var have: Record<string, any> = {}; items.forEach((it) => { if (it.path !== undefined) have[it.path] = 1; });
         items = semantic.items.filter((s) => { return !have[s.path]; }).concat(items);
       } else { scheduleSemantic(input.value.trim()); }
     }
@@ -355,10 +355,11 @@ export function createRun(options) {
   }
   function loadPreview() {
     if (previewHoist || previewLoading || !preview) return;
+    var node = preview;
     previewLoading = true;
     import("/hoist.js").then((m) => {
       previewHoist = m.createHoist({
-        node: preview!,
+        node: node,
         followPointer: false,                      // anchored only; there is no cursor to glide with
         anchorName: "--axp-run-preview",
         contentFor: (row) => {

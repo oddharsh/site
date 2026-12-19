@@ -274,7 +274,7 @@ for (const step of plan) {
   console.log(`${step.verb.padEnd(6)} ${JSON.stringify(step.name).padEnd(22)} ${step.detail}`);
 }
 
-const writes = plan.filter((s) => s.apply);
+const writes = plan.flatMap((s) => (s.apply ? [{ ...s, apply: s.apply }] : []));
 if (!CONFIRM) {
   console.log("");
   console.log(`${writes.length} change(s) pending. Re-run with --confirm to apply.`);
@@ -286,7 +286,7 @@ if (!CONFIRM) {
 let applied = 0;
 for (const step of writes) {
   try {
-    await step.apply!();
+    await step.apply();
     applied++;
   } catch (e) {
     // Keep going. A partial sync is recoverable by re-running; stopping on the
