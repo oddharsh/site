@@ -54,6 +54,10 @@ if (since && !inReach.length) {
   process.exit(0);
 }
 const selected = part ? shard(inReach, Number(part[1]), Number(part[2])) : inReach;
+if (part && inReach.length && !selected.length) {
+  console.log(`controls: shard ${part[1]}/${part[2]} holds none of the ${inReach.length} control(s) selected; the other shards run them`);
+  process.exit(0);
+}
 
 if (args.includes("--list")) {
   for (const c of CONTROLS) console.log(`${c.id.padEnd(36)} ${c.gotcha ? `gotcha ${c.gotcha}`.padEnd(11) : "".padEnd(11)} ${c.plants}`);

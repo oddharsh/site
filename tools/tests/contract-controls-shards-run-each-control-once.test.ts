@@ -1,10 +1,12 @@
 // ── controls shards run each control once ───────────────────────────────────
-// A push splits `bun run controls` across runners with --shard=<i>/<n>
+// CI splits `bun run controls` across runners with --shard=<i>/<n>
 // (shard() in tools/lib/controls.ts). A control no shard picks up never runs,
 // and nothing else would notice: each shard still prints "N/N caught". A check
 // split across shards runs its baseline twice. This holds the split to both,
-// and holds ci.yml's push matrix to every shard of its count.
+// holds ci.yml's matrix to every shard of its count, and holds a shard the
+// split left empty to a clean exit, since a narrow diff often reaches one check.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { CONTROLS, shard, slowControls } from "../lib/controls.ts";
@@ -57,17 +59,17 @@ test("the shards of every count run each control exactly once and never split a 
   }
 });
 
-test("ci.yml's push matrix names every shard of its count", () => {
+test("ci.yml's matrix names every shard of its count, on a push and a pull request alike", () => {
   const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
-  const line = ci.match(/\n {8}shard: \$\{\{ fromJSON\(github\.event_name == 'push' && '(\[.*?\])' \|\| '\["1\/1"\]'\) \}\}\n/);
+  const line = ci.match(/\n {8}shard: (\[.*?\])\n/);
   assert.ok(line, "the controls job's shard matrix moved; read it again here");
   const shards: string[] = JSON.parse(line[1]);
   const count = shards.length;
-  assert.ok(count > 1, "a push runs the controls in more than one shard");
+  assert.ok(count > 1, "the controls run in more than one shard");
   assert.deepEqual(
     shards,
     Array.from({ length: count }, (_, i) => `${i + 1}/${count}`),
-    "the push matrix must list each shard 1..n of n once",
+    "the matrix must list each shard 1..n of n once",
   );
   assert.match(ci, /\n {8}run: bun run controls -- --shard=\$\{\{ matrix\.shard \}\} \$PICK\n/);
 });
@@ -83,4 +85,19 @@ test("CI timing estimates still refer to live controls and start costly mutation
       [...times].sort((a, b) => b - a),
     );
   }
+});
+
+test("a shard the split leaves empty exits 0 by name, and the shard that holds the control keeps it", () => {
+  const [only] = CONTROLS;
+  assert.deepEqual(
+    shard([only], 1, 2).map((c) => c.id),
+    [only.id],
+  );
+  assert.deepEqual(shard([only], 2, 2), []);
+  const run = spawnSync("bun", ["tools/controls.ts", "--shard=2/2", only.id], {
+    cwd: new URL("../..", import.meta.url),
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, `controls: shard 2/2 holds none of the 1 control(s) selected; the other shards run them\n`);
 });
