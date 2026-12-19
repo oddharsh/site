@@ -191,6 +191,39 @@
       }
     },
     {
+      "name": "lookup_handles",
+      "title": "Lookup Handles",
+      "description": "Look up to 50 X handles at once. For each, returns the person who lists it on Luma (the most-seen one when two do) or null: role/company/socials and their events split into going_to and been_to. Handles match without case, with or without @ or an x.com URL; anything else comes back in invalid.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "X handles, e.g. [\"@acme\", \"jane_doe\"]"
+          }
+        },
+        "required": [
+          "handles"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "untrustedContentHint": true
+      }
+    },
+    {
       "name": "list_contributors",
       "title": "List Contributors",
       "description": "List the contributors feeding the pool (the people who synced a Luma feed): their label, an 8-char id prefix, and how many events each has fed in. Use the label or id prefix with contributor_events.",

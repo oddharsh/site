@@ -17,7 +17,7 @@ The pool is queryable directly, so an agent doesn't have to read cards:
 
 - MCP server: `https://aadhar.sh/serendipity/mcp`. Its card is at `https://aadhar.sh/.well-known/mcp/serendipity.json`, and
   `https://aadhar.sh/serendipity/mcp-info` lists the tools for a human.
-- Tools: `list_events`, `get_event`, `search_people`, `list_contributors`, `contributor_events`, `frequent_people`, `co_attendees`, `connections`, `shared_events` and `stats`.
+- Tools: `list_events`, `get_event`, `search_people`, `lookup_handles`, `list_contributors`, `contributor_events`, `frequent_people`, `co_attendees`, `connections`, `shared_events` and `stats`.
 - `find_events` is also served by the site's own MCP server at
   `https://aadhar.sh/mcp`, for an agent that only knocks on one door.
 - A skill describing how to use the pool lives at
