@@ -169,30 +169,42 @@ export function reached(controls: readonly Control[], changed: readonly string[]
 }
 
 // Rounded seconds from the baseline and CAUGHT lines in main CI 48903137397.
-// Only long checks need individual estimates. Refresh these when the shard
-// times diverge. Identical commands share their one serial baseline.
+// Seconds on a CI runner: the check's unplanted baseline, then the planted
+// run. A control gets an entry where the default below is off by 5 s or more
+// once the planted run is divided by the 4 that run at once. Medians from the 6
+// main pushes before #2356's run (2026-12-19), each planting all 175 controls.
+// They cut the gap between the 2 shards on #2356's own run, held out of the
+// fit, from 155 s to 10 s (507 s against 518 s). Identical commands share their
+// one serial baseline, and a check validate already ran (PROVEN_BY_VALIDATE)
+// counts none.
 export const slowControls: Readonly<Record<string, readonly [baseline: number, mutation: number]>> = {
-  "build-memo-key-forgets-an-input": [38, 125],
-  "coffee-availability-answers-503-with-slots": [0, 146],
-  "critical-css-adds-a-rule": [0, 38],
-  "guestbook-entry-text-unwrapped": [38, 58],
-  "hit-retries-a-lost-do-reply": [28, 6],
-  "inbox-mail-prints-the-author-unescaped": [0, 92],
-  "minify-diff-counts-a-stray-console-line-in-one-mutant-record": [2, 15],
-  "minify-diff-counts-a-stray-step-in-one-mutant-record": [2, 16],
-  "minify-diff-reads-a-running-page-clock": [25, 70],
-  "minify-diff-walks-an-empty-event-pool": [54, 104],
-  "minify-pick-key-ignores-annotations": [6, 1],
-  "minify-pick-keys-on-raw-source": [6, 1],
-  "new-type-error": [0, 12],
-  "origin-trial-stamped-on-the-wrong-type": [0, 38],
-  "photo-source-check-reads-a-prefix": [2, 10],
-  "run-error-echoes-the-command-unescaped": [0, 54],
-  "serendipity-min-sentinel-renamed": [0, 5],
-  "served-shell-unminified": [0, 41],
-  "untracked-module-outside-every-program": [0, 13],
-  "workerd-serve-cross-script-unbound": [0, 30],
-  "workerd-serve-gap-undeclared": [0, 27],
+  "access-select-as-wide-as-its-option": [31, 60],
+  "act-check-a-button-that-throws-at-the-default": [43, 73],
+  "act-check-credits-the-window-raise": [36, 65],
+  "build-memo-key-forgets-an-input": [40, 152],
+  "chunks-drop-zone-takes-no-focus": [36, 75],
+  "coffee-availability-answers-503-with-slots": [0, 136],
+  "critical-css-adds-a-rule": [0, 19],
+  "cut-grid-item-in-a-clipping-fold": [32, 58],
+  "guestbook-entry-text-unwrapped": [38, 57],
+  "hit-retries-a-lost-do-reply": [27, 5],
+  "inbox-mail-prints-the-author-unescaped": [0, 126],
+  "lwe-messages-paint-at-a-stand-in-size": [29, 53],
+  "minify-diff-reads-a-running-page-clock": [24, 50],
+  "minify-diff-walks-an-empty-event-pool": [54, 96],
+  "minify-pick-key-ignores-annotations": [7, 21],
+  "minify-pick-keys-on-raw-source": [7, 1],
+  "origin-trial-stamped-on-the-wrong-type": [0, 54],
+  "prose-pre-stops-scrolling-itself": [32, 62],
+  "round-trip-output-loses-its-reserved-height": [25, 45],
+  "run-error-echoes-the-command-unescaped": [0, 117],
+  "sanitizer-button-throws-when-pressed": [93, 119],
+  "sanitizer-demo-parses-on-load": [26, 40],
+  "served-shell-unminified": [0, 55],
+  "shift-reading-skips-recent-input": [32, 61],
+  "taste-scan-drops-the-shell-roots": [2, 23],
+  "workerd-serve-cross-script-unbound": [0, 47],
+  "workerd-serve-gap-undeclared": [0, 47],
 };
 
 function estimate(c: Control): readonly [number, number] {
