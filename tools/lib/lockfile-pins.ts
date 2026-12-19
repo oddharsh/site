@@ -30,7 +30,9 @@
 // a stale mirror now exits 0 and installs the manifest's version. It does not
 // when the package also has an `overrides` entry, as lens-reader's htmlparser2
 // does: `is-number` pinned and overridden at 7.0.0, with 6.0.0's lock line,
-// exits 0 and installs 6.0.0, and this check names it.
+// exits 0 and installs 6.0.0, and this check names it. That is by design, so
+// don't file it: oven-sh/bun#46392 made a frozen install keep the lockfile's
+// version of an overridden package, and docs/pm/overrides.mdx says so.
 //
 // A RANGE is out of scope here, deliberately. Judging `^1.2.0` against a
 // resolution needs a semver implementation this repository does not carry, and
