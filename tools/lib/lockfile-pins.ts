@@ -25,13 +25,12 @@
 //
 // RE-MEASURED 2026-12-19 on bun 1.4.6 (the pin) and 1.5.0, after the 1.5
 // release notes suggested a frozen install now refuses a resolution outside
-// its manifest range. On a one-package tree with no dependencies of its own
-// it does: a drifted resolution, a range, a stale lock and a workspace all
-// exit 1, and a stale mirror now exits 0 and installs the manifest's version.
-// On a copy of lens-reader it does not: resolving htmlparser2 to 11.0.0, with
-// 11.0.0's own lock line, against a 12.0.0 pin exits 0 and installs 11.0.0,
-// and this check names it. `--lockfile-only` prints "lockfile had changes, but
-// lockfile is frozen" and still exits 0, so it cannot stand in either.
+// its manifest range. Mostly it does, since oven-sh/bun#43375 closed #43795:
+// a drifted resolution, a range, a stale lock and a workspace all exit 1, and
+// a stale mirror now exits 0 and installs the manifest's version. It does not
+// when the package also has an `overrides` entry, as lens-reader's htmlparser2
+// does: `is-number` pinned and overridden at 7.0.0, with 6.0.0's lock line,
+// exits 0 and installs 6.0.0, and this check names it.
 //
 // A RANGE is out of scope here, deliberately. Judging `^1.2.0` against a
 // resolution needs a semver implementation this repository does not carry, and
