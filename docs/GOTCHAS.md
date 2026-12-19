@@ -30,8 +30,8 @@ skips it.
 3. **Rotate photos by sample permutation, never in the DCT domain.**
    `jpegtran -rotate` is only lossless when the constraint edge is iMCU-aligned
    and degrades silently without `-perfect`. `zenc square|resize --orient N`
-   permutes decoded pixels instead, exact at any size. jpegtran stays for the
-   progressive reorder of the R2 copies.
+   permutes decoded pixels instead, exact at any size. The progressive reorder
+   of the R2 copies is `zenc jpegtran`, a byte-exact port of mozjpeg's.
    Checked by: `tools/tests/contract-photo-pipeline-failures.test.ts`.
 
 6. **EXIF orientations 5-8 swap width and height.** Transpose source
