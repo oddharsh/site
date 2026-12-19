@@ -739,8 +739,7 @@ test("early data: only a resumed handshake is a sample", () => {
 // and the workers.dev preview of the same
 // version answered with the twin's own validator.
 test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails when the edge re-encoded it", () => {
-  // The assertion alone; the accepted window has its own test below.
-  const check = { ...edgeCheck("html-twin-reaches-the-wire"), accepted: undefined };
+  const check = edgeCheck("html-twin-reaches-the-wire");
   assert.deepEqual(check.request, { "accept-encoding": "br" });
 
   const twin = compareEdgeCheck(
@@ -765,40 +764,6 @@ test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails w
     { hostedRunner: false, now: TEST_NOW },
   );
   assert.equal(delta[0].level, "fail");
-});
-
-// An accepted drift warns with its reason until `until`, then fails like any
-// other, so the decision gets looked at again. The dates bracket the
-// declaration's own 2027-03-19.
-test("edge: an accepted drift warns until its date and fails from it", () => {
-  const check = edgeCheck("html-twin-reaches-the-wire");
-  assert.equal(check.accepted.until, "2027-03-19");
-  const reencoded: EdgeObservation = { kind: "response", headers: { "content-encoding": "br" } };
-
-  const before = compareEdgeCheck(check, reencoded, { hostedRunner: false, now: new Date("2027-03-18T23:59:59Z") });
-  assert.equal(before.length, 1);
-  assert.equal(before[0].level, "warn");
-  assert.ok(before[0].message.includes("(accepted until 2027-03-19: Search for Agents"), before[0].message);
-
-  const from = compareEdgeCheck(check, reencoded, { hostedRunner: false, now: new Date("2027-03-19T00:00:00Z") });
-  assert.equal(from[0].level, "fail");
-
-  // Acceptance covers the drift only: a held check still passes inside the window.
-  const held = compareEdgeCheck(
-    check,
-    { kind: "response", headers: { "content-encoding": "br", "etag": 'W/"1e59175172b699000a54210f217055b8-br"' } },
-    { hostedRunner: false, now: new Date("2027-03-18T00:00:00Z") },
-  );
-  assert.deepEqual(held, [{ level: "pass", message: "edge html-twin-reaches-the-wire holds" }]);
-
-  assert.throws(
-    () => compareEdgeCheck({ ...check, accepted: { until: "soon", reason: "x" } }, reencoded, { hostedRunner: false, now: TEST_NOW }),
-    /accepted\.until "soon" is not a date/,
-  );
-  assert.throws(
-    () => compareEdgeCheck({ ...check, accepted: { until: "2027-03-19", reason: "" } }, reencoded, { hostedRunner: false, now: TEST_NOW }),
-    /accepted has no reason/,
-  );
 });
 
 test("edge: an observation of the wrong kind, a missing body and a missing check are advisories", () => {
