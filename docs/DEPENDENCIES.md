@@ -492,7 +492,7 @@ does not make a failed write safe to ignore.
   from files outside terser's package exports, so a terser bump inside
   spokeshave needs spokeshave's own conformance run, which fails if they move.
   Since 2026-11-22 it also runs build step 5e's class census
-  (`spokeshave/classes`). That brings amaro 1.3.0, Node's own TypeScript
+  (`spokeshave/classes`). That brings amaro 2.0.1, Node's own TypeScript
   stripper, in strip-only mode: it blanks types to spaces, so a class position
   found in the Worker's TypeScript is the source's own offset.
   Since 2026-12-08 the census parses and resolves scopes with yuku 0.30.0
@@ -506,7 +506,7 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
-- amaro 1.3.0 is an exact root pin, since 2026-12-18, for the build's
+- amaro 2.0.1 is an exact root pin, since 2026-12-18, for the build's
   browser-island type stripping (`tools/lib/browser-source.ts`, Bun only;
   Node 26 strips with `node:module`). It is spokeshave's own amaro: the build
   used to reach it through spokeshave by a resolved path, which
