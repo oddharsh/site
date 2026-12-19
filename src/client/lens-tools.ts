@@ -163,10 +163,11 @@ type PlannedField = {
     if (Object.prototype.toString.call(schema.enum) === "[object Array]") {
       var all = schema.enum;
       base.kind = "select";
-      base.options = all.slice(0, PLAN_LIMITS.options).map((value) => {
+      var options = all.slice(0, PLAN_LIMITS.options).map((value) => {
         return { value: value, label: asText(value) === null ? JSON.stringify(value) : value };
       });
-      base.truncated = all.length > base.options!.length ? all.length - base.options!.length : 0;
+      base.options = options;
+      base.truncated = all.length > options.length ? all.length - options.length : 0;
       return base;
     }
 

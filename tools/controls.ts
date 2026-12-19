@@ -239,8 +239,9 @@ const results = await pool(runnable, (c, w) =>
       if (created.length) execFileSync("git", ["add", "-N", "--", ...created], { cwd: root, env: { ...process.env, ...env } });
       const r = await exec(c.run, root, env);
       if (r.code === 0) return { c, verdict: "BLIND", detail: "the check passed with the defect in place", r };
-      if (!c.expect.test(r.out)) return { c, verdict: "WRONG REASON", detail: `red (exit ${r.code}) but never printed ${c.expect}`, r };
-      return { c, verdict: "CAUGHT", detail: r.out.match(c.expect)![0], r };
+      const printed = r.out.match(c.expect);
+      if (printed === null) return { c, verdict: "WRONG REASON", detail: `red (exit ${r.code}) but never printed ${c.expect}`, r };
+      return { c, verdict: "CAUGHT", detail: printed[0], r };
     },
     w,
   ),
@@ -256,7 +257,7 @@ for (const { c, verdict, detail, r } of results) {
   }
 }
 const caught = results.filter((x) => x.verdict === "CAUGHT").length;
-const gotchas = [...new Set(selected.map((c) => c.gotcha).filter(Boolean))].sort((a, b) => a! - b!);
+const gotchas = [...new Set(selected.flatMap((c) => (c.gotcha ? [c.gotcha] : [])))].sort((a, b) => a - b);
 console.log(
   `controls: ${caught}/${selected.length} caught across ${checks.length} checks${part ? ` (shard ${part[1]}/${part[2]})` : ""} in ${secs(performance.now() - t0)} (${cloning ? "clones" : "in place, CI"}, ${JOBS} at a time); gotchas covered: ${gotchas.join(", ") || "none"}`,
 );

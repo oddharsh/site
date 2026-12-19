@@ -229,8 +229,8 @@ function pruneRootVars(css: string, refText: string, scriptWords: Set<string>): 
   }
   // Transitive closure over custom properties referencing other custom properties.
   const queue = [...used];
-  while (queue.length) {
-    const vals = defs.get(queue.pop()!);
+  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+    const vals = defs.get(name);
     if (!vals) continue;
     for (const v of vals) {
       for (const m of v.matchAll(/--[\w-]+/g)) {

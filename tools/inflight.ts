@@ -240,7 +240,9 @@ export async function collisions(root: string, self: { label: string; files: str
 
   const found: Collision[] = [];
   for (const { a, key, claims } of byKey.values()) {
-    const main = a.read(mainText.get(claims[0].path)!).get(key);
+    const text = mainText.get(claims[0].path);
+    if (text === undefined) throw new Error(`${claims[0].path} was never read at ${BASE}`);
+    const main = a.read(text).get(key);
     const all = main === undefined ? claims : [{ label: BASE, value: main }, ...claims];
     if (new Set(all.map((c) => c.value)).size > 1) found.push({ kind: a.kind, key, claims: all.map(({ label, value }) => ({ label, value })) });
   }

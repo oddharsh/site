@@ -93,7 +93,7 @@
   function setBar(s, cls?: any) { barStatus.innerHTML = s || ""; barStatus.className = "lwe-status " + (cls || ""); }
   function setDlg(s, cls?: any) { dlgStatus.innerHTML = s || ""; dlgStatus.className = "lwe-status " + (cls || ""); }
   function scrollLog() { var sc = D.querySelector(".window > .content"); if (sc) sc.scrollTop = sc.scrollHeight; }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!; }); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function fmtAnswer(s) { return esc(s).replace(/\[(\d)\]/g, '<sup class="lwe-cite">[$1]</sup>').replace(/\n+/g, "<br>"); }
 
   function appendMsg(who, html) {
