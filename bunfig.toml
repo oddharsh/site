@@ -424,16 +424,19 @@ correctness = "error"
 # `n! == 1` reads as `n !== 1` at a glance and means the opposite. Taken from
 # @cloudflare/oxlint-config 0.1.0. 0 findings, measured 2026-11-20; it fires on
 # a planted `n! == 1`.
-#
-# The same day's counts for the rest of that preset's additions, so nobody has
-# to re-run them. no-eval and unbound-method already run here. The others need
-# their own PR because each has sites to fix: eqeqeq 206, no-unsafe-type-assertion
-# 330, no-non-null-assertion 114, consistent-type-specifier-style 96,
-# no-unnecessary-type-assertion 73, no-promise-executor-return 30,
-# consistent-type-imports 28, use-unknown-in-catch-callback-variable 26,
-# prefer-set-has 15 and only-throw-error 5 (4 of those 5 are in tooltip.ts, a
-# hashed client asset, gotcha 35).
 "typescript/no-confusing-non-null-assertion" = "error"
+
+# `==` converts its operands first, so `"1" == 1` is true and `"1" === 1` isn't.
+# Taken from @cloudflare/oxlint-config 0.3.0, which asks for plain "error". Of
+# 217 findings measured 2026-12-19, 212 were `x == null`, the one `==` that says
+# exactly what it means: null or undefined, nothing else. strictNullChecks is
+# on, but "strict" is off, so an operand with no annotation is `any` and the
+# checker can't say which of the two reaches it. Plain "error" would make each
+# one `x === null || x === undefined`; `null = "ignore"` keeps them. The other 5
+# were `== 1` plural checks in serendipity.ts, now `=== 1` (host_count through
+# Number(), since it's a raw D1 SUM). It fires on a planted `x == 1` and not on
+# `x == null`.
+"eqeqeq" = ["error", "always", { null = "ignore" }]
 
 # FOUR IMPORT RULES, each measured at 0 on this tree on 2026-08-27 and each proven
 # to fire on a planted violation, because a rule that reports nothing looks
