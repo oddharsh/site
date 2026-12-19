@@ -23,6 +23,17 @@
 // resolution exactly where it was. It is not exact-pin-specific either: a
 // manifest asking for `^2.0.0` installs a resolved 1.0.0 the same silent way.
 //
+// RE-MEASURED 2026-12-19 on bun 1.4.6 (the pin) and 1.5.0, after the 1.5
+// release notes suggested a frozen install now refuses a resolution outside
+// its manifest range. Mostly it does, since oven-sh/bun#43375 closed #43795:
+// a drifted resolution, a range, a stale lock and a workspace all exit 1, and
+// a stale mirror now exits 0 and installs the manifest's version. It does not
+// when the package also has an `overrides` entry, as lens-reader's htmlparser2
+// does: `is-number` pinned and overridden at 7.0.0, with 6.0.0's lock line,
+// exits 0 and installs 6.0.0, and this check names it. That is by design, so
+// don't file it: oven-sh/bun#46392 made a frozen install keep the lockfile's
+// version of an overridden package, and docs/pm/overrides.mdx says so.
+//
 // A RANGE is out of scope here, deliberately. Judging `^1.2.0` against a
 // resolution needs a semver implementation this repository does not carry, and
 // a checker that guessed would report a satisfied range as drift. Exact pins

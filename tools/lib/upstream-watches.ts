@@ -205,31 +205,10 @@ export const BUN_WATCHES: Watch[] = [
       ${out('{ landed: called > 0, detail: called > 0 ? "dispatch() called " + called + "x" : "dispatch() never called; fetch went to the network: " + err }')}
     `,
   },
-  {
-    // The fixture is a 119 B ZIP holding one deflated entry, a.txt, which is
-    // "watch\n" 40 times (240 B): deflated because bun's own release ZIPs are,
-    // so a reader that only handles stored entries still reads false. The day
-    // this lands, downloadBun in lib/bun-gates.ts can drop its `unzip` branch.
-    name: "bun-archive-reads-zip",
-    issue: "https://github.com/oven-sh/bun/issues/27077",
-    landed:
-      "`new Bun.Archive(zipBytes).files()` reads a deflated ZIP entry with the right bytes. oven-sh/bun#40765 (ZIP in Bun.Archive) is open, last touched 2026-08-28",
-    measured:
-      '2026-11-26, bun 1.4.4 and 1.4.5-canary.20261123.1+dac8e3b (the pin): throws "Unrecognized archive format". Control: the same script fed a tgz holding the same a.txt reads landed: true',
-    runtime: "bun",
-    script: `
-      const zip = Buffer.from("UEsDBBQAAgAIADJ6el0g4zGxCwAAAPAAAAAFAAAAYS50eHQrTyxJzuAqHzEkAFBLAQIeAxQAAgAIADJ6el0g4zGxCwAAAPAAAAAFAAAAAAAAAAEAAACkgQAAAABhLnR4dFBLBQYAAAAAAQABADMAAAAuAAAAAAA=", "base64");
-      const first = ${firstLine};
-      let landed = false, detail;
-      try {
-        const files = await new Bun.Archive(zip).files();
-        const text = files.has("a.txt") ? await files.get("a.txt").text() : null;
-        landed = text === "watch\\n".repeat(40);
-        detail = landed ? "a.txt read, 240 B match" : "read " + files.size + " entries, a.txt " + (text === null ? "missing" : "has " + text.length + " B, wrong bytes");
-      } catch (e) { detail = "throws: " + first(e); }
-      ${out("{ landed, detail }")}
-    `,
-  },
+  // RETIRED 2026-12-19: `bun-archive-reads-zip`. It watched oven-sh/bun#27077
+  // and read landed under bun 1.5.0, which reads a deflated ZIP entry with
+  // `new Bun.Archive(zip).files()`. downloadBun in lib/bun-gates.ts dropped its
+  // `unzip` branch the same day; .github/install-bun.sh still uses unzip.
   // RETIRED 2026-10-30: `css-minifier-knows-the-seven-pseudo-elements`. It
   // watched oven-sh/bun#41120, which the owner closed 2026-10-19 after
   // #41122 cleared four of the seven. The three warnings left are the
@@ -304,7 +283,7 @@ export const BUN_WATCHES: Watch[] = [
 // is the same cue as a moved one: the premise broke, so re-measure before
 // retiring the row.
 //
-// All four premises move with BUN, which is why they ride the bun leg: the
+// These premises all move with BUN, which is why they ride the bun leg: the
 // canary answers first, so a flip arrives as `changed` a pin bump early
 // rather than as a silent "landed in both" after one. Declines whose premise
 // is a browser's paint, a CI timing, or a judgement call stay out; the PR that
@@ -351,43 +330,53 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         ${out('{ landed: gap <= 0, detail: "bun " + bun + " B vs oxc " + oxc + " B brotli q11 on the frozen fixtures (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
       `,
     },
+    // RETIRED 2026-12-19: `verdict-bun-css-ignores-browser-targets`. It
+    // watched oven-sh/bun#40368 and #40369, and bun 1.5.0 shipped both: newer
+    // default targets and a `cssTarget` option. Re-measured over all 10
+    // stylesheets in src/styles, brotli q11, 2 runs: the site's own step
+    // (parseCss with minify) 16,805 B, bun 16,898 B with cssTarget "esnext"
+    // (+93 B, +0.55%), 0 display-p3 or lab() fallbacks. The +47% premise is
+    // gone, and Bun.build's `files` option minifies inline <style> strings too.
+    // The decline in bun-minifier-not-a-swap.md still holds: the gap is under
+    // the 2% bar, and Bun keeps `@media (--narrow)` unresolved where
+    // css-parse.ts has Lightning CSS expand it, so 20 custom-media queries in
+    // 10 files would stop matching. That blocker is the next watch.
     {
-      // The live luna.css, read by both sides in one run, so the file can
-      // drift without moving a constant. The browserslist gives bun its best
-      // chance: the memory found it changes nothing, and the day it does,
-      // bun stops emitting the fallbacks and the gap closes. oven-sh/bun#40369
-      // (newer default targets) would close it here unaided; #40368 asks for
-      // a `cssTarget` option, and if that ships, pass it in this probe too.
-      name: "verdict-bun-css-ignores-browser-targets",
+      // The repro from oven-sh/bun#51204, which this repository filed on
+      // 2026-12-19. Custom media is the last thing keeping css-parse.ts on
+      // Lightning CSS, so the day bun substitutes the name, the CSS half of
+      // the decline is open again. Landed needs both halves: the name gone
+      // from the query and the definition's condition in its place, so a bun
+      // that drops the rule outright still reads false.
+      name: "verdict-bun-css-keeps-custom-media",
       memory: "bun-minifier-not-a-swap.md",
-      issue: "https://github.com/oven-sh/bun/issues/40368",
-      landed:
-        "`Bun.build({ minify: true })` on luna.css, with a `last 1 chrome version` browserslist beside it, produces no more brotli q11 bytes than lightningcss with no targets, the way build.ts calls it",
-      measured:
-        "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671 and lightningcss 1.33.0: bun 12540 B against 9843 B, +2697 B (+27%); bun's output carries 137 color(display-p3) and 137 lab() fallbacks and lightningcss's carries none",
+      issue: "https://github.com/oven-sh/bun/issues/51204",
+      landed: "`Bun.build({ minify: true })` replaces `@media (--narrow)` with the `@custom-media` definition's condition",
+      measured: "2026-12-19, bun 1.4.6, 1.5.0+9749a871a and 1.5.0-canary.1+086e1593d: `@media (--narrow)` passes through unchanged",
       runtime: "bun",
       script: `
-        const { transform } = require(${JSON.stringify(dependency("lightningcss"))});
-        const { readFileSync, writeFileSync } = require("node:fs");
-        const br = ${brotliQ11};
-        const src = readFileSync(${JSON.stringify(REPO + "src/styles/luna.css")});
-        const lightning = br(transform({ filename: "luna.css", code: src, minify: true }).code);
-        writeFileSync("luna.css", src);
-        writeFileSync("package.json", JSON.stringify({ browserslist: ["last 1 chrome version"] }));
-        const r = await Bun.build({ entrypoints: ["./luna.css"], minify: true, outdir: "out" });
+        await Bun.write("in.css", "@custom-media --narrow (max-width: 600px);\\n@media (--narrow) { .a { margin: 0px } }\\n");
+        const r = await Bun.build({ entrypoints: ["./in.css"], minify: true, outdir: "out" });
         if (!r.success) throw new Error(String(r.logs[0]));
-        const bun = br(await r.outputs[0].text());
-        const gap = bun - lightning;
-        ${out('{ landed: gap <= 0, detail: "luna.css: bun " + bun + " B vs lightningcss " + lightning + " B brotli q11 (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
+        const css = await r.outputs[0].text();
+        const named = css.includes("(--narrow)");
+        const substituted = /@media\\s*\\((?:max-width:\\s*600px|width\\s*<=\\s*600px)\\)/.test(css);
+        ${out("{ landed: !named && substituted, detail: css.trim().slice(0, 120) }")}
       `,
     },
     {
+      // Watches the empty chunk, the one part upstream plans to change:
+      // oven-sh/bun#51133 (Jarred Sumner, open 2026-12-19) stops a script-less
+      // page from getting a JS file and fixes #16920. Bun's docs scope minify
+      // to JS and CSS, so the kept comments are by design and ride in the
+      // detail. The decline in bun-minifier-not-a-swap.md holds either way:
+      // after #51133 the page comes out unchanged, which is still 0%.
       name: "verdict-bun-html-minify-is-a-no-op",
       memory: "bun-minifier-not-a-swap.md",
-      issue: "https://github.com/oven-sh/bun",
-      landed: "`Bun.build({ minify: true })` on an HTML entry drops its comments and comes out smaller than it went in",
+      issue: "https://github.com/oven-sh/bun/pull/51133",
+      landed: "`Bun.build({ minify: true })` on an HTML entry with no script writes no JS file and injects no <script>",
       measured:
-        "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671: 192 B in, 261 B out, both comments kept, plus an injected <script> for an empty chunk, as on 1.4.2",
+        "2026-12-19, bun 1.5.0+9749a871a: 192 B in, 261 B out, a 0 B chunk and its <script> injected, both comments kept; 2026-10-29 on 1.4.4-canary.20261028.1+11c3671 read the same",
       runtime: "bun",
       script: `
         const page = "<!doctype html>\\n<html lang=\\"en\\">\\n  <head>\\n    <!-- one -->\\n    <title>watch</title>\\n  </head>\\n  <body>\\n    <main>\\n      <p>   one   two   </p>\\n      <!-- two -->\\n    </main>\\n  </body>\\n</html>\\n";
@@ -396,38 +385,19 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         if (!r.success) throw new Error(String(r.logs[0]));
         const html = await Bun.file("out/w.html").text();
         const kept = (html.match(/<!--/g) || []).length;
-        ${out('{ landed: kept === 0 && html.length < page.length, detail: page.length + " B in, " + html.length + " B out, " + kept + " of 2 comments kept" }')}
+        const chunks = r.outputs.filter((o) => o.path.endsWith(".js")).length;
+        const injected = html.includes("<script");
+        ${out('{ landed: chunks === 0 && !injected, detail: page.length + " B in, " + html.length + " B out, " + chunks + " JS file(s), <script> " + (injected ? "injected" : "absent") + ", " + kept + " of 2 comments kept" }')}
       `,
     },
-    {
-      // The checker ships inside bun since 1.4.3, so a canary that moves its
-      // TypeScript lib moves this row. Two controls ride in the probe: a line
-      // the lib has typed since ES2024 must check clean, so "landed" is
-      // reachable, and a planted unknown method must error, so a checker that
-      // ran nothing reads as "did not run" rather than as either answer. Node
-      // lacking Math.sumPrecise is the decline's other half, and this leg
-      // cannot see it.
-      name: "verdict-checker-lacks-es2026-types",
-      memory: "es2026-adoption-audit.md",
-      issue: "https://github.com/microsoft/typescript-go",
-      landed: '`bun check` with `lib: ["esnext"]` types Math.sumPrecise, Iterator.concat and JSON.rawJSON',
-      measured: "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671: all three draw TS2339; Array.fromAsync checks clean and the planted Math.notAMethod() errors",
-      runtime: "bun",
-      script: `
-        const { spawnSync } = require("node:child_process");
-        const { writeFileSync } = require("node:fs");
-        writeFileSync("tsconfig.json", JSON.stringify({ compilerOptions: { lib: ["esnext"], target: "esnext", module: "esnext", strict: true, noEmit: true, types: [] }, files: ["w.ts"] }));
-        const lines = ["Math.sumPrecise([1, 2])", "Iterator.concat([1].values())", 'JSON.rawJSON("1")', "Array.fromAsync([1])", "Math.notAMethod()"];
-        writeFileSync("w.ts", lines.map((l, i) => "export const v" + i + " = " + l + ";").join("\\n") + "\\n");
-        const r = spawnSync(process.execPath, ["check", "-p", "tsconfig.json", "--no-pretty"], { encoding: "utf8" });
-        const said = (r.stdout || "") + (r.stderr || "");
-        const errs = (n) => said.split("\\n").some((l) => l.startsWith("w.ts(" + n + ","));
-        if (!errs(5)) throw new Error("the planted Math.notAMethod() drew no error, so the checker did not run: " + said.trim().split("\\n")[0]);
-        if (errs(4)) throw new Error("Array.fromAsync drew an error, so the lib is not esnext: " + said.trim().split("\\n")[0]);
-        const missing = ["Math.sumPrecise", "Iterator.concat", "JSON.rawJSON"].filter((_, i) => errs(i + 1));
-        ${out('{ landed: missing.length === 0, detail: missing.length ? "bun check lacks " + missing.join(", ") : "bun check types all three" }')}
-      `,
-    },
+    // RETIRED 2026-12-19: `verdict-checker-lacks-es2026-types`. It read
+    // whether `bun check`'s esnext lib types Math.sumPrecise, Iterator.concat
+    // and JSON.rawJSON. bun 1.5.0 ships TypeScript 7.1 and types all three
+    // (the probe's controls held: Array.fromAsync clean, Math.notAMethod() an
+    // error), so the row read landed under the pin and the canary alike. The
+    // decline in es2026-adoption-audit.md rested on this checker alone once
+    // the owner took Node out of the premise on 2026-12-18; bun and workerd
+    // run all three, so adopting them is its own change.
   ] satisfies VerdictWatch[]
 ).map((w) => ({ ...w, landed: `${w.landed}; that breaks the premise of the declined verdict in memory ${w.memory}, so re-measure it` }));
 

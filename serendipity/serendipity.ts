@@ -346,7 +346,7 @@ function shell(title, currentPath, bodyHtml, head = "", description = POOL_DESCR
     <main id="main" class="content">${bodyHtml}</main>
   </div>
 </div>${DESKTOP_CHROME}
-  <script src="/nav.js" defer></script>
+  <script type="module" src="/nav.js"></script>
 </body></html>`;
 }
 

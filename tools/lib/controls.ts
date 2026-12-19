@@ -168,48 +168,64 @@ export function reached(controls: readonly Control[], changed: readonly string[]
   );
 }
 
-// Rounded seconds from the baseline and CAUGHT lines in main CI 48903137397.
-// Only long checks need individual estimates. Refresh these when the shard
-// times diverge. Identical commands share their one serial baseline.
-export const slowControls: Readonly<Record<string, readonly [baseline: number, mutation: number]>> = {
-  "build-memo-key-forgets-an-input": [38, 125],
-  "coffee-availability-answers-503-with-slots": [0, 146],
-  "critical-css-adds-a-rule": [0, 38],
-  "guestbook-entry-text-unwrapped": [38, 58],
-  "hit-retries-a-lost-do-reply": [28, 6],
-  "inbox-mail-prints-the-author-unescaped": [0, 92],
-  "minify-diff-counts-a-stray-console-line-in-one-mutant-record": [2, 15],
-  "minify-diff-counts-a-stray-step-in-one-mutant-record": [2, 16],
-  "minify-diff-reads-a-running-page-clock": [25, 70],
-  "minify-diff-walks-an-empty-event-pool": [54, 104],
-  "minify-pick-key-ignores-annotations": [6, 1],
-  "minify-pick-keys-on-raw-source": [6, 1],
-  "new-type-error": [0, 12],
-  "origin-trial-stamped-on-the-wrong-type": [0, 38],
-  "photo-source-check-reads-a-prefix": [2, 10],
-  "run-error-echoes-the-command-unescaped": [0, 54],
-  "serendipity-min-sentinel-renamed": [0, 5],
-  "served-shell-unminified": [0, 41],
-  "untracked-module-outside-every-program": [0, 13],
-  "workerd-serve-cross-script-unbound": [0, 30],
-  "workerd-serve-gap-undeclared": [0, 27],
+// slowControls: written by `bun run controls:fit`, so rerun that rather than
+// editing it. Seconds on a CI runner: the check's unplanted baseline, then the
+// planted run. A control gets an entry where estimate()'s default is off by 5 s
+// or more once the planted run is divided by the 4 that run at once. Medians of
+// the 6 main pushes before run 50548734955 (2026-12-19); on that run, held out
+// of the fit, the 2 shards differ by 4 s (408 s against 404 s).
+export type Timings = Readonly<Record<string, readonly [baseline: number, mutation: number]>>;
+export const slowControls: Timings = {
+  "access-select-as-wide-as-its-option": [30, 47],
+  "act-check-a-button-that-throws-at-the-default": [39, 63],
+  "act-check-credits-the-window-raise": [32, 55],
+  "build-memo-key-forgets-an-input": [30, 123],
+  "chunks-drop-zone-takes-no-focus": [32, 63],
+  "coffee-availability-answers-503-with-slots": [0, 129],
+  "cut-grid-item-in-a-clipping-fold": [28, 46],
+  "guestbook-entry-text-unwrapped": [34, 57],
+  "hit-retries-a-lost-do-reply": [27, 5],
+  "inbox-mail-prints-the-author-unescaped": [0, 97],
+  "lwe-messages-paint-at-a-stand-in-size": [29, 52],
+  "minify-diff-reads-a-running-page-clock": [24, 50],
+  "minify-diff-walks-an-empty-event-pool": [54, 95],
+  "minify-pick-key-ignores-annotations": [5, 13],
+  "minify-pick-keys-on-raw-source": [5, 1],
+  "origin-trial-stamped-on-the-wrong-type": [0, 40],
+  "prose-pre-stops-scrolling-itself": [28, 47],
+  "round-trip-output-loses-its-reserved-height": [25, 44],
+  "run-error-echoes-the-command-unescaped": [0, 97],
+  "sanitizer-button-throws-when-pressed": [92, 116],
+  "sanitizer-demo-parses-on-load": [26, 40],
+  "served-shell-unminified": [0, 43],
+  "shift-reading-skips-recent-input": [28, 44],
+  "taste-scan-drops-the-shell-roots": [2, 23],
+  "workerd-serve-cross-script-unbound": [0, 38],
+  "workerd-serve-gap-undeclared": [0, 37],
 };
 
-function estimate(c: Control): readonly [number, number] {
-  return slowControls[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
+export function estimate(c: Control, table: Timings = slowControls): readonly [number, number] {
+  return table[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
+}
+
+/** What each check costs a shard: its baseline once, none when validate already
+ *  ran it, plus each of its controls' planted runs divided by the 4 at once. */
+export function checkCosts(controls: readonly Control[], seconds: (c: Control) => readonly [number, number]): Map<string, number> {
+  const cost = new Map<string, number>();
+  for (const c of controls) {
+    const check = c.run.join(" ");
+    const [baseline, mutation] = seconds(c);
+    const serial = PROVEN_BY_VALIDATE.has(check) ? 0 : baseline;
+    cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
+  }
+  return cost;
 }
 
 // Baselines are serial, then CI runs four mutations at once. Pack whole
 // checks by estimated wall time and start the longest mutations first.
-export function shard(controls: readonly Control[], of: number, count: number): Control[] {
+export function shard(controls: readonly Control[], of: number, count: number, table: Timings = slowControls): Control[] {
   if (count === 1) return [...controls];
-  const cost = new Map<string, number>();
-  for (const c of controls) {
-    const check = c.run.join(" ");
-    const [baseline, mutation] = estimate(c);
-    const serial = PROVEN_BY_VALIDATE.has(check) ? 0 : baseline;
-    cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
-  }
+  const cost = checkCosts(controls, (c) => estimate(c, table));
   const loads = new Array<number>(count).fill(0);
   const owner = new Map<string, number>();
   for (const [check, w] of [...cost].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
@@ -217,5 +233,5 @@ export function shard(controls: readonly Control[], of: number, count: number): 
     loads[i] += w;
     owner.set(check, i + 1);
   }
-  return controls.filter((c) => owner.get(c.run.join(" ")) === of).sort((a, b) => estimate(b)[1] - estimate(a)[1]);
+  return controls.filter((c) => owner.get(c.run.join(" ")) === of).sort((a, b) => estimate(b, table)[1] - estimate(a, table)[1]);
 }

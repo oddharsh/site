@@ -171,7 +171,7 @@
 # pages it renders (lib/security.js homepage, lib/chrome.js luna pages).
 /garage/*
   Cache-Control: public, max-age=0, s-maxage=86400, stale-while-revalidate=604800
-  Link: </luna.css>; rel=preload; as=style, </prose.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script
+  Link: </luna.css>; rel=preload; as=style, </prose.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script; crossorigin
   Link: </webmention>; rel="webmention"
 
 # The AV2 decoder, which /garage/av2 and /pixel-peeper start as a worker. Two
@@ -211,7 +211,7 @@
 # against the origin on every back-nav and repeat visit.
 /lwe/*
   Cache-Control: public, max-age=0, s-maxage=86400, stale-while-revalidate=604800
-  Link: </luna.css>; rel=preload; as=style, </lwe-base.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script
+  Link: </luna.css>; rel=preload; as=style, </lwe-base.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script; crossorigin
   Link: </webmention>; rel="webmention"
 
 # the vigenere cracker's 16 KB quadgram model. It is data fetched by JS, so the
@@ -250,18 +250,18 @@
 # neither tiles/ nor manifest.json.
 /pixel-peeper/index.html*
   Cache-Control: public, max-age=0, s-maxage=86400, stale-while-revalidate=604800
-  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script
+  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script; crossorigin
 
 # Match the document and its compressed twin without changing section assets.
 /access/index.html*
   Cache-Control: public, max-age=0, s-maxage=86400, stale-while-revalidate=604800
-  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script
+  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script; crossorigin
 /dotfiles/index.html*
   Cache-Control: public, max-age=0, s-maxage=86400, stale-while-revalidate=604800
-  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script
+  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script; crossorigin
 /friends/index.html*
   Cache-Control: public, max-age=0, s-maxage=86400, stale-while-revalidate=604800
-  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script
+  Link: </luna.css>; rel=preload; as=style, </nav.js>; rel=preload; as=script; crossorigin
 /pixel-peeper/manifest.json
   Cache-Control: public, max-age=0, must-revalidate, s-maxage=86400
 /pixel-peeper/tiles/*

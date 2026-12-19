@@ -183,7 +183,8 @@ test("the launchers, the registry and the scripts that reach them are derived fr
   assert.ok(REACHING.has("tools/lib/controls.ts"), "the controls registry holds controls that run a launcher");
   assert.ok(REACHING.has("tools/controls.ts"), "tools/controls.ts imports the registry");
   assert.ok(!REACHING.has("tools/minify-pick.ts"), "minify-pick names check-minify-diff.ts only in comments");
-  assert.deepEqual([...REACHING_SCRIPTS].toSorted(), ["controls", "minify:diff", "paint:diff", "parity:diff"]);
+  // controls:fit imports the registry for its ids and cost model and runs no control.
+  assert.deepEqual([...REACHING_SCRIPTS].toSorted(), ["controls", "controls:fit", "minify:diff", "paint:diff", "parity:diff"]);
 });
 
 test("each job that can launch the shell installs it first, and no other job does", () => {
