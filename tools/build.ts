@@ -262,7 +262,7 @@ phase("3 shells");
   const pickVersions = await engineVersions();
   const stalePicks: string[] = [];
 
-  for (const { file, twin: srcPath, marker, module } of minifiedScripts()) {
+  const minified = minifiedScripts().map(async ({ file, twin: srcPath, marker, module }) => {
     const src = await readFile(`${OUT}/public/${file}`, "utf8");
     // The type-erased source, unserved: `bun run minify:pick` re-picks from exactly
     // these bytes. The readable twin is a redirect to src/client on GitHub.
@@ -274,7 +274,6 @@ phase("3 shells");
     if (state?.kind === "fresh") {
       code = await replayPick(state.pick, src, { filename: file, module });
     } else {
-      if (state?.kind === "stale") stalePicks.push(`${file} (${state.reason})`);
       code = module
         ? minifyJavaScript(`src/client/${file}`, src, { ...OXC_MINIFY_OPTIONS, module: true, mangle: { toplevel: true } })
         : minifyJavaScript(`src/client/${file}`, src);
@@ -287,7 +286,14 @@ phase("3 shells");
     }
 
     await writeFile(`${OUT}/public/${file}`, min);
-    console.log(`${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`);
+    return {
+      stale: state?.kind === "stale" ? `${file} (${state.reason})` : null,
+      line: `${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`,
+    };
+  });
+  for (const { stale, line } of await Promise.all(minified)) {
+    if (stale !== null) stalePicks.push(stale);
+    console.log(line);
   }
 
   if (stalePicks.length) {
