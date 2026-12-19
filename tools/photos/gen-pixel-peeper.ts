@@ -72,6 +72,7 @@ import { fileURLToPath } from "node:url";
 import { AV2_BUILD_COMMAND, AV2_TUNED_BUILD } from "./av2-tone.ts";
 import { photoMetrics } from "./photo-metrics.ts";
 import { PHOTO_SOURCE_DIR } from "./photo-inputs.ts";
+import { flagAt, listAt, numberAt, numberOf, optionalFlagAt, optionalNumberAt, optionalTextAt, recordAt, textAt, textOf } from "./lib/fields.ts";
 
 // ---------------------------------------------------------------- paths + tools
 
@@ -102,6 +103,12 @@ const CJXL = which("cjxl"),
   DJXL = which("djxl");
 const AVIFENC = which("avifenc"),
   AVIFDEC = which("avifdec");
+// A binary `which` found at load, or a named error for one it didn't. preflight()
+// reports every missing one up front; this covers a path that skips it.
+export const onPath = (found: string | null, name: string): string => {
+  if (found === null) throw new Error(`${name} is not on PATH`);
+  return found;
+};
 // AV2 comes from the TUNED av2-tone build (`bun run av2:build`), the one that
 // carries the qmseg patch AV2_ARGS turns on. The
 // pristine build refuses those flags one encode at a time, so preflight checks
@@ -273,6 +280,8 @@ type Option = {
   src?: string;
   decoded?: string;
 };
+// An option both metrics have scored; only the resample axis ships without.
+type Scored = Option & { s2: number; butter: number };
 // `spread` is absent on a tradeoff trial, as it was in the Python: that axis
 // ranks on the metric split and the penalty, and the manifest carries neither
 // a spread it did not measure nor a placeholder.
@@ -298,13 +307,17 @@ type Trial = {
 // FEED the metric-alignment needle, which only reads calls where the two metrics
 // disagree, so a tradeoff trial that splits them beats one that does not however
 // pretty its numbers are.
+const spreadOf = (t: Trial): number => {
+  if (t.spread === undefined) throw new Error(`${t.axis} trial ${t.crop} has no spread to rank on`);
+  return t.spread;
+};
 const RANK: Record<Axis, (t: Trial) => number | [number, number]> = {
-  quality: (t) => t.spread as number,
-  encoder: (t) => t.spread as number,
-  chroma: (t) => t.spread as number, // structural damage is what a person can SEE
+  quality: spreadOf,
+  encoder: spreadOf,
+  chroma: spreadOf, // structural damage is what a person can SEE
   tradeoff: (t) => [t.disagree ? 1 : 0, t.penalty ?? 0],
-  resample: (t) => t.spread as number, // how far apart the two geometries land
-  format: (t) => t.spread as number,
+  resample: spreadOf, // how far apart the two geometries land
+  format: spreadOf,
 };
 const rankKey = (axis: Axis, t: Trial): number => {
   const k = RANK[axis](t);
@@ -596,7 +609,8 @@ function searchQuality(
   if (lo > hi) return null;
   if (kind === "zenc") {
     const out = path.join(tmp, "search-zenc.jpg");
-    const result = JSON.parse(zenc(["jpeg-search", srcs.png, out, String(target), chroma, String(lo), String(hi)])) as { q: number; bytes: number };
+    const found = recordAt(JSON.parse(zenc(["jpeg-search", srcs.png, out, String(target), chroma, String(lo), String(hi)])), "zenc jpeg-search output");
+    const result = { q: numberAt(found, "q", "zenc jpeg-search output"), bytes: numberAt(found, "bytes", "zenc jpeg-search output") };
     // Keep the same returned filename/lifetime as the other encoder paths.
     const keep = path.join(tmp, `cand-zenc-${result.q}.jpg`);
     fs.copyFileSync(out, keep);
@@ -641,17 +655,17 @@ const toPng = (jpg: string, png: string): string => {
 // scorer, flipped 9 of 40 calls' s2 winner.
 export const ssim2 = (ref: string, test: string): number => Number(photoMetrics(ref, test).s2.toFixed(2));
 export const butter = (ref: string, test: string): number => Number(photoMetrics(ref, test).ba.toFixed(3));
-function measure(refPng: string, jpg: string, tmp: string, both = true): [number, number | null] {
+function measure(refPng: string, jpg: string, tmp: string): [number, number] {
   const png = toPng(jpg, path.join(tmp, `${path.parse(jpg).name}-dec.png`));
-  return [ssim2(refPng, png), both ? butter(refPng, png) : null];
+  return [ssim2(refPng, png), butter(refPng, png)];
 }
 
 // ------------------------------------------------------------- trial builders
 
 /** Tag each metric's favourite and say whether the two of them split. */
-function markWinners(options: Option[]): boolean {
-  const bestS2 = Math.max(...options.map((o) => o.s2 as number));
-  const bestBu = Math.min(...options.map((o) => o.butter as number)); // butteraugli: lower is better
+function markWinners(options: Scored[]): boolean {
+  const bestS2 = Math.max(...options.map((o) => o.s2));
+  const bestBu = Math.min(...options.map((o) => o.butter)); // butteraugli: lower is better
   for (const o of options) {
     o.s2best = o.s2 === bestS2;
     o.butterbest = o.butter === bestBu;
@@ -675,7 +689,7 @@ function buildQuality(cropId: string, srcs: Srcs, refPng: string, tmp: string): 
   if (chosen.length < 3) return [null, "ladder collapsed: fewer than 3 distinct rungs"];
   const spread = chosen[chosen.length - 1].s2 - chosen[0].s2;
   if (spread < QUALITY_MIN_SPREAD) return [null, `spread only ${spread.toFixed(1)} s2 (want ${QUALITY_MIN_SPREAD})`];
-  const options: Option[] = chosen.map((r) => {
+  const options: Scored[] = chosen.map((r) => {
     const [s2, bu] = measure(refPng, r.path, tmp);
     return { label: `quality ${r.q}`, bytes: r.bytes, s2, butter: bu, q: r.q, path: r.path };
   });
@@ -687,7 +701,7 @@ function buildEncoder(cropId: string, srcs: Srcs, refPng: string, tmp: string): 
   // The budget is whatever zenc spends at a middling quality: a real-world
   // web-export size for this crop rather than a number picked out of the air.
   const target = encode("zenc", srcs, path.join(tmp, "budget-probe.jpg"), 72, "420");
-  let options: Option[] = [];
+  let options: Scored[] = [];
   const rejected: string[] = [];
   for (const kind of ["zenc", "mozjpeg", "sips"] as Kind[]) {
     let got;
@@ -713,17 +727,17 @@ function buildEncoder(cropId: string, srcs: Srcs, refPng: string, tmp: string): 
   // Three tiles is the widest the UI lays out, so keep the most separated set:
   // the s2 winner, the s2 loser, and whichever middle option sits furthest from
   // both, which is what makes the call readable instead of a three-way tie.
-  options.sort((a, b) => (a.s2 as number) - (b.s2 as number));
+  options.sort((a, b) => a.s2 - b.s2);
   if (options.length > 3) {
     const lo = options[0],
       hi = options[options.length - 1];
     const mid = options.slice(1, -1).reduce((a, b) => {
-      const d = (o: Option) => Math.min(Math.abs((o.s2 as number) - (lo.s2 as number)), Math.abs((o.s2 as number) - (hi.s2 as number)));
+      const d = (o: Scored) => Math.min(Math.abs(o.s2 - lo.s2), Math.abs(o.s2 - hi.s2));
       return d(b) > d(a) ? b : a;
     });
     options = [lo, mid, hi];
   }
-  const spread = (options[options.length - 1].s2 as number) - (options[0].s2 as number);
+  const spread = options[options.length - 1].s2 - options[0].s2;
   if (spread < ENCODER_MIN_SPREAD) return [null, `encoders within ${spread.toFixed(1)} s2 at equal bytes: nothing to see`];
   const budgetDrift = Math.max(...options.map((o) => Math.abs(o.bytes - target))) / target;
   return [
@@ -744,7 +758,7 @@ function buildEncoder(cropId: string, srcs: Srcs, refPng: string, tmp: string): 
 /** Same quality setting, full colour vs halved. Bytes differ: that IS the axis. */
 function buildChroma(cropId: string, srcs: Srcs, refPng: string, tmp: string): Built {
   const Q = 80;
-  const out: Option[] = [];
+  const out: Scored[] = [];
   for (const [chroma, label] of [
     ["422", "4:2:2 · full source color"],
     ["420", "4:2:0 · color halved"],
@@ -754,9 +768,9 @@ function buildChroma(cropId: string, srcs: Srcs, refPng: string, tmp: string): B
     const [s2, bu] = measure(refPng, p, tmp);
     out.push({ label, bytes: size, s2, butter: bu, q: Q, chroma, path: p });
   }
-  const penalty = (out[1].butter as number) - (out[0].butter as number);
+  const penalty = out[1].butter - out[0].butter;
   if (penalty < CHROMA_MIN_BUTTER) return [null, `4:2:0 only costs ${penalty.toFixed(3)} butteraugli: invisible, skip it`];
-  const spread = Math.abs((out[0].s2 as number) - (out[1].s2 as number));
+  const spread = Math.abs(out[0].s2 - out[1].s2);
   if (spread < CHROMA_MIN_S2) return [null, `4:2:0 costs only ${spread.toFixed(2)} s2: the colour tell is not visible`];
   return [
     { axis: "chroma", crop: cropId, options: out, disagree: markWinners(out), penalty: Number(penalty.toFixed(3)), spread: Number(spread.toFixed(2)) },
@@ -773,7 +787,7 @@ function buildTradeoff(cropId: string, srcs: Srcs, refPng: string, tmp: string):
   if (got === null) return [null, "no 4:2:0 quality hits the 4:2:2 budget"];
   const drift = Math.abs(got.bytes - target) / target;
   if (drift > BUDGET_TOL) return [null, `4:2:0 closest was ${got.bytes}B vs ${target}B (${(drift * 100).toFixed(1)}% off)`];
-  const options: Option[] = [];
+  const options: Scored[] = [];
   for (const [p, label, q, chroma, size] of [
     [got.path, "4:2:0 · sharper, color halved", got.q, "420", got.bytes],
     [p422, "4:2:2 · full source color, softer", Q422, "422", target],
@@ -793,7 +807,7 @@ function buildTradeoff(cropId: string, srcs: Srcs, refPng: string, tmp: string):
       budget_drift: Number((budgetDrift * 100).toFixed(2)),
       // how hard the two sides pull apart: the colour cost of 4:2:0 against the
       // sharpness it bought. A trade nobody can feel ranks last.
-      penalty: Number(Math.abs((options[0].butter as number) - (options[1].butter as number)).toFixed(3)),
+      penalty: Number(Math.abs(options[0].butter - options[1].butter).toFixed(3)),
     },
     null,
   ];
@@ -963,10 +977,11 @@ const FMT_NAME: Record<Fmt, string> = { jxl: "JPEG XL", avif: "AVIF", av2: "AV2"
 // Each tier names the SHIPPING encode its budget is read off. "avif" means the
 // AVIF tile is that encode itself; "zenc" means AVIF is searched onto what zenc
 // spends at that quality and chroma.
+export const ANCHORED_TIERS = ["avif-tier", "jpeg-tier"] as const;
 export const FORMAT_TIER_ANCHOR = {
   "avif-tier": { enc: "avif", q: 63 }, // add-photos.sh's AVIF tiers
   "jpeg-tier": { enc: "zenc", q: 84, chroma: "420" }, // add-photos.sh's JPEG fallback
-} as const;
+} as const satisfies Record<(typeof ANCHORED_TIERS)[number], { enc: string; q: number; chroma?: string }>;
 // FORMAT_TIER_ANCHOR holds only the two tiers read off a shipping ENCODE,
 // because codec-knob-probe.ts tunes flags on exactly those budgets and its
 // recorded tables are over them. The axis builds these four.
@@ -1070,7 +1085,7 @@ export const AV2_ARGS = [
 export function encodeFmt(fmt: Fmt, png: string, out: string, knob: number, jxlArgs: string[] = JXL_ARGS, avifArgs: string[] = AVIF_ARGS): number {
   if (fs.existsSync(out)) fs.unlinkSync(out);
   let r;
-  if (fmt === "jxl") r = run([CJXL as string, png, out, "-d", knob.toFixed(4), ...jxlArgs, "--quiet"]);
+  if (fmt === "jxl") r = run([onPath(CJXL, "cjxl"), png, out, "-d", knob.toFixed(4), ...jxlArgs, "--quiet"]);
   // AV2's quantizer through `-a qp=`, which overrides -q. -q stays at 50 so
   // libavif never reads the request as lossless (codec-knob-probe.ts, AVM).
   else if (fmt === "av2")
@@ -1091,7 +1106,20 @@ export function encodeFmt(fmt: Fmt, png: string, out: string, knob: number, jxlA
     ]);
   // --jobs is pinned to the pipeline's 4, because it changes AVIF output bytes
   // (gotcha 43), so this tile is byte-identical to a shipping encode at that -q.
-  else r = run([AVIFENC as string, "-q", String(Math.round(knob)), ...avifArgs, "--jobs", "4", "--ignore-icc", "--ignore-exif", "--ignore-xmp", png, out]);
+  else
+    r = run([
+      onPath(AVIFENC, "avifenc"),
+      "-q",
+      String(Math.round(knob)),
+      ...avifArgs,
+      "--jobs",
+      "4",
+      "--ignore-icc",
+      "--ignore-exif",
+      "--ignore-xmp",
+      png,
+      out,
+    ]);
   if (!fs.existsSync(out) || fs.statSync(out).size === 0) throw new Error(`${fmt} knob=${knob} produced nothing: ${(r.stderr || "").trim().slice(0, 200)}`);
   return fs.statSync(out).size;
 }
@@ -1119,8 +1147,8 @@ export function avifToPng8(avifdec: string, file: string, png: string): string {
 /** Decode with the format's reference decoder to an 8-bit PNG, rounded the
  *  way a screen shows it, since the metrics compare against an 8-bit reference. */
 export function decodeFmt(fmt: Fmt, file: string, png: string): string {
-  if (fmt !== "jxl") return avifToPng8(fmt === "av2" ? AVIFDEC_AV2 : (AVIFDEC as string), file, png);
-  const r = run([DJXL as string, file, png, "--bits_per_sample=8", "--quiet"]);
+  if (fmt !== "jxl") return avifToPng8(fmt === "av2" ? AVIFDEC_AV2 : onPath(AVIFDEC, "avifdec"), file, png);
+  const r = run([onPath(DJXL, "djxl"), file, png, "--bits_per_sample=8", "--quiet"]);
   if (!fs.existsSync(png)) throw new Error(`${fmt} decode failed: ${(r.stderr || r.stdout || "").trim().slice(0, 200)}`);
   return png;
 }
@@ -1145,7 +1173,9 @@ export function searchFmt(fmt: Fmt, png: string, tmp: string, target: number, jx
     else lo = k.int ? mid + 1 : mid;
     if (k.int && lo > hi) break;
   }
-  return best as Got;
+  // the loop's first step always records an encode
+  if (best === null) throw new Error(`${fmt} search toward ${target} B ran no encodes`);
+  return best;
 }
 
 // The page reads a format option's format off its label's first word, so an
@@ -1166,8 +1196,8 @@ function losslessBytes(png: string, tmp: string): { jxl: number; avif: number; a
     avif = path.join(tmp, "lossless.avif"),
     av2 = path.join(tmp, "lossless-av2.avif");
   const quiet = ["--jobs", "4", "--ignore-icc", "--ignore-exif", "--ignore-xmp"];
-  run([CJXL as string, png, jxl, "-d", "0", "-e", "9", "--quiet"]);
-  run([AVIFENC as string, "-l", "-d", "8", "--speed", "2", ...quiet, png, avif]);
+  run([onPath(CJXL, "cjxl"), png, jxl, "-d", "0", "-e", "9", "--quiet"]);
+  run([onPath(AVIFENC, "avifenc"), "-l", "-d", "8", "--speed", "2", ...quiet, png, avif]);
   run([AVIFENC_AV2, "-c", "avm", "-l", "-d", "8", "--speed", "3", ...quiet, png, av2]);
   for (const f of [jxl, avif, av2]) if (!fs.existsSync(f)) throw new Error(`lossless encode wrote no ${path.basename(f)}`);
   return { jxl: fs.statSync(jxl).size, avif: fs.statSync(avif).size, av2: fs.statSync(av2).size };
@@ -1231,7 +1261,7 @@ function repackSet(srcs: Srcs, sub: string): [Fmt, Got][] {
   const jpg = path.join(sub, "have.jpg");
   encode("zenc", srcs, jpg, 84, "420");
   const jxl = path.join(sub, "repack.jxl");
-  const r = run([CJXL as string, jpg, jxl, "--lossless_jpeg=1", "-e", "9", "--allow_jpeg_reconstruction=0", "--quiet"]);
+  const r = run([onPath(CJXL, "cjxl"), jpg, jxl, "--lossless_jpeg=1", "-e", "9", "--allow_jpeg_reconstruction=0", "--quiet"]);
   if (!fs.existsSync(jxl)) throw new Error(`cjxl repack failed: ${(r.stderr || "").trim().slice(0, 200)}`);
   const pixels = toPng(jpg, path.join(sub, "have-dec.png"));
   const target = fs.statSync(jxl).size;
@@ -1280,7 +1310,7 @@ function buildFormatTier(tier: FormatTier, cropId: string, srcs: Srcs, refPng: s
     }
     const target = got[0][1].bytes;
     const rejected: string[] = [];
-    const options: Option[] = [];
+    const options: Scored[] = [];
     const row: PoolRow = { crop: cropId, tier, budget: target, bpp: Number(((target * 8) / (TILE * TILE)).toFixed(3)) };
     for (const [fmt, g] of got) {
       const drift = Math.abs(g.bytes - target) / target;
@@ -1297,7 +1327,7 @@ function buildFormatTier(tier: FormatTier, cropId: string, srcs: Srcs, refPng: s
           : fmt === "jxl"
             ? "JPEG XL · the JPEG, repacked losslessly"
             : `${knobLabel(fmt, g.knob)}, re-encoded from the JPEG`;
-      const o: Option = {
+      const o: Scored = {
         label,
         bytes: g.bytes,
         s2: ssim2(refPng, dec),
@@ -1307,14 +1337,14 @@ function buildFormatTier(tier: FormatTier, cropId: string, srcs: Srcs, refPng: s
         decoded: dec,
       };
       options.push(o);
-      row[fmt] = { bytes: o.bytes, s2: o.s2 as number, bu: o.butter as number };
+      row[fmt] = { bytes: o.bytes, s2: o.s2, bu: o.butter };
     }
     if (Object.keys(row).filter((k) => k in FMT_EXT).length >= 2) formatPool.push(row);
     if (options.length < 2) return [null, `${tier}: only ${options.length} format(s) hit ${target}B; ${JSON.stringify(rejected)}`];
-    options.sort((a, b) => (a.s2 as number) - (b.s2 as number));
+    options.sort((a, b) => a.s2 - b.s2);
     // best minus worst: with three formats a call is legible when SOME tile is
     // visibly worse, which is what the gate has always asked of two
-    const spread = (options[options.length - 1].s2 as number) - (options[0].s2 as number);
+    const spread = options[options.length - 1].s2 - options[0].s2;
     const summary = options.map((o) => `${o.label.split(" · ")[0]} ${o.s2}`).join(", ");
     // A call with an AV2 tile ships however close it lands. The gate exists so
     // nobody is asked a call they cannot see, but whether AV2 can be told from
@@ -1352,11 +1382,15 @@ const BPP_BANDS: [string, number, number][] = [
   ["over 1 bpp", 1, Infinity],
 ];
 function pairLine(rows: PoolRow[], [a, b]: [Fmt, Fmt]): string {
-  const both = rows.filter((r) => r[a] && r[b]) as (PoolRow & Record<Fmt, PoolFmt>)[];
+  const both = rows.flatMap((r) => {
+    const x = r[a],
+      y = r[b];
+    return x && y ? [{ x, y }] : [];
+  });
   if (!both.length) return "n/a".padEnd(26);
-  const d = both.reduce((n, r) => n + r[a].s2 - r[b].s2, 0) / both.length;
-  const s2 = both.filter((r) => r[a].s2 > r[b].s2).length,
-    bu = both.filter((r) => r[a].bu < r[b].bu).length;
+  const d = both.reduce((n, { x, y }) => n + x.s2 - y.s2, 0) / both.length;
+  const s2 = both.filter(({ x, y }) => x.s2 > y.s2).length,
+    bu = both.filter(({ x, y }) => x.bu < y.bu).length;
   return `${d >= 0 ? "+" : ""}${d.toFixed(2)}  s2 ${s2}/${both.length}  bu ${bu}/${both.length}`.padEnd(26);
 }
 function logPool(pool: PoolRow[]): void {
@@ -1407,7 +1441,7 @@ function writeSheet(trials: Trial[], file: string): void {
   const dir = `${file}.tiles`;
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
-  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+  const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
   const rows = trials
     .map(
       (t) =>
@@ -1477,6 +1511,89 @@ function stageTiles(trials: Trial[]): Map<string, Buffer> {
   return staged;
 }
 
+const isAxis = (k: string): k is Axis => Object.hasOwn(CANDIDATES, k);
+const formatTierAt = (rec: Record<string, unknown>, where: string): FormatTier => {
+  const tier = FORMAT_TIERS.find((t) => t === rec.tier);
+  if (tier === undefined) throw new Error(`${where}.tier must be one of ${FORMAT_TIERS.join(", ")}, got ${JSON.stringify(rec.tier)}`);
+  return tier;
+};
+const nullableNumberAt = (rec: Record<string, unknown>, key: string, where: string): number | null => (rec[key] === null ? null : numberAt(rec, key, where));
+
+// A shard's built.json, which --emit wrote: trials before stageTiles, so each
+// option still carries its path.
+function optionAt(value: unknown, where: string): Option {
+  const rec = recordAt(value, where);
+  const o: Option = {
+    label: textAt(rec, "label", where),
+    bytes: numberAt(rec, "bytes", where),
+    s2: nullableNumberAt(rec, "s2", where),
+    butter: nullableNumberAt(rec, "butter", where),
+    q: numberAt(rec, "q", where),
+    path: textAt(rec, "path", where),
+  };
+  const light = optionalNumberAt(rec, "light", where),
+    chroma = optionalTextAt(rec, "chroma", where),
+    s2best = optionalFlagAt(rec, "s2best", where),
+    butterbest = optionalFlagAt(rec, "butterbest", where),
+    src = optionalTextAt(rec, "src", where),
+    decoded = optionalTextAt(rec, "decoded", where);
+  if (light !== undefined) o.light = light;
+  if (chroma !== undefined) o.chroma = chroma;
+  if (s2best !== undefined) o.s2best = s2best;
+  if (butterbest !== undefined) o.butterbest = butterbest;
+  if (src !== undefined) o.src = src;
+  if (decoded !== undefined) o.decoded = decoded;
+  return o;
+}
+function trialAt(value: unknown, where: string): Trial {
+  const rec = recordAt(value, where);
+  const axis = textAt(rec, "axis", where);
+  if (!isAxis(axis)) throw new Error(`${where}.axis must be one of ${Object.keys(CANDIDATES).join(", ")}, got ${axis}`);
+  const t: Trial = {
+    axis,
+    crop: textAt(rec, "crop", where),
+    options: listAt(rec.options, `${where}.options`).map((o, i) => optionAt(o, `${where}.options[${i}]`)),
+    disagree: flagAt(rec, "disagree", where),
+  };
+  for (const key of ["spread", "budget", "budget_drift", "penalty", "crop_score"] as const) {
+    const n = optionalNumberAt(rec, key, where);
+    if (n !== undefined) t[key] = n;
+  }
+  const tier = optionalTextAt(rec, "tier", where);
+  if (tier !== undefined) t.tier = tier;
+  if (rec.rejected !== undefined) t.rejected = listAt(rec.rejected, `${where}.rejected`).map((r, i) => textOf(r, `${where}.rejected[${i}]`));
+  if (rec.lossless !== undefined) {
+    const ll = recordAt(rec.lossless, `${where}.lossless`);
+    t.lossless = {
+      jxl: numberAt(ll, "jxl", `${where}.lossless`),
+      avif: numberAt(ll, "avif", `${where}.lossless`),
+      av2: numberAt(ll, "av2", `${where}.lossless`),
+    };
+  }
+  return t;
+}
+function poolRowAt(value: unknown, where: string): PoolRow {
+  const rec = recordAt(value, where);
+  const row: PoolRow = {
+    crop: textAt(rec, "crop", where),
+    tier: formatTierAt(rec, where),
+    budget: numberAt(rec, "budget", where),
+    bpp: numberAt(rec, "bpp", where),
+  };
+  for (const fmt of ["jxl", "avif", "av2"] as const) {
+    if (rec[fmt] === undefined) continue;
+    const at = `${where}.${fmt}`;
+    const f = recordAt(rec[fmt], at);
+    const pf: PoolFmt = { bytes: numberAt(f, "bytes", at), s2: numberAt(f, "s2", at), bu: numberAt(f, "bu", at) };
+    if (f.between !== undefined) {
+      const [lo, hi] = listAt(f.between, `${at}.between`);
+      pf.between = [numberOf(lo, `${at}.between[0]`), numberOf(hi, `${at}.between[1]`)];
+    }
+    row[fmt] = pf;
+  }
+  return row;
+}
+
 /** --merge: replace one axis's trials in the committed manifest, add its tiles,
  *  and prune only the tiles no trial references any more. */
 function writeMerged(axis: Axis, fresh: Trial[]): number {
@@ -1485,23 +1602,37 @@ function writeMerged(axis: Axis, fresh: Trial[]): number {
     return 1;
   }
   const manifestFile = path.join(OUT_DIR, "manifest.json");
-  const current = JSON.parse(fs.readFileSync(manifestFile, "utf8")) as { tile: number; trials: Trial[]; format_pool?: PoolRow[] };
-  const kept = current.trials.filter((t) => t.axis !== axis);
+  // The kept trials go back out byte-identical, so they stay records; only
+  // their axis and tile paths are read.
+  const current = recordAt(JSON.parse(fs.readFileSync(manifestFile, "utf8")), manifestFile);
+  const all = listAt(current.trials, `${manifestFile} trials`).map((t, i) => recordAt(t, `${manifestFile} trials[${i}]`));
+  const kept = all.filter((t, i) => textAt(t, "axis", `${manifestFile} trials[${i}]`) !== axis);
   const staged = stageTiles(fresh);
   for (const [name, data] of staged) fs.writeFileSync(path.join(TILES_DIR, name), data);
   const trials = [...kept, ...fresh];
-  const referenced = new Set(trials.flatMap((t) => t.options.map((o) => path.basename(o.src as string))));
+  const keptSrcs = kept.flatMap((t, i) =>
+    listAt(t.options, `${manifestFile} kept trial ${i} options`).map((o, j) =>
+      textAt(recordAt(o, `${manifestFile} kept trial ${i} option ${j}`), "src", `${manifestFile} kept trial ${i} option ${j}`),
+    ),
+  );
+  const freshSrcs = fresh.flatMap((t) =>
+    t.options.map((o) => {
+      if (o.src === undefined) throw new Error(`stageTiles left ${t.axis} ${t.crop} option ${o.label} without a src`);
+      return o.src;
+    }),
+  );
+  const referenced = new Set([...keptSrcs, ...freshSrcs].map((src) => path.basename(src)));
   let pruned = 0;
   for (const f of fs.readdirSync(TILES_DIR))
     if (!referenced.has(f)) {
       fs.rmSync(path.join(TILES_DIR, f));
       pruned += 1;
     }
-  const next = { ...current, trials };
+  const next: Record<string, unknown> = { ...current, trials };
   if (axis === "format") next.format_pool = formatPool; // the pool is the format axis's, so it is rebuilt with it
   fs.writeFileSync(manifestFile, `${JSON.stringify(next)}\n`);
   log(
-    `\nmerged ${fresh.length} ${axis} trial(s) over ${current.trials.length - kept.length} old; kept ${kept.length} others byte-identical; wrote ${staged.size} tiles, pruned ${pruned}`,
+    `\nmerged ${fresh.length} ${axis} trial(s) over ${all.length - kept.length} old; kept ${kept.length} others byte-identical; wrote ${staged.size} tiles, pruned ${pruned}`,
   );
   return 0;
 }
@@ -1513,13 +1644,13 @@ function main(): number {
   // added without a full rebuild re-rolling every unrelated tile through encoders
   // (sips above all) that may have moved since they were cut. The manifest
   // stays all-or-nothing per AXIS: the merged axis replaces its old trials whole.
-  const merge = argv.includes("--merge") ? (argv[argv.indexOf("--merge") + 1] as Axis) : null;
-  if (merge && !(merge in CANDIDATES)) {
+  const merge = argv.includes("--merge") ? argv[argv.indexOf("--merge") + 1] : null;
+  if (merge !== null && !isAxis(merge)) {
     log(`--merge wants one of ${Object.keys(CANDIDATES).join(", ")}`);
     return 2;
   }
-  const only = merge ?? (argv.includes("--only") ? (argv[argv.indexOf("--only") + 1] as Axis) : null);
-  if (only && !(only in CANDIDATES)) {
+  const only = merge ?? (argv.includes("--only") ? argv[argv.indexOf("--only") + 1] : null);
+  if (only !== null && !isAxis(only)) {
     log(`--only wants one of ${Object.keys(CANDIDATES).join(", ")}`);
     return 2;
   }
@@ -1548,20 +1679,31 @@ function main(): number {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "pixel-peeper-"));
   try {
     if (collect) {
-      const order = (t: { axis: string; crop: string; tier?: string }) => {
-        const stems = CANDIDATES[t.axis as Axis][2];
-        return stems.indexOf(t.crop) * 10 + (t.tier ? FORMAT_TIERS.indexOf(t.tier as FormatTier) : 0);
+      const order = (t: { axis: Axis; crop: string; tier?: string }) => {
+        const stems = CANDIDATES[t.axis][2];
+        return stems.indexOf(t.crop) * 10 + (t.tier ? FORMAT_TIERS.findIndex((x) => x === t.tier) : 0);
       };
-      const shards = collect.map(
-        (d) => JSON.parse(fs.readFileSync(path.join(d, "built.json"), "utf8")) as { built: Trial[]; dropped: [string, string, string][]; pool: PoolRow[] },
-      );
+      const shards = collect.map((d) => {
+        const file = path.join(d, "built.json");
+        const rec = recordAt(JSON.parse(fs.readFileSync(file, "utf8")), file);
+        return {
+          built: listAt(rec.built, `${file} built`).map((t, i) => trialAt(t, `${file} built[${i}]`)),
+          dropped: listAt(rec.dropped, `${file} dropped`).map((row, i): [string, string, string] => {
+            const [axis, stem, why] = listAt(row, `${file} dropped[${i}]`);
+            const where = `${file} dropped[${i}]`;
+            return [textOf(axis, `${where}[0]`), textOf(stem, `${where}[1]`), textOf(why, `${where}[2]`)];
+          }),
+          pool: listAt(rec.pool, `${file} pool`).map((r, i) => poolRowAt(r, `${file} pool[${i}]`)),
+        };
+      });
       built.push(...shards.flatMap((s) => s.built).sort((a, b) => order(a) - order(b)));
       dropped.push(...shards.flatMap((s) => s.dropped));
       formatPool.push(...shards.flatMap((s) => s.pool).sort((a, b) => order({ axis: "format", ...a }) - order({ axis: "format", ...b })));
       log(`collected ${built.length} built trial(s) from ${collect.length} shard(s)`);
     }
-    for (const [axis, [intent, , stems]] of Object.entries(CANDIDATES) as [Axis, [Intent, number, string[]]][]) {
+    for (const [axis, [intent, , stems]] of Object.entries(CANDIDATES)) {
       if (collect) break;
+      if (!isAxis(axis)) continue;
       if (only && axis !== only) continue;
       for (const stem of [...new Set(stems)]) {
         // dedupe, keep author order
@@ -1633,7 +1775,8 @@ function main(): number {
 
     // ---- rank within each axis, keep the most legible
     const trials: Trial[] = [];
-    for (const [axis, [, keep]] of Object.entries(CANDIDATES) as [Axis, [Intent, number, string[]]][]) {
+    for (const [axis, [, keep]] of Object.entries(CANDIDATES)) {
+      if (!isAxis(axis)) continue;
       // format keeps its quota PER TIER: ranking both tiers together on spread
       // would ship only the low tier, where differences are biggest, and that
       // is the one-budget bias the second tier exists to remove.
@@ -1658,8 +1801,8 @@ function main(): number {
         .join(", ")}`,
     );
     log(`chroma-flavoured: ${(byAxis.chroma ?? 0) + (byAxis.tradeoff ?? 0)} of ${trials.length}`);
-    const enc = trials.filter((t) => t.budget_drift !== undefined);
-    if (enc.length) log(`worst equal-budget drift shipped: ${Math.max(...enc.map((t) => t.budget_drift as number))}%`);
+    const drifts = trials.flatMap((t) => (t.budget_drift === undefined ? [] : [t.budget_drift]));
+    if (drifts.length) log(`worst equal-budget drift shipped: ${Math.max(...drifts)}%`);
     if (dropped.length) {
       log(`dropped ${dropped.length}:`);
       for (const [axis, stem, why] of dropped) log(`   ${axis}/${stem}: ${why}`);

@@ -352,7 +352,8 @@ export function minifyHtml(src: string): string {
     if (SENSITIVE.has(tag)) sensitive++;
   };
   const pop = () => {
-    const tag = stack.pop() as string;
+    const tag = stack.pop();
+    if (tag === undefined) throw new Error("html-minify: an end tag closed an element the stack never opened");
     if (SENSITIVE.has(tag)) sensitive--;
     return tag;
   };
@@ -377,7 +378,7 @@ export function minifyHtml(src: string): string {
     // Text: the whitespace decision waits until both neighbours are known.
     // Text keeps a held end tag; so does whitespace that will survive (any parent but a layout one).
     const top = stack.at(-1);
-    if (!BLANK.test(t) || (stack.length && !LAYOUT.has(top as string))) settle("#text");
+    if (!BLANK.test(t) || (top !== undefined && !LAYOUT.has(top))) settle("#text");
     out.push(tok(references(sensitive ? t : t.replace(COLLAPSE, " ")), sensitive ? "raw" : "text", undefined, top));
   };
 
@@ -442,7 +443,7 @@ export function minifyHtml(src: string): string {
         // A start tag the parser lets close the open element closes it here too,
         // with its end tag omitted: `<p>a<p>b` is two paragraphs, so the first
         // one's trailing whitespace goes as it would before a written </p>.
-        while (stack.length && OMIT_BEFORE[stack.at(-1) as string]?.(tag)) {
+        while (stack.length && OMIT_BEFORE[stack.at(-1) ?? ""]?.(tag)) {
           out.push(tok("", "close", pop()));
         }
         // in SVG and MathML a "/>" closes the element, so it stays; in HTML it means nothing

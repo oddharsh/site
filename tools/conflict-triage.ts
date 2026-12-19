@@ -51,7 +51,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync, execFileSync } from "node:child_process";
-import { asRecord, asText } from "../src/worker/lib/parse.ts";
+import { asList, asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 
 // ── grades ────────────────────────────────────────────────────────────────────
 
@@ -281,11 +281,34 @@ type Derivation = { id: string; outputs?: string[]; inputs?: { paths?: string[] 
 function derivations(base: string): Derivation[] {
   const text = gitTry(["show", `${base}:config/derivations.json`]);
   if (!text) return [];
+  let json: unknown;
   try {
-    return (JSON.parse(text) as { derivations?: Derivation[] }).derivations ?? [];
+    json = JSON.parse(text);
   } catch {
     return [];
   }
+  const where = `${base}:config/derivations.json`;
+  const texts = (value: unknown, at: string): string[] | undefined => {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value)) throw new Error(`${where}: ${at} must be a list of paths`);
+    return value.map((item, i) => asText(item) ?? fail(`${where}: ${at}[${i}] must be a non-empty string`));
+  };
+  return asList(asRecord(json)?.derivations).map((item, i) => {
+    const d = asRecord(item) ?? fail(`${where}: derivations[${i}] must be an object`);
+    const derivation: Derivation = { id: asText(d.id) ?? fail(`${where}: derivations[${i}].id must be a non-empty string`) };
+    const outputs = texts(d.outputs, `derivations[${i}].outputs`);
+    if (outputs) derivation.outputs = outputs;
+    const paths = texts(asRecord(d.inputs)?.paths, `derivations[${i}].inputs.paths`);
+    if (paths) derivation.inputs = { paths };
+    else if (d.inputs !== undefined) derivation.inputs = {};
+    const regenerate = asText(d.regenerate);
+    if (regenerate !== null) derivation.regenerate = regenerate;
+    return derivation;
+  });
+}
+
+function fail(message: string): never {
+  throw new Error(message);
 }
 
 const under = (path: string, root: string) => path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
@@ -358,8 +381,10 @@ export function parseHunks(text: string): Hunk[] {
       });
       state = "out";
     } else if (state === "main") main.push(line);
-    else if (state === "base") (base as string[]).push(line);
-    else if (state === "pr") pr.push(line);
+    else if (state === "base") {
+      if (base === null) throw new Error("conflict-triage: a base line arrived before its ||||||| marker opened the base");
+      base.push(line);
+    } else if (state === "pr") pr.push(line);
   });
   return hunks;
 }
@@ -486,6 +511,21 @@ export function triage(base: string, head: string, label: string, opts: { mergeB
 // ── targets ──────────────────────────────────────────────────────────────────
 
 type PrMeta = { number: number; title: string; url: string; headRefName: string; headRefOid: string; baseRefName: string; mergeable: string };
+
+/** One pull request as `gh pr view --json ${PR_FIELDS}` prints it. */
+function parsePrMeta(json: unknown, where: string): PrMeta {
+  const pr = asRecord(json) ?? fail(`${where} must be an object`);
+  const text = (key: string) => asText(pr[key]) ?? fail(`${where}.${key} must be a non-empty string, got ${JSON.stringify(pr[key])}`);
+  return {
+    number: asNumber(pr.number) ?? fail(`${where}.number must be a number, got ${JSON.stringify(pr.number)}`),
+    title: text("title"),
+    url: text("url"),
+    headRefName: text("headRefName"),
+    headRefOid: text("headRefOid"),
+    baseRefName: text("baseRefName"),
+    mergeable: text("mergeable"),
+  };
+}
 
 function gh(args: string[]): string {
   return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -719,11 +759,13 @@ function main() {
 
   let reports: Report[];
   if (args.includes("--all")) {
-    const open = JSON.parse(gh(["pr", "list", "--state", "open", "--limit", "100", "--json", PR_FIELDS])) as PrMeta[];
+    const open = asList(JSON.parse(gh(["pr", "list", "--state", "open", "--limit", "100", "--json", PR_FIELDS]))).map((pr, i) =>
+      parsePrMeta(pr, `gh pr list [${i}]`),
+    );
     reports = open.map(triagePr).filter((r) => r.files.length > 0);
     if (format === "text" && reports.length === 0) console.log(`conflicts: none of ${open.length} open PRs conflict with their base.`);
   } else if (prArg) {
-    const meta = JSON.parse(gh(["pr", "view", prArg.replace("#", ""), "--json", PR_FIELDS])) as PrMeta;
+    const meta = parsePrMeta(JSON.parse(gh(["pr", "view", prArg.replace("#", ""), "--json", PR_FIELDS])), `gh pr view ${prArg}`);
     reports = [triagePr(meta)];
   } else if (args.includes("--in-progress")) {
     const op = inProgress();

@@ -24,26 +24,34 @@
   var form = document.getElementById("lx-form");
   if (!form) return; // not the /lens page
 
-  var urlInput = document.getElementById("lx-url") as HTMLInputElement;
-  var panes = document.getElementById("lx-panes") as HTMLElement;
-  var humanBody = document.getElementById("lx-human-body") as HTMLElement;
-  var machineBody = document.getElementById("lx-machine-body") as HTMLElement;
-  var machineTop = document.getElementById("lx-machine-top") as HTMLElement;
+  // The /lens shell renders every element below. The ones read without a null
+  // check come through need(), so a shell missing one stops here with its id.
+  function need<T extends HTMLElement>(id: string, kind: { new (): T; prototype: T }): T {
+    var el = document.getElementById(id);
+    if (el instanceof kind) return el;
+    throw new Error("lens: #" + id + " is missing or not a " + kind.name);
+  }
+  var urlInput = need("lx-url", HTMLInputElement);
+  var panes = need("lx-panes", HTMLElement);
+  var humanBody = need("lx-human-body", HTMLElement);
+  var machineBody = need("lx-machine-body", HTMLElement);
+  var machineTop = document.getElementById("lx-machine-top");
   // The machine pane's single scroller, wrapping the static block, the tab
   // strip and the lens report. Null on any older cached shell, which every use
   // guards for.
   var machineScroll = document.getElementById("lx-machine-scroll");
-  var browserBody = document.getElementById("lx-browser-body") as HTMLElement;
-  var machineH = document.getElementById("lx-machine-h") as HTMLElement;
-  var humanH = document.getElementById("lx-human-h") as HTMLElement;
-  var modeNote = document.getElementById("lx-mode-note") as HTMLElement;
-  var statusBar = document.getElementById("lx-status") as HTMLElement;
-  var toolbar = document.getElementById("lx-toolbar") as HTMLElement;
-  var vsRow = document.getElementById("lx-addr-vs") as HTMLElement;
-  var vsInput = document.getElementById("lx-url-vs") as HTMLInputElement;
-  var vsToggle = document.getElementById("lx-vs-toggle") as HTMLElement;
-  var vsCloseBtn = document.getElementById("lx-vs-close") as HTMLElement;
-  var vsSection = document.getElementById("lx-vs") as HTMLElement;
+  var browserBody = need("lx-browser-body", HTMLElement);
+  var machineH = need("lx-machine-h", HTMLElement);
+  var humanH = document.getElementById("lx-human-h");
+  var modeNote = document.getElementById("lx-mode-note");
+  var statusBar = need("lx-status", HTMLElement);
+  var toolbar = document.getElementById("lx-toolbar");
+  var vsRow = document.getElementById("lx-addr-vs");
+  var vsInputEl = document.getElementById("lx-url-vs");
+  var vsInput = vsInputEl instanceof HTMLInputElement ? vsInputEl : null;
+  var vsToggle = document.getElementById("lx-vs-toggle");
+  var vsCloseBtn = document.getElementById("lx-vs-close");
+  var vsSection = need("lx-vs", HTMLElement);
 
   var data: any = null; // last successful HTTP envelope
 
@@ -418,7 +426,7 @@
   // only on a click now: the panel used to pop itself open once a session, which
   // meant the tool greeted you with something to dismiss. No-op with no dialog.
   function openStateWeb() {
-    var d = document.getElementById("lx-sow-dialog") as HTMLDialogElement;
+    var d = document.querySelector<HTMLDialogElement>("#lx-sow-dialog");
     if (d && !d.open && d.showModal) {
       try {
         d.showModal();
@@ -1839,13 +1847,15 @@
       }
     });
   });
-  if (vsToggle)
-    vsToggle.addEventListener("click", () => {
+  if (vsToggle) {
+    var toggle = vsToggle;
+    toggle.addEventListener("click", () => {
       if (!vsRow) return;
       var hidden = vsRow.classList.toggle("lx-off");
-      vsToggle.setAttribute("aria-expanded", hidden ? "false" : "true");
+      toggle.setAttribute("aria-expanded", hidden ? "false" : "true");
       if (!hidden && vsInput) vsInput.focus();
     });
+  }
   if (vsCloseBtn)
     vsCloseBtn.addEventListener("click", () => {
       exitVs(true);
@@ -1873,7 +1883,8 @@
   function arrowKeys(selector) {
     return (e) => {
       var items = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter((b) => b.getClientRects().length > 0);
-      var i = items.indexOf(document.activeElement as HTMLElement);
+      var active = document.activeElement;
+      var i = active instanceof HTMLElement ? items.indexOf(active) : -1;
       if (i < 0) return;
       var n = items.length;
       var k = e.key;
@@ -1903,8 +1914,8 @@
     machineBody.addEventListener(
       "error",
       (e) => {
-        var t = e.target as HTMLElement | null;
-        if (t && t.matches && t.matches(".lx-ogcard img")) t.style.display = "none";
+        var t = e.target;
+        if (t instanceof HTMLElement && t.matches(".lx-ogcard img")) t.style.display = "none";
       },
       true,
     );
@@ -1912,7 +1923,7 @@
 
   // Fallback modal openers where Invoker Commands (commandfor="...") are not yet
   // supported; closing is handled natively by <form method="dialog"> everywhere.
-  var abtDialog = document.getElementById("lx-abt-dialog") as HTMLDialogElement;
+  var abtDialog = document.querySelector<HTMLDialogElement>("#lx-abt-dialog");
   if (!("commandForElement" in HTMLButtonElement.prototype)) {
     [].forEach.call(document.querySelectorAll("[data-sow-open]"), (b) => {
       b.addEventListener("click", openStateWeb);
@@ -2022,7 +2033,7 @@
         showError(initialData);
       }
     } else if (qp) {
-      if ((document as any).prerendering) {
+      if ("prerendering" in document && document.prerendering) {
         document.addEventListener(
           "prerenderingchange",
           () => {

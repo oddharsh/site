@@ -48,7 +48,6 @@ import { chromium, firefox, webkit } from "playwright-core";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { PNG } from "playwright-core/lib/utilsBundle";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,8 +78,11 @@ const { values } = parseArgs({
     out: { type: "string" },
   },
 });
-const measures = values.measure.split(",") as Measure[];
-for (const m of measures) if (!MEASURES.includes(m)) throw new Error(`--measure: ${m} is not one of ${MEASURES.join(", ")}`);
+const isMeasure = (name: string): name is Measure => (MEASURES as readonly string[]).includes(name);
+const measures = values.measure.split(",").map((m) => {
+  if (!isMeasure(m)) throw new Error(`--measure: ${m} is not one of ${MEASURES.join(", ")}`);
+  return m;
+});
 const ENGINES: Record<string, [BrowserType, { channel?: string }]> = {
   chromium: [chromium, { channel: chromeChannel() }],
   firefox: [firefox, {}],
@@ -132,7 +134,10 @@ const server = createServer((req, res) => {
 await new Promise<void>((done) => {
   server.listen(0, "127.0.0.1", done);
 });
-const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+const address = server.address();
+if (address === null || !(address instanceof Object))
+  throw new Error(`twin-bench: the server is not listening on a TCP port (address ${JSON.stringify(address)})`);
+const base = `http://127.0.0.1:${address.port}`;
 
 async function open(browser: Browser, name: string, options: { javaScriptEnabled?: boolean } = {}) {
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: "reduce", ...options });

@@ -148,6 +148,18 @@ function initWhenNear(id, fn, margin      ) {
   observer.observe(target);
 }
 
+// The element each demo reads, checked to be the kind it reads it as.
+function byId                       (id        , kind                             )    {
+  var el = document.getElementById(id);
+  if (!(el instanceof kind)) throw new Error("smoothing demo: #" + id + " is missing or not a " + kind.name);
+  return el;
+}
+function context2d(canvas                   , settings                                   )                           {
+  var ctx = canvas.getContext("2d", settings);
+  if (!ctx) throw new Error("smoothing demo: the browser gave no 2d canvas context");
+  return ctx;
+}
+
 // ── The rasterizer every demo shares ───────────────────────────────────
 // The page draws its own text instead of trusting the browser's, because the
 // browser's text already went through the reader's OS: a Mac set to 0 and a
@@ -158,7 +170,7 @@ function initWhenNear(id, fn, margin      ) {
 // macOS 27.2 draws at AppleFontSmoothing 0 (the "0" rows of the measurement
 // match it: identical ink for black-on-white and white-on-black).
 var work = document.createElement("canvas");
-var wctx = work.getContext("2d", { willReadFrequently: true })                            ;
+var wctx = context2d(work, { willReadFrequently: true });
 
 function raster(text, family, px, grow, sub, dx) {
   var S = 8 * sub, step = S / sub;
@@ -214,10 +226,9 @@ function growth(ppem, dark) { return Math.min((dark ? 0.032 : 0.0116) * ppem, 0.
 
 // ── Demo 1: the dial ───────────────────────────────────────────────────
 initWhenNear("demo-dial", function() {
-  var $ = function(id) { return document.getElementById(id)       ; };
-  var val = $("fsVal"), fam = $("fsFont"), size = $("fsSize"), pol = $("fsPol"), sc = $("fsScale"), txt = $("fsText");
-  var cv = $("fsRowV"), mv = $("fsMagV"), out = $("fsOut"), lab = $("fsValL"), labV = $("fsRowVL");
-  if (!val || !cv) return;
+  if (!document.getElementById("fsVal") || !document.getElementById("fsRowV")) return;
+  var val = byId("fsVal", HTMLInputElement), fam = byId("fsFont", HTMLSelectElement), size = byId("fsSize", HTMLSelectElement), pol = byId("fsPol", HTMLSelectElement), sc = byId("fsScale", HTMLSelectElement), txt = byId("fsText", HTMLInputElement);
+  var cv = byId("fsRowV", HTMLCanvasElement), mv = byId("fsMagV", HTMLCanvasElement), out = byId("fsOut", HTMLElement), lab = byId("fsValL", HTMLElement), labV = byId("fsRowVL", HTMLElement);
   var NAMES = ["off", "light", "medium", "strong"];
   // The ink smoothing adds over 0 is drawn in this color in the magnifier.
   var MARK = [232, 115, 12];
@@ -228,7 +239,7 @@ initWhenNear("demo-dial", function() {
     var fg = dark ? 255 : 0, bg = dark ? 0 : 255;
     canvas.width = r.w; canvas.height = r.h;
     canvas.style.width = r.w / scale + "px";
-    var ctx = canvas.getContext("2d")                            , img = ctx.createImageData(r.w, r.h);
+    var ctx = context2d(canvas), img = ctx.createImageData(r.w, r.h);
     var Z = 7, cw = Math.min(r.w, Math.round(46 * scale)), peak = 0, i;
     for (i = 0; i < r.w * r.h; i++) {
       var v = blend(fg, bg, r.cov[i]);
@@ -241,7 +252,7 @@ initWhenNear("demo-dial", function() {
     // At 13 px a pixel gains about 7% of ink, which an unscaled tint shows
     // too faintly to find; scaling to the peak makes the pattern visible,
     // and the readout states the peak so the scale is never hidden.
-    var tx = (tint.width = r.w, tint.height = r.h, tint.getContext("2d")                            ), timg = tx.createImageData(r.w, r.h);
+    var tx = (tint.width = r.w, tint.height = r.h, context2d(tint)), timg = tx.createImageData(r.w, r.h);
     for (i = 0; i < r.w * r.h; i++) {
       var c0 = blend(fg, bg, base.cov[i]), t = peak > 0 ? Math.max(0, Math.min(1, r.cov[i]) - Math.min(1, base.cov[i])) / peak : 0;
       for (var k = 0; k < 3; k++) timg.data[i * 4 + k] = Math.round(c0 + (MARK[k] - c0) * t);
@@ -283,9 +294,8 @@ initWhenNear("demo-dial", function() {
 
 // ── Demo 2: one letter, three ways to fill a pixel ─────────────────────
 initWhenNear("demo-grid", function() {
-  var $ = function(id) { return document.getElementById(id)       ; };
-  var cnv = $("pgCanvas"), mode = $("pgMode"), glyph = $("pgGlyph"), off = $("pgOff"), stripes = $("pgStripes"), out = $("pgOut"), offL = $("pgOffL");
-  if (!cnv) return;
+  if (!document.getElementById("pgCanvas")) return;
+  var cnv = byId("pgCanvas", HTMLCanvasElement), mode = byId("pgMode", HTMLSelectElement), glyph = byId("pgGlyph", HTMLSelectElement), off = byId("pgOff", HTMLInputElement), stripes = byId("pgStripes", HTMLInputElement), out = byId("pgOut", HTMLElement), offL = byId("pgOffL", HTMLElement);
   var PX = 13, Z = 24;
   function render() {
     var m = mode.value, dx = +off.value, sub = m === "lcd" ? 3 : 1;
@@ -299,7 +309,7 @@ initWhenNear("demo-grid", function() {
     var H = y1 - y0 + 1;
     cnv.width = W * Z; cnv.height = H * Z;
     cnv.style.width = Math.min(W * Z, 560) + "px";
-    var ctx = cnv.getContext("2d");
+    var ctx = context2d(cnv);
     ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W * Z, H * Z);
     var colored = 0;
     for (var y = y0; y <= y1; y++) for (var x = 0; x < W; x++) {
@@ -335,9 +345,8 @@ initWhenNear("demo-grid", function() {
 // A vertical stem is a rectangle, so its coverage is exact interval overlap
 // and needs no sampling at all.
 initWhenNear("demo-stem", function() {
-  var $ = function(id) { return document.getElementById(id)       ; };
-  var cnv = $("stCanvas"), pos = $("stPos"), wid = $("stW"), posL = $("stPosL"), widL = $("stWL"), out = $("stOut");
-  if (!cnv) return;
+  if (!document.getElementById("stCanvas")) return;
+  var cnv = byId("stCanvas", HTMLCanvasElement), pos = byId("stPos", HTMLInputElement), wid = byId("stW", HTMLInputElement), posL = byId("stPosL", HTMLElement), widL = byId("stWL", HTMLElement), out = byId("stOut", HTMLElement);
   var COLS = 6, Z = 34, ROWH = 46, LABEL = 178;
   function overlap(a0, a1, b0, b1) { return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0)); }
   function cover(x0, w, sub) {
@@ -354,7 +363,7 @@ initWhenNear("demo-stem", function() {
   function render() {
     var x = 2 + +pos.value, w = +wid.value;
     cnv.width = LABEL + COLS * Z; cnv.height = ROWS.length * ROWH;
-    var ctx = cnv.getContext("2d");
+    var ctx = context2d(cnv);
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cnv.width, cnv.height);
     var notes           = [];
     ROWS.forEach(function(row, ri) {
@@ -389,9 +398,8 @@ initWhenNear("demo-stem", function() {
 // that framebuffer to the panel's native pixels. Only when twice the looks-
 // like width equals the native width does nothing get resampled.
 initWhenNear("demo-ppi", function() {
-  var $ = function(id) { return document.getElementById(id)       ; };
-  var pre = $("ppPreset"), mode = $("ppMode"), out = $("ppOut");
-  if (!pre) return;
+  if (!document.getElementById("ppPreset")) return;
+  var pre = byId("ppPreset", HTMLSelectElement), mode = byId("ppMode", HTMLSelectElement), out = byId("ppOut", HTMLElement);
   // def is the mode each panel ships in, or the one most owners pick.
   var PRESETS = [
     { n: "24-inch 1920x1080", d: 24, w: 1920, h: 1080, def: "1x" },

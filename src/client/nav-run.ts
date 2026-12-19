@@ -12,8 +12,8 @@ export function createRun(options) {
   var loadWriting = options.loadWriting;
   var front = options.front;
   var inset = options.inset || (() => 0);
-  var run, input, list, results = ([] as any[]), sel = -1, lastQuery = (null as string | null), semantic = { q: "", items:  ([] as any[]) }, searchTimer = (null as any);
-  var preview = (null as HTMLElement | null), previewHoist = (null as any), previewLoading = false;
+  var run, input, list, results: any[] = [], sel = -1, lastQuery: string | null = null, semantic: { q: string; items: any[] } = { q: "", items: [] }, searchTimer: ReturnType<typeof setTimeout> | undefined;
+  var preview: HTMLElement | null = null, previewHoist: any = null, previewLoading = false;
   var PHOTOS = (null as any[] | null), WRITING = (null as any[] | null);
 
 
@@ -417,8 +417,9 @@ export function createRun(options) {
     win.style.left = Math.max(8, Math.min(innerWidth - 200, 86 + n * 24)) + "px";
     win.style.top = Math.max(8, 64 + inset("sa-t") + n * 24) + "px";
     D.body.appendChild(win);
-    var bd = (win.querySelector(".bd") as HTMLElement & {_iv?: number});
-    if (!bd) throw new Error("Accessory window is missing its body");
+    var bdFound = win.querySelector<HTMLElement & { _iv?: ReturnType<typeof setTimeout> }>(".bd");
+    if (!bdFound) throw new Error("Accessory window is missing its body");
+    var bd = bdFound;
     try { a.build(bd); } catch (e) { /* An accessory that throws while building opens an empty window rather than breaking the Run dialog. */ }
     accFront(win);
     var btn = el('<button class="axp-pin axp-acc-btn" title="' + a.hint + '"><span class="fav" aria-hidden="true">' + a.icon + '</span><span class="lbl">' + a.label + '</span></button>');
@@ -427,7 +428,8 @@ export function createRun(options) {
     btn.addEventListener("click", () => { accFront(win); });
     ACC_OPEN[id] = { win: win, btn: btn };
     win.addEventListener("pointerdown", () => { accFront(win); });
-    var close = (win.querySelector(".x") as HTMLButtonElement);
+    var close = win.querySelector<HTMLButtonElement>(".x");
+    if (!close) throw new Error("Accessory window is missing its close button");
     function closeAcc() {
       // Focus inside a removed node falls to <body>; hand it back to Start,
       // where the Run box that opened this window lives.

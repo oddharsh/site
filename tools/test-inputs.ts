@@ -37,6 +37,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { asRecord } from "../src/worker/lib/parse.ts";
 import { splitTestScript, suiteFiles } from "./lib/test-roots.ts";
 
 const ROOT = process.cwd();
@@ -358,7 +359,7 @@ export function inertConfig(path: string, before: string, after: string): { iner
       JSON.stringify(
         Object.entries(pkg)
           .filter(([key]) => !DEPS.includes(key) && !/^(\$comment|comment:.*|description|scripts)$/.test(key))
-          .concat([["scripts.test", (pkg.scripts as Record<string, unknown> | undefined)?.test ?? null]]),
+          .concat([["scripts.test", asRecord(pkg.scripts)?.test ?? null]]),
       );
     return read(a) === read(b) ? { inert: true, packages: [...moved].sort() } : no;
   }

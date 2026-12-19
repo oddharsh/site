@@ -5,6 +5,7 @@
 // dependency, pinned to spokeshave's version by contract-amaro-matches-spokeshave,
 // so `bun build --compile --aot` can compile it from a constant specifier.
 import * as nodeModule from "node:module";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 type StripFn = (source: string) => string;
 
@@ -25,11 +26,17 @@ function resolveStripper(): Stripper {
     return cachedStripper;
   }
   const require = nodeModule.createRequire(import.meta.url);
-  const amaro = require("amaro") as {
-    transformSync: (code: string, opts?: { mode?: "strip-only" | "transform" }) => { code: string };
+  const transformSync = asRecord(require("amaro"))?.transformSync;
+  if (!(transformSync instanceof Function)) throw new Error("amaro exports no transformSync; reinstall with bun install --frozen-lockfile");
+  const version = asText(asRecord(require("amaro/package.json"))?.version);
+  if (version === null) throw new Error("amaro/package.json carries no version");
+  const strip = (source: string): string => {
+    const code = asRecord(transformSync(source, { mode: "strip-only" }))?.code;
+    const text = asText(code) ?? (code === "" ? "" : null);
+    if (text === null) throw new Error(`amaro transformSync returned no code string, got ${JSON.stringify(code)}`);
+    return text;
   };
-  const { version } = require("amaro/package.json") as { version: string };
-  cachedStripper = { strip: (source: string) => amaro.transformSync(source, { mode: "strip-only" }).code, identity: `amaro ${version}` };
+  cachedStripper = { strip, identity: `amaro ${version}` };
   return cachedStripper;
 }
 
@@ -59,7 +66,7 @@ function eraseOne(file: string, source: string, strip: StripFn): string {
         .join("\n")
     );
   } catch (error) {
-    throw new Error(`browser TypeScript erasure failed: ${file}: ${(error as Error).message}`, { cause: error });
+    throw new Error(`browser TypeScript erasure failed: ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 

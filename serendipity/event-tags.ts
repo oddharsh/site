@@ -73,8 +73,15 @@ export const FORMAT_CRITERIA = Object.freeze({
 
 export type EventTopic = keyof typeof TOPIC_CRITERIA;
 export type EventFormat = keyof typeof FORMAT_CRITERIA;
-export const EVENT_TOPICS = Object.freeze(Object.keys(TOPIC_CRITERIA)) as readonly EventTopic[];
-export const EVENT_FORMATS = Object.freeze(Object.keys(FORMAT_CRITERIA)) as readonly EventFormat[];
+
+/** A criteria object's labels in its own key order, each proven a key by `in`.
+ *  Shared with serendipity/roles.ts. */
+export function labelsOf<T extends object>(criteria: T): readonly (keyof T & string)[] {
+  return Object.freeze(Object.keys(criteria).filter((label): label is keyof T & string => label in criteria));
+}
+
+export const EVENT_TOPICS = labelsOf(TOPIC_CRITERIA);
+export const EVENT_FORMATS = labelsOf(FORMAT_CRITERIA);
 
 // Below this, a stored tag is kept but does not satisfy a filter, so an event
 // the model was unsure about is reported as untagged rather than as the wrong
@@ -144,7 +151,8 @@ export type EventTag = {
 /** One Choice answer, or null when it names an option outside `valid` or carries
  *  no usable confidence. Shared with serendipity/roles.ts. */
 export function readChoice<K extends string>(answer: any, valid: readonly K[]) {
-  if (!answer || answer.type !== "choice" || !valid.includes(answer.choice)) return null;
+  const choice = answer?.type === "choice" ? valid.find((k) => k === answer.choice) : undefined;
+  if (choice === undefined) return null;
   const confidence = Number(answer.confidence);
   if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) return null;
   const probabilities: Record<string, number> = {};
@@ -152,7 +160,7 @@ export function readChoice<K extends string>(answer: any, valid: readonly K[]) {
     const p = asNumber(answer.probabilities?.[k]);
     if (p !== null) probabilities[k] = p;
   }
-  return { choice: answer.choice as K, confidence, probabilities };
+  return { choice, confidence, probabilities };
 }
 
 /** A tag, or null for any response shape this parser does not understand. Null

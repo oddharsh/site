@@ -242,9 +242,9 @@ initWhenNear("demo-bpp", function(){var PX=400*266,body=document.getElementById(
 // The luma detail stays crisp at every mode; the chroma detail blurs, for a
 // large drop in stored samples that you can barely see.
 initWhenNear("csCanvas", function(){
-  var c = (document.getElementById('csCanvas')                            ); if (!c) return;
+  var c = document.querySelector                   ('#csCanvas'); if (!c) return;
   var ctx = c.getContext('2d');
-  var sel = (document.getElementById('csMode')                            ), info = document.getElementById('csInfo');
+  var sel = document.querySelector                   ('#csMode'), info = document.getElementById('csInfo');
   var W = c.width, H = c.height;
   // build the source test card once
   var src = ctx.createImageData(W, H), s = src.data;
@@ -292,12 +292,12 @@ initWhenNear("csCanvas", function(){
 // The dots are the camera's color samples; each cell is one tile pixel,
 // filled with the average of the samples inside it (nearest one when none).
 initWhenNear("crCanvas", function(){
-  var el = (document.getElementById('crCanvas')                            ); if (!el) return;
+  var el = document.querySelector                   ('#crCanvas'); if (!el) return;
   var ctx2d = el.getContext('2d'); if (!ctx2d) return;
   // non-null aliases: var narrowing does not reach the render closure
   var c = (el), ctx = (ctx2d);
-  var rng = (document.getElementById('crScale')                           );
-  var sel = (document.getElementById('crMode')                            );
+  var rng = document.querySelector                  ('#crScale');
+  var sel = document.querySelector                   ('#crMode');
   var outF = document.getElementById('crF'), info = document.getElementById('crInfo');
   var COLS = 8, ROWS = 4, CELL = Math.floor(Math.min(c.width / COLS, c.height / ROWS));
   var X0 = Math.floor((c.width - COLS * CELL) / 2), Y0 = Math.floor((c.height - ROWS * CELL) / 2);

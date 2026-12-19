@@ -112,6 +112,7 @@ function varsOf(toml: Record<string, unknown>): Record<(typeof VAR_NAMES)[number
   const declared = asRecord(toml.vars) ?? {};
   const extra = Object.keys(declared).filter((name) => !(VAR_NAMES as readonly string[]).includes(name));
   if (extra.length > 0) throw new Error(`cal harness: wrangler.test.toml declares vars VAR_NAMES does not: ${extra.join(", ")}`);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the loop below fills every VAR_NAMES key or throws, which TypeScript can't track per key
   const vars = {} as Record<(typeof VAR_NAMES)[number], string>;
   for (const name of VAR_NAMES) {
     const value = asText(declared[name]);
@@ -219,6 +220,7 @@ export function createExecutionContext(): TestContext {
     passThroughOnException() {},
     props: {},
   };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the partial stand-in the comment above describes, installed as a whole ExecutionContext
   return ctx as unknown as TestContext;
 }
 

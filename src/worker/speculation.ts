@@ -212,7 +212,7 @@ export function summarizeSpeculation(rows: AnalyticsRow[]): SpeculationRow[] {
       src[kind === HEADER ? "header" : "client"] += n;
       if (kind === CLIENT) {
         const state = text(r.state, "");
-        row.reached[(REACHED as readonly string[]).includes(state) ? (state as keyof Reached) : "unrecorded"] += n;
+        row.reached[REACHED.find((reached) => reached === state) ?? "unrecorded"] += n;
       }
     } else row[kind] += n;
   }

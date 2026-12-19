@@ -57,10 +57,9 @@
   if ((D as Document & { prerendering?: boolean }).prerendering) {
     D.addEventListener("prerenderingchange", () => activated(D.readyState), { once: true });
   } else {
-    var navEntry = performance.getEntriesByType("navigation")[0] as
-      (PerformanceNavigationTiming & { deliveryType?: string; activationStart?: number }) | undefined;
-    if (navEntry && navEntry.activationStart) activated("early");
-    else if (navEntry && navEntry.deliveryType === "navigational-prefetch") activated("prefetch");
+    var navEntry = performance.getEntriesByType("navigation")[0];
+    if (navEntry && "activationStart" in navEntry && navEntry.activationStart) activated("early");
+    else if (navEntry && "deliveryType" in navEntry && navEntry.deliveryType === "navigational-prefetch") activated("prefetch");
   }
   // platform-aware shortcut label shown on the Start orb + Run dialog. The
   // keydown handler binds BOTH ⌘K and Ctrl-K; this is only what we DISPLAY, so
@@ -156,10 +155,10 @@
 
   // ── interaction islands + shared state ───────────────────────────────────────
   var runPromise = null as Promise<any> | null,
-    runApi = null as any;
+    runApi: any = null;
   // Shared readers back both the lazy tray island and the lazy infotips.
-  var sysData = null as any,
-    updData = null as any;
+  var sysData: any = null,
+    updData: any = null;
   var trayPromise = null as Promise<any> | null,
     accZ = 40;
 
@@ -348,11 +347,12 @@
       if (cur) p.setAttribute("aria-current", "page");
       else p.removeAttribute("aria-current");
     });
-    var sndBtn = D.getElementById("axp-sound") as HTMLElement;
+    var sndBtn = D.getElementById("axp-sound");
     var sndImg = sndBtn && sndBtn.querySelector("img");
     var sndBase = sndImg ? (sndImg.getAttribute("src") || "").replace(/#.*$/, "") : "";
     if (sndBtn) sndBtn.hidden = false; // the partial ships it hidden: sounds need JS
     function paintSnd() {
+      if (!sndBtn) return;
       var on = AXP_SND.on();
       sndBtn.className = on ? "" : "muted";
       sndBtn.title = on ? "Sounds on (click to mute)" : "Sounds off (click to unmute)";
@@ -424,6 +424,7 @@
   function initIconDrag() {
     var icons = D.getElementById("axp-icons");
     if (!icons) return;
+    var layer = icons;
     // ProMotion discipline: the gesture writes TRANSFORM only (pure compositor
     // move, promoted by .axp-dragging's will-change), and the final left/top is
     // committed once, on release. Writing left/top per pointermove forced a
@@ -467,7 +468,7 @@
       sx = e.clientX;
       sy = e.clientY;
       // the layer's height, not innerHeight: it starts below the HyperCam band
-      maxY = (e.currentTarget as HTMLElement).clientHeight - taskbarH() - 72;
+      maxY = layer.clientHeight - taskbarH() - 72;
       ox = parseFloat(a.style.left) || 0;
       oy = parseFloat(a.style.top) || 0;
       try {
@@ -856,8 +857,8 @@
         // Storage throws in private mode and when blocked; the page then reopens at the top.
       }
     };
-    var nav = performance.getEntriesByType && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined);
-    if (nav && nav.type === "reload") {
+    var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+    if (nav && "type" in nav && nav.type === "reload") {
       var y = parseInt(sessionStorage.getItem(key), 10);
       if (y > 0) {
         var done = false;
@@ -1121,7 +1122,7 @@
   var INFOTIP_SKIP = ".lx-term,.photos a,.np-list li,.np-artist-link,.car-link,.ev[data-cover],iframe";
   function initInfotips() {
     if (!window.matchMedia || matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches) return;
-    var mod = null as any,
+    var mod: any = null,
       pending = null as Promise<any> | null;
     // ONE implementation of "what was hovered", handed to the module rather than
     // restated there. Two copies of a rule this shape is how a loader and its
@@ -1210,8 +1211,8 @@
     var swap = (root) => {
       var list = root.querySelectorAll ? root.querySelectorAll("data[value]") : [];
       for (var i = 0; i < list.length; i++) {
-        var d = list[i] as HTMLDataElement;
-        if (d.dataset.shown == null && d.value) {
+        var d = list[i];
+        if (d instanceof HTMLDataElement && d.dataset.shown == null && d.value) {
           d.dataset.shown = d.textContent || "";
           d.textContent = d.value;
           showed = true;
@@ -1239,9 +1240,9 @@
         mo.disconnect();
         mo = null;
       }
-      var list = D.querySelectorAll("data[data-shown]");
+      var list = D.querySelectorAll<HTMLElement>("data[data-shown]");
       for (var i = 0; i < list.length; i++) {
-        var d = list[i] as HTMLElement;
+        var d = list[i];
         d.textContent = d.dataset.shown || "";
         delete d.dataset.shown;
       }
@@ -1277,8 +1278,8 @@
   // quiz.ts gives beside its own observer (WebKit runs deferred scripts before
   // a non-blocking sheet applies, so computed overflow reads visible).
   function initIslands() {
-    var tags = D.querySelectorAll('script[type="island"][src]');
-    for (var i = 0; i < tags.length; i++) armIsland(tags[i] as HTMLScriptElement);
+    var tags = D.querySelectorAll<HTMLScriptElement>('script[type="island"][src]');
+    for (var i = 0; i < tags.length; i++) armIsland(tags[i]);
   }
   function armIsland(tag: HTMLScriptElement) {
     var near = tag.dataset.near ? D.querySelector(tag.dataset.near) : null;

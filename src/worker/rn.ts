@@ -44,7 +44,7 @@ export const RN_FALLBACK = "https://open.spotify.com/playlist/4IRq9W1N2tOWHhH0O3
 export const PLAYLIST_ID_CACHE_TTL = 900;
 
 const PLAYLIST_ID = /^[0-9A-Za-z]{22}$/;
-const FALLBACK_ID = RN_FALLBACK.split("/").pop() as string;
+const FALLBACK_ID = RN_FALLBACK.slice(RN_FALLBACK.lastIndexOf("/") + 1);
 
 // The stored playlist id, or null when it is unset or not a Spotify id. A KV
 // failure THROWS: /rn/tracks and the cron report it as their own outcome.

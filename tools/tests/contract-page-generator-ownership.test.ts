@@ -28,6 +28,7 @@ async function fixture(run) {
     "pipelines/lwe/concepts.json",
     "pipelines/content/page-contract.ts",
     "tools/lib/browser-source.ts",
+    "src/worker/lib/parse.ts",
     "tools/gen-manifest.ts",
     "tools/photos/shell-data.ts",
     "tools/lib/html-raw-text.ts",
