@@ -1698,7 +1698,7 @@ The procedures moved to the [cache skill](../.claude/skills/cache/SKILL.md) on 2
 
 ### Read production signals
 
-The procedures moved to the [observe skill](../.claude/skills/observe/SKILL.md) on 2026-12-20: the homepage perf probe, the field vitals, Workers Traces (in the dashboard and in local `wrangler dev`) and the daily observability ingest budget.
+The procedures moved to the [observe skill](../.claude/skills/observe/SKILL.md) on 2026-12-20: the homepage perf probe, the field vitals, Workers Traces and the daily observability ingest budget.
 
 ### Log a deploy (bump-version.sh)
 

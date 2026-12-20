@@ -14,12 +14,18 @@ changes or a new page lands:
 
 **Easiest path: run it from the repo.** `.github/workflows/og-cards.yml` does both
 commands below on a runner and opens a PR, with an `only` input that maps to
-`OG_ONLY` so you can re-bake one card. Actions tab, "OG cards", Run workflow.
+`OG_ONLY` so you can re-bake one card:
+
+```bash
+gh api repos/oddharsh/site/actions/workflows/og-cards.yml/dispatches -f ref=main -f 'inputs[only]=<card>'
+```
+
+Leave out the `inputs[only]` field to re-bake every card.
 
 It is **dispatch-only on purpose, never scheduled.** The cards capture production
 so data-driven demos render populated, and the photo grid, the live counters and
 the routing prober are not deterministic between runs, so a nightly job would
-open a PR of changed PNGs every night that meant nothing. `dictionary-roll.yml`
+open a PR of changed JPEGs every night that meant nothing. `dictionary-roll.yml`
 can be nightly because its output is a pure function of what production serves;
 this is not that.
 
@@ -28,7 +34,7 @@ By hand:
 ```bash
 bun run og-cards                    # captures LIVE aadhar.sh (data-driven demos render populated)
 bun tools/photos/inject-og-meta.ts   # add the meta to any page missing it (idempotent)
-# then deploy — a deploy purges the edge so the refreshed card lands.
+# then commit the cards in a PR; merging releases them and purges the edge.
 ```
 
 - [`gen-og-cards.ts`](../../../tools/photos/gen-og-cards.ts) drives the installed Chrome via `playwright-core` (a
@@ -57,8 +63,8 @@ bun tools/photos/inject-og-meta.ts   # add the meta to any page missing it (idem
   `WORKER_PAGES{}` beside `HERO{}`, with their meta emitted from the page's own
   renderer instead of `inject-og-meta.ts`. `/lens` is one: its card captures a
   live scan of stripe.com, so prewarm the two Browser-Rendering caches first or
-  `networkidle` waits them out, and scope the run so the other 25 committed
-  PNGs don't get rewritten with fresh-but-equal pixels:
+  `networkidle` waits them out, and scope the run so the other 45 committed
+  JPEGs don't get rewritten with fresh-but-equal pixels:
 
   ```bash
   curl -s "https://aadhar.sh/lens/shot?url=https%3A%2F%2Fstripe.com%2F" -o /dev/null
@@ -85,7 +91,7 @@ Two variants ship because the card has two honest jobs:
 - `social-preview-desktop.png` is the LIVE homepage at 2:1, full bleed. No copy
   at all: desktop icons, the window, the taskbar, real photos. It is generated on
   demand and **deliberately not committed**: the homepage draws a random 12 of
-  158 photos per request, so every run would land a different PNG in the diff,
+  158 photos per request, so every run would land a different image in the diff,
   the same non-determinism that keeps `og-cards.yml` dispatch-only. Restore
   the generator when you want one for a talk or a post.
 
