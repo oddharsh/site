@@ -1,53 +1,14 @@
 // lens-reader.js — the Reader lens pane, loaded on demand by lens.js.
 //
-// Standalone like lens-browser.js: it redeclares esc/bytes/section rather than
-// importing them, because /lens ships no module graph and this file must be a
-// single <script src> that can arrive late or never.
+// Its formatting helpers come from lens-kit.js, the one copy the six islands share.
 //
 // The pane's job is a comparison, not a reading view. Anyone who wants to READ
 // the page can open it. What they cannot see anywhere else is how much of it a
 // reader-mode extractor throws away, and the fact that the extractor is
 // guessing. So the gap leads, the prose comes last, and every panel says whose
 // opinion it is reporting.
-function esc(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-function bytes(n) {
-  if (n == null) return "?";
-  if (n < 1024) return n + " B";
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-  return (n / 1024 / 1024).toFixed(2) + " MB";
-}
-function num(n) {
-  return String(n == null ? "?" : n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-function section(title, badge, caption, inner) {
-  return (
-    '<div class="lx-sec"><div class="lx-sec-h">' +
-    esc(title) +
-    (badge ? ' <span class="lx-badge' + (badge.kind ? " " + badge.kind : "") + '">' + esc(badge.text) + "</span>" : "") +
-    "</div>" +
-    (caption ? '<div class="lx-cap">' + esc(caption) + "</div>" : "") +
-    inner +
-    "</div>"
-  );
-}
-function kvTable(obj) {
-  var rows = "";
-  for (var k in obj) {
-    if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
-    if (obj[k] == null || obj[k] === "") continue;
-    rows += "<tr><td>" + esc(k) + "</td><td>" + esc(obj[k]) + "</td></tr>";
-  }
-  return '<table class="lx-kv">' + rows + "</table>";
-}
-function pre(text) {
-  return '<pre class="lx-pre">' + esc(text) + "</pre>";
-}
+
+import { bytes, esc, kvTable, num, pre, section } from "./lens-kit.js";
 
 var CREDIT =
   '<div class="lx-cap lx-reader-credit">Extraction by <a href="https://github.com/mozilla/readability" rel="noopener">Readability</a> ' +

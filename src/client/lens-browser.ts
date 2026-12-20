@@ -2,29 +2,8 @@
 // Loaded only when the owner asks for the rendered-browser comparison, so the
 // ordinary HTTP/Human Lens path does not pay for this optional view.
 
-// The local parse layer. Client scripts here have no shared module graph, so
-// they cannot import _worker.js/lib/parse.js; redeclaring a couple of
-// coercions is the same trade these files already make for esc().
-/* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
-     of typeof; keeping the checks here rather than at each use is the point. */
-function asRecord(v) {
-  return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
-}
-/* oxlint-enable no-restricted-syntax */
+import { asRecord, bytes, esc, kvTable, pre, section } from "./lens-kit.js";
 
-function esc(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-function bytes(n) {
-  if (n == null) return "?";
-  if (n < 1024) return n + " B";
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-  return (n / 1048576).toFixed(2) + " MB";
-}
 // Mirrors fmtTok in lens.js. A bare 87381 reads as noise in a table beside
 // "1.20 MB"; the pane's other magnitudes are all rounded, so this one is too.
 function fmtTok(n) {
@@ -32,29 +11,6 @@ function fmtTok(n) {
   if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
   if (n >= 1000) return (n / 1000).toFixed(1) + "k";
   return String(n);
-}
-function section(title, badge, caption, inner) {
-  var b = badge ? ' <span class="lx-badge ' + (badge.kind || "") + '">' + esc(badge.text) + "</span>" : "";
-  var c = caption ? '<div class="lx-cap">' + esc(caption) + "</div>" : "";
-  return '<div class="lx-sec"><div class="lx-sec-h">' + esc(title) + b + "</div>" + c + (inner || "") + "</div>";
-}
-function kvTable(obj) {
-  var keys = Object.keys(obj).filter((key) => {
-    return obj[key] != null && obj[key] !== "";
-  });
-  if (!keys.length) return '<div class="lx-none">none</div>';
-  return (
-    '<table class="lx-kv">' +
-    keys
-      .map((key) => {
-        return "<tr><td>" + esc(key) + "</td><td>" + esc(obj[key]) + "</td></tr>";
-      })
-      .join("") +
-    "</table>"
-  );
-}
-function pre(text) {
-  return '<pre class="lx-pre lx-pre-light">' + esc(text) + "</pre>";
 }
 function treeNodes(tree) {
   var n = 0;
@@ -367,20 +323,20 @@ function summary(snapshot, data) {
     "Rendered HTML",
     { text: bytes((snapshot.content || "").length) },
     "The DOM returned after Browser Run executed the page.",
-    pre(snapshot.content || "(no content)"),
+    pre(snapshot.content || "(no content)", true),
   );
   out += section(
     "Rendered Markdown",
     { text: bytes((snapshot.markdown || "").length) },
     "The browser's clean text representation.",
-    pre(snapshot.markdown || "(no Markdown)"),
+    pre(snapshot.markdown || "(no Markdown)", true),
   );
   if (tree)
     out += section(
       "Accessibility tree",
       { text: treeNodes(tree) + " nodes", kind: "ok" },
       "The browser's structured view of roles, names, states, and hierarchy.",
-      pre(JSON.stringify(tree, null, 2)),
+      pre(JSON.stringify(tree, null, 2), true),
     );
   return out;
 }

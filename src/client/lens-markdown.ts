@@ -1,8 +1,6 @@
 // lens-markdown.js — the Markdown lens pane, loaded on demand by lens.js.
 //
-// Standalone like lens-tools.js and lens-nlweb.js: it redeclares esc/section
-// rather than importing them, because /lens ships no module graph and this file
-// must be a single <script src> that can arrive late or never.
+// Its formatting helpers come from lens-kit.js, the one copy the six islands share.
 //
 // THE REPLAY LEADS AND THE CHECKLIST FOLLOWS, and the order is the argument.
 // A conformance grade answers "is this origin correct". The question somebody
@@ -17,24 +15,8 @@
 // sample goes into a <pre> as text. The agent NAMES are ours and still go
 // through the same path, because a table where some cells are trusted and some
 // are not is a table somebody edits wrongly later.
-function esc(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-function section(title, badge, caption, inner) {
-  return (
-    '<div class="lx-sec"><div class="lx-sec-h">' +
-    esc(title) +
-    (badge ? ' <span class="lx-badge' + (badge.kind ? " " + badge.kind : "") + '">' + esc(badge.text) + "</span>" : "") +
-    "</div>" +
-    (caption ? '<div class="lx-cap">' + esc(caption) + "</div>" : "") +
-    inner +
-    "</div>"
-  );
-}
+
+import { esc, section } from "./lens-kit.js";
 
 var state: any = null;
 

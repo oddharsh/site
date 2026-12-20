@@ -5,13 +5,13 @@
 // machine "lenses" (LENS_LABEL below has them all), next to a plain human read
 // and an opt-in Browser Run render. Secondary tabs, Readiness, Delta, and Vs
 // load lazily via ES dynamic import; the five opt-in action tabs (Reader, Wire,
-// Tools, NLWeb, Markdown) load their standalone islands on first click.
+// Tools, NLWeb, Markdown) load their islands on first click.
 (() => {
   "use strict";
 
-  // The local parse layer. Client scripts here have no shared module graph, so
-  // they cannot import _worker.js/lib/parse.js; redeclaring a couple of
-  // coercions is the same trade these files already make for esc().
+  // The local parse layer. Client scripts cannot import _worker.js/lib/parse.js,
+  // so the shell declares the two coercions it uses. The islands take theirs
+  // from lens-kit.js.
   /* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
      of typeof; keeping the checks here rather than at each use is the point. */
   function asRecord(v) {
@@ -855,6 +855,7 @@
       runLoaded();
       return;
     }
+    warmKit();
     import("/lens-browser.js").then(
       (m) => {
         loadedIslands.LensBrowser = m.LensBrowser;
@@ -1317,6 +1318,14 @@
     );
   }
 
+  // Every feature island imports lens-kit.js, which the browser would only
+  // discover after parsing the island: a second round trip in series before the
+  // tab can start its own request. Asking for both at once makes them parallel,
+  // and the island's import then finds the module already fetched.
+  function warmKit() {
+    import("/lens-kit.js").catch(() => {});
+  }
+
   // The five lazy tabs (Reader, Wire, Tools, NLWeb, Markdown) share one shape:
   // mark the tab busy, load its island once, run it for the scan on screen, and
   // drop any reply that lands after the next scan, so site A's result never
@@ -1377,6 +1386,7 @@
       );
     }
     if (loadedIslands[t.island]) return loaded();
+    warmKit();
     t.load().then(
       (m) => {
         loadedIslands[t.island] = m[t.island];

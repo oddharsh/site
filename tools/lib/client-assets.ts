@@ -37,7 +37,8 @@ export type Loader =
   | { via: "fetch" }
   // <prefix>"/x.css": a quoted path directly after `prefix`, a regex source.
   // Covers a static `from "/x.js"`, a keyed map entry, and `.href = "/x.css"`.
-  | { via: "after"; prefix: string };
+  // `also` lists other spellings, as import's does ("./lens-kit.js").
+  | { via: "after"; prefix: string; also?: readonly string[] };
 
 const FROM: Loader = { via: "after", prefix: "\\bfrom\\s*" };
 const IMPORT: Loader = { via: "import" };
@@ -211,6 +212,27 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     budget: { role: "optional sound synthesizer", gzipKiB: 1, brotliKiB: 1 },
     load: [IMPORT],
     loadedBy: ["public/nav.js"],
+  },
+  // The helpers the six /lens feature modules share. Each imports it by a
+  // relative specifier, so bun test and the type checker resolve the same file
+  // the browser does; that spelling is the `also`. lens.js import()s it beside
+  // each island so the two fetches overlap.
+  {
+    file: "lens-kit.js",
+    kind: "module",
+    marker: "lx-sec",
+    scope: "shell",
+    budget: { role: "shared lens island helpers", gzipKiB: 1, brotliKiB: 1 },
+    load: [{ ...FROM, also: ["./lens-kit.js"] }, IMPORT],
+    loadedBy: [
+      "public/lens.js",
+      "public/lens-browser.js",
+      "public/lens-reader.js",
+      "public/lens-wire.js",
+      "public/lens-tools.js",
+      "public/lens-nlweb.js",
+      "public/lens-markdown.js",
+    ],
   },
   // The six /lens feature modules, loaded lazily by lens.js with import().
   //
@@ -651,7 +673,7 @@ const QUOTE = "([\"'`])";
 // skips it before running a pattern. Keep the two functions together; a new
 // loader shape whose pattern can match without one of these must widen this.
 export function loaderNeedles(a: ClientAsset, loader: Loader): string[] {
-  return loader.via === "import" && loader.also?.length ? [`/${a.file}`, ...loader.also] : [`/${a.file}`];
+  return (loader.via === "import" || loader.via === "after") && loader.also?.length ? [`/${a.file}`, ...loader.also] : [`/${a.file}`];
 }
 
 // The rewrites that point one loader shape at `to`, as [pattern, replacement].
@@ -676,7 +698,9 @@ export function loaderRewrites(a: ClientAsset, loader: Loader, to: string): Arra
       return [[new RegExp(`${QUOTE}${esc(path)}${esc(loader.query)}\\1`, "g"), `$1${to}$1`]];
     case "fetch":
       return [[new RegExp(`fetch\\(${QUOTE}${esc(path)}\\1\\)`, "g"), `fetch($1${to}$1)`]];
-    case "after":
-      return [[new RegExp(`(${loader.prefix})${QUOTE}${esc(path)}\\2`, "g"), `$1$2${to}$2`]];
+    case "after": {
+      const spec = loader.also?.length ? `(?:${[path, ...loader.also].map(esc).join("|")})` : esc(path);
+      return [[new RegExp(`(${loader.prefix})${QUOTE}${spec}\\2`, "g"), `$1$2${to}$2`]];
+    }
   }
 }
