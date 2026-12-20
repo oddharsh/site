@@ -1688,82 +1688,13 @@ The procedures moved to the [og-cards skill](../.claude/skills/og-cards/SKILL.md
 
 ## Change the now-playing playlist
 
-The homepage scrapes a Spotify playlist; `playlist-id` in KV points at it. To swap it
-(this is the sequence that actually works, the `/rn/set` endpoint needs `RN_BUST_SECRET`):
-
-```bash
-NS="3cb8a107c58e47dc9244e75b33401f36"
-OLD=$(bun run wrangler kv key get --namespace-id="$NS" playlist-id --remote)   # save the current id
-bun run wrangler kv key put --namespace-id="$NS" playlist-id "<NEW_22_CHAR_ID>" --remote
-# clear the old playlist's SWR entry (the freshness stamp is its KV metadata,
-# so the value key is the only one to drop):
-bun run wrangler kv key delete --namespace-id="$NS" "tracks:${OLD}" --remote
-curl -s "https://aadhar.sh/rn/tracks" >/dev/null                       # warms tracks:<new> by scraping
-```
-- The id is the 22 chars after `/playlist/` in the share URL (drop `?si=...`).
-- **No redeploy, and this bullet used to call for one.** It read: the worker caches
-  `playlist-id` in a module variable (`_playlistId`) per warm isolate, so a redeploy
-  recycles isolates and the homepage *prerenders* the new list immediately. Both halves
-  have expired. `_playlistId` is gone and every reader now fetches the id from KV per
-  request (`playlistUrl`, `handleRnTracks`, `cronEnrichTracks` in `src/worker/rn.ts`), so
-  there is nothing warm holding a stale one. And `/` stopped prerendering the playlist
-  when `serveHomepageWithPrerenderedTracks` and `SSR_DEADLINE_MS` were deleted: the
-  document is deterministic and static, and the tracklist hydrates client-side from
-  `/rn/tracks.html`.
-- **What is left is a ten-minute stale window on one fragment, and it clears itself.**
-  `/rn/tracks.html` is in `CACHEABLE_PATHS` (`routes.ts`) under `s-maxage=600`, so a copy
-  rendered just before the swap keeps serving the old list until it ages out. A deploy
-  WOULD flush it at once, since `edgeKey` folds the worker version into the cache key,
-  but that is a full production release to save under ten minutes. Confirm the origin is
-  right rather than waiting on the cache: a query string bails `shouldUseWorkersCache`,
-  so `curl -s "https://aadhar.sh/rn/tracks.html?cb=1"` renders fresh.
-- **zsh gotcha:** brace the parameter. This used to delete a second `tracks:${OLD}:fresh` key, and bare `tracks:$OLD:fresh` triggers a zsh history modifier (`:r` etc.) that silently mangles it. The sentinel is gone; the habit is worth keeping for any key that carries a colon after a parameter.
-- One-shot alternative once you have the secret: `curl "https://aadhar.sh/rn/set?secret=$RN_BUST_SECRET&url=<playlist-url>"`.
+The procedure moved to the [playlist skill](../.claude/skills/playlist/SKILL.md) on 2026-12-20: swapping `playlist-id` in KV, clearing the old playlist's `tracks:` entry and confirming the new list serves.
 
 ---
 
 ## Bust a cache
 
-The track cache stores its freshness stamp in the value's KV metadata. Delete
-one key to discard both, using the `RN_KV` namespace declared in
-[`cloudflare.config.ts`](../cloudflare.config.ts):
-
-```bash
-NS="3cb8a107c58e47dc9244e75b33401f36"
-bun run wrangler kv key delete --namespace-id="$NS" "tracks:<id>" --remote
-```
-
-There is no `tracks:<id>:fresh` key to clear. The old directory-listing indexes
-are also retired: `/images/` and `/images/full/` redirect to `/photos`. The
-photo index and hashes are bundled with the Worker, so publishing those changes
-replaces the manifest without a KV purge.
-
-### Overwrite a full-size archive in place (`ARCHIVE_VERSION`)
-
-`/images/full/<stem>.jpg` names a slot rather than its bytes, and it is cached
-three ways: the browser (`immutable`, one year), the CDN, and the Worker's own
-`caches.default`. A Cloudflare purge, by URL or Purge Everything, does NOT evict
-`caches.default`, so an in-place R2 overwrite stays invisible until the Worker's
-cache key moves. `ARCHIVE_VERSION` in `src/worker/lib/const.ts` is that key. The
-order, as run on 2026-09-27 for the 208 scan-order rewrites:
-
-1. Upload the new bytes, same key, same content type:
-
-   ```bash
-   bun run wrangler r2 object put "aadhar-photos/<stem>.jpg" --file=<new.jpg> --content-type=image/jpeg --remote
-   ```
-
-2. Merge a PR that bumps `ARCHIVE_VERSION` and updates each stem's `size` in
-   `src/worker/photo-index.json`, then ramp it to 100%.
-3. Purge Everything once, after the ramp, so no request mid-purge re-fills the
-   CDN tier from the old version's cache.
-4. Verify on the wire. `bun run archive:gate -- --stems <stems>` reads each
-   archive's scan order from production, and a bare `curl -sI` should show the
-   new `etag` (R2's MD5 of the new bytes).
-
-Browsers that already hold a copy keep it for up to a year. That is harmless
-when the rewrite is lossless, as a scan reorder is, and it is the reason to
-prefer a new filename over an overwrite whenever the pixels change.
+The procedures moved to the [cache skill](../.claude/skills/cache/SKILL.md) on 2026-12-20: clearing the track cache and overwriting a full-size archive in place behind `ARCHIVE_VERSION`.
 
 ### Read production signals
 
