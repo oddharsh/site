@@ -23,6 +23,7 @@ const RETIRED = new Map([
   ["wrangler.jsonc", "conflict-triage lists it among the files this repo moved away from"],
   ["check-kitesurf.ts", "the lens skill points at it in git history as the Kitesurf control"],
   ["lens-inject-probe.ts", "the lens skill says to restore it from git history to re-run the async probe"],
+  ["gen-repo-card.ts", "the og-cards skill says to restore it from git history to rebuild the repo card"],
 ]);
 
 const FILE_EXTENSIONS = /\.(ts|mts|js|mjs|json|jsonc|md|sh|html|css|toml|ya?ml|lock|txt|xml|pkl|sql|rs)$/;
