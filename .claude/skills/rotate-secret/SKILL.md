@@ -5,7 +5,7 @@ description: Prepare a secret change on the aadhar.sh Worker for the owner to ru
 
 # Rotate a secret
 
-Setting a secret and moving production traffic are the owner's calls. `.claude/settings.json` denies `secret:version`, every `versions secret` command and `deploy:promote` past `--status` and `--dry-run`. Run the read-only half below, then hand the owner each command with the full version id it targets. Secret values never go in Git, a PR, a page or this conversation.
+Setting a secret and moving production traffic are the owner's calls. `.claude/settings.json` denies `secret:version`, every `versions secret` command and `deploy:promote` past `--status` and `--dry-run`. Run the read-only half below, then hand the owner each command with the full version id it targets. Secret values never go in Git, a PR, a page or this conversation. The `kv key delete ... --remote` below writes production KV and serves on the next request, so show the owner that command too and get a yes first.
 
 ## Before you set a secret
 
@@ -36,11 +36,7 @@ Review the dry-run target before moving traffic.
 
 If a branch preview is newest, don't promote: that ships its unmerged code.
 Leave the returned version unserved. Each new version copies the newest one's
-secrets, so they go live with the next production deploy. On 2026-11-28 the
-newest version was PR 1933's branch preview while production served
-`ab7189f9`; the version a `secret put` built from that preview still listed
-`WORK_CALENDAR_SLUG`, set long before the preview existed. Secret values stay
-out of Git.
+secrets, so they go live with the next production deploy.
 
 ## Change the availability calendar (`ICAL_URL`)
 
@@ -141,4 +137,4 @@ before the soonest `exp`. Either answer clears it:
   new secret with whatever code was newest, and any other release in between
   pairs it with the old public key.
   The handler also allows exactly one Ed25519 key, so this is a hard cut rather
-  than the draft's overlap of old and new keys.
+  than the overlap of old and new keys that the Web Bot Auth draft allows.

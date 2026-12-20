@@ -1,11 +1,11 @@
 ---
 name: observe
-description: Read what production aadhar.sh is doing from its signals. Covers the homepage perf probe and field vitals in Analytics Engine, Workers Traces in the dashboard and in local wrangler dev, and the daily observability ingest budget. Use on "is it slow", "read the vitals", "LCP regressed", "read a trace", "why was that /lens scan slow", "did the cron run", "is serendipity syncing", "are we near the log cap".
+description: Read what production aadhar.sh is doing from its signals. Covers the homepage perf probe and field vitals in Analytics Engine, Workers Traces in the dashboard, and the daily observability ingest budget. Use on "is it slow", "read the vitals", "LCP regressed", "read a trace", "why was that /lens scan slow", "did the cron run", "is serendipity syncing", "are we near the log cap".
 ---
 
 # Observe
 
-Each section below answers one question about production. The Analytics Engine queries need a token with Account Analytics: Read. A cloud session has none, so run `bun run observe:check` and `bun run vitals:report` where a token exists, or hand the owner the query. The local trace recipe needs no token.
+Each section below answers one question about production. The Analytics Engine queries go through `bun run cf`, which needs a cf login (`bun run cf auth login`) or `CLOUDFLARE_API_TOKEN` with Account Analytics: Read. Check with `bun run vitals:report` first: if it fails on auth, hand the owner the query instead of guessing at numbers.
 
 ## Read the homepage perf probe
 The cron in [`src/worker/perf-probe.ts`](../../../src/worker/perf-probe.ts) times the
@@ -17,12 +17,10 @@ and `double4` are `-1` because those old homepage spans are no longer measured.
 
 The total can be partial when one handler throws; it is not browser load time
 or synchronous CPU time. Both handlers throwing produces no row. Query the
-series with the token `/ledger` falls back to (the Worker itself reads through
-the `ANALYTICS` binding, which a workstation cannot use):
+series through the cf CLI (the Worker itself reads through the `ANALYTICS`
+binding, which a workstation cannot use):
 ```bash
-curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/analytics_engine/sql" \
-  -H "Authorization: Bearer $ANALYTICS_READ_TOKEN" \
-  -d "SELECT timestamp, double1 AS assets, double2 AS tracks, double3 AS alt,
+bun run cf analytics-engine sql query --body "SELECT timestamp, double1 AS assets, double2 AS tracks, double3 AS alt,
       double4 AS counter, double5 AS total, blob1 AS deadlined, blob2 AS version
       FROM aadhar_perf_probe WHERE timestamp > NOW() - INTERVAL '2' DAY
       ORDER BY timestamp DESC FORMAT JSON"
@@ -40,13 +38,10 @@ the Worker version, `double1` the value (milliseconds for LCP and INP, unitless
 for CLS). A view with no interaction has no INP row. `bun run vitals:report` prints the p75 per page and metric over the last 28
 days beside Core Web Vitals' own lines (LCP 2.5 s, INP 200 ms, CLS 0.1) and
 exits 1 when a page with at least 20 views is past one; `--versions` splits it
-by release and `--days N` moves the window. It needs a token with Account
-Analytics: Read (`CLOUDFLARE_API_TOKEN`, else wrangler's login). The query it
-runs, for when you want it by hand:
+by release and `--days N` moves the window. The query it runs, for when
+you want it by hand:
 ```bash
-curl -s "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/analytics_engine/sql" \
-  -H "Authorization: Bearer $ANALYTICS_READ_TOKEN" \
-  -d "SELECT blob1 AS metric, quantileWeighted(0.75)(double1, _sample_interval) AS p75,
+bun run cf analytics-engine sql query --body "SELECT blob1 AS metric, quantileWeighted(0.75)(double1, _sample_interval) AS p75,
       sum(_sample_interval) AS views
       FROM aadhar_vitals WHERE timestamp > NOW() - INTERVAL '28' DAY
       GROUP BY metric FORMAT JSON"
@@ -63,7 +58,7 @@ in the dashboard: **Workers & Pages -> aadhar-sh -> Observability -> Traces**.
 Every outbound fetch, binding call, and handler invocation is auto-instrumented;
 the named spans on top come from `src/worker/lib/trace.ts`, and their names and attributes are declared in `src/worker/lib/span-vocabulary.ts`.
 
-The queries worth knowing, because each one used to be unanswerable:
+The queries worth knowing:
 - **"why was that /lens scan slow"** — open a `route /lens/fetch` trace and read
   `lens.discovery`. Its ~28 child fetches are named by URL, so the straggling
   well-known file identifies itself. Note `lens.inspect.fetch` is what the JSON's
@@ -102,57 +97,11 @@ bun run wrangler:site tail aadhar-sh --format json | grep -o '"cpuTime":[0-9]*'
 The site entrypoint [`src/worker/index.ts`](../../../src/worker/index.ts) injects the
 runtime tracer into `src/worker/lib/trace.ts` (cal and serendipity open their
 spans through it too), so the helper can also load under Node.
-That injection runs at module scope, and workerd loads that module locally too,
-which is why the next section works with no setup at all.
 
-## Read a trace locally (wrangler dev, no deploy)
-
-**This section replaces a claim that was true until 2026-08-04 and is not any
-more.** It used to say local `wrangler dev` reports `span.isTraced === false` and
-records nothing. Cloudflare shipped OpenTelemetry traces in local dev that day;
-Wrangler 4.118.0 already has it, and there is nothing to install, enable, or bump.
-
-```bash
-bun run dev -- --port 8799
-curl -s localhost:8799/photos/grid.html > /dev/null      # make some spans
-
-# the named spans, newest first
-curl -s -X POST localhost:8799/cdn-cgi/local/explorer/api/local/observability/query \
-  -H 'content-type: application/json' \
-  -d '{"sql":"SELECT name, duration_ms, json(attributes) FROM spans WHERE kind = ? ORDER BY start_ms DESC LIMIT 20","params":["span"]}'
-```
-
-The body is `{sql, params}`, one read-only SELECT/WITH, 10000 rows max, `?`
-placeholders rather than interpolation. `attributes` is JSONB, so read it back
-through `json(attributes)`. The schema is `spans(trace_id, span_id, parent_id,
-service, name, kind, start_ms, duration_ms, outcome, error, attributes)` plus a
-`logs` table correlated by `trace_id`; `parent_id IS NULL` marks a root
-invocation span, and `duration_ms` is NULL while a span is still open.
-
-`GET /cdn-cgi/explorer/api` returns the whole OpenAPI schema. Traces are one part
-of it: the Local Explorer also exposes local KV, D1, R2, Durable Object and
-Workflow state, which is a faster way to answer "what is actually in the local
-namespace" than a wrangler subcommand per binding.
-
-Verified output from that exact recipe, 2026-08-04:
-
-```
-route /photos/grid.html | 0 ms | {"route.template":"/photos/grid.html","route.kind":"exact",...}
-home.grid.manifest      | 0 ms | {}
-home.grid.render        | 0 ms | {"home.grid.served":true,"home.grid.pool_size":158,"home.grid.alt_known":158}
-route /photos           | 8 ms | {"route.template":"/photos","route.kind":"exact",...}
-```
-
-**The 0ms rule above holds locally, and that is the one thing worth checking your
-intuition against.** The reasonable guess is that local dev, with no Spectre
-mitigation to worry about, would finally measure the synchronous work. It does
-not: `home.grid.render` reads 0 locally too, having just built a 158-photo pool.
-Local spans buy you the tree and the attributes, not CPU. `route /photos` reads 8
-ms because it spans real I/O.
-
-What this changes day to day: a new span's NAME and ATTRIBUTES can be checked
-before it ships. Previously the cheapest way to find out whether a span was
-usefully named was to deploy it and open the dashboard.
+Traces are production-only. `bun run dev` runs bare workerd, which has no
+Local Explorer: `/cdn-cgi/local/explorer/...` returns 404 there (checked
+2026-12-20). Check a new span's name and attributes on a branch preview
+instead.
 
 ## Read the observability event budget
 
