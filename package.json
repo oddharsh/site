@@ -111,7 +111,7 @@
     "@cloudflare/build-output-utils": "1.0.4",
     "@cloudflare/config": "1.3.0",
     "@jridgewell/sourcemap-codec": "1.6.0",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "acorn": "8.19.2",
     "amaro": "2.0.1",
     "av2-tone": "github:oddharsh/av2-tone#462f9ca175a5e4f9c1640ed6d8a47266e2590418",
