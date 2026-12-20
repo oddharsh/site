@@ -229,7 +229,11 @@ const report = (name, ok, detail) => {
       /* already decoded upstream */
     }
     const uad = res.headers.get("use-as-dictionary") || "";
-    report("page dictionary offered", uad === `match="${PAGE_FAMILY_MATCH}", match-dest=("document")`, `${offered} ${raw.length} B, uad=${uad || "(absent)"}`);
+    report(
+      "page dictionary offered",
+      uad === `match="${PAGE_FAMILY_MATCH}", match-dest=("document" "")`,
+      `${offered} ${raw.length} B, uad=${uad || "(absent)"}`,
+    );
     const r = await get("https://aadhar.sh/garage/resample", b64(raw));
     const ce = r.headers.get("content-encoding");
     report("page html (resample)", ce === "dcz", ce === "dcz" ? `ce=dcz vs ${offered}` : `ce=${ce} — the deployed /pd/ deltas may predate this dictionary`);

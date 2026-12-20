@@ -32,6 +32,7 @@
 // pages, same committed file, same choice. The build stays a pure function of
 // the tree; it just reads one more committed input.
 
+import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { brotliCompressSync, brotliDecompressSync, constants as zc } from "node:zlib";
@@ -40,6 +41,11 @@ import { familyDictionaryName, parseFamilyDictionary } from "../../src/worker/li
 import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 export const FAMILY_DICT_DIR = "src/dict/f-dict";
+// The dictionary the last roll replaced. Browsers that fetched it still hold it, so
+// the build ships the current one as a delta against it (and against the committed
+// one while a fresh corpus ships), at /ad/page-family.<hash8>.<tag>.dcz. One slot:
+// a browser two re-mints behind pays the full fetch, as everyone did before.
+export const FAMILY_PREVIOUS = "previous";
 export const FAMILY_DICT_SIZE = 65_536;
 // The committed dictionary ships while its family tier is within this fraction
 // of the fresh derivation's. See the header for the arithmetic behind the number.
@@ -61,7 +67,8 @@ export type CommittedFamily = { bytes: Buffer; hash8: string; name: string };
 // Anything else that is not exactly one well-formed file is a hard error,
 // because the alternative is a build that quietly picks one of two.
 export async function readCommittedFamily(dir = FAMILY_DICT_DIR): Promise<CommittedFamily | null> {
-  const names = (await readdir(dir).catch(() => [] as string[])).filter((n) => !n.startsWith("."));
+  const entries = await readdir(dir, { withFileTypes: true }).catch((): Dirent[] => []);
+  const names = entries.filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name);
   if (!names.length) return null;
   if (names.length > 1) {
     throw new Error(`${dir}: expected at most one committed family dictionary, found ${names.length}: ${names.join(", ")}`);
@@ -83,17 +90,26 @@ export async function readCommittedFamily(dir = FAMILY_DICT_DIR): Promise<Commit
   return { bytes, hash8: actual, name };
 }
 
-// Write ONE committed dictionary, replacing whatever was there. Stored brotli'd
-// like the p-dict snapshots: build input only, never served, and the raw bytes
-// round-trip exactly.
+// The dictionary the last roll replaced, or null. Same rules as the committed one.
+export const readPreviousFamily = (dir = FAMILY_DICT_DIR) => readCommittedFamily(`${dir}/${FAMILY_PREVIOUS}`);
+
+// Write ONE committed dictionary, replacing whatever was there and keeping what it
+// replaced in previous/. Stored brotli'd like the p-dict snapshots: build input
+// only, never served, and the raw bytes round-trip exactly.
 export async function writeCommittedFamily(bytes: Uint8Array, dir = FAMILY_DICT_DIR): Promise<string> {
+  const replaced = await readCommittedFamily(dir);
+  if (replaced && replaced.hash8 !== hash8(bytes)) await writeOneFamily(replaced.bytes, `${dir}/${FAMILY_PREVIOUS}`);
+  return writeOneFamily(bytes, dir);
+}
+
+async function writeOneFamily(bytes: Uint8Array, dir: string): Promise<string> {
   if (bytes.length !== FAMILY_DICT_SIZE) {
     throw new Error(`refusing to commit a ${bytes.length} B family dictionary; the build derives ${FAMILY_DICT_SIZE}`);
   }
   await mkdir(dir, { recursive: true });
   const name = familyFileName(bytes);
-  for (const stale of await readdir(dir)) {
-    if (stale !== name && !stale.startsWith(".")) await rm(`${dir}/${stale}`, { force: true });
+  for (const stale of await readdir(dir, { withFileTypes: true })) {
+    if (stale.isFile() && stale.name !== name && !stale.name.startsWith(".")) await rm(`${dir}/${stale.name}`, { force: true });
   }
   await writeFile(
     `${dir}/${name}`,

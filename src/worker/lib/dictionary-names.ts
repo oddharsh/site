@@ -14,6 +14,7 @@
 //   /a/<base>.<hash8>.<ext>             a content-hashed shell asset
 //   /a/page-family.<hash8>.dict         the site-page family dictionary
 //   /ad/<base>.<hash8>.<tag64>.dcz      a shell asset's delta against one dictionary
+//   /ad/page-family.<hash8>.<tag64>.dcz the family dictionary's delta against an older one
 //   /pd/<slug>.<tag64>.dcz              a page's delta against one dictionary
 //   <slug>.<tag16>.html.br              a committed page snapshot (src/dict/p-dict)
 //
@@ -101,6 +102,17 @@ export function shellDeltaPath(pathname: string, tag: string): string | null {
   if (!pathname.startsWith("/a/")) return null;
   const asset = parseShellAsset(pathname.slice("/a/".length));
   return asset ? `/ad/${shellDeltaName(asset, tag)}` : null;
+}
+
+// The family dictionary's delta against an older family dictionary a browser holds:
+// the shell grammar with `page-family` as the base, so /ad/ keeps one name shape.
+export const familyDeltaName = (hash8: string, tag: string): string => shellDeltaName({ base: "page-family", hash8 }, tag);
+
+// The reader's half: /a/page-family.<hash8>.dict -> /ad/page-family.<hash8>.<tag>.dcz.
+export function familyDeltaPath(pathname: string, tag: string): string | null {
+  if (!pathname.startsWith("/a/")) return null;
+  const hash8 = parseFamilyDictionary(pathname.slice("/a/".length));
+  return hash8 ? `/ad/${familyDeltaName(hash8, tag)}` : null;
 }
 
 // slug: the asset path with separators folded, so it survives as one filename

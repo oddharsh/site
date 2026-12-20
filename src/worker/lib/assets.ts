@@ -3,7 +3,7 @@
 
 import { forMethod, wantsMarkdown } from "./http.ts";
 import { notModifiedIfFresh } from "./cache.ts";
-import { pageDeltaPaths, parseFamilyDictionary, shellDeltaPath, tagFromAvailableDictionary } from "./dictionary-names.ts";
+import { familyDeltaPath, pageDeltaPaths, parseFamilyDictionary, shellDeltaPath, tagFromAvailableDictionary } from "./dictionary-names.ts";
 
 type AssetOptions = {
   notFoundBody?: BodyInit | null;
@@ -144,8 +144,17 @@ const shellType = (pathname: string, ext: string) => (SPECULATION_RULES_FILE.tes
 const identityOpts = (pathname: string): AssetOptions => (SPECULATION_RULES_FILE.test(pathname) ? { headers: { "content-type": SPECULATION_RULES_TYPE } } : {});
 
 // Which of those may travel the SHARED-DICTIONARY path (the `use-as-dictionary` offer
-// and the dcz delta): js, css and, since 2026-09-26, svg. The family .dict stays off,
-// being the dictionary rather than something one compresses.
+// and the dcz delta): js, css, since 2026-09-26 svg, and since 2026-12-20 the family
+// .dict, whose new version arrives as a delta against the one a browser holds.
+//
+// The family .dict sat off until a probe showed how Chrome fetches it. A page's
+// Link rel="compression-dictionary" fetch goes out as Sec-Fetch-Dest: empty, so the
+// old document-only offer meant no browser ever sent a hash on it. With "" in the
+// offer, Chrome sent the previous version's hash, took the dcz and registered the
+// decoded bytes, and a delta built against the wrong dictionary failed to register
+// (Chrome 159 and Canary 162 over http://localhost, 2026-12-20). Replaying four
+// committed re-mints, the delta was 7,225 to 17,489 B against 14,846 to 19,521 B of
+// q11 brotli, so 2.0 to 9.4 KB off each returning visitor's re-mint fetch.
 //
 // svg sat out from July to 2026-09-26 because of one incident: when #114 turned the
 // icon sprite into an <img>, the next deploy blanked the 12 taskbar and tray icons for
@@ -174,7 +183,7 @@ const identityOpts = (pathname: string): AssetOptions => (SPECULATION_RULES_FILE
 // http://localhost rather than production's h2/h3 through Cloudflare, so a json
 // entry here would still owe the canary svg got. The number to revisit is a
 // hashed json that changes most releases with a small delta.
-const DICTIONARY_TYPES = { js: 1, css: 1, svg: 1 };
+const DICTIONARY_TYPES = { js: 1, css: 1, svg: 1, dict: 1 };
 
 // Offer the shell's own bytes as a compression dictionary for future /a/ requests
 // (RFC 9842). This is what makes a Chromium client send `Available-Dictionary` back, which
@@ -222,7 +231,17 @@ const shellOffer = (pathname, ext) => {
 // `hasRegExpGroups` is false, as RFC 9842 requires.
 export const PAGE_FAMILY_MATCH = "/:sitewide_html_dictionary_preferred_over_uncaptured_exact_page_snapshots*/*";
 const pageFamilyOffer = (pathname) =>
-  pathname.startsWith("/a/") && parseFamilyDictionary(pathname.slice("/a/".length)) ? `match="${PAGE_FAMILY_MATCH}", match-dest=("document")` : null;
+  pathname.startsWith("/a/") && parseFamilyDictionary(pathname.slice("/a/".length)) ? `match="${PAGE_FAMILY_MATCH}", match-dest=("document" "")` : null;
+// The family dictionary offers itself for documents AND for "", the destination of the
+// Link fetch that brings its successor (DICTIONARY_TYPES has the measurement). The cost:
+// every same-origin fetch() now names the family hash too, and gets plain bytes back
+// unless it asked for a page.
+// RFC 9218 urgency 7 for the family dictionary, on the br and the dcz answer alike;
+// servePrecompressedShell has the reasoning.
+const deprioritizeFamily = (headers: Headers, ext: string) => {
+  if (ext === "dict") headers.set("priority", "u=7");
+};
+const dictionaryOffer = (pathname, ext) => (ext === "dict" ? pageFamilyOffer(pathname) : shellOffer(pathname, ext));
 const pageOffer = (pathname) => (pathname.length < PAGE_FAMILY_MATCH.length ? `match="${pathname}", match-dest=("document")` : null);
 
 // Can the BROWSER keep an offer made on a response with this cache-control?
@@ -342,7 +361,7 @@ async function serveDictionaryDelta(url, ext, request, env) {
   if (!tag) return null;
 
   // /a/<base>.<hash8>.<ext> -> /ad/<base>.<hash8>.<tag>.dcz
-  const deltaPath = shellDeltaPath(url.pathname, tag);
+  const deltaPath = ext === "dict" ? familyDeltaPath(url.pathname, tag) : shellDeltaPath(url.pathname, tag);
   if (!deltaPath) return null;
   let res;
   try {
@@ -373,7 +392,9 @@ async function serveDictionaryDelta(url, ext, request, env) {
   headers.set("vary", "accept-encoding, available-dictionary");
   // Keep offering the shell as a dictionary, so a client that just delta-updated adopts
   // the new bytes and the chain continues on the next deploy.
-  headers.set("use-as-dictionary", shellOffer(url.pathname, ext));
+  const offer = dictionaryOffer(url.pathname, ext);
+  if (offer) headers.set("use-as-dictionary", offer);
+  deprioritizeFamily(headers, ext);
   headers.delete("etag"); // described the .dcz file, not this resource
   return new Response(res.body, { status: 200, headers, encodeBody: "manual" });
 }
@@ -486,17 +507,13 @@ export async function servePrecompressedShell(request, env, url: URL) {
   // override there could only demote something the parser is waiting on.
   // Nothing on the wire reports whether the override took, so this is set on
   // the argument rather than on a measurement (roadmap, 2026-09-02).
-  if (ext === "dict") headers.set("priority", "u=7");
+  deprioritizeFamily(headers, ext);
   // Only offer a type we are willing to answer with a delta. Offering anything else
   // would teach Chromium to send Available-Dictionary for it and then get plain br
   // anyway: wasted storage on the client and a header we deliberately ignore.
-  if (onDictionaryPath) {
-    headers.set("use-as-dictionary", shellOffer(url.pathname, ext));
-  } else {
-    const familyOffer = pageFamilyOffer(url.pathname);
-    if (familyOffer) headers.set("use-as-dictionary", familyOffer);
-    else headers.delete("use-as-dictionary");
-  }
+  const offer = onDictionaryPath ? dictionaryOffer(url.pathname, ext) : null;
+  if (offer) headers.set("use-as-dictionary", offer);
+  else headers.delete("use-as-dictionary");
   // The URL is content-addressed, so these bytes never change identity. Vary still
   // has to name accept-encoding: the same URL answers with br or identity depending
   // on the request, and a shared cache must not serve one to a client that asked for
