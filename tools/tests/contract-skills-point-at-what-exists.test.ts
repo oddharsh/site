@@ -19,7 +19,11 @@ const SKILL_ROOTS = [".claude/skills/", "public/.well-known/agent-skills/"];
 
 // Filenames the skills name as where something USED to live. Each must stay
 // absent from the repo and still be mentioned, or this entry goes.
-const RETIRED = new Map([["wrangler.jsonc", "conflict-triage lists it among the files this repo moved away from"]]);
+const RETIRED = new Map([
+  ["wrangler.jsonc", "conflict-triage lists it among the files this repo moved away from"],
+  ["check-kitesurf.ts", "the lens skill points at it in git history as the Kitesurf control"],
+  ["lens-inject-probe.ts", "the lens skill says to restore it from git history to re-run the async probe"],
+]);
 
 const FILE_EXTENSIONS = /\.(ts|mts|js|mjs|json|jsonc|md|sh|html|css|toml|ya?ml|lock|txt|xml|pkl|sql|rs)$/;
 
