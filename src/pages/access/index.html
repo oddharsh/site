@@ -1080,7 +1080,7 @@ footer{margin-top:22px;padding-top:9px;border-top:1px solid var(--shadow);font-s
     phantom: '<g class="gl gl-ghost"><circle cx="6" cy="6" r="5.4"/></g>',
   };
   const chip = (st) =>
-    `<g class="s-${st}"><rect class="chip" x="0" y="1.5" width="13" height="10" rx="1"/><rect class="chip-in" x="2.6" y="4" width="7.8" height="5.5"/><path class="chip" d="M3 0h1.2v1.6H3zm5.8 0H10v1.6H8.8zM3 11.4h1.2V13H3zm5.8 0H10V13H8.8z"/></g>`;
+    `<g class="s-${esc(st)}"><rect class="chip" x="0" y="1.5" width="13" height="10" rx="1"/><rect class="chip-in" x="2.6" y="4" width="7.8" height="5.5"/><path class="chip" d="M3 0h1.2v1.6H3zm5.8 0H10v1.6H8.8zM3 11.4h1.2V13H3zm5.8 0H10V13H8.8z"/></g>`;
 
   const wrapName = (n) => {
     const lines = [""];
@@ -1171,7 +1171,7 @@ footer{margin-top:22px;padding-top:9px;border-top:1px solid var(--shadow);font-s
       }
     }
     for (const n of list) {
-      const cls = `dev st-${n.status}${selected === n.id ? " sel" : ""}${injecting && n.junction ? " junction" : ""}`;
+      const cls = `dev st-${esc(n.status)}${selected === n.id ? " sel" : ""}${injecting && n.junction ? " junction" : ""}`;
       const label = `${n.name}. ${n.state}, ${n.seenLab}${n.blocker ? ". In the way: " + n.blocker : ""}${n.bet ? ". Bet: " + n.bet : ""}`;
       s += `<g class="${cls}" data-id="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(label)}"><rect class="box" x="${n.x}" y="${n.y}" width="${NODE_W}" height="${NODE_H}" rx="2"/><g transform="translate(${n.x + 7},${n.y + 7})">${chip(n.status)}</g>${GLYPHS[n.status] ? `<g transform="translate(${n.x + NODE_W - 19},${n.y + 6})">${GLYPHS[n.status]}</g>` : ""}${wrapName(n)}<text class="sub" x="${n.x + 7}" y="${n.y + NODE_H - 6}">${esc(n.seenLab)}</text></g>`;
     }
