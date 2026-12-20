@@ -1176,6 +1176,7 @@ window.__horizonCaps = (() => {
     "tc39-trio": () => typeof Math.sumPrecise === "function" && typeof Map.prototype.getOrInsert === "function" && typeof Iterator !== "undefined" && typeof Iterator.concat === "function",
     "using-decl": () => typeof DisposableStack === "function" && typeof Symbol.dispose === "symbol",
     "iter-2027": () => typeof Iterator !== "undefined" && typeof Iterator.zip === "function",
+    "atomics-pause": () => typeof Atomics !== "undefined" && typeof Atomics.pause === "function",
     "focus-visible-opt": () => { let seen = false; document.createElement("button").focus({ get focusVisible() { seen = true; return false; } }); return seen; },
     "paint-time": () => { const e = performance.getEntriesByType("paint")[0]; return !!(e && "paintTime" in e); },
     "content-type-rt": () => { const e = performance.getEntriesByType("resource")[0]; return !!(e && "contentType" in e); },
@@ -4333,6 +4334,39 @@ navigation.addEventListener("navigate", (e) =&gt; {
       <p class="unsupported">No <code>Iterator.zip</code> here; the output lists what's missing.</p>
     </section>
 
+    <!-- ───────────────────── Atomics.pause ───────────────────── -->
+    <section class="demo" id="atomics-pause" data-cap="atomics-pause">
+      <h2>
+        <span>Atomics.pause <span class="mono">/ a spin-wait hint</span></span>
+        <span class="stat cross">ES2027 &middot; Chrome 133 &middot; FF 137 &middot; Safari 18.4</span>
+      </h2>
+      <p class="note">
+        <code>Atomics.pause()</code> tells the CPU that this thread is spinning on a
+        lock, the hint x86 spells <code>PAUSE</code>, so a short wait burns less power
+        and leaves more of the core to its sibling hyperthread. It
+        returns <code>undefined</code> and never blocks. An integer argument hints at
+        how many times the loop has spun already; anything else throws a
+        <code>TypeError</code>.
+      </p>
+      <p class="note">
+        TC39 lists it for ECMAScript&nbsp;2027. MDN's compat data (read 2026-12-20)
+        has it in Chrome&nbsp;133, Firefox&nbsp;137, and Safari&nbsp;18.4, plus
+        Node&nbsp;24 and Deno&nbsp;2.2, and Bun&nbsp;1.5 ran it here. It doesn't need
+        a <code>SharedArrayBuffer</code>, so this button runs it on a page that isn't
+        cross-origin isolated:
+      </p>
+      <p><button class="xp-button" id="pause-go">Call it 3 ways</button></p>
+      <pre class="out" id="pause-out">press the button</pre>
+      <p class="replaces">
+        On the site: none, and none planned. A spin loop only pays off when another
+        thread can flip the value it's waiting on, which takes shared memory. As the
+        <a href="#iframe-coi">isolation card</a> says, we send neither COOP nor COEP,
+        and 0 files in <code>src/client</code> or <code>src/worker</code> touch
+        <code>Atomics</code>. All 3 engines ship it, so it's past this page's bar.
+      </p>
+      <p class="unsupported">No <code>Atomics.pause</code> here, so the demo can't run.</p>
+    </section>
+
     <!-- ───────────────────── image-rendering: crisp-edges ───────────────────── -->
     <section class="demo" id="crisp-edges" data-cap="crisp-edges">
       <h2>
@@ -6292,7 +6326,18 @@ navigation.addEventListener("navigate", (e) =&gt; {
         <code>fromLiteral</code> test that no browser ships yet. Chrome&nbsp;162 opens an
         <a href="https://chromestatus.com/feature/5199775795380224" rel="external">origin trial</a>
         that lets <code>&lt;iframe csp&gt;</code> require Trusted Types inside an embedded
-        document. Ask this browser which type each sink takes:
+        document.
+      </p>
+      <p class="note">
+        Under the same directive, <code>eval()</code> and <code>new Function()</code>
+        accept a <code>TrustedScript</code> and reject a plain string. The JavaScript half
+        of that,
+        <a href="https://github.com/tc39/proposal-dynamic-code-brand-checks" rel="external">dynamic code brand checks</a>,
+        gives the host the object as well as its string, so the browser can see where the
+        code came from. TC39 finished it for ECMAScript&nbsp;2027. On 2026-12-20, WPT's 15
+        <code>trusted-types/eval*</code> files passed 202 of 202 subtests in
+        Firefox&nbsp;162, 194 in Safari&nbsp;27.3, and 191 in Chrome&nbsp;159.
+        Ask this browser which type each sink takes:
       </p>
       <p><button class="xp-button" id="ic-tt-go" type="button">Read the sink map</button></p>
       <div class="ic-out" id="ic-tt-out">Click to query trustedTypes for 4 sinks.</div>
@@ -7773,6 +7818,17 @@ navigation.addEventListener("navigate", (e) =&gt; {
         lines.push("[1..5].values().chunks(2)  -> " + show([1, 2, 3, 4, 5].values().chunks(2)), "[1..5].values().windows(2) -> " + show([1, 2, 3, 4, 5].values().windows(2)));
       } else lines.push("chunks/windows: not in this browser");
       $("iter-out").textContent = lines.join("\n");
+    });
+
+    on("pause-go", () => {
+      if (typeof Atomics === "undefined" || typeof Atomics.pause !== "function") { $("pause-out").textContent = "Atomics.pause: not in this browser"; return; }
+      const lines = ["Atomics.pause()    -> " + Atomics.pause(), "Atomics.pause(8)   -> " + Atomics.pause(8)];
+      try { Atomics.pause(1.5); lines.push("Atomics.pause(1.5) -> returned, but the spec says it throws"); }
+      catch (e) { lines.push("Atomics.pause(1.5) -> " + e.name + "   (the hint must be an integer)"); }
+      const start = performance.now();
+      for (let i = 0; i < 1e6; i++) Atomics.pause();
+      lines.push("", "1,000,000 calls took " + (performance.now() - start).toFixed(1) + " ms");
+      $("pause-out").textContent = lines.join("\n");
     });
 
     const sarOut = $("sar-out");
