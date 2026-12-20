@@ -67,9 +67,11 @@ const TABLE = "webmentions";
 // page stopped linking here, and the row stays so a slower, older send of the
 // same pair can't write over it (received_at orders them; see processMention).
 type MentionStatus = "pending" | "approved" | "declined" | "retracted";
-let ensured = false;
+// Keyed by binding: one isolate holds one D1, but bun test runs every file in
+// one process, each with its own database (issue 2333).
+const ensured = new WeakSet();
 async function ensureTable(db) {
-  if (ensured) return;
+  if (ensured.has(db)) return;
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS ${TABLE} (
@@ -88,7 +90,7 @@ async function ensureTable(db) {
     )`,
     )
     .run();
-  ensured = true;
+  ensured.add(db);
 }
 
 // A mention is identified by (source, target), so a re-send updates the existing

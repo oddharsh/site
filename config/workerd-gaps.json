@@ -102,5 +102,30 @@
     "cause": "workerd",
     "why": "under new_module_registry, process.cwd() reads / at the top level of a dynamically imported module (/bundle everywhere else), so a top-level relative read or existsSync misses",
     "link": "https://github.com/cloudflare/workerd/issues/8786"
+  },
+  {
+    "test": "src/worker/tests/contract-webmention-a-stale-send-cannot-undo-a-retraction.test.ts :: a send that saw no link can't retract a mention a newer send stored",
+    "cause": "lane",
+    "why": "the test fakes D1 with SQLite and skips when it can't open one; workerd's node:sqlite refuses new DatabaseSync"
+  },
+  {
+    "test": "src/worker/tests/contract-webmention-a-stale-send-cannot-undo-a-retraction.test.ts :: a send verified before the link was removed can't store the mention after the retraction",
+    "cause": "lane",
+    "why": "the test fakes D1 with SQLite and skips when it can't open one; workerd's node:sqlite refuses new DatabaseSync"
+  },
+  {
+    "test": "src/worker/tests/contract-webmention-a-stale-send-cannot-undo-a-retraction.test.ts :: an approved mention whose link is removed doesn't come back as pending from a stale send",
+    "cause": "lane",
+    "why": "the test fakes D1 with SQLite and skips when it can't open one; workerd's node:sqlite refuses new DatabaseSync"
+  },
+  {
+    "test": "src/worker/tests/contract-webmention-a-stale-send-cannot-undo-a-retraction.test.ts :: a retracted mention linked again goes back to pending and mails again, and its old link answers 404 meanwhile",
+    "cause": "lane",
+    "why": "the test fakes D1 with SQLite and skips when it can't open one; workerd's node:sqlite refuses new DatabaseSync"
+  },
+  {
+    "test": "src/worker/tests/contract-webmention-a-stale-send-cannot-undo-a-retraction.test.ts :: a retraction clears tombstones older than ten minutes and keeps newer ones",
+    "cause": "lane",
+    "why": "the test fakes D1 with SQLite and skips when it can't open one; workerd's node:sqlite refuses new DatabaseSync"
   }
 ]
