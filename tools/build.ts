@@ -22,7 +22,15 @@ import { dirname, resolve } from "node:path";
 import { constants as zlibConstants, zstdCompressSync } from "node:zlib";
 import { engineVersions } from "spokeshave";
 import site, { WORKER_SOURCE } from "../cloudflare.config.ts";
-import { familyDictionaryName, pageDeltaName, pageSlug, parsePageSnapshot, parseShellAsset, shellDeltaName } from "../src/worker/lib/dictionary-names.ts";
+import {
+  familyDeltaName,
+  familyDictionaryName,
+  pageDeltaName,
+  pageSlug,
+  parsePageSnapshot,
+  parseShellAsset,
+  shellDeltaName,
+} from "../src/worker/lib/dictionary-names.ts";
 import { taskRow } from "../src/worker/lib/explorer.ts";
 import { buildCache, buildCacheEnabled } from "./lib/build-cache.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
@@ -31,7 +39,7 @@ import { clientScriptProblems, minifiedScripts, minifyInput, shellRankedFiles } 
 import { parseCss } from "./lib/css-parse.ts";
 import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
 import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
-import { chooseFamilyDictionary, FAMILY_REPORT, hash8, readCommittedFamily } from "./lib/page-family.ts";
+import { chooseFamilyDictionary, FAMILY_REPORT, hash8, readCommittedFamily, readPreviousFamily } from "./lib/page-family.ts";
 import { copyServedTree } from "./lib/served-tree.ts";
 import { taskbarFloors } from "./lib/taskbar-floor.ts";
 import { routeOf, twinLinkProblems } from "./lib/twin-links.ts";
@@ -405,6 +413,8 @@ await compressPagesAndDeltas(OUT, "src/dict/p-dict", brotliQ11, zstdBatch, io, {
   pageSlug: (page) => pageSlug(page),
   pageDeltaName: (slug, tag) => pageDeltaName(slug, tag),
   readCommittedFamily: () => readCommittedFamily(),
+  readPreviousFamily: () => readPreviousFamily(),
+  familyDeltaName: (hash, tag) => familyDeltaName(hash, tag),
   chooseFamilyDictionary: (opts) => chooseFamilyDictionary(opts),
   familyNameFor: (dictionary) => familyDictionaryName(hash8(dictionary)),
   familyReportPath: FAMILY_REPORT,

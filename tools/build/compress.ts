@@ -140,6 +140,8 @@ export async function compressPagesAndDeltas(
     pageSlug: (page: string) => string;
     pageDeltaName: (slug: string, tag: string) => string;
     readCommittedFamily: () => Promise<{ name: string; hash8: string; bytes: Buffer } | null>;
+    readPreviousFamily: () => Promise<{ name: string; hash8: string; bytes: Buffer } | null>;
+    familyDeltaName: (hash8: string, tag: string) => string;
     chooseFamilyDictionary: (input: { fresh: Buffer; committed: Buffer | null; pages: Buffer[]; encode: ZstdBatch }) => Promise<FamilyChoice>;
     familyNameFor: (dictionary: Buffer) => string;
     familyReportPath: string;
@@ -177,6 +179,29 @@ export async function compressPagesAndDeltas(
   await io.write(`${out}/public/a/${familyName}`, dictionary);
   const familyBr = await brotliQ11(dictionary);
   if (familyBr.length < dictionary.length) await io.write(`${out}/public/a/${familyName}.br`, familyBr);
+
+  // The shipped dictionary as a delta against each older family dictionary browsers
+  // may hold: the committed one (while a fresh corpus ships) and the one the last roll
+  // replaced. The Link fetch that brings a new family dictionary carries the old hash
+  // because the offer names "" (DICTIONARY_TYPES in src/worker/lib/assets.ts).
+  {
+    const previousFamily = await ops.readPreviousFamily();
+    const held = [committedFamily, previousFamily].filter(
+      (d, i, all): d is NonNullable<typeof d> => d !== null && !d.bytes.equals(dictionary) && all.findIndex((o) => o?.hash8 === d.hash8) === i,
+    );
+    const frames = await zstdBatch(held.map((d) => ({ bytes: dictionary, dictionary: d.bytes })));
+    if (held.length) await mkdir(`${out}/public/ad`, { recursive: true });
+    for (const [i, d] of held.entries()) {
+      const { out: dczBytes, tag } = frameDcz(frames[i], d.bytes);
+      if (dczBytes.length >= familyBr.length) {
+        console.log(`family-delta: SKIPPED ${familyName} vs ${d.hash8} (dcz ${dczBytes.length} >= br ${familyBr.length})`);
+        continue;
+      }
+      const deltaName = ops.familyDeltaName(hash8(dictionary), tag);
+      await io.write(`${out}/public/ad/${deltaName}`, dczBytes);
+      console.log(`family-delta: /ad/${deltaName} ${dczBytes.length} bytes vs ${d.hash8} (plain br ${familyBr.length})`);
+    }
+  }
 
   {
     const p = `${out}/src/worker/lib/shell-assets.ts`;
