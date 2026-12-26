@@ -4,7 +4,7 @@ import { _resetSearchIndex, handleSearchJson, renderSearchPage, searchSite } fro
 import { fieldMatches } from "../lib/text.ts";
 import { buildPhotoSearchIndex, decodePhotoSearchIndex, encodePhotoSearchIndex, matchingRows, PHOTO_FIELD_WEIGHTS, photoFields } from "../lib/photo-search.ts";
 import { readFile } from "node:fs/promises";
-import { _resetPhotoCaches, handlePhotoQuery, photoCount, queryPhotos } from "../photos.ts";
+import { _resetPhotoCaches, handlePhotoQuery, photoCount, photoIndexProblem, queryPhotos } from "../photos.ts";
 import { getPublicAvailability } from "../../../cal/src/slots.ts";
 import { memoryCounterNamespace } from "../../../tools/lib/memory-counter.ts";
 import { handleCoffeeAvailability } from "../coffee.ts";
@@ -87,6 +87,22 @@ test("photoCount says what an unfiltered photo query reports as total, on the re
   };
   assert.equal(await photoCount(missing()), 0);
   assert.equal((await queryPhotos(missing(), { limit: 1 })).total, 0);
+});
+
+test("one metadata.json record of the wrong shape names itself instead of emptying the archive", async () => {
+  const withBad = (bad: unknown) => {
+    _resetPhotoCaches();
+    return {
+      ASSETS: staticAssets({ "/images/metadata.json": { A: { camera: "X-T50", size: 2048 }, B: bad }, "/images/alt.json": {}, "/images/hashes.json": {} }),
+    };
+  };
+  await assert.rejects(queryPhotos(withBad({ size: null }), { limit: 10 }), {
+    message: 'metadata.json: B has a size PhotoRecord doesn\'t allow, got {"size":null}; fix the photo pipeline that wrote it',
+  });
+  await assert.rejects(photoCount(withBad({ recipe: { grain: ["weak"] } })), { message: /^metadata\.json: B has a recipe\.grain PhotoRecord/ });
+  await assert.rejects(photoCount(withBad("XT500001.jpg")), { message: 'metadata.json: B is not an object, got "XT500001.jpg"' });
+  assert.equal(await photoCount(withBad({ camera: "Leica", size: 4096 })), 2);
+  assert.equal(photoIndexProblem(JSON.parse(await readFile("public/images/metadata.json", "utf8"))), null);
 });
 
 // The archive the ranking tests run against. B exists to be a plausible WRONG
