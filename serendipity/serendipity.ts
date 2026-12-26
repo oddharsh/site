@@ -229,6 +229,14 @@ function shellCss() {
   .alist{border:1px solid oklch(80% 0.035 250);border-radius:0;background:#fff}
   .att{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--slate-92)}
   .att:first-child{border-top:0}
+  /* Rows past the 24th skip layout and paint until they near the screen. The first
+     24 fill a 1440px-tall window at 47px each and draw at their real height in the
+     first frame (gotcha 103). The stand-ins are the two real content heights, the
+     30px avatar alone or 35px with a role or bio line. WebKit has no scroll
+     anchoring, so with 30px for every row the largest live event (1,937 guests)
+     slid up to 13.5px per 200px scrolled upward, and 1.5px with both (2026-12-26). */
+  .att:nth-child(n+25){content-visibility:auto;contain-intrinsic-size:auto 30px}
+  .att:nth-child(n+25):has(.sub){contain-intrinsic-size:auto 35px}
   .ava{display:inline-flex;align-items:center;justify-content:center;border-radius:0;background:var(--ab);color:#fff;font-weight:bold;flex:0 0 auto;text-shadow:0 1px 1px rgba(0,0,0,.3)}
   /* contrast-color() (Safari 26 + Firefox) auto-picks black/white per hue — fixes
      low-contrast white initials on light hues (yellow/green ~90-150). Chrome lacks
