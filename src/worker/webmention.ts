@@ -32,7 +32,7 @@
 // A displayed mention should still be TRUE, the same reason /around re-crawls.
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
-import { commentEnd, inertElementEnd, openersBefore } from "./lib/inert-html.ts";
+import { commentEnd, inertElementEnd } from "./lib/inert-html.ts";
 import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
 import { readPosts } from "./writing.ts";
@@ -335,13 +335,12 @@ export function documentContent(html) {
   const s = String(html ?? "");
   let out = "";
   let at = 0;
-  const openers = openersBefore(s);
   INERT_OPEN.lastIndex = 0;
   for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
     out += s.slice(at, m.index) + " ";
     const after = m.index + m[0].length;
     let end;
-    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase(), openers);
+    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase());
     else if (m[0] === "<!--") end = commentEnd(s, m.index);
     else {
       const close = s.indexOf(">", after);

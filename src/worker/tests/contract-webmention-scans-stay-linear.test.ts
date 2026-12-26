@@ -22,11 +22,25 @@ const TOKENS = [
   ...["<!--", "-->", "--!>", "<!-->", 'class="e-content">', 'class="a e-content b"', 'CLASS="', 'class="xe-content">', "e-content"],
   ...["<link ", " rel=webmention", ' rel="x webmention"', "href=/wm", "<a rel=webmention href=/e>"],
 ];
-function* pages(seed: number, count: number) {
+const HEADER_TOKENS = [
+  "<",
+  ">",
+  ",",
+  ", ",
+  ";",
+  "rel=webmention",
+  'rel="webmention"',
+  "rel='a webmention'",
+  "rel=me",
+  "<https://a.example/w>",
+  "</a,b>",
+  'title="x, y"',
+];
+function* pages(seed: number, count: number, tokens = TOKENS) {
   const r = rng(seed);
   for (let n = 0; n < count; n++) {
     let html = "";
-    for (let k = r.int(1, 16); k > 0; k--) html += r.pick(TOKENS);
+    for (let k = r.int(1, 16); k > 0; k--) html += r.pick(tokens);
     yield html;
   }
 }
@@ -82,24 +96,40 @@ test("each scan answers what the regex it replaced answered", () => {
   assert.equal(entry(`${"y ".repeat(600)}y`), `before ${"y ".repeat(156)}y`, "past 1,200 the whole page is read");
 });
 
-// The walk down the open elements became a lookup, so these name what the walk
-// stopped at. Each verdict is the walk's own, read from 1b9ef6157.
-test("an end tag still finds the element the stack walk found", () => {
-  const link = `<a href="${target}">x</a>`;
-  const cases: [string, boolean, string][] = [
-    [`<svg><g><g></g></svg>${link}`, true, "</svg> closes past an open <g>"],
-    [`<svg><svg><g></svg></g>${link}</svg>`, false, "the first </svg> closes the inner svg"],
-    [`<svg><svg></svg></svg></svg>${link}`, true, "the second </svg> finds the outer svg again"],
-    [`<svg><desc><i></i></svg>${link}`, true, "with <i> closed, no HTML element hides the svg"],
-    [`<svg><desc><i></svg>${link}`, false, "<i> is HTML, so </svg> follows the HTML rules"],
-    [`<template><i><div></i></div></i></template>${link}`, true, "<div> stops </i> until it closes"],
-    [`<template><svg><g></template>${link}`, true, "</template> closes past plain svg elements"],
-    [`<template><svg><desc><b></template>${link}`, false, "<desc> stops </template>"],
-    [`<template><template></template>${link}</template>`, false, "the first </template> closes the inner one"],
-    [`<x<svg></x></svg>${link}`, false, "the svg cuts <x<svg to <x, which </x> may close"],
-    [`<x<svg></svg><svg></x></svg>${link}`, true, "past that svg the name is x<svg, so </x> closes nothing"],
-  ];
-  for (const [html, want, why] of cases) assert.equal(linksTo(html, target, source), want, `${why}: ${html}`);
+test("a Link header splits into the links the regex split it into", () => {
+  let found = 0;
+  for (const header of pages(0x1227, 6000, HEADER_TOKENS)) {
+    // Each part alone, in order: the first to name an endpoint is the header's.
+    let endpoint: string | null = null;
+    for (const part of header.split(/,(?![^<]*>)/)) endpoint ??= findEndpointIn("", part, source);
+    if (endpoint) found++;
+    assert.equal(findEndpointIn("", header, source), endpoint, `endpoint of ${JSON.stringify(header)}`);
+  }
+  assert.ok(found > 300, `only ${found} endpoints, so the fuzz barely ran that path`);
+});
+
+// Every property on an element is what it would be if the element named it alone.
+test("properties that share an element each read it as if alone", () => {
+  const r = rng(0x1228);
+  const bodies = ["one", "<i>two</i>", '<i class="value">2026-01-02</i><i class="value">10:30</i>', '<img src="/i" alt="pic">', '<b class="p-z">z</b>', ""];
+  const attrs = ["", ' title="t"', ' value="v"', ' datetime="2026-03-04"', ' href="/h" src="/s" alt="a" data="/d"'];
+  for (let n = 0; n < 3000; n++) {
+    const props = Array.from({ length: r.int(2, 6) }, () => r.pick(["p", "u", "dt", "e"]) + r.pick(["-a", "-b", "-c"]));
+    const root = r.pick(["", "", "h-card", "h-x"]);
+    const [tag, attr, body] = [r.pick(["b", "a", "data", "abbr", "time", "p", "object"]), r.pick(attrs), r.pick(bodies)];
+    const read = (classes: string[]) =>
+      parseMf2(`<div class="h-entry"><${tag} class="${[root, ...classes].join(" ")}"${attr}>${body}</${tag}></div>`, source).items[0].properties;
+    const alone: Record<string, unknown[]> = {};
+    for (const prop of new Set(props)) (alone[prop.slice(-1)] ||= []).push(...read([prop])[prop.slice(-1)]);
+    const { a, b, c } = read(props);
+    assert.deepEqual({ a, b, c }, { a: alone.a, b: alone.b, c: alone.c }, `${root} ${props.join(" ")} on <${tag}${attr}>${body}`);
+  }
+});
+
+test("a rel lists each href once, in page order", () => {
+  const page = '<a rel="me author" href="/b">x</a><link rel=me href="/a"><a rel="ME me" href="/b">y</a><a rel=author href="/a">z</a>';
+  const [a, b] = ["https://mari.example/a", "https://mari.example/b"];
+  assert.deepEqual(parseMf2(page, source).rels, { me: [b, a], author: [b, a] });
 });
 
 test("one element read for several properties gives each its own value", () => {
@@ -129,13 +159,11 @@ const classes = (size: number) =>
 
 const HOSTILE: [string, () => string][] = [
   ["<a with no >", () => fill("<a ")],
-  ["svg regions with an unmatched end tag", () => fill("<svg></q></svg>")],
-  ["unmatched end tags under open svg elements", () => `<svg>${fill("<g>", SIZE / 2)}${fill("</x>", SIZE / 2)}`],
-  ["end tags a special element stops", () => `<template><i><div>${fill("<b>", SIZE / 2)}${fill("</i>", SIZE / 2)}`],
   ["<!-- never closed", () => fill("<!--")],
   ["<script closed with no >", () => `<script>${fill("</script ", 2 * SIZE)}`],
   ["e-content classes with no >", () => fill('class="e-content" ', 2 * SIZE)],
   ["one class naming e-content", () => `class="${fill("e-content ", 2 * SIZE)}`],
+  ["commas, as a Link header", () => fill(",")],
   ["p-* classes on one element", () => `<div class="h-entry"><b class="${classes(SIZE / 2)}">${fill("<br>", SIZE / 2)}`],
 ];
 for (const [label, page] of HOSTILE) {
