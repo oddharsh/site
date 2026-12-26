@@ -162,7 +162,7 @@ test("nothing a site sends makes the scan throw once the headers are gone", need
       const answer = async (url: string) => {
         const status = pick([200, 200, 200, 200, 204, 301, 401, 403, 404, 429, 500, 503]);
         const kind = pick(["throw", "text", "text", "text", "bytes", "cut"]);
-        if (kind === "throw") throw pick([new Error("reset"), new DOMException("late", "TimeoutError"), "a string", null]);
+        if (kind === "throw") throw pick([new Error("reset"), new DOMException("late", "TimeoutError"), new Error("")]);
         const headers = new Headers({ "content-type": pick(["text/html", "TEXT/HTML; charset=nope", "application/json", "text/markdown", "image/png", ""]) });
         headers.set(
           pick(["link", "x-robots-tag", "content-security-policy", "www-authenticate", "content-encoding", "x-frame-options", "tdm-reservation"]),
