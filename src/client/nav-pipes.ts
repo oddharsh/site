@@ -29,6 +29,7 @@
 //     is four draw calls however full the screen gets, and each new piece is a
 //     52-byte buffer upload.
 //
+// After HOLD_AFTER_MS the last picture holds still until the visitor is back.
 // Reduced motion renders one finished frame and holds it. No WebGL2 falls back
 // to XP's own "Blank" saver, a black screen, which is period-correct as well as
 // safe.
@@ -47,6 +48,10 @@ var TEA = 0.001; // chance a ball joint is the Utah teapot
 // handle reach 0.78 and 0.66, inside the 0.84 before a neighbouring pipe's
 // wall; at 0.15 it was too small to read as a teapot.
 var TEA_SCALE = 0.22;
+// How long the pipes animate before the picture holds. Unbounded, a tab left
+// open overnight spent 9% of a core on frames with nobody watching (1.8 CPU-s
+// per 20 s, 2026-12-26).
+var HOLD_AFTER_MS = 10 * 60 * 1000;
 
 // The OpenGL Programming Guide's teapots table: ambient, diffuse, specular,
 // then shininess as a share of 128. 16 of its 24 entries: obsidian and the
@@ -751,6 +756,11 @@ export function startPipes(options: { onExit?: () => void }): { stop: () => void
     }
 
     function frame(now) {
+      // Wall time since the start, because `clock` runs slow below 20 fps.
+      if (now - born >= HOLD_AFTER_MS) {
+        hold();
+        return;
+      }
       raf = requestAnimationFrame(frame);
       // The simulation clock only advances while frames arrive, and never by
       // more than 50 ms at once, so a backgrounded tab resumes mid-round rather
@@ -773,6 +783,17 @@ export function startPipes(options: { onExit?: () => void }): { stop: () => void
         if (over()) wipeAt = clock;
       }
       draw(t);
+    }
+
+    // Stop asking for frames and keep the last picture up. `still` hands
+    // resizes to the observer below. A move to a denser screen changes no CSS
+    // size, so the observer misses it and the media query catches it.
+    var density: MediaQueryList | null = null;
+    function hold() {
+      still = true;
+      if (fit()) draw(0);
+      density = matchMedia("(resolution: " + devicePixelRatio + "dppx)");
+      density.addEventListener("change", hold, { once: true });
     }
 
     // Reduced motion: grow a whole round in one go, then show it and hold.
@@ -804,6 +825,7 @@ export function startPipes(options: { onExit?: () => void }): { stop: () => void
       },
       dispose() {
         ro.disconnect();
+        if (density) density.removeEventListener("change", hold);
         kinds.forEach((k) => {
           k.buffers.forEach((b) => gl.deleteBuffer(b));
           gl.deleteVertexArray(k.vao);

@@ -270,16 +270,16 @@
   },
   "nav-pipes.js": {
     "pipeline": "swc",
-    "code_sha256": "0f158061ea0c7da30b905ecf8d96b404d736a33228801b1097aab0049569b498",
+    "code_sha256": "3c19a295996b9e2b7a98fd8b6893c7d3428df6efe918dc97f64c252eb26a01af",
     "module": true,
     "engines": {
       "swc": "1.16.22",
       "terser": "5.51.3"
     },
-    "renames": "n n n s - - s g - v n - - - a n - U n - i m d l k F - f - Y p - i m n - - d n - - F f p - t - - n n n W n - - s g - - - a U i m d l n - - s g - - - a U M m d l n - - s g - - - a U i m d l k F - f - Y n - - s g - i m d l k F - f - Y p - t - - W z E Z - - y - C - - n - - s g - z E Z - - y - C - - j T - I x - P h - n - - s g - - n - o - n - N n - n - - - n _ n - - s g - v - n - - s g - - n e - E z - n e - n - s g - - - - s g - n - s g - v - s g - n - s g - v - - n - n - n - - n s g - - s n - n - - s g - n - n - - s n n n s t - $ n E W n Z n z n n n n",
+    "renames": "l l l - - - - - g p l - - - h l - - l - o f d s O i - F - - - - o f l - - d l - - i F - R t _ Q l l l - l - - - - g - - h - o f d s l - - - - g - - h - o f d s l - - - - g - - h - o f d s O i - F - - l - - - - g o f d s O i - F - - - - R t _ Q - w y - - - - - - - l - - - - g w y - - - - - - - - - - - - - - - m - l - - - - g - l - - - l - - l - l - - - l - l - - - - g p P l - - - - g - l - - l - - l - - l - - - g - - - - - - l - - - g p - - - - l - - - g p - - l - l - l - - l - - g - a - td l - - - - g l - l tl - - - l l l l l R t $ l w Q l y l - l l l l",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 5566,
-    "brotli_pick": 5367
+    "brotli_oxc": 5655,
+    "brotli_pick": 5487
   },
   "nav-run.js": {
     "pipeline": "swc",
