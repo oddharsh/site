@@ -1,4 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT, assert, test } from "./contract-shared.ts";
 
@@ -79,6 +82,43 @@ test("CI is one required job named validate that cannot be skipped or softened",
   assert.equal(validate["continue-on-error"], undefined);
   for (const step of validate.steps) {
     assert.equal(step["continue-on-error"], undefined, `${step.name} must be able to fail the job`);
+  }
+});
+
+test("a dictionary roll skips the four advisory jobs only while validate holds it to src/dict", () => {
+  const TITLE = "chore(dcz): roll the dictionaries onto what production serves";
+  const BRANCH = "chore/dictionary-roll";
+  const roll = readFileSync(new URL(".github/workflows/dictionary-roll.yml", ROOT), "utf8");
+  assert.ok(roll.includes(`BRANCH: ${BRANCH}\n`), "the workflow that opens the roll still uses this branch");
+  assert.ok(roll.includes(`git commit -m "${TITLE}\n`), "and this commit title");
+  assert.ok(roll.includes(`--title "${TITLE}"`), "and this PR title, which the squash merge keeps");
+
+  const skip = `github.head_ref != '${BRANCH}' && !startsWith(github.event.head_commit.message, '${TITLE}')`;
+  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check"]) assert.equal(workflow.jobs[name].if, skip, name);
+  const { steps } = workflow.jobs.validate;
+  const hold = steps.findIndex((step) => step.name === "Hold a dictionary roll to src/dict");
+  assert.equal(steps[hold].if, `github.head_ref == '${BRANCH}' || startsWith(github.event.head_commit.message, '${TITLE}')`);
+  assert.equal(steps[hold - 1].with["fetch-depth"], 2, "the step reads HEAD^1");
+
+  const dir = mkdtempSync(join(tmpdir(), "dictionary-roll-"));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
+  const commit = (file: string) => {
+    mkdirSync(join(dir, file, ".."), { recursive: true });
+    writeFileSync(join(dir, file), file);
+    git("add", "-A");
+    git("commit", "-q", "-m", file);
+  };
+  const held = () => spawnSync("bash", ["-c", steps[hold].run], { cwd: dir, encoding: "utf8" });
+  try {
+    git("init", "-q");
+    commit("README.md");
+    commit("src/dict/a-dict/one.js");
+    assert.equal(held().status, 0, held().stderr);
+    commit("src/dictation.ts");
+    assert.equal(held().status, 1);
+    assert.match(held().stdout, /Outside src\/dict: src\/dictation\.ts$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
