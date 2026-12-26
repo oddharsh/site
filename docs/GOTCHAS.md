@@ -1540,7 +1540,11 @@ skips it.
     skip (`PROVEN_BY_VALIDATE` in `tools/lib/controls.ts`). The skip is
     only sound while validate runs each line ungated; the control
     `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
-    validate.
+    validate. The one-page `check-browser` and `check-interactions` baselines
+    repeat a job too: on a push, browser-check and act-check read every page
+    of the same commit. Those 11 baselines were 395 s of the shards' 539 s on
+    2026-12-26, so a push skips them (`sweptBy`). A pull request's sweep reads
+    only the pages its diff reaches, so there they still run.
     Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
 
 131. **`set -uo pipefail` leaves a workflow step's `-e` on.** GitHub runs

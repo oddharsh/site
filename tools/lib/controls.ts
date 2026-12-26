@@ -121,6 +121,34 @@ export const PROVEN_BY_VALIDATE: ReadonlyMap<string, readonly string[]> = new Ma
   ["bun run typecheck", ["bun run typecheck"]],
 ]);
 
+/**
+ * The ci.yml job that reads `run`'s page the same way on the same commit when
+ * it isn't a pull request, or null. Those runs pass browser-check and act-check
+ * no --changed, so each reads every page in the manifest, and a control's
+ * one-page baseline (build, boot, plants, read) is a second reading of one of
+ * them. On main run 51976312154 (2026-12-26) the 11 such baselines were 395 s
+ * of the two shards' 539 s. A red sweep doesn't stop a release the way a red
+ * validate does, but its job goes red and names the page, which is what a red
+ * baseline would have said. A pull request sweeps only the pages it reaches,
+ * so it proves nothing here (gotcha 130).
+ */
+export function sweptBy(run: readonly string[]): { job: "browser-check" | "act-check"; viewport?: string; engine?: string; page: string } | null {
+  const [bun, tool, only, page, ...rest] = run;
+  if (bun !== "bun" || only !== "--only" || !page || page.includes(",")) return null;
+  if (tool === "tools/check-interactions.ts") return rest.length ? null : { job: "act-check", page };
+  if (tool !== "tools/check-browser.ts" || rest[0] !== "--viewport" || !rest[1]) return null;
+  if (rest.length === 2) return { job: "browser-check", viewport: rest[1], engine: "chromium", page };
+  return rest.length === 4 && rest[2] === "--engine" ? { job: "browser-check", viewport: rest[1], engine: rest[3], page } : null;
+}
+
+/** Which job on this commit already proves `run` passes, or null when the baseline has to run. */
+export function provenBy(run: readonly string[], env: Record<string, string | undefined> = process.env): string | null {
+  if (env.GITHUB_ACTIONS !== "true") return null;
+  if (PROVEN_BY_VALIDATE.has(run.join(" "))) return "validate";
+  // The same test ci.yml's PICK makes: anything else sweeps every page.
+  return env.GITHUB_EVENT_NAME === "pull_request" ? null : (sweptBy(run)?.job ?? null);
+}
+
 /** What a control file gets handed, so it imports only types from this module:
  *  a runtime import back here would be a cycle through the top-level await below. */
 export interface ControlKit {
@@ -208,14 +236,16 @@ export function estimate(c: Control, table: Timings = slowControls): readonly [n
   return table[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
 }
 
-/** What each check costs a shard: its baseline once, none when validate already
- *  ran it, plus each of its controls' planted runs divided by the 4 at once. */
+/** What each check costs a shard: its baseline once, none when another job on a
+ *  push already ran it, plus each of its controls' planted runs divided by the 4
+ *  at once. A pull request does pay for a swept page's baseline; it plants 1 or
+ *  2 checks at the median, so the split is fitted to the push. */
 export function checkCosts(controls: readonly Control[], seconds: (c: Control) => readonly [number, number]): Map<string, number> {
   const cost = new Map<string, number>();
   for (const c of controls) {
     const check = c.run.join(" ");
     const [baseline, mutation] = seconds(c);
-    const serial = PROVEN_BY_VALIDATE.has(check) ? 0 : baseline;
+    const serial = PROVEN_BY_VALIDATE.has(check) || sweptBy(c.run) ? 0 : baseline;
     cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
   }
   return cost;

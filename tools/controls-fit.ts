@@ -57,7 +57,7 @@ export function measure(logs: readonly string[], controls: readonly Control[]): 
   for (const c of controls) {
     const runs = planted.get(c.id);
     if (!runs) continue;
-    // A check validate already ran prints no baseline; checkCosts counts it as none.
+    // A check another job already ran prints no baseline; checkCosts counts it as none.
     out.set(c.id, [median(base.get(c.run.join(" ")) ?? [0]), median(runs)]);
   }
   return out;
