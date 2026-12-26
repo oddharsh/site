@@ -58,7 +58,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/push-gate.ts\"",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" push-gate.ts push create",
             "timeout": 120
           }
         ]
@@ -70,7 +70,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/conflict-hook.ts\"",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" conflict-hook.ts merge rebase cherry-pick pull revert stash ' am'",
             "timeout": 10
           }
         ]
@@ -92,7 +92,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/conflict-hook.ts\"",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" conflict-hook.ts merge rebase cherry-pick pull revert stash ' am'",
             "timeout": 10
           }
         ]
