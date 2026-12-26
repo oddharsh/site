@@ -35,6 +35,8 @@ import type { Owner } from "./workerd-serve.ts";
 import type * as SiteConfig from "./site-config.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+// Port 9 is discard, which nothing here listens on, so a fetch sent there is refused at once.
+export const DEAD_PROXY = "http://127.0.0.1:9";
 const LISTEN_MS = 30_000;
 const EXIT_MS = 10_000;
 // bootWorker's whole boot, bundle and listen together. It sits under the suite's
@@ -54,9 +56,9 @@ export type SiteBoot = { url: string; seed: string | null; pid: number; stop(): 
  * Boots the site, or with `bundle` a directory holding an index.js already built (perf-budget's
  * Build Output bundle, .cloudflare/output/v1/workers/default/bundle, or an absolute path). `seed` adds the D1 seeder socket that
  * d1Seeder() talks to. `secrets` binds as text beside the config's vars, the way
- * production binds a secret.
+ * production binds a secret. `proxy` is startWorkerd's.
  */
-export async function bootSite(opts: { root?: string; bundle?: string; seed: boolean; secrets?: Record<string, string> }): Promise<SiteBoot> {
+export async function bootSite(opts: { root?: string; bundle?: string; seed: boolean; secrets?: Record<string, string>; proxy?: string }): Promise<SiteBoot> {
   const root = opts.root ?? ROOT;
   const scratch = mkdtempSync(join(tmpdir(), "workerd-site-"));
   try {
@@ -66,7 +68,7 @@ export async function bootSite(opts: { root?: string; bundle?: string; seed: boo
     const site = opts.secrets === undefined ? configured : { ...configured, vars: { ...asRecord(configured.vars), ...opts.secrets } };
     const capnp = await writeConfig(scratch, root, site, join(bundleDir, "index.js"), { seed: opts.seed });
     const sockets = opts.seed ? ["http", "seed"] : ["http"];
-    const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(root));
+    const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(root), undefined, undefined, opts.proxy);
     const at = (socket: string) => `http://127.0.0.1:${workerd.ports.get(socket)}`;
     const stop = async () => {
       await workerd.stop();
@@ -90,14 +92,14 @@ export type WorkerBoot = {
 /**
  * Boots `config`, a wrangler config whose `main` and `assets.directory` are
  * absolute, with `main` bundled as step 9 bundles the site.
- * `trigger` adds the socket scheduled() goes through.
+ * `trigger` adds the socket scheduled() goes through. `proxy` is startWorkerd's.
  *
  * Requests go through node:http rather than the global fetch, which the contract
  * suite replaces with a tripwire that refuses every URL (tools/lib/no-network.ts);
  * Miniflare's dispatch went around it through undici. Each one is held to this
  * boot's own loopback sockets, so nothing here can leave the machine.
  */
-export async function bootWorker(opts: { config: Record<string, unknown>; trigger: boolean }): Promise<WorkerBoot> {
+export async function bootWorker(opts: { config: Record<string, unknown>; trigger: boolean; proxy?: string }): Promise<WorkerBoot> {
   const scratch = mkdtempSync(join(tmpdir(), "workerd-worker-"));
   const deadline = Date.now() + WORKER_BOOT_MS;
   const left = () => Math.max(1, deadline - Date.now());
@@ -108,7 +110,7 @@ export async function bootWorker(opts: { config: Record<string, unknown>; trigge
     await bundleWorker(main, bundle);
     const capnp = await writeConfig(scratch, ROOT, opts.config, bundle, { seed: false, trigger: opts.trigger });
     const sockets = opts.trigger ? ["http", "trigger"] : ["http"];
-    const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(), left());
+    const workerd = await startWorkerd(["serve", capnp, "--experimental"], scratch, sockets, workerdBin(), left(), undefined, opts.proxy);
     const at = (socket: string) => `http://127.0.0.1:${workerd.ports.get(socket)}`;
     const stop = async () => {
       await workerd.stop();
@@ -279,6 +281,9 @@ export function resolveNativeWorkerd(bin: string): string {
 /**
  * Runs workerd with `args` in `cwd` and resolves once every socket in `sockets` listens.
  * The Worker's console.log goes to workerd's stdout, dropped unless `stdout` is "inherit" (tools/dev.ts).
+ * `proxy` sends every fetch() that leaves the process there, whatever the shell's own proxy
+ * variables say; DEAD_PROXY refuses them all. workerd reads the variables since 1.20261223.1
+ * and ignores them for connect() sockets, which no Worker here opens.
  */
 export async function startWorkerd(
   args: string[],
@@ -287,8 +292,13 @@ export async function startWorkerd(
   bin: string = workerdBin(),
   listenMs: number = LISTEN_MS,
   stdout: "ignore" | "inherit" = "ignore",
+  proxy?: string,
 ): Promise<{ pid: number; ports: Map<string, number>; stop(): Promise<void> }> {
-  const child = spawn(resolveNativeWorkerd(bin), [...args, "--control-fd", "3"], { cwd, stdio: ["ignore", stdout, "inherit", "pipe"] });
+  const child = spawn(resolveNativeWorkerd(bin), [...args, "--control-fd", "3"], {
+    cwd,
+    env: proxy === undefined ? process.env : proxied(proxy),
+    stdio: ["ignore", stdout, "inherit", "pipe"],
+  });
   try {
     if (child.pid === undefined) throw new Error("workerd-boot: workerd spawned without a pid");
     return { pid: child.pid, ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
@@ -296,6 +306,12 @@ export async function startWorkerd(
     await exited(child);
     throw error;
   }
+}
+
+// workerd reads either case of each name, so the shell's spellings all go first.
+function proxied(proxy: string): NodeJS.ProcessEnv {
+  const shell = Object.entries(process.env).filter(([name]) => !/^(https?|no)_proxy$/i.test(name));
+  return { ...Object.fromEntries(shell), HTTP_PROXY: proxy, HTTPS_PROXY: proxy };
 }
 
 // Resolves once the child has exited. SIGTERM is a request: workerd flushes its
