@@ -80,9 +80,14 @@ jobs:
   # Flat `background` steps rather than a `parallel:` group: a group nests its
   # steps, which hides their `run:` lines from the tests that read this file,
   # and it has no way to say "the suite waits for the build".
+  # On ARM since 2026-12-26: the build, the suite and the workerd lane together
+  # took a median 40 s there (38 to 54) against 54 s on ubuntu-latest (50 to
+  # 74), 5 runs each. Workers Builds ships from x64, and the served manifest came out
+  # byte-identical on both; tools/check-served.ts compares it with production
+  # after each release.
   validate:
     name: validate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
 
     steps:
@@ -212,7 +217,7 @@ jobs:
           set -euo pipefail
           pkg=$(realpath node_modules/timbrado)
           echo "target=$pkg/target" >> "$GITHUB_OUTPUT"
-          echo "key=timbrado-engine-${RUNNER_OS}-$( { rustc -V; basename "$(dirname "$(dirname "$pkg")")"; cat "$pkg/Cargo.lock"; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "key=timbrado-engine-${RUNNER_OS}-${RUNNER_ARCH}-$( { rustc -V; basename "$(dirname "$(dirname "$pkg")")"; cat "$pkg/Cargo.lock"; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore timbrado's engine
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -233,7 +238,7 @@ jobs:
       # the dependencies, and cargo's fingerprint rebuilds the crate itself.
       - name: Key photo-metrics' build cache
         id: metrics
-        run: echo "key=photo-metrics-${RUNNER_OS}-$( { rustc -V; cat tools/photos/photo-metrics/Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=photo-metrics-${RUNNER_OS}-${RUNNER_ARCH}-$( { rustc -V; cat tools/photos/photo-metrics/Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore photo-metrics' build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
