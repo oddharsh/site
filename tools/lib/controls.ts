@@ -149,6 +149,24 @@ const filed = await Promise.all(
 // sat side by side in one array keep it in their first file; the others point there.
 export const CONTROLS: Control[] = filed;
 
+/** The tools that launch Playwright's own chromium-headless-shell (diffChannel in browser-channel.ts). */
+export const SHELL_TOOLS = ["tools/check-minify-diff.ts", "tools/paint-diff.ts", "tools/parity-diff.ts"];
+
+/**
+ * The Playwright browsers these controls launch, for ci.yml to install. Chrome
+ * is left out because the runner image ships it. WebKit's system packages are
+ * 27 s of a controls shard, and 1 control reads a page in it. A control that
+ * launches one some other way fails its own baseline by name ("Executable
+ * doesn't exist"), so a gap here is a red job.
+ */
+export function browsersFor(controls: readonly Control[]): string[] {
+  const runs = controls.map((c) => c.run.join(" "));
+  return [
+    ...(runs.some((run) => SHELL_TOOLS.some((tool) => run.includes(tool))) ? ["chromium-headless-shell"] : []),
+    ...(runs.some((run) => run.includes("--engine webkit")) ? ["webkit"] : []),
+  ];
+}
+
 /** The runner itself: a change here can move every verdict. */
 const RUNNER = ["tools/controls.ts", "tools/lib/controls.ts", "tools/lib/clone-tree.ts"];
 

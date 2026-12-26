@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONTROLS, SHELL_TOOLS, browsersFor, shard } from "../lib/controls.ts";
 import { ROOT, assert, test } from "./contract-shared.ts";
 
 const root = fileURLToPath(ROOT);
@@ -153,9 +154,16 @@ const scripts: Record<string, string> = JSON.parse(read("package.json")).scripts
 const namesReaching = (text: string) => [...REACHING].some((path) => text.includes(path));
 const REACHING_SCRIPTS = new Set(Object.keys(scripts).filter((name) => namesReaching(scripts[name])));
 
-const reaches = (text: string) =>
-  namesReaching(text) ||
-  [...REACHING_SCRIPTS].some((name) => new RegExp(`\\bbun (?:run )?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:-])`).test(text));
+// `controls.ts --browsers` prints which browsers a selection launches and exits
+// before it runs a check, so the step that asks launches nothing.
+const ASKS = /bun tools\/controls\.ts --browsers\b/g;
+const reaches = (step: string) => {
+  const text = step.replace(ASKS, "");
+  return (
+    namesReaching(text) ||
+    [...REACHING_SCRIPTS].some((name) => new RegExp(`\\bbun (?:run )?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:-])`).test(text))
+  );
+};
 
 // A step's shell text, with a local composite action's run steps inlined.
 const stepText = (step: Step): string => {
@@ -256,5 +264,33 @@ test("a step reaches the shell by naming a launcher or a script that runs one", 
   assert.equal(reaches("bun run controls -- --shard=1/2"), true);
   assert.equal(reaches("bun tools/check-minify-diff.ts record /tmp/A"), true);
   assert.equal(reaches("bun run controls:list"), false);
+  assert.equal(reaches("needed=$(bun tools/controls.ts --browsers --shard=1/2)"), false);
+  assert.equal(reaches("bun tools/controls.ts --shard=1/2"), true);
   assert.equal(reaches("bun run test"), false);
+});
+
+test("a controls shard installs the browsers its controls launch, and no others", () => {
+  assert.deepEqual(SHELL_TOOLS, LAUNCHERS.toSorted(), "browsersFor looks for every tool that launches the shell");
+  const by = (id: string) => CONTROLS.filter((c) => c.id === id);
+  assert.deepEqual(browsersFor(by("access-select-as-wide-as-its-option")), ["webkit"]);
+  assert.deepEqual(browsersFor(by("minify-diff-walks-an-empty-event-pool")), ["chromium-headless-shell"]);
+  assert.deepEqual(browsersFor(by("new-type-error")), []);
+  assert.deepEqual(browsersFor([]), []);
+  // Every check stays whole in one shard, so exactly one shard needs WebKit.
+  const shards = [1, 2].map((i) => browsersFor(shard(CONTROLS, i, 2)));
+  assert.equal(shards.filter((needed) => needed.includes("webkit")).length, 1);
+
+  // ci.yml asks for the shard it is about to run, and gates each install on the answer.
+  const steps: (Step & { name?: string; if?: string; env?: Record<string, string> })[] = jobsOf(".github/workflows/ci.yml").controls.steps ?? [];
+  const named = (name: string) => {
+    const step = steps.find((s) => s.name === name);
+    assert.ok(step, `the controls job has no step named ${name}`);
+    return step;
+  };
+  const ask = named("Name the browsers this shard launches");
+  const plant = named("Plant each guard's defect");
+  assert.equal(ask.env?.PICK, plant.env?.PICK, "the browsers are named for a different selection than the one planted");
+  assert.match(ask.run ?? "", /--browsers --shard=\$\{\{ matrix\.shard \}\} \$PICK/);
+  assert.equal(named("Install the headless shell").if, "contains(steps.browsers.outputs.needed, 'chromium-headless-shell')");
+  assert.equal(named("Install WebKit").if, "contains(steps.browsers.outputs.needed, 'webkit')");
 });
