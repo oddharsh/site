@@ -4,8 +4,8 @@ name: Dependency pins
 # this tree. Its npm updater refuses any directory holding a bun.lock since
 # dependabot-core#16220 (2026-09-25), and its bun updater refuses lockfile
 # version 2, which bun 1.4 writes (dependabot-core#16026). tools/lib/deps-plan.ts
-# carries the policy: the 24-hour release age from bunfig.toml, no
-# prereleases, no deprecated versions, and Dependabot's own groups.
+# carries the policy: the 24-hour release age from bunfig.toml,
+# prereleases included, no deprecated versions, and Dependabot's own groups.
 #
 # Same shape as wrangler-pin.yml and bun-pin.yml, for the same reasons: one
 # long-lived branch per group, force-pushed; never a push to a protected ref;

@@ -5,7 +5,7 @@ description: Prepare a secret change on the aadhar.sh Worker for the owner to ru
 
 # Rotate a secret
 
-Setting a secret and moving production traffic are the owner's calls. `.claude/settings.json` denies `secret:version`, every `versions secret` command and `deploy:promote` past `--status` and `--dry-run`. Run the read-only half below, then hand the owner each command with the full version id it targets. Secret values never go in Git, a PR, a page or this conversation. The `kv key delete ... --remote` below writes production KV and serves on the next request, so show the owner that command too and get a yes first.
+Setting a secret and moving production traffic are the owner's calls. `.claude/settings.json` denies `secret:version`, every `versions secret` command and every `deploy:promote`. Run the read-only half below through `deploy:plan`, which takes `deploy:promote`'s flags and always adds `--dry-run`, then hand the owner each command with the full version id it targets. Secret values never go in Git, a PR, a page or this conversation. The `kv key delete ... --remote` below writes production KV and serves on the next request, so show the owner that command too and get a yes first.
 
 ## Before you set a secret
 
@@ -27,7 +27,7 @@ If the newest version is the one serving 100%, the version the last
 exact version:
 
 ```bash
-bun run deploy:promote --version <version-id> --steps 100 --dry-run
+bun run deploy:plan --version <version-id> --steps 100
 bun run deploy:promote --version <version-id> --steps 100
 ```
 

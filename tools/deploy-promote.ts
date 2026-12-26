@@ -10,6 +10,7 @@
 //   bun run deploy:promote --rollback    # 100% back to the release before the serving one
 //   bun run deploy:promote --rollback --dry-run   # name that release, move nothing
 //   bun run deploy:promote --status      # what is serving right now, and nothing else
+//   bun run deploy:plan [any flags above]   # the same with --dry-run forced: what an agent may run
 //
 // WHERE IT SITS. Since 2026-09-28 (#1002) the production deploy_command is
 // `wrangler deploy`, which moves 100% of traffic at once (config/infra.json,

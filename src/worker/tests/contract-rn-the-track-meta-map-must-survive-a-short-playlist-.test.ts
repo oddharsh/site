@@ -26,6 +26,7 @@ import {
   renderLensShell,
 } from "../lens.ts";
 import { mapWithConcurrency, readResponseCapped } from "../lib/crawl.ts";
+import { installTracing } from "../lib/trace.ts";
 
 // ── rn: the track-meta map must survive a SHORT playlist read ────────
 // Regression, 2026-08-15. The prune deleted any entry missing from
@@ -47,6 +48,8 @@ function metaEnv({ tracks, meta, seed = {}, metadata = {} }: { tracks; meta; see
   // The charge the ledger makes is per CALL, so the call shape is the thing a
   // test here can actually check.
   const reads: any[] = [];
+  // The key of every put(), in order.
+  const puts: string[] = [];
   const decode = (raw, t) => {
     if (raw === undefined) return null;
     return t === "json" || t?.type === "json" ? JSON.parse(raw) : raw;
@@ -54,6 +57,7 @@ function metaEnv({ tracks, meta, seed = {}, metadata = {} }: { tracks; meta; see
   return {
     store,
     reads,
+    puts,
     env: {
       RN_KV: {
         // The bulk contract as Cloudflare documents it: an array of keys answers
@@ -75,6 +79,7 @@ function metaEnv({ tracks, meta, seed = {}, metadata = {} }: { tracks; meta; see
           return new Map(k.map((key) => [key, one(key)]));
         },
         put: async (k, v, opts) => {
+          puts.push(k);
           store.set(k, v);
           metas.set(k, opts?.metadata ?? null);
         },
@@ -111,7 +116,7 @@ test("the enrich write keeps the playlist's SWR stamp, so a tick never marks it 
   // stamp names when the PLAYLIST was read; this pass did not read it, so the
   // stamp must come through unchanged rather than be re-minted.
   const readAt = Date.now() - 10 * 60 * 1000;
-  const { store, metas, env } = metaEnv({
+  const { store, metas, puts, env } = metaEnv({
     tracks: [{ id: "a" }],
     meta: metaFor(["a"]),
     metadata: { "tracks:0raTdu2MZH4dNvfG5keVAL": { t: readAt } },
@@ -123,6 +128,93 @@ test("the enrich write keeps the playlist's SWR stamp, so a tick never marks it 
   const payload = JSON.parse(store.get("tracks:0raTdu2MZH4dNvfG5keVAL")!);
   assert.equal(payload.tracks[0].image_url, "https://i.scdn.co/image/a");
   assert.deepEqual(metas.get("tracks:0raTdu2MZH4dNvfG5keVAL"), { t: readAt });
+  assert.deepEqual(puts, ["tracks:0raTdu2MZH4dNvfG5keVAL"], "the map did not move, so only the payload is written");
+});
+
+// ── a tick writes only what moved ────────────────────────────────────
+// Production, 6.5 days to 2026-12-26: 310 of 312 ticks changed nothing and
+// still made both puts, 51% of every RN_KV write. The clock is fixed so `seen`
+// can sit exactly on the restamp edge.
+const PAYLOAD_KEY = "tracks:0raTdu2MZH4dNvfG5keVAL";
+const TICK_AT = Date.UTC(2026, 11, 26, 12, 7);
+const DAY_MS = 86_400_000;
+const COVER_A = "https://i.scdn.co/image/a";
+
+// Runs one tick at TICK_AT and answers what the ledger charged for it.
+async function tickAt(fixture: ReturnType<typeof metaEnv>) {
+  const realNow = Date.now;
+  const attributes: Record<string, unknown> = {};
+  Date.now = () => TICK_AT;
+  installTracing({
+    enterSpan: (_name, run) =>
+      run({
+        setAttribute(key, value) {
+          attributes[key] = value;
+        },
+        end() {},
+        isTraced: true,
+      }),
+  });
+  try {
+    assert.equal((await cronEnrichTracks(fixture.env, null)).ok, true);
+  } finally {
+    installTracing(null);
+    Date.now = realNow;
+  }
+  return attributes["budget.spent"];
+}
+
+// One track whose payload already carries everything the map knows about it.
+const convergedEnv = (meta) => metaEnv({ tracks: [{ id: "a", image_url: COVER_A, artists: [] }], meta, metadata: { [PAYLOAD_KEY]: { t: 1_798_000_000_000 } } });
+
+test("a converged tick makes no put, and the value and stamp stay as they were", async () => {
+  const fixture = convergedEnv({ a: { image_url: COVER_A, artists: [], seen: TICK_AT - 30 * 60 * 1000 } });
+  const { store, metas, puts } = fixture;
+  const before = new Map(store);
+  const spent = await tickAt(fixture);
+  assert.deepEqual(puts, []);
+  assert.equal(spent, 1, "the setup read is the only charge");
+  assert.deepEqual(store, before);
+  assert.deepEqual(metas.get(PAYLOAD_KEY), { t: 1_798_000_000_000 });
+});
+
+test("a live entry is restamped at 1 day and not a millisecond sooner", async () => {
+  const under = convergedEnv({ a: { image_url: COVER_A, artists: [], seen: TICK_AT - DAY_MS + 1 } });
+  await tickAt(under);
+  assert.deepEqual(under.puts, []);
+
+  const at = convergedEnv({ a: { image_url: COVER_A, artists: [], seen: TICK_AT - DAY_MS } });
+  const spent = await tickAt(at);
+  assert.deepEqual(at.puts, ["trackmeta:v1"]);
+  assert.equal(spent, 2, "the setup read and 1 put");
+  assert.deepEqual(JSON.parse(at.store.get("trackmeta:v1")!), { a: { image_url: COVER_A, artists: [], seen: TICK_AT } });
+});
+
+test("a prune, a `checked` mark and a dropped malformed entry each write the map alone", async () => {
+  const live = { image_url: COVER_A, artists: [], seen: TICK_AT };
+  const pruned = convergedEnv({ a: live, gone: { image_url: null, artists: [], seen: TICK_AT - 31 * DAY_MS } });
+  await tickAt(pruned);
+  assert.deepEqual(pruned.puts, ["trackmeta:v1"]);
+  assert.deepEqual(JSON.parse(pruned.store.get("trackmeta:v1")!), { a: live });
+
+  // An artist Spotify has no photo for: the read changes `checked` and nothing
+  // the payload shows.
+  const artist = { id: "x", name: "X", spotify_url: "https://open.spotify.com/artist/x", image_url: null };
+  const checked = metaEnv({
+    tracks: [{ id: "a", image_url: COVER_A, artists: [artist] }],
+    meta: { a: { ...live, artists: [artist] } },
+    seed: { "artist:x": { name: "X", image_url: null } },
+  });
+  await tickAt(checked);
+  assert.deepEqual(checked.puts, ["trackmeta:v1"]);
+  assert.deepEqual(JSON.parse(checked.store.get("trackmeta:v1")!), { a: { ...live, artists: [{ ...artist, checked: TICK_AT }] } });
+
+  // The parse drops `junk` before the compare, so this fails if the map is
+  // compared with its own parsed copy.
+  const malformed = convergedEnv({ a: live, junk: 5 });
+  await tickAt(malformed);
+  assert.deepEqual(malformed.puts, ["trackmeta:v1"]);
+  assert.deepEqual(JSON.parse(malformed.store.get("trackmeta:v1")!), { a: live });
 });
 
 test("an entry unseen past the age window is pruned, so the map stays bounded", async () => {

@@ -11,12 +11,13 @@
 // so the queue never looked empty. oxc-minify 0.152 and 0.153 and two oxlint
 // releases went by with no PR before anyone noticed.
 //
-// THE POLICY IS DEPENDABOT'S, carried over rather than redesigned:
+// THE POLICY IS DEPENDABOT'S, carried over with one owner change, prereleases:
 //   - A version younger than bunfig.toml's `minimumReleaseAge` is invisible.
 //     That is the same 24 hours Dependabot's `cooldown` stated, and here it is
 //     load-bearing: bun refuses to resolve an exact pin younger than the window,
 //     so proposing one would open a PR nobody can install.
-//   - Prereleases are skipped unless the pin is itself a prerelease.
+//   - Prereleases are proposed like releases (owner, 2026-12-26; Dependabot
+//     skips them from a release pin). RELEASES_ONLY names the exceptions.
 //   - Deprecated versions are skipped.
 //   - The named groups below are the ones .github/dependabot.yml declared. A
 //     named group takes every update type, majors included; whatever is left
@@ -97,6 +98,13 @@ export const CATCH_ALL = "minor-and-patch";
 // bump fails validate, as deps-pin's amaro 2.0.1 PR did on 2026-12-18.
 export const FOLLOWERS: ReadonlyMap<string, string> = new Map([["amaro", "spokeshave"]]);
 
+// Packages that take no prerelease from a release pin, keyed to the reason. An
+// alpha let through here would hide the package's next release behind it, since
+// the plan carries only the newest version.
+export const RELEASES_ONLY: ReadonlyMap<string, string> = new Map([
+  ["playwright-core", "MCR publishes no image for its alphas (404 on 2026-12-26), and canary.yml needs one (gotcha 75)"],
+]);
+
 const DEP_FIELDS = ["dependencies", "devDependencies", "optionalDependencies", "catalog"] as const;
 
 type Semver = { major: number; minor: number; patch: number; pre: string[] };
@@ -134,10 +142,11 @@ export function compareSemver(a: string, b: string): number {
 export function updateType(from: string, to: string): UpdateType {
   const b = parseSemver(to);
   if (b === null) throw new Error(`not semver: ${to}`);
-  if (b.pre.length) return "prerelease";
   const a = parseSemver(from);
   if (a === null) throw new Error(`not semver: ${from}`);
+  // Major first, so 9.0.0-beta.1 from 8.x gets a PR of its own.
   if (a.major !== b.major) return "major";
+  if (b.pre.length) return "prerelease";
   if (a.minor !== b.minor) return "minor";
   return "patch";
 }
@@ -153,11 +162,18 @@ export function groupFor(pkg: string, type: UpdateType, groups = GROUPS): string
 }
 
 /**
- * The newest version of a package that is old enough, not deprecated, and a
- * release (or a prerelease, when `from` is one). Null when nothing beats `from`.
+ * The newest version of a package that is old enough and not deprecated,
+ * prereleases included. With `releasesOnly`, a prerelease counts only when
+ * `from` is one. Null when nothing beats `from`.
  */
-export function newestEligible(doc: RegistryDoc, from: string, nowMs: number, minAgeSeconds: number): string | null {
-  const allowPre = (parseSemver(from)?.pre.length ?? 0) > 0;
+export function newestEligible(
+  doc: RegistryDoc,
+  from: string,
+  nowMs: number,
+  minAgeSeconds: number,
+  { releasesOnly = false }: { releasesOnly?: boolean } = {},
+): string | null {
+  const allowPre = !releasesOnly || (parseSemver(from)?.pre.length ?? 0) > 0;
   let best: string | null = null;
   for (const [v, meta] of Object.entries(doc.versions ?? {})) {
     const sv = parseSemver(v);
@@ -212,7 +228,7 @@ export function planBumps({
     const doc = registry.get(pkg);
     if (!doc) continue;
     for (const [from, paths] of byVersion) {
-      const to = newestEligible(doc, from, nowMs, minAgeSeconds);
+      const to = newestEligible(doc, from, nowMs, minAgeSeconds, { releasesOnly: RELEASES_ONLY.has(pkg) });
       if (!to) continue;
       const type = updateType(from, to);
       bumps.push({ pkg, from, to, type, group: groupFor(pkg, type, groups), manifests: paths });
