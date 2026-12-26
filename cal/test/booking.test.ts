@@ -2,11 +2,12 @@
 // Counter Durable Object that wrangler.test.toml binds, running in the
 // harness's workerd, beside that Worker's real KV. What these cover is what
 // booking.ts adds to ledger.ts: the one-time import from the pre-ledger KV
-// keys, reads that answer from KV until then, and refusing anything that is
-// not the ledger's reply.
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
+// keys, what reads answer until then, and refusing anything that is not the
+// ledger's reply.
+import { describe, it, expect, mock, beforeAll, beforeEach, afterAll } from "bun:test";
 import { bootCal } from "./harness.ts";
 import { bookSlot, decide, getBooking, LedgerUnavailable, listHeld, SEED_MAX } from "../src/booking.ts";
+import { LEDGER_NAME } from "../src/ledger.ts";
 import type { Booking } from "../src/booking.ts";
 import type { CalEnv } from "./harness.ts";
 
@@ -65,10 +66,15 @@ describe("the ledger through cal", () => {
 });
 
 describe("before and at the import", () => {
-  it("reads held slots and bookings from KV while the ledger is unseeded", async () => {
-    const old = await legacy("old1", "pending");
-    expect(await listHeld(env)).toEqual([{ start: old.start, end: old.end }]);
+  it("reads bookings from KV but lists no held slots while the ledger is unseeded", async () => {
+    await legacy("old1", "pending");
+    const list = mock<CalEnv["BOOKINGS"]["list"]>((options) => env.BOOKINGS.list(options));
+    const watched = { ...env, BOOKINGS: { ...env.BOOKINGS, list } };
+    expect(await listHeld(watched)).toEqual([]);
+    expect(list).toHaveBeenCalledTimes(0);
     expect(await getBooking(env, "old1")).toMatchObject({ id: "old1", status: "pending" });
+    await bookSlot(watched, fields(72)); // the control: the import still lists, once
+    expect(list).toHaveBeenCalledTimes(1);
   });
 
   it("imports the live KV bookings on the first write, so a new booking can't take their slot", async () => {
@@ -87,7 +93,8 @@ describe("before and at the import", () => {
   it(`refuses to import more than ${SEED_MAX} bookings, and leaves the ledger unseeded`, async () => {
     for (let i = 0; i <= SEED_MAX; i++) await env.BOOKINGS.put(`held:${1e12 + i}:${1e12 + i + 1}`, `id${i}`);
     await expect(bookSlot(env, fields())).rejects.toThrow(`seed: ${SEED_MAX + 1} held slots is over SEED_MAX (${SEED_MAX})`);
-    expect(await listHeld(env)).toHaveLength(SEED_MAX + 1); // still answering from KV
+    const held = await env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME)).fetch("https://do/ledger/held", { method: "POST", body: "{}" });
+    expect(await held.json()).toEqual({ ledger: 1, ok: false, error: "unseeded" });
   });
 });
 

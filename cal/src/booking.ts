@@ -9,10 +9,10 @@
 // Before the ledger, bookings were KV records (`booking:<id>`) beside one
 // `held:<start>:<end>` key per held slot. The ledger starts UNSEEDED and
 // imports the live ones on the first write that reaches it (seedFromKv below).
-// Until then, reads answer from KV the way they always did, so a read route,
-// which preview URLs allow, never writes production state. Nothing writes those
-// keys any more; they expire on their own, a held key a day after its slot and
-// a record 90 days after its last change.
+// Until then, getBooking answers from KV and listHeld answers empty, so a read
+// route, which preview URLs allow, never writes production state. Nothing
+// writes those keys any more; they expire on their own, a held key a day after
+// its slot and a record 90 days after its last change.
 
 import type { Interval } from "./availability.ts";
 import { bookingKeys } from "./availability.ts";
@@ -166,7 +166,12 @@ export async function getBooking(env, id: string): Promise<Booking | null> {
 /** Every held slot, for generateSlots. */
 export async function listHeld(env): Promise<Interval[]> {
   const reply = await call(env, "held", {});
-  if (!reply.ok && reply.error === "unseeded") return (await legacyHeld(env)).map(({ slot }) => slot);
+  // Unseeded means nothing is held. No `held:` key has been written since
+  // 2026-12-01 (#1939), and BOOKINGS held 1 key, `cal:busy`, on 2026-12-26.
+  // Skipping the KV list saves a slot read 19 ms at p50 and 98 ms at p90,
+  // computed from 106 production traces to 2026-12-26. If a key did exist, its
+  // slot would show as open and /book would answer 409: write() imports first.
+  if (!reply.ok && reply.error === "unseeded") return [];
   return result("held", reply, (value) => parseIntervals(value) ?? undefined);
 }
 

@@ -391,16 +391,12 @@ function coffeeEnv() {
     MAX_LOOKAHEAD_DAYS: "2",
     DAILY_LIMIT: "3",
     WEEKLY_LIMIT: "5",
-    // The ledger answers which slots are held; a fresh one is unseeded, so it
-    // reads KV's held: keys, and an empty first page is "nothing booked".
+    // The ledger answers which slots are held, and a fresh one holds none.
     COUNTER: memoryCounterNamespace(),
     BOOKINGS: {
       async get(key, typeOrOptions) {
         if (key === "cal:busy" && kvType(typeOrOptions) === "json") return snapshot;
         return null;
-      },
-      async list() {
-        return { keys: [], list_complete: true, cursor: null };
       },
     },
   };
