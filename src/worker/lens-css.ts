@@ -625,6 +625,11 @@ export const LENS_WAIT_CSS = `/*min*/
 /* The finished page scrolls and the waiting one is too short to, so its scrollbar is
    drawn from the start. Arriving with the panes, it narrowed the text by 16px. */
 #main { overflow-y:scroll; }
+/* The desktop is sent ahead of the window here, and Tab still takes it after, as on
+   every page: 16 stops to the address box, where source order makes it 40 (Chrome 159,
+   2026-12-26). WebKit and Firefox have no reading-order and keep the skip link. */
+body { reading-flow:source-order; }
+#axp-icons, #axp-taskbar { reading-order:1; }
 /* A stream cut short leaves Chrome and WebKit parsing for good, so no script on
    the page can report it (Chrome 159, WebKit 27.2, 2026-12-26). This clock can. The
    35 seconds the line names clears the scan's own deadlines end to end, 31.5: 8 for
