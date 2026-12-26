@@ -366,6 +366,26 @@ function schemaViolations(schema, value, at = "$"): string[] {
   return out;
 }
 
+/**
+ * The fastest of up to five runs of `run`, in ms, stopping at the first one
+ * under `budget_ms`. For the scans that must stay linear: another process can
+ * only slow a run down, so one run inside the budget proves the scan is, while
+ * a quadratic scan misses it all five times. A run 20 times over is not tried
+ * again: load cost these scans at most 4.4 times their budget (2026-12-26, load
+ * 635), and a quadratic one can take minutes a run. Timed once, these budgets failed
+ * main on 2026-12-04 and 9 local sessions in the month to 2026-12-26, every
+ * time from load.
+ */
+function fastest(budget_ms: number, run: () => void): number {
+  let best_ms = Infinity;
+  for (let attempt = 0; attempt < 5 && best_ms >= budget_ms && (attempt === 0 || best_ms < 20 * budget_ms); attempt++) {
+    const start = performance.now();
+    run();
+    best_ms = Math.min(best_ms, performance.now() - start);
+  }
+  return best_ms;
+}
+
 export {
   testGlobals,
   MODERN_META,
@@ -381,6 +401,7 @@ export {
   existsSync,
   fakeD1,
   fakeImages,
+  fastest,
   kvForTracks,
   kvType,
   labels,

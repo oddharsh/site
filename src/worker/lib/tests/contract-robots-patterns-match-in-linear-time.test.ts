@@ -3,15 +3,10 @@
 // can be handed both halves of a bad match. Until 2026-11-19 each `*` compiled
 // to `.*`, and "/a*a*a*a*b" against 400 "a"s took 1.1 s under bun. The budget
 // below is far above what the glob match takes on 64 KB.
-import { assert, test } from "../../../../tools/tests/contract-shared.ts";
+import { assert, fastest, test } from "../../../../tools/tests/contract-shared.ts";
 import { lensPathMatch } from "../robots.ts";
 
 const BUDGET_MS = 50;
-const elapsed = (run: () => void) => {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
-};
 
 // The regex compilePattern built before the glob match replaced it.
 function regexMatch(pattern: string, path: string) {
@@ -67,7 +62,7 @@ test("a pattern of many stars fails fast on a long path", () => {
     const pattern = "/" + "a*".repeat(stars) + "b";
     const path = "/" + "a".repeat(length);
     let matched = true;
-    const ms = elapsed(() => (matched = lensPathMatch(pattern, path)));
+    const ms = fastest(BUDGET_MS, () => (matched = lensPathMatch(pattern, path)));
     assert.ok(ms < BUDGET_MS, `${stars} stars on ${length} chars took ${ms.toFixed(0)} ms`);
     assert.equal(matched, false);
     assert.equal(lensPathMatch(pattern, path + "b"), true);

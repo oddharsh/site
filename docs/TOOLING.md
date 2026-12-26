@@ -68,7 +68,7 @@ photo commands and native encoders live in `tools/photos/`. Contract tests and
 `contract-shared.ts` live in `tools/tests/`, with captured inputs in `tools/fixtures/`.
 
 `bun run test` runs the contracts with four workers, shared globals per worker,
-a 30-second timeout, and a network tripwire. Bare `bun test` discovers the same
+a 120-second timeout, and a network tripwire. Bare `bun test` discovers the same
 suite through `bunfig.toml`, using Bun's default execution settings. `bun run
 test:node` runs the contracts under Node as a second runtime check.
 

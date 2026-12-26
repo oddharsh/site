@@ -12,7 +12,7 @@
 // or `</script/>` swallowed the rest of the page and refused a real mention.
 // A `>` inside a quoted attribute of the close is part of the close, so an
 // anchor written there is never rendered and never credited.
-import { assert, test } from "../../../tools/tests/contract-shared.ts";
+import { assert, fastest, test } from "../../../tools/tests/contract-shared.ts";
 import { rng } from "../../../tools/lib/sim-world.ts";
 import { linksTo } from "../webmention.ts";
 
@@ -159,9 +159,8 @@ test("an anchor inside a close tag's quoted attribute is never credited, and the
   assert.equal(linksTo(`<script>x</script data='><a href="${target}">fake</a>'><p>after</p>`, target, source), false);
   assert.equal(linksTo(`<script>x</script data='>'><a href="${target}">real</a>`, target, source), true);
   // 20,000 closes that each open a quote nobody closes. 2.5 ms on 2026-12-01.
-  const start = performance.now();
-  assert.equal(linksTo(`<script>${'</script "'.repeat(20_000)}<a href="${target}">x</a>`, target, source), false);
-  const ms = performance.now() - start;
+  const hostile = `<script>${'</script "'.repeat(20_000)}<a href="${target}">x</a>`;
+  const ms = fastest(50, () => assert.equal(linksTo(hostile, target, source), false));
   assert.ok(ms < 50, `20,000 unclosed quotes took ${ms.toFixed(0)} ms`);
 });
 
