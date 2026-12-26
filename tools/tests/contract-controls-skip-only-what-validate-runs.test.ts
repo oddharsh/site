@@ -69,12 +69,14 @@ test("the jobs that stand in for a page's baseline sweep every page off a pull r
     "browser-check": "run: bun run browser:check -- --viewport ${{ matrix.viewport }} --engine ${{ matrix.engine }} $PICK",
     "act-check": "run: bun run act:check -- $PICK",
   };
+  const skips = (id: string) => /\n    if: (.*)/.exec(jobText(id))?.[1];
   for (const [id, run] of Object.entries(runs)) {
     const job = jobText(id);
     assert.ok(job.includes(PICK), `${id} no longer reads every page off a pull request, so it proves no baseline`);
     // A matrix may deal the pages out across runners; together they still read all of them.
     assert.ok(job.replace("--shard ${{ matrix.shard }} ", "").includes(run), `${id} no longer runs \`${run}\``);
-    assert.doesNotMatch(job, /\n    if:/, `${id} can be skipped, so it proves no baseline`);
+    // A dictionary roll skips the sweeps and controls together (#2407).
+    assert.equal(skips(id), skips("controls"), `${id} can be skipped while controls still counts on it for baselines`);
   }
 });
 
