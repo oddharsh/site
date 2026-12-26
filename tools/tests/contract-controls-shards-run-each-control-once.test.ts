@@ -61,16 +61,21 @@ test("the shards of every count run each control exactly once and never split a 
 
 test("ci.yml's matrix names every shard of its count, on a push and a pull request alike", () => {
   const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
-  const line = ci.match(/\n {8}shard: (\[.*?\])\n/);
+  const line = ci.match(/\n {8}shard: \$\{\{ fromJSON\(github\.event_name == 'pull_request' && '(\[.*?\])' \|\| '(\[.*?\])'\) \}\}\n/);
   assert.ok(line, "the controls job's shard matrix moved; read it again here");
-  const shards: string[] = JSON.parse(line[1]);
-  const count = shards.length;
-  assert.ok(count > 1, "the controls run in more than one shard");
-  assert.deepEqual(
-    shards,
-    Array.from({ length: count }, (_, i) => `${i + 1}/${count}`),
-    "the matrix must list each shard 1..n of n once",
-  );
+  for (const [event, list] of [
+    ["a pull request", line[1]],
+    ["a push", line[2]],
+  ]) {
+    const shards: string[] = JSON.parse(list);
+    const count = shards.length;
+    assert.ok(count > 1, `the controls run in more than one shard on ${event}`);
+    assert.deepEqual(
+      shards,
+      Array.from({ length: count }, (_, i) => `${i + 1}/${count}`),
+      `the matrix for ${event} must list each shard 1..n of n once`,
+    );
+  }
   assert.match(ci, /\n {8}run: bun run controls -- --shard=\$\{\{ matrix\.shard \}\} \$PICK\n/);
 });
 

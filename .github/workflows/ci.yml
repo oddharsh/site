@@ -417,9 +417,11 @@ jobs:
       matrix:
         # Pull requests shard too: a diff that reached 90 checks spent 528 s on
         # baselines alone and hit the 15-minute limit twice on one runner
-        # (#2344, 2026-12-19), while each push shard runs every control in
-        # 487 to 653 s.
-        shard: ["1/2", "2/2"]
+        # (#2344, 2026-12-19). Most reach a handful, so they keep 2. A push
+        # plants every control and promote-production waits for this run to
+        # finish: on 2 shards a controls job was the last one done in 85 of 95
+        # push runs, 522 s and 531 s at the median (2026-12-17 to 12-26).
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '["1/2", "2/2"]' || '["1/4", "2/4", "3/4", "4/4"]') }}
     steps:
       # Depth 2: a pull request checks out its merge commit, whose first
       # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
