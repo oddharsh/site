@@ -887,10 +887,11 @@ function withTrackMeta(track, meta) {
 // took the covers with it.
 //
 // Budgets are per RUN and deliberately small. Worst case per tick is 3 KV reads
-// + 6 track embeds + 6 artist embeds + 6 artist writes + 2 payload writes = 23
-// subrequests, against a cap of 50. Raise these ONLY with that arithmetic
-// redone: the cap counts KV operations, which is the part that is easy to
-// forget and is how the inline version got to 67.
+// + 6 track embeds + 6 artist embeds + 6 artist writes + 2 writes at the end
+// (the map and the payload, each skipped when unchanged) = 23 subrequests,
+// against a cap of 50. Raise these ONLY with that arithmetic redone: the cap
+// counts KV operations, which is the part that is easy to forget and is how the
+// inline version got to 67.
 //
 // Two of those three reads are BULK reads, which is why 6 artist reads left the
 // sum (see kvBulkJson). The 6 subrequests that frees are deliberately NOT spent
@@ -907,7 +908,7 @@ function withTrackMeta(track, meta) {
 const TRACK_META_KEY = "trackmeta:v1";
 const ENRICH_TRACK_BUDGET = 6;
 const ENRICH_ARTIST_BUDGET = 6;
-// Held back for the two payload writes at the end, plus slack. A tick that
+// Held back for the 2 writes a tick can end on, plus slack. A tick that
 // spends its last subrequest cannot save the work it just did, so the failure
 // lands on the one call whose whole job is making the tick worth having.
 const ENRICH_BUDGET_RESERVE = 4;
@@ -916,6 +917,11 @@ const ENRICH_BUDGET_RESERVE = 4;
 // longer than any plausible upstream wobble: see the prune block for what a
 // short window cost. A playlist swap leaves ~21 dead entries for 30 days.
 const TRACK_META_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+// How old a live entry's `seen` gets before a tick restamps it. Restamping on
+// every tick made the map differ every time, so it was written 48 times a day
+// to say nothing. The cost of a day: a track that leaves the playlist can age
+// out up to a day sooner.
+const TRACK_META_RESTAMP_MS = 24 * 60 * 60 * 1000;
 
 // The stored shape under TRACK_META_KEY, one entry per track id. `checked` and
 // `seen` are the cron's bookkeeping, absent on entries older deploys wrote.
@@ -1014,7 +1020,7 @@ export async function cronEnrichTracks(env, ctx) {
       return { ok: false, reason: "no_playlist_set" };
     }
     // The invocation's subrequest allowance, threaded through both fan-outs
-    // below. The reserve is for the two KV writes at the end: a tick that spends
+    // below. The reserve is for the KV writes at the end: a tick that spends
     // its last subrequest cannot record what it did, and the write that saves
     // this pass's work is the one that would fail.
     const budget = createBudget(SUBREQUEST_CAP_FREE, { reserve: ENRICH_BUDGET_RESERVE });
@@ -1058,7 +1064,9 @@ export async function cronEnrichTracks(env, ctx) {
     const now = Date.now();
     const liveSet = new Set(live);
     for (const id of liveSet) {
-      if (meta[id]) meta[id].seen = now;
+      const seen = meta[id]?.seen;
+      // an unstamped entry is left to the loop below, which stamps it.
+      if (seen !== undefined && now - seen >= TRACK_META_RESTAMP_MS) meta[id].seen = now;
     }
     let pruned = 0;
     for (const id of Object.keys(meta)) {
@@ -1195,15 +1203,24 @@ export async function cronEnrichTracks(env, ctx) {
     // same thing and goes back unchanged, since a put without metadata clears
     // it and swrKV reads a missing stamp as stale (a re-scrape per tick).
     //
-    // No compare-and-set exists in KV, so an SWR refresh landing between the
-    // read above and this put gets overwritten. The older bytes carry their own
-    // older stamp, so they read fresh no longer than they would have anyway.
+    // Each is written only when it moved. Over 6.5 days to 2026-12-26, 310 of
+    // 312 ticks changed nothing, and these 2 puts were 51% of the namespace's
+    // writes against Workers Free's 1,000 a day. The map is compared with what
+    // was STORED rather than with readTrackMeta's copy of it, so a malformed
+    // entry that parse dropped still leaves KV.
+    //
+    // No compare-and-set exists in KV, so on a tick that does write the
+    // payload, an SWR refresh landing between the read above and this put gets
+    // overwritten. The older bytes carry their own older stamp, so they read
+    // fresh no longer than they would have anyway.
     const next = { ...payload, tracks: payload.tracks.map((t) => withTrackMeta(t, meta[t.id])) };
-    budget.charge(2);
-    await Promise.all([
-      env.RN_KV.put(TRACK_META_KEY, JSON.stringify(meta)),
-      env.RN_KV.put(cacheKey, JSON.stringify(next), payloadStamp ? { metadata: payloadStamp } : undefined),
-    ]);
+    const metaJson = JSON.stringify(meta);
+    const nextJson = JSON.stringify(next);
+    const writes: Promise<void>[] = [];
+    if (metaJson !== JSON.stringify(storedMeta)) writes.push(env.RN_KV.put(TRACK_META_KEY, metaJson));
+    if (nextJson !== JSON.stringify(payload)) writes.push(env.RN_KV.put(cacheKey, nextJson, payloadStamp ? { metadata: payloadStamp } : undefined));
+    budget.charge(writes.length);
+    await Promise.all(writes);
 
     const covered = live.filter((id) => meta[id]?.image_url).length;
     s.setAttribute("rn.tracks_total", live.length);
