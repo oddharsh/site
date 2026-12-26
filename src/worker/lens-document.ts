@@ -148,6 +148,31 @@ async function lensExtractAttrs(html) {
   return acc;
 }
 
+// JSON.stringify(value, null, 2).slice(0, max) for a value JSON.parse returned,
+// writing no more than it keeps. Indentation grows with the square of the depth,
+// so 8 KB of nested "[" printed 32 MB before the slice (60 ms, 2026-12-26).
+// Recursion stops with the budget: depth d is past d * d characters.
+export function lensJsonHead(value: unknown, max: number): string {
+  let out = "";
+  const write = (v: unknown, indent: string) => {
+    const record = asRecord(v);
+    const items: unknown[] | null = Array.isArray(v) ? v : record && Object.keys(record);
+    if (!items) {
+      out += JSON.stringify(v);
+      return;
+    }
+    out += record ? "{" : "[";
+    for (let i = 0; i < items.length && out.length < max; i++) {
+      out += (i ? "," : "") + indent + "  ";
+      if (record) out += JSON.stringify(items[i]) + ": ";
+      write(record ? record[String(items[i])] : items[i], indent + "  ");
+    }
+    out += (items.length ? indent : "") + (record ? "}" : "]");
+  };
+  write(value, "\n");
+  return out.slice(0, max);
+}
+
 function lensParseJsonld(raw) {
   const trimmed = String(raw || "").trim();
   try {
@@ -159,7 +184,7 @@ function lensParseJsonld(raw) {
       if (o["@type"]) [].concat(o["@type"]).forEach((t) => types.add(String(t)));
       for (const k in o) walk(o[k]);
     })(obj);
-    return { valid: true, types: [...types], json: JSON.stringify(obj, null, 2).slice(0, 12000) };
+    return { valid: true, types: [...types], json: lensJsonHead(obj, 12000) };
   } catch (e) {
     return { valid: false, error: (e && e.message) || "parse error", raw: trimmed.slice(0, 3000) };
   }
@@ -260,6 +285,8 @@ export const LENS_ELEMENTS = {
   strong: { head: /<(strong|b)\b/gi, attrs: true, closer: lensNamedCloser(">") },
   em: { head: /<(em|i)\b/gi, attrs: true, closer: lensNamedCloser(">") },
   comment: { head: /<!--/g, attrs: false, closer: lensFixedCloser(/-->|--!>/g) },
+  tallySkip: { head: /<(script|style|template|noscript)\b/gi, attrs: true, closer: lensNamedCloser(">") },
+  tallyComment: { head: /<!--/g, attrs: false, closer: lensFixedCloser(/-->/g) },
   textSkip: { head: /<(script|style|noscript|template|svg)/gi, attrs: false, closer: lensNamedCloser(">") },
   markdownSkip: {
     head: /<(script|style|noscript|template|svg|head|nav|footer|aside)(?=[\t\n\f\r />])/gi,
@@ -325,7 +352,7 @@ export function lensMarkdown(html, baseUrl) {
 function markdownFromBody(body: string, baseUrl: string) {
   let s = lensReplaceElements(body, LENS_ELEMENTS.comment, () => "");
   s = lensReplaceElements(s, LENS_ELEMENTS.markdownSkip, () => "");
-  s = lensReplaceElements(s, LENS_ELEMENTS.pre, (i) => "\n\n```\n" + lensDecode(stripTags(i, "")).replace(/\n+$/g, "") + "\n```\n\n");
+  s = lensReplaceElements(s, LENS_ELEMENTS.pre, (i) => "\n\n```\n" + lensDecode(stripTags(i, "")).replace(/(?<!\n)\n+$/, "") + "\n```\n\n");
   s = lensReplaceElements(s, LENS_ELEMENTS.code, (i) => "`" + lensStripInline(i).trim() + "`");
   s = s.replace(/<br\s*\/?>/gi, "\n");
   s = s.replace(/<hr\s*\/?>/gi, "\n\n---\n\n");
