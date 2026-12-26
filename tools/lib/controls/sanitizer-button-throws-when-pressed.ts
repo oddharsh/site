@@ -11,6 +11,6 @@ export const control: ControlFile = (_kit) => ({
       replace: '      $("san-missing").textContent = "";\n      $("san-unsafe").textContent = a.innerHTML',
     },
   ],
-  run: ["bun", "tools/check-interactions.ts", "--only", "/garage/horizon"],
+  run: ["bun", "tools/check-interactions.ts", "--only", "/garage/horizon", "--control", "san-go"],
   expect: /FAIL {2}error {2}\/garage\/horizon {2}button#san-go/,
 });

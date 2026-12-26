@@ -1540,7 +1540,10 @@ skips it.
     skip (`PROVEN_BY_VALIDATE` in `tools/lib/controls.ts`). The skip is
     only sound while validate runs each line ungated; the control
     `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
-    validate.
+    validate. The same waste came back as page readings: on a push,
+    browser-check and act-check read every page, and 11 baselines read one
+    of those pages again for 432 s of the two shards' 573 s (2026-12-26), so
+    a push skips those too (`provenByPageJob`).
     Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
 
 131. **`set -uo pipefail` leaves a workflow step's `-e` on.** GitHub runs
