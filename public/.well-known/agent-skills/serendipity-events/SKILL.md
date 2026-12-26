@@ -49,10 +49,9 @@ database).
   most, with the names of the shared events. Pass your own name to answer "who
   am I seeing a lot". Args: `q`, `limit`.
 - `connections` returns the tightest co-attendance pairs in the whole pool (who
-  is seeing who), with shared counts and event names. `partial: true` means the
-  pool was too even to count in full: every pair sharing at least
-  `complete_min_shared` events is listed, and pairs sharing fewer may be missing.
-  Args: `min_shared`, `limit`.
+  is seeing who), with shared counts and event names. The list is complete
+  from the returned `min_shared` up. That comes back higher than you asked, with
+  yours in `min_shared_requested`, when there are too many pairs to rank. Args: `min_shared`, `limit`.
 - `shared_events` takes two people by name and returns the events they both
   attended. Args: `a`, `b`.
 - `stats` returns a pool overview: event counts, distinct people, contributors.

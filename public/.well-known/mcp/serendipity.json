@@ -344,7 +344,7 @@
     {
       "name": "connections",
       "title": "Connections",
-      "description": "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges. When the pool is too even to count in full, partial is true: every pair sharing at least complete_min_shared events is still listed, and pairs sharing fewer may be missing.",
+      "description": "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges. When there are too many pairs to rank down to the min_shared you asked for, min_shared comes back higher, with yours in min_shared_requested; the list is complete from the returned min_shared up.",
       "inputSchema": {
         "type": "object",
         "properties": {

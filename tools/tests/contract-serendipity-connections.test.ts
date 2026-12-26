@@ -1,10 +1,10 @@
 // ── Serendipity connections (mcpConnections in serendipity/mcp-tools.ts) ──
 // The MCP tool lists the pairs of people who share the most events. On
 // 2026-12-26 it stopped joining the whole roster to itself, which grouped
-// 7,144,139 pairs at production's size, and started counting only the busiest
-// people under a pair budget. These pin its answer, the budget, what it says
-// when the budget stops it, D1's 100-parameter cap, and agreement with the old
-// query on seeded pools. The SQL runs on real SQLite through a D1-shaped
+// 34.6 million pairs at production's size, and started counting only the pairs
+// that could rank, under fixed caps. These pin its answer, each cap at its edge
+// and one past it, what it says when a cap stops it, D1's 100-parameter cap,
+// and agreement with the old query on seeded pools. The SQL runs on real SQLite through a D1-shaped
 // adapter.
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -13,11 +13,10 @@ import { handleSerendipity } from "../../serendipity/serendipity.ts";
 
 const MIGRATIONS = ["0001_init.sql", "0004_attendee_companies.sql"];
 const D1_PARAMS_MAX = 100;
-const PASS_PAIRS_MAX = 400_000;
 
 type Roster = [event: string, people: string[]];
 type Pair = { a: { name: string }; b: { name: string }; shared: number; shared_events: string[] };
-type Answer = { min_shared: number; partial?: boolean; complete_min_shared?: number; pairs: Pair[] };
+type Answer = { min_shared: number; min_shared_requested?: number; pairs: Pair[] };
 
 function pool(rosters: Roster[]) {
   const db = new DatabaseSync(":memory:");
@@ -117,80 +116,83 @@ test("connections at limit 100 stays under D1's bound-parameter cap", async () =
   const answer = await connections(pool(rosters), { limit: 100 });
   assert.equal(answer.pairs.length, 100);
   assert.equal(new Set(answer.pairs.flatMap((p) => [p.a.name, p.b.name])).size, 200);
-  assert.equal(answer.partial, undefined);
+  assert.equal(answer.min_shared_requested, undefined);
 });
 
-test("connections never groups more pairs than its budget, and says what it left out", async () => {
-  // Two regulars at 3 events, over 1,000 people who share the same 2: 999,000
-  // pairs share 2 events, so only the regulars can be counted in full.
+test("connections raises min_shared past the pairs it can't afford, and lists every pair above", async () => {
+  // Two regulars at 3 events, over 1,000 people who share the same 2: 501,501
+  // pairs met at each, so only pairs sharing 3 can be ranked.
   const everyone = crowd(1000);
   const uneven = pool([
     ["e1", [...everyone, "Reg", "Sam"]],
     ["e2", [...everyone, "Reg", "Sam"]],
     ["e3", ["Reg", "Sam"]],
   ]);
+  const regulars = [["Reg", "Sam", 3, ["Event e1", "Event e2", "Event e3"]]];
   const calls: string[] = [];
-  const answer = await connections(uneven, {}, calls);
-  assert.equal(answer.partial, true);
-  assert.equal(answer.complete_min_shared, 3);
-  assert.deepEqual(
-    answer.pairs.map((p) => [p.a.name, p.b.name, p.shared]),
-    [["Reg", "Sam", 3]],
-  );
-  assert.equal(calls.length, 3);
-  // The regulars alone fill a limit of 1, so nothing is missing from it.
-  assert.equal((await connections(uneven, { limit: 1 })).partial, undefined);
+  const raised = await connections(uneven, {}, calls);
+  assert.deepEqual([raised.min_shared, raised.min_shared_requested, flat(raised)], [3, 2, regulars]);
+  assert.equal(calls.length, 2);
+  // The regulars alone fill a limit of 1, so the count asked for stands.
+  const full = await connections(uneven, { limit: 1 });
+  assert.deepEqual([full.min_shared, full.min_shared_requested, flat(full)], [2, undefined, regulars]);
 });
 
-test("connections on one giant roster counts only as many people as the budget allows", async () => {
-  // One roster of 2,000 is 1,999,000 pairs tied at 1 event. The answer comes
-  // from the first 894 people by id, the most whose pairs fit the budget.
-  const giant = pool([["e1", crowd(2000)]]);
-  const tied = await connections(giant, { min_shared: 1, limit: 3 });
-  assert.ok((894 * 893) / 2 <= PASS_PAIRS_MAX);
-  assert.equal(tied.partial, true);
-  assert.equal(tied.complete_min_shared, 2);
+test("connections caps the pairs met at one roster at 30,000", async () => {
+  // 245 people make 29,890 pairs and 246 make 30,135.
+  const under = await connections(pool([["e1", crowd(245)]]), { min_shared: 1, limit: 3 });
+  assert.deepEqual(flat(under), [
+    ["p0000", "p0001", 1, ["Event e1"]],
+    ["p0000", "p0002", 1, ["Event e1"]],
+    ["p0000", "p0003", 1, ["Event e1"]],
+  ]);
+  assert.equal(under.min_shared_requested, undefined);
+  assert.deepEqual(await connections(pool([["e1", crowd(246)]]), { min_shared: 1, limit: 3 }), { min_shared: 2, min_shared_requested: 1, pairs: [] });
+});
+
+test("connections caps the people it reads at 1,500", async () => {
+  // Couples at 2 events of their own: 750 of them, then one more person at 2.
+  const people = crowd(1500);
+  const couples = Array.from({ length: 1500 }, (_, i): Roster => [`e${i}`, people.slice((i >> 1) * 2, (i >> 1) * 2 + 2)]);
+  const under = await connections(pool(couples), { limit: 2 });
   assert.deepEqual(
-    tied.pairs.map((p) => [p.a.name, p.b.name, p.shared]),
+    [under.min_shared_requested, flat(under)],
     [
-      ["p0000", "p0001", 1],
-      ["p0000", "p0002", 1],
-      ["p0000", "p0003", 1],
+      undefined,
+      [
+        ["p0000", "p0001", 2, ["Event e0", "Event e1"]],
+        ["p0002", "p0003", 2, ["Event e2", "Event e3"]],
+      ],
     ],
   );
-  assert.deepEqual(await connections(giant, {}), { min_shared: 2, pairs: [] });
+  const over = pool([...couples, ["s1", ["solo"]], ["s2", ["solo"]]]);
+  assert.deepEqual(await connections(over, { limit: 2 }), { min_shared: 3, min_shared_requested: 2, pairs: [] });
 });
 
-test("connections runs a second pass when the busiest people do not fill the limit", async () => {
-  // 232 people at e1 and e2 are 53,592 pairs to count, over the first pass's 50,000.
-  const everyone = crowd(230);
+test("connections ranks a tie wider than the 1,000 pairs it checks", async () => {
+  // 60 people at the same 2 events are 1,770 pairs, all sharing 2.
   const db = pool([
-    ["e1", [...everyone, "Reg", "Sam"]],
-    ["e2", [...everyone, "Reg", "Sam"]],
-    ["e3", ["Reg", "Sam"]],
+    ["e1", crowd(60)],
+    ["e2", crowd(60)],
   ]);
-  const calls: string[] = [];
-  const answer = await connections(db, { limit: 50 }, calls);
-  assert.equal(calls.length, 4);
-  assert.equal(answer.partial, undefined);
-  assert.deepEqual(flat(answer), oldConnections(db, 2, 50));
+  const answer = await connections(db, { limit: 100 });
+  assert.equal(answer.min_shared_requested, undefined);
+  assert.deepEqual(flat(answer), oldConnections(db, 2, 100));
 });
 
-test("a dropped D1 connection is an error on every call, never a short answer", async () => {
-  const everyone = crowd(230);
+test("a dropped D1 connection is an error on either call, never a short answer", async () => {
   const db = pool([
-    ["e1", [...everyone, "Reg", "Sam"]],
-    ["e2", [...everyone, "Reg", "Sam"]],
-    ["e3", ["Reg", "Sam"]],
+    ["e1", ["Ada", "Bea"]],
+    ["e2", ["Ada", "Bea"]],
   ]);
-  for (let failAt = 1; failAt <= 4; failAt++) {
-    assert.deepEqual(await call(db, { limit: 50 }, [], failAt), {
+  for (const failAt of [1, 2]) {
+    assert.deepEqual(await call(db, {}, [], failAt), {
       jsonrpc: "2.0",
       id: 1,
       error: { code: -32603, message: "Internal error: D1_ERROR: Network connection lost." },
     });
   }
-  assert.equal((await call(db, { limit: 50 }, [], 5)).result.structuredContent.pairs.length, 50);
+  assert.equal((await call(db, {}, [], 3)).result.structuredContent.pairs.length, 1);
 });
 
 test("connections agrees with the query it replaced on seeded pools", async () => {
@@ -207,7 +209,7 @@ test("connections agrees with the query it replaced on seeded pools", async () =
     const minShared = 1 + rand(4);
     const limit = 1 + rand(40);
     const answer = await connections(db, { min_shared: minShared, limit });
-    assert.equal(answer.partial, undefined);
+    assert.equal(answer.min_shared_requested, undefined);
     assert.deepEqual(flat(answer), oldConnections(db, minShared, limit), `round ${round}, min_shared ${minShared}, limit ${limit}`);
   }
 });

@@ -6,7 +6,7 @@
       "type": "skill-md",
       "description": "Query the Serendipity event pool on aadhar.sh (community-curated events and who's going) over a public, read-only MCP server.",
       "url": "https://aadhar.sh/.well-known/agent-skills/serendipity-events/SKILL.md",
-      "digest": "sha256:0b2b067552e9cc26f3f669beba4d7e8c17be841bd7e3fa039f93b1941c43ad46"
+      "digest": "sha256:d50e8ad18ee09eaef4e0f0b4324401df44c3a896d38627f108221342f62e476a"
     }
   ]
 }

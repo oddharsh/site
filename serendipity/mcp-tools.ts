@@ -349,86 +349,87 @@ async function mcpCoAttendees(d, q, limit) {
   };
 }
 
-// How many pairs one mcpConnections pass may count. A pass costs about 1 us of
-// CPU per pair (46k pairs 57 ms, 287k 275 ms, 583k 519 ms in node:sqlite,
-// 2026-12-26), and the unbounded join it replaced counted 7,144,139 pairs at
-// production's size and never finished on local D1.
-const FIRST_PASS_PAIRS = 50_000;
-const PASS_PAIRS_MAX = 400_000;
+// What one mcpConnections call may spend. The join this replaced grouped every
+// pair who ever met, 34.6 million of them on 2026-12-26, with 18 rosters past
+// 1,000 guests. On a pool built to production's attendance and roster sizes
+// that day, these read about 410,000 D1 rows and rank 100 pairs in full; at 10
+// times the pool they read 1.3 million and rank 25.
+const CONNECTION_PEOPLE_MAX = 1_500;
+const CONNECTION_MEETINGS_MAX = 30_000;
+const CONNECTION_CHECKS_MAX = 1_000; // never below the tool's limit of 100 pairs, or level 1 stops being exact
 
-// For each attendance count of at least min_shared, the pairs whose less busy
-// person has exactly that count. Summed from the top down, that is what a pass
-// over everyone at or above the count would have to group.
-const CONNECTION_COSTS = `WITH person AS MATERIALIZED (
-    SELECT attendee_id, COUNT(*) AS events FROM event_attendees GROUP BY attendee_id HAVING events >= ?1),
-  roster AS (
-    SELECT ea.event_id, p.events, COUNT(*) AS people
-      FROM person p CROSS JOIN event_attendees ea ON ea.attendee_id = p.attendee_id
-     GROUP BY ea.event_id, p.events)
-  SELECT events, SUM(people * (people - 1) / 2 + people * busier) AS pairs
-    FROM (SELECT events, people,
-                 COALESCE(SUM(people) OVER (PARTITION BY event_id ORDER BY events DESC
-                   ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS busier
-            FROM roster)
-   GROUP BY events ORDER BY events DESC`;
-
-const CONNECTION_PASS = `WITH busy AS MATERIALIZED (
-    SELECT attendee_id FROM event_attendees GROUP BY attendee_id HAVING COUNT(*) >= ?1
-     ORDER BY COUNT(*) DESC, attendee_id LIMIT ?2),
-  seen AS MATERIALIZED (
-    SELECT ea.event_id, ea.attendee_id
-      FROM busy CROSS JOIN event_attendees ea ON ea.attendee_id = busy.attendee_id
-     ORDER BY ea.event_id, ea.attendee_id),
+// Finds the top pairs without meeting everyone at the largest events.
+//
+// Each person's events are numbered from their largest roster down (level), so
+// the k-th largest event two people share is at level k or higher for both. A
+// pair who share only events below level L for one of them therefore share at
+// most L - 1, and a pair who meet n times at level L or higher share at most
+// n + L - 1. The query takes the lowest L whose meetings fit the budget, counts
+// the pairs who meet there most in full, and complete_from is the count no
+// uncounted pair can reach. At L = 1 the meetings are the whole count, so the
+// pairs left out are the ones that rank last. People too quiet to be read raise
+// complete_from the same way.
+const CONNECTIONS = `WITH person AS MATERIALIZED (
+    SELECT attendee_id, COUNT(*) AS events FROM event_attendees
+     GROUP BY attendee_id HAVING events >= ?1
+     ORDER BY events DESC, attendee_id LIMIT ${CONNECTION_PEOPLE_MAX} + 1),
+  reach AS MATERIALIZED (
+    SELECT CASE WHEN COUNT(*) > ${CONNECTION_PEOPLE_MAX} THEN MIN(events) + 1 ELSE ?1 END AS events FROM person),
+  seen AS (
+    SELECT ea.event_id, ea.attendee_id, COUNT(*) OVER (PARTITION BY ea.event_id) AS guests
+      FROM person CROSS JOIN event_attendees ea ON ea.attendee_id = person.attendee_id
+     WHERE person.events >= (SELECT events FROM reach)),
+  ranked AS MATERIALIZED (
+    SELECT event_id, attendee_id,
+           ROW_NUMBER() OVER (PARTITION BY attendee_id ORDER BY guests DESC, event_id) AS level
+      FROM seen),
+  roster AS (SELECT event_id, level, COUNT(*) AS people FROM ranked GROUP BY event_id, level),
+  cost AS (
+    SELECT level, SUM(SUM(people * (people - 1) / 2 + people * above)) OVER (ORDER BY level DESC) AS meetings
+      FROM (SELECT level, people,
+                   COALESCE(SUM(people) OVER (PARTITION BY event_id ORDER BY level DESC
+                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS above
+              FROM roster)
+     GROUP BY level),
+  cut AS MATERIALIZED (
+    SELECT COALESCE(MIN(level) FILTER (WHERE meetings <= ${CONNECTION_MEETINGS_MAX}), MAX(level) + 1, 1) AS level FROM cost),
+  near AS MATERIALIZED (SELECT event_id, attendee_id FROM ranked WHERE level >= (SELECT level FROM cut)),
+  met AS MATERIALIZED (
+    SELECT a.attendee_id AS id1, b.attendee_id AS id2, COUNT(*) AS meetings
+      FROM near a JOIN near b ON b.event_id = a.event_id AND b.attendee_id > a.attendee_id
+     GROUP BY a.attendee_id, b.attendee_id
+     ORDER BY meetings DESC, id1, id2 LIMIT ${CONNECTION_CHECKS_MAX} + 1),
+  bound AS MATERIALIZED (
+    SELECT MAX((SELECT events FROM reach),
+               (SELECT level FROM cut)
+               + CASE WHEN COUNT(*) > ${CONNECTION_CHECKS_MAX} AND (SELECT level FROM cut) > 1 THEN MIN(meetings) ELSE 0 END) AS complete_from
+      FROM met),
   top AS MATERIALIZED (
-    SELECT a1.attendee_id AS id1, a2.attendee_id AS id2, COUNT(*) AS shared
-      FROM seen a1 JOIN seen a2 ON a2.event_id = a1.event_id AND a2.attendee_id > a1.attendee_id
-     GROUP BY a1.attendee_id, a2.attendee_id
-    HAVING shared >= ?3 ORDER BY shared DESC, id1, id2 LIMIT ?4)
-  SELECT id1, id2, shared,
+    SELECT id1, id2,
+           (SELECT COUNT(*) FROM event_attendees x
+              CROSS JOIN event_attendees y ON y.event_id = x.event_id AND y.attendee_id = met.id2
+             WHERE x.attendee_id = met.id1) AS shared
+      FROM met WHERE shared >= ?1 ORDER BY shared DESC, id1, id2 LIMIT ?2)
+  SELECT bound.complete_from, top.id1, top.id2, top.shared,
          (SELECT GROUP_CONCAT(e.name, '|||' ORDER BY e.start_at, e.id)
             FROM event_attendees x
             CROSS JOIN event_attendees y ON y.event_id = x.event_id AND y.attendee_id = top.id2
             CROSS JOIN events e ON e.id = x.event_id
            WHERE x.attendee_id = top.id1) AS shared_names
-    FROM top ORDER BY shared DESC, id1, id2`;
+    FROM bound LEFT JOIN top ON TRUE
+   ORDER BY top.shared DESC, top.id1, top.id2`;
 
 // the tightest co-attendance pairs pool-wide (who's seeing who).
 //
-// A pair sharing s events needs both people at s events or more, so a pass over
-// only the people at or above a cutoff finds every pair sharing that many. It
-// is the whole answer once the limit-th pair shares at least the cutoff. The
-// first pass is a cheap one, and at most one more follows, at the lowest cutoff
-// that is needed and within PASS_PAIRS_MAX. When that still falls short, the
-// answer says partial, and complete_min_shared is the count from which no pair
-// is missing.
+// The list is always every pair at its min_shared, up to the limit. When the
+// budget can't rank pairs down to the count asked for, min_shared comes back
+// higher and min_shared_requested holds what was asked.
 async function mcpConnections(d, minShared: number, limit: number) {
-  const costs = await d.prepare(CONNECTION_COSTS).all(minShared);
-  if (!costs.length) return { pairs: [] };
-  let pairs = 0;
-  const cutoffs = costs.map((c) => ({ events: Number(c.events), pairs: (pairs += Number(c.pairs)) }));
-  const lowestWithin = (budget: number): number | undefined => cutoffs.findLast((c) => c.pairs <= budget)?.events;
-  const pass = (cutoff: number, people: number) => d.prepare(CONNECTION_PASS).all(cutoff, people, minShared, limit);
-
-  const busiest = cutoffs[0].events;
-  const everyone = cutoffs[cutoffs.length - 1].events;
-  const lowest = lowestWithin(PASS_PAIRS_MAX);
-  let rows: any[];
-  let completeFrom: number;
-  if (lowest === undefined) {
-    // Even the people tied for busiest are over the budget. k people at n events
-    // each make at most n * k * k / 2 pairs, so take that many of them by id.
-    rows = await pass(busiest, Math.floor(Math.sqrt((2 * PASS_PAIRS_MAX) / busiest)));
-    completeFrom = busiest + 1;
-  } else {
-    completeFrom = lowestWithin(FIRST_PASS_PAIRS) ?? lowest;
-    rows = await pass(completeFrom, -1); // LIMIT -1 is no limit
-    const needed = Math.max(lowest, rows.length === limit ? Number(rows[limit - 1].shared) : lowest);
-    if (needed < completeFrom) {
-      completeFrom = needed;
-      rows = await pass(completeFrom, -1);
-    }
-  }
-  const complete = completeFrom <= everyone || (rows.length === limit && Number(rows[limit - 1].shared) >= completeFrom);
+  const read = await d.prepare(CONNECTIONS).all(minShared, limit);
+  const completeFrom = Number(read[0].complete_from);
+  const ranked = read.filter((r) => r.id1 !== null);
+  const complete = completeFrom <= minShared || (ranked.length === limit && Number(ranked[limit - 1].shared) >= completeFrom);
+  const rows = complete ? ranked : ranked.filter((r) => Number(r.shared) >= completeFrom);
 
   // One JSON parameter: 100 pairs can name 200 people, and D1 binds at most 100.
   const ids = JSON.stringify([...new Set(rows.flatMap((r) => [r.id1, r.id2]))]);
@@ -438,15 +439,13 @@ async function mcpConnections(d, minShared: number, limit: number) {
       )
     : [];
   const byId = new Map(people.map((p) => [p.id, { name: p.name, role: p.role || null, company: p.company || null }]));
-  const out: { partial?: boolean; complete_min_shared?: number; pairs: any[] } = {
-    pairs: rows.map((r) => ({
-      a: byId.get(r.id1) || { name: "?" },
-      b: byId.get(r.id2) || { name: "?" },
-      shared: Number(r.shared),
-      shared_events: (r.shared_names || "").split("|||").filter(Boolean),
-    })),
-  };
-  return complete ? out : { partial: true, complete_min_shared: completeFrom, ...out };
+  const pairs = rows.map((r) => ({
+    a: byId.get(r.id1) || { name: "?" },
+    b: byId.get(r.id2) || { name: "?" },
+    shared: Number(r.shared),
+    shared_events: (r.shared_names || "").split("|||").filter(Boolean),
+  }));
+  return complete ? { min_shared: minShared, pairs } : { min_shared: completeFrom, min_shared_requested: minShared, pairs };
 }
 
 // the events two named people both attended (did they cross paths, and where).
@@ -596,7 +595,7 @@ const MCP_TOOL_DEFINITIONS = [
     name: "connections",
     annotations: { readOnlyHint: true },
     description:
-      "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges. When the pool is too even to count in full, partial is true: every pair sharing at least complete_min_shared events is still listed, and pairs sharing fewer may be missing.",
+      "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges. When there are too many pairs to rank down to the min_shared you asked for, min_shared comes back higher, with yours in min_shared_requested; the list is complete from the returned min_shared up.",
     inputSchema: {
       type: "object",
       properties: {
@@ -772,7 +771,7 @@ export async function mcpCallTool(d, name, args): Promise<McpToolResult> {
   if (name === "connections") {
     const minShared = Math.max(parseInt(args.min_shared, 10) || 2, 1);
     const limit = Math.min(Math.max(parseInt(args.limit, 10) || 25, 1), 100);
-    return { min_shared: minShared, ...(await mcpConnections(d, minShared, limit)) };
+    return mcpConnections(d, minShared, limit);
   }
   if (name === "shared_events") {
     const a = String(args.a || "").trim(),
