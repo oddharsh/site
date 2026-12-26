@@ -158,9 +158,13 @@ test("a body nobody reads starts no scan, and a visitor who leaves mid-scan reje
     const left = await streamLensShell("https://left.example/", STATE, scan);
     const reader = left.body?.getReader();
     await reader?.read();
+    // workerd pulls for a waiting read, where Bun pulls once the first chunk is
+    // taken, so keep a read waiting the way a connected visitor does (2026-12-26).
+    const next = reader?.read();
     await started;
     assert.equal(scans, 1);
     await reader?.cancel();
+    assert.equal((await next)?.done, true);
     finish({ ok: false, error: "late" });
     // Unhandled rejections are reported once the microtask queue is empty.
     await setImmediate();
