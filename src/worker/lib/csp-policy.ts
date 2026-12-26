@@ -48,11 +48,15 @@ const CONNECT_SRC_EXTRA: Readonly<Record<string, readonly string[]>> = {
   "/whoareyou": ["https://rdap.arin.net", "https://rdap.db.ripe.net", "https://rdap.apnic.net", "https://rdap.lacnic.net", "https://rdap.afrinic.net"],
 };
 
-/** `csp` with the extra connect-src origins `pathname` needs, or `csp` itself. */
+/** `csp` with the extra connect-src origins `pathname` needs, or `csp` itself, including when it already has them. */
 export function withConnectSrcFor(pathname: string, csp: string): string {
   const extra = CONNECT_SRC_EXTRA[pathname];
   if (extra === undefined) return csp;
-  const widened = csp.replace("connect-src 'self';", `connect-src 'self' ${extra.join(" ")};`);
+  const connectSrc = `connect-src 'self' ${extra.join(" ")};`;
+  // withSecurityHeaders keeps a policy that differs from CSP_LOOSE, and a widened
+  // one does, so a response wrapped twice arrives here already widened.
+  if (csp.includes(connectSrc)) return csp;
+  const widened = csp.replace("connect-src 'self';", connectSrc);
   if (widened === csp) throw new Error(`no "connect-src 'self';" to widen in the CSP for ${pathname}: ${csp}`);
   return widened;
 }
