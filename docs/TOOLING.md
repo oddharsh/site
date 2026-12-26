@@ -103,11 +103,11 @@ mode, and the auto-mode classifier never sees the call. Three groups:
   `restore`, `clean`, `stash drop`). Several agents share this tree, so one
   agent's cleanup deletes another's edits with no reflog to recover them.
 - **Merging** (`gh pr merge`, the merge and auto-merge API routes).
-- **Production traffic and secrets** (`deploy:direct`, `deploy:promote` past
-  `--status` and `--dry-run`, `cf workers deployments create`, every
-  `versions secret` and `deploy` spelling of `cf`, `wrangler:site` and
-  `bunx wrangler`, and `secret:version`). CLAUDE.md leaves these to the
-  owner, and a sentence there is only advice to the model.
+- **Production traffic and secrets** (`deploy:direct`, every `deploy:promote`,
+  whose read-only forms run as `deploy:plan`, `cf workers deployments
+  create`, every `versions secret` and `deploy` spelling of `cf`,
+  `wrangler:site` and `bunx wrangler`, and `secret:version`). CLAUDE.md
+  leaves these to the owner, and a sentence there is only advice to the model.
 
 Bash rules match command text, so they stop the usual spellings and miss a
 script that wraps the same call. Repo rules load only when a cloud session has

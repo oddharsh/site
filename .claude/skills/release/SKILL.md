@@ -7,7 +7,7 @@ description: Ship a merged change to aadhar.sh and confirm it serves. Stages the
 
 Merging to `main` is the release. CI promotes the tested commit to `production` and Workers Builds deploys it at 100%. [The release path](../../../docs/MAINTENANCE.md#cicd-release-path) explains each stage and what blocks it.
 
-Moving production traffic and changing secrets are the owner's calls, and `.claude/settings.json` denies them: `deploy:direct`, `deploy:promote` past `--status` and `--dry-run`, every `versions secret` command, and `secret:version`. When one is needed, run the read-only half (`deploy:promote --status`, `--dry-run`, `cf workers deployments list --worker aadhar-sh`), then hand the owner the exact command and the full version id it targets. The owner's runbooks are [ramp or roll back by hand](../../../docs/MAINTENANCE.md#ramp-a-release-by-hand-bun-run-deploypromote) and [rotate a secret](../rotate-secret/SKILL.md). Read gotcha 25 in [GOTCHAS.md](../../../docs/GOTCHAS.md) before preparing a promotion after a secret change.
+Moving production traffic and changing secrets are the owner's calls, and `.claude/settings.json` denies them: `deploy:direct`, every `deploy:promote`, every `versions secret` command, and `secret:version`. When one is needed, run the read-only half through `deploy:plan`, which takes the same flags and always adds `--dry-run` (`deploy:plan --status`, `deploy:plan --version <id> --steps 100`, `deploy:plan --rollback`, `cf workers deployments list --worker aadhar-sh`), then hand the owner the exact command and the full version id it targets. The owner's runbooks are [ramp or roll back by hand](../../../docs/MAINTENANCE.md#ramp-a-release-by-hand-bun-run-deploypromote) and [rotate a secret](../rotate-secret/SKILL.md). Read gotcha 25 in [GOTCHAS.md](../../../docs/GOTCHAS.md) before preparing a promotion after a secret change.
 
 `bun run checkpoints:record` inserts rows into production's D1, which can't be taken back. Run `checkpoints:check` freely; ask the owner before `--record`.
 
@@ -16,7 +16,7 @@ After a deploy, check production with `bun tools/verify-routes.ts https://aadhar
 ## Stage, ship, record
 
 ```bash
-bun run deploy:promote --status  # what is serving right now
+bun run deploy:plan --status  # what is serving right now
 ```
 
 The changelog entry is staged **in the PR**, alongside the change it describes:
