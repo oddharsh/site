@@ -371,8 +371,8 @@ function schemaViolations(schema, value, at = "$"): string[] {
  * under `budget_ms`. For the scans that must stay linear: another process can
  * only slow a run down, so one run inside the budget proves the scan is, while
  * a quadratic scan misses it all five times. A run 20 times over is not tried
- * again: load cost these scans at most 4.4 times their budget (2026-12-26, load
- * 635), and a quadratic one can take minutes a run. Timed once, these budgets failed
+ * again: load cost these scans at most 6.6 times their budget (2026-12-26, load
+ * 588), and a quadratic one can take minutes a run. Timed once, these budgets failed
  * main on 2026-12-04 and 9 local sessions in the month to 2026-12-26, every
  * time from load.
  */

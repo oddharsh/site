@@ -63,9 +63,9 @@ if [ "$FAIL_LEG" = "$leg" ]; then exit 7; fi
         { mode: 0o755 },
       );
       const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp, MERGE_BASE: sha, HEAD_SHA: sha, FAIL_LEG: failed };
-      const setup = spawnSync("bash", ["-e", "-c", install], { cwd: repo, env, encoding: "utf8", timeout: 5000 });
+      const setup = spawnSync("bash", ["-e", "-c", install], { cwd: repo, env, encoding: "utf8", timeout: 60_000 });
       assert.equal(setup.status, 0, setup.stderr);
-      const result = spawnSync("bash", ["-c", record], { cwd: repo, env, encoding: "utf8", timeout: 10000 });
+      const result = spawnSync("bash", ["-c", record], { cwd: repo, env, encoding: "utf8", timeout: 60_000 });
       assert.equal(result.status, failed ? 1 : 0, result.stdout + result.stderr);
       for (const leg of ["base", "head"]) assert.ok(existsSync(join(temp, `${leg}.finished`)), `${leg} was not awaited`);
       assert.equal(readFileSync(join(temp, "base-install"), "utf8").trim(), join(temp, "perf-base"));

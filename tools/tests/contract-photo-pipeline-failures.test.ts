@@ -133,7 +133,7 @@ test("tools:check still refuses missing or contradictory minimum-version guards"
         cwd: root,
         encoding: "utf8",
         env: { ...process.env, CI: "1" },
-        timeout: 10_000,
+        timeout: 60_000,
       });
     const good = cli();
     assert.equal(good.status, 0, good.stderr);

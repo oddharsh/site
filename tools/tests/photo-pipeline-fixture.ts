@@ -28,7 +28,7 @@ export async function fixture(run) {
     spawnSync("/bin/bash", [path.join(root, "tools/photos", file), ...args], {
       cwd: root,
       encoding: "utf8",
-      timeout: 10_000,
+      timeout: 60_000,
       env: {
         ...process.env,
         PATH: `${root}/bin:/usr/bin:/bin`,
@@ -198,7 +198,7 @@ log({ event: 'start', key, body: readFileSync(file,'utf8'), discardedCopyStillEx
 if (process.env.UPLOAD_BARRIER) {
   mkdirSync(root + '/started', { recursive: true });
   writeFileSync(root + '/started/' + process.pid, '');
-  const until = Date.now() + 4000;
+  const until = Date.now() + 30_000;
   while (readdirSync(root + '/started').length < 4 && Date.now() < until) await new Promise(r => setTimeout(r, 10));
   if (readdirSync(root + '/started').length < 4) process.exit(97);
   await new Promise(r => setTimeout(r, 40));

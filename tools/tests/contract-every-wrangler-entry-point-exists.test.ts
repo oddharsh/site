@@ -130,7 +130,7 @@ test("Wrangler check follows every project's installed resolution", async () => 
       cwd: tmpdir(),
       env: { ...env, ...extraEnv },
       encoding: "utf8",
-      timeout: 30_000,
+      timeout: 60_000,
     });
     assert.equal(result.error, undefined);
     assert.equal(result.status, status, result.stdout + result.stderr);
