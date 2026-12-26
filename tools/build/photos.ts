@@ -168,6 +168,10 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
     JSON.parse(await readFile(`${out}/public/images/hashes.json`, "utf8")),
   );
   if (!pool.length) throw new Error("photos page: the pool is empty — the contact sheet would ship with no tiles");
+  // The Worker throws on this same check at request time; failing here keeps a
+  // bad record from ever reaching it.
+  const metadataProblem = photos.photoIndexProblem(JSON.parse(await readFile(`${out}/public/images/metadata.json`, "utf8")));
+  if (metadataProblem !== null) throw new Error(`photos page: ${metadataProblem}`);
   const altMap = JSON.parse(await readFile(`${out}/public/images/alt.json`, "utf8").catch(() => "{}"));
 
   const photosHtml = await photos.renderPhotosPage(pool, altMap).text();
