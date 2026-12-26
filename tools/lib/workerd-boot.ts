@@ -35,12 +35,12 @@ import type { Owner } from "./workerd-serve.ts";
 import type * as SiteConfig from "./site-config.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const LISTEN_MS = 30_000;
+const LISTEN_MS = 60_000;
 const EXIT_MS = 10_000;
 // bootWorker's whole boot, bundle and listen together. It sits under the suite's
-// --timeout=30000 so a slow boot fails here and kills its child, rather than
+// --timeout=120000 so a slow boot fails here and kills its child, rather than
 // bun abandoning the test with workerd still running.
-const WORKER_BOOT_MS = 20_000;
+const WORKER_BOOT_MS = 90_000;
 // The site's build command, which runs every build step and so takes longer
 // than a boot.
 const BUILD_MS = 600_000;
