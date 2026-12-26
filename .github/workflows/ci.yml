@@ -94,6 +94,18 @@ jobs:
         with:
           fetch-depth: 2
 
+      # The branch name and the commit title are only a claim that this is a
+      # roll, and four jobs skip on it, so the required check tests the claim.
+      - name: Hold a dictionary roll to src/dict
+        if: "github.head_ref == 'chore/dictionary-roll' || startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
+        run: |
+          set -euo pipefail
+          outside=$(git diff --name-only HEAD^1 HEAD -- . ':(exclude)src/dict')
+          if [ -n "$outside" ]; then
+            echo "::error title=a dictionary roll changed more than src/dict::Four advisory jobs skipped this run because it claims to be a roll, so rename the branch and the commit title to run them. Outside src/dict: ${outside//$'\n'/, }"
+            exit 1
+          fi
+
       # wrangler and the route oracle run under node (gotcha 38). It overlaps
       # bun's install; its PATH change lands at the wait below. Bun stays in
       # the foreground because its composite action puts bun on PATH in one
@@ -351,8 +363,18 @@ jobs:
   # tools/route-cpu.ts as a background step (2026-10-08), and 83 to 86 s with
   # this sweep there (2026-10-09). It builds its own bundle through
   # perf-budget, the same dry-run validate measures.
+  #
+  # A dictionary roll skips this job, controls, browser-check and act-check, all
+  # on one condition: they skip together or not at all. It changes only
+  # src/dict/, the past versions deltas are built against, and validate fails a
+  # roll that touches any other path. In 30 roll PR runs to 2026-12-26 the four
+  # found nothing a roll caused: 4 CPU failures, all on search routes that
+  # other merges failed the same week. Rolls were 31 of that fortnight's 157 merges,
+  # and a sampled push run spent 1,675 to 2,737 runner-seconds, 82 to 100 of
+  # them in validate.
   cpu-sweep:
     name: CPU per route
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -409,6 +431,7 @@ jobs:
   # every one.
   controls:
     name: controls (${{ matrix.shard }})
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -476,6 +499,7 @@ jobs:
   # pinned playwright-core, so its build moves only when that pin does.
   browser-check:
     name: browser check (${{ matrix.viewport }}${{ matrix.engine == 'webkit' && ', WebKit' || '' }})
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -525,6 +549,7 @@ jobs:
   # finding to fix, never a reason to hold up a release.
   act-check:
     name: act check
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
