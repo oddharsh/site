@@ -270,10 +270,12 @@ test("the tray reads the log rather than fetching it, and renders every outcome"
 // (issue 1599). Every import goes through here, so the stand-in is always the
 // one captured. It sits on globalThis for the import and comes off right after.
 const received: Array<{ name: string; annotations: unknown }> = [];
+const handlers = new Map<string, (args: unknown, options?: { signal?: AbortSignal }) => Promise<any>>();
 const fakeModelContext = {
   getTools: async () => received.map(({ name }) => ({ name })),
   registerTool: async (tool) => {
     received.push({ name: tool.name, annotations: tool.annotations });
+    handlers.set(tool.name, tool.execute);
   },
 };
 async function loadWebmcp() {
@@ -311,6 +313,84 @@ test("registerTool hands the browser the three WebMCP hints, derived from the to
     { name: "own_read", annotations: { readOnlyHint: true, untrustedContentHint: false, consequentialHint: false } },
     { name: "repaint", annotations: { readOnlyHint: false, untrustedContentHint: true, consequentialHint: false } },
   ]);
+});
+
+// Just enough DOM for gate(): a dialog that shows, closes with an answer and
+// fires its close event on a later task, the way a browser queues it.
+function consentPage() {
+  let shows = 0;
+  class El extends EventTarget {
+    children: El[] = [];
+    style = {};
+    textContent = "";
+    returnValue = "";
+    open = false;
+    set innerHTML(_: string) {
+      this.children = [];
+    }
+    setAttribute() {}
+    append(...kids: El[]) {
+      this.children.push(...kids);
+    }
+    appendChild(kid: El) {
+      this.children.push(kid);
+    }
+    text(): string {
+      return this.textContent + this.children.map((c) => c.text()).join(" ");
+    }
+    showModal() {
+      this.open = true;
+      shows++;
+    }
+    close(value: string) {
+      if (!this.open) return;
+      this.open = false;
+      this.returnValue = value;
+      setTimeout(() => this.dispatchEvent(new Event("close")), 0);
+    }
+  }
+  const body = new El();
+  return { document: { body, createElement: () => new El() }, dialog: () => body.children[0], shows: () => shows };
+}
+
+test("two writing calls at once each get their own consent dialog and answer", async () => {
+  const wm = await loadWebmcp();
+  const ran: string[] = [];
+  const annotations = { readOnlyHint: false };
+  for (const name of ["write_a", "write_b", "write_c"])
+    assert.equal(await wm.registerTool({ name, description: "d", annotations, execute: () => ran.push(name) }), "registered");
+  const page = consentPage();
+  const tick = () =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { value: page.document, configurable: true, writable: true });
+  try {
+    const cancelled = new AbortController();
+    const a = handlers.get("write_a")!({ to: "first" });
+    const b = handlers.get("write_b")!({ to: "second" }, { signal: cancelled.signal }).catch((error: unknown) => (error as Error).name);
+    const c = handlers.get("write_c")!({ to: "third" });
+    await tick();
+    assert.match(page.dialog().text(), /write_a.*first/s, "the first call asks first");
+    // Cancelling a queued call must leave the question on screen alone.
+    cancelled.abort();
+    await tick();
+    assert.equal(page.dialog().open, true, "cancelling the second call closed the first call's question");
+    page.dialog().close("yes");
+    await a;
+    await tick();
+    assert.deepEqual(ran, ["write_a"], "one Allow once ran more than the call it was asked about");
+    assert.equal(await b, "AbortError");
+    assert.match(page.dialog().text(), /write_c.*third/s);
+    page.dialog().close("no");
+    assert.equal((await c).isError, true);
+    assert.deepEqual(ran, ["write_a"]);
+    assert.equal(page.shows(), 2, "the cancelled call should never have asked");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "document", previous);
+    else delete (globalThis as any).document;
+  }
 });
 
 test("every Lens page tool marks its output untrusted", () => {
