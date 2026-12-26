@@ -1,8 +1,6 @@
 // lens-wire.js — the Wire lens pane, loaded on demand by lens.js.
 //
-// Standalone like lens-reader.js and lens-browser.js: it redeclares esc/bytes/
-// section rather than importing them, because /lens ships no module graph and
-// this file must be a single <script src> that can arrive late or never.
+// Its formatting helpers come from lens-kit.js, the one copy the six islands share.
 //
 // The pane's job is a COST, not a network debugger. A devtools waterfall already
 // exists and is better at being a waterfall. What no other surface here shows is
@@ -10,42 +8,9 @@
 // loading the page actually spends, and that most of the spending goes to people
 // who wrote none of it. So the third-party share leads, the itemised rows come
 // last, and every panel says what its number is worth.
-function esc(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-function bytes(n) {
-  if (n == null) return "?";
-  if (n < 1024) return n + " B";
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-  return (n / 1024 / 1024).toFixed(2) + " MB";
-}
-function num(n) {
-  return String(n == null ? "?" : n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-function section(title, badge, caption, inner) {
-  return (
-    '<div class="lx-sec"><div class="lx-sec-h">' +
-    esc(title) +
-    (badge ? ' <span class="lx-badge' + (badge.kind ? " " + badge.kind : "") + '">' + esc(badge.text) + "</span>" : "") +
-    "</div>" +
-    (caption ? '<div class="lx-cap">' + esc(caption) + "</div>" : "") +
-    inner +
-    "</div>"
-  );
-}
-function kvTable(obj) {
-  var rows = "";
-  for (var k in obj) {
-    if (!Object.prototype.hasOwnProperty.call(obj, k)) continue;
-    if (obj[k] == null || obj[k] === "") continue;
-    rows += "<tr><td>" + esc(k) + "</td><td>" + esc(obj[k]) + "</td></tr>";
-  }
-  return '<table class="lx-kv">' + rows + "</table>";
-}
+
+import { bytes, esc, kvTable, num, section } from "./lens-kit.js";
+
 var CREDIT =
   '<div class="lx-cap lx-wire-credit">Recorded over the Chrome DevTools Protocol in a Cloudflare Browser Run instance, ' +
   "identified as AadharshBot. One cold load, no extensions, no blocker, no cookies, so this is the page a machine gets " +

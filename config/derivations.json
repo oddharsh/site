@@ -404,6 +404,7 @@
       "tools/typecheck.ts": "--update writes the typecheck ratchet baseline, a machine-owned record of owed errors",
       "tools/perf-snapshot.ts": "writes a snapshot file named on the command line, never a fixed committed path",
       "tools/head-snapshot.ts": "writes a snapshot or its Markdown diff to a path named on the command line, which perf-diff.yml posts and discards; never a fixed committed path",
+      "tools/whats-new.ts": "writes only the Markdown reports --out and --comment name; whats-new.yml puts one in the job summary and posts the other as a PR comment. Its inputs are registries and GitHub, and nothing is committed or served.",
       "tools/dependency-snapshot.ts": "--out writes the dependency submission body to a path named on the command line, which dependency-snapshot.yml posts and discards; it commits nothing",
       "tools/conflict-triage.ts": "--html writes a conflict view to a path named on the command line, for a person to read once; it commits nothing and derives nothing",
       "tools/lib/build-cache.ts": "writes only node_modules/.cache/aadhar-build/, the build's local compression cache: entries keyed by input digest, encoder parameters and Bun.revision, each decoded and checked against its input before use. Nothing is committed or served from it, CI and Workers Builds never enable it, and deleting the directory only costs the next build its warm start. contract-the-build-cache-returns-what-the-encoder-would.test.ts holds the guarantees.",

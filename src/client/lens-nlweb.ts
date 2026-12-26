@@ -1,8 +1,6 @@
 // lens-nlweb.js — the NLWeb lens pane, loaded on demand by lens.js.
 //
-// Standalone like lens-tools.js and lens-wire.js: it redeclares esc/section
-// rather than importing them, because /lens ships no module graph and this file
-// must be a single <script src> that can arrive late or never.
+// Its formatting helpers come from lens-kit.js, the one copy the six islands share.
 //
 // The pane answers a question the doors tier structurally cannot. Discovery
 // KNOCKS on /ask and reads a status code; this asks a real question and grades
@@ -18,6 +16,9 @@
 // createElement and textContent for the same reason lens-tools.js builds its
 // controls that way, and the raw schema.org object is rendered into a <pre> as
 // text rather than as markup.
+
+import { esc, section, trim } from "./lens-kit.js";
+
 var FIELDS = ["url", "name", "site", "score", "description", "schema_object"];
 // What each field is FOR, in the reader's terms. A coverage table of six bare
 // names tells somebody who has not read the spec nothing at all.
@@ -29,31 +30,6 @@ var FIELD_NOTE = {
   description: "the passage itself",
   schema_object: "the machine-readable object: the field that makes this more than a link",
 };
-
-function esc(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-function section(title, badge, caption, inner) {
-  return (
-    '<div class="lx-sec"><div class="lx-sec-h">' +
-    esc(title) +
-    (badge ? ' <span class="lx-badge' + (badge.kind ? " " + badge.kind : "") + '">' + esc(badge.text) + "</span>" : "") +
-    "</div>" +
-    (caption ? '<div class="lx-cap">' + esc(caption) + "</div>" : "") +
-    inner +
-    "</div>"
-  );
-}
-function trim(value, max) {
-  var text = String(value == null ? "" : value)
-    .replace(/\s+/g, " ")
-    .replace(/^\s+|\s+$/g, "");
-  return text.length > max ? text.slice(0, max) + "…" : text;
-}
 
 var state: any = null;
 

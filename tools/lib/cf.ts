@@ -37,6 +37,21 @@ export function installedCfCommand(args: string[] = []): [cmd: string, argv: str
   return [process.versions.bun ? "node" : process.execPath, [CF_ENTRY, ...args]];
 }
 
+export type CfCall = { path: string; flags: string[] };
+
+/** Every cf call a tool's source writes as an array literal: its leading words
+ *  and its flags. The contract suite holds these to the pinned cf, and
+ *  whats-new.ts lists what a bump did to them first. */
+export function cfCalls(source: string): CfCall[] {
+  return [...source.matchAll(/\b(?:cf|cfOrDie|installedCfCommand)\(\[((?:\s*"[a-z0-9-]+",?)+)([^\n]*)/g)].map(([, head, rest]) => {
+    const words = [...head.matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
+    const firstFlag = words.findIndex((w) => w.startsWith("--"));
+    const path = firstFlag === -1 ? words : words.slice(0, firstFlag);
+    const flags = [...(head + rest).matchAll(/"--([a-z0-9-]+)(?:=[^"]*)?"/g)].map((m) => m[1]);
+    return { path: path.join(" "), flags };
+  });
+}
+
 /** Run cf and return its parsed JSON, unwrapped from an API envelope if one
  *  comes back. Throws with cf's own stderr, never a spawn dump. */
 export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) {

@@ -12,14 +12,11 @@
       "Bash(git stash clear*)",
       "Bash(gh pr merge*)",
       "Bash(gh api *pulls/*/merge*)",
-      "Bash(gh api *auto_merge*)",
+      "Bash(gh api *pulls/*/auto_merge*)",
+      "Bash(gh api *ccr/auto_merge*)",
       "Bash(gh api *repos/*/merges*)",
       "Bash(bun run deploy:direct*)",
-      "Bash(bun run deploy:promote)",
-      "Bash(bun run deploy:promote --version*)",
-      "Bash(bun run deploy:promote --to*)",
-      "Bash(bun run deploy:promote --steps*)",
-      "Bash(bun run deploy:promote --rollback*)",
+      "Bash(bun run deploy:promote*)",
       "Bash(bun tools/deploy-promote.ts*)",
       "Bash(bun run wrangler:site deploy*)",
       "Bash(bun run wrangler:site versions deploy*)",
@@ -58,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/push-gate.ts\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" push-gate.ts push create",
             "timeout": 120
           }
         ]
@@ -70,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/conflict-hook.ts\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" conflict-hook.ts merge rebase cherry-pick pull revert stash ' am'",
             "timeout": 10
           }
         ]
@@ -92,7 +89,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/conflict-hook.ts\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" conflict-hook.ts merge rebase cherry-pick pull revert stash ' am'",
             "timeout": 10
           }
         ]
