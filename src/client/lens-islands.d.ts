@@ -1,10 +1,11 @@
 // lens-islands.d.ts — the /lens machine tabs and lazy view modules, as the shell sees them.
 //
 // All ten lazy /lens islands are ES modules loaded on demand with import():
-// six standalone feature tabs (lens-browser.js, lens-reader.js, lens-wire.js,
-// lens-tools.js, lens-nlweb.js, lens-markdown.js) and four view modules
-// (lens-panels.js, lens-readiness.js, lens-delta.js, lens-vs.js) that share the
-// shell's formatting and glossary helpers through LensUiKit.
+// six feature tabs (lens-browser.js, lens-reader.js, lens-wire.js,
+// lens-tools.js, lens-nlweb.js, lens-markdown.js) that import their helpers
+// from lens-kit.js, and four view modules (lens-panels.js, lens-readiness.js,
+// lens-delta.js, lens-vs.js) that share the shell's formatting and glossary
+// helpers through LensUiKit.
 
 interface LensUiKit {
   esc: (s: unknown) => string;

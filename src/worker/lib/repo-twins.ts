@@ -39,6 +39,7 @@ export const REPO_TWINS: Readonly<Record<string, string>> = {
   "/nav-pipes.src.js": "src/client/nav-pipes.ts",
   "/nav-tips.src.js": "src/client/nav-tips.ts",
   "/nav-sound.src.js": "src/client/nav-sound.ts",
+  "/lens-kit.src.js": "src/client/lens-kit.ts",
   "/lens-browser.src.js": "src/client/lens-browser.ts",
   "/lens-reader.src.js": "src/client/lens-reader.ts",
   "/lens-wire.src.js": "src/client/lens-wire.ts",
