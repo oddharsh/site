@@ -13,7 +13,7 @@ import {
   wmPost,
 } from "../../../tools/tests/contract-shared.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
-import { absoluteHttpUrl, handleWebmention, handleWebmentionDecision } from "../webmention.ts";
+import { absoluteHttpUrl, handleWebmention, handleWebmentionDecision, readApprovedMentions } from "../webmention.ts";
 import { WEBMENTION_PATHS } from "../lib/site-manifest.ts";
 import { handleInbox, handleInboxMail, renderInboxPage } from "../inbox.ts";
 import { handleWritingIndex } from "../writing.ts";
@@ -131,6 +131,38 @@ test("/inbox degrades honestly when the mention store is unbound", async () => {
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /not connected/i, "says the store is missing rather than pretending there is no mail");
+});
+
+// A D1 that records each statement's verb. The caller answers the SELECT.
+function stubD1(select: (verbs: string[]) => unknown) {
+  const verbs: string[] = [];
+  const statement = (sql: string) => ({
+    bind: () => statement(sql),
+    run: async () => void verbs.push(sql.trim().split(/\s+/)[0]),
+    all: async () => {
+      verbs.push(sql.trim().split(/\s+/)[0]);
+      return select(verbs);
+    },
+  });
+  return { verbs, prepare: statement };
+}
+
+test("the inbox reads a missing table as no mentions, and never creates it", async () => {
+  const db = stubD1((verbs) => {
+    if (verbs.includes("CREATE")) return { results: [] };
+    throw new Error("D1_ERROR: no such table: webmentions: SQLITE_ERROR");
+  });
+  assert.deepEqual(await readApprovedMentions({ SOCIAL_DB: db }), { state: "empty" });
+  assert.deepEqual(db.verbs, ["SELECT"]);
+});
+
+test("any other D1 error reads as an error, a missing webmentions_sent included", async () => {
+  for (const message of ["D1_ERROR: no such column: approved_at at offset 7: SQLITE_ERROR", "D1_ERROR: no such table: webmentions_sent: SQLITE_ERROR"]) {
+    const db = stubD1(() => {
+      throw new Error(message);
+    });
+    assert.deepEqual(await readApprovedMentions({ SOCIAL_DB: db }), { state: "error" }, message);
+  }
 });
 
 test("every page that accepts a mention also advertises where to send it", async () => {

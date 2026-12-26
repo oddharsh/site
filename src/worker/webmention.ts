@@ -693,10 +693,12 @@ export async function handleWebmentionDecision(request, env, ctx, url) {
   return text(`Already ${row.status}. This link changed nothing.`, 409);
 }
 
+// Never creates the table: this is a GET, and a preview URL runs it against the
+// production database (lib/preview.ts). The CREATE it used to await cost a
+// second D1 trip, median 102 ms over 37 production spans to 2026-12-26.
 export async function readApprovedMentions(env, limit = 200): Promise<Read<Record<string, unknown>[]>> {
   if (!env.SOCIAL_DB) return { state: "unbound" };
   try {
-    await ensureTable(env.SOCIAL_DB);
     const r = await env.SOCIAL_DB.prepare(
       `SELECT source, target, kind, author, author_url, title, excerpt, approved_at
        FROM ${TABLE} WHERE status = 'approved' ORDER BY approved_at DESC LIMIT ?`,
@@ -706,6 +708,10 @@ export async function readApprovedMentions(env, limit = 200): Promise<Read<Recor
     const mentions = (r && r.results) || [];
     return mentions.length ? { state: "ok", value: mentions } : { state: "empty" };
   } catch (e) {
+    // No table yet reads as no mentions. The D1 binding says "D1_ERROR: no such
+    // table: webmentions: SQLITE_ERROR" (local workerd, 2026-12-26); the \b keeps
+    // webmention-send.ts's webmentions_sent from matching.
+    if (/no such table: webmentions\b/.test(String(e?.message || e))) return { state: "empty" };
     return { state: "error" };
   }
 }
