@@ -172,3 +172,40 @@ test("lookup_handles builds migration 0007's index on first use and searches thr
     .map((row) => row.detail);
   assert.ok(plan.includes("SEARCH a USING INDEX idx_attendees_handle (<expr>=?)"), plan.join("; "));
 });
+
+// Luma stores a guest's website as the guest typed it, and both the event page
+// and the MCP tools hand it on as a link. A `javascript:` one would run on this
+// origin when clicked, so only http and https URLs may leave the pool.
+test("a guest's website and LinkedIn URL are linked only when they are http or https", async () => {
+  const db = pool();
+  seed(
+    db,
+    [["soon", "2999-01-01T00:00:00Z"]],
+    [
+      ["bad", "Mallory", "mallory"],
+      ["good", "Grace", "grace"],
+    ],
+    [
+      ["soon", "bad"],
+      ["soon", "good"],
+    ],
+  );
+  const website = db.prepare("UPDATE attendees SET website = ?, linkedin_handle = ? WHERE id = ?");
+  website.run("JavaScript:alert(document.domain)", "mallory-li", "bad");
+  website.run("https://grace.example/?a=1&b=2", null, "good");
+  const enriched = db.prepare("INSERT INTO enrichments (attendee_id, linkedin_url) VALUES (?, ?)");
+  enriched.run("bad", "data:text/html,<script>alert(1)</script>");
+  enriched.run("good", "https://www.linkedin.com/in/grace");
+
+  const page = await handleSerendipity(new Request("https://aadhar.sh/serendipity/event/soon"), { SERENDIPITY_DB: d1(db) }, { waitUntil() {} });
+  assert.equal(page.status, 200);
+  const markup = await page.text();
+  const links = [...markup.matchAll(/<a href="([^"]*)" rel="noopener external">(?:web|in)<\/a>/g)].map((m) => m[1]!);
+  assert.deepEqual(new Set(links), new Set(["https://grace.example/?a=1&amp;b=2", "https://linkedin.com/in/mallory-li", "https://www.linkedin.com/in/grace"]));
+
+  const people = (await call(db, ["mallory", "grace"])).structuredContent.results.map((r) => [r.person.socials.website, r.person.socials.linkedin]);
+  assert.deepEqual(people, [
+    [undefined, "https://linkedin.com/in/mallory-li"],
+    ["https://grace.example/?a=1&b=2", "https://www.linkedin.com/in/grace"],
+  ]);
+});

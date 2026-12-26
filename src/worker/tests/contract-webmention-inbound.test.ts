@@ -13,7 +13,8 @@ import {
   wmPost,
 } from "../../../tools/tests/contract-shared.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
-import { absoluteHttpUrl, handleWebmention, handleWebmentionDecision, readApprovedMentions } from "../webmention.ts";
+import { absoluteHttpUrl } from "../lib/http.ts";
+import { handleWebmention, handleWebmentionDecision, readApprovedMentions } from "../webmention.ts";
 import { WEBMENTION_PATHS } from "../lib/site-manifest.ts";
 import { handleInbox, handleInboxMail, renderInboxPage } from "../inbox.ts";
 import { handleWritingIndex } from "../writing.ts";
