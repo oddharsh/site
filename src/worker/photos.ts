@@ -415,8 +415,11 @@ const PHOTO_PUBLIC_FIELDS = [
 // immutable for a Worker version, and queryPhotos used to fetch and parse both
 // on every request. Memoised per isolate like _altMap, with one difference: only a
 // successful read is kept, so a transient ASSETS failure costs one request its
-// answer instead of pinning an empty archive to the isolate. A read that parses
-// to the wrong shape counts as a failure too.
+// answer instead of pinning an empty archive to the isolate. A metadata.json
+// that parses to the wrong shape is a build bug, not a failed read: the build
+// refuses to ship one (photoIndexProblem), and the read below throws naming the
+// photo and field. Until 2026-12-26 it answered {}, so one odd record blanked
+// search and filters for every photo with nothing in the logs.
 type PhotoSemantics = Record<string, { terms?: unknown }>;
 let _photoMetadata: PhotoIndexMap | undefined;
 let _photoSemantics: PhotoSemantics | undefined;
@@ -433,29 +436,38 @@ async function readStaticPhotoJson(env, path: string): Promise<unknown> {
 const isNullableText = (v: unknown) => v === undefined || v === null || v === "" || asText(v) !== null;
 const isNullableScalar = (v: unknown) => isNullableText(v) || asNumber(v) !== null;
 
-/** Is this a metadata.json record? Checks each field PhotoRecord declares. */
-function isPhotoRecord(value: unknown): value is PhotoRecord {
+/** The first field of a metadata.json record that PhotoRecord doesn't allow ("" for a record that isn't an object), or null if it fits. */
+function photoRecordProblem(value: unknown): string | null {
   const r = asRecord(value);
-  if (r === null) return false;
+  if (r === null) return "";
+  if (r.full !== undefined && !isNullableText(r.full)) return "full";
+  if (r.size !== undefined && asNumber(r.size) === null) return "size";
+  for (const field of ["uploaded", "album", "heif"]) if (!isNullableText(r[field])) return field;
+  for (const field of ["camera", "lens", "film", "date"]) if (!isNullableScalar(r[field])) return field;
   const recipe = r.recipe === undefined ? {} : asRecord(r.recipe);
-  return (
-    (r.full === undefined || isNullableText(r.full)) &&
-    (r.size === undefined || asNumber(r.size) !== null) &&
-    isNullableText(r.uploaded) &&
-    isNullableText(r.album) &&
-    isNullableText(r.heif) &&
-    isNullableScalar(r.camera) &&
-    isNullableScalar(r.lens) &&
-    isNullableScalar(r.film) &&
-    isNullableScalar(r.date) &&
-    recipe !== null &&
-    Object.values(recipe).every((v) => v !== undefined && (isNullableScalar(v) || v === true || v === false))
-  );
+  if (recipe === null) return "recipe";
+  for (const [key, v] of Object.entries(recipe)) {
+    if (v === undefined || !(isNullableScalar(v) || v === true || v === false)) return `recipe.${key}`;
+  }
+  return null;
 }
 
-function isPhotoIndex(value: unknown): value is PhotoIndexMap {
+/** Why this isn't a metadata.json index, naming the photo and field, or null if it is one. */
+export function photoIndexProblem(value: unknown): string | null {
   const r = asRecord(value);
-  return r !== null && Object.values(r).every(isPhotoRecord);
+  if (r === null) return "metadata.json is not an object of records";
+  for (const [stem, record] of Object.entries(r)) {
+    const field = photoRecordProblem(record);
+    if (field === "") return `metadata.json: ${stem} is not an object, got ${JSON.stringify(record)}`;
+    if (field !== null)
+      return `metadata.json: ${stem} has a ${field} PhotoRecord doesn't allow, got ${JSON.stringify(record)}; fix the photo pipeline that wrote it`;
+  }
+  return null;
+}
+
+function assertPhotoIndex(value: unknown): asserts value is PhotoIndexMap {
+  const problem = photoIndexProblem(value);
+  if (problem !== null) throw new Error(problem);
 }
 
 function isPhotoSemantics(value: unknown): value is PhotoSemantics {
@@ -466,7 +478,8 @@ function isPhotoSemantics(value: unknown): value is PhotoSemantics {
 async function readPhotoMetadata(env): Promise<PhotoIndexMap> {
   if (_photoMetadata) return _photoMetadata;
   const value = await readStaticPhotoJson(env, "images/metadata.json");
-  if (!isPhotoIndex(value)) return {};
+  if (value === undefined) return {};
+  assertPhotoIndex(value);
   return (_photoMetadata = value);
 }
 
