@@ -105,11 +105,16 @@ function registryEntry({ name, title, description, version, websiteUrl, icons, r
   };
 }
 
+// What src/client/webmcp.ts registers in a browser: the four fields it reads,
+// without the output schemas a tools/list answer carries.
+const browserCatalog = SITE_TOOLS.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations }));
+
 await mkdir("public/.well-known/mcp", { recursive: true });
 await mkdir("config/mcp-registry", { recursive: true });
 const outputs = new Map<string, object>([
   ["public/.well-known/mcp/server-card.json", siteCard],
   ["public/.well-known/mcp/serendipity.json", serendipityCard],
+  ["public/webmcp-tools.json", browserCatalog],
   ["config/mcp-registry/site.json", registryEntry(siteCard)],
   ["config/mcp-registry/serendipity.json", registryEntry(serendipityCard)],
 ]);

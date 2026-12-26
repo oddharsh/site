@@ -257,6 +257,7 @@ const HAND_SORTED = [
   "infotip.css",
   "quiz.css",
   "hoist.js",
+  "webmcp-tools.json",
   "webmcp.js",
   "nav-run.js",
   "nav-tray.js",
