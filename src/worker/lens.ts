@@ -20,7 +20,7 @@ import { subrequestLimitIn } from "./lib/budget.ts";
 import { classifyWalls } from "./lens-walls.ts";
 import { lensNeed } from "./lens-need.ts";
 import { LENS_GLOSSARY, LENS_SPELLINGS } from "./lens-glossary.ts";
-import { LENS_SHELL_CSS } from "./lens-css.ts";
+import { LENS_SHELL_CSS, LENS_WAIT_CSS } from "./lens-css.ts";
 import {
   lensAboutPanel,
   lensBrowserFragment,
@@ -248,8 +248,7 @@ export async function handleLens(request, env, ctx, url = new URL(request.url)) 
     return response;
   }
   if (target) {
-    const result = await inspectLensRequest(request, env, ctx, url);
-    const response = renderLensShell(result.payload, lensState(url), target);
+    const response = await streamLensShell(target, lensState(url), async () => (await inspectLensRequest(request, env, ctx, url)).payload);
     response.headers.set("cache-control", "no-store, must-revalidate");
     response.headers.set("x-content-type-options", "nosniff");
     response.headers.set("x-robots-tag", "noindex");
@@ -386,7 +385,105 @@ async function inspectLensRequest(request, env, ctx, url = new URL(request.url))
 // the rail stays one line. Deriving both from the same array is the point: the
 // headline number and the sourced claim cannot drift apart.
 
-export function renderLensShell(initial?, state?, inputValue?, compare?) {
+// The three places in the shell a finished scan writes to. Everything around
+// them depends on the URL alone, which is what lets streamLensShell send it
+// before the scan has an answer.
+type LensFill = { panes: string; status: string; script: string };
+
+function lensFill(initial, state): LensFill {
+  const seeded = initial && initial.ok;
+  const humanHeader =
+    seeded && !initial.framable
+      ? 'Human view <span class="lx-mode">Reader</span> <span class="lx-mode-sub">server-rendered readable fallback</span>'
+      : "Human view &middot; the live page";
+  // The header no longer repeats the lens name: the tab strip sits inside the
+  // pane now, so the active tab IS the lens label. Must match renderMachine()
+  // and updateModeUi() in src/client/lens.ts or the header rewrites on hydrate.
+  const machineHeader = state.view === "delta" ? "Delta view &middot; What changes" : "Machine view";
+  const browserHeader = "Browser Run &middot; Rendered";
+  return {
+    panes: `<section class="lx-pane lx-pane-human" id="lx-human">
+        <div class="lx-pane-h" id="lx-human-h">${humanHeader}</div>
+        <div class="lx-body" id="lx-human-body">${seeded ? lensHumanFragment(initial) : '<div class="lx-empty">Paste any URL above.<span>You get the page a person sees, the raw file a machine gets instead, and what that difference costs.</span></div>'}</div>
+      </section>
+      <section class="lx-pane lx-pane-machine" id="lx-machine">
+        <div class="lx-pane-h" id="lx-machine-h">${machineHeader}</div>
+        <!-- ONE scroller over all three children, so the pane reads top to
+             bottom as: everything no tab changes, then the tabs, then only what
+             they change. The tab strip is sticky inside it, so it pins to the
+             top of the pane the moment you scroll past the static half and the
+             lens report never scrolls away from its own controls. -->
+        <div class="lx-machine-scroll" id="lx-machine-scroll">
+          <!-- The whole machine briefing sits ABOVE the tab strip because no tab
+               changes any of it: the score, the agent trace, the observed
+               document, the affordance table, the copyable brief and the
+               boundaries are one claim about the URL rather than one lens's
+               evidence. Under the tabs they read as the pane's body, so
+               switching tabs looked like a no-op, with the block they do change
+               pushed below several hundred px of unchanging report. Filled by
+               renderMachine() in Machine view only; empty (and hidden by
+               :empty) everywhere else, including the no-script render. -->
+          <div class="lx-machine-top" id="lx-machine-top"></div>
+          <!-- The lens tabs live inside the pane they steer. Order is evidence to
+               verdict: raw observation first (the default lens, so the first tab is
+               the selected one on load), Agent-ready? last as the capstone. -->
+          <div class="lx-lenses" role="tablist" aria-label="machine lens">${LENS_TAB_ORDER.map(
+            (key) =>
+              `<button class="lx-tab${state.lens === key ? " is-on" : ""}" data-lens="${key}" role="tab" aria-selected="${state.lens === key ? "true" : "false"}" aria-controls="lx-machine-body" type="button">${LENS_TAB_LABELS[key]}</button>`,
+          ).join("")}</div>
+          <div class="lx-body" id="lx-machine-body">${seeded ? lensMachineFragment(initial, state) : '<div class="lx-empty">What the machine actually receives.<span>The raw file, the rules it is handed, and the bill for reading them.</span></div>'}</div>
+        </div>
+      </section>
+      <section class="lx-pane lx-pane-browser" id="lx-browser">
+        <div class="lx-pane-h" id="lx-browser-h">${browserHeader}</div>
+        <div class="lx-body" id="lx-browser-body">${lensBrowserFragment()}</div>
+      </section>`,
+    status: initial
+      ? lensStatusFragment(initial, state)
+      : "<span>Idle. Nothing is fetched until you ask, and then just once, server-side, with no logging.</span>",
+    script: initial ? '<script type="application/json" id="lx-initial-data">' + lensScriptJson(initial) + "</script>" : "",
+  };
+}
+
+// esc() turns every "<" a visitor or a scanned page supplies into an entity, so
+// no text in the shell can spell the marker.
+const LENS_HOLE = "<!--lens-hole-->";
+const LENS_WAIT_ID = "lx-wait";
+
+// The shell for one ?url= scan, sent before the scan runs. The page fetch and
+// the probes held the first byte 945 to 2,178 ms in production Chrome on 4
+// sites, against 97 to 501 ms for the idle shell (2026-12-26). The status was
+// always 200 here, a refused or failed scan included, so sending the headers
+// first decides nothing the scan could have changed.
+//
+// `scan` starts in pull(), so a body cancelled before its first read costs no crawl.
+export async function streamLensShell(target: string, state, scan: () => Promise<unknown>): Promise<Response> {
+  const wait = `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Fetching ${esc(target)} as AadharshBot, then checking its agent surfaces&hellip;</p>`;
+  const shell = renderLensShell(null, state, target, null, { panes: wait + LENS_HOLE, status: LENS_HOLE, script: LENS_HOLE });
+  const [head, afterPanes, afterStatus, afterScript] = (await shell.text()).split(LENS_HOLE);
+  const encoder = new TextEncoder();
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(head));
+    },
+    async pull(controller) {
+      let fill: LensFill;
+      try {
+        fill = lensFill(await scan(), state);
+      } catch (error) {
+        // The headers are gone, so this can no longer be the dispatcher's 500.
+        // Logged as an error to keep Workers Issues counting it.
+        console.error("lens shell: the scan threw after its headers were sent", error);
+        fill = lensFill({ ok: false, error: "The lens failed: " + lensErrorText(error) }, state);
+      }
+      controller.enqueue(encoder.encode(fill.panes + afterPanes + fill.status + afterStatus + fill.script + afterScript));
+      controller.close();
+    },
+  });
+  return new Response(body, { status: shell.status, headers: shell.headers });
+}
+
+export function renderLensShell(initial?, state?, inputValue?, compare?, holes?: LensFill) {
   // defaults must match the client (lens.js) and lensState(), or a plain /lens
   // SSRs one tab and the deferred script silently flips to another on hydrate.
   state = state || {
@@ -395,6 +492,7 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
     counterfactuals: { markdown: false, semantic: false, contract: false, authority: false, receipt: false, dictionary: false, ech: false },
   };
   const seeded = initial && initial.ok;
+  const fill = holes ?? lensFill(initial, state);
   // vs mode: the single-scan toolbar and panes stay in the DOM but hidden
   // (.lx-off), so the client can drop back to a normal scan without rebuilding
   // them; #lx-vs holds the head-to-head fragment in their place.
@@ -415,15 +513,6 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
   // same span current via updateDeltaCount().
   const cfOn = Object.keys(state.counterfactuals || {}).filter((k) => state.counterfactuals[k]).length;
   const value = inputValue || (seeded ? initial.finalUrl || initial.url : "");
-  const humanHeader =
-    seeded && !initial.framable
-      ? 'Human view <span class="lx-mode">Reader</span> <span class="lx-mode-sub">server-rendered readable fallback</span>'
-      : "Human view &middot; the live page";
-  // The header no longer repeats the lens name: the tab strip sits inside the
-  // pane now, so the active tab IS the lens label. Must match renderMachine()
-  // and updateModeUi() in src/client/lens.ts or the header rewrites on hydrate.
-  const machineHeader = state.view === "delta" ? "Delta view &middot; What changes" : "Machine view";
-  const browserHeader = "Browser Run &middot; Rendered";
   // Mode notes coach, they don't caption: each one asks for a prediction the
   // pane will then confirm or correct. Keep the strings byte-identical to
   // MODE_NOTE in src/client/lens.ts or the note visibly rewrites on hydrate.
@@ -437,7 +526,6 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
           : state.view === "delta"
             ? "Delta toggles hypothetical infrastructure. Predict, flip, check."
             : "Compare puts Human, HTTP Machine, and Browser Run side by side. Predict the machine pane; the miss is the lesson.";
-  const initialScript = initial ? '<script type="application/json" id="lx-initial-data">' + lensScriptJson(initial) + "</script>" : "";
   const lensDescription =
     "Paste any URL and compare the human page with observed bot access, Cloudflare's standards level, Readability content recovery, raw HTML, structured data, machine terms, and agent doors.";
   return lunaPage({
@@ -473,7 +561,8 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
       `/*min*/
 .lx-level-note { margin:-3px 0 9px; padding:5px 8px; border-left:3px solid oklch(66% 0.13 250); background:oklch(97% 0.02 250); color:oklch(40% 0.05 255); font-size:var(--text-micro); }
 .lx-trace-line.no span:last-child, .lx-trace-line.warn span:last-child { color:var(--green-95); }
-`,
+` +
+      (holes ? LENS_WAIT_CSS : ""),
     body: unsafeHtml(`
     <h1>The Other Web</h1>
     <p class="lx-lede">Every page has two audiences: the person looking at it and the machine reading over their shoulder. The semantic web asked publishers to mark meaning; today's models scrape the human page; the next web must decide how machines act. Paste one URL to compare the human page, the HTTP response, and the browser-rendered result. Fetched server-side, honestly, as <a href="/bot">AadharshBot</a>.</p>
@@ -530,42 +619,7 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
     <div class="lx-vs${vsActive ? "" : " lx-off"}" id="lx-vs">${vsActive ? lensVsFragment(compare.payload) : ""}</div>
 
     <div class="lx-panes is-${state.view}${vsActive ? " lx-off" : ""}" id="lx-panes">
-      <section class="lx-pane lx-pane-human" id="lx-human">
-        <div class="lx-pane-h" id="lx-human-h">${humanHeader}</div>
-        <div class="lx-body" id="lx-human-body">${seeded ? lensHumanFragment(initial) : '<div class="lx-empty">Paste any URL above.<span>You get the page a person sees, the raw file a machine gets instead, and what that difference costs.</span></div>'}</div>
-      </section>
-      <section class="lx-pane lx-pane-machine" id="lx-machine">
-        <div class="lx-pane-h" id="lx-machine-h">${machineHeader}</div>
-        <!-- ONE scroller over all three children, so the pane reads top to
-             bottom as: everything no tab changes, then the tabs, then only what
-             they change. The tab strip is sticky inside it, so it pins to the
-             top of the pane the moment you scroll past the static half and the
-             lens report never scrolls away from its own controls. -->
-        <div class="lx-machine-scroll" id="lx-machine-scroll">
-          <!-- The whole machine briefing sits ABOVE the tab strip because no tab
-               changes any of it: the score, the agent trace, the observed
-               document, the affordance table, the copyable brief and the
-               boundaries are one claim about the URL rather than one lens's
-               evidence. Under the tabs they read as the pane's body, so
-               switching tabs looked like a no-op, with the block they do change
-               pushed below several hundred px of unchanging report. Filled by
-               renderMachine() in Machine view only; empty (and hidden by
-               :empty) everywhere else, including the no-script render. -->
-          <div class="lx-machine-top" id="lx-machine-top"></div>
-          <!-- The lens tabs live inside the pane they steer. Order is evidence to
-               verdict: raw observation first (the default lens, so the first tab is
-               the selected one on load), Agent-ready? last as the capstone. -->
-          <div class="lx-lenses" role="tablist" aria-label="machine lens">${LENS_TAB_ORDER.map(
-            (key) =>
-              `<button class="lx-tab${state.lens === key ? " is-on" : ""}" data-lens="${key}" role="tab" aria-selected="${state.lens === key ? "true" : "false"}" aria-controls="lx-machine-body" type="button">${LENS_TAB_LABELS[key]}</button>`,
-          ).join("")}</div>
-          <div class="lx-body" id="lx-machine-body">${seeded ? lensMachineFragment(initial, state) : '<div class="lx-empty">What the machine actually receives.<span>The raw file, the rules it is handed, and the bill for reading them.</span></div>'}</div>
-        </div>
-      </section>
-      <section class="lx-pane lx-pane-browser" id="lx-browser">
-        <div class="lx-pane-h" id="lx-browser-h">${browserHeader}</div>
-        <div class="lx-body" id="lx-browser-body">${lensBrowserFragment()}</div>
-      </section>
+      ${fill.panes}
     </div>
 
     <div class="lx-status" id="lx-status" role="status">${
@@ -577,16 +631,14 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
             esc(lensVsHost(vsValue)) +
             '</span><span style="margin-left:auto">both fetched server-side as AadharshBot</span>'
           : '<span class="err">Comparison failed:</span> <span>' + esc((compare.payload && compare.payload.error) || "unknown error") + "</span>"
-        : seeded || (initial && !initial.ok)
-          ? lensStatusFragment(initial, state)
-          : "<span>Idle. Nothing is fetched until you ask, and then just once, server-side, with no logging.</span>"
+        : fill.status
     }</div>
     <footer>&larr; <a href="/">aadhar.sh</a> &middot; <button type="button" class="lx-sow-open" commandfor="lx-abt-dialog" command="show-modal" data-abt-open>a research toy about how machines read the web</button> &middot; <button type="button" class="lx-sow-open" commandfor="lx-sow-dialog" command="show-modal" data-sow-open>the state of the machine web</button> &middot; fetched by <a href="/bot">AadharshBot</a></footer>
     ${lensStateOfWebPanel(glossify)}
     ${lensAboutPanel(LENS_TAB_LABELS, glossify)}
     <div class="lx-tip" id="lx-tip" popover="manual" role="tooltip"></div>
     <script type="application/json" id="lx-glossary">${lensScriptJson(LENS_GLOSSARY)}</script>
-    ${initialScript}
+    ${fill.script}
 `),
     // The idle shell is complete server-rendered HTML, including a native GET form,
     // so it loads only the tiny interaction bootstrap. build.ts hashes the full
@@ -594,6 +646,7 @@ export function renderLensShell(initial?, state?, inputValue?, compare?) {
     // bootstrap itself. A fresh shell therefore cannot pair with either stale layer.
     // The plain files stay served, short-cached, for dev and stale HTML.
     scripts: unsafeHtml(`<script type="module" src="/lens-boot.js"></script>`),
+    holdId: holes ? LENS_WAIT_ID : undefined,
     cache: "public, max-age=60, s-maxage=300",
     headers: {
       // No x-robots-tag here: the bare shell is meant to be indexed. handleLens

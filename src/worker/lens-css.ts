@@ -612,3 +612,19 @@ textarea.lx-tf-input { field-sizing:content; }
 footer { text-align:center; font-size:var(--text-xs); color:var(--ink-quiet); margin-top:14px; padding-top:11px; border-top:1px solid var(--rule); }
 footer a { color:var(--link); }
 @media (max-width:720px){ .lx-panes{ flex-direction:column; } .lx-panes.is-both .lx-pane{ min-height:280px; } }`;
+
+// Only a streamed ?url= page carries these, so the idle shell keeps its bytes.
+export const LENS_WAIT_CSS = `/*min*/
+/* What a ?url= visitor reads while the scan runs, standing where the panes will
+   go. It is the only thing .lx-panes shows until the status bar after them has
+   opened, and that box is 560px tall either way, so the swap moves nothing.
+   Keyed on the last pane instead, half of it painted and its text dropped 16px
+   on 5 of 12 slow 4G loads (2026-12-26). With no :has() the box waits empty. */
+.lx-wait { display:none; flex:1 1 0; min-width:0; margin:0; overflow-wrap:anywhere; }
+.lx-panes:not(:has(+ .lx-status)) > .lx-wait { display:block; }
+.lx-panes:not(:has(+ .lx-status)) > .lx-pane { display:none; }
+/* The taskbar parses after the first frame here, and half of it moves: its tray
+   slid 146px left as the icons arrived on 1 of 14 loads at 6x CPU (2026-12-26).
+   The clock is its last element. */
+#axp-taskbar:not(:has(#axp-clock)) { display:none; }
+`;

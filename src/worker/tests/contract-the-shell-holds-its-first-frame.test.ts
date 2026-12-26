@@ -15,6 +15,7 @@ import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { lunaPage } from "../lib/chrome.ts";
 import { DESKTOP_HOLD } from "../lib/desktop.ts";
 import { unsafeHtml } from "../lib/html.ts";
+import { streamLensShell } from "../lens.ts";
 import { renderWritingIndex } from "../writing.ts";
 import { bookingPage } from "../../../cal/src/templates.ts";
 import { renderSerendipityPage } from "../../../serendipity/serendipity.ts";
@@ -57,4 +58,27 @@ test("the worker scaffolds hold theirs, and the standalone cal host has nothing 
   ];
   for (const [label, html] of pages) assert.equal(holds(html, label), true, `${label}: lost the shell`);
   assert.equal(holds(bookingPage({ HOST_NAME: "aadhar.sh", HOST_PUBLIC_URL: "https://aadhar.sh" }), "cal.aadhar.sh"), false);
+});
+
+test("a page streamed in two parts holds for the end of the first, with the window's frame ahead of it", async () => {
+  const state = { view: "both", lens: "anatomy", counterfactuals: {} };
+  const page = await streamLensShell("https://example.com/", state, async () => ({ ok: false, error: "x" }));
+  const reader = page.body?.getReader();
+  const { value } = (await reader?.read()) ?? {};
+  const first = new TextDecoder().decode(value);
+  // #axp-icons is in the second part, so holding for it would hold the frame for the scan.
+  assert.ok(!first.includes(DESKTOP_HOLD) && !first.includes('<nav id="axp-icons"'));
+  assert.equal(first.split('<link rel="expect" href="#lx-wait" blocking="render">').length, 2);
+  // The held element is the last thing sent, so nothing in this part paints half parsed.
+  assert.match(first, /<p class="lx-spin lx-wait" id="lx-wait" role="status">[^<]*<\/p>$/);
+  // The rail that widens the window is already in it.
+  assert.ok(first.includes('class="axp-tasks"') && first.includes('id="lx-panes"'));
+  // What follows paints as it parses, so the panes stay hidden until the element
+  // after them opens, and the taskbar until its last element is there.
+  const { value: rest } = (await reader?.read()) ?? {};
+  const second = new TextDecoder().decode(rest);
+  assert.ok(first.includes(".lx-panes:not(:has(+ .lx-status)) > .lx-pane { display:none; }"));
+  assert.match(second, /<\/section>\s*<\/div>\s*<div class="lx-status" id="lx-status"/);
+  assert.ok(first.includes("#axp-taskbar:not(:has(#axp-clock)) { display:none; }"));
+  assert.match(second, /<div id="axp-taskbar"[\s\S]*<span id="axp-clock" aria-hidden="true"><\/span><\/div><\/div>\n<script /);
 });
