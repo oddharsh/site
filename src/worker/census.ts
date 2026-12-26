@@ -403,14 +403,26 @@ async function cronCensusInner(env, sSweep) {
   return { ok: failed === 0, created, duplicate, failed, ymd };
 }
 
+// The reads never create a table: these are GETs, and the two CREATEs cost
+// medians of 98 ms and 87 ms (production, 6.5 days to 2026-12-26). cronCensus
+// creates both, so a table it hasn't made yet reads as no rows. The binding says
+// `D1_ERROR: no such table: lens_census: SQLITE_ERROR` (workerd 1.20261217.1);
+// \b keeps lens_census from matching lens_census_runs.
+function noRowsIfMissing(table) {
+  const missing = new RegExp(`no such table: ${table}\\b`);
+  return (e) => {
+    if (missing.test(String(e?.message || e))) return { results: [] };
+    throw e;
+  };
+}
+
 // Read every stored row, grouped per host into a time series with its first and
 // latest snapshot. Small dataset (roster × weeks), so read it all and reduce here.
 export async function fetchCensusGrouped(env) {
   if (!env.RESTORE_DB) return null;
-  await ensureCensusTable(env);
-  const { results } = await env.RESTORE_DB.prepare(
-    "SELECT ts, ymd, host, url, tier, score, level, doors, verdict, surfaces FROM lens_census ORDER BY host, ts",
-  ).all();
+  const { results } = await env.RESTORE_DB.prepare("SELECT ts, ymd, host, url, tier, score, level, doors, verdict, surfaces FROM lens_census ORDER BY host, ts")
+    .all()
+    .catch(noRowsIfMissing("lens_census"));
   const rows = results || [];
   if (!rows.length) return { hosts: [], snapshots: 0, firstYmd: null, lastYmd: null };
   const byHost = new Map();
@@ -474,10 +486,11 @@ export function summarizeCensusRuns(rows) {
 
 export async function fetchCensusLastSweep(env) {
   if (!env.RESTORE_DB) return null;
-  // No ensure here: handleCensusJson reads fetchCensusGrouped first, which does.
   const { results } = await env.RESTORE_DB.prepare(
     "SELECT ymd, host, ts, stage, outcome, detail FROM lens_census_runs WHERE ymd = (SELECT MAX(ymd) FROM lens_census_runs)",
-  ).all();
+  )
+    .all()
+    .catch(noRowsIfMissing("lens_census_runs"));
   return summarizeCensusRuns(results || []);
 }
 
@@ -750,18 +763,18 @@ footer a { color:var(--link); }
 export async function handleCensusJson(request, env) {
   // A D1 failure used to escape as Cloudflare's HTML 1101 page from a JSON
   // endpoint. It answers in the endpoint's own error shape instead.
-  let grouped;
+  let grouped, lastSweep;
   try {
-    grouped = await fetchCensusGrouped(env);
+    // `lastYmd` says when a row last landed, and `lastSweep` says what the
+    // latest sweep did, including a sweep that landed nothing. Two reads rather
+    // than a batch(), which is one transaction: a failed lastSweep would take
+    // the series down with it.
+    [grouped, lastSweep] = await Promise.all([fetchCensusGrouped(env), fetchCensusLastSweep(env).catch((e: unknown) => ({ error: detailOf(e) }))]);
   } catch (e) {
     console.error("census.json: storage read failed", e);
     return jsonResponse({ ok: false, error: "census storage read failed", code: "storage_unavailable" }, 503, { "retry-after": "60" });
   }
   if (!grouped) return jsonResponse({ ok: false, error: "census storage is unavailable" }, 503);
-  // Read beside the series: `lastYmd` says when a
-  // row last landed, and `lastSweep` says what the latest sweep did, including
-  // a sweep that landed nothing.
-  const lastSweep = await fetchCensusLastSweep(env).catch((e: unknown) => ({ error: detailOf(e) }));
   return jsonResponse(
     {
       ok: true,
