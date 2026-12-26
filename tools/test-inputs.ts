@@ -183,6 +183,11 @@ export function accesses(log: string, cwd: string, anchor?: string): Access[] {
     // vfork child's call can print before its parent's clone returns, while
     // the map still gives the child the starting directory.
     const dirfd = /^(?:\d+|AT_FDCWD)<([^>]+)>,/.exec(operands);
+    // An fd on a socket, pipe or anon inode prints as <socket:[23476]>, which is
+    // no path. `fstat` on one (newfstatat(10<socket:[23476]>, "", ...)) read as
+    // an untracked file named that at the repo root, so 5 workerd tests and
+    // @types ran on every change (map of 2026-12-26).
+    if (dirfd && !isAbsolute(dirfd[1])) continue;
     if (dirfd && operands.startsWith("AT_FDCWD<")) {
       cwdOf(pid).dir = dirfd[1];
       for (const { access, moves } of unplaced.get(pid) ?? []) access.path = moves.reduce((at, move) => resolve(at, move), dirfd[1]);

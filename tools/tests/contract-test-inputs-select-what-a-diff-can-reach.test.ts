@@ -499,3 +499,18 @@ test("test-inputs: a fetched artifact moves in only when it is the map alone", (
     for (const dir of [ok, extra, notMap, linked]) rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// newfstatat on a connected socket, which strace -y names `socket:[inode]`.
+// Every map until 2026-12-26 read it as an untracked file in this repo, so each
+// test that talked to a workerd over a socket ran on every change.
+test("test-inputs: an fd on a socket or pipe is no file, and a real fd still is", () => {
+  // The trace runs with the repo as its cwd, which is what put the bare name
+  // inside the repo, so this one can't use the made-up ROOT.
+  const root = process.cwd();
+  const at = (fd: string) => entry(accesses(`500 newfstatat(${fd}, "", {st_mode=S_IFREG|0644}, AT_EMPTY_PATH) = 0`, root), TRACKED, root);
+  for (const fd of ["10<socket:[23476]>", "11<pipe:[991]>", "12<anon_inode:[eventpoll]>"]) {
+    assert.deepEqual(at(fd), { reads: [], lists: [], uses: [], packages: [] }, fd);
+  }
+  assert.deepEqual(at(`7<${root}/docs/GOTCHAS.md>`).reads, ["docs/GOTCHAS.md"], "fstat on an open file reads that file");
+  assert.equal(at(`8<${root}/.cache/state.json>`).always, "reads untracked .cache/state.json", "an untracked file still can't be mapped");
+});
