@@ -191,7 +191,7 @@ undici@7.29.1
         └─ dev lwe-ask@workspace (requires https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf)
 ```
 
-`bun test --parallel=4 --isolate --timeout=30000` runs the suite's files
+`bun test --parallel=4 --isolate --timeout=120000` runs the suite's files
 four at a time, each in a fresh global. On 2026-09-10 (92 files) isolation
 cost about 35% more CPU and the suite declined it: CI's `validate` test step
 read 15s isolated against 7-10s shared. Re-measured 2026-12-01 on bun 1.4.6
@@ -211,8 +211,7 @@ under node too, so a `Bun.` reference there fails `test:node` and passes every
 local run.** That is why 22 tools walk directories with `readdirSync` rather than
 `Bun.Glob`, why `check-tools.ts` walks `PATH` by hand rather than calling
 `Bun.which`, and why TOML is read by `tools/lib/toml.ts` rather than `Bun.TOML`:
-its two consumers (`tools/lib/dependency-docs.ts` and `tools/lib/retired.ts`)
-are each imported by a test. That module replaced `smol-toml` on 2026-10-08. One file is an audited exception today, run
+its consumer (`tools/lib/dependency-docs.ts`) is imported by a test. That module replaced `smol-toml` on 2026-10-08. One file is an audited exception today, run
 only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`). No scanner enforces this. `bun run test:node` in CI is the
 enforcement, and it fails by name.
 
@@ -717,7 +716,7 @@ does not make a failed write safe to ignore.
   state.** Pillow baked the photo histograms until 2026-08-14 (`zenc
   histogram` took that), and then served one generator, `gen-pixel-peeper.py`,
   until that became `gen-pixel-peeper.ts` with its pixel work in `zenc frame`.
-  `config/retired.json` records both halves and bans the interpreter, the pip
+  `config/retired.json` records both halves, the pip
   lane is gone from `dependabot.yml`, and `check-dependency-docs` fails this
   file on any Pillow version it states, since that would be a claim about a
   file that does not exist.
