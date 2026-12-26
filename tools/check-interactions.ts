@@ -76,7 +76,7 @@ const RENDER_MS = 2000;
 const RENDER_POLL_MS = 50;
 /** Controls operated per page. A page with more names how many it skipped. */
 const PER_PAGE = 60;
-const PARALLEL = 3;
+const PARALLEL = Number(process.env.CHECK_PARALLEL ?? 3);
 // /rn answers 302 to Spotify, so there is no page of ours to operate.
 const OFFSITE = new Set(["/rn"]);
 

@@ -89,6 +89,7 @@ const CPU_THROTTLE = 4;
 const LINK = { offline: false, latency: 40, downloadThroughput: (50e6 / 8) | 0, uploadThroughput: (10e6 / 8) | 0 };
 /** browser:check's settle: long enough for an island's fetch and swap to land under throttle. */
 const SETTLE_MS = 1500;
+const LANES = Number(process.env.LANES ?? 1);
 const CONTROL_PAGE = "/__paint-control";
 // The real pages may all load CSS without blocking paint. This fixture keeps
 // one sheet render-blocking so its delayed-load control still tests FCP (gotcha 117).
@@ -213,6 +214,17 @@ async function compare(browser: Browser, base: Side, head: Side, path: string): 
   return { path, fcp: judged("fcp"), cls: judged("cls"), ttfb: judged("ttfb"), pairs, shifts };
 }
 
+/** `fn` over `items`, LANES at a time, answers in item order. */
+async function inLanes<T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  const queue = [...items.entries()];
+  const lane = async () => {
+    for (let next = queue.shift(); next !== undefined; next = queue.shift()) out[next[0]] = await fn(next[1]);
+  };
+  await Promise.all(Array.from({ length: LANES }, lane));
+  return out;
+}
+
 /** Each control as [what it plants, the metrics it must move, or none for the noise floor]. */
 async function controls(browser: Browser, head: string): Promise<{ blind: string[]; lines: string[] }> {
   const fixture =
@@ -278,12 +290,15 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
   ];
   const blind: string[] = [];
   const lines: string[] = [];
-  for (const [what, plant, doc, must] of cases) {
-    const { readings, misses } = await readControl(
+  const results = await inLanes(cases, ([, plant, doc, must]) =>
+    readControl(
       must,
       () => compare(browser, { url: head, plant: fixture() }, { url: head, plant: fixture(plant), doc }, CONTROL_PAGE),
       (reading) => (isRead(reading) ? controlMisses(must, reading) : []),
-    );
+    ),
+  );
+  for (const [n, [what, , , must]] of cases.entries()) {
+    const { readings, misses } = results[n];
     for (const [i, reading] of readings.filter(isRead).entries()) {
       const shifter = must?.includes("cls") ? commonestShifter(reading.shifts.head) : null;
       lines.push(
@@ -442,6 +457,7 @@ try {
           const at = performance.now();
           const r = await compare(browser, { url: base.url }, { url: head.url }, path);
           const took = `${((performance.now() - at) / 1000).toFixed(0)} s`;
+          if (process.env.PROBE && !("skipped" in r)) console.log("PAIRS " + JSON.stringify({ path, pairs: r.pairs }));
           console.log(
             "skipped" in r
               ? `${path}  skipped: ${r.skipped}`
@@ -449,10 +465,9 @@ try {
           );
           return r;
         };
-        const readings: Reading[] = [];
-        for (const path of read) readings.push(await readOne(path));
-        const placebos: Reading[] = [];
-        for (const path of same) placebos.push(await readOne(path));
+        const all = await inLanes([...read, ...same], readOne);
+        const readings = all.slice(0, read.length);
+        const placebos = all.slice(read.length);
         const markdown = report(readings, placebos, changed, left, lines, (performance.now() - started) / 1000);
         if (values.out) writeFileSync(values.out, markdown);
         else console.log(`\n${markdown}`);

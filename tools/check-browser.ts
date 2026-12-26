@@ -142,7 +142,7 @@ const SETTLE_ROUNDS = 10;
 /** How long one wave's requests may wait for their response headers. */
 const REQUESTS_MS = 15_000;
 /** Pages open at once. Three keeps a 4-core runner from starving the throttle. */
-const PARALLEL = 3;
+const PARALLEL = Number(process.env.CHECK_PARALLEL ?? 3);
 // /rn answers 302 to Spotify, so there is no page of ours to measure.
 const OFFSITE = new Set(["/rn"]);
 
