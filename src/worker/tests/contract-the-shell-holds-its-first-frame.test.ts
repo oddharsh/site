@@ -80,6 +80,6 @@ test("a page streamed in two parts holds for the end of the first, with the wind
   const second = new TextDecoder().decode(rest);
   assert.ok(first.includes(".lx-wait ~ .lx-pane { visibility:hidden; }"));
   assert.equal(second.lastIndexOf('<section class="lx-pane '), second.indexOf('<section class="lx-pane lx-pane-browser"'));
-  assert.match(second, /<\/section><style>\.lx-wait\{display:none\}\.lx-wait~\.lx-pane\{visibility:visible\}<\/style>\s*<\/div>\s*<div class="lx-status"/);
+  assert.match(second, /<\/section><style>\.lx-wait\{display:none\}\.lx-wait~\.lx-pane\{visibility:visible\}#main\{overflow-y:auto\}<\/style>\s*<\/div>\s*<div class="lx-status"/);
   assert.ok(!second.includes(DESKTOP_CHROME));
 });

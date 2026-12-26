@@ -622,6 +622,9 @@ export const LENS_WAIT_CSS = `/*min*/
 .lx-panes { position:relative; }
 .lx-wait { position:absolute; inset:0; margin:0; overflow-wrap:anywhere; }
 .lx-wait ~ .lx-pane { visibility:hidden; }
+/* The finished page scrolls and the waiting one is too short to, so its scrollbar is
+   drawn from the start. Arriving with the panes, it narrowed the text by 16px. */
+#main { overflow-y:scroll; }
 /* A stream cut short leaves Chrome and WebKit parsing for good, so no script on
    the page can report it (Chrome 159, WebKit 27.2, 2026-12-26). This clock can. The
    35 seconds the line names clears the scan's own deadlines end to end, 31.5: 8 for
@@ -633,4 +636,4 @@ export const LENS_WAIT_CSS = `/*min*/
 
 /** Follows the last pane down the stream. A sheet rather than a :has() rule, so a
  *  browser without :has() drops the waiting line too. */
-export const LENS_DONE_CSS = ".lx-wait{display:none}.lx-wait~.lx-pane{visibility:visible}";
+export const LENS_DONE_CSS = ".lx-wait{display:none}.lx-wait~.lx-pane{visibility:visible}#main{overflow-y:auto}";
