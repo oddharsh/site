@@ -169,7 +169,7 @@ function prBody(group: string, bumps: Bump[]) {
     "",
     "`bun.lock` (and `lens-reader/bun.lock` when it is touched) was relocked with `--ignore-scripts`, and the version claims in `docs/DEPENDENCIES.md` moved with the pins. Nothing from the new versions ran in the job that pushed this branch; `validate` on this PR is the first thing that executes them.",
     "",
-    "Read the release notes linked above for anything that changes output bytes, target browsers, lint rules or native installs. `perf-diff.yml` reports wire bytes on this PR.",
+    "`whats-new.yml` comments with the release notes and every setting, default and type these versions changed. Read it for anything that changes output bytes, target browsers, lint rules or native installs. `perf-diff.yml` reports wire bytes on this PR.",
     "",
     `Reproduce with \`bun run deps:pin -- --group ${group} --write\`. Opened by \`.github/workflows/deps-pin.yml\`, because Dependabot cannot read bun.lock v2.`,
   ].join("\n");

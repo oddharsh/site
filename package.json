@@ -67,6 +67,7 @@
     "conflicts": "bun tools/conflict-triage.ts",
     "inflight": "bun tools/inflight.ts",
     "deps:pin": "bun tools/bump-deps.ts",
+    "whats-new": "bun --no-install tools/whats-new.ts",
     "deps:snapshot": "bun --no-install tools/dependency-snapshot.ts",
     "test:edit": "bun tools/test-inputs.ts run --map test-inputs.json --since-last-run",
     "test:map": "bun tools/test-inputs.ts fetch",
