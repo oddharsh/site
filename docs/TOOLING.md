@@ -107,11 +107,11 @@ mode, and the auto-mode classifier never sees the call. Three groups:
   `ccr/auto_merge`), not the bare word, so a read that selects the
   `.auto_merge` field still runs. They don't key on `-X PUT`: `gh api` turns
   any `-f` field into a POST without one.
-- **Production traffic and secrets** (`deploy:direct`, `deploy:promote` past
-  `--status` and `--dry-run`, `cf workers deployments create`, every
-  `versions secret` and `deploy` spelling of `cf`, `wrangler:site` and
-  `bunx wrangler`, and `secret:version`). CLAUDE.md leaves these to the
-  owner, and a sentence there is only advice to the model.
+- **Production traffic and secrets** (`deploy:direct`, every `deploy:promote`,
+  whose read-only forms run as `deploy:plan`, `cf workers deployments
+  create`, every `versions secret` and `deploy` spelling of `cf`,
+  `wrangler:site` and `bunx wrangler`, and `secret:version`). CLAUDE.md
+  leaves these to the owner, and a sentence there is only advice to the model.
 
 Bash rules match command text, so they stop the usual spellings and miss a
 script that wraps the same call. Repo rules load only when a cloud session has

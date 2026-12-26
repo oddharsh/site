@@ -13,6 +13,7 @@
     "deploy:version": "BUILD_CACHE=0 bun tools/build.ts && bun tools/lib/build-output.ts && cf workers versions create --prebuilt",
     "bundle:worker": "bun tools/lib/build-output.ts",
     "deploy:promote": "bun tools/deploy-promote.ts",
+    "deploy:plan": "bun tools/deploy-promote.ts --dry-run",
     "og-cards": "bun tools/photos/gen-og-cards.ts",
     "gen:manifest": "bun tools/gen-manifest.ts",
     "gen:shell": "bun tools/photos/gen-desktop-partial.ts",
