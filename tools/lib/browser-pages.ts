@@ -238,6 +238,45 @@ export function sampled(o: { every: string[]; pages: string[]; n: number; turn: 
 }
 
 /**
+ * Seconds act:check spent on each page, three at a time on a 4-vCPU runner
+ * (2026-12-26, the 76 pages summing 683 s). Only the ones over 10 s are
+ * named; the rest average 2. A wrong or missing entry skews the split and
+ * nothing else.
+ */
+const ACT_SECONDS: Readonly<Record<string, number>> = {
+  "/access": 70,
+  "/lens": 68,
+  "/garage/horizon": 66,
+  "/coffee": 57,
+  "/garage/html-over-js": 51,
+  "/restore": 50,
+  "/dotfiles": 49,
+  "/lwe/vigenere": 37,
+  "/garage/controls": 23,
+  "/lwe/dac": 21,
+  "/lwe/smoothing": 12,
+  "/garage/ranges": 11,
+};
+
+/**
+ * The pages shard `of` of `count` operates, 1 to `count`: each page, slowest
+ * first, goes to the shard with the least so far, so every page lands in
+ * exactly one. A shard keeps that order, so its long pages start first and
+ * none runs alone at the end.
+ */
+export function pageShard(pages: readonly string[], of: number, count: number): string[] {
+  const seconds = (page: string) => ACT_SECONDS[page] ?? 2;
+  const loads = new Array<number>(count).fill(0);
+  return [...pages]
+    .sort((a, b) => seconds(b) - seconds(a))
+    .filter((page) => {
+      const i = loads.indexOf(Math.min(...loads));
+      loads[i] += seconds(page);
+      return i + 1 === of;
+    });
+}
+
+/**
  * The pages whose served document differs between `ref` and this checkout
  * (lib/changed-pages.ts), or why that can't be told. `ref` is built in a
  * throwaway worktree with its own lockfile, so a dependency bump is compared as

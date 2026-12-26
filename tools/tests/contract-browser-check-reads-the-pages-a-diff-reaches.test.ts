@@ -1,6 +1,7 @@
 // ── browser:check --changed reads the pages a diff reaches, or all of them ───
-import { assert, test } from "./contract-shared.ts";
-import { pageOf, reach, rereadsEverything, sampled, seededPages } from "../lib/browser-pages.ts";
+import { readFileSync } from "node:fs";
+import { ROOT, assert, test } from "./contract-shared.ts";
+import { pageOf, pageShard, reach, rereadsEverything, sampled, seededPages } from "../lib/browser-pages.ts";
 
 const sources = new Map([
   ["src/pages/lwe/dac.html", '<link href="/luna.css"><script src="/lwe/ask.js"></script><script src="/nav.js"></script>'],
@@ -136,4 +137,30 @@ test("browser:check: no changed page but different served bytes still samples it
 test("browser:check: the slice skips the pages the change already reads, and n = 0 samples nothing", () => {
   assert.deepEqual(sampled({ every: EVERY, pages: ["/"], n: 5, turn: 0, identical: false }), ["/a"]);
   assert.deepEqual(sampled({ every: EVERY, pages: [], n: 0, turn: 0, identical: false }), []);
+});
+
+const read = (path: string) => readFileSync(new URL(path, ROOT), "utf8");
+
+test("act:check: the shards CI runs operate every manifest page exactly once", () => {
+  const act = read(".github/workflows/ci.yml")
+    .split("\n  act-check:\n")[1]
+    .split(/\n {2}[a-z][\w-]*:\n/)[0];
+  assert.match(act, /\n {8}run: bun run act:check -- --shard \$\{\{ matrix\.shard \}\} \$PICK\n/);
+  const shards: string[] = JSON.parse(act.match(/\n {8}shard: (\[.*\])\n/)?.[1] ?? "[]");
+  assert.deepEqual(
+    shards,
+    shards.map((_, i) => `${i + 1}/${shards.length}`),
+  );
+  assert.ok(shards.length > 1, "act-check runs on more than one runner");
+  const manifest: { surfaces: { path: string }[] } = JSON.parse(read("config/site-manifest.json"));
+  const pages = manifest.surfaces.map((s) => s.path);
+  const parts = shards.map((_, i) => pageShard(pages, i + 1, shards.length));
+  assert.deepEqual(parts.flat().sort(), [...pages].sort(), "every page lands in one shard");
+});
+
+test("act:check: a shard starts its slowest page first, and one page fills one shard", () => {
+  assert.deepEqual(pageShard(["/", "/lwe/dac", "/access"], 1, 2), ["/access"]);
+  assert.deepEqual(pageShard(["/", "/lwe/dac", "/access"], 2, 2), ["/lwe/dac", "/"]);
+  assert.deepEqual(pageShard(["/coffee"], 1, 2), ["/coffee"]);
+  assert.deepEqual(pageShard(["/coffee"], 2, 2), []);
 });

@@ -523,11 +523,21 @@ jobs:
   # (it builds and boots its own Worker, about three minutes on top of the
   # install) and continue-on-error on the same terms: a dead button is a
   # finding to fix, never a reason to hold up a release.
+  #
+  # Two runners, split by page (pageShard in tools/lib/browser-pages.ts). One
+  # took 280 s on a push and was the last job done in 71 of 165 pull request
+  # runs (2026-12-17 to 12-26). More pages at once on one runner is the wrong
+  # lever: 6 took 189 to 217 s against 248 to 262 s for 3, and at 9 the pages
+  # slowed each other past the 300 ms line and were read again alone.
   act-check:
-    name: act check
+    name: act check (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/2", "2/2"]
     steps:
       # Depth 2 for HEAD^1, as in browser-check.
       - name: Check out source
@@ -549,7 +559,7 @@ jobs:
       - name: Operate the controls
         env:
           PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
-        run: bun run act:check -- $PICK
+        run: bun run act:check -- --shard ${{ matrix.shard }} $PICK
 
   # The route oracle's `remote` rows (production R2 and KV content, the
   # signing secret) against the preview URL Workers Builds mints for the pull

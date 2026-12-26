@@ -7,6 +7,7 @@
 //   bun run act:check -- --list             # count the controls and operate nothing
 //   bun run act:check -- --changed origin/main --sample 5   # pages the diff reaches, and 1 in 5 of the rest
 //                                           # (lib/browser-pages.ts picks them, as for browser:check)
+//   bun run act:check -- --shard 1/2        # the first of two halves of whatever the rest picks
 //
 // browser:check reads a page while it loads and stops (gotcha 108). The site's substance is
 // what happens after: the demos, sliders, filters, pickers. This opens each
@@ -52,15 +53,19 @@ import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core"
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { changedPages } from "./lib/browser-pages.ts";
+import { changedPages, pageShard } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { overflows } from "./lib/browser-readings.ts";
 import { bootSite } from "./lib/workerd-boot.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({
-  options: { only: { type: "string" }, list: { type: "boolean" }, changed: { type: "string" }, sample: { type: "string" } },
+  options: { only: { type: "string" }, list: { type: "boolean" }, changed: { type: "string" }, sample: { type: "string" }, shard: { type: "string" } },
 });
+const part = values.shard?.match(/^([1-9]\d*)\/([1-9]\d*)$/);
+if (values.shard !== undefined && (!part || Number(part[1]) > Number(part[2]))) {
+  throw new Error(`--shard takes <i>/<n> with 1 <= i <= n, got ${values.shard}`);
+}
 
 /** One blocking task longer than this, under 4x throttle, is a stutter. */
 const SLOW_MS = 300;
@@ -104,7 +109,8 @@ const authoredKey = (key: string) => {
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
 const only = values.only?.split(",");
 const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
-const paths = values.changed === undefined ? every : await changedPages({ root, ref: values.changed, sample: values.sample, every, check: "act" });
+const picked = values.changed === undefined ? every : await changedPages({ root, ref: values.changed, sample: values.sample, every, check: "act" });
+const paths = part ? pageShard(picked, Number(part[1]), Number(part[2])) : picked;
 
 declare global {
   var __act: { effects: string[]; longest: number; mark(): void };
