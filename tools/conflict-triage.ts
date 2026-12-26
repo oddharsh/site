@@ -512,18 +512,33 @@ export function triage(base: string, head: string, label: string, opts: { mergeB
 
 type PrMeta = { number: number; title: string; url: string; headRefName: string; headRefOid: string; baseRefName: string; mergeable: string };
 
-/** One pull request as `gh pr view --json ${PR_FIELDS}` prints it. */
-function parsePrMeta(json: unknown, where: string): PrMeta {
+/** One pull request as REST's `GET /repos/{owner}/{repo}/pulls/{n}` returns it.
+ *  REST, not `gh pr view`: that goes through GraphQL, which Claude Code cloud
+ *  sessions refuse with a 403, so every PR target exited 2 there (2026-12-26).
+ *  REST's `mergeable` is true, false or null (not computed yet); it maps onto
+ *  the GraphQL names the rest of this file compares against. */
+export function parsePrMeta(json: unknown, where: string): PrMeta {
   const pr = asRecord(json) ?? fail(`${where} must be an object`);
-  const text = (key: string) => asText(pr[key]) ?? fail(`${where}.${key} must be a non-empty string, got ${JSON.stringify(pr[key])}`);
+  const head = asRecord(pr.head) ?? fail(`${where}.head must be an object`);
+  const base = asRecord(pr.base) ?? fail(`${where}.base must be an object`);
+  const text = (from: Record<string, unknown>, key: string, at: string) =>
+    asText(from[key]) ?? fail(`${where}.${at} must be a non-empty string, got ${JSON.stringify(from[key])}`);
+  const mergeable =
+    pr.mergeable === true
+      ? "MERGEABLE"
+      : pr.mergeable === false
+        ? "CONFLICTING"
+        : pr.mergeable === null
+          ? "UNKNOWN"
+          : fail(`${where}.mergeable must be true, false or null, got ${JSON.stringify(pr.mergeable)}`);
   return {
     number: asNumber(pr.number) ?? fail(`${where}.number must be a number, got ${JSON.stringify(pr.number)}`),
-    title: text("title"),
-    url: text("url"),
-    headRefName: text("headRefName"),
-    headRefOid: text("headRefOid"),
-    baseRefName: text("baseRefName"),
-    mergeable: text("mergeable"),
+    title: text(pr, "title", "title"),
+    url: text(pr, "html_url", "html_url"),
+    headRefName: text(head, "ref", "head.ref"),
+    headRefOid: text(head, "sha", "head.sha"),
+    baseRefName: text(base, "ref", "base.ref"),
+    mergeable,
   };
 }
 
@@ -531,7 +546,10 @@ function gh(args: string[]): string {
   return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-const PR_FIELDS = "number,title,url,headRefName,headRefOid,baseRefName,mergeable";
+/** `{owner}/{repo}` is gh's own placeholder, filled from this checkout's remote. */
+function fetchPr(n: number | string): PrMeta {
+  return parsePrMeta(JSON.parse(gh(["api", `repos/{owner}/{repo}/pulls/${n}`])), `pulls/${n}`);
+}
 
 function triagePr(meta: PrMeta): Report {
   git(["fetch", "-q", "origin", meta.baseRefName, `pull/${meta.number}/head`]);
@@ -759,13 +777,14 @@ function main() {
 
   let reports: Report[];
   if (args.includes("--all")) {
-    const open = asList(JSON.parse(gh(["pr", "list", "--state", "open", "--limit", "100", "--json", PR_FIELDS]))).map((pr, i) =>
-      parsePrMeta(pr, `gh pr list [${i}]`),
+    // The list endpoint omits `mergeable`, so each PR is read on its own.
+    const open = asList(JSON.parse(gh(["api", "repos/{owner}/{repo}/pulls?state=open&per_page=100"]))).map((pr, i) =>
+      fetchPr(asNumber(asRecord(pr)?.number) ?? fail(`pulls?state=open [${i}].number must be a number`)),
     );
     reports = open.map(triagePr).filter((r) => r.files.length > 0);
     if (format === "text" && reports.length === 0) console.log(`conflicts: none of ${open.length} open PRs conflict with their base.`);
   } else if (prArg) {
-    const meta = parsePrMeta(JSON.parse(gh(["pr", "view", prArg.replace("#", ""), "--json", PR_FIELDS])), `gh pr view ${prArg}`);
+    const meta = fetchPr(prArg.replace("#", ""));
     reports = [triagePr(meta)];
   } else if (args.includes("--in-progress")) {
     const op = inProgress();
