@@ -16,7 +16,7 @@
 // It replaced libjxl's `ssimulacra2` and `butteraugli_main` on 2026-10-14.
 // Cargo.toml has the parity measurement and why the pins are exact.
 use butteraugli::{ButteraugliParams, Img, RGB};
-use fast_ssim2::{PixelDescriptor, PixelSlice, compute_ssimulacra2};
+use fast_ssim2::{PixelFormat, PixelView, compute_ssimulacra2};
 
 struct Rgb16 {
     px: Vec<[u16; 3]>,
@@ -70,8 +70,8 @@ fn srgb_to_linear(v: f32) -> f32 {
     if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 }
 
-fn slice<'a>(bytes: &'a [u8], w: usize, h: usize) -> Result<PixelSlice<'a>, String> {
-    PixelSlice::new(bytes, w as u32, h as u32, w * 6, PixelDescriptor::RGB16_SRGB).map_err(|e| e.to_string())
+fn slice<'a>(bytes: &'a [u8], w: usize, h: usize) -> Result<PixelView<'a>, String> {
+    PixelView::new(bytes, w as u32, h as u32, w * 6, PixelFormat::RGB16_SRGB).map_err(|e| e.to_string())
 }
 
 fn ssimulacra2(r: &Rgb16, d: &Rgb16) -> Result<f64, String> {
