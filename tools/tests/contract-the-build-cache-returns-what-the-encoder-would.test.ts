@@ -3,13 +3,13 @@
 // build writes. A cache that returned the wrong bytes would ship them, so each
 // way an entry could be wrong is pinned here: stale encoder, corrupt file,
 // shared in-flight work, and the off switch CI runs with.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { assert, test } from "./contract-shared.ts";
 
-const { buildCache, buildCacheEnabled, sourceDigest } = await import("../lib/build-cache.ts");
+const { BUILD_CACHE_DIR, buildCache, buildCacheEnabled, seedBuildCache, siblingCache, sourceDigest } = await import("../lib/build-cache.ts");
 
 // A counting brotli encoder: how many inputs actually reached it.
 function counted(name = "brotli test") {
@@ -218,5 +218,85 @@ test("sourceDigest follows relative imports and refuses a package import", () =>
     assert.throws(() => sourceDigest(join(dir, "entry.ts")), /imports the package lightningcss; key on its version instead/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sourceDigest is the same for the same tree at another path", () => {
+  const [here, there] = [fresh(), fresh()];
+  try {
+    for (const dir of [here, there]) {
+      writeFileSync(join(dir, "entry.ts"), 'import { helper } from "./helper.ts";\nexport const x = helper;\n');
+      writeFileSync(join(dir, "helper.ts"), "export const helper = 1;\n");
+    }
+    assert.equal(sourceDigest(join(here, "entry.ts")), sourceDigest(join(there, "entry.ts")));
+  } finally {
+    for (const dir of [here, there]) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── a new worktree starts from a sibling's cache ───────────────────────────
+
+// A main checkout at main/ and linked worktrees beside it, laid out as `git
+// worktree add` writes them.
+function checkouts(names: string[]): string {
+  const top = realpathSync(fresh());
+  for (const name of names) {
+    mkdirSync(join(top, name), { recursive: true });
+    if (name === "main") {
+      mkdirSync(join(top, "main/.git"));
+      continue;
+    }
+    const gitdir = join(top, "main/.git/worktrees", name);
+    mkdirSync(gitdir, { recursive: true });
+    writeFileSync(join(gitdir, "commondir"), "../..\n");
+    writeFileSync(join(gitdir, "gitdir"), `${join(top, name, ".git")}\n`);
+    writeFileSync(join(top, name, ".git"), `gitdir: ${gitdir}\n`);
+  }
+  return top;
+}
+
+async function giveCache(checkout: string, entries: Record<string, string>, writtenAt: number) {
+  const { utimesSync } = await import("node:fs");
+  const dir = join(checkout, BUILD_CACHE_DIR);
+  mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries(entries)) writeFileSync(join(dir, name), text);
+  utimesSync(dir, writtenAt, writtenAt);
+}
+
+test("the newest finished sibling cache is the one picked", async () => {
+  const top = checkouts(["main", "old", "newer", "filling", "fresh"]);
+  try {
+    assert.equal(await siblingCache(join(top, "fresh")), null, "no sibling has built yet");
+    await giveCache(join(top, "main"), { ".pruned": "", a: "main" }, 1_000);
+    assert.equal(await siblingCache(join(top, "fresh")), join(top, "main", BUILD_CACHE_DIR), "the main checkout counts");
+    await giveCache(join(top, "old"), { ".pruned": "", a: "old" }, 2_000);
+    await giveCache(join(top, "newer"), { ".pruned": "", a: "newer" }, 3_000);
+    await giveCache(join(top, "filling"), { a: "filling" }, 4_000);
+    assert.equal(await siblingCache(join(top, "fresh")), join(top, "newer", BUILD_CACHE_DIR), "a cache no build has finished is passed over");
+    assert.equal(await siblingCache(join(top, "newer")), join(top, "old", BUILD_CACHE_DIR), "a checkout never picks itself");
+    assert.equal(await siblingCache(join(top, "main")), join(top, "newer", BUILD_CACHE_DIR), "from the main checkout too");
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
+});
+
+test("seeding clones a sibling's cache once, and the 2 stay separate", async () => {
+  const top = checkouts(["main", "sibling", "fresh"]);
+  try {
+    await giveCache(join(top, "sibling"), { ".pruned": "", entry: "sibling's" }, 1_000);
+    const from = join(top, "sibling", BUILD_CACHE_DIR);
+    const to = join(top, "fresh", BUILD_CACHE_DIR);
+    // clonefile is macOS only; elsewhere a new checkout starts cold.
+    if (process.platform !== "darwin") {
+      assert.equal(await seedBuildCache(join(top, "fresh")), null);
+      return;
+    }
+    assert.equal(await seedBuildCache(join(top, "fresh")), from);
+    writeFileSync(join(to, "entry"), "fresh's");
+    assert.equal(readFileSync(join(from, "entry"), "utf8"), "sibling's", "a write here never reaches the sibling");
+    assert.equal(await seedBuildCache(join(top, "fresh")), null, "a checkout with a cache keeps its own");
+    assert.equal(readFileSync(join(to, "entry"), "utf8"), "fresh's");
+  } finally {
+    rmSync(top, { recursive: true, force: true });
   }
 });

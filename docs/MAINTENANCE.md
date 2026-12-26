@@ -103,6 +103,11 @@ and a one-word page edit to 1.7 s. CI and Workers Builds never enable it
 hand-run `deploy:direct` or `deploy:version` builds cold too. To time a cold build locally, run
 `BUILD_CACHE=0 bun run build`; deleting the directory is always safe.
 
+A checkout with no cache directory starts from a copy-on-write clone of the one
+most recently written by another worktree of this repository (macOS only), and
+owns that copy from then on. So deleting one directory re-copies a sibling's
+entries; to rule the cache out, build with `BUILD_CACHE=0`.
+
 The previous `.build/` is renamed into `node_modules/.cache/aadhar-build-trash/`
 and deleted by a background `rm -rf` while the next build runs, which took the
 220 ms the delete cost off the front of every build. A build killed mid-sweep
