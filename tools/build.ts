@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { constants as zlibConstants, zstdCompressSync } from "node:zlib";
 import { engineVersions } from "spokeshave";
 import site, { WORKER_SOURCE } from "../cloudflare.config.ts";
@@ -46,7 +46,7 @@ import { routeOf, twinLinkProblems } from "./lib/twin-links.ts";
 import { bundleWorker } from "./lib/worker-bundle.ts";
 import { compactStagedData, compressPagesAndDeltas, generateShellDeltas, precompressShellAssets, precompressTextTwins } from "./build/compress.ts";
 import { generateFeeds, generateLlmsFull, injectArticleLdAll, installExplorerChrome, stageMarkdownTwins } from "./build/content.ts";
-import { createEncoders, createHtmlTransforms } from "./build/context.ts";
+import { createEncoders, createHtmlTransforms, digestFile, resolveFromTools } from "./build/context.ts";
 import type { BuildIO } from "./build/context.ts";
 import { checkInvariants } from "./build/invariants.ts";
 import { bakeHomepageGrid, generatePhotoAndTrustPages, generatePhotoIndexes, generateUpdatesAndRestorePages } from "./build/photos.ts";
@@ -273,6 +273,12 @@ phase("3 shells");
   const picks = process.env.MINIFY_PICKS === "off" ? null : readPicks();
   const pickVersions = await engineVersions();
   const stalePicks: string[] = [];
+  // Replaying 32 fresh picks was 3.0 s of a warm build's 8.3 s of CPU
+  // (2026-12-26). A replay depends on the engines, this repo's replay code and
+  // spokeshave's own source, whose package version is always 0.0.0.
+  const spokeshaveSource = dirname(resolveFromTools("spokeshave"));
+  const spokeshaveDigests = (await readdir(spokeshaveSource)).sort().map((file) => `${file} ${digestFile(join(spokeshaveSource, file))}`);
+  const REPLAY = `minify-pick replay ${digestFile("tools/lib/minify-picks.ts")} spokeshave ${spokeshaveDigests.join(" ")} ${JSON.stringify(pickVersions)} ${RUNTIME}`;
 
   const minified = minifiedScripts().map(async ({ file, twin: srcPath, marker, module }) => {
     const src = await readFile(`${OUT}/public/${file}`, "utf8");
@@ -284,7 +290,9 @@ phase("3 shells");
     const state = picks === null ? null : freshness(picks[file], src, pickVersions, module);
     let code: string;
     if (state?.kind === "fresh") {
-      code = await replayPick(state.pick, src, { filename: file, module });
+      const { pick } = state;
+      const parts = [file, String(module), JSON.stringify(pick), src];
+      [code] = await cache.memoBatch(REPLAY, [parts], async () => [await replayPick(pick, src, { filename: file, module })]);
     } else {
       code = module
         ? minifyJavaScript(`src/client/${file}`, src, { ...OXC_MINIFY_OPTIONS, module: true, mangle: { toplevel: true } })
