@@ -19,15 +19,15 @@ function fixture(t) {
   return { root, write };
 }
 
-test("Bun checks imported source, counts only its owner, and separates named files", (t) => {
+test("Bun checks imported source, counts only its owner, and separates named files", async (t) => {
   const { root, write } = fixture(t);
   write("tsconfig.json", { compilerOptions: OPTIONS, include: ["owned/main.ts"] });
   write("owned/main.ts", 'import { value } from "../shared/value"; export const count: number = value;');
   write("shared/value.ts", "export const value: string = 1;");
-  const checked = checkProgram(root, "tsconfig.json", ["owned/"], BUN);
+  const checked = await checkProgram(root, "tsconfig.json", ["owned/"], BUN);
   assert.deepEqual(checked.counts, { "owned/main.ts": 1 });
   assert.ok(checked.files.includes("shared/value.ts"));
-  const named = new Set(programFiles(root, "tsconfig.json", true, BUN));
+  const named = new Set(await programFiles(root, "tsconfig.json", true, BUN));
   assert.ok(named.has("owned/main.ts"));
   assert.ok(!named.has("shared/value.ts"), "an import must not satisfy the lint's include contract");
   assert.match(coverageProblems(["shared/value.ts"], new Set(checked.files), named)[0], /only through imports/);
@@ -36,17 +36,17 @@ test("Bun checks imported source, counts only its owner, and separates named fil
 
   write("owned/main.ts", 'import { value } from "../shared/value"; export const count: string = value;');
   write("shared/value.ts", 'export const value: string = "valid";');
-  assert.deepEqual(checkProgram(root, "tsconfig.json", ["owned/"], BUN).counts, {});
+  assert.deepEqual((await checkProgram(root, "tsconfig.json", ["owned/"], BUN)).counts, {});
 });
 
-test("Bun uses extends, include, exclude, and checkJs when discovering named source", (t) => {
+test("Bun uses extends, include, exclude, and checkJs when discovering named source", async (t) => {
   const { root, write } = fixture(t);
   write("base.json", { compilerOptions: { ...OPTIONS, allowJs: true, checkJs: true }, include: ["src/**/*"], exclude: ["src/excluded.ts"] });
   write("tsconfig.json", { extends: "./base.json" });
   write("src/main.js", "/** @" + 'type {number} */ export const value = "wrong";');
   write("src/excluded.ts", 'export const value: number = "wrong";');
-  assert.deepEqual(programFiles(root, "tsconfig.json", true, BUN), ["src/main.js"]);
-  assert.deepEqual(checkProgram(root, "tsconfig.json", ["src/"], BUN).counts, { "src/main.js": 1 });
+  assert.deepEqual(await programFiles(root, "tsconfig.json", true, BUN), ["src/main.js"]);
+  assert.deepEqual((await checkProgram(root, "tsconfig.json", ["src/"], BUN)).counts, { "src/main.js": 1 });
 });
 
 test("the baseline rejects new errors, increases, and unrecorded fixes within its scope", () => {
@@ -63,36 +63,36 @@ for (const [name, options, code] of [
   ["syntax error", OPTIONS, "export const value: = ;"],
   ["missing global types", { ...OPTIONS, types: ["missing-global-types"] }, "export const value = 1;"],
 ] as const) {
-  test(`an incomplete check fails closed: ${name}`, (t) => {
+  test(`an incomplete check fails closed: ${name}`, async (t) => {
     const { root, write } = fixture(t);
     write("tsconfig.json", { compilerOptions: options, files: ["main.ts"] });
     write("main.ts", code);
-    assert.throws(() => checkProgram(root, "tsconfig.json", [""], BUN), /could not complete|holds no files/);
+    await assert.rejects(checkProgram(root, "tsconfig.json", [""], BUN), /could not complete|holds no files/);
   });
 }
 
-test("a missing checker and an empty program cannot report a clean check", (t) => {
+test("a missing checker and an empty program cannot report a clean check", async (t) => {
   const { root, write } = fixture(t);
   write("tsconfig.json", { compilerOptions: OPTIONS, files: [] });
-  assert.throws(() => checkProgram(root, "tsconfig.json", [""], BUN), /could not complete|holds no files/);
-  assert.throws(() => checkProgram(root, "tsconfig.json", [""], join(root, "missing-bun")), /could not complete/);
+  await assert.rejects(checkProgram(root, "tsconfig.json", [""], BUN), /could not complete|holds no files/);
+  await assert.rejects(checkProgram(root, "tsconfig.json", [""], join(root, "missing-bun")), /could not complete/);
 });
 
-test("a Bun without the checker is named, with the install command", (t) => {
+test("a Bun without the checker is named, with the install command", async (t) => {
   const { root, write } = fixture(t);
   write("tsconfig.json", { compilerOptions: OPTIONS, files: ["main.ts"] });
   write("main.ts", "export const value = 1;");
   // What a pre-checker Bun prints for `bun check` (09bb546, 2026-10-06).
   write("old-bun", "#!/bin/sh\necho 'error: Script not found \"check\"' >&2\nexit 1\n");
   chmodSync(join(root, "old-bun"), 0o755);
-  assert.throws(() => checkProgram(root, "tsconfig.json", [], join(root, "old-bun")), /has no `bun check`.*install-bun\.sh/);
+  await assert.rejects(checkProgram(root, "tsconfig.json", [], join(root, "old-bun")), /has no `bun check`.*install-bun\.sh/);
 });
 
-test("more than 50 identical errors are each counted", (t) => {
+test("more than 50 identical errors are each counted", async (t) => {
   const { root, write } = fixture(t);
   write("tsconfig.json", { compilerOptions: OPTIONS, files: ["main.ts"] });
   write("main.ts", Array.from({ length: 80 }, (_, i) => `export const v${i}: number = "x";`).join("\n"));
-  assert.deepEqual(checkProgram(root, "tsconfig.json", ["main.ts"], BUN).counts, { "main.ts": 80 });
+  assert.deepEqual((await checkProgram(root, "tsconfig.json", ["main.ts"], BUN)).counts, { "main.ts": 80 });
 });
 
 test("Reader's partial baseline update preserves errors owed by other programs", (t) => {
