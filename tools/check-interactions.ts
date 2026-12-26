@@ -670,6 +670,7 @@ async function sweep(ctx: BrowserContext, base: string) {
   const queue = [...paths];
   const worker = async () => {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+      const t0 = performance.now(); const pth = path;
       const arrive = async () => {
         const at = await open(ctx, base + path);
         return { ...at, found: await controlsIn(at.page, "main") };
@@ -719,6 +720,7 @@ async function sweep(ctx: BrowserContext, base: string) {
           failures.push(`FAIL  ${verdict.padEnd(6)} ${path}  ${named}: ${detail}`);
         }
       }
+      console.log(`PAGE ${((performance.now() - t0) / 1000).toFixed(1)} ${found.length} ${pth}`);
       // An unused allowance is reported, except for "dead". Anything the page
       // does on its own while a button is being read (a clock, a late fetch)
       // counts as that button's effect, so an inert button reads alive now and

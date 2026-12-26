@@ -127,7 +127,20 @@ declare global {
   var __paint: { cls: number; by: Map<string, number> } | undefined;
 }
 
+let tailp: Promise<void> = Promise.resolve();
+async function gate(): Promise<() => void> {
+  const before = tailp;
+  let open = () => {};
+  tailp = new Promise((r) => { open = r; });
+  await before;
+  return open;
+}
+const HOLD = Number(process.env.HOLD ?? 0);
 async function load(browser: Browser, side: Side, path: string): Promise<Load> {
+  const release = await gate();
+  try { return await load1(browser, side, path, release); } finally { release(); }
+}
+async function load1(browser: Browser, side: Side, path: string, release: () => void): Promise<Load> {
   const ttfb = await timeDocument((side.doc ?? side.url) + path);
   const ctx = await browser.newContext({ viewport: VIEWPORT, isMobile: true, hasTouch: true, serviceWorkers: "block" });
   try {
@@ -170,7 +183,9 @@ async function load(browser: Browser, side: Side, path: string): Promise<Load> {
       }).observe({ type: "layout-shift", buffered: true });
     });
     const response = await page.goto(side.url + path, { waitUntil: "load", timeout: 45_000 });
-    await page.waitForTimeout(SETTLE_MS);
+    if (HOLD) await page.waitForTimeout(HOLD);
+    release();
+    await page.waitForTimeout(SETTLE_MS - HOLD);
     const { fcp, cls, shift } = await page.evaluate(() => {
       const seen = globalThis.__paint;
       if (!seen) throw new Error("paint-diff: the init script never installed __paint");

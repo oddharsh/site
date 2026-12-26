@@ -5,29 +5,11 @@ on:
 permissions:
   contents: read
 jobs:
-  webkit:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix: { rep: [1, 2] }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup-bun
-      - run: bun install --frozen-lockfile
-      - name: tuned install
-        run: |
-          echo force-unsafe-io | sudo tee /etc/dpkg/dpkg.cfg.d/ci-unsafe-io
-          printf 'path-exclude=/usr/share/man/*\npath-exclude=/usr/share/doc/*\npath-exclude=/usr/share/locale/*\n' | sudo tee /etc/dpkg/dpkg.cfg.d/ci-nodoc
-          sudo rm -f /var/lib/man-db/auto-update
-          time bun node_modules/playwright-core/cli.js install --with-deps webkit
-      - name: what the binary misses without the packages
-        run: |
-          d=$(ls -d ~/.cache/ms-playwright/webkit-*); du -sh $d; ls $d
   act:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: { parallel: [3, 6, 9] }
+      matrix: { parallel: [3, 6], rep: [1, 2] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-bun
@@ -36,12 +18,13 @@ jobs:
         run: time bun run act:check
       - if: always()
         env: { CHECK_PARALLEL: "${{ matrix.parallel }}" }
-        run: time bun run browser:check -- --viewport phone
+        run: time bun run browser:check -- --viewport phone; time bun run browser:check -- --viewport desktop
   paint:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: { lanes: [1, 3, 4] }
+      matrix:
+        include: [{ lanes: 3, hold: 0 }, { lanes: 3, hold: 300 }, { lanes: 2, hold: 0 }]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup-bun
@@ -49,13 +32,13 @@ jobs:
       - run: bun x playwright-core install chromium-headless-shell
       - run: |
           git worktree add --detach "$RUNNER_TEMP/b" HEAD && cd "$RUNNER_TEMP/b" && bun install --frozen-lockfile
-      - env: { LANES: "${{ matrix.lanes }}", PROBE: "1" }
+      - env: { LANES: "${{ matrix.lanes }}", HOLD: "${{ matrix.hold }}", PROBE: "1" }
         run: time bun run paint:diff "$RUNNER_TEMP/b" --only /,/reading,/garage,/lens,/garage/horizon,/access,/lwe/dac,/coffee,/garage/av2 --out p.md
   validate:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix: { os: [ubuntu-latest, ubuntu-24.04-arm], rep: [1, 2] }
+      matrix: { os: [ubuntu-latest, ubuntu-24.04-arm], rep: [1, 2, 3] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
