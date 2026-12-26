@@ -509,16 +509,26 @@ const attendeeStmt = (d, g) =>
     g.tiktok_handle,
     g.youtube_handle,
   );
-const UPSERT_EVENT = `INSERT INTO events (id,name,description,start_at,end_at,location,cover_url,url,geo_latitude,geo_longitude,ticket_key,user_status,synced_at)
+const MERGED_STATUS = `CASE WHEN events.user_status='going' OR excluded.user_status='going' THEN 'going'
+     WHEN events.user_status='invited' OR excluded.user_status='invited' THEN 'invited'
+     WHEN events.user_status='pending' OR excluded.user_status='pending' THEN 'pending'
+     WHEN events.user_status='waitlisted' OR excluded.user_status='waitlisted' THEN 'waitlisted' ELSE excluded.user_status END`;
+// The WHERE compares each merged column with what its SET would store, since a
+// feed row that lost its description or ticket key changes nothing. synced_at
+// moves only with the row, so it dates the last change and SYNC_OK_KEY's record
+// dates the last sync.
+export const UPSERT_EVENT = `INSERT INTO events (id,name,description,start_at,end_at,location,cover_url,url,geo_latitude,geo_longitude,ticket_key,user_status,synced_at)
  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
  ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=COALESCE(excluded.description,events.description),start_at=excluded.start_at,end_at=excluded.end_at,
    location=excluded.location,cover_url=excluded.cover_url,url=excluded.url,geo_latitude=excluded.geo_latitude,geo_longitude=excluded.geo_longitude,
    ticket_key=COALESCE(events.ticket_key,excluded.ticket_key),
-   user_status=CASE WHEN events.user_status='going' OR excluded.user_status='going' THEN 'going'
-     WHEN events.user_status='invited' OR excluded.user_status='invited' THEN 'invited'
-     WHEN events.user_status='pending' OR excluded.user_status='pending' THEN 'pending'
-     WHEN events.user_status='waitlisted' OR excluded.user_status='waitlisted' THEN 'waitlisted' ELSE excluded.user_status END,
-   synced_at=datetime('now')`;
+   user_status=${MERGED_STATUS},
+   synced_at=datetime('now')
+ WHERE events.name IS NOT excluded.name OR events.description IS NOT COALESCE(excluded.description,events.description)
+   OR events.start_at IS NOT excluded.start_at OR events.end_at IS NOT excluded.end_at OR events.location IS NOT excluded.location
+   OR events.cover_url IS NOT excluded.cover_url OR events.url IS NOT excluded.url
+   OR events.geo_latitude IS NOT excluded.geo_latitude OR events.geo_longitude IS NOT excluded.geo_longitude
+   OR events.ticket_key IS NOT COALESCE(events.ticket_key,excluded.ticket_key) OR events.user_status IS NOT ${MERGED_STATUS}`;
 
 // sync one contributor's events into the pool. All writes are collected then
 // run via d.batch() (one D1 call per 50 statements; see db()). Returns
