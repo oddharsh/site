@@ -100,6 +100,38 @@ describe("a recurrence keeps its local wall time across DST", () => {
   });
 });
 
+describe("a monthly rule by weekday blocks that weekday", () => {
+  it("the 2nd Tuesday, not the date the series began on", async () => {
+    // Began 2026-01-13. Stepping by date blocked the 13th of every month.
+    const starts = await busyStarts({ start: "20260113T140000", end: "20260113T150000", rule: "FREQ=MONTHLY;BYDAY=2TU" });
+    expect(starts).toEqual(["2026-12-08T19:00:00.000Z", "2027-01-12T19:00:00.000Z", "2027-02-09T19:00:00.000Z", "2027-03-09T19:00:00.000Z"]);
+  });
+
+  it("the last Friday, counted from the end of the month", async () => {
+    const starts = await busyStarts({ start: "20260130T100000", end: "20260130T110000", rule: "FREQ=MONTHLY;BYDAY=-1FR" });
+    expect(starts).toEqual(["2026-12-25T15:00:00.000Z", "2027-01-29T15:00:00.000Z", "2027-02-26T15:00:00.000Z", "2027-03-26T14:00:00.000Z"]);
+  });
+
+  it("the last weekday of the month, spelled with BYSETPOS", async () => {
+    const starts = await busyStarts({ start: "20260130T100000", end: "20260130T110000", rule: "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1" });
+    expect(starts).toEqual([
+      "2026-11-30T15:00:00.000Z",
+      "2026-12-31T15:00:00.000Z",
+      "2027-01-29T15:00:00.000Z",
+      "2027-02-26T15:00:00.000Z",
+      "2027-03-31T14:00:00.000Z",
+    ]);
+  });
+
+  it("a shape it can't expand keeps only the base occurrence", async () => {
+    const event = { start: "20261211T140000", end: "20261211T150000" };
+    for (const rule of ["FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13", "FREQ=MONTHLY;BYDAY=FR;BYMONTH=12", "FREQ=MONTHLY;BYDAY=6FR"]) {
+      expect(await busyStarts({ ...event, rule })).toEqual(["2026-12-11T19:00:00.000Z"]);
+      fetchRoutes?.[Symbol.dispose]();
+    }
+  });
+});
+
 // ── differential: against a brute-force expander ──────────────────────────────
 // The reference walks every local day from DTSTART with no fast-forward and no
 // cap, so it shares none of expandEvent's arithmetic. Weeks start on Sunday,
@@ -190,5 +222,41 @@ describe("expansion agrees with a brute-force expander", () => {
     }
     // The control on the generator: most rules must reach the window at all.
     expect(compared).toBeGreaterThan(5_000);
+  });
+
+  it("over 200 seeded monthly weekday rules begun up to 8 years back", async () => {
+    let compared = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const roll = generator(seed);
+      const interval = 1 + roll(3);
+      const picks = Array.from({ length: 1 + roll(3) }, () => ({ nth: [0, 1, 2, 3, 4, 5, -1, -2, -5][roll(9)], dow: roll(7) }));
+      const count = roll(3) ? undefined : 20 + roll(150);
+      const startWall = Date.UTC(2019, 0, 1) + roll(2850) * DAY + roll(24) * 3_600_000;
+      const parts = [
+        "FREQ=MONTHLY",
+        `INTERVAL=${interval}`,
+        `BYDAY=${picks.map((p) => (p.nth || "") + DOWS[p.dow]).join(",")}`,
+        ...(count ? [`COUNT=${count}`] : []),
+      ];
+      const want: string[] = [];
+      const first = new Date(startWall);
+      let n = 0;
+      for (let wall = startWall; instant(wall) <= NOW + RRULE_HORIZON_DAYS * DAY && (!count || n < count); wall += DAY) {
+        const day = new Date(wall);
+        const months = (day.getUTCFullYear() - first.getUTCFullYear()) * 12 + day.getUTCMonth() - first.getUTCMonth();
+        // Which one of its weekday this is, from the front and from the back.
+        const length = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + 1, 0)).getUTCDate();
+        const front = Math.ceil(day.getUTCDate() / 7);
+        const back = -Math.ceil((length - day.getUTCDate() + 1) / 7);
+        if (months % interval !== 0 || !picks.some((p) => p.dow === day.getUTCDay() && [0, front, back].includes(p.nth))) continue;
+        n += 1;
+        if (instant(wall) >= NOW - 2 * DAY) want.push(new Date(instant(wall)).toISOString());
+      }
+      const got = await busyStarts({ start: icsLocal(startWall), end: icsLocal(startWall + 30 * 60_000), rule: parts.join(";") });
+      fetchRoutes?.[Symbol.dispose]();
+      expect({ seed, rule: parts.join(";"), starts: got }).toEqual({ seed, rule: parts.join(";"), starts: want.sort() });
+      compared += want.length;
+    }
+    expect(compared).toBeGreaterThan(1_000);
   });
 });
