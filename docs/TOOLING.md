@@ -87,6 +87,7 @@ validation used to propose runtime pins.
 | `bun run routes:check` | Exercise the route oracle against the perf-budget bundle in bare workerd |
 | `bun run --filter cal-aadhar-sh test` | Run coffee's Worker harness tests |
 | `bun run check-wrangler` | Check declarations, installed provenance, and shared resolution |
+| `bun run whats-new --to <branch>` | Report what the version bumps on a branch bring: notes, settings, defaults and types |
 
 In a cloud session, a Stop hook (`tools/stop-gate.ts`) runs `check:fast` when the agent finishes and sends it back on a failure, at most three times in a row. CI's `validate` job is the required gate. Network and account checks, native
 photo tools, and production verification have separate runbooks in

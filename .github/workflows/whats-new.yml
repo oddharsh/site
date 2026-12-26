@@ -1,0 +1,96 @@
+name: What's new
+
+# Comments on a dependency PR with what the bump brings: upstream's notes, and
+# every setting, default and type that changed in the shipped package
+# (tools/whats-new.ts). deps-pin, Dependabot, wrangler-pin, bun-pin and
+# compat-pin each write their own PR body; this reads the commits, so one
+# comment covers all of them. Added 2026-12-26, when the last 12 merged
+# dependency PRs carried no review and no note about what they unlocked.
+#
+# Advisory, and its own file for perf-diff.yml's reason: `validate` is the one
+# required check, and this fails on nothing but its own bugs.
+#
+# IT INSTALLS NOTHING. The job holds a token that can comment, and a bump PR's
+# packages are the newest code here. The tool reads their archives in memory
+# and runs none of it, and `--no-install` keeps bun from fetching an import.
+
+on:
+  pull_request:
+    paths:
+      - "package.json"
+      - "**/package.json"
+      - "config/bun-pin.json"
+      - "**/Cargo.lock"
+      - "**/cloudflare.config.ts"
+      - "cal/wrangler.test.toml"
+      - ".github/actions/**"
+      - ".github/workflows/**"
+      - "tools/whats-new.ts"
+      - "tools/lib/whats-new.ts"
+      - "tools/lib/upstream-surface.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whats-new-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    name: what the bumps bring
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write # the sticky comment
+
+    steps:
+      - name: Check out with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # git merge-base
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Read what moved
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          bun --no-install tools/whats-new.ts \
+            --from "$(git merge-base HEAD "origin/$BASE_REF")" \
+            --out "$RUNNER_TEMP/whats-new.md" --comment "$RUNNER_TEMP/comment.md"
+          # The summary holds 1 MiB, so the uncut report goes there.
+          head -c 1000000 "$RUNNER_TEMP/whats-new.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Skipped on forks, whose token is read-only whatever this file asks for.
+      - name: Comment on the pull request
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REPORT_PATH: ${{ runner.temp }}/comment.md
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const fs = require("node:fs");
+            const marker = "<!-- whats-new -->";
+            const body = fs.readFileSync(process.env.REPORT_PATH, "utf8");
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number,
+              per_page: 100,
+            });
+            // One comment, kept current. A PR that moves no version gets none,
+            // unless an earlier push did and the comment has gone stale.
+            const prior = comments.find((comment) => comment.body?.includes(marker));
+            if (prior) {
+              await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: prior.id, body });
+            } else if (body.includes("\n### ")) {
+              await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number, body });
+            }

@@ -40,17 +40,25 @@ locally without sending it.
 Keep the composite-action glob in `dependabot.yml`: the root directory entry
 alone does not reach actions nested under `.github/actions/`.
 
-Before merging a dependency PR, future agents should record whether the new
-release changes any of these surfaces:
+## What a bump brings
+
+[`whats-new.yml`](../.github/workflows/whats-new.yml) comments on every PR that
+moves a pin, whichever job opened it. The comment holds upstream's notes and,
+because notes leave things out, a diff of what the package declares: options and
+defaults, compatibility flags and their dates, types, exports and `action.yml`
+inputs. `bun run whats-new` prints the same report uncut for any two commits.
+
+The judgment goes in [WHATS-NEW.md](WHATS-NEW.md): why upstream made the change,
+what it unlocks here, and a verdict. The `whats-new` skill writes an entry. Look
+hardest at changes to:
 
 - Cloudflare Workers, Wrangler, R2/KV/D1, Browser Run, or Workers Builds APIs;
 - bundle size, runtime compatibility, browser support, or performance budgets;
 - local photo tooling, metadata extraction, the image encoders (zenjpeg through
   `zenc`, and the system binaries `config/tools.json` declares), or CI behavior.
 
-If there is no useful leverage, say so explicitly in the PR review. The merged
-PR and its review comment are the changelog record; this file is the durable
-review policy and entry point for future agent runs.
+Until 2026-12-26 this section asked reviewers to leave that note on the PR, and
+the last 12 merged dependency PRs had none.
 
 ## The two versions no ecosystem owns
 
