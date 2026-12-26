@@ -20,7 +20,7 @@ import { subrequestLimitIn } from "./lib/budget.ts";
 import { classifyWalls } from "./lens-walls.ts";
 import { lensNeed } from "./lens-need.ts";
 import { LENS_GLOSSARY, LENS_SPELLINGS } from "./lens-glossary.ts";
-import { LENS_SHELL_CSS, LENS_WAIT_CSS } from "./lens-css.ts";
+import { LENS_DONE_CSS, LENS_SHELL_CSS, LENS_WAIT_CSS } from "./lens-css.ts";
 import {
   lensAboutPanel,
   lensBrowserFragment,
@@ -458,7 +458,7 @@ const LENS_WAIT_ID = "lx-wait";
 //
 // `scan` starts in pull(), so a body cancelled before its first read costs no crawl.
 export async function streamLensShell(target: string, state, scan: () => Promise<unknown>): Promise<Response> {
-  const wait = `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Fetching ${esc(target)} as AadharshBot, then checking its agent surfaces&hellip;</p>`;
+  const wait = `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Fetching ${esc(target)} as AadharshBot, then checking its agent surfaces&hellip;<span class="lx-late">Still waiting. A scan ends within 35 seconds, so past that the connection was cut. <a href="">Try again</a></span></p>`;
   const shell = renderLensShell(null, state, target, null, { panes: wait + LENS_HOLE, status: LENS_HOLE, script: LENS_HOLE });
   const [head, afterPanes, afterStatus, afterScript] = (await shell.text()).split(LENS_HOLE);
   const encoder = new TextEncoder();
@@ -471,12 +471,14 @@ export async function streamLensShell(target: string, state, scan: () => Promise
       try {
         fill = lensFill(await scan(), state);
       } catch (error) {
-        // The headers are gone, so this can no longer be the dispatcher's 500.
-        // Logged as an error to keep Workers Issues counting it.
+        // Only a bug in this Worker lands here: LENS_INSPECT turns whatever a site
+        // does into a payload, and the budget and cache reads swallow their own
+        // failures. The headers are gone, so it can't be the dispatcher's 500, and
+        // logging it as an error keeps Workers Issues counting it.
         console.error("lens shell: the scan threw after its headers were sent", error);
         fill = lensFill({ ok: false, error: "The lens failed: " + lensErrorText(error) }, state);
       }
-      controller.enqueue(encoder.encode(fill.panes + afterPanes + fill.status + afterStatus + fill.script + afterScript));
+      controller.enqueue(encoder.encode(fill.panes + `<style>${LENS_DONE_CSS}</style>` + afterPanes + fill.status + afterStatus + fill.script + afterScript));
       controller.close();
     },
   });

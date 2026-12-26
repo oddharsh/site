@@ -141,7 +141,8 @@ export type LunaPageOptions = {
   menubar?: Html;
   /** The element the first frame waits for (gotcha 136). A page that streams its
    *  body names the last one it sends before the wait, and owes the reader a
-   *  layout the rest cannot move: see streamLensShell in lens.ts. */
+   *  layout the rest cannot move: see streamLensShell in lens.ts. The desktop
+   *  then comes before the window, or its taskbar would arrive with the rest. */
   holdId?: string;
 };
 
@@ -201,7 +202,7 @@ export function lunaPage({
   closeLabel = closeTitle,
   scripts = EMPTY,
   menubar = EMPTY,
-  holdId = "axp-icons",
+  holdId,
 }: LunaPageOptions = {}) {
   const documentTitle = title || path || "aadhar.sh";
   const windowTitle = path || title || "aadhar.sh";
@@ -249,17 +250,17 @@ ${unsafeHtml(xpChromeCss())}
 ${unsafeHtml(css || "")}
 </style>
 <link rel="stylesheet" href="/luna.css">
-<link rel="expect" href="#${holdId}" blocking="render">
+<link rel="expect" href="#${holdId ?? "axp-icons"}" blocking="render">
 </head>
 <body>
-${unsafeHtml(DESKTOP_TOP)}
+${unsafeHtml(DESKTOP_TOP)}${unsafeHtml(holdId ? DESKTOP_CHROME : "")}
 <div class="window${windowClass ? " " + windowClass : ""}"${windowAttrs === EMPTY ? EMPTY : html` ${windowAttrs}`}>
   ${titleBar({ caption: windowTitle, titleClass, histnav, closeHref, closeTitle, closeLabel })}${menubar}${addressHtml}
   ${paneHtml}<main id="main" class="content${contentClass ? " " + contentClass : ""}">
 ${body}
   </main>
 </div>
-${unsafeHtml(DESKTOP_CHROME)}
+${unsafeHtml(holdId ? "" : DESKTOP_CHROME)}
 ${scriptHtml}
 </body>
 </html>`;

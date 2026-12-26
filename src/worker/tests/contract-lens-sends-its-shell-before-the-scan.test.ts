@@ -6,7 +6,8 @@
 import { setImmediate } from "node:timers/promises";
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
-import { LENS_WAIT_CSS } from "../lens-css.ts";
+import { DESKTOP_CHROME } from "../lib/desktop.ts";
+import { LENS_DONE_CSS, LENS_WAIT_CSS } from "../lens-css.ts";
 import { handleLens, renderLensShell, streamLensShell } from "../lens.ts";
 
 // lensInspect parses HTML with HTMLRewriter (Bun and workerd), so test:node
@@ -18,6 +19,24 @@ const noDnsRecords = () => routeFetch({ "https://cloudflare-dns.com/": () => Res
 
 const STATE = { view: "both", lens: "anatomy", counterfactuals: {} };
 const HTML = '<!doctype html><title>Hi</title><p>$& $1 <!--lens-hole--> Hello</p><script>"</script>';
+
+/** Bodies that are the wrong shape for whichever file asked. */
+const HOSTILE = [
+  "",
+  "null",
+  "[]",
+  "0",
+  '"text"',
+  '{"Answer":[null,1]}',
+  '{"paths":[null],"skills":{},"tools":7,"linkset":null,"info":[],"keys":"x"}',
+  '[{"location":null},null,3]',
+  "User-agent\nAllow\n:\nUser-agent: *\nDisallow: *$*$\nSitemap: ::\nContent-Signal: =,=",
+  "User-agent: *\nSitemap: https://elsewhere.example/map.xml",
+  HTML,
+  '<!doctype html><html lang><head><title></title><meta name=robots><meta property=og:title><link rel=alternate><base href="::"><script type="application/ld+json">{"@graph":[null,1,{"@type":[]}]}</script>',
+  '<script type="application/ld+json">{broken</script><h1><h2></h1><img><a href="javascript:"><form toolname><input>\u2028\ud800</form>',
+  "<".repeat(2000) + "<!--" + "<p".repeat(500),
+] as const;
 
 type Transport = (url: string) => Promise<Response>;
 const site: Transport = async (url) =>
@@ -39,12 +58,19 @@ function buffered(html: string, target: string, state: unknown) {
   return renderLensShell(JSON.parse(data[1]), state, target).text();
 }
 
-/** A streamed page with the three things only it carries taken out. */
+/** A streamed page with what only it carries taken out, and its desktop back behind the window. */
 function settled(html: string) {
-  const wait = /<p class="lx-spin lx-wait" id="lx-wait" role="status">[^<]*<\/p>/;
+  const wait = /<p class="lx-spin lx-wait" id="lx-wait" role="status">(?:(?!<\/p>)[\s\S])*<\/p>/;
   assert.match(html, wait);
-  assert.ok(html.includes(LENS_WAIT_CSS));
-  return html.replace(wait, "").replace(LENS_WAIT_CSS, "").replace('href="#lx-wait"', 'href="#axp-icons"');
+  const done = `<style>${LENS_DONE_CSS}</style>`;
+  for (const part of [LENS_WAIT_CSS, done, DESKTOP_CHROME]) assert.equal(html.split(part).length, 2);
+  return html
+    .replace(wait, "")
+    .replace(LENS_WAIT_CSS, "")
+    .replace(done, "")
+    .replace('href="#lx-wait"', 'href="#axp-icons"')
+    .replace(DESKTOP_CHROME, "")
+    .replace("  </main>\n</div>\n", (end) => end + DESKTOP_CHROME);
 }
 
 test("the shell reaches the visitor while the scanned site has yet to answer", async () => {
@@ -64,7 +90,10 @@ test("the shell reaches the visitor while the scanned site has yet to answer", a
   const first = await Promise.race([firstBytes, waiting]);
   assert.notEqual(first, "blank until the site answers");
   assert.ok(first.includes('value="https://slow.example/"'), "the address bar names the target");
-  assert.ok(first.endsWith("Fetching https://slow.example/ as AadharshBot, then checking its agent surfaces&hellip;</p>"), first.slice(-200));
+  assert.match(
+    first,
+    />Fetching https:\/\/slow\.example\/ as AadharshBot, then checking its agent surfaces&hellip;<span class="lx-late">[^<]*<a href="">Try again<\/a><\/span><\/p>$/,
+  );
 });
 
 test("a finished stream is the buffered page plus the waiting line", needsParser, async () => {
@@ -115,6 +144,55 @@ test("a refused, failed or finished scan answers the status and headers it alway
     const html = await response.text();
     assert.ok(html.includes(says), `${url} does not say ${says}`);
     assert.ok(html.endsWith("</body>\n</html>"));
+  }
+});
+
+test("nothing a site sends makes the scan throw once the headers are gone", needsParser, async () => {
+  const seeds = Number(process.env.LENS_FUZZ_SEEDS ?? 60);
+  const logged: unknown[] = [];
+  const { error } = console;
+  console.error = (...args: unknown[]) => void logged.push(args);
+  try {
+    for (let seed = 1; seed <= seeds; seed++) {
+      let state = seed;
+      const pick = <T>(from: readonly T[]): T => {
+        state = (Math.imul(state, 48271) >>> 0) % 2147483647;
+        return from[state % from.length];
+      };
+      const answer = async (url: string) => {
+        const status = pick([200, 200, 200, 200, 204, 301, 401, 403, 404, 429, 500, 503]);
+        const kind = pick(["throw", "text", "text", "text", "bytes", "cut"]);
+        if (kind === "throw") throw pick([new Error("reset"), new DOMException("late", "TimeoutError"), "a string", null]);
+        const headers = new Headers({ "content-type": pick(["text/html", "TEXT/HTML; charset=nope", "application/json", "text/markdown", "image/png", ""]) });
+        headers.set(
+          pick(["link", "x-robots-tag", "content-security-policy", "www-authenticate", "content-encoding", "x-frame-options", "tdm-reservation"]),
+          pick(["<>; rel", "frame-ancestors", ",;=", "br", "1", "none, , all"]),
+        );
+        if (status === 301) headers.set("location", pick(["/", "//", "http://127.0.0.1/", url]));
+        const text = pick(HOSTILE);
+        const cut = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(text));
+            controller.error(new Error("cut"));
+          },
+        });
+        const body = kind === "bytes" ? Uint8Array.from([0xff, 0xfe, 0, 0xc3, 0x28, 0xed, 0xa0, 0x80]) : kind === "cut" ? cut : text;
+        return new Response(status === 204 ? null : body, { status, headers });
+      };
+      using _fetch = routeFetch({ "https://cloudflare-dns.com/": () => answer("https://cloudflare-dns.com/") });
+      const broken = async () => Promise.reject(new Error("binding down"));
+      const more = pick([{}, { LENS_RL_INSPECT: { limit: broken } }, { RN_KV: { get: broken, put: broken } }]);
+      // The page itself answers, or most seeds would stop at its status line.
+      const env = await envWith(
+        async (url) => (url.endsWith(".example/") && seed % 4 ? new Response(pick(HOSTILE), { headers: { "content-type": "text/html" } }) : answer(url)),
+        more,
+      );
+      const html = await (await lens({ url: `https://seed${seed}.example/` }, env)).text();
+      assert.deepEqual(logged, [], `seed ${seed}`);
+      assert.ok(html.endsWith("</body>\n</html>"), `seed ${seed}`);
+    }
+  } finally {
+    console.error = error;
   }
 });
 
