@@ -122,7 +122,9 @@ TMP="/tmp/aadhar-add-photos-$$"
 # and 4373s. Parallel was 2.5x to 6.4x SLOWER than serial, because serial holds
 # one frame and eight workers hold eight. A machine with other agent sessions on
 # it is the normal case in this repo (see the collaboration rule in CLAUDE.md),
-# so lower this rather than raise it when in doubt.
+# so since 2026-12-26 the default takes only the cores the 1-minute load average
+# leaves free, from 8 on an idle box down to 1. An explicit JOBS always wins, and
+# CI keeps 8: a runner has no other sessions, only its own setup steps' load.
 #
 # When re-measuring, capture load and swap either side of each arm, or a busy
 # box will quietly answer a question you did not ask: a first pass read the
@@ -138,7 +140,16 @@ TMP="/tmp/aadhar-add-photos-$$"
 # bytes (17,389 against 17,347 on one 600px tile), with everything from 2 up
 # identical, so the thread count is baked into the encode and stealing threads
 # back from avifenc to widen this knob would re-encode the whole library.
-JOBS="${JOBS:-8}"
+default_jobs() {
+  local cores load free
+  if [ -n "${CI:-}" ]; then echo 8; return; fi
+  cores=$(getconf _NPROCESSORS_ONLN)
+  load=$(LC_ALL=C uptime | sed -n 's/.*load averages*: *\([0-9][0-9]*\).*/\1/p')
+  free=$((cores - ${load:-0}))
+  if [ "$free" -lt 1 ]; then free=1; elif [ "$free" -gt 8 ]; then free=8; fi
+  echo "$free"
+}
+JOBS="${JOBS:-$(default_jobs)}"
 ALBUM="${ALBUM:-}"
 HEIF="${HEIF:-0}"
 case "$ALBUM" in
