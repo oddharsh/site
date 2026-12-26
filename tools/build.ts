@@ -32,7 +32,7 @@ import {
   shellDeltaName,
 } from "../src/worker/lib/dictionary-names.ts";
 import { taskRow } from "../src/worker/lib/explorer.ts";
-import { buildCache, buildCacheEnabled } from "./lib/build-cache.ts";
+import { buildCache, buildCacheEnabled, seedBuildCache } from "./lib/build-cache.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
 import { browserJavaScripts, eraserIdentity } from "./lib/browser-source.ts";
 import { clientScriptProblems, minifiedScripts, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
@@ -79,6 +79,10 @@ const io: BuildIO = {
   write: (path, data) => writeFile(path, data),
 };
 
+if (buildCacheEnabled()) {
+  const seededFrom = await seedBuildCache();
+  if (seededFrom !== null) console.log(`build cache: started from a clone of ${seededFrom}`);
+}
 const cache = buildCache({ enabled: buildCacheEnabled() });
 const RUNTIME = `bun@${Bun.revision}`;
 const { brotliQ11, twinHeadStart, zstdBatch } = createEncoders(cache, RUNTIME);
