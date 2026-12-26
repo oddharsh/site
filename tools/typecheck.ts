@@ -15,11 +15,11 @@
 // arguments. A full run also checks that every source file, untracked ones
 // too (gotcha 91), belongs to some program and is named by one of its include
 // globs, because the type-aware lint only finds files a tsconfig names.
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
+import { asList, asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { parseJsonc } from "./lib/jsonc.ts";
 import { repoFiles } from "./lib/repo-files.ts";
 
@@ -44,22 +44,32 @@ const OWNS: Record<string, (string | RegExp)[]> = {
 };
 const SEPARATE = ["config/tsconfig.lens-reader.json", "config/tsconfig.lens-reader-test.json"];
 
+type Run = { stdout: string; stderr: string; status: number | null; signal: NodeJS.Signals | null; error: Error | null };
+
+/** spawnSync's result, without holding up the other programs' checks. */
+function run(executable: string, args: string[], cwd: string): Promise<Run> {
+  return new Promise((done) => {
+    const child = execFile(executable, args, { encoding: "utf8", cwd, maxBuffer: 64 << 20 }, (error, stdout, stderr) => {
+      // execFile reports a nonzero exit as an error too, with the exit status
+      // as its code. The status carries that one; the rest are real failures.
+      const exited = asNumber(error?.code) !== null;
+      done({ stdout, stderr, status: child.exitCode, signal: child.signalCode, error: exited ? null : error });
+    });
+  });
+}
+
 /** Execute the running Bun's checker; crashes and incomplete checks fail closed. */
-function check(root: string, config: string, flags: string[], executable: string) {
+async function check(root: string, config: string, flags: string[], executable: string) {
   // --all because `bun check` groups identical errors above 50. Piped
   // --no-pretty output listed all 80 of 80 without it (measured 2026-10-06 on
   // bbdc5a519), but the baseline counts lines, so it must not depend on that.
-  const result = spawnSync(executable, ["check", "-p", config, "--no-pretty", "--all", ...flags], {
-    encoding: "utf8",
-    cwd: root,
-    maxBuffer: 64 << 20,
-  });
-  const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+  const result = await run(executable, ["check", "-p", config, "--no-pretty", "--all", ...flags], root);
+  const output = `${result.stdout}\n${result.stderr}`;
   // A Bun that predates the checker reads `check` as a package.json script.
-  if (/Script not found "check"/.test(result.stderr ?? "")) {
+  if (/Script not found "check"/.test(result.stderr)) {
     throw new Error(`${executable} has no \`bun check\` (gotcha 52); install the pinned Bun with \`bash .github/install-bun.sh ~/.bun/bin\``);
   }
-  const diagnostics = (result.stdout ?? "").split("\n").filter((line) => /^.+?\(\d+,\d+\): error TS\d+:/.test(line));
+  const diagnostics = result.stdout.split("\n").filter((line) => /^.+?\(\d+,\d+\): error TS\d+:/.test(line));
   if (
     result.error ||
     result.signal ||
@@ -67,16 +77,16 @@ function check(root: string, config: string, flags: string[], executable: string
     (result.status !== 0 && (result.status !== 1 || diagnostics.length === 0)) ||
     diagnostics.some((line) => /\.json\(\d+,\d+\): error TS\d+:/.test(line)) ||
     /Stopped before type checking|error TS\d+:/.test(
-      (result.stdout ?? "")
+      result.stdout
         .split("\n")
         .filter((line) => !diagnostics.includes(line))
         .join("\n"),
     ) ||
-    /Stopped before type checking/.test(result.stderr ?? "")
+    /Stopped before type checking/.test(result.stderr)
   ) {
     throw new Error(`bun check could not complete ${config}:\n${result.error?.message ?? output.trim().slice(-1200)}`);
   }
-  const files = (result.stdout ?? "")
+  const files = result.stdout
     .split("\n")
     .filter((line) => line.startsWith(`${root}/`))
     .map((line) => line.slice(root.length + 1));
@@ -84,20 +94,20 @@ function check(root: string, config: string, flags: string[], executable: string
   return { files, diagnostics };
 }
 
-export function programFiles(root: string, config: string, named = false, executable = process.execPath) {
-  return check(root, config, ["--listFilesOnly", ...(named ? ["--noResolve"] : [])], executable).files;
+export async function programFiles(root: string, config: string, named = false, executable = process.execPath) {
+  return (await check(root, config, ["--listFilesOnly", ...(named ? ["--noResolve"] : [])], executable)).files;
 }
 
 const owned = (file: string, owns: readonly (string | RegExp)[]) => owns.some((scope) => (scope instanceof RegExp ? scope.test(file) : file.startsWith(scope)));
 
-export function checkProgram(root: string, config: string, owns: readonly (string | RegExp)[], executable = process.execPath) {
+export async function checkProgram(root: string, config: string, owns: readonly (string | RegExp)[], executable = process.execPath) {
   // -i keeps a <config>.bun-check.tsbuildinfo beside each config, so a warm
   // local run rechecks only what changed. Measured 2026-12-19 on bun 1.5.0 over
   // all 10 programs, 5 rounds: 404-414 ms full, 130-133 ms warm. The same 352
   // diagnostics and 2,312 listed files on the tools program either way, and a
   // planted break in a shared export drew the same 6 errors. CI starts with no
   // tsbuildinfo, so validate is always a full check.
-  const { files, diagnostics } = check(root, config, ["--listFiles", "-i"], executable);
+  const { files, diagnostics } = await check(root, config, ["--listFiles", "-i"], executable);
   const counts: Record<string, number> = {};
   for (const line of diagnostics) {
     const at = /^(.+?)\(\d+,\d+\):/.exec(line);
@@ -144,7 +154,7 @@ export function defaultPrograms(root = REPO) {
   return referencedPrograms(root).filter((c) => !SEPARATE.includes(c));
 }
 
-function main() {
+async function main() {
   if (!process.versions.bun) throw new Error("run this checker with bun tools/typecheck.ts");
   const referenced = referencedPrograms();
   const unknown = referenced.filter((c) => !(c in OWNS));
@@ -158,15 +168,29 @@ function main() {
   const full = args.length === 0;
   const programs = full ? defaultPrograms() : args;
 
+  const stranger = programs.find((c) => !(c in OWNS));
+  if (stranger !== undefined) {
+    console.error(`typecheck: ${stranger} is not a program tools/typecheck.ts knows`);
+    process.exit(1);
+  }
+
+  // Every pass is its own process reading its own program, so they all run at
+  // once and the wall time is the slowest one, not the sum of 20. Measured
+  // 2026-12-26 on bun 1.5.0, 12 alternating warm pairs on a 14-core Mac at a
+  // load average of 500: 14.9 s one at a time, 6.0 s at once, same CPU.
+  const coverage = full && !update;
+  const [results, separate, selected] = await Promise.all([
+    Promise.all(programs.map((config) => checkProgram(REPO, config, OWNS[config]))),
+    Promise.all((coverage ? SEPARATE : []).map((config) => programFiles(REPO, config))),
+    // Disabling import resolution leaves the files selected directly by the
+    // config. Bun owns include/exclude/extends semantics; no second glob parser
+    // or TypeScript CLI is needed to distinguish named from imported source.
+    Promise.all((coverage ? referenced : []).map((config) => programFiles(REPO, config, true))),
+  ]);
+
   const counts = new Map<string, number>();
-  const covered = new Set<string>();
-  for (const config of programs) {
-    const owns = OWNS[config];
-    if (!owns) {
-      console.error(`typecheck: ${config} is not a program tools/typecheck.ts knows`);
-      process.exit(1);
-    }
-    const result = checkProgram(REPO, config, owns);
+  const covered = new Set(separate.flat());
+  for (const result of results) {
     for (const file of result.files) covered.add(file);
     for (const [file, count] of Object.entries(result.counts)) counts.set(file, (counts.get(file) ?? 0) + count);
   }
@@ -190,14 +214,7 @@ function main() {
     // Untracked files count: a new module outside every program has to fail
     // here before `git add`, not first in CI (gotcha 91).
     const owned = repoFiles([], REPO).filter((f) => /\.(?:js|mjs|cjs|ts)$/.test(f) && !NOT_SOURCE.some((prefix) => f.startsWith(prefix)));
-    for (const config of SEPARATE) {
-      for (const file of programFiles(REPO, config)) covered.add(file);
-    }
-    // Disabling import resolution leaves the files selected directly by the
-    // config. Bun owns include/exclude/extends semantics; no second glob parser
-    // or TypeScript CLI is needed to distinguish named from imported source.
-    const named = new Set(referenced.flatMap((config) => programFiles(REPO, config, true)));
-    problems.push(...coverageProblems(owned, covered, named));
+    problems.push(...coverageProblems(owned, covered, new Set(selected.flat())));
   }
 
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
@@ -210,7 +227,7 @@ function main() {
 
 if (import.meta.main) {
   try {
-    main();
+    await main();
   } catch (error) {
     console.error(`typecheck: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
