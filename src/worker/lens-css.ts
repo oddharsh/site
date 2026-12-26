@@ -635,7 +635,7 @@ body { reading-flow:source-order; }
    35 seconds the line names clears the scan's own deadlines end to end, 31.5: 8 for
    the page, 10 for the two agents.md tries, 5 for a declared sitemap, 5 for Markdown
    negotiation and 3.5 for Clef. */
-.lx-late { display:block; margin-top:8px; visibility:hidden; animation:lx-late 1ms 10s forwards; }
+.lx-late { display:block; margin-top:8px; visibility:hidden; --lx-late-after:10s; animation:lx-late 0s var(--lx-late-after) forwards; }
 @keyframes lx-late { to { visibility:visible; } }
 `;
 

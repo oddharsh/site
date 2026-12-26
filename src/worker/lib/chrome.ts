@@ -253,7 +253,7 @@ ${unsafeHtml(css || "")}
 <link rel="expect" href="#${holdId ?? "axp-icons"}" blocking="render">
 </head>
 <body>
-${unsafeHtml(DESKTOP_TOP)}${unsafeHtml(holdId ? DESKTOP_CHROME : "")}
+${unsafeHtml(DESKTOP_TOP + (holdId ? DESKTOP_CHROME : ""))}
 <div class="window${windowClass ? " " + windowClass : ""}"${windowAttrs === EMPTY ? EMPTY : html` ${windowAttrs}`}>
   ${titleBar({ caption: windowTitle, titleClass, histnav, closeHref, closeTitle, closeLabel })}${menubar}${addressHtml}
   ${paneHtml}<main id="main" class="content${contentClass ? " " + contentClass : ""}">
