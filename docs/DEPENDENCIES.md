@@ -26,8 +26,12 @@ it is as old as `bunfig.toml`'s `minimumReleaseAge = 86400`, which is
 load-bearing rather than tidy: bun refuses to RESOLVE a pin younger than that
 window and an exact pin gets no fallback (measured 2026-08-24 on bun 1.4.0,
 `bun install` exits 1 with `failed to resolve`, and exits 0 on the same tree
-with the policy off). The job also runs `bun audit` and reports advisories in
-its summary, since an advisory on a transitive pin needs a person.
+with the policy off). Prereleases are proposed like releases (owner's call,
+2026-12-26), except the packages `RELEASES_ONLY` lists with a reason. That covers
+npm: Dependabot follows a prerelease only when the pin already is one, so cargo
+and the actions stay on releases. On 2026-12-26 no action or crate pinned here
+had a prerelease newer than its pin. The job also runs `bun audit` and reports
+advisories in its summary, since an advisory on a transitive pin needs a person.
 
 Dependabot ALERTS are a separate lane, and they need help too. GitHub's
 dependency graph reads `package.json` and not `bun.lock`, so on its own it sees

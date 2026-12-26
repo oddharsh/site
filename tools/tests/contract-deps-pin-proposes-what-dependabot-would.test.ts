@@ -1,7 +1,7 @@
 // `bun run deps:pin` replaced Dependabot's npm blocks on 2026-10-06, after
 // dependabot-core#16220 made the npm updater refuse a bun.lock tree. These pin
-// the policy it carried over (age window, prereleases, deprecations, the named
-// groups) against a synthetic registry, so no test here touches the network.
+// the policy it carried over (age window, deprecations, the named groups), plus
+// the prereleases it has followed since 2026-12-26, against a synthetic registry, so no test here touches the network.
 //
 // THE CONTROL IS THE FIRST TEST: a registry with a newer, old-enough release
 // must produce a bump. Every other test asserts an absence, and a planner that
@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { CATCH_ALL, branchFor, compareSemver, groupFor, newestEligible, planBumps, rewriteManifest } from "../lib/deps-plan.ts";
+import { CATCH_ALL, branchFor, compareSemver, groupFor, newestEligible, planBumps, rewriteManifest, updateType } from "../lib/deps-plan.ts";
 
 const DAY = 86400;
 const NOW = Date.parse("2026-10-06T12:00:00Z");
@@ -51,10 +51,45 @@ test("a version with no publish time is treated as too young", () => {
   assert.equal(newestEligible(d, "1.0.0", NOW, DAY), null);
 });
 
-test("prereleases are skipped from a release pin, and followed from a prerelease pin", () => {
+test("prereleases are followed from a release pin, and give way to their release", () => {
   const d = doc(["7.0.0", 400], ["7.1.0-beta.1", 100], ["7.0.1", 100]);
-  assert.equal(newestEligible(d, "7.0.0", NOW, DAY), "7.0.1");
+  assert.equal(newestEligible(d, "7.0.0", NOW, DAY), "7.1.0-beta.1");
   assert.equal(newestEligible(d, "7.1.0-beta.0", NOW, DAY), "7.1.0-beta.1");
+  assert.equal(newestEligible(doc(["7.1.0-beta.1", 100], ["7.1.0", 30]), "7.1.0-beta.1", NOW, DAY), "7.1.0");
+  // A prerelease of the version already pinned is older than the pin.
+  assert.equal(newestEligible(doc(["7.1.0", 100], ["7.1.0-rc.1", 200]), "7.1.0", NOW, DAY), null);
+});
+
+test("releasesOnly skips a prerelease from a release pin, and follows one from a prerelease pin", () => {
+  const d = doc(["7.0.0", 400], ["7.1.0-beta.1", 100], ["7.0.1", 100]);
+  assert.equal(newestEligible(d, "7.0.0", NOW, DAY, { releasesOnly: true }), "7.0.1");
+  assert.equal(newestEligible(d, "7.1.0-beta.0", NOW, DAY, { releasesOnly: true }), "7.1.0-beta.1");
+});
+
+test("a playwright-core alpha does not hide its next release, while a neighbor's beta is proposed", () => {
+  const bumps = planBumps({
+    manifests: [manifest("package.json", { "playwright-core": "1.66.1", cf: "1.2.0" })],
+    registry: new Map([
+      ["playwright-core", doc(["1.66.1", 400], ["1.66.2", 100], ["1.67.0-alpha-2026-12-24", 48])],
+      ["cf", doc(["1.2.0", 400], ["1.5.0-beta.1", 100])],
+    ]),
+    nowMs: NOW,
+    minAgeSeconds: DAY,
+  });
+  assert.deepEqual(
+    bumps.map((b) => [b.pkg, b.to, b.type]),
+    [
+      ["cf", "1.5.0-beta.1", "prerelease"],
+      ["playwright-core", "1.66.2", "patch"],
+    ],
+  );
+});
+
+test("a prerelease of the next major is a major, so it gets its own PR", () => {
+  assert.equal(updateType("8.19.2", "9.0.0-beta.1"), "major");
+  assert.equal(updateType("9.0.0-beta.1", "9.0.0-beta.2"), "prerelease");
+  assert.equal(groupFor("acorn", updateType("8.19.2", "9.0.0-beta.1")), "acorn");
+  assert.equal(groupFor("acorn", updateType("8.19.2", "8.20.0-beta.1")), CATCH_ALL);
 });
 
 test("deprecated versions are skipped", () => {
