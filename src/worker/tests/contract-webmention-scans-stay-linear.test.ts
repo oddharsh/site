@@ -93,6 +93,7 @@ test("each scan answers what the regex it replaced answered", () => {
 
   const entry = (text: string) => excerptAround(`before <p class="e-content">${text}</p>`, target);
   assert.equal(entry("y ".repeat(600)), "y ".repeat(160), "1,200 characters before the < are the entry's");
+  assert.equal(entry(`${" ".repeat(1199)}z`), "z", "the 1,200th character is in");
   assert.equal(entry(`${"y ".repeat(600)}y`), `before ${"y ".repeat(156)}y`, "past 1,200 the whole page is read");
 });
 
