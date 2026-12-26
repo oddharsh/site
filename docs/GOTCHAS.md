@@ -199,7 +199,7 @@ skips it.
     sees a redirect chain. Count the failures on a span; measure CPU
     off `cpuTime`, never status codes. Pin a version with the FULL UUID in
     `Cloudflare-Workers-Version-Overrides`. A workflow's conclusion doesn't
-    say whether a release shipped: ask `bun run deploy:promote --status`.
+    say whether a release shipped: ask `bun run deploy:plan --status`.
     Checked by: `src/worker/tests/contract-lens-compare-stays-under-the-subrequest-cap.test.ts`, `src/worker/tests/contract-no-cron-tick-outspends-the-subrequest-cap.test.ts`.
 
 37. **`Bun.Image` is the OS imaging stack.** It's fine for a throwaway
