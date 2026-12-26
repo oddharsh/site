@@ -155,7 +155,7 @@ changing anything. Two MCP tools write, `representation_capture` and
   homomorphic encryption), `/lwe/mpc` (multi-party computation), `/lwe/tee`
   (trusted execution environments), `/lwe/utf8` (text encoding),
   `/lwe/vigenere` (the Vigenère cipher & Kryptos), `/lwe/encoding` (image
-  encoding, AVIF vs JPEG vs jpegli with a live bytes-per-pixel demo), and
+  encoding, AVIF vs JPEG vs jpegli with a bytes-per-pixel table), and
   `/lwe/pcrypto` (programmable cryptography, a fair-use summary of the 0xPARC
   primer that cross-links the FHE/MPC/TEE pages). The cryptography pages
   quote a verbatim Archetype essay; FHE/MPC/TEE pages also have a live
