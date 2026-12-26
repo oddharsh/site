@@ -998,6 +998,6 @@
     "src/worker/lib/openapi.ts": "8ef8d519850ab3cd3b7c1e30dc7ccf0d5dd37f09f1cc380be4737157901237c9",
     "src/worker/lib/public-api.ts": "9e3129013b41165f342fc89f12425e34394d08e7fb3fea2e83f61d04f643b2e6",
     "src/worker/lib/tools.ts": "9cc9b70182ca226bd1c0c773250edf13aa954abb1a6257f14bb42edd18dca7ad",
-    "tools/photos/shell-data.ts": "9af8c06d39ce30957ff0e132f3467ed30288aeb0da506c31388b86a37fdaca8a"
+    "tools/photos/shell-data.ts": "e2a3dad3d5092f98e60a3b675c537617c204133fec838bbc020c0de1407bc2b9"
   }
 }

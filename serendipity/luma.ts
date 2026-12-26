@@ -480,11 +480,20 @@ async function fetchDiscoverEvents(slug, cap) {
 // preserves private email + first_seen_at on conflict and refreshes public
 // profile fields. The legacy times_seen column is preserved too, but public
 // reads derive the count from event_attendees so it cannot drift.
-const UPSERT_ATTENDEE = `INSERT INTO attendees (id,name,email,avatar_url,bio_short,website,twitter_handle,linkedin_handle,instagram_handle,tiktok_handle,youtube_handle,first_seen_at,times_seen)
+// The WHERE skips a row that already matches: D1 bills an identical rewrite as
+// written rows (2 with a bio, 0 with the WHERE, workerd 2026-12-26). IS NOT,
+// because <> is NULL against a NULL column and would drop the write.
+export const UPSERT_ATTENDEE = `INSERT INTO attendees (id,name,email,avatar_url,bio_short,website,twitter_handle,linkedin_handle,instagram_handle,tiktok_handle,youtube_handle,first_seen_at,times_seen)
  VALUES (?,?,?,?,?,?,?,?,?,?,?,datetime('now'),1)
  ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar_url=excluded.avatar_url,bio_short=excluded.bio_short,website=excluded.website,
    twitter_handle=excluded.twitter_handle,linkedin_handle=excluded.linkedin_handle,instagram_handle=excluded.instagram_handle,
-   tiktok_handle=excluded.tiktok_handle,youtube_handle=excluded.youtube_handle`;
+   tiktok_handle=excluded.tiktok_handle,youtube_handle=excluded.youtube_handle
+ WHERE attendees.name IS NOT excluded.name OR attendees.avatar_url IS NOT excluded.avatar_url OR attendees.bio_short IS NOT excluded.bio_short
+   OR attendees.website IS NOT excluded.website OR attendees.twitter_handle IS NOT excluded.twitter_handle
+   OR attendees.linkedin_handle IS NOT excluded.linkedin_handle OR attendees.instagram_handle IS NOT excluded.instagram_handle
+   OR attendees.tiktok_handle IS NOT excluded.tiktok_handle OR attendees.youtube_handle IS NOT excluded.youtube_handle`;
+export const UPSERT_HOST = `INSERT INTO event_attendees (event_id,attendee_id,is_host) VALUES (?,?,1)
+ ON CONFLICT(event_id,attendee_id) DO UPDATE SET is_host=1 WHERE event_attendees.is_host IS NOT 1`;
 const attendeeStmt = (d, g) =>
   d.stmt(
     UPSERT_ATTENDEE,
@@ -571,13 +580,7 @@ export async function syncEvents(d, userKey, cookiesJson) {
       for (const h of e.hosts) {
         if (!h.id || h.id === selfId) continue;
         S.push(attendeeStmt(d, h));
-        S.push(
-          d.stmt(
-            `INSERT INTO event_attendees (event_id,attendee_id,is_host) VALUES (?,?,1) ON CONFLICT(event_id,attendee_id) DO UPDATE SET is_host=1`,
-            e.id,
-            h.id,
-          ),
-        );
+        S.push(d.stmt(UPSERT_HOST, e.id, h.id));
       }
       for (const g of e.preview_guests) {
         if (!g.id || g.id === selfId) continue;
@@ -682,13 +685,7 @@ export async function addEventsByLink(d, uid, raw) {
       for (const h of e.hosts || []) {
         if (!h.id) continue;
         S.push(attendeeStmt(d, h));
-        S.push(
-          d.stmt(
-            `INSERT INTO event_attendees (event_id,attendee_id,is_host) VALUES (?,?,1) ON CONFLICT(event_id,attendee_id) DO UPDATE SET is_host=1`,
-            e.id,
-            h.id,
-          ),
-        );
+        S.push(d.stmt(UPSERT_HOST, e.id, h.id));
       }
       for (const g of e.preview_guests || []) {
         if (!g.id) continue;

@@ -1,8 +1,7 @@
 // lens-tools.js — the Tools lens pane, loaded on demand by lens.js.
 //
-// Standalone like lens-wire.js and lens-browser.js: it redeclares esc/section
-// rather than importing them, because /lens ships no module graph and this file
-// must be a single <script src> that can arrive late or never.
+// Its formatting helpers and parse layer come from lens-kit.js, the one copy the
+// six islands share.
 //
 // The pane turns a foreign server's `tools/list` into a form per tool, the way a
 // block explorer turns an ABI into one. What it will not do is call anything.
@@ -23,6 +22,9 @@
 //  3. Bounded and untrusting. Every string here came from a stranger's server,
 //     so the form is built with createElement and textContent, never innerHTML,
 //     and depth, property count and option count are all capped.
+
+import { asNumber, asRecord, asText, esc, section, trim } from "./lens-kit.js";
+
 type PlannedField = {
   name: string;
   required: boolean;
@@ -45,55 +47,12 @@ type PlannedField = {
   columns?: PlannedField[];
 };
 
-// The local parse layer. This file redeclares esc/section for the reason the
-// header gives (no module graph on /lens), and the same constraint applies
-// here: it cannot import _worker.js/lib/parse.js. Every value below arrives
-// from a stranger's MCP server, so it is parsed once, by name, at the top.
-/* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
-     of typeof; keeping those checks in these three lines is the whole point. */
-function asText(v) {
-  return typeof v === "string" && v !== "" ? v : null;
-}
-function asNumber(v) {
-  return typeof v === "number" && isFinite(v) ? v : null;
-}
-function asRecord(v) {
-  return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
-}
-/* oxlint-enable no-restricted-syntax */
-
-function esc(s) {
-  return String(s == null ? "" : s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-function section(title, badge, caption, inner) {
-  return (
-    '<div class="lx-sec"><div class="lx-sec-h">' +
-    esc(title) +
-    (badge ? ' <span class="lx-badge' + (badge.kind ? " " + badge.kind : "") + '">' + esc(badge.text) + "</span>" : "") +
-    "</div>" +
-    (caption ? '<div class="lx-cap">' + esc(caption) + "</div>" : "") +
-    inner +
-    "</div>"
-  );
-}
-
 // ── the planner: JSON Schema in, a description of controls out ────────────
 // Pure, and kept separate from the DOM on purpose: the same shape is unit
 // tested in contract-the-tools-lens-schema-in-form-plan-out.test.ts, where
 // there is no document to render into.
 var PLAN_LIMITS = { depth: 3, properties: 60, options: 200, desc: 400 };
 var SCALARS = { string: 1, number: 1, integer: 1, boolean: 1 };
-
-function trim(value, max) {
-  var text = String(value == null ? "" : value)
-    .replace(/\s+/g, " ")
-    .replace(/^\s+|\s+$/g, "");
-  return text.length > max ? text.slice(0, max) + "…" : text;
-}
 
 // A schema may declare `type` as an array; ["string","null"] is the common
 // nullable idiom. Take the first non-null member and REPORT the rest, because

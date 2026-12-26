@@ -87,6 +87,7 @@ validation used to propose runtime pins.
 | `bun run routes:check` | Exercise the route oracle against the perf-budget bundle in bare workerd |
 | `bun run --filter cal-aadhar-sh test` | Run coffee's Worker harness tests |
 | `bun run check-wrangler` | Check declarations, installed provenance, and shared resolution |
+| `bun run whats-new --to <branch>` | Report what the version bumps on a branch bring: notes, settings, defaults and types |
 
 In a cloud session, a Stop hook (`tools/stop-gate.ts`) runs `check:fast` when the agent finishes and sends it back on a failure, at most three times in a row. CI's `validate` job is the required gate. Network and account checks, native
 photo tools, and production verification have separate runbooks in
@@ -102,7 +103,11 @@ mode, and the auto-mode classifier never sees the call. Three groups:
 - **Discarding uncommitted work** (`git reset --hard`, `checkout --`,
   `restore`, `clean`, `stash drop`). Several agents share this tree, so one
   agent's cleanup deletes another's edits with no reflog to recover them.
-- **Merging** (`gh pr merge`, the merge and auto-merge API routes).
+- **Merging** (`gh pr merge`, the merge and auto-merge API routes). The
+  auto-merge rules match the route path (`pulls/*/auto_merge`,
+  `ccr/auto_merge`), not the bare word, so a read that selects the
+  `.auto_merge` field still runs. They don't key on `-X PUT`: `gh api` turns
+  any `-f` field into a POST without one.
 - **Production traffic and secrets** (`deploy:direct`, `deploy:promote` past
   `--status` and `--dry-run`, `cf workers deployments create`, every
   `versions secret` and `deploy` spelling of `cf`, `wrangler:site` and

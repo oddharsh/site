@@ -118,16 +118,21 @@ updates:
   # /pixel-peeper generators and the codec probes score with it too. A bump here
   # can move archive decisions and published numbers, so its PR is the prompt to re-measure against libjxl
   # (photo-metrics/Cargo.toml says how) before merging, not a refresh to wave by.
+  #
+  # Daily with a 1-day cooldown, since 2026-12-26. Weekly plus 7 days stacked to
+  # almost 14: the 2026-12-14 run filtered out fast-ssim2 0.10.0, 4 days old, and
+  # its PR waited for 2026-12-21. The two crates cut 4 releases from 2026-11-01
+  # to 2026-12-14, so daily adds few re-measurements. jixel, below, cut 14 from
+  # 2026-11-03 to 2026-12-18 and stays weekly.
   - package-ecosystem: cargo
     directory: "/tools/photos/photo-metrics"
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
       time: "09:00"
       timezone: America/New_York
     open-pull-requests-limit: 2
     cooldown:
-      default-days: 7
+      default-days: 1
     commit-message:
       prefix: chore
       include: scope

@@ -26,8 +26,12 @@ it is as old as `bunfig.toml`'s `minimumReleaseAge = 86400`, which is
 load-bearing rather than tidy: bun refuses to RESOLVE a pin younger than that
 window and an exact pin gets no fallback (measured 2026-08-24 on bun 1.4.0,
 `bun install` exits 1 with `failed to resolve`, and exits 0 on the same tree
-with the policy off). The job also runs `bun audit` and reports advisories in
-its summary, since an advisory on a transitive pin needs a person.
+with the policy off). Prereleases are proposed like releases (owner's call,
+2026-12-26), except the packages `RELEASES_ONLY` lists with a reason. That covers
+npm: Dependabot follows a prerelease only when the pin already is one, so cargo
+and the actions stay on releases. On 2026-12-26 no action or crate pinned here
+had a prerelease newer than its pin. The job also runs `bun audit` and reports
+advisories in its summary, since an advisory on a transitive pin needs a person.
 
 Dependabot ALERTS are a separate lane, and they need help too. GitHub's
 dependency graph reads `package.json` and not `bun.lock`, so on its own it sees
@@ -40,17 +44,25 @@ locally without sending it.
 Keep the composite-action glob in `dependabot.yml`: the root directory entry
 alone does not reach actions nested under `.github/actions/`.
 
-Before merging a dependency PR, future agents should record whether the new
-release changes any of these surfaces:
+## What a bump brings
+
+[`whats-new.yml`](../.github/workflows/whats-new.yml) comments on every PR that
+moves a pin, whichever job opened it. The comment holds upstream's notes and,
+because notes leave things out, a diff of what the package declares: options and
+defaults, compatibility flags and their dates, types, exports and `action.yml`
+inputs. `bun run whats-new` prints the same report uncut for any two commits.
+
+The judgment goes in [WHATS-NEW.md](WHATS-NEW.md): why upstream made the change,
+what it unlocks here, and a verdict. The `whats-new` skill writes an entry. Look
+hardest at changes to:
 
 - Cloudflare Workers, Wrangler, R2/KV/D1, Browser Run, or Workers Builds APIs;
 - bundle size, runtime compatibility, browser support, or performance budgets;
 - local photo tooling, metadata extraction, the image encoders (zenjpeg through
   `zenc`, and the system binaries `config/tools.json` declares), or CI behavior.
 
-If there is no useful leverage, say so explicitly in the PR review. The merged
-PR and its review comment are the changelog record; this file is the durable
-review policy and entry point for future agent runs.
+Until 2026-12-26 this section asked reviewers to leave that note on the PR, and
+the last 12 merged dependency PRs had none.
 
 ## The two versions no ecosystem owns
 
@@ -446,7 +458,7 @@ does not make a failed write safe to ignore.
   clean installs) to cut median install time from 4.62 s to 3.03 s and
   `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
   rather than maintained.
-- workerd 1.20261217.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261223.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
@@ -462,7 +474,7 @@ does not make a failed write safe to ignore.
   same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
   585 MiB and `node_modules` from 636 MiB to 333 MiB. The same contract fails
   if `bun.lock` resolves a second workerd version.
-- @cloudflare/config 1.3.0 is the exact root pin for the helpers
+- @cloudflare/config 1.3.1 is the exact root pin for the helpers
   `cloudflare.config.ts` and `cf-garage/cloudflare.config.ts` author with. It
   moved from 0.20.0 on 2026-10-05 for `bindings.analyticsSQL()` (new in
   0.22.0, renamed `bindings.analytics()` in 0.24.0), which declares the site's `ANALYTICS` binding.
@@ -477,7 +489,7 @@ does not make a failed write safe to ignore.
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
   package. Bump it with the wrangler pin when a new wrangler commit's generated
   types need a newer version; `cf`'s own dependency on it shows which.
-- Oxc Minify 0.163.0 and Lightning CSS 1.33.0 are exact root pins for the
+- Oxc Minify 0.164.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
   minifies the site Worker after Bun.build joins its modules (build step 9,
   `tools/lib/worker-bundle.ts`). Their platform-specific optional
@@ -903,8 +915,8 @@ the reason, rather than written here with the caret quietly dropped.
   `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
   installation, and `wrangler:pin` changes the catalog once.
 
-  **`cf` 1.2.0 is the exact root pin**, with
-  @cloudflare/build-output-utils 1.0.4 alongside it. The `cloudflare-toolchain` group
+  **`cf` 1.4.0 is the exact root pin**, with
+  @cloudflare/build-output-utils 1.0.5 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with

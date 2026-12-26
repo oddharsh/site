@@ -1,9 +1,9 @@
 // speculation.ts — did the hand-tuned speculation rules actually pay off?
 //
-// The shell ships one speculation rule (SPECULATION in tools/photos/
-// shell-data.ts, which also says why the eager prefetch rule was removed):
-// prerender almost everything at `eagerness: moderate` (roughly "the pointer
-// rested on this link"). It was written by REASONING about which link a
+// The shell ships one speculation target (SPECULATION in tools/photos/
+// shell-data.ts, which also says when its prefetch twin gets reverted):
+// prerender, and for Safari prefetch, almost everything at `eagerness:
+// moderate` (roughly "the pointer rested on this link"). The prerender rule was written by REASONING about which link a
 // visitor takes next, and the only evidence it helped was that pages felt
 // fast when I clicked them, which is not evidence: I wrote the rule, so I
 // already know where I am going.
