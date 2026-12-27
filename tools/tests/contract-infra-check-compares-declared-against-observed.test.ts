@@ -339,7 +339,7 @@ test("tree tier: a branch build that deploys, and a production command that only
   const deploys = { ...infra.release, non_production_deploy_command: infra.release.deploy_command };
   assert.ok(fails(compareReleaseDeclaration(deploys, siteConfigFor(deploys)))[0].includes("must upload only"));
   const uploads = { ...infra.release, deploy_command: infra.release.non_production_deploy_command };
-  assert.ok(fails(compareReleaseDeclaration(uploads, siteConfigFor(uploads)))[0].includes("should be a `deploy`"));
+  assert.ok(fails(compareReleaseDeclaration(uploads, siteConfigFor(uploads)))[0].includes("should run `deploy-cf.sh deploy`"));
 });
 
 test("API tier: a live deploy command that lost its provisioning pin fails, on both triggers", () => {
