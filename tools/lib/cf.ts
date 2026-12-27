@@ -99,9 +99,9 @@ export async function apiToken(): Promise<string> {
   return token;
 }
 
-/** SQL API rows from the selected account, in the JSON format shared by all datasets. */
+/** SQL API rows from CLOUDFLARE_ACCOUNT_ID's account, in the JSON format shared by all datasets. */
 export async function analyticsRows(query: string) {
-  const result = await cf(["sql", "query", `${query} FORMAT JSON`, "--scope-account", CF_ACCOUNT]);
+  const result = await cf(["sql", "query", `${query} FORMAT JSON`]);
   if (!Array.isArray(result?.data)) throw new Error("Cloudflare SQL: no rows array in the response");
   return result.data;
 }

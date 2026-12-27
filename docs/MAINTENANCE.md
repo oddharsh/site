@@ -27,6 +27,9 @@ read through the farm per request, so they need no rebuild. BROWSER, IMAGES,
 AI and the Analytics Engine datasets have no local simulation and stay
 unbound.
 
+`bun run dev -- lens-reader` boots the Reader Worker the same way, on its own
+state directory.
+
 There is no remote-bindings dev mode. `bun run dev:remote` ran `wrangler dev`
 with KV, R2 and Browser remote until 2026-12-07, and `routes:check:remote`
 covers the rows that need production data. Bare workerd can run the client half of a remote
@@ -142,7 +145,7 @@ The procedures moved to the [rotate-secret skill](../.claude/skills/rotate-secre
 2. [Promote production](../.github/workflows/promote-production.yml) advances
    `production` after successful CI on current `main` and a merged PR.
    Manual dispatch requires a full SHA with successful main push CI and a merged PR.
-3. Cloudflare Workers Builds deploys that commit at 100% (`wrangler deploy`).
+3. Cloudflare Workers Builds deploys that commit at 100% (`cf deploy`).
    Branch builds only upload a preview version and move no traffic.
 4. The promote workflow's `after-release` job waits for `/whoareyou.json` to
    report the promoted commit on one version across eight reads. A timeout
@@ -213,9 +216,7 @@ anything else. The counter's `unsafe.metadata.code_update_strategy` rides in
 `worker.config.json`, and cf sends it in the upload's metadata exactly as
 wrangler did (key order aside, 2026-12-07). The cf wrapper installs Lens
 Reader's separate frozen lockfile before bundling. All four live build
-configurations still used the Wrangler wrapper when checked on 2026-12-08.
-After the cf wrapper reaches the production branch, switch each Worker's
-Deploy command and directory variable in the dashboard together.
+configurations use the cf wrapper (Builds API, checked 2026-12-26).
 `aux-builds.ts` reports live deploy commands that differ from this table.
 
 The watch paths are each Worker's own directory plus everything outside it
@@ -427,12 +428,10 @@ fixed it. The diagnosis and the move are in the CLAUDE.md sections "Preview
 URLs SERVE since 2026-09-29" and "Moving Counter out", cut in #1126 and still
 readable with `git show c3af691b^:CLAUDE.md`. **Keep this Worker free of Durable
 Objects**, or every preview URL goes back to a 404 that says nothing about why.
-The one-read check is the version's `has_preview`:
+The one-read check is each version's `urls`, empty when it has no preview:
 
 ```bash
-curl -s -H "Authorization: Bearer $(bun run wrangler auth token 2>/dev/null | tail -1)" \
-  "https://api.cloudflare.com/client/v4/accounts/<account>/workers/scripts/aadhar-sh/versions?per_page=5" \
-  | jq '[.result.items[].metadata.has_preview]'
+bun run --silent cf workers versions list --worker aadhar-sh --per-page 5 | jq '[.[] | {id, urls}]'
 ```
 
 `previewUrls: true` in `cloudflare.config.ts`, with `workersDev: false` kept.
@@ -548,13 +547,12 @@ happens whenever a check asserts against production state that a merge has not
 reached yet. Turning on this verification is exactly that shape, so the sequence
 matters:
 
-1. **Merge the change** that declares `versions upload` in `infra.json`, with the
+1. **Merge the change** that declares the command in `infra.json`, with the
    CI token still on its old scopes. The new section degrades to a note, nothing
    fails, and the merge deploys normally under the current dashboard command.
 2. **Flip the dashboard**: Workers Builds → the site Worker → Settings → Build →
-   Deploy command → `bash .github/deploy-wrangler.sh versions upload
-   --x-provision=false --x-auto-create=false`, the string declared in
-   `infra.json` and exact-matched by `check-infra.ts`. Leave Build command
+   Deploy command → `bash .github/deploy-cf.sh deploy --provision=false`, the
+   string declared in `infra.json` and exact-matched by `check-infra.ts`. Leave Build command
    blank and the non-production command alone (it already uploads).
 3. **Then** rotate `CLOUDFLARE_API_TOKEN` to add `Workers Builds Configuration:Read`.
 
@@ -743,8 +741,8 @@ third-party verification TXT than junk.
 
 1. Point the registrar at the nameservers in `infra.json` (`zone.nameservers`),
    then republish the DS record so `zone.dnssec.ds` matches again.
-2. Create the storage with wrangler (`kv namespace create`, `r2 bucket create`,
-   `d1 create`, `vectorize create`). Each mints a NEW id; paste them into
+2. Create the storage with `bun run cf` (`kv namespaces create`, `r2 buckets
+   create`, `d1 create`, `vectorize create`). Each mints a NEW id; paste them into
    `cloudflare.config.ts`, which stays the only place ids live.
 3. Ship the Worker through the normal path (merge to `main`, CI promotes to
    `production`, Workers Builds deploys). This is what creates the proxied
@@ -1088,10 +1086,10 @@ string, and the only reader that could not handle the truth was the image.
 The declaration moved to a file only this repository's own tools read, and
 `package.json` carries no `packageManager` at all (a contract test keeps it
 out). `SKIP_DEPENDENCY_INSTALL=true` in the dashboard's build variables turns
-the image's own bootstrap and install off, and `.github/deploy-wrangler.sh`
+the image's own bootstrap and install off, and `.github/deploy-cf.sh`
 installs the pinned bun through the SAME `.github/install-bun.sh` the
 `setup-bun` action uses (npm tarball, registry sha512, manifest version, binary
-revision), runs the frozen install under it, and then runs wrangler. The
+revision), runs the frozen install under it, and then runs cf. The
 variable is recorded in `infra.json` under `release.build_variables` as
 intent, since the Builds API exposes no field check-infra can read it from;
 the behavioural proof is that a canary pin builds only while it is set.
@@ -1541,8 +1539,7 @@ brew install jpeg-xl                          # cjxl/djxl for the JPEG XL origin
 # zenc --avif-version reports the library and codec actually linked at runtime
 # (the zenc-avif entry in config/tools.json).
 cargo build --release --locked --manifest-path tools/photos/zenc/Cargo.toml
-bun run wrangler login                                         # Cloudflare auth for deploys and the R2 photo upload
-bun run cf auth login                                          # Cloudflare auth for deploy:promote, D1 reads and KV seeding (tools/lib/cf.ts)
+bun run cf auth login                                          # Cloudflare auth for the R2 photo upload, deploy:promote, D1 reads and KV seeding (tools/lib/cf.ts)
 
 # the study pages, which are NOT needed to add a photo
 brew install webp                                     # cwebp for the encoding grids

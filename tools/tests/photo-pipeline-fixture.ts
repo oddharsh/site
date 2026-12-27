@@ -168,7 +168,8 @@ printf encoded > "$last"`,
     // The shells spawn `bun` for their TS since 2026-09-16; under `bun test` that
     // is this very runtime, and under test:node it is node running the same TS.
     await command("bin/bun", `exec "${process.execPath}" "$@"`);
-    await command("node_modules/.bin/wrangler", 'echo forbidden-upload >> "$TRACE"; exit 99');
+    await put("node_modules/cf/bin/cf", "");
+    await put("tools/cf.ts", 'import { appendFileSync } from "node:fs";\nappendFileSync(process.env.TRACE, "forbidden-upload\\n");\nprocess.exit(99);\n');
     // Stop the successful ingest control at the next phase, before unrelated
     // index/caption work; failed phase 1 must never reach this sentinel.
     await command("tools/photos/hash-thumbnails.sh", 'echo downstream-hash >> "$TRACE"; exit 23');
@@ -183,14 +184,16 @@ export async function uploadFixture(run) {
     await f.put("uploads", "");
     await f.put("progressive-paths", "");
     await f.put(
-      "upload.mjs",
+      "tools/cf.ts",
       `
 import { appendFileSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
-const key = args[3];
-const file = args.find(a => a.startsWith('--file=')).slice(7);
-const type = key.endsWith('.jxl') ? 'image/jxl' : 'image/jpeg';
-if (args.slice(0,3).join(' ') !== 'r2 object put' || !args.includes('--content-type=' + type) || !args.includes('--remote')) process.exit(98);
+const flag = name => args[args.indexOf('--' + name) + 1];
+const key = flag('bucket-name') + '/' + args[3];
+const file = flag('file');
+const type = key.endsWith('.jxl') ? 'image/jxl' : 'image/heif';
+// cf runs from a temp directory, so a relative --file would miss.
+if (args.slice(0,3).join(' ') !== 'r2 objects put' || flag('content-type') !== type || !file.startsWith('/')) process.exit(98);
 const root = process.env.FIXTURE_ROOT;
 const log = value => appendFileSync(root + '/uploads', JSON.stringify(value) + '\\n');
 const progressive = readFileSync(root + '/progressive-paths', 'utf8').split('\\n').map(line => line.split('\\t')).find(([src]) => src === file)?.[1];
@@ -208,7 +211,6 @@ log({ event: 'end', key, failed });
 process.exit(failed ? 9 : 0);
 `,
     );
-    await f.command("node_modules/.bin/wrangler", `exec "${process.execPath}" "$FIXTURE_ROOT/upload.mjs" "$@"`);
     // The JPEG XL original, stubbed so the body says what it was made from:
     // cjxl wraps its input in "jxl:", and djxl unwraps it, so the rebuild
     // matches unless BAD_REBUILD makes it differ by one byte. cjxl also notes

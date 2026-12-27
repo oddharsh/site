@@ -48,7 +48,7 @@
 # tiers, metadata, the index entry — comes back as a normal PR.
 #
 # safe to re-run. skips thumbnail generation when all four thumb files are
-# already newer than the source. always uploads to R2 (wrangler r2 put is
+# already newer than the source. always uploads to R2 (the put is
 # idempotent). to add only new shots, pass just their paths (not the whole
 # folder) so the 100+ existing originals aren't re-uploaded.
 #
@@ -79,15 +79,14 @@ set -euo pipefail
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_DIR="$( cd "$SCRIPT_DIR/../.." && pwd )"
 
-# The R2 uploads below go through the REPO'S PINNED wrangler, never whatever is
-# on PATH. This script used to require a bare `wrangler`, which meant the binary
-# writing to the photo bucket was whichever one happened to be installed
-# globally: measured 2026-08-14, an `npm i -g wrangler` from June was answering
-# 4.105.0 on this workstation against a repo pin of 4.120.x. Same class as
-# gotcha 29's npx finding, one layer up, and it would not have surfaced until a
-# photo run. `check-wrangler` enforces one version across the Worker projects
-# and could not see this, because a shell script is not a package.json.
-WRANGLER="$PROJECT_DIR/node_modules/.bin/wrangler"
+# The R2 uploads below go through the repo's pinned cf (tools/cf.ts), never one
+# on PATH: this script once took whichever wrangler was installed globally, and
+# on 2026-08-14 that was 4.105.0 against a repo pin of 4.120.x. tools/cf.ts runs
+# cf from a temp directory, so a --file path has to be absolute. cf replaced
+# wrangler here on 2026-12-26: against a stub API it sent the --content-type and
+# the file's exact bytes (30 MB), and exited 1 on a 403.
+CF="$PROJECT_DIR/tools/cf.ts"
+r2_put() { bun "$CF" r2 objects put "$1" --bucket-name aadhar-photos --file "$2" --content-type "$3" >/dev/null 2>&1; }
 DEST="$PROJECT_DIR/public/images"
 TMP="/tmp/aadhar-add-photos-$$"
 
@@ -237,9 +236,9 @@ ZENC_Q=84   # The linear-light geometry preserves high-frequency energy that sip
             # corpus is strictly better than what it replaced rather than better
             # on one axis and worse on another.
 
-if [ ! -x "$WRANGLER" ]; then
-  echo "error: pinned wrangler not found at $WRANGLER" >&2
-  echo "  run: pnpm install" >&2
+if [ ! -f "$PROJECT_DIR/node_modules/cf/bin/cf" ]; then
+  echo "error: pinned cf not found at $PROJECT_DIR/node_modules/cf/bin/cf" >&2
+  echo "  run: bun install --frozen-lockfile" >&2
   exit 1
 fi
 # cjxl and djxl make and check each original's JPEG XL upload in phase 3, and
@@ -459,7 +458,7 @@ else
         rm -f "$jxlfile.rebuilt.jpg" ;;
     esac
     if [ -z "$made" ] || [ ! -s "$jxlfile" ] \
-       || ! "$WRANGLER" r2 object put "aadhar-photos/$jxl" --file="$jxlfile" --content-type="image/jxl" --remote >/dev/null 2>&1; then
+       || ! r2_put "$jxl" "$jxlfile" image/jxl; then
       rm -f "$jxlfile"
       mark fail "$idx"; printf "✗"
       echo "error: JPEG XL original failed (encode, exact rebuild, or upload): aadhar-photos/$jxl" >&2
@@ -475,7 +474,7 @@ else
       case "${f##*.}" in
         [Hh][Ii][Ff]|[Hh][Ee][Ii][Cc]|[Hh][Ee][Ii][Ff])
           heif=$(basename "$f")
-          if ! "$WRANGLER" r2 object put "aadhar-photos/$heif" --file="$f" --content-type="image/heif" --remote >/dev/null 2>&1; then
+          if ! r2_put "$heif" "$f" image/heif; then
             mark fail "$idx"; printf "✗"
             echo "error: R2 upload failed: aadhar-photos/$heif" >&2
             return

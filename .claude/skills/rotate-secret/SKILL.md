@@ -53,7 +53,7 @@ the derived snapshot and ask the live slots endpoint to refresh:
 
 ```bash
 BOOKINGS_NS="37acb65118fe485583a90a94cb89365e"
-bun run wrangler:site kv key delete --namespace-id="$BOOKINGS_NS" "cal:busy" --remote
+bun run cf kv keys delete "cal:busy" --namespace-id "$BOOKINGS_NS" --force
 curl -fsS https://aadhar.sh/coffee/slots | jaq .
 ```
 
