@@ -91,6 +91,7 @@ test("the placeholder and the live values share one renderer and one row set for
     httpProtocol: "HTTP/2",
     tlsVersion: "TLSv1.3",
     tlsCipher: "AEAD-AES128-GCM-SHA256",
+    keyExchange: { group: "X25519MLKEM768", kind: "post-quantum" },
     tlsExtensions: "abc",
     acceptEncoding: "gzip, br",
     userAgent: "<script>x</script>",
