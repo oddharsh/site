@@ -10,8 +10,8 @@
 //   src/worker/tests/contract-the-reader-lens-lens-read-lens-reader.test.ts: everything
 //     provable from SOURCE TEXT or the configs: the rate limit against
 //     cloudflare.config.ts, minify and source maps, the shared SSRF guard, the
-//     Markdown walk's shape, the dropped tally, the tab labels, the 429 headers.
-//   here: everything that has to actually RUN.
+//     Markdown walk's shape, the dropped tally, the tab labels.
+//   here: everything that has to actually RUN; index.test.ts drives the Worker's fetch().
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";

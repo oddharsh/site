@@ -202,18 +202,3 @@ test("the reader never renders an unmeasurable phase as 0 ms", () => {
   assert.match(client, /never during synchronous execution/, "the panel must explain WHY those phases read zero");
   assert.doesNotMatch(client, /ms\.extract \+/, "the headline total must not sum phases the clock cannot see");
 });
-
-test("the reader's 429 carries the site limiter's Retry-After and RateLimit fields", async () => {
-  // Source text, per this file's rule: the reader's dependencies are not
-  // installed at the root, so its Worker is never imported here. The runtime
-  // behavior of rateLimitedHeaders is driven by contract-lens-per-ip-crawl-budgets.
-  const index = readFileSync("lens-reader/src/index.ts", "utf8");
-  assert.match(index, /import \{[^}]*\brateLimitedHeaders\b[^}]*\} from "\.\.\/\.\.\/src\/worker\/lib\/ratelimit\.ts"/);
-  const refusal = index.slice(index.indexOf("overBudget(READER_BUDGET"), index.indexOf("try {", index.indexOf("overBudget(READER_BUDGET")));
-  assert.match(refusal, /429,\s*rateLimitedHeaders\("reader", READER_LIMIT_PER_MIN\),?\s*\)/, "the 429 names the reader policy and its real quota");
-  assert.match(
-    index,
-    /json\(await read\(target\.url\), 200, \{ "ratelimit-policy": rateLimitPolicy\("reader", READER_LIMIT_PER_MIN\) \}\)/,
-    "a served read names the policy too",
-  );
-});
