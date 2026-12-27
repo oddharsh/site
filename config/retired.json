@@ -138,7 +138,7 @@
       "replaced_by": "cf (tools/lib/cf.ts) for publishing and account work, bare workerd (tools/lib/workerd-boot.ts) for dev, tests and the route oracle, and one API call each for secret versions and photo uploads",
       "on": "2026-12-26",
       "why": "It was a pkg.pr.new commit with its own nightly bump, canary leg, provenance check and config projection, and by the end nothing but that upkeep ran it. Every live Workers Builds command had moved to cf. What it alone offered was remote bindings in local dev, and only lwe-ask used them: its dev now boots without Workers AI or Vectorize, so its answers get tested on the deployed Worker.",
-      "measured": "@@MEASURED@@"
+      "measured": "bun.lock 187 package records to 146. Against main at c73c46b80, built the same day: .build/worker and all 3,132 files of .build/public byte-identical, and 442 of 442 rows pass in routes:check"
     }
   ]
 }

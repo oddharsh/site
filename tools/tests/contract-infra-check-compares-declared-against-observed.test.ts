@@ -274,19 +274,22 @@ test("tree tier: a declared deploy command that lost a provisioning pin fails, f
   assert.deepEqual(fails(compareReleaseDeclaration(cfDeploy, siteConfigFor(cfDeploy))), [
     `infra.json's release.deploy_command must pin --provision=false (it defaults to TRUE and would let a publish create resources); got "bash .github/deploy-cf.sh deploy"`,
   ]);
-  // A wrangler command typed into the dashboard: each flag on each command.
+  // wrangler left on 2026-12-26, so declaring it fails once for not being
+  // deploy-cf.sh, and once more for each flag it lost.
   const wrangler = {
     ...infra.release,
     deploy_command: "bunx wrangler deploy --x-provision=false --x-auto-create=false",
     non_production_deploy_command: "bunx wrangler versions upload --x-provision=false --x-auto-create=false",
   };
-  assert.deepEqual(fails(compareReleaseDeclaration(wrangler, siteConfigFor(wrangler))), [], "control: the wrangler pair is clean");
+  const declared = fails(compareReleaseDeclaration(wrangler, siteConfigFor(wrangler)));
+  assert.equal(declared.length, 1);
+  assert.ok(declared[0].startsWith("infra.json's release.deploy_command should run `deploy-cf.sh deploy`"), declared[0]);
   for (const field of ["deploy_command", "non_production_deploy_command"]) {
     for (const flag of ["--x-provision=false", "--x-auto-create=false"]) {
       const release = { ...wrangler, [field]: wrangler[field].replace(` ${flag}`, "") };
       const failed = fails(compareReleaseDeclaration(release, siteConfigFor(release)));
-      assert.equal(failed.length, 1, `${field} without ${flag}`);
-      assert.ok(failed[0].startsWith(`infra.json's release.${field} must pin ${flag} `), failed[0]);
+      assert.equal(failed.length, 2, `${field} without ${flag}`);
+      assert.equal(failed.filter((f) => f.startsWith(`infra.json's release.${field} must pin ${flag} `)).length, 1, failed.join("\n"));
     }
   }
 });

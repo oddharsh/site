@@ -303,7 +303,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     }
     if (field === "deploy_command" && !/\bdeploy-cf\.sh deploy\b/.test(cmd)) {
       out.fail(
-        `infra.json's release.${field} should be a \`deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
+        `infra.json's release.${field} should run \`deploy-cf.sh deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
       );
     }
   }
