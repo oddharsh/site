@@ -5,7 +5,7 @@
 // cannot fire fails the healthy control rather than passing.
 import { assert, test } from "./contract-shared.ts";
 import { verdicts } from "../lib/observe-signals.ts";
-import type { Automation, Policy, Reading, Readings, Route, Webhook } from "../lib/observe-signals.ts";
+import type { Automation, Policy, Reading, Readings, Route, Starts, Webhook } from "../lib/observe-signals.ts";
 
 const read = (count: number, last: string | null = null): Reading => ({ kind: "read", count, last });
 const canary = (count: number, recent: number): Reading => ({ kind: "read", count, last: null, recent });
@@ -49,6 +49,7 @@ function week(over: Partial<Readings> = {}): Readings {
     perfProbe: canary(335, 4),
     botLedger: canary(6885, 980),
     ingest: { kind: "read", peakBytes: 121_632_000, peakDay: "2026-11-25" },
+    starts: { kind: "read", days: 7, requests: 65_691, cold: 18_663, medianStartupUs: 39_367, meanGcUs: 193.396 },
     ...over,
   };
 }
@@ -69,6 +70,7 @@ test("observe:check: a quiet healthy week reads FIRED for the canaries and SILEN
       "FIRED ae PERF_PROBE",
       "FIRED ae BOT_LEDGER",
       "FIRED ingest budget",
+      "FIRED worker starts",
     ],
   );
 });
@@ -185,6 +187,38 @@ test("observe:check: a peak day at half the Free ingest cap is BROKEN, one byte 
     detail: "peak 250.0 MB on 2026-11-25, 50% of 500 MB a day; at the cap Workers Free stops ingesting until 00:00 UTC",
   });
   assert.equal(row(week({ ingest: { kind: "unreadable", reason: "HTTP 403 Authorization error" } }), "ingest budget")?.verdict, "UNREADABLE");
+});
+
+test("observe:check: a median Worker start of 50 ms is BROKEN, 1 µs under is FIRED", () => {
+  const at = (over: Partial<Extract<Starts, { kind: "read" }>>) =>
+    row(week({ starts: { kind: "read", days: 7, requests: 65_691, cold: 18_663, medianStartupUs: 39_367, meanGcUs: 193.396, ...over } }), "worker starts");
+  // The 2026-12-26 baseline.
+  assert.deepEqual(at({}), {
+    signal: "worker starts",
+    verdict: "FIRED",
+    detail: "28% of 65691 fetches cold over 7 days, median start 39.4 ms CPU (ceiling 50), GC 0.19 ms a fetch",
+  });
+  assert.equal(at({ medianStartupUs: 49_999 })?.verdict, "FIRED");
+  assert.deepEqual(at({ medianStartupUs: 50_000 }), {
+    signal: "worker starts",
+    verdict: "BROKEN",
+    detail: "28% of 65691 fetches cold over 7 days, median start 50.0 ms CPU (ceiling 50), GC 0.19 ms a fetch",
+  });
+  // A 30-day run reads 14 days of starts, and the row says so.
+  assert.equal(at({ days: 14 })?.detail, "28% of 65691 fetches cold over 14 days, median start 39.4 ms CPU (ceiling 50), GC 0.19 ms a fetch");
+  // No start at all reports a median of 0, which must not pass as a fast one.
+  assert.deepEqual(at({ cold: 0, medianStartupUs: 0 }), {
+    signal: "worker starts",
+    verdict: "BROKEN",
+    detail: "0 cold starts in 65691 fetches: startupCpuTimeUs stopped reporting",
+  });
+  assert.equal(at({ cold: 1 })?.verdict, "FIRED");
+  assert.deepEqual(at({ requests: 0, cold: 0, medianStartupUs: 0, meanGcUs: 0 }), {
+    signal: "worker starts",
+    verdict: "SILENT",
+    detail: "0 fetches, so nothing to start for",
+  });
+  assert.equal(row(week({ starts: { kind: "unreadable", reason: "HTTP 403 Authorization error" } }), "worker starts")?.verdict, "UNREADABLE");
 });
 
 test("observe:check: a refused read is UNREADABLE, never a quiet SILENT", () => {

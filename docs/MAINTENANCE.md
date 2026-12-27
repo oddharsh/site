@@ -1745,7 +1745,7 @@ not every sentence.
 
 ```bash
 bun run observe:check             # did each signal fire in the last 7 days?
-bun run observe:check --days 30   # widen the window (logs and traces keep 7)
+bun run observe:check --days 30   # widen the window (logs and traces keep 7, worker starts reads 14)
 ```
 
 It exits 1 on any BROKEN row. Logs, traces, Analytics Engine, Issues and the
@@ -1754,6 +1754,10 @@ Issues route (automations, Notifications policies and webhooks) read through
 same cf login when that's unset; GraphQL rate-limits after about a dozen
 reads, and the row then prints UNREADABLE. The wrangler login can't stand in
 for cf: every `logs.*` dataset answers it 403.
+The `worker starts` row is what a cold isolate costs: 28% of 65,691 fetches,
+a median 39.4 ms of startup CPU and 0.19 ms of GC a fetch over the 7 days to
+2026-12-26. It reads BROKEN at a 50 ms median; read it a week after a release
+that changes the Worker's size.
 [`OBSERVABILITY-DRILL.md`](OBSERVABILITY-DRILL.md) has what each row means,
 what it found on 2026-10-30, and the planted-fault half that is still waiting
 on the owner.
