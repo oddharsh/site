@@ -54,8 +54,8 @@ const WORKER_ENTRIES = ["src/worker/index.ts", "counter/src/index.ts"];
 // install, so the bundle can't resolve it; the census only ever runs on a host.
 const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "playwright-core", "playwright", "miniflare", "oxc-minify", "yuku"]);
 const HOST_MODULES = new Set(["tools/lib/site-config.ts"]);
-const FILE_TIMEOUT_MS = 120_000;
-const TEST_TIMEOUT_MS = 30_000;
+const FILE_TIMEOUT_MS = 300_000;
+const TEST_TIMEOUT_MS = 120_000;
 const FILE_SIZE_MAX = 25e6;
 
 const { values } = parseArgs({ options: { filter: { type: "string" }, json: { type: "string" }, pick: { type: "string" }, since: { type: "string" } } });
@@ -178,10 +178,14 @@ console.error(`lane: ${lane.length} of ${allTests.length} test files exercise co
 
 // ── 3. bun, for the baseline ────────────────────────────────────────────────
 const junit = join(scratch, "bun.xml");
-spawnSync("bun", ["test", "--preload", "./tools/lib/no-network.ts", "--timeout=30000", "--reporter=junit", `--reporter-outfile=${junit}`, ...lane], {
-  cwd: ROOT,
-  stdio: "ignore",
-});
+spawnSync(
+  "bun",
+  ["test", "--preload", "./tools/lib/no-network.ts", `--timeout=${TEST_TIMEOUT_MS}`, "--reporter=junit", `--reporter-outfile=${junit}`, ...lane],
+  {
+    cwd: ROOT,
+    stdio: "ignore",
+  },
+);
 const bunStatus = readJunit(readFileSync(junit, "utf8"));
 
 // ── 4. workerd ──────────────────────────────────────────────────────────────

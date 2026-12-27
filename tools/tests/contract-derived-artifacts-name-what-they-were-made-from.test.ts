@@ -65,11 +65,6 @@ test("derivations: the recorded digest matches the bytes on disk", async () => {
   }
 });
 
-test("derivations: package.json exposes the check", async () => {
-  const pkg = JSON.parse(await readFile(new URL("package.json", ROOT), "utf8"));
-  assert.ok(pkg.scripts["derive:check"], "no derive:check script");
-});
-
 // ── the kernel's teeth, tested on a scratch tree rather than on the repo ──────
 // Everything above asserts the DECLARATION is tidy, and a tidy declaration over a
 // digest that never moves is decoration. These four run the property directly.

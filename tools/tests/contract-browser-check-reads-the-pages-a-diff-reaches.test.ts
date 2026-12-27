@@ -1,6 +1,6 @@
 // ── browser:check --changed reads the pages a diff reaches, or all of them ───
 import { assert, test } from "./contract-shared.ts";
-import { pageOf, reach, rereadsEverything, sampled, seededPages } from "../lib/browser-pages.ts";
+import { pageOf, pageWeight, reach, rereadsEverything, sampled, seededPages, shardPages } from "../lib/browser-pages.ts";
 
 const sources = new Map([
   ["src/pages/lwe/dac.html", '<link href="/luna.css"><script src="/lwe/ask.js"></script><script src="/nav.js"></script>'],
@@ -109,6 +109,22 @@ test("both checks: a change to how workerd boots the site rereads every page, si
     assert.equal(rereadsEverything(["tools/lib/workerd-boot.ts"], check), "tools/lib/workerd-boot.ts changes how pages are read");
     assert.equal(rereadsEverything(["tools/lib/workerd-lane.ts"], check), undefined);
   }
+});
+
+test("act:check: the shards read each page once, heaviest page first to the lightest shard", () => {
+  assert.equal(pageWeight('<button>a</button><input><div role="button">b</div><p>c</p>', 60), 6);
+  assert.equal(pageWeight("<button>".repeat(80), 60), 63, "a page is operated up to its cap");
+  const weights = new Map([
+    ["/a", 4],
+    ["/b", 63],
+    ["/c", 30],
+    ["/d", 30],
+  ]);
+  assert.deepEqual([shardPages(weights, 1, 2), shardPages(weights, 2, 2)], [["/b"], ["/c", "/d", "/a"]]);
+  assert.deepEqual(
+    [1, 2, 3, 4, 5].map((i) => shardPages(weights, i, 5)),
+    [["/b"], ["/c"], ["/d"], ["/a"], []],
+  );
 });
 
 test("browser:check: a change to how seeded rows render reaches the pages that draw them, and act:check seeds none", () => {

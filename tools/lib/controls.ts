@@ -121,6 +121,35 @@ export const PROVEN_BY_VALIDATE: ReadonlyMap<string, readonly string[]> = new Ma
   ["bun run typecheck", ["bun run typecheck"]],
 ]);
 
+/** The legs of ci.yml's browser-check matrix, as `viewport engine`. */
+export const BROWSER_LEGS = ["phone chromium", "desktop chromium", "phone webkit"];
+
+/**
+ * The ci.yml job that reads this check's page on the same commit when nothing
+ * narrows the run, or null. browser-check and act-check read every page on a
+ * push, and a control's check is one of those readings with `--only`, so its
+ * baseline is a second one. On main's run 51978016031 (2026-12-26) 11 of them
+ * took 432 s of the two shards' 573 s of serial baselines. Those jobs hold up
+ * no release, so a red one shows on the commit rather than blocking it. A pull
+ * request reads a sample of the pages, so nothing here holds there. Any flag
+ * this doesn't know reads as unproven.
+ */
+export function provenByPageJob(run: readonly string[]): "browser-check" | "act-check" | null {
+  const [bun, script, ...rest] = run;
+  if (bun !== "bun" || rest.length % 2) return null;
+  const flags = new Map(Array.from({ length: rest.length / 2 }, (_, i) => [rest[2 * i], rest[2 * i + 1]] as const));
+  if (!flags.delete("--only")) return null;
+  if (script === "tools/check-interactions.ts") {
+    flags.delete("--control");
+    return flags.size ? null : "act-check";
+  }
+  if (script !== "tools/check-browser.ts") return null;
+  const leg = `${flags.get("--viewport")} ${flags.get("--engine") ?? "chromium"}`;
+  flags.delete("--viewport");
+  flags.delete("--engine");
+  return flags.size === 0 && BROWSER_LEGS.includes(leg) ? "browser-check" : null;
+}
+
 /** What a control file gets handed, so it imports only types from this module:
  *  a runtime import back here would be a cycle through the top-level await below. */
 export interface ControlKit {
@@ -148,6 +177,24 @@ const filed = await Promise.all(
 // Sorted by id, which is the file name. Groups that shared a note when they
 // sat side by side in one array keep it in their first file; the others point there.
 export const CONTROLS: Control[] = filed;
+
+/** The tools that launch Playwright's own chromium-headless-shell (diffChannel in browser-channel.ts). */
+export const SHELL_TOOLS = ["tools/check-minify-diff.ts", "tools/paint-diff.ts", "tools/parity-diff.ts"];
+
+/**
+ * The Playwright browsers these controls launch, for ci.yml to install. Chrome
+ * is left out because the runner image ships it. WebKit's system packages are
+ * 27 s of a controls shard, and 1 control reads a page in it. A control that
+ * launches one some other way fails its baseline ("Executable doesn't exist"),
+ * or reads WRONG REASON where a push skips that baseline, so a gap is a red job.
+ */
+export function browsersFor(controls: readonly Control[]): string[] {
+  const runs = controls.map((c) => c.run.join(" "));
+  return [
+    ...(runs.some((run) => SHELL_TOOLS.some((tool) => run.includes(tool))) ? ["chromium-headless-shell"] : []),
+    ...(runs.some((run) => run.includes("--engine webkit")) ? ["webkit"] : []),
+  ];
+}
 
 /** The runner itself: a change here can move every verdict. */
 const RUNNER = ["tools/controls.ts", "tools/lib/controls.ts", "tools/lib/clone-tree.ts"];
@@ -208,14 +255,14 @@ export function estimate(c: Control, table: Timings = slowControls): readonly [n
   return table[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
 }
 
-/** What each check costs a shard: its baseline once, none when validate already
- *  ran it, plus each of its controls' planted runs divided by the 4 at once. */
+/** What each check costs a shard: its baseline once, none when another job
+ *  already ran it, plus each of its controls' planted runs divided by the 4 at once. */
 export function checkCosts(controls: readonly Control[], seconds: (c: Control) => readonly [number, number]): Map<string, number> {
   const cost = new Map<string, number>();
   for (const c of controls) {
     const check = c.run.join(" ");
     const [baseline, mutation] = seconds(c);
-    const serial = PROVEN_BY_VALIDATE.has(check) ? 0 : baseline;
+    const serial = PROVEN_BY_VALIDATE.has(check) || provenByPageJob(c.run) ? 0 : baseline;
     cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
   }
   return cost;

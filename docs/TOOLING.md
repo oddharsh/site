@@ -68,7 +68,7 @@ photo commands and native encoders live in `tools/photos/`. Contract tests and
 `contract-shared.ts` live in `tools/tests/`, with captured inputs in `tools/fixtures/`.
 
 `bun run test` runs the contracts with four workers, shared globals per worker,
-a 30-second timeout, and a network tripwire. Bare `bun test` discovers the same
+a 120-second timeout, and a network tripwire. Bare `bun test` discovers the same
 suite through `bunfig.toml`, using Bun's default execution settings. `bun run
 test:node` runs the contracts under Node as a second runtime check.
 
@@ -79,7 +79,7 @@ validation used to propose runtime pins.
 
 | Command | Purpose |
 | --- | --- |
-| `bun run check:fast` | Local lint, format check, typecheck, and the contracts the edit since the last green run can reach (`tools/test-inputs.ts`); the whole suite with no `test-inputs.json`, which `bun run test:map` fetches |
+| `bun run check:fast` | Local lint, format check, typecheck, and the contracts the edit since the last green run can reach (`tools/test-inputs.ts`); the first run each day fetches the map of what each test reads into the git common dir, which all worktrees share, and `bun run test:map` fetches it by hand. With no map the whole suite runs |
 | `bun run build` | Produce `.build/`, including minified assets and readable twins |
 | `bun run perf-budget` | Check built size budgets |
 | `bun run derive:check` | Verify generated artifacts against their declared sources |
@@ -108,11 +108,11 @@ mode, and the auto-mode classifier never sees the call. Three groups:
   `ccr/auto_merge`), not the bare word, so a read that selects the
   `.auto_merge` field still runs. They don't key on `-X PUT`: `gh api` turns
   any `-f` field into a POST without one.
-- **Production traffic and secrets** (`deploy:direct`, `deploy:promote` past
-  `--status` and `--dry-run`, `cf workers deployments create`, every
-  `versions secret` and `deploy` spelling of `cf`, `wrangler:site` and
-  `bunx wrangler`, and `secret:version`). CLAUDE.md leaves these to the
-  owner, and a sentence there is only advice to the model.
+- **Production traffic and secrets** (`deploy:direct`, every `deploy:promote`,
+  whose read-only forms run as `deploy:plan`, `cf workers deployments
+  create`, every `versions secret` and `deploy` spelling of `cf`,
+  `wrangler:site` and `bunx wrangler`, and `secret:version`). CLAUDE.md
+  leaves these to the owner, and a sentence there is only advice to the model.
 
 Bash rules match command text, so they stop the usual spellings and miss a
 script that wraps the same call. Repo rules load only when a cloud session has

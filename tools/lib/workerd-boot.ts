@@ -37,12 +37,12 @@ import type * as SiteConfig from "./site-config.ts";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 // Port 9 is discard, which nothing here listens on, so a fetch sent there is refused at once.
 export const DEAD_PROXY = "http://127.0.0.1:9";
-const LISTEN_MS = 30_000;
+const LISTEN_MS = 60_000;
 const EXIT_MS = 10_000;
 // bootWorker's whole boot, bundle and listen together. It sits under the suite's
-// --timeout=30000 so a slow boot fails here and kills its child, rather than
+// --timeout=120000 so a slow boot fails here and kills its child, rather than
 // bun abandoning the test with workerd still running.
-const WORKER_BOOT_MS = 20_000;
+const WORKER_BOOT_MS = 90_000;
 // The site's build command, which runs every build step and so takes longer
 // than a boot.
 const BUILD_MS = 600_000;

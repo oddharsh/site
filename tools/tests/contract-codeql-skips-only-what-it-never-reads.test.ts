@@ -71,3 +71,10 @@ test("the weekly schedule re-reads everything the push trigger skips", () => {
   assert.deepEqual(workflow.on.push.branches, ["main"]);
   assert.equal(workflow.on.schedule.length, 1);
 });
+
+// The action saves an overlay base on every main push for pull request scans
+// to build on. With none, the saves only push other workflows' caches out.
+test("CodeQL saves a pull request's base database only while it scans pull requests", () => {
+  const scansPulls = Object.hasOwn(workflow.on, "pull_request");
+  assert.equal(workflow.jobs.analyze.env?.CODEQL_OVERLAY_DATABASE_MODE, scansPulls ? undefined : "none");
+});

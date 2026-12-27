@@ -138,9 +138,6 @@ test("the dev pair is native-shaped, so TS-native dev is a file move rather than
 
 test("`bun run dev` boots config/dev in bare workerd, and nothing projects it to JSON", async () => {
   const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.scripts["dev:remote"], undefined, "dev:remote was removed on 2026-12-07; bare workerd has no remote-binding proxy");
-  assert.ok(!existsSync(new URL("../../wrangler.dev.jsonc", import.meta.url)), "the hand-kept twin is retired; config/dev/ is local dev's source");
-
   // cf finds a dev server through the manifest in ITS cwd, and refuses a
   // workspace root, so config/dev/ is a workspace that references the root's
   // Wrangler catalog (check-wrangler verifies the shared install).

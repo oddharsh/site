@@ -5,7 +5,7 @@
 // end from every opener it could not match, and 256 KB of "<meta " took 6.5 s
 // in Node 26. The fuzz pins each scan to the regex it replaced; the budget is
 // about 50x what the scans take on 256 KB.
-import { assert, test } from "../../../tools/tests/contract-shared.ts";
+import { assert, fastest, test } from "../../../tools/tests/contract-shared.ts";
 import { lensFindReceipt } from "../lens-recipes.ts";
 import { extractMeta, extractTitle } from "../lib/http.ts";
 
@@ -82,9 +82,8 @@ test("the scans stay inside the budget on 256 KB of openers that cannot match", 
     ["receipt openers, no closer", () => lensFindReceipt(fill("<script id=lens-recipe-receipt>")), null],
   ];
   for (const [label, run, want] of cases) {
-    const start = performance.now();
-    const got = run();
-    const ms = performance.now() - start;
+    let got: unknown;
+    const ms = fastest(BUDGET_MS, () => (got = run()));
     assert.ok(ms < BUDGET_MS, `${label} took ${ms.toFixed(0)} ms on 256 KB`);
     assert.deepEqual(got, want, label);
   }

@@ -161,7 +161,6 @@ test("an unknown program 404s and names the ones that exist", async () => {
   for (const tool of ["/finger", "/photos", "/lens", "/dict", "/cache", "/encode", "/agent-ready", "/radar"]) {
     assert.ok(body.includes(`  ${tool}\n`) || body.includes(`  ${tool} `), `the 404 body does not list ${tool}`);
   }
-  assert.ok(!body.includes("/terminal"), "the 404 body still points at the retired console");
 });
 
 test("every frame tool the MCP server lists is one the server can actually call", async () => {

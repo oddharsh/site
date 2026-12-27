@@ -49,6 +49,7 @@ jobs:
       # chore/wrangler-pin branch; main and production carry rulesets with zero
       # bypass actors.
       contents: read
+      checks: read # push-bot-branch.ts asks whether validate passed on the branch
       issues: write # the same candidate report drives the Wrangler canary issue
 
     steps:
@@ -151,6 +152,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.pin.outputs.before != steps.pin.outputs.after
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
+          CHECKS_TOKEN: ${{ github.token }}
           BRANCH: chore/wrangler-pin
           BEFORE: ${{ steps.pin.outputs.before }}
           AFTER: ${{ steps.pin.outputs.after }}
@@ -174,7 +176,7 @@ jobs:
           oracle, and cal's suite on its own createTestHarness.
 
           Opened by .github/workflows/wrangler-pin.yml."
-          git push --force origin "$BRANCH"
+          bun tools/push-bot-branch.ts "$BRANCH"
 
           BODY=$(cat <<BODY
           The wrangler pin moves **\`$from\` → \`$to\`** (cloudflare/workers-sdk main, via pkg.pr.new).
@@ -195,7 +197,7 @@ jobs:
 
           if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr edit "$BRANCH" --title "chore(wrangler): move the pin from $from to $to" --body "$BODY"
-            echo "PR already open for $BRANCH; the force-push updated it."
+            echo "PR already open for $BRANCH; its text now matches this run."
           else
             gh pr create --base main --head "$BRANCH" \
               --assignee oddharsh \

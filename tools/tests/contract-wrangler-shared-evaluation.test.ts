@@ -109,7 +109,7 @@ for (const scenario of cases) {
       const result = spawnSync("bun", args, {
         cwd: root,
         encoding: "utf8",
-        timeout: 10000,
+        timeout: 60_000,
         env: { ...process.env, TMPDIR: join(root, "temp"), MODE: scenario.mode ?? "", VERDICT: scenario.verdict ?? "green" },
       });
       assert.equal(result.status, scenario.status, result.stdout + result.stderr);

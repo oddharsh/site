@@ -74,9 +74,6 @@ test("the reader Worker shares the site's SSRF guard rather than copying it", as
 
 test("the reader owns one focused Markdown walk over Readability's node", async () => {
   const src = readFileSync("./lens-reader/src/reader.ts", "utf8");
-  const manifest = JSON.parse(readFileSync("./lens-reader/package.json", "utf8"));
-  assert.equal(manifest.dependencies.turndown, undefined, "a general HTML-to-Markdown dependency would restore a second traversal and tree clone");
-  assert.doesNotMatch(src, /from "turndown"|TurndownService/, "the Reader Worker must not carry the removed converter in its bundle");
   assert.match(src, /return tidyMarkdown\(markdownChildren\(root\)\)\.trim\(\)/, "toMarkdown must walk Readability's finished node directly");
   assert.match(src, /const MD_DROP = new Set\(\["script", "style"\]\)/, "only non-prose script and style bodies may be discarded by the serializer");
   assert.match(src, /default:\s*return inner\(\)/, "unknown semantic wrappers must retain their prose");

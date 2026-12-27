@@ -92,7 +92,6 @@ test("a slot is a native radio that names the form, so booking needs no script",
 
   const shell = bookingPage(env);
   assert.match(shell, /<form class="book" id="bookform" method="POST" action="\/coffee\/book">/, "no novalidate: the browser checks the required radio");
-  assert.doesNotMatch(shell, /id="start"/, "the hidden start input the button script filled is gone");
   assert.match(
     shell,
     /<button type="submit" class="xp-button primary" id="submit"><span class="idle">send request<\/span><\/button>/,

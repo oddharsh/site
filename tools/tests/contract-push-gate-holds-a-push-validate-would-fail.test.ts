@@ -51,7 +51,7 @@ test("push gate: says which gates failed, and nothing when all pass", () => {
 test("push gate: is registered on Bash, and every gate is a package.json script", () => {
   const settings = JSON.parse(readFileSync(new URL("../../.claude/settings.json", import.meta.url), "utf8"));
   const pre = settings.hooks.PreToolUse.find((h) => h.matcher === "Bash");
-  assert.match(pre?.hooks?.[0]?.command ?? "", /tools\/push-gate\.ts/);
+  assert.match(pre?.hooks?.[0]?.command ?? "", /hook-when\.sh" push-gate\.ts /);
   const { scripts } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
   for (const gate of GATES) assert.ok(scripts[gate], `${gate} is not a script`);
 });

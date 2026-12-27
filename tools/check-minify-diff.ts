@@ -5,7 +5,7 @@
 //   bun tools/check-minify-diff.ts record <dir> --mutate nav:3   # same, with planted bug 3 in /a/nav.*.js
 //   bun tools/check-minify-diff.ts diff <dirA> <dirB> [<dirA2> ...]   # each dirA2: another record of A, a noise control
 //   bun tools/check-minify-diff.ts diff <dirA> <dirB> <dirA2> --again <dirB2>   # dirB2: another record of B, its noise control
-//   bun tools/check-minify-diff.ts catch serendipity:3 --only /serendipity --build   # must see that planted bug
+//   bun tools/check-minify-diff.ts catch 'serendipity:===`week`?' --only /serendipity --build   # must see that comparison flipped
 //   bun tools/check-minify-diff.ts outbound           # re-record the Worker fetches the walk replays
 //
 // `record` boots the Worker on whatever .build holds, opens every manifest page
@@ -187,7 +187,17 @@ const MUTATIONS: Array<[RegExp, (m: string) => string]> = [
   [/&&/g, () => "||"],
   [/"([a-z])/g, (m) => `"Z${m.slice(2)}`],
 ];
-const mutate = (body: string, k: number): string => {
+// A number picks a site by its order in the file, which a minifier bump can
+// move: oxc-minify 0.164.0 inlined a helper and serendipity:3 went from the
+// weekend chip to a Sunday check no fixture depends on (2026-12-26). Text
+// names its own `===`, and throws unless the file holds that text once.
+const mutate = (body: string, which: string): string => {
+  if (!/^\d+$/.test(which)) {
+    const sites = body.split(which).length - 1;
+    if (sites !== 1 || !which.includes("===")) throw new Error(`--mutate: ${which} must hold a === and match once, matched ${sites} times`);
+    return body.replace(which, () => which.replace("===", "!=="));
+  }
+  const k = Number(which);
   const [re, fn] = MUTATIONS[k % MUTATIONS.length];
   const hits = [...body.matchAll(re)];
   if (hits.length === 0) throw new Error(`--mutate: no site for mutation ${k}`);
@@ -220,10 +230,10 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
     // names, and live Wikipedia loaded 4 more requests in 1 of 5 records.
     if (!req.url().startsWith(base)) return route.abort();
     if (mutant) {
-      const [stem, k] = mutant.split(":");
+      const [stem, which] = mutant.split(/:(.*)/s);
       if (new RegExp(`/a/${stem}\\.[0-9a-f]{8}\\.js$`).test(req.url())) {
         const res = await route.fetch();
-        return route.fulfill({ response: res, body: mutate(await res.text(), Number(k)) });
+        return route.fulfill({ response: res, body: mutate(await res.text(), which) });
       }
     }
     return route.continue();
@@ -759,6 +769,6 @@ else if (verb === "catch" && dirA) process.exit((await catchMutant(dirA)) ? 0 : 
 else if (verb === "outbound") await captureOutbound();
 else
   throw new Error(
-    "usage: record <dir> [--only a,b] [--mutate stem:k] | diff <dirA> <dirB> [<dirA2> ...] [--again <dirB2>] | catch <stem:k> --only <page> [--build] | outbound",
+    "usage: record <dir> [--only a,b] [--mutate stem:k] | diff <dirA> <dirB> [<dirA2> ...] [--again <dirB2>] | catch <stem:k|stem:text> --only <page> [--build] | outbound",
   );
 process.exit(0);
