@@ -41,6 +41,10 @@ import { runClef } from "./lib/clef.ts";
 import type { ClefEnv, ClefModel } from "./lib/clef.ts";
 import { asRecord } from "./lib/parse.ts";
 
+// "clef-2" loses here. On the same 20 pages, 2026-12-27: 3-way 16/20 against
+// Clef's 18/20, and it called a bare Bridgy like and a blog directory spam
+// (0.53, 0.60) where Clef called no non-spam page spam. It did catch the
+// scraped copy Clef misses, and answered in 195 ms against 349.
 export const SORT_MODEL: ClefModel = "clef";
 // The sort runs inside the POST's waitUntil, after the source fetch, so nobody
 // waits on it. Clef's launch-day latency was bimodal (median 0.7 s, p80

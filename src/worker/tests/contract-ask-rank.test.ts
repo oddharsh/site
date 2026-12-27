@@ -59,7 +59,7 @@ async function ask(e, query = QUERY, request = new Request("https://aadhar.sh/as
 test("one choice question, every page an option, capped at Clef's ceiling", () => {
   const { request, ids } = buildAskRequest(QUERY, RECORDS);
   assert.equal(request.model, ASK_MODEL);
-  assert.match(ASK_MODEL, /^(clef|clef-flash)$/);
+  assert.match(ASK_MODEL, /^(clef|clef-2|clef-flash)$/);
   assert.deepEqual(Object.keys(request.questions), ["best"]);
   assert.equal(request.questions.best.type, "choice");
   assert.deepEqual(ids, ["p0", "p1", "p2"]);

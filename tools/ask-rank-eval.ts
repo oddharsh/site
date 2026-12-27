@@ -4,6 +4,7 @@
 //
 //   bun run build            # the corpus is build output (.build/public/search-index.json)
 //   bun run ask:eval         # 29 questions, lexical vs Clef, MRR and hit@1
+//   bun run ask:eval --model clef-2    # the same questions, another model
 //
 // Each question names the page that should answer it. The questions were
 // written by the person who built the ranking, after reading the corpus, so a
@@ -27,6 +28,7 @@ import { ASK_MODEL, buildAskRequest } from "../src/worker/ask-rank.ts";
 import { _resetSearchIndex, searchSiteRanked } from "../src/worker/search.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { apiToken } from "./lib/cf.ts";
+import { clefCost, evalModel } from "./lib/clef-eval.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -69,6 +71,7 @@ export function reciprocalRank(order: readonly string[], want: readonly string[]
 }
 
 if (import.meta.main) {
+  const model = evalModel(process.argv.slice(2), ASK_MODEL);
   const corpusPath = join(ROOT, ".build/public/search-index.json");
   const index = await readFile(corpusPath, "utf8").catch(() => {
     console.error(`ask:eval: no ${corpusPath}; run \`bun run build\` first, since the corpus is build output`);
@@ -79,13 +82,14 @@ if (import.meta.main) {
   const env = { ASSETS: { fetch: async () => new Response(index) } };
   const token = await apiToken();
   const account = String((await siteConfig()).account_id);
-  const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${ASK_MODEL}`;
+  const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${model}`;
 
   let lexMrr = 0,
     clefMrr = 0,
     lexTop = 0,
     clefTop = 0,
-    failed = 0;
+    failed = 0,
+    tokens = 0;
   const ms: number[] = [];
   for (const [query, want] of ASK_EVAL) {
     const lexical = (await searchSiteRanked(env, query, 10)).results.map((r) => r.url);
@@ -94,13 +98,14 @@ if (import.meta.main) {
     const res = await fetch(url, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify(request),
+      body: JSON.stringify({ ...request, model }),
       signal: AbortSignal.timeout(60_000),
     }).catch(() => null);
     const body: any = res ? await res.json().catch(() => null) : null;
     let clef: string[] = [];
     if (body?.success) {
       ms.push(performance.now() - t0);
+      tokens += Number(body.result.usage?.input_tokens) || 0;
       const p = body.result.answers?.best?.probabilities || {};
       clef = ids
         .map((id, i) => ({ url: records[i].url, p: Number(p[id]) || 0 }))
@@ -122,5 +127,6 @@ if (import.meta.main) {
   console.log("\ncolumns: rank of the right page, lexical then Clef (- is outside the top 10)");
   console.log(`MRR    lexical ${(lexMrr / n).toFixed(3)}   clef ${(clefMrr / n).toFixed(3)}`);
   console.log(`hit@1  lexical ${lexTop}/${n}   clef ${clefTop}/${n}`);
+  console.log(`${model}: ${clefCost(model, tokens)}`);
   console.log(`clef calls failed ${failed}; median ${ms.length ? ms[Math.floor(ms.length / 2)].toFixed(0) : "-"} ms`);
 }
