@@ -37,8 +37,6 @@
     "perf:snapshot": "bun tools/perf-snapshot.ts",
     "deps:dedupe": "bun dedupe --check",
     "deps:audit": "bun audit",
-    "check-wrangler": "bun tools/check-wrangler.ts",
-    "wrangler:site": "bun tools/wrangler-site.ts",
     "secret:version": "bun tools/secret-version.ts",
     "cf": "bun tools/cf.ts",
     "routes:check": "bun tools/check-routes-workerd.ts",
@@ -93,9 +91,7 @@
     "webmcp:check": "bun tools/webmcp-catalog.ts",
     "bun:pin": "bun tools/bump-bun-pin.ts",
     "canary:bun": "bun tools/canary-bun.ts",
-    "canary:wrangler": "bun tools/canary-wrangler.ts",
     "canary:browsers": "bun tools/canary-browsers.ts",
-    "wrangler:pin": "bun tools/bump-wrangler-pin.ts",
     "compat:pin": "bun tools/bump-compat-date.ts",
     "timbrado": "bun node_modules/timbrado/src/cli.ts",
     "node:pin": "bun tools/check-node-pin.ts",
@@ -123,8 +119,7 @@
     "playwright-core": "1.66.1",
     "spokeshave": "github:oddharsh/spokeshave#9b528640aad94a0d11b7370ea57d34f0522dc57e",
     "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
-    "workerd": "1.20261223.1",
-    "wrangler": "catalog:"
+    "workerd": "1.20261223.1"
   },
   "engines": {
     "node": ">=26.0.0"
@@ -132,22 +127,15 @@
   "workspaces": [
     "cal",
     "cf-garage",
-    "config/dev",
     "lwe-ask",
     "serendipity"
   ],
   "trustedDependencies": [
-    "esbuild",
     "sharp",
     "workerd"
   ],
   "overrides": {
-    "miniflare": "catalog:",
     "workerd": "$workerd"
   },
-  "catalog": {
-    "miniflare": "https://pkg.pr.new/cloudflare/workers-sdk/miniflare@acc1aba",
-    "wrangler": "https://pkg.pr.new/cloudflare/workers-sdk/wrangler@acc1aba"
-  },
-  "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Shared dependency pins: catalog below; runtime pins: config/bun-pin.json and .node-version."
+  "$comment": "Toolchain ownership and validation commands: docs/TOOLING.md. Runtime pins: config/bun-pin.json and .node-version."
 }

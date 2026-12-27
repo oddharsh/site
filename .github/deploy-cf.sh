@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The SITE Worker's Workers Builds wrapper once its dashboard commands move off
-# wrangler (2026-12-06): stage the build (step 9 bundles the Worker), lay it out
+# Every Worker's Workers Builds wrapper (wrangler's went on 2026-12-26). For the
+# site: stage the build (step 9 bundles the Worker), lay it out
 # as the Build Output tree, then run the PINNED cf on that tree with --prebuilt. The
 # arguments are cf's and stay in the dashboard string, which config/infra.json
 # records for tools/check-infra.ts:
@@ -10,12 +10,9 @@
 #
 # Auxiliary Workers name their directory in WORKER_DIR. build-output.ts
 # bundles the Worker with the site's
-# bundler and writes its tree there, and cf publishes that with --prebuilt, so
-# cf never hands the build to wrangler. deploy-wrangler.sh stays for
-# Workers Builds configurations that still reference it.
+# bundler and writes its tree there, and cf publishes that with --prebuilt.
 #
-# The toolchain half below is deploy-wrangler.sh's, for its reasons: the image
-# cannot bootstrap a canary bun, so with SKIP_DEPENDENCY_INSTALL set this
+# The image cannot bootstrap a canary bun, so with SKIP_DEPENDENCY_INSTALL set this
 # installs the pinned one through the shared installer and lays out
 # node_modules itself.
 #

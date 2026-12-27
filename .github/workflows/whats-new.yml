@@ -2,7 +2,7 @@ name: What's new
 
 # Comments on a dependency PR with what the bump brings: upstream's notes, and
 # every setting, default and type that changed in the shipped package
-# (tools/whats-new.ts). deps-pin, Dependabot, wrangler-pin, bun-pin and
+# (tools/whats-new.ts). deps-pin, Dependabot, bun-pin and
 # compat-pin each write their own PR body; this reads the commits, so one
 # comment covers all of them. Added 2026-12-26, when the last 12 merged
 # dependency PRs carried no review and no note about what they unlocked.

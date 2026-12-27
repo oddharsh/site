@@ -7,7 +7,7 @@ name: Dependency pins
 # carries the policy: the 24-hour release age from bunfig.toml,
 # prereleases included, no deprecated versions, and Dependabot's own groups.
 #
-# Same shape as wrangler-pin.yml and bun-pin.yml, for the same reasons: one
+# Same shape as bun-pin.yml, for the same reasons: one
 # long-lived branch per group, force-pushed; never a push to a protected ref;
 # a human merge, because `main` takes no bypass actors.
 #

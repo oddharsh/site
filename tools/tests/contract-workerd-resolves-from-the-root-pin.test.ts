@@ -68,9 +68,9 @@ test("with no root workerd the resolvers fail rather than borrow wrangler's or t
 // Every workerd in the tree is the root pin. Before the `$workerd` override
 // (2026-12-07) bun.lock held three: the root's, wrangler's, and 1.20261127.1
 // under cf's @cloudflare/runtime-types and its Miniflare. Each is a ~147 MB
-// native binary, so a cold install fetched ~440 MB of workerd to run one. The
-// same day a `catalog:` override put cf on wrangler's Miniflare, so one
-// Miniflare serves both CLIs.
+// native binary, so a cold install fetched ~440 MB of workerd to run one. Until
+// wrangler left on 2026-12-26 a `catalog:` override also put cf on wrangler's
+// Miniflare; cf's own is the only one now.
 function versionsIn(lockText: string, name: string): string[] {
   return [...new Set([...lockText.matchAll(new RegExp(`\\["${name}@([^"]+)"`, "g"))].map((match) => match[1]))];
 }
@@ -83,11 +83,9 @@ test("bun.lock resolves one workerd, the root pin, through an override that foll
   assert.deepEqual(versionsIn(lockText, "workerd"), [ROOT_PIN]);
 });
 
-test("bun.lock resolves one miniflare, wrangler's own at the wrangler pin's commit", () => {
-  assert.equal(manifest.overrides?.miniflare, "catalog:");
-  const commit = /@([0-9a-f]{7,40})$/.exec(manifest.catalog.wrangler)?.[1];
-  assert.equal(manifest.catalog.miniflare, `https://pkg.pr.new/cloudflare/workers-sdk/miniflare@${commit}`);
-  assert.deepEqual(versionsIn(lockText, "miniflare"), [manifest.catalog.miniflare]);
+test("bun.lock resolves one miniflare, the one cf brings", () => {
+  assert.equal(manifest.overrides?.miniflare, undefined);
+  assert.equal(versionsIn(lockText, "miniflare").length, 1);
 });
 
 test("the version scan sees a second copy under another package", () => {

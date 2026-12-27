@@ -57,8 +57,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The check imports wrangler's harness even when it reads a deployment,
-      # and wrangler runs under node (gotcha 38).
+      # The pinned Node, for the tools this job starts (gotcha 38).
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

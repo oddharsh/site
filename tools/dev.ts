@@ -4,6 +4,7 @@
 //   bun run dev                                   # http://127.0.0.1:8787, inspector 9229
 //   bun run dev -- --port 8790 --inspector-port 9230
 //   bun run dev -- lens-reader                    # the Reader Worker alone, no assets
+//   bun run dev -- lwe-ask                        # the captcha only: no AI or Vectorize here
 //
 // It boots the capnp config the test lane boots (lib/workerd-boot.ts writeConfig,
 // lib/workerd-serve.ts siteCapnp) with three differences, each one what dev
@@ -28,7 +29,7 @@
 // routes:check:remote runs them on a branch preview. docs/MAINTENANCE.md
 // (Local dev) says what a remote-bindings mode on workerd would take.
 //
-// Secrets come from .dev.vars at the Worker's root (the repo's, or lens-reader/)
+// Secrets come from .dev.vars at the Worker's root (the repo's, or the named one's)
 // when it exists, bound as text beside the vars, as wrangler dev bound them.
 import { existsSync, readFileSync, rmSync, watch } from "node:fs";
 import { join, relative, resolve } from "node:path";
@@ -38,7 +39,7 @@ import { parseArgs, parseEnv } from "node:util";
 import { WORKER_SOURCE } from "../cloudflare.config.ts";
 import { asText } from "../src/worker/lib/parse.ts";
 import { FARM, stage, watchClientSources } from "./dev-stage.ts";
-import { configVars, devSiteConfig, READER_CONFIG_DIR, readerConfig, withoutRemoteOnly } from "./lib/site-config.ts";
+import { ASK_CONFIG_DIR, auxConfig, configVars, devSiteConfig, READER_CONFIG_DIR, withoutRemoteOnly } from "./lib/site-config.ts";
 import { bundleWorker } from "./lib/worker-bundle.ts";
 import { startWorkerd, writeConfig } from "./lib/workerd-boot.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
@@ -54,30 +55,30 @@ const { values: flags, positionals } = parseArgs({
   options: { port: { type: "string", default: "8787" }, "inspector-port": { type: "string", default: "9229" } },
 });
 
-const reader = positionals[0] === READER_CONFIG_DIR;
-if (positionals.length > (reader ? 1 : 0)) {
-  console.error(`dev: unknown Worker ${positionals.join(" ")}; name none for the site, or ${READER_CONFIG_DIR}`);
+const aux = ([READER_CONFIG_DIR, ASK_CONFIG_DIR] as const).find((dir) => dir === positionals[0]);
+if (positionals.length > (aux ? 1 : 0)) {
+  console.error(`dev: unknown Worker ${positionals.join(" ")}; name none for the site, or ${READER_CONFIG_DIR} or ${ASK_CONFIG_DIR}`);
   process.exit(2);
 }
-const DIR = resolve(ROOT, ".wrangler", reader ? `workerd-dev-${READER_CONFIG_DIR}` : "workerd-dev");
+const DIR = resolve(ROOT, ".wrangler", aux ? `workerd-dev-${aux}` : "workerd-dev");
 const BUNDLE = join(DIR, "bundle", "index.js");
 
-if (!reader) {
+if (!aux) {
   const { links, dirs, skipped } = await stage();
   console.log(`dev: ${FARM}/ ready, ${links} links across ${dirs} merged director${dirs === 1 ? "y" : "ies"}`);
   for (const path of skipped) console.warn(`dev: left out ${path} (the build derives it; this copy is a local leftover)`);
 }
 
-const devVars = join(ROOT, reader ? READER_CONFIG_DIR : "", ".dev.vars");
+const devVars = join(ROOT, aux ?? "", ".dev.vars");
 const secrets = existsSync(devVars) ? parseEnv(readFileSync(devVars, "utf8")) : {};
-const configured = withoutRemoteOnly(await (reader ? readerConfig() : devSiteConfig()));
+const configured = withoutRemoteOnly(await (aux ? auxConfig(aux) : devSiteConfig()));
 const site = { ...configured, vars: { ...configVars(configured), ...secrets } };
 
 // Bundles the Worker and rewrites the config (which rebundles the counter).
 // writeConfig links the bundle to DIR/index.js, so the old link goes first.
 async function build(): Promise<string> {
   const started = performance.now();
-  await bundleWorker(join(ROOT, reader ? asText(configured.main, "?") : WORKER_SOURCE), BUNDLE, { minify: false });
+  await bundleWorker(join(ROOT, aux ? asText(configured.main, "?") : WORKER_SOURCE), BUNDLE, { minify: false });
   rmSync(join(DIR, "index.js"), { force: true });
   const capnp = await writeConfig(DIR, ROOT, site, BUNDLE, { seed: false });
   console.log(`dev: built in ${Math.round(performance.now() - started)} ms`);
@@ -111,10 +112,10 @@ async function rebuild(): Promise<void> {
   }
 }
 
-const clientWatcher = reader ? null : watchClientSources();
+const clientWatcher = aux ? null : watchClientSources();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pending = Promise.resolve();
-const sourceWatchers = (reader ? ["lens-reader/src", "src/worker/lib"] : ["src", "counter/src"]).map((dir) =>
+const sourceWatchers = (aux ? [`${aux}/src`, "src/worker/lib"] : ["src", "counter/src"]).map((dir) =>
   watch(resolve(ROOT, dir), { recursive: true }, (_event, filename) => {
     if (!filename || !/\.(ts|json)$/.test(filename) || filename.startsWith("client/")) return;
     clearTimeout(timer);

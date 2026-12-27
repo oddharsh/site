@@ -151,8 +151,9 @@ skips it.
     they disagree on real runtime facts.
     Checked by: `tools/bump-bun-pin.ts`.
 
-29. **Run wrangler through `wranglerCommand()` (node plus the pinned entry
-    file), never `npx` or `bun x`**, which fetch whatever they can't resolve.
+29. **Run cf through `bun run cf` or `tools/lib/cf.ts` (node plus the pinned
+    entry file), never `npx` or `bun x`**, which fetch whatever they can't
+    resolve.
     Change a Workers Builds command in the dashboard FIRST, then
     `config/infra.json`.
     Checked by: `tools/tests/contract-the-typescript-quarantine.test.ts`.
@@ -208,8 +209,9 @@ skips it.
     It validates no encoder option (oven-sh/bun#40490).
     Checked by: nothing (judgment).
 
-38. **Bun is the toolchain; node stays for wrangler and the route oracle.**
-    Wrangler refuses some subcommands under bun, and miniflare's
+38. **Bun is the toolchain; node stays for cf, `cpu:sweep` and `test:node`.**
+    cf's bin is a node script. Wrangler, here until 2026-12-26, refused some
+    subcommands under bun, and miniflare's
     `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
     (oven-sh/bun#39247). The contract tests that dispatched through the
     harness wrapped their body in `underNode()` until 2026-12-05, when they
@@ -217,7 +219,7 @@ skips it.
     command, never per tool.
     Wrangler's `createTestHarness()` hits the same bug: under bun it answers
     every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
-    bun 1.4.4, node 26.13.1). `canary-wrangler.ts` still runs it on node.
+    bun 1.4.4, node 26.13.1).
     `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
     bare workerd boot (tools/lib/workerd-boot.ts), `routes:check:remote` on
     2026-12-05 for a preview URL, `test:workerd` for `workerd test`, and the
@@ -227,8 +229,6 @@ skips it.
     under --changed, `tools/served-pages.ts` in a node child per checkout, left
     on 2026-12-05 for two in-process workerd boots (`servedChange` in
     tools/lib/browser-pages.ts).
-    When the `fetch-honours-dispatcher` watch in
-    `tools/lib/upstream-watches.ts` reads landed, rerun the canary harness under bun.
     `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 
@@ -276,10 +276,10 @@ skips it.
     `-- --lock` re-records after a deliberate regeneration.
     Checked by: `tools/tests/contract-derived-artifacts-name-what-they-were-made-from.test.ts`.
 
-48. **The site config is TypeScript, and most wrangler commands can't read
-    it.** `cloudflare.config.ts` is projected by
-    `tools/lib/site-config.ts` to a gitignored `.wrangler.site.jsonc`. Use
-    `bun run wrangler:site <command>`; tools use `siteWranglerArgs()`. Local
+48. **The site config is TypeScript, and older readers get a projection.**
+    `tools/lib/site-config.ts` turns `cloudflare.config.ts` into the
+    wrangler.jsonc shape in memory, for the workerd boot, check-infra and the
+    contract tests. Local
     dev is `config/dev/`, an overlay `tools/dev.ts` boots in bare workerd.
     Checked by: nothing (fails loudly).
 
@@ -308,10 +308,6 @@ skips it.
     through `tools/lib/cf.ts`. cf renames subcommands between releases (rc.7
     dropped 5 that beta.12 had), so a test reads the installed cf's command
     manifest and fails when a caller names a command or flag it lacks.
-    The wrangler pin stays for the callers
-    `contract-wrangler-runs-only-where-cf-cannot.test.ts` lists, and for the
-    photo upload: `cf r2 objects put --dry-run` still shows `/` in a key sent
-    as `%2F` (1.1.0, 2026-12-15), and R2's API says slashes must go literally.
     Tools that `fetch` the API take their token from `apiToken()` in
     `tools/lib/cf.ts`, which reads the profile file `cf auth whoami` names,
     since cf has no command that prints its token. Re-audit when
@@ -434,7 +430,8 @@ skips it.
     with no credential instead: refused with the tree, and past the guard to
     the API-token error without it. Since 2026-12-07 the script writes cf-garage's
     types without `wrangler build`, so it writes no tree, and nothing here
-    builds cf-garage with wrangler; its deploy moves to cf in #2122.
+    builds or deploys with wrangler since 2026-12-26. A `bunx wrangler deploy`
+    beside that tree would still hit it.
     Checked by: nothing (judgment).
 
 60. **An edge check that asserts an absence passes on any page that isn't

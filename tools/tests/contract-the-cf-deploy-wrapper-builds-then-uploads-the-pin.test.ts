@@ -1,7 +1,7 @@
 // ── .github/deploy-cf.sh builds, bundles, then runs the pinned cf ───────────
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -106,6 +106,14 @@ test("a tree without the pinned cf fails before building, and no arguments fails
   const none = bare.run([]);
   assert.equal(none.status, 2);
   assert.equal(none.stderr, "deploy-cf.sh: refusing to run cf with no arguments\n");
+});
+
+test("a missing node fails rather than publishing under bun", () => {
+  const { run, calls, stub } = fixture(true);
+  rmSync(join(stub, "node"));
+  const result = run(["deploy", "--provision=false"]);
+  assert.notEqual(result.status, 0);
+  assert.ok(!calls().some((call) => call.includes("node_modules/cf/bin/cf")), calls().join("\n"));
 });
 
 test("the wrapper never reaches for a registry fetcher", () => {

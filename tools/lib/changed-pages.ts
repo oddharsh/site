@@ -67,7 +67,7 @@ export const SERVED = [
   ".build/src",
   ".build/cal",
   ".build/serendipity",
-  ".wrangler.site.local.jsonc",
+  "cloudflare.config.ts",
   "counter/cloudflare.config.ts",
   "counter/src",
   "bun.lock",

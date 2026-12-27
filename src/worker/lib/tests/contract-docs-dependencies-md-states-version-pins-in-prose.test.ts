@@ -18,7 +18,7 @@ import { serveMarkdown } from "../../home.ts";
 const staticPageAt = (request: Request, env, opts?) => serveStaticPage(request, env, new URL(request.url), opts);
 
 // docs/DEPENDENCIES.md states version pins in prose, and the nightly pin bumpers
-// (deps-pin.yml, wrangler-pin.yml, bun-pin.yml, plus Dependabot for cargo)
+// (deps-pin.yml, bun-pin.yml, plus Dependabot for cargo)
 // rewrite those pins, so the file goes stale on a cadence rather than by
 // accident: twice in two days before this landed. These assert
 // the doc against the manifests, and then assert the CHECK itself has teeth,

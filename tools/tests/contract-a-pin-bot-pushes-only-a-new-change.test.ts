@@ -65,12 +65,10 @@ test("a pin bot skips the push only for the same change with a green validate", 
   }
 });
 
-test("the deps and wrangler pin workflows push through push-bot-branch with a token that reads checks", () => {
-  for (const file of ["deps-pin.yml", "wrangler-pin.yml"]) {
-    const text = readFileSync(new URL(`.github/workflows/${file}`, ROOT), "utf8");
-    assert.doesNotMatch(text, /git push|git -c \S+ push/, file);
-    assert.equal(text.match(/^ +bun tools\/push-bot-branch\.ts "\$BRANCH"$/gm)?.length, 1, file);
-    assert.equal(text.match(/^ +CHECKS_TOKEN: \$\{\{ github\.token \}\}$/gm)?.length, 1, file);
-    assert.equal(text.match(/^ +checks: read # push-bot-branch/gm)?.length, 1, file);
-  }
+test("the deps pin workflow pushes through push-bot-branch with a token that reads checks", () => {
+  const text = readFileSync(new URL(".github/workflows/deps-pin.yml", ROOT), "utf8");
+  assert.doesNotMatch(text, /git push|git -c \S+ push/);
+  assert.equal(text.match(/^ +bun tools\/push-bot-branch\.ts "\$BRANCH"$/gm)?.length, 1);
+  assert.equal(text.match(/^ +CHECKS_TOKEN: \$\{\{ github\.token \}\}$/gm)?.length, 1);
+  assert.equal(text.match(/^ +checks: read # push-bot-branch/gm)?.length, 1);
 });

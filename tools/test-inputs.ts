@@ -64,9 +64,8 @@ export const GLOBAL = [
 // Outputs the suite reads but git doesn't hold. A read of one stands for the
 // inputs of the step that wrote it, traced as its own entry.
 export const PRODUCERS: Record<string, { dirs: string[]; command: string[] }> = {
-  // The build also writes the wrangler configs it derives from cloudflare.config.ts,
-  // and perf-budget lays out the Build Output tree cf uploads (lib/build-output.ts).
-  "@build": { dirs: [".build", ".cloudflare", ".wrangler.site.jsonc", ".wrangler.site.local.jsonc"], command: ["bun", "run", "perf-budget"] },
+  // perf-budget also lays out the Build Output tree cf uploads (lib/build-output.ts).
+  "@build": { dirs: [".build", ".cloudflare"], command: ["bun", "run", "perf-budget"] },
   "@types": { dirs: ["config/.generated", "cf-garage/.cloudflare"], command: ["bun", "tools/gen-runtime-types.ts", "--force"] },
 };
 

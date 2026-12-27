@@ -67,7 +67,6 @@ import { fileURLToPath } from "node:url";
 import { runWatch as measureWatch } from "timbrado/watch";
 import type { Reading, Watch } from "timbrado/watch";
 
-import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { OXC_MINIFY_OPTIONS } from "./oxc-minify-options.ts";
 
 export type { Watch, WatchResult } from "timbrado/watch";
@@ -401,83 +400,10 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
   ] satisfies VerdictWatch[]
 ).map((w) => ({ ...w, landed: `${w.landed}; that breaks the premise of the declined verdict in memory ${w.memory}, so re-measure it` }));
 
-/**
- * The wrangler leg's watches. These need a tree and a wrangler entry file
- * rather than a bun executable, so canary-wrangler.ts holds the runners and
- * this is the record: the name that goes in the signature, the thread each
- * one waits on, and the reading on the day it was written.
- */
-export const WRANGLER_WATCHES: Pick<Watch, "name" | "issue" | "landed" | "measured">[] = [
-  {
-    name: "workerd-honours-zstd-dictionary",
-    issue: "https://github.com/cloudflare/workerd/pull/7106",
-    landed:
-      "the workerd this wrangler ships compresses SMALLER with the right zstd dictionary than with none (tools/workerd-zstd-probe.ts), which is what a runtime dcz tier for the pages build.ts cannot precompress would need; cloudflare/workerd#7106 is this repository's fix for cloudflare/workerd#6967",
-    measured: "2026-09-15, workerd 1.20260911.1 via wrangler 982b806: 73 none / 73 good / 73 wrong, the option is accepted and ignored",
-  },
-  // RETIRED 2026-09-26: `wrangler-types-accepts-x-new-config`. It watched the
-  // COMMAND, and what it waited for was the NEED, an Env for cf-garage that
-  // follows cloudflare.config.ts. workers-sdk#15778 met the need through another
-  // door: `wrangler build --x-new-config --x-cf-build-output` writes
-  // cf-garage/.cloudflare/types/index.d.ts, and tools/gen-runtime-types.ts runs
-  // it before every typecheck. `types --x-new-config` still exits 1 on the pin
-  // (3572193, "Unknown arguments"), so the watch would have gone on reading
-  // false while the thing it stood for already shipped. The build door is a
-  // GATE now (typecheck fails without its file), which is the stronger form.
-  // RETIRED 2026-10-11: `vitest-plugin-accepts-vitest-5`. It held the revisit
-  // for Vitest in the Worker suite: #703 took the pool out, and on 2026-09-22
-  // the owner kept the harness test in its place until the plugin could ride the
-  // SAME workers-sdk commit as the wrangler pin. workers-sdk#16132 widened the
-  // peer range, and the pin has carried it since bd7aa67 (#1244). Re-read on
-  // the pin c09832d: `^4.1.0 || ^5.0.0`. The control, e3d1867 from before
-  // #16132, still reads `^4.1.0`. What landed is a decision rather than a fix:
-  // whether the Worker suite goes back to Vitest is the owner's call.
-  {
-    // Not a fix this repository filed. It watches a vendor switch that already
-    // flipped once without notice: cloudflare/workerd#6907 exposed Temporal in
-    // production with `Temporal.Now` stuck at epoch 0, and every `typeof
-    // Temporal` guard in a Worker changed paths that week. The CLOCK is part of
-    // "landed", so a rerun of that build reads not-yet rather than landed.
-    name: "workerd-exposes-temporal",
-    issue: "https://github.com/cloudflare/workerd/issues/6907",
-    landed:
-      "the workerd this wrangler ships exposes a Temporal under production's compatibility date and flags, and `Temporal.Now.instant()` agrees with Date.now() within a minute (tools/workerd-temporal-probe.ts); until then Worker code here uses Date and the client islands keep their typeof guard",
-    measured:
-      "2026-11-28, workerd 1.20261127.1 via wrangler dedc40d at compatibility_date 2026-11-27: Temporal still absent by default (now works behind the `temporal` compat flag with -1 ms clock skew; default compatEnableDate is 2026-12-01)",
-  },
-  // RETIRED 2026-10-05: `new-config-dev-boots-auxiliary-workers`. Like the
-  // types watch above, it watched one DOOR (`wrangler dev --x-new-config -c
-  // counter/wrangler.jsonc`, refused since 4.146.0) for a NEED, TS-native dev
-  // with COUNTER bound. workers-sdk#16002 was declined on 2026-10-02 in favour
-  // of `cf`, whose dev delegate refuses -c too, so the door was never going to
-  // open. The need was met through the dev registry instead: Counter in its own
-  // `wrangler dev` process and the site under `cf dev` from config/dev/, on one
-  // registry directory, read COUNTER [connected] and /hit?peek=1 digits.
-  // tools/dev.ts is that door, so `bun run dev` reads config/dev/ natively and
-  // the projection no longer runs on every dev start.
-];
-
-/**
- * Reads tools/workerd-temporal-probe.ts's one JSON line. Landed means present
- * AND sane: a Temporal whose clock is more than a minute off Date.now() is the
- * #6907 failure, and reading it as landed would announce the one build this
- * watch exists to warn about. A line that does not parse is `null`, which by
- * rule 3 moves nothing.
- */
-export function interpretTemporalProbe(stdout: unknown): { landed: boolean | null; detail: string } {
-  let raw: unknown = null;
-  try {
-    raw = JSON.parse(String(stdout).trim().split("\n").at(-1) ?? "");
-  } catch {
-    /* left null on purpose */
-  }
-  const parsed = asRecord(raw);
-  if (!parsed || (parsed.present !== true && parsed.present !== false)) return { landed: null, detail: "probe did not run" };
-  const date = asText(parsed.date);
-  const at = date ? ` at ${date}` : "";
-  if (parsed.present === false) return { landed: false, detail: `Temporal absent${at}` };
-  const skew = asNumber(parsed.skewMs);
-  if (skew === null) return { landed: false, detail: `Temporal present${at} but Temporal.Now threw` };
-  const sane = Math.abs(skew) <= 60_000;
-  return { landed: sane, detail: `Temporal present${at}, clock ${sane ? "agrees" : "is off"} by ${skew} ms` };
-}
+// THE WRANGLER LEG'S WATCHES left with it on 2026-12-26, each with an answer:
+//   - `workerd-exposes-temporal` (cloudflare/workerd#6907) landed. workerd
+//     1.20261223.1 at compatibility date 2026-12-17 has a Temporal within 9 ms
+//     of Date.now().
+//   - `workerd-honours-zstd-dictionary` (cloudflare/workerd#7106) has not: 73 B
+//     with no dictionary, the right one and the wrong one. compat:pin's PR body
+//     asks for tools/workerd-zstd-probe.ts, since a fix arrives in a workerd bump.

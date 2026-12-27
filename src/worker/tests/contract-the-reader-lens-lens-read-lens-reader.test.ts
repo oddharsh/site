@@ -1,6 +1,5 @@
 // ── the Reader lens (/lens/read, lens-reader/) ───────────────────────────────
 import { assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
-import { asRecord } from "../lib/parse.ts";
 import { hashOrder, minifiedScripts } from "../../../tools/lib/client-assets.ts";
 
 // ── the Reader lens (/lens/read, lens-reader/) ───────────────────────────────
@@ -22,13 +21,13 @@ import { hashOrder, minifiedScripts } from "../../../tools/lib/client-assets.ts"
 // The behavioural half lives in lens-reader/test/reader.test.ts, run with
 // `bun run test` inside lens-reader/, where those dependencies are installed.
 
-test("the reader's rate-limit message quotes the ceiling wrangler declares", async () => {
+test("the reader's rate-limit message quotes the ceiling its config declares", async () => {
   const src = readFileSync("./lens-reader/src/reader.ts", "utf8");
   const constant = src.match(/export const READER_LIMIT_PER_MIN = (\d+)/);
   assert.ok(constant, "reader.ts no longer exports READER_LIMIT_PER_MIN");
   const READER_LIMIT_PER_MIN = Number(constant[1]);
   // IMPORTED rather than matched, since lens-reader moved to cloudflare.config.ts
-  // (`cf migrate`, 2026-09-28): the value asserted is the value wrangler reads.
+  // (`cf migrate`, 2026-09-28): the value asserted is the value cf reads.
   const config = (await import("../../../lens-reader/cloudflare.config.ts")).default;
   const declared = config.worker.env.READER_RL;
   assert.equal(declared?.type, "rate-limit", "lens-reader/cloudflare.config.ts declares no READER_RL rate limit");
@@ -36,15 +35,6 @@ test("the reader's rate-limit message quotes the ceiling wrangler declares", asy
   // 429 message quotes, the config is what actually throttles, and a message that
   // outlives its limit is worse than no message at all.
   assert.equal(READER_LIMIT_PER_MIN, declared.simple.limit, "the reader's 429 message would quote a limit the binding does not enforce");
-});
-
-test("the reader minifies its dependency-heavy deploy without losing source locations", async () => {
-  // The TOOLING half of the new config: wrangler.config.ts, beside the Worker.
-  // asRecord because defineWranglerConfig types its return as a union with the
-  // function form; this file exports the object form.
-  const tooling = asRecord((await import("../../../lens-reader/wrangler.config.ts")).default) ?? {};
-  assert.equal(tooling.minify, true, "the Reader Worker should minify its dependency-heavy production bundle");
-  assert.equal(tooling.uploadSourceMaps, true, "Reader minification must retain original source locations in Workers Logs");
 });
 
 test("the reader Worker shares the site's SSRF guard rather than copying it", async () => {

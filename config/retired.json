@@ -132,6 +132,13 @@
       "on": "2026-10-31",
       "why": "It did one job: convert one 96x96 PNG crop to the P6 PPM mozjpeg's cjpeg reads. For that the photo-pipeline workflow ran `brew install ffmpeg` on every run, pulling a C media framework and its dependency tree onto the runner, and a workstation without it (this one, on 2026-10-31) could not run the script at all.",
       "measured": "`zenc frame <png> --out <ppm>` matched an independent PNG decode (inflate plus the five row filters, samples written as stored, which is what ffmpeg's png-to-ppm does) byte for byte on 13 of 13 PNGs under public/garage/enc, including the sips crop the script feeds cjpeg, which carries gAMA and cHRM chunks. Control: the same crop written with --orient 2 differed in 25,776 bytes."
+    },
+    {
+      "id": "wrangler",
+      "replaced_by": "cf (tools/lib/cf.ts) for publishing and account work, bare workerd (tools/lib/workerd-boot.ts) for dev, tests and the route oracle, and one API call each for secret versions and photo uploads",
+      "on": "2026-12-26",
+      "why": "It was a pkg.pr.new commit with its own nightly bump, canary leg, provenance check and config projection, and by the end nothing but that upkeep ran it. Every live Workers Builds command had moved to cf. What it alone offered was remote bindings in local dev, and only lwe-ask used them: its dev now boots without Workers AI or Vectorize, so its answers get tested on the deployed Worker.",
+      "measured": "bun.lock 187 package records to 146. Against main at c73c46b80, built the same day: .build/worker and all 3,132 files of .build/public byte-identical, and 442 of 442 rows pass in routes:check"
     }
   ]
 }

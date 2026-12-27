@@ -122,7 +122,7 @@ jobs:
           echo "release=$RELEASE_SHA" >> "$GITHUB_OUTPUT"
           echo "promoted=true" >> "$GITHUB_OUTPUT"
           echo "Promoted ${RELEASE_SHA} to ${ref}."
-          echo "Cloudflare Workers Builds will now deploy this commit at 100% ('wrangler deploy')."
+          echo "Cloudflare Workers Builds will now deploy this commit at 100% ('cf deploy')."
 
       - name: Publish promotion record
         if: always() && steps.fresh.outputs.stale != 'true'

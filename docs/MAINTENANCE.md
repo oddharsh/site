@@ -28,7 +28,9 @@ AI and the Analytics Engine datasets have no local simulation and stay
 unbound.
 
 `bun run dev -- lens-reader` boots the Reader Worker the same way, on its own
-state directory.
+state directory. `bun run dev -- lwe-ask` boots Ask without Workers AI or
+Vectorize, which workerd can't simulate, so it serves the captcha and not the
+answers.
 
 There is no remote-bindings dev mode. `bun run dev:remote` ran `wrangler dev`
 with KV, R2 and Browser remote until 2026-12-07, and `routes:check:remote`
@@ -193,7 +195,7 @@ uses the same settings except the variable and the watch paths:
 
 | setting | value |
 |---|---|
-| Root directory | `.` (the install has to run at the root, where the pinned cf and wrangler are) |
+| Root directory | `.` (the install has to run at the root, where the pinned cf is) |
 | Production branch | `production`, so a Worker redeploys only after a merged, CI-green commit is promoted |
 | Non-production branch builds | off |
 | Build command | blank |
@@ -210,8 +212,7 @@ uses the same settings except the variable and the watch paths:
 Each auxiliary Worker can deploy through cf using the build in this repo.
 `tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
 (`tools/lib/worker-bundle.ts`), writes `<dir>/.cloudflare/output/v1/`, and
-`deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`, so cf
-never hands the build to wrangler. With `WORKER_DIR` set, the wrapper refuses
+`deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`. With `WORKER_DIR` set, the wrapper refuses
 anything else. The counter's `unsafe.metadata.code_update_strategy` rides in
 `worker.config.json`, and cf sends it in the upload's metadata exactly as
 wrangler did (key order aside, 2026-12-07). The cf wrapper installs Lens
@@ -224,7 +225,7 @@ that it imports. If a Worker gains an import from somewhere else, add that
 path here and in `tools/aux-builds.ts`, then run
 `bun tools/aux-builds.ts --apply`, which brings the live trigger's watch
 paths in line. Until then, a change there won't redeploy it.
-`bun.lock` is left out on purpose: the nightly wrangler bump would otherwise
+`bun.lock` is left out on purpose: a dependency bump would otherwise
 redeploy all four with unchanged code. The counter's deploy must stay
 `deploy` (never `versions upload`), because it owns a Durable Object.
 
@@ -946,7 +947,7 @@ bun run perf:snapshot compare base.json head.json     # markdown to stdout
 `.github/workflows/perf-diff.yml` runs that on every PR touching served code: it
 builds the merge base and HEAD concurrently in separate worktrees, each with
 its own dependencies and output. Both use HEAD's measurement code, copied to
-`.perf-measure` at the same depth in each tree so Wrangler resolves correctly.
+`.perf-measure` at the same depth in each tree so cf resolves correctly.
 It waits for both measurements and rejects either failure before comparing,
 then posts the delta as a marker-updated PR comment. It is deliberately **not** part of `validate`: `validate` is the one
 required check on `main`, so anything living there is a merge gate, and a perf
@@ -1059,16 +1060,16 @@ Before merging the first revision that uses this path, change each Workers
 Build project's production branch from `main` to `production`. Otherwise the
 merge push can still trigger the old direct production build.
 
-## Production runs prerelease pins (bun canary, wrangler main)
+## Production runs prerelease pins (bun canary)
 
-Since 2026-09-14 the two toolchain pins on the release path follow prerelease
-channels, EXACTLY and IMMUTABLY, and a nightly job advances each one only
-after the canary tripwire's gates pass on the candidate. Nothing floats.
+Since 2026-09-14 the bun pin follows a prerelease channel, EXACTLY and
+IMMUTABLY, and a nightly job advances it only after the canary tripwire's
+gates pass on the candidate. Nothing floats. Wrangler was the second such pin
+until 2026-12-26.
 
 | pin | where | shape | advanced by |
 |---|---|---|---|
 | bun (the compiler) | `config/bun-pin.json` (NOT `packageManager`; there is none) | `1.4.2-canary.20260913.1+09bb546`: npm's dated canary plus its build sha | `bun-pin.yml`, which takes the newest dated canary in npm's version list that is already past `bunfig`'s 24 h window, because the pin's shape says canary. NOT the `canary` dist-tag: that names the newest daily publish, which the same window refuses by construction, and the pin sat still from 2026-09-15 to 09-21 while the job exited green every night |
-| wrangler (the publisher) | `devDependencies.wrangler` | `https://pkg.pr.new/cloudflare/workers-sdk/wrangler@b149147`: a commit of main | `wrangler-pin.yml`, which resolves main's sha from pkg.pr.new's own `x-commit-key` header |
 
 **WHY THE BUN PIN IS ITS OWN FILE, measured 2026-09-15.** Cloudflare's build
 image reads `package.json`'s `packageManager` and cannot resolve a canary in
@@ -1106,21 +1107,14 @@ the canary's platform packages, so the pin carries it and three things prove
 the install is the pin: the registry's sha512 on the tarball, the tarball's own
 `package.json` version, and the binary's revision. `setup-bun` checks all three.
 
-**Fall back to a release in one edit each**, and relock:
+**Fall back to a release in one edit**, and relock:
 
 ```bash
 # bun: any released version, in the pin file (never in packageManager)
 perl -pi -e 's/"bun": "[^"]+"/"bun": "1.4.2"/' config/bun-pin.json
-# wrangler: any released version
-bun add --dev wrangler@4.131.2
-bun run check-wrangler
 ```
 
-**What can go wrong, and how it reads.** pkg.pr.new states no retention
-policy, so a pinned tarball can in principle vanish; `bun install
---frozen-lockfile` then fails loudly on the next build (the lockfile carries
-the sha512, so nothing substitutes silently) and the fallback above is the
-repair. Advancing nightly keeps the pinned sha days old. The build image's
+**What can go wrong, and how it reads.** The build image's
 refusal of a canary `packageManager` is measured above; keep the field absent.
 
 ## Read the canary tripwire (`canary.yml`)
@@ -1133,19 +1127,13 @@ inside the container. Reporting stays on the host, where GitHub CLI is available
 Branch dispatches print results without editing the shared issues. An instrument
 failure still fails its job, even when issue reporting is disabled.
 
-Three nightly legs run moving targets through gates this repository already
-holds its pins to. Bun and browsers run in `.github/workflows/canary.yml`.
-Wrangler runs once in `wrangler-pin.yml`: `wrangler:pin --json canary.json`
-resolves one SHA, runs the canary, and supplies that same report to both the
-issue reporter and the pin decision. An unchanged pin still runs the watches.
-Manual canary dispatches retain all three read-only legs. A Wrangler pin
-workflow dispatched on a feature branch evaluates and reports to its log,
-without writing a pin, issue or PR. No cached test result is reused.
+Two nightly legs run moving targets through gates this repository already
+holds its pins to. Both run in `.github/workflows/canary.yml`.
+No cached test result is reused.
 
 | leg | target | gates | script |
 |---|---|---|---|
-| bun | the rolling `canary` release (oven-sh/bun) | zstd honours `dictionary`, lockfile read and format, byte-identical build against the pinned bun, contract suite, cal suite on wrangler's harness | `canary-bun.ts` |
-| wrangler | workers-sdk `main` from pkg.pr.new, installed into a detached worktree | `deploy --dry-run` bundles, bundle byte-identical to the pinned wrangler's (a DIFF, never a failure), route oracle on the candidate's own `createTestHarness`, cal suite | `canary-wrangler.ts` |
+| bun | the rolling `canary` release (oven-sh/bun) | zstd honours `dictionary`, lockfile read and format, byte-identical build against the pinned bun, contract suite, cal suite | `canary-bun.ts` |
 | browsers | `/garage/horizon`'s probes in bundled chromium, firefox and webkit, with Chrome Beta diffed against chromium and Edge Dev against Edge (the prerelease channels the pinned playwright can install on Linux), plus two live probes (a JXL data-URI decode, and the `Available-Dictionary` exchange with production) | every honest probe answers the same in stable and prerelease; every card marked shipped is true in two stable engines | `canary-browsers.ts` |
 
 **Every leg also runs the WATCHES, since 2026-09-15.** A watch is a gate
@@ -1162,8 +1150,6 @@ written, because a watch that reads true on its first run is watching nothing.
 | `bun-image-linear-light-resize` | oven-sh/bun#40510 (fix #40512) | `resize(w, h, { colorspace: "linear" })` changes the bytes |
 | `bun-image-keeps-16-bit-samples` | oven-sh/bun#30462 | a 16-bit PNG round-trips at depth 16 |
 | `fetch-honours-dispatcher` | oven-sh/bun#39247 (fix #39250) | `fetch(url, { dispatcher })` calls `dispatch()` |
-| `workerd-honours-zstd-dictionary` | cloudflare/workerd#7106 | `tools/workerd-zstd-probe.ts` compresses smaller with the right dictionary |
-| `workerd-exposes-temporal` | cloudflare/workerd#6907 | `tools/workerd-temporal-probe.ts` finds Temporal under production's compat settings, with a clock within a minute of `Date.now()` |
 
 Each leg reads every watch under the PIN and under the candidate. A row that
 differs is a `changed` verdict whose signature names the watch and the
@@ -1172,22 +1158,18 @@ has a version worth pinning; the row's `landed means` sentence is in the body.
 A row landed in BOTH is the cue to retire the watch, since the pin already
 carries the fix, and the reporter marks it. A probe that could not run reads
 `did not run` and moves nothing, because a watch is advisory by construction.
-`fetch-honours-dispatcher` is the one to read first when it moves: it is the
-harness hang under bun, and the issue that decides whether node can leave
-`engines`.
 
 A watch can also retire WITHOUT landing, when the need it stood for arrives
 through another door. `wrangler-types-accepts-x-new-config` went that way on
-2026-09-26: `types --x-new-config` still exits 1 on the pin, and
-`wrangler build --x-new-config --x-cf-build-output` now writes cf-garage's
+2026-09-26: `types --x-new-config` still exited 1 on that pin, and
+`wrangler build --x-new-config --x-cf-build-output` then wrote cf-garage's
 generated Env and runtime types, which `bun run typecheck` requires. Gotcha 41
 has the measurement.
 
 **The nightly pin PRs say what they adopt.** `bun run timbrado digest --repo
 <owner/name> --from <sha> --to <sha>` renders the upstream commit range as
-Markdown, and both `bun-pin.yml` and `wrangler-pin.yml` put it in the PR body
-under the gate evidence. For workers-sdk that includes the `.changeset/*.md`
-files added in the range, which is the unreleased changelog; for bun it is
+Markdown, and `bun-pin.yml` puts it in the PR body
+under the gate evidence. It lists
 the commit subjects with the robobun count beside them. It is prose: if
 GitHub does not answer, the body carries a one-line note and a compare link,
 and the PR still opens.
@@ -1224,9 +1206,6 @@ The workstation forms print the same table and exit the same way:
 
 ```bash
 bun run canary:bun                                   # ~4 min: two builds plus both suites
-bun run canary:wrangler                              # ~25 s on a warm install cache
-bun run canary:wrangler -- --ref 15640               # a workers-sdk PR, before it merges
-bun run canary:wrangler -- --ref b149147             # a 7-char sha, for bisecting
 bun run canary:browsers -- --pairs chrome:chrome-canary   # needs no download on a Mac with Canary
 bun run canary:browsers -- --offline                       # skip the production visit
 ```
@@ -1255,18 +1234,14 @@ node node_modules/playwright-core/cli.js install --with-deps chromium chrome-bet
 
 **What to do with a finding.** A bun `red` on the byte-identical gate lists the
 differing staged files; file it upstream with the `--revision` string the
-report carries, since `--version` on a canary prints the plain triple. A
-wrangler `changed` means the next wrangler pin re-mints the bundle, and
-`perf-diff.yml` will say by how much when dependabot opens it. A browsers
+report carries, since `--version` on a canary prints the plain triple. A browsers
 `changed` line is a horizon card to re-read (the page's "cards that moved"
 rot direction, found by machine), and a probe that goes `true -> false` in a
 prerelease is a browser bug to file with the probe's one-liner as the repro.
 
 **The control is inside each leg.** The pinned bun builds first and is the
-baseline half of the byte comparison; the pinned wrangler bundles the same
-tree; the stable engine runs the same probes. A leg whose control fails exits
-2 before the reporter runs. `pkg.pr.new` is a stackblitz-run free service and
-the canary tag rolls daily, so neither may ever appear in `validate` or the
+baseline half of the byte comparison; the stable engine runs the same probes. A leg whose control fails exits
+2 before the reporter runs. The canary tag rolls daily, so it may never appear in `validate` or the
 release path; this workflow is advisory by construction and holds only a
 GITHUB token with `issues: write`.
 
