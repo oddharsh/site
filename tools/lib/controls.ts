@@ -219,36 +219,34 @@ export function reached(controls: readonly Control[], changed: readonly string[]
 // editing it. Seconds on a CI runner: the check's unplanted baseline, then the
 // planted run. A control gets an entry where estimate()'s default is off by 5 s
 // or more once the planted run is divided by the 4 that run at once. Medians of
-// the 6 main pushes before run 50548734955 (2026-12-19); on that run, held out
-// of the fit, the 2 shards differ by 4 s (408 s against 404 s).
+// the 6 main pushes before run 52033087302 (2026-12-27); on that run, held out
+// of the fit, the 4 shards differ by 24 s (118 s against 140 s against 116 s
+// against 134 s).
 export type Timings = Readonly<Record<string, readonly [baseline: number, mutation: number]>>;
 export const slowControls: Timings = {
-  "access-select-as-wide-as-its-option": [30, 47],
-  "act-check-a-button-that-throws-at-the-default": [39, 63],
-  "act-check-credits-the-window-raise": [32, 55],
-  "build-memo-key-forgets-an-input": [30, 123],
-  "chunks-drop-zone-takes-no-focus": [32, 63],
-  "coffee-availability-answers-503-with-slots": [0, 129],
-  "cut-grid-item-in-a-clipping-fold": [28, 46],
-  "guestbook-entry-text-unwrapped": [34, 57],
-  "hit-retries-a-lost-do-reply": [27, 5],
-  "inbox-mail-prints-the-author-unescaped": [0, 97],
-  "lwe-messages-paint-at-a-stand-in-size": [29, 52],
-  "minify-diff-reads-a-running-page-clock": [24, 50],
-  "minify-diff-walks-an-empty-event-pool": [54, 95],
-  "minify-pick-key-ignores-annotations": [5, 13],
-  "minify-pick-keys-on-raw-source": [5, 1],
-  "origin-trial-stamped-on-the-wrong-type": [0, 40],
-  "prose-pre-stops-scrolling-itself": [28, 47],
-  "round-trip-output-loses-its-reserved-height": [25, 44],
-  "run-error-echoes-the-command-unescaped": [0, 97],
-  "sanitizer-button-throws-when-pressed": [92, 116],
-  "sanitizer-demo-parses-on-load": [26, 40],
-  "served-shell-unminified": [0, 43],
-  "shift-reading-skips-recent-input": [28, 44],
-  "taste-scan-drops-the-shell-roots": [2, 23],
-  "workerd-serve-cross-script-unbound": [0, 38],
-  "workerd-serve-gap-undeclared": [0, 37],
+  "access-select-as-wide-as-its-option": [0, 35],
+  "act-check-a-button-that-throws-at-the-default": [0, 107],
+  "act-check-credits-the-window-raise": [0, 55],
+  "build-memo-key-forgets-an-input": [21, 32],
+  "chunks-drop-zone-takes-no-focus": [0, 63],
+  "coffee-availability-answers-503-with-slots": [0, 93],
+  "cut-grid-item-in-a-clipping-fold": [0, 46],
+  "guestbook-entry-text-unwrapped": [0, 55],
+  "hit-retries-a-lost-do-reply": [28, 4],
+  "inbox-mail-prints-the-author-unescaped": [0, 87],
+  "lwe-messages-paint-at-a-stand-in-size": [0, 54],
+  "minify-diff-reads-a-running-page-clock": [22, 38],
+  "minify-diff-walks-an-empty-event-pool": [52, 79],
+  "prose-pre-stops-scrolling-itself": [0, 57],
+  "round-trip-output-loses-its-reserved-height": [0, 44],
+  "run-error-echoes-the-command-unescaped": [0, 82],
+  "sanitizer-button-throws-when-pressed": [0, 65],
+  "sanitizer-demo-parses-on-load": [0, 43],
+  "served-shell-unminified": [0, 27],
+  "shift-reading-skips-recent-input": [0, 29],
+  "taste-scan-drops-the-shell-roots": [2, 22],
+  "workerd-serve-cross-script-unbound": [0, 24],
+  "workerd-serve-gap-undeclared": [0, 20],
 };
 
 export function estimate(c: Control, table: Timings = slowControls): readonly [number, number] {
