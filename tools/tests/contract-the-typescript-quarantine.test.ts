@@ -178,10 +178,6 @@ test("script-level node commands stay declared alongside the module-level harnes
   assert.deepEqual(
     spawns,
     [
-      // the cf publishing wrapper: rc.7's bin is a node script that declares engines.node,
-      // run once for an auxiliary Worker (WORKER_DIR) and once for the site
-      '.github/deploy-cf.sh: node "$',
-      '.github/deploy-cf.sh: node "$',
       // the CPU sweep (the fifth, above)
       ".github/workflows/ci.yml: node tools",
     ],

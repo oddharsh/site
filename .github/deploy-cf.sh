@@ -34,15 +34,6 @@ if [ -n "${WORKER_DIR:-}" ] && { [ "$1" != deploy ] || [[ " $* " != *" --provisi
   exit 2
 fi
 
-# cf's bin is a node script that declares engines.node, and the
-# image installs node from .node-version. A missing node fails here rather than
-# reaching cf through some other runtime.
-if ! command -v node >/dev/null 2>&1; then
-  echo "deploy-cf.sh: node is not on PATH. cf's bin is a node script, so this needs node." >&2
-  echo "deploy-cf.sh: the build image installs it from .node-version; check that file still exists." >&2
-  exit 1
-fi
-
 if [ -n "${SKIP_DEPENDENCY_INSTALL:-}" ]; then
   bundir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/aadhar-sh-bun"
   mkdir -p "$bundir"
@@ -53,7 +44,8 @@ if [ -n "${SKIP_DEPENDENCY_INSTALL:-}" ]; then
 fi
 
 # The ENTRY FILE, never a registry fetcher (gotcha 29), so the one path that
-# publishes production runs the cf bun.lock pins.
+# publishes production runs the cf bun.lock pins. bun ignores its node shebang
+# (gotcha 38).
 entry=node_modules/cf/bin/cf
 if [ ! -f "$entry" ]; then
   echo "deploy-cf.sh: $entry is missing; the install step did not complete" >&2
@@ -71,13 +63,13 @@ if [ -n "${WORKER_DIR:-}" ]; then
   bun tools/lib/build-output.ts "$WORKER_DIR"
   entry="$PWD/$entry"
   cd "$WORKER_DIR"
-  echo "deploy-cf.sh: running $entry in $WORKER_DIR under $(node --version)"
-  exec node "$entry" "$@" --prebuilt
+  echo "deploy-cf.sh: running $entry in $WORKER_DIR under bun $(bun --version)"
+  exec bun "$entry" "$@" --prebuilt
 fi
 
 # BUILD_COMMAND in tools/lib/site-config.ts; BUILD_CACHE=0 means anything this
 # publishes is built cold. contract-the-build-cache-returns-what-the-encoder-would checks the two match.
 BUILD_CACHE=0 bun tools/build.ts
 bun tools/lib/build-output.ts
-echo "deploy-cf.sh: running $entry under $(node --version)"
-exec node "$entry" "$@" --prebuilt
+echo "deploy-cf.sh: running $entry under bun $(bun --version)"
+exec bun "$entry" "$@" --prebuilt

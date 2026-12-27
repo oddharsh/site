@@ -111,7 +111,7 @@ jobs:
             exit 1
           fi
 
-      # cf and cpu:sweep run under node (gotcha 38). It overlaps
+      # cf's two measurements and cpu:sweep run under node (gotcha 38). It overlaps
       # bun's install; its PATH change lands at the wait below. Bun stays in
       # the foreground because its composite action puts bun on PATH in one
       # inner step and calls it in the next.

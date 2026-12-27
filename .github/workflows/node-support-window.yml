@@ -123,11 +123,11 @@ jobs:
 
           \`.node-version\` holds a bare major, so patches and minors are already current on every run. This is about the major.
 
-          Node runs cf here, which is the path that publishes production, plus the CPU sweep and the twin test suite. Nothing else: the perf tools moved to bun on 2026-09-16 once the nightly row was measured byte-identical across the two runtimes, and the build cannot run under node since \`lib/link-integrity.ts\` began parsing with HTMLRewriter.
+          Node runs cf's two measurements here (\`workers check\` and the upload dry run), plus the CPU sweep and the twin test suite. Publishing runs cf under bun. Nothing else: the perf tools moved to bun on 2026-09-16 once the nightly row was measured byte-identical across the two runtimes, and the build cannot run under node since \`lib/link-integrity.ts\` began parsing with HTMLRewriter.
 
           Gates before taking a new major:
 
-          - \`bun run cf --version\` and a \`cf deploy --prebuilt --dry-run\` run under it (gotcha 38).
+          - \`bun run perf-budget\` reads a gzip size and a startup time, both from cf under node (gotcha 38).
           - \`bun run test:node\`, which runs under node.
           - **gzip continuity, one column.** Every \`perf-history\` row's \`worker_gzip\` is the figure cf's dry run prints, gzipped by the node cf runs under; the other columns are brotli and runtime-independent. A zlib change in the new major re-reads that one column as a step nobody took, which is exactly the phantom the perf-history branch exists to detect. Compress one fixed buffer under both majors and compare before believing any number after the move.
           - the zstd \`dictionary\` floor, which \`build.ts\` throws on. Measured 2026-08-24: v23.11.1 ignores it (63 none / 63 dict), v24.19.0 and v26.7.0 honour it (63 / 19).

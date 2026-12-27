@@ -14,7 +14,7 @@
 // writes .cloudflare/output/v1/ here, and `cf deploy --prebuilt` uploads it.
 // The workstation equivalent, from the repository root:
 //
-//   bun tools/lib/build-output.ts counter && (cd counter && node ../node_modules/cf/bin/cf deploy --prebuilt --provision=false)
+//   bun tools/lib/build-output.ts counter && (cd counter && bun ../node_modules/cf/bin/cf deploy --prebuilt --provision=false)
 //
 // wrangler refuses to deploy from a directory holding that tree, so delete
 // counter/.cloudflare before any `wrangler deploy` here.
