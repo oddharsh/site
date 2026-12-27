@@ -20,16 +20,6 @@ bun run conflicts -- --all --json        # every open PR that conflicts
 bun run conflicts -- --in-progress --json  # the merge/rebase/cherry-pick git just stopped on, here
 ```
 
-**In a cloud session, the `<PR#>` and `--all` forms exit 2.** The tool reads PRs with `gh pr view` and `gh pr list`, which go through GraphQL, and cloud sessions refuse GraphQL with a 403. Triage one PR from its head instead, in a worktree of its own (the branch form compares `HEAD` with `origin/main`):
-
-```bash
-git fetch origin pull/<PR#>/head:triage-<PR#>
-git worktree add <scratchpad>/triage-<PR#> triage-<PR#>
-cd <scratchpad>/triage-<PR#> && bun "$CLAUDE_PROJECT_DIR/tools/conflict-triage.ts" --json
-```
-
-Remove the worktree and the `triage-<PR#>` branch when you're done. `--all` has no cloud form; list open PRs with `gh api 'repos/oddharsh/site/pulls?state=open&per_page=100'` and triage each.
-
 `.claude/settings.json` runs `tools/conflict-hook.ts` after every Bash call. When a git command leaves unmerged files behind, it injects a note naming them and this skill. Treat that note as the start of step 1 with `--in-progress`, run from the directory it names. `--in-progress` re-runs the merge in memory, so it describes the conflict as git first stopped on it even if some files are already resolved in the worktree.
 
 Exit 0: nothing needs a local checkout. Exit 1: something does. **Exit 2: the instrument failed.** Report its message and stop there. Never read an exit 2 as "no conflicts", and never fall back to guessing from `gh pr view`.
