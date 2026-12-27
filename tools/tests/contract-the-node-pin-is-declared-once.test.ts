@@ -92,7 +92,7 @@ test("every workflow reads .node-version rather than naming a version", async ()
 // for browser erasure until 2026-12-15 (tools/lib/browser-source.ts now does it
 // in-process), and until 2026-12-05 re-ran its harness tests under node too, so
 // the SUITE needs the pinned node even in a job that otherwise never touches it.
-const RUNS_THE_SUITE = /\bbun run (?:test|bun:pin|canary:bun|canary:wrangler|wrangler:pin)(?![\w:-])/;
+const RUNS_THE_SUITE = /\bbun run (?:test|bun:pin|canary:bun)(?![\w:-])/;
 
 function workflowJobs(body) {
   const at = body.search(/^jobs:\s*$/m);
@@ -107,7 +107,7 @@ test("every job that runs the contract suite sets up the pinned node", async () 
   // knows --experimental-test-isolation), the child exited 9, and every
   // candidate bun read red for a reason that had nothing to do with bun. This is
   // per JOB rather than per file on purpose: canary.yml already set node up in
-  // its wrangler job, so a per-file check passed on the very file that broke.
+  // the wrangler job it had then, so a per-file check passed on the very file that broke.
   const dir = new URL(".github/workflows/", ROOT);
   const files = (await readdir(dir)).filter((n) => n.endsWith(".yml"));
   const missing: any[] = [];
@@ -121,8 +121,8 @@ test("every job that runs the contract suite sets up the pinned node", async () 
     }
   }
   assert.deepEqual(missing, [], `jobs that run the contract suite without setting up node: ${missing.join(", ")}`);
-  // validate, bun-pin, canary bun, canary wrangler, wrangler-pin
-  assert.ok(checked >= 5, `expected at least 5 suite-running jobs, matched ${checked}`);
+  // validate, bun-pin, canary bun
+  assert.ok(checked >= 3, `expected at least 3 suite-running jobs, matched ${checked}`);
 });
 
 test("the job splitter is per job, which is what the node check rests on", () => {

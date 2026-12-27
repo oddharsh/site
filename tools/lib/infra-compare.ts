@@ -228,13 +228,14 @@ export const PROVISIONING_PINS = ["--x-provision=false", "--x-auto-create=false"
 // A command that publishes a Worker, through wrangler or cf, bare or through
 // its Workers Builds wrapper. The [^&|;] run keeps a match inside one command
 // of a chain.
-export const PUBLISHES_WRANGLER = /\b(?:wrangler(?:\.js)?|deploy-wrangler\.sh)\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
+export const PUBLISHES_WRANGLER = /\bwrangler(?:\.js)?\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
 export const PUBLISHES_CF = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
 const CF_DEPLOYS = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?deploy\b/;
 
 // What a publishing command must carry so it creates no Cloudflare resource.
 // One rule, read by the tree tier, the API tier and the contract suite.
-//   wrangler: both hidden flags above.
+//   wrangler: both hidden flags above. The repo dropped wrangler on 2026-12-26,
+//     so this catches a command typed into the dashboard.
 //   cf deploy: --provision=false, which gates the same provisioning step
 //     wrangler's --x-provision did (cf 1.0.0-rc.7 bundles that deploy code and
 //     sets resourcesProvision from the flag; read in its dist, 2026-12-07).
@@ -300,7 +301,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
         `infra.json's release.${field} must upload only (\`versions upload\` or \`workers versions create\`) so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`,
       );
     }
-    if (field === "deploy_command" && !/\bdeploy-(?:wrangler|cf)\.sh deploy\b/.test(cmd)) {
+    if (field === "deploy_command" && !/\bdeploy-cf\.sh deploy\b/.test(cmd)) {
       out.fail(
         `infra.json's release.${field} should be a \`deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
       );

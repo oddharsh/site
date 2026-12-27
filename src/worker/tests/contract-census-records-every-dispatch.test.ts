@@ -153,7 +153,7 @@ test("summarizeCensusRuns reads the latest day and names where each host stopped
   );
 });
 
-/** Does this wrangler or cf argument list register the Workflows a config
+/** Does this cf argument list register the Workflows a config
  *  exports? Only the commands that call triggersDeploy() do; cf's `deploy`
  *  runs the same code, bundled (pinned below). */
 function registersWorkflows(args) {
@@ -163,10 +163,10 @@ function registersWorkflows(args) {
 
 /** The CLI arguments a declared Workers Builds command passes, i.e.
  *  everything after the wrapper script. */
-function wranglerArgs(command) {
+function publishArgs(command) {
   const words = command.trim().split(/\s+/);
-  const at = words.findIndex((w) => w.endsWith("deploy-wrangler.sh") || w.endsWith("deploy-cf.sh"));
-  assert.ok(at >= 0, `the command no longer runs through deploy-wrangler.sh or deploy-cf.sh: ${command}`);
+  const at = words.findIndex((w) => w.endsWith("deploy-cf.sh"));
+  assert.ok(at >= 0, `the command no longer runs through deploy-cf.sh: ${command}`);
   return words.slice(at + 1);
 }
 
@@ -178,35 +178,22 @@ test("the production deploy command registers the Workflows the site exports", (
   assert.ok(workflows.includes("lens-census-host"), `found ${JSON.stringify(workflows)}; the export matcher is broken`);
 
   const release = JSON.parse(readFileSync(new URL("config/infra.json", ROOT), "utf8")).release;
-  const production = wranglerArgs(release.deploy_command);
+  const production = publishArgs(release.deploy_command);
   assert.ok(
     registersWorkflows(production),
-    `the production command is \`wrangler ${production.join(" ")}\`, which never registers a Workflow. ` +
+    `the production command is \`cf ${production.join(" ")}\`, which never registers a Workflow. ` +
       "A new Workflow class would ship a binding to nothing, the way CensusWorkflow did from 2026-08-28 " +
-      "to 2026-09-28. Run `wrangler triggers deploy` once for it, or keep `deploy` as the command.",
+      "to 2026-09-28. Keep `deploy` as the command.",
   );
 
   // THE CONTROL: the commands the ramp era released through read false.
   assert.equal(
-    registersWorkflows(wranglerArgs(release.non_production_deploy_command)),
+    registersWorkflows(publishArgs(release.non_production_deploy_command)),
     false,
     "a branch upload registers nothing, so the matcher that calls it registering is broken",
   );
   assert.equal(registersWorkflows(["workers", "versions", "create"]), false);
   assert.equal(registersWorkflows(["versions", "deploy", "abc@100"]), false);
-});
-
-test("the pinned wrangler still registers Workflows in triggersDeploy", () => {
-  // The rule above rests on wrangler's own code, read on the pin that shipped
-  // this. If a bump moves registration somewhere else, this fails by name,
-  // so the rule moves with the tool.
-  const pkg = createRequire(import.meta.url).resolve("wrangler/package.json");
-  const cli = readFileSync(join(dirname(pkg), "wrangler-dist", "cli.js"), "utf8");
-  const start = cli.indexOf("async function triggersDeploy(");
-  assert.ok(start >= 0, "wrangler no longer has a triggersDeploy(); re-read where it registers Workflows");
-  const body = cli.slice(start, cli.indexOf("\nasync function ", start + 1));
-  assert.match(body, /\/workflows\/\$\{workflow\.name\}`/, "triggersDeploy() no longer PUTs a Workflow");
-  assert.match(body, /method: "PUT"/);
 });
 
 test("the pinned cf registers Workflows on deploy, in the wrangler deploy code it bundles", () => {

@@ -26,10 +26,7 @@
 # restricted to directories would leave them unignored.
 .dev-assets
 
-# GENERATED from cloudflare.config.ts by tools/lib/site-config.ts
-.wrangler.site.jsonc
-.wrangler.site.local.jsonc
-# the local twin cut to what `workerd serve` boots (tools/check-routes-workerd.ts)
+# cloudflare.config.ts cut to what `workerd serve` boots (tools/check-routes-workerd.ts)
 .wrangler.workerd.jsonc
 # tools/check-minify-diff.ts boots the Worker through a seeded entry with this config
 .wrangler.minify-diff.json
@@ -78,7 +75,7 @@ worker-startup.cpuprofile
 
 # perf-diff.yml's copy of HEAD's measurement script, so both sides of the diff
 # are measured by the same code. It lives INSIDE the repo because
-# tools/lib/wrangler-bin.ts resolves the pinned wrangler from its own path, and
+# tools/lib/cf.ts resolves the pinned cf from its own path, and
 # it stays UNTRACKED because that is what lets it survive the two `git switch`
 # calls the job makes. CI-only; nothing creates it on a workstation.
 .perf-measure
@@ -111,8 +108,6 @@ public/images/fingerprints.json
 # function of the workerd pin, so it is never committed; the four Worker
 # programs include it in place of @cloudflare/workers-types.
 config/.generated/
-# GENERATED from counter/ by tools/lib/site-config.ts, for the route oracle's harness
-.wrangler.counter.jsonc
 
 # The AV2 tooling moved to github.com/oddharsh/av2-tone (pinned in package.json).
 # Checkouts that built it before the move keep gigabytes of build trees here.

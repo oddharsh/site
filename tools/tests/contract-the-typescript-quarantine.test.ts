@@ -2,7 +2,7 @@
 import { ROOT, assert, readFile, readdir, test } from "./contract-shared.ts";
 import { repoFiles } from "../lib/repo-files.ts";
 import { remainderHolder } from "../lib/ramp-split.ts";
-import { wranglerErrorLines } from "../lib/wrangler-error.ts";
+import { cliErrorLines } from "../lib/cli-error.ts";
 
 // ── the TypeScript quarantine ───────────────────────────────────────────────
 // The migration quarantine is empty. Keep the restriction directly in source:
@@ -74,29 +74,8 @@ test("no tool spawns a package manager by name", async () => {
   assert.deepEqual(
     offenders,
     [],
-    `a tool spawns a package manager:\n  ${offenders.join("\n  ")}\n  Use wranglerCommand() from tools/lib/wrangler-bin.ts, which names the runtime instead.`,
+    `a tool spawns a package manager:\n  ${offenders.join("\n  ")}\n  Use installedCfCommand() from tools/lib/cf.ts, which names the runtime instead.`,
   );
-});
-
-// The helper those tools use has to run wrangler under NODE, name no package
-// manager, and resolve the PINNED entry rather than whatever a PATH lookup
-// finds. Node is not a leftover: wrangler says "Wrangler does not support the
-// Bun runtime" and `check startup` does no work under it, measured 2026-08-20
-// on 4.124.0, while `deploy --dry-run` under bun returns a correct number. The
-// refusal is per-command, so one working subcommand proves nothing.
-test("wranglerCommand runs the pinned wrangler under node", async () => {
-  const { wranglerCommand, WRANGLER_ENTRY } = await import("../lib/wrangler-bin.ts");
-  const [cmd, argv] = wranglerCommand(["versions", "list"]);
-
-  const expected = process.versions.bun ? "node" : process.execPath;
-  assert.equal(cmd, expected, "wrangler runs under node, never under bun and never through a manager");
-  assert.doesNotMatch(cmd, /pnpm|npx|bunx|yarn|corepack/, "a manager would fetch, or refuse on the wrong tree");
-  if (!process.versions.bun) assert.doesNotMatch(cmd, /\/bun$/);
-
-  assert.equal(argv[0], WRANGLER_ENTRY);
-  assert.match(WRANGLER_ENTRY, /node_modules\/wrangler\/bin\/wrangler\.js$/);
-  assert.ok(WRANGLER_ENTRY.startsWith("/"), "absolute, so a tool run from a subdirectory still finds the pin");
-  assert.deepEqual(argv.slice(1), ["versions", "list"], "arguments pass through untouched");
 });
 
 // The two perf tools ran pinned to node from 2026-08-20 to 2026-09-16, for a
@@ -203,161 +182,10 @@ test("script-level node commands stay declared alongside the module-level harnes
       // run once for an auxiliary Worker (WORKER_DIR) and once for the site
       '.github/deploy-cf.sh: node "$',
       '.github/deploy-cf.sh: node "$',
-      // the bridge Workers Builds runs, which is the whole reason node is pinned
-      '.github/deploy-wrangler.sh: node "$',
       // the CPU sweep (the fifth, above)
       ".github/workflows/ci.yml: node tools",
     ],
     `node spawns outside the allowlist: ${JSON.stringify(spawns)}`,
-  );
-});
-
-// THE DEPLOY BRIDGE. The dashboard holds one command string per trigger and it
-// has to work on whatever branch is being built, so the wrapper is what lets a
-// pnpm branch and a bun branch share it.
-//
-// It runs wrangler under NODE for both, because wrangler refuses bun per
-// COMMAND (measured 2026-08-20, above): `deploy --dry-run` under bun returns a
-// correct bundle while `check startup` does no work, which is exactly why the
-// first bun-built deploy looked fine.
-//
-// Tested by RUNNING it against fixture trees with stub binaries, because the
-// failure it guards is a broken production deploy.
-test("the deploy bridge runs the pinned wrangler under node, on either tree", async () => {
-  const { execFileSync } = await import("node:child_process");
-  const { mkdtempSync, mkdirSync, writeFileSync, chmodSync, realpathSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
-
-  const script = new URL(".github/deploy-wrangler.sh", ROOT).pathname;
-  // The REAL path: macOS tmpdir() is /var/folders, a symlink to /private/var, and
-  // the script prints the resolved path, so a symlinked root fails the match.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "bridge-")));
-  // A HERMETIC PATH: the stub directory is the whole of it, so nothing can fall
-  // through to a real binary and pass this test for the wrong reason. bash has
-  // to be linked in, since the parent resolves it through this same PATH.
-  const { symlinkSync } = await import("node:fs");
-  const bash = execFileSync("bash", ["-c", "command -v bash"], { encoding: "utf8" }).trim();
-  const stub = join(root, "stub");
-  mkdirSync(stub);
-  symlinkSync(bash, join(stub, "bash"));
-  // A stub for each, so the test can tell WHICH ran. bun and the managers are
-  // present and must go unused: their absence would pass this test for the
-  // wrong reason.
-  for (const name of ["node", "bun", "pnpm", "npx", "bunx"]) {
-    writeFileSync(join(stub, name), `#!/bin/sh\necho "${name} ran: $*"\n`);
-    chmodSync(join(stub, name), 0o755);
-  }
-  const run = (cwd, args) =>
-    execFileSync("bash", [script, ...args], {
-      cwd,
-      encoding: "utf8",
-      env: { PATH: stub, HOME: process.env.HOME || root },
-    });
-
-  const withEntry = (dir, lockfile) => {
-    mkdirSync(join(dir, "node_modules/wrangler/bin"), { recursive: true });
-    writeFileSync(join(dir, lockfile), "");
-    writeFileSync(join(dir, "node_modules/wrangler/bin/wrangler.js"), "");
-    return dir;
-  };
-
-  // BOTH trees take the same path. The entry file rather than npx/bunx, which
-  // FETCH what they cannot resolve (gotcha 29) and would let the one command
-  // that publishes production deploy with a wrangler nobody pinned.
-  for (const [tree, lockfile] of [
-    ["bun-tree", "bun.lock"],
-    ["pnpm-tree", "pnpm-lock.yaml"],
-  ]) {
-    const out = run(withEntry(join(root, tree), lockfile), ["versions", "upload", "--x-provision=false"]);
-    assert.match(out, /node ran: node_modules\/wrangler\/bin\/wrangler\.js versions upload --x-provision=false/, `${tree} must run wrangler under node`);
-    assert.doesNotMatch(out, /^bun ran:/m, `${tree} must not reach bun, which wrangler refuses`);
-    assert.doesNotMatch(out, /(pnpm|npx|bunx) ran:/, `${tree} must not go through a package manager`);
-  }
-
-  // An AUXILIARY Worker: WRANGLER_CWD names its directory. The root's pinned
-  // entry runs from there, and --x-new-config follows THAT directory's config.
-  const repo = withEntry(join(root, "aux-tree"), "bun.lock");
-  mkdirSync(join(repo, "lwe-ask"));
-  writeFileSync(join(repo, "lwe-ask/cloudflare.config.ts"), "");
-  mkdirSync(join(repo, "counter"));
-  const runIn = (dir, args) =>
-    execFileSync("bash", [script, ...args], {
-      cwd: repo,
-      encoding: "utf8",
-      env: { PATH: stub, HOME: process.env.HOME || root, WRANGLER_CWD: dir },
-    });
-  assert.match(
-    runIn("lwe-ask", ["deploy"]),
-    new RegExp(`node ran: ${repo}/node_modules/wrangler/bin/wrangler\\.js deploy --x-new-config`),
-    "an aux Worker with a TS config runs the root's wrangler with --x-new-config",
-  );
-  assert.match(
-    runIn("counter", ["deploy"]),
-    new RegExp(`node ran: ${repo}/node_modules/wrangler/bin/wrangler\\.js deploy$`, "m"),
-    "an aux Worker without one gets no flag",
-  );
-  assert.throws(() => runIn("missing", ["deploy"]), /Command failed/, "a WRANGLER_CWD that does not exist must fail");
-
-  // Every failure is LOUD, because a deploy command that half-works is worse
-  // than one that stops.
-  const half = join(root, "half");
-  mkdirSync(half);
-  assert.throws(() => run(half, ["versions", "upload"]), /Command failed/, "a missing wrangler entry means the install did not finish");
-  assert.throws(() => run(withEntry(join(root, "noargs"), "bun.lock"), []), /Command failed/, "no arguments must exit rather than run a bare wrangler");
-
-  // A missing node FAILS rather than falling back to bun. A quiet fallback would
-  // ship a production deploy from the runtime wrangler disclaims.
-  const noNode = join(root, "stub-no-node");
-  mkdirSync(noNode);
-  symlinkSync(bash, join(noNode, "bash"));
-  for (const name of ["bun", "pnpm"]) {
-    writeFileSync(join(noNode, name), `#!/bin/sh\necho "${name} ran: $*"\n`);
-    chmodSync(join(noNode, name), 0o755);
-  }
-  assert.throws(
-    () =>
-      execFileSync("bash", [script, "versions", "upload"], {
-        cwd: withEntry(join(root, "nonode-tree"), "bun.lock"),
-        encoding: "utf8",
-        env: { PATH: noNode, HOME: process.env.HOME || root },
-      }),
-    /Command failed/,
-    "no node must exit non-zero rather than deploy under bun",
-  );
-});
-
-test("the deploy bridge never resolves wrangler from the registry", async () => {
-  const script = await readFile(new URL(".github/deploy-wrangler.sh", ROOT), "utf8");
-  // npx/bunx/dlx fetch what they cannot resolve locally (gotcha 29). On the one
-  // path that publishes production that would mean deploying with a wrangler
-  // nobody pinned, and the sweep that closed this hole missed `npx` as a quoted
-  // argument, so grep for the tokens rather than for a phrase.
-  for (const fetcher of ["npx", "bunx", "dlx", "bun x"]) {
-    assert.ok(!script.includes(` ${fetcher} `), `deploy-wrangler.sh must not reach for ${fetcher}`);
-  }
-  // The wrangler ARGUMENTS stay in the dashboard string, which config/infra.json
-  // records for tools/check-infra.ts; the script must not smuggle its own.
-  const code = script.replace(/^\s*#.*$/gm, "");
-  assert.ok(!/versions\s+upload/.test(code), "the script takes no opinion on wrangler's arguments outside comments");
-  // ONE named exception since 2026-09-28: `--x-new-config`, the flag the site's
-  // cloudflare.config.ts needs, added here because only an in-repo switch lands
-  // atomically with the merge that adds the config. It is pinned rather than
-  // allowed: it must be the only flag the script writes, and it must be
-  // conditioned on the config FILE, never on which command runs.
-  // What can reach wrangler's argv is a `set --` rewrite of the positional
-  // arguments or the exec line itself; bun's own flags elsewhere never do.
-  const argvLines = code.split("\n").filter((line) => /^\s*set -- |exec node "\$entry"/.test(line));
-  const flags = [...new Set(argvLines.join("\n").match(/--[a-z][a-z-]*/g) ?? [])];
-  assert.deepEqual(flags, ["--x-new-config"], "the only wrangler flag the script may add is --x-new-config");
-  assert.ok(
-    argvLines.some((line) => /exec node "\$entry" "\$@"\s*$/.test(line)),
-    "the exec line must pass the arguments through unchanged",
-  );
-  assert.match(
-    code,
-    /if \[ -f cloudflare\.config\.ts \]; then\s+set -- "\$@" --x-new-config\s+fi/,
-    "--x-new-config must be added when, and only when, cloudflare.config.ts exists",
   );
 });
 
@@ -404,7 +232,7 @@ test("the ramp's error reporter strips wrangler's ANSI colour codes", () => {
     '🪵  Logs were written to "/Users/x/.wrangler/logs/wrangler-2026-08-27.log"',
   ].join("\n");
 
-  const lines = wranglerErrorLines({ stderr });
+  const lines = cliErrorLines({ stderr });
 
   assert.deepEqual(lines, [
     '✘ [ERROR] The entry-point file at "does-not-exist.ts" was not found.',
@@ -421,13 +249,13 @@ test("the ramp's error reporter strips wrangler's ANSI colour codes", () => {
   assert.ok(halfStripped.includes(`${ESC}[`), "the old pattern re-forms a CSI introducer");
 
   // stdout is the fallback when a failure says nothing on stderr, then message.
-  assert.deepEqual(wranglerErrorLines({ stdout: `${ESC}[1monly stdout${ESC}[0m` }), ["only stdout"]);
-  assert.deepEqual(wranglerErrorLines({ message: "spawn ENOENT" }), ["spawn ENOENT"]);
-  assert.deepEqual(wranglerErrorLines({}), []);
+  assert.deepEqual(cliErrorLines({ stdout: `${ESC}[1monly stdout${ESC}[0m` }), ["only stdout"]);
+  assert.deepEqual(cliErrorLines({ message: "spawn ENOENT" }), ["spawn ENOENT"]);
+  assert.deepEqual(cliErrorLines({}), []);
 
   // Capped, so one chatty failure cannot bury the ramp's own message under it.
   const many = { stderr: Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n") };
-  assert.equal(wranglerErrorLines(many).length, 6);
+  assert.equal(cliErrorLines(many).length, 6);
 });
 
 // ── strictNullChecks is a RATCHET, and it only ever tightens ────────────────

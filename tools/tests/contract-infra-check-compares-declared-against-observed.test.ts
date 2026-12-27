@@ -274,11 +274,11 @@ test("tree tier: a declared deploy command that lost a provisioning pin fails, f
   assert.deepEqual(fails(compareReleaseDeclaration(cfDeploy, siteConfigFor(cfDeploy))), [
     `infra.json's release.deploy_command must pin --provision=false (it defaults to TRUE and would let a publish create resources); got "bash .github/deploy-cf.sh deploy"`,
   ]);
-  // deploy-wrangler.sh, until the last Worker leaves it: each flag on each command.
+  // A wrangler command typed into the dashboard: each flag on each command.
   const wrangler = {
     ...infra.release,
-    deploy_command: "bash .github/deploy-wrangler.sh deploy --x-provision=false --x-auto-create=false",
-    non_production_deploy_command: "bash .github/deploy-wrangler.sh versions upload --x-provision=false --x-auto-create=false",
+    deploy_command: "bunx wrangler deploy --x-provision=false --x-auto-create=false",
+    non_production_deploy_command: "bunx wrangler versions upload --x-provision=false --x-auto-create=false",
   };
   assert.deepEqual(fails(compareReleaseDeclaration(wrangler, siteConfigFor(wrangler))), [], "control: the wrangler pair is clean");
   for (const field of ["deploy_command", "non_production_deploy_command"]) {
@@ -296,7 +296,7 @@ test("provisioningPinsFor: what each publishing command must carry", () => {
   assert.deepEqual(provisioningPinsFor("bash .github/deploy-cf.sh workers versions create"), []);
   assert.deepEqual(provisioningPinsFor("cf workers versions create --prebuilt"), ["tools/lib/build-output.ts", "--prebuilt"]);
   assert.deepEqual(provisioningPinsFor("node ../node_modules/cf/bin/cf deploy --provision=false"), ["--provision=false"]);
-  assert.deepEqual(provisioningPinsFor("bash .github/deploy-wrangler.sh deploy"), ["--x-provision=false", "--x-auto-create=false"]);
+  assert.deepEqual(provisioningPinsFor("bunx wrangler deploy"), ["--x-provision=false", "--x-auto-create=false"]);
   assert.ok(!PUBLISHES_CF.test("bun run cf auth login") && !PUBLISHES_WRANGLER.test("wrangler tail lwe-ask"), "control: non-publishing commands");
 });
 
@@ -354,7 +354,7 @@ test("API tier: a live deploy command that lost its provisioning pin fails, on b
   // that went back to a bare wrangler upload is named for the pins it lacks,
   // and one that deploys is named for taking traffic.
   const branch = matchingTriggers();
-  branch[1].deploy_command = "bash .github/deploy-wrangler.sh versions upload --x-auto-create=false";
+  branch[1].deploy_command = "bunx wrangler versions upload --x-auto-create=false";
   const branchFailed = fails(compareWorkersBuilds(infra.release, ok({ tag: "tag-1", triggers: branch })));
   assert.equal(branchFailed.length, 1);
   assert.ok(branchFailed[0].includes("it is missing --x-provision=false, so a push to ANY branch publishes with resource creation ON"), branchFailed[0]);

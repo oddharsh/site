@@ -4,12 +4,11 @@
 // 2026-09-28, then edited the way lwe-ask/cloudflare.config.ts was: the toml's
 // comments carried over at their keys, the import pointed at
 // `@cloudflare/config/public` rather than `cf/config` (cf-garage's config says
-// why), and the generator's "Migration incomplete" guard removed. The tooling
-// half, minify and source maps, lives in wrangler.config.ts beside this file.
+// why), and the generator's "Migration incomplete" guard removed.
 //
 // Development reads this config from the Reader directory. The deploy
-// wrapper builds from the root and invokes cf here with --prebuilt, so
-// Reader needs no second Wrangler installation for cf to discover.
+// wrapper builds from the root and invokes cf here with --prebuilt, which
+// minifies the bundle and uploads its source map.
 import { bindings, defineConfig, triggers } from "@cloudflare/config/public";
 
 export default defineConfig({

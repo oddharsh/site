@@ -4,7 +4,7 @@
 //
 //   bun tools/push-bot-branch.ts chore/deps-minifiers
 //
-// deps-pin.yml and wrangler-pin.yml rebuild their one commit on main's tip every
+// deps-pin.yml rebuilds its one commit on main's tip every
 // night, and again whenever a merge moves a file they write. Until 2026-12-26
 // each rebuild was pushed even when the change was the one already there, and a
 // push starts CI over. Replayed over the 146 CI runs those branches started in

@@ -69,7 +69,6 @@ async function doctor() {
     },
     install,
   );
-  await check("Wrangler", run("check-wrangler"), install);
   await check(
     "Native workerd",
     async () => {

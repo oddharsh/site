@@ -24,8 +24,7 @@
 //     goes to `minor-and-patch` when it is minor or patch, and to a PR of its
 //     own when it is major.
 //
-// Only EXACT pins are planned. A range, a URL (the wrangler pin is a pkg.pr.new
-// commit with its own job, wrangler-pin.yml), `workspace:` or a git spec is
+// Only EXACT pins are planned. A range, a URL, `workspace:` or a git spec is
 // left alone, because nothing here can say what "newer" means for it.
 
 import { EXACT_PIN } from "./dependency-docs.ts";
@@ -75,14 +74,11 @@ export const GROUPS: Group[] = [
   // config/bun-pin.json. `@oxlint/plugins` followed on 2026-11-17, when the
   // anti-slop rules it adapted became native selectors.
   { name: "typescript", patterns: ["typescript"] },
-  // One resolved Cloudflare stack: one miniflare, one workerd, one undici. A
-  // @cloudflare/* package carrying its own wrangler, bumped apart, splits that
-  // stack in two. wrangler itself is a pkg.pr.new commit URL today, owned by
-  // wrangler-pin.yml and skipped here as a non-exact pin; the pattern stays for
-  // the day it returns to a release number.
-  // workerd joined on 2026-12-07 as the root's own exact pin: the bare-workerd
-  // lane and compat:pin read it, so it moves here, apart from the wrangler pin.
-  { name: "cloudflare-toolchain", patterns: ["cf", "wrangler", "workerd", "@cloudflare/*"] },
+  // One resolved Cloudflare stack: cf, the @cloudflare/* packages it shares a
+  // config format with, and the workerd that dev, the test lane and compat:pin
+  // read. cf bundles its own Miniflare, which the root's override keeps on that
+  // same workerd.
+  { name: "cloudflare-toolchain", patterns: ["cf", "workerd", "@cloudflare/*"] },
   // The packages that REWRITE BUILT BYTES, in their own lane so a
   // content-hash re-mint is always one identifiable PR. Measured 2026-08-19 on
   // oxc-minify 0.144.0 -> 0.145.0: 10 hashed /a/ assets re-minted for 22 B of

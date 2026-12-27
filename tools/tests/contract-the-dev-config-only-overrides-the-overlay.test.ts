@@ -128,23 +128,14 @@ test("the overlay holds what dev means by it", async () => {
 });
 
 test("the dev pair is native-shaped, so TS-native dev is a file move rather than a rewrite", async () => {
-  // Wrangler's TS loader reads cloudflare.config.ts from the WORKING DIRECTORY
-  // and resolves paths against it. Read the authored value, not the projection,
-  // and resolve it from config/dev the way `wrangler dev --x-new-config` would.
+  // cf's TS loader reads cloudflare.config.ts from the WORKING DIRECTORY and
+  // resolves paths against it. Read the authored value, not the projection.
   const { default: raw } = await import("../../config/dev/cloudflare.config.ts");
   const fromDev = new URL(`../../config/dev/${raw.worker.entrypoint}`, import.meta.url);
   assert.ok(existsSync(fromDev), `config/dev's entrypoint ${raw.worker.entrypoint} does not resolve from config/dev`);
 });
 
 test("`bun run dev` boots config/dev in bare workerd, and nothing projects it to JSON", async () => {
-  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  // cf finds a dev server through the manifest in ITS cwd, and refuses a
-  // workspace root, so config/dev/ is a workspace that references the root's
-  // Wrangler catalog (check-wrangler verifies the shared install).
-  assert.ok(pkg.workspaces.includes("config/dev"), "config/dev must be a workspace so bun links wrangler beside its manifest");
-  const devPkg = JSON.parse(readFileSync(new URL("../../config/dev/package.json", import.meta.url), "utf8"));
-  assert.equal(devPkg.devDependencies?.wrangler, pkg.devDependencies.wrangler);
-
   // ONE WORKERD, NO DEV SERVER. Since 2026-12-07 dev.ts boots config/dev's
   // projection in bare workerd with aadhar-counter in the same process, through
   // the capnp config the test lane writes, so COUNTER binds with no registry.

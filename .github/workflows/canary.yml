@@ -1,21 +1,15 @@
 name: Canary tripwire
 
-# Three moving targets, each run through gates this repository already holds
-# its pinned version to, PROPOSING NOTHING. Bun and browsers run here nightly;
-# the Wrangler pin workflow owns its nightly evaluation and issue report.
-# A manual dispatch here still runs all three read-only legs.
+# Two moving targets, bun and browsers, each run nightly through gates this
+# repository already holds its pinned version to, PROPOSING NOTHING. A wrangler
+# leg ran here too until the repository dropped wrangler on 2026-12-26.
 #
 #   bun       the rolling `canary` release, through the pin bumper's own gates:
 #             zstd honours `dictionary`, the lockfile in both directions, a
 #             byte-identical build against the pinned bun, the contract suite,
-#             and cal's suite on wrangler's harness (oven-sh/bun#39247 lives
-#             there), and `bun check` diffed against Microsoft's tsc 7 on
+#             cal's suite, and `bun check` diffed against Microsoft's tsc 7 on
 #             every typecheck program.
 #             tools/canary-bun.ts.
-#   wrangler  workers-sdk's main, installed from pkg.pr.new into a detached
-#             worktree: the dry-run bundle (diffed against the pinned wrangler's),
-#             the route oracle on the candidate's own createTestHarness, cal's
-#             suite. tools/canary-wrangler.ts.
 #   browsers  /garage/horizon's 90-odd feature probes in bundled chromium,
 #             firefox and webkit, plus Chrome Beta against chromium and Edge
 #             Dev against Edge (the two prerelease channels the pinned
@@ -36,8 +30,7 @@ name: Canary tripwire
 # what the toolchain emitted, so a regression in a runtime, a bundler or an
 # engine reaches this repository only when a release lands and dependabot
 # opens the bump. By then it is a release. bun's main is a hundred-odd commits
-# past each release, wrangler ships nearly daily, and Canary is two majors
-# ahead of the Chrome the probes normally drive. This is the same gates, a few
+# past each release, and Canary is two majors ahead of the Chrome the probes normally drive. This is the same gates, a few
 # weeks earlier, against builds that can still be fixed before they ship.
 #
 # WHAT IT NEVER DOES. Write a pin, roll a dictionary, open a pull request, or
@@ -50,9 +43,9 @@ name: Canary tripwire
 # because "the runner had no unzip" is not a finding and an issue saying so
 # trains the reader to close canary issues unread.
 #
-# THE CONTROL is inside each leg rather than a fourth job: the pinned bun
-# builds first and is the baseline half of the byte comparison, the pinned
-# wrangler bundles the same tree, and the stable engine runs the same probes.
+# THE CONTROL is inside each leg rather than a third job: the pinned bun
+# builds first and is the baseline half of the byte comparison, and the stable
+# engine runs the same probes.
 # A leg whose control fails exits 2 and never reaches the reporter.
 #
 # Shape borrowed from bun-pin.yml and node-support-window.yml: nightly, quiet
@@ -63,12 +56,6 @@ on:
   schedule:
     - cron: "5 10 * * *" # after bun-pin at 09:40, so the two never build at once
   workflow_dispatch:
-    inputs:
-      wrangler_ref:
-        description: "pkg.pr.new ref for the wrangler leg: main, a 7-char sha, or a PR number"
-        required: false
-        default: "main"
-        type: string
 
 permissions:
   contents: read
@@ -153,61 +140,6 @@ jobs:
         run: |
           {
             echo "### bun canary"
-            echo
-            echo '```'
-            cat canary.txt 2>/dev/null || echo "(the leg did not run)"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  wrangler:
-    name: wrangler main
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30 # the two watches boot a probe Worker and run `wrangler types` on both trees
-    permissions:
-      contents: read
-      issues: write
-
-    steps:
-      - name: Check out main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up bun
-        uses: ./.github/actions/setup-bun
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Run wrangler's main through the release gates
-        id: leg
-        env:
-          REF: ${{ inputs.wrangler_ref || 'main' }}
-        run: |
-          set -euo pipefail
-          set +e
-          bun run canary:wrangler -- --ref "$REF" --json canary.json > canary.txt 2>&1
-          verdict=$?
-          set -e
-          cat canary.txt
-          echo "exit=$verdict" >> "$GITHUB_OUTPUT"
-          if [ "$verdict" -gt 1 ]; then exit "$verdict"; fi
-
-      - name: File, comment, or close the leg's one issue
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bun run timbrado report --target wrangler --json canary.json --exit "${{ steps.leg.outputs.exit }}" --reproduce "bun run canary:wrangler"
-
-      - name: Summary
-        if: always()
-        run: |
-          {
-            echo "### wrangler main"
             echo
             echo '```'
             cat canary.txt 2>/dev/null || echo "(the leg did not run)"

@@ -1,11 +1,8 @@
 // workerd-probe.ts — ask the workerd this tree pins one question, in bare workerd.
 //
-// workerd-zstd-probe.ts and workerd-temporal-probe.ts booted a one-file Worker
-// through wrangler's createTestHarness (Miniflare) until 2026-12-05, which held
-// them on node (gotcha 38). This writes a one-service capnp config and boots
-// the binary workerdBin() resolves for this checkout, so the answer comes from
-// the workerd the wrangler pin ships and the canary leg's detached worktree
-// reads its own. Nothing is written outside a temp directory removed in a finally.
+// tools/doctor.ts and workerd-zstd-probe.ts each boot a one-file Worker. This
+// writes a one-service capnp config and boots the binary workerdBin() resolves
+// for this checkout, the root's workerd pin. Nothing is written outside a temp directory removed in a finally.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

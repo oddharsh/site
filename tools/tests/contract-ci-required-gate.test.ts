@@ -127,7 +127,6 @@ test("validate still runs the checks that protect what ships", () => {
   // pages:check is here because #1001 dropped it from validate and nothing
   // noticed for 16 days (gotcha 32).
   for (const command of [
-    "bun run check-wrangler",
     "bun run lint",
     "bun run typecheck",
     "bun run perf-budget",

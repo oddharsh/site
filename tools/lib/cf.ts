@@ -20,15 +20,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { asRecord, asText } from "../../src/worker/lib/parse.ts";
-import { wranglerErrorLines } from "./wrangler-error.ts";
+import { cliErrorLines } from "./cli-error.ts";
 
 export const CF_ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "1c99acdb6141579023fb97d24261ea58";
 
 const exec = promisify(execFile);
 
 // Resolved from this file, under node: cf's bin is a node script that
-// declares `engines.node`, and wrangler-bin.ts records why "whatever runtime is
-// running" is the wrong default for a Cloudflare CLI.
+// declares `engines.node`, so it never runs under whatever runtime is running.
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const CF_ENTRY = join(REPO, "node_modules", "cf", "bin", "cf");
 
@@ -64,9 +63,8 @@ export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) 
       maxBuffer,
     }));
   } catch (e: any) {
-    // The same reading wrangler's failures get: stderr's first real lines,
-    // colour codes off.
-    const said = wranglerErrorLines(e).join("\n    ");
+    // stderr's first real lines, colour codes off.
+    const said = cliErrorLines(e).join("\n    ");
     throw new Error(`cf ${args.slice(0, 3).join(" ")} failed:\n    ${said}`);
   }
   if (!stdout.trim()) return null;

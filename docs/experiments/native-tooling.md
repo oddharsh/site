@@ -1,5 +1,8 @@
 # Reducing the site toolchain
 
+Finished on 2026-12-26: Wrangler left the repository. What follows is the
+plan as written, so its Wrangler links name files that are gone.
+
 Decision record and roadmap, 2026-12-15. Measurements use
 [9360d4c1d](https://github.com/oddharsh/site/commit/9360d4c1d7e904990b9d262421d5bb9ebc074d6c)
 on macOS arm64. Bun can build the five Workers, `cf` can consume their
@@ -32,7 +35,7 @@ Removing it today would break development and maintenance commands.
    Dropping the esbuild declaration saves no package record, because Wrangler
    requires it too.
 5. **Isolate Wrangler's remaining callers.** The
-   [caller inventory](../../tools/tests/contract-wrangler-runs-only-where-cf-cannot.test.ts)
+   caller inventory
    covers the canary harness, version-only secrets, and three consumers
    of the token helper. Preserve the 30-day analytics window, Workers AI
    latency comparisons, and the ability to stage a secret without changing

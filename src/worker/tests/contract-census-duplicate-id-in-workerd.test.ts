@@ -1,4 +1,3 @@
-import { wranglerPin } from "../../../tools/lib/wrangler-provenance.ts";
 // ── the census dispatch, against the Workflows binding that enforces ids ─────
 // cronCensus creates one CensusWorkflow instance per roster host under a
 // deterministic id, so a second sweep on the same day should count every host
@@ -41,13 +40,12 @@ import { wranglerPin } from "../../../tools/lib/wrangler-provenance.ts";
 // the dispatch loop are production's. Gotcha 16 holds: `cloudflare:workers` is
 // imported by the fixture, which only workerd ever loads.
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc } from "../../../tools/lib/jsonc.ts";
 import { bootWorker } from "../../../tools/lib/workerd-boot.ts";
-import { STALE_INSTALL_REMEDY, installedSha, pinnedSha } from "../../../tools/lib/wrangler-provenance.ts";
+import { workerdBin } from "../../../tools/lib/workerd-serve.ts";
 import { CENSUS_ROSTER, isDuplicateInstance } from "../census.ts";
 import { ROOT, assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
 import { configText } from "../../../tools/tests/contract-config.ts";
@@ -110,28 +108,20 @@ export default {
 // (b168333, workerd 1.20260921.1) under a lockfile naming 3572193 failed the
 // control below every run, while CI passed on the same commit. The older
 // binding predates workers-sdk#14847, so it really does accept a repeated id,
-// and the old message blamed the binding. The store path carries the tarball's
-// sha, so the message compares it against the pin and says which case it is.
-// The parse is tools/lib/wrangler-provenance.ts, which check-wrangler also
-// reads, so `bun run check-wrangler` names the same stale tree without
-// booting workerd.
-function wranglerProvenance() {
-  const pin = wranglerPin(JSON.parse(readFileSync(new URL("package.json", ROOT), "utf8")));
-  const manifest = realpathSync(createRequire(import.meta.url).resolve("wrangler/package.json"));
-  const version = JSON.parse(readFileSync(manifest, "utf8")).version;
-  const pinned = pinnedSha(pin);
-  const installed = installedSha(manifest);
-  if (pinned && installed && pinned !== installed) {
+// and the old message blamed the binding. So this one compares the installed
+// workerd against the root's pin and says which case it is.
+function workerdProvenance() {
+  const pinned = JSON.parse(readFileSync(new URL("package.json", ROOT), "utf8")).devDependencies.workerd;
+  const installed = JSON.parse(readFileSync(join(workerdBin(), "../../package.json"), "utf8")).version;
+  if (installed !== pinned) {
     return (
-      `node_modules holds wrangler@${installed} (${version}) but package.json pins @${pinned}. ` +
-      "That is a stale install rather than a regression: run " +
-      `\`${STALE_INSTALL_REMEDY}\` and re-run`
+      `node_modules holds workerd@${installed} but package.json pins ${pinned}. That is a stale install rather than a regression: run ` +
+      "`rm -rf node_modules && bun install --frozen-lockfile` and re-run"
     );
   }
   return (
-    `the installed wrangler is ${installed ? `@${installed} ` : ""}${version}, which matches the pin ${pin}, ` +
-    "so the local Workflows binding no longer enforces id uniqueness (workers-sdk#14847) " +
-    "and nothing below measures anything"
+    `the installed workerd ${installed} matches the pin, so the local Workflows binding no longer enforces id uniqueness ` +
+    "(workers-sdk#14847) and nothing below measures anything"
   );
 }
 
@@ -174,7 +164,7 @@ test("a same-day census re-run counts every host as a duplicate, measured on the
     // a binding that never refuses anything.
     const raw = (await call("/create-twice")) as { id: string; first: Attempt; second: Attempt; invalid: Attempt };
     assert.equal(raw.first.threw, false, `the first create of ${raw.id} was refused (${raw.first.message}), so this probe cannot reach a duplicate`);
-    assert.equal(raw.second.threw, true, `a second create with the same id returned quietly: ${raw.second.threw ? "" : wranglerProvenance()}`);
+    assert.equal(raw.second.threw, true, `a second create with the same id returned quietly: ${raw.second.threw ? "" : workerdProvenance()}`);
 
     // The real classifier, on the real error object, inside workerd.
     assert.match(

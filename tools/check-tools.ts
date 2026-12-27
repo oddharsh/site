@@ -54,9 +54,8 @@ const declaredBins = new Set(byBin.keys());
 const declaredInstalls = new Set(tools.map((t) => t.install).filter(Boolean));
 
 // These prerequisites already have canonical repository pins and checks:
-// .node-version (contract-the-node-pin-is-declared-once) and package.json
-// (check-wrangler.ts). Do not duplicate them in the system-tool declaration.
-const REPO_PINNED = new Set(["node", "wrangler"]);
+// .node-version (contract-the-node-pin-is-declared-once). Do not duplicate them in the system-tool declaration.
+const REPO_PINNED = new Set(["node"]);
 
 // ── the shell corpus ─────────────────────────────────────────────────────────
 // Git owns the census at every depth, including the nested AVIF builder but
