@@ -5,7 +5,7 @@ description: Bust a cached value on aadhar.sh, or overwrite a full-size photo ar
 
 # Bust a cache
 
-These commands write production KV and R2 with `--remote`, and nothing stages them: a write serves on the next request. Show the owner the exact commands and get a yes before running any `put`, `delete` or `r2 object put`. Reads (`kv key get`, `curl`) are fine to run. Purge Everything and the release ramp are the owner's calls too.
+These commands write production KV and R2, and nothing stages them: a write serves on the next request. Show the owner the exact commands and get a yes before running any `put` or `delete`. Reads (`kv keys get`, `curl`) are fine to run. Purge Everything and the release ramp are the owner's calls too.
 
 ## Clear the track cache
 
@@ -15,7 +15,7 @@ one key to discard both, using the `RN_KV` namespace declared in
 
 ```bash
 NS="3cb8a107c58e47dc9244e75b33401f36"
-bun run wrangler:site kv key delete --namespace-id="$NS" "tracks:<id>" --remote
+bun run cf kv keys delete "tracks:<id>" --namespace-id "$NS" --force
 ```
 
 There is no `tracks:<id>:fresh` key to clear. The old directory-listing indexes
@@ -32,10 +32,11 @@ three ways: the browser (`immutable`, one year), the CDN, and the Worker's own
 cache key moves. `ARCHIVE_VERSION` in `src/worker/lib/const.ts` is that key. The
 order, as run on 2026-09-27 for the 208 scan-order rewrites:
 
-1. Upload the new bytes, same key, same content type:
+1. Upload the new bytes, same key, same content type. `--file` takes an absolute
+   path, because `bun run cf` runs from a temp directory:
 
    ```bash
-   bun run wrangler:site r2 object put "aadhar-photos/<stem>.jpg" --file=<new.jpg> --content-type=image/jpeg --remote
+   bun run cf r2 objects put "<stem>.jpg" --bucket-name aadhar-photos --file </absolute/new.jpg> --content-type image/jpeg
    ```
 
 2. Merge a PR that bumps `ARCHIVE_VERSION` and updates each stem's `size` in

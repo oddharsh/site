@@ -78,7 +78,7 @@ export default defineConfig({
       AI: bindings.ai({}),
 
       // Vectorize: the passage index, created once by hand with:
-      //   bun run wrangler vectorize create lwe-passages --dimensions=768 --metric=cosine
+      //   bun run cf vectorize create --name lwe-passages --index-config-dimensions 768 --index-config-metric cosine
       // check-infra reads the index name off this binding with a regex that
       // wants `VECTORIZE: bindings.vectorize({` at the start of a line
       // (compareBindings in tools/lib/infra-compare.ts).

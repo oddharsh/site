@@ -5,7 +5,7 @@ description: Swap the Spotify playlist behind the now-playing tracklist on the a
 
 # Now-playing playlist
 
-These commands write production KV with `--remote`, and nothing stages them: a write serves on the next request. Show the owner the exact commands and get a yes before running any `put`, `delete` or `r2 object put`. Reads (`kv key get`, `curl`) are fine to run.
+These commands write production KV, and nothing stages them: a write serves on the next request. Show the owner the exact commands and get a yes before running any `put` or `delete`. Reads (`kv keys get`, `curl`) are fine to run.
 
 ## Swap the playlist
 
@@ -14,11 +14,11 @@ The homepage scrapes a Spotify playlist; `playlist-id` in KV points at it. To sw
 
 ```bash
 NS="3cb8a107c58e47dc9244e75b33401f36"
-OLD=$(bun run wrangler:site kv key get --namespace-id="$NS" playlist-id --remote)   # save the current id
-bun run wrangler:site kv key put --namespace-id="$NS" playlist-id "<NEW_22_CHAR_ID>" --remote
+OLD=$(bun run cf kv keys get playlist-id --namespace-id "$NS")   # save the current id
+bun run cf kv keys put playlist-id --namespace-id "$NS" --body "<NEW_22_CHAR_ID>"
 # clear the old playlist's SWR entry (the freshness stamp is its KV metadata,
 # so the value key is the only one to drop):
-bun run wrangler:site kv key delete --namespace-id="$NS" "tracks:${OLD}" --remote
+bun run cf kv keys delete "tracks:${OLD}" --namespace-id "$NS" --force
 curl -s "https://aadhar.sh/rn/tracks" >/dev/null                       # warms tracks:<new> by scraping
 ```
 - The id is the 22 chars after `/playlist/` in the share URL (drop `?si=...`).

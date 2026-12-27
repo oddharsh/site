@@ -68,6 +68,7 @@ export const DEV_ASSETS_DIRECTORY = ".dev-assets";
 // the root, where the generated file sits beside the others.
 export const DEV_CONFIG_DIR = "config/dev";
 export const COUNTER_CONFIG_DIR = "counter";
+export const READER_CONFIG_DIR = "lens-reader";
 export const COUNTER_CONFIG_JSON = ".wrangler.counter.jsonc";
 
 // Bindings with NO local mode. A Workers AI binding starts wrangler's remote
@@ -119,6 +120,7 @@ const CONFIGS = {
   ".": () => import("../../cloudflare.config.ts"),
   [DEV_CONFIG_DIR]: () => import("../../config/dev/cloudflare.config.ts"),
   [COUNTER_CONFIG_DIR]: () => import("../../counter/cloudflare.config.ts"),
+  [READER_CONFIG_DIR]: () => import("../../lens-reader/cloudflare.config.ts"),
 };
 
 async function loadConfig(dir: keyof typeof CONFIGS) {
@@ -389,6 +391,12 @@ export async function writeSiteConfigFile(opts: { localOnly?: boolean } = {}): P
 export async function counterConfig() {
   const top = await loadConfig(COUNTER_CONFIG_DIR);
   return JSON.parse(JSON.stringify(project(top, {}, { baseDir: COUNTER_CONFIG_DIR })));
+}
+
+/** lens-reader's config, projected with root-relative paths, for `bun run dev lens-reader`. */
+export async function readerConfig() {
+  const top = await loadConfig(READER_CONFIG_DIR);
+  return JSON.parse(JSON.stringify(project(top, {}, { baseDir: READER_CONFIG_DIR })));
 }
 
 // Writes .wrangler.counter.jsonc for the route oracle's harness, which boots

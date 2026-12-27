@@ -1376,7 +1376,7 @@
           "name": "release-path",
           "color": "e99695",
           "description": "Touches what decides which commit reaches production",
-          "paths": [".github/workflows/promote-production.yml", ".github/deploy-wrangler.sh", "tools/deploy-promote.ts", "tools/lib/release-guard.ts", "cloudflare.config.ts", "config/infra.json", "src/worker/checkpoints.json"],
+          "paths": [".github/workflows/promote-production.yml", ".github/deploy-cf.sh", ".github/deploy-wrangler.sh", "tools/deploy-promote.ts", "tools/lib/release-guard.ts", "cloudflare.config.ts", "config/infra.json", "src/worker/checkpoints.json"],
           "why": "These files decide which commit becomes a release and how traffic reaches it. A mistake here is not caught by the page rendering correctly, so the label exists to make the review bar visible from the pull request list."
         },
 
