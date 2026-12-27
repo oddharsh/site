@@ -101,7 +101,7 @@ mode, and the auto-mode classifier never sees the call. Three groups:
 - **Production traffic and secrets** (`deploy:direct`, every `deploy:promote`,
   whose read-only forms run as `deploy:plan`, `cf workers deployments
   create`, every `versions secret` and `deploy` spelling of `cf`,
-  `wrangler:site` and `bunx wrangler`, and `secret:version`). CLAUDE.md
+  `bunx wrangler`, and `secret:version`). CLAUDE.md
   leaves these to the owner, and a sentence there is only advice to the model.
 
 Bash rules match command text, so they stop the usual spellings and miss a
