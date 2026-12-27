@@ -446,17 +446,24 @@ function photoRecordProblem(value: unknown): string | null {
   for (const field of ["camera", "lens", "film", "date"]) if (!isNullableScalar(r[field])) return field;
   const recipe = r.recipe === undefined ? {} : asRecord(r.recipe);
   if (recipe === null) return "recipe";
-  for (const [key, v] of Object.entries(recipe)) {
+  for (const key in recipe) {
+    const v = recipe[key];
     if (v === undefined || !(isNullableScalar(v) || v === true || v === false)) return `recipe.${key}`;
   }
   return null;
 }
 
-/** Why this isn't a metadata.json index, naming the photo and field, or null if it is one. */
+/**
+ * Why this isn't a metadata.json index, naming the photo and field, or null if it is one.
+ * Every isolate pays for this on its first read. With Object.entries in the two
+ * loops it took 1.68 ms of a cold process, with for...in 0.66 ms (medians of 40,
+ * 165 records, 2026-12-26), so `/photos/query.json?q=red+car` went over its CPU ceiling.
+ */
 export function photoIndexProblem(value: unknown): string | null {
   const r = asRecord(value);
   if (r === null) return "metadata.json is not an object of records";
-  for (const [stem, record] of Object.entries(r)) {
+  for (const stem in r) {
+    const record = r[stem];
     const field = photoRecordProblem(record);
     if (field === "") return `metadata.json: ${stem} is not an object, got ${JSON.stringify(record)}`;
     if (field !== null)
