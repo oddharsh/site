@@ -417,9 +417,10 @@ const PHOTO_PUBLIC_FIELDS = [
 // successful read is kept, so a transient ASSETS failure costs one request its
 // answer instead of pinning an empty archive to the isolate. A metadata.json
 // that parses to the wrong shape is a build bug, not a failed read: the build
-// refuses to ship one (photoIndexProblem), and the read below throws naming the
-// photo and field. Until 2026-12-26 it answered {}, so one odd record blanked
-// search and filters for every photo with nothing in the logs.
+// refuses to ship one (photoIndexProblem), so the read below trusts the file.
+// Checking all 165 records again on each isolate's first read, as #2346 did,
+// took /photos/query.json?q=red+car from about 14.3 to 16.6 ms on CI's CPU gate
+// (medians of main's runs, 2026-12-26).
 type PhotoSemantics = Record<string, { terms?: unknown }>;
 let _photoMetadata: PhotoIndexMap | undefined;
 let _photoSemantics: PhotoSemantics | undefined;
@@ -455,9 +456,7 @@ function photoRecordProblem(value: unknown): string | null {
 
 /**
  * Why this isn't a metadata.json index, naming the photo and field, or null if it is one.
- * Every isolate pays for this on its first read. With Object.entries in the two
- * loops it took 1.68 ms of a cold process, with for...in 0.66 ms (medians of 40,
- * 165 records, 2026-12-26), so `/photos/query.json?q=red+car` went over its CPU ceiling.
+ * Only the build calls this (tools/build/photos.ts), on the file it is about to ship.
  */
 export function photoIndexProblem(value: unknown): string | null {
   const r = asRecord(value);
@@ -472,11 +471,6 @@ export function photoIndexProblem(value: unknown): string | null {
   return null;
 }
 
-function assertPhotoIndex(value: unknown): asserts value is PhotoIndexMap {
-  const problem = photoIndexProblem(value);
-  if (problem !== null) throw new Error(problem);
-}
-
 function isPhotoSemantics(value: unknown): value is PhotoSemantics {
   const r = asRecord(value);
   return r !== null && Object.values(r).every((entry) => asRecord(entry) !== null);
@@ -486,8 +480,8 @@ async function readPhotoMetadata(env): Promise<PhotoIndexMap> {
   if (_photoMetadata) return _photoMetadata;
   const value = await readStaticPhotoJson(env, "images/metadata.json");
   if (value === undefined) return {};
-  assertPhotoIndex(value);
-  return (_photoMetadata = value);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the build ran photoIndexProblem on this same file and ships none that fails it
+  return (_photoMetadata = value as PhotoIndexMap);
 }
 
 async function readPhotoSemantics(env): Promise<PhotoSemantics | null> {

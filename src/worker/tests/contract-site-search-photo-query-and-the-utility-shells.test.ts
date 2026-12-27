@@ -89,19 +89,15 @@ test("photoCount says what an unfiltered photo query reports as total, on the re
   assert.equal((await queryPhotos(missing(), { limit: 1 })).total, 0);
 });
 
-test("one metadata.json record of the wrong shape names itself instead of emptying the archive", async () => {
-  const withBad = (bad: unknown) => {
-    _resetPhotoCaches();
-    return {
-      ASSETS: staticAssets({ "/images/metadata.json": { A: { camera: "X-T50", size: 2048 }, B: bad }, "/images/alt.json": {}, "/images/hashes.json": {} }),
-    };
-  };
-  await assert.rejects(queryPhotos(withBad({ size: null }), { limit: 10 }), {
-    message: 'metadata.json: B has a size PhotoRecord doesn\'t allow, got {"size":null}; fix the photo pipeline that wrote it',
-  });
-  await assert.rejects(photoCount(withBad({ recipe: { grain: ["weak"] } })), { message: /^metadata\.json: B has a recipe\.grain PhotoRecord/ });
-  await assert.rejects(photoCount(withBad("XT500001.jpg")), { message: 'metadata.json: B is not an object, got "XT500001.jpg"' });
-  assert.equal(await photoCount(withBad({ camera: "Leica", size: 4096 })), 2);
+test("the build's metadata.json check names the one record of the wrong shape", async () => {
+  const problemWith = (b: unknown) => photoIndexProblem({ A: { camera: "X-T50", size: 2048 }, B: b });
+  assert.equal(problemWith({ size: null }), 'metadata.json: B has a size PhotoRecord doesn\'t allow, got {"size":null}; fix the photo pipeline that wrote it');
+  assert.equal(
+    problemWith({ recipe: { grain: ["weak"] } }),
+    'metadata.json: B has a recipe.grain PhotoRecord doesn\'t allow, got {"recipe":{"grain":["weak"]}}; fix the photo pipeline that wrote it',
+  );
+  assert.equal(problemWith("XT500001.jpg"), 'metadata.json: B is not an object, got "XT500001.jpg"');
+  assert.equal(problemWith({ camera: "Leica", size: 4096 }), null);
   assert.equal(photoIndexProblem(JSON.parse(await readFile("public/images/metadata.json", "utf8"))), null);
 });
 
