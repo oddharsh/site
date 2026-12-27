@@ -1405,6 +1405,37 @@ bun run secret:version put <NAME>
 The versioned command avoids an immediate traffic change. The Cal rotation
 procedures above explain which outstanding links a rotation invalidates.
 
+### Back up the visitor counter
+
+The homepage count lives in one Durable Object, "homepage-visits" in
+aadhar-counter. Cloudflare can rewind it to any moment in the past 30 days. For
+anything older, or a lost namespace, keep a copy:
+
+```bash
+bun run counter:backup
+```
+
+It exports the object with cf into `~/Backups/aadhar.sh/counter`, and keeps
+the file only if its count is within 100 of the live site and no lower than the
+last backup. The count is in the file name. Run it monthly, and before any
+change to the `Counter` class or its namespace. It needs a workstation login
+(`bun run cf auth login`), because CI's token is read-only.
+
+It leaves out "coffee-ledger", the other object in that class, which holds
+guests' names and email addresses.
+
+**To restore**, put a floor under the count in `counter/src/counter.ts`, using
+the number from the newest file name:
+
+```ts
+let n = Math.max((await this.state.storage.get<number>("n")) || 0, 6669);
+```
+
+Merge and promote it. The first visit after the deploy stores the restored
+count, and then the floor can come out. cf has no import command, so this is
+the way back in. Rehearsed in workerd on 2026-12-27: an empty object and one
+damaged to 12 both continued at 6670, and one already at 7000 went to 7001.
+
 ### Files whose only consumer lives outside this repo
 
 Two files have zero inbound references in the tree, so a reference sweep reads
