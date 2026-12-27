@@ -60,9 +60,7 @@ test("a script body is hashed as its SOURCE bytes, undecoded", needsParser, asyn
   // which is what the browser hashes too. If HTMLRewriter ever started decoding,
   // every hash on a page containing `&amp;` in a script would silently move.
   const [withEntity] = (await scan(`<script>a &amp; b</script>`)).hashes;
-  const [literal] = (await scan(`<script>a &amp; b</script>`)).hashes;
   const [decoded] = (await scan(`<script>a & b</script>`)).hashes;
-  assert.equal(withEntity, literal);
   assert.notEqual(withEntity, decoded, "the entity must NOT be decoded before hashing");
 });
 

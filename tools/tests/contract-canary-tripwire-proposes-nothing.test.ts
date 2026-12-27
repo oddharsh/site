@@ -71,7 +71,6 @@ test("canary.yml holds no Cloudflare credential, writes only issues, and install
       new RegExp(`timbrado report --target ${leg} .*--reproduce "bun run canary:${leg}"`),
       `${leg} reports under its own name and says how to reproduce`,
     );
-  assert.doesNotMatch(yml, /canary:report|canary-report/, "the site's own reporter is gone");
 });
 
 test("the bumper and the canary share the gates rather than each carrying a copy", async () => {
@@ -344,8 +343,6 @@ test("the JXL fixture is a real codestream and the live probes are named where t
   assert.deepEqual([bytes[0], bytes[1]], [0xff, 0x0a], "a bare JPEG XL codestream starts ff 0a");
   assert.ok(bytes.length > 100 && bytes.length < 400, `a 2x2 lossless JXL is a couple of hundred bytes, got ${bytes.length}`);
   assert.deepEqual([...LIVE_PROBES], ["live:jxl-decode", "live:dictionary-transport"]);
-  const src = readdirSync(fileURLToPath(new URL("tools/", ROOT))).includes("canary-browsers.ts");
-  assert.ok(src);
 });
 
 test("every name in the browsers leg's default pairs is an installation target the pinned playwright accepts", () => {

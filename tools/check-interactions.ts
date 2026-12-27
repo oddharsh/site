@@ -4,6 +4,8 @@
 //
 //   bun run act:check                       # build, boot the site in bare workerd, operate everything
 //   bun run act:check -- --only /lwe/dac    # some pages
+//   bun run act:check -- --only /garage/horizon --control san-go   # one page, the controls whose key holds this
+//   bun run act:check -- --shard 1/3        # a third of the pages, weighed by the controls each serves
 //   bun run act:check -- --list             # count the controls and operate nothing
 //   bun run act:check -- --changed origin/main --sample 5   # pages the diff reaches, and 1 in 5 of the rest
 //                                           # (lib/browser-pages.ts picks them, as for browser:check)
@@ -52,15 +54,27 @@ import type { BrowserContext, CDPSession, Locator, Page } from "playwright-core"
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { changedPages } from "./lib/browser-pages.ts";
+import { changedPages, pageWeight, shardPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { overflows } from "./lib/browser-readings.ts";
 import { bootSite } from "./lib/workerd-boot.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const { values } = parseArgs({
-  options: { only: { type: "string" }, list: { type: "boolean" }, changed: { type: "string" }, sample: { type: "string" } },
+  options: {
+    only: { type: "string" },
+    control: { type: "string" },
+    shard: { type: "string" },
+    list: { type: "boolean" },
+    changed: { type: "string" },
+    sample: { type: "string" },
+  },
 });
+const part = values.shard?.match(/^([1-9]\d*)\/([1-9]\d*)$/);
+if (values.shard !== undefined && (!part || Number(part[1]) > Number(part[2]))) {
+  console.error(`act:check: --shard takes <i>/<n> with 1 <= i <= n, got ${values.shard}`);
+  process.exit(2);
+}
 
 /** One blocking task longer than this, under 4x throttle, is a stutter. */
 const SLOW_MS = 300;
@@ -105,6 +119,11 @@ const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${ro
 const only = values.only?.split(",");
 const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p) && (!only || only.includes(p)));
 const paths = values.changed === undefined ? every : await changedPages({ root, ref: values.changed, sample: values.sample, every, check: "act" });
+// shardPages fills the shards in order, so fewer pages than shards leaves the last ones none.
+if (part && Number(part[1]) > Math.max(1, paths.length)) {
+  console.log(`act:check: shard ${values.shard} holds none of the ${paths.length} page(s) picked; the other shards read them`);
+  process.exit(0);
+}
 
 declare global {
   var __act: { effects: string[]; longest: number; mark(): void };
@@ -661,13 +680,21 @@ async function controls(ctx: BrowserContext, base: string) {
   return blind;
 }
 
-async function sweep(ctx: BrowserContext, base: string) {
+/** This shard's pages, weighed on the documents the booted site serves. */
+async function mine(base: string): Promise<string[]> {
+  if (!part) return paths;
+  const weights = new Map<string, number>();
+  for (const path of paths) weights.set(path, pageWeight(await (await fetch(base + path)).text(), PER_PAGE));
+  return shardPages(weights, Number(part[1]), Number(part[2]));
+}
+
+async function sweep(ctx: BrowserContext, base: string, pages: readonly string[]) {
   const failures: string[] = [];
   const stale: string[] = [];
   const notes: string[] = [];
   const suspects: { path: string; control: Control; first: number }[] = [];
   let operated = 0;
-  const queue = [...paths];
+  const queue = [...pages];
   const worker = async () => {
     for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
       const arrive = async () => {
@@ -675,6 +702,11 @@ async function sweep(ctx: BrowserContext, base: string) {
         return { ...at, found: await controlsIn(at.page, "main") };
       };
       const first = await arrive();
+      const { control: wanted } = values;
+      if (wanted !== undefined) {
+        first.found = first.found.filter((c) => authoredKey(c.key).includes(wanted));
+        if (!first.found.length) failures.push(`FAIL  absent ${path}  no control's key holds "${wanted}"`);
+      }
       const { page, found } = first;
       if (values.list) {
         notes.push(`${String(found.length).padStart(3)}  ${path}`);
@@ -724,7 +756,8 @@ async function sweep(ctx: BrowserContext, base: string) {
       // counts as that button's effect, so an inert button reads alive now and
       // then: /garage/horizon's "Cut" did in 1 of 5 sweeps. That can hide a
       // dead button for a run; it must not call its allowance stale.
-      for (const [key, { allow }] of Object.entries(allowed)) {
+      // Under --control most of the page was never operated, so nothing is stale.
+      for (const [key, { allow }] of values.control === undefined ? Object.entries(allowed) : []) {
         for (const verdict of allow) {
           if (verdict !== "dead" && !used.has(`${key}\n${verdict}`)) stale.push(`${path}  ${key} is allowed ${verdict} and did not need it`);
         }
@@ -762,12 +795,13 @@ try {
       for (const line of blind) console.error(`act:check is BLIND. ${line}`);
       code = 2;
     } else {
-      const { failures, stale, notes, operated } = await sweep(ctx, base);
+      const pages = await mine(base);
+      const { failures, stale, notes, operated } = await sweep(ctx, base, pages);
       for (const line of notes) console.log(values.list ? line : `NOTE  ${line}`);
       for (const line of failures) console.log(line);
       for (const line of stale) console.log(`STALE ${line}: drop it from config/interaction-budget.json`);
       console.log(
-        `act:check: ${operated} control(s) operated on ${paths.length} pages at 390px, ${failures.length} failure(s), ${stale.length} stale exception(s); all fourteen planted controls read as planted.`,
+        `act:check: ${operated} control(s) operated on ${pages.length} pages at 390px${part ? ` (shard ${values.shard})` : ""}, ${failures.length} failure(s), ${stale.length} stale exception(s); all fourteen planted controls read as planted.`,
       );
       code = failures.length || stale.length ? 1 : 0;
     }

@@ -6,7 +6,7 @@
 // microformats-parser read those; the regex read nothing and reported the
 // hostname. These fixtures pin what lib/mf2.ts reads and what parseSource makes
 // of it, with a plain-text author kept as the control.
-import { assert, deferredContext, fakeD1, test, wmEnv, wmPost } from "../../../tools/tests/contract-shared.ts";
+import { assert, deferredContext, fakeD1, fastest, test, wmEnv, wmPost } from "../../../tools/tests/contract-shared.ts";
 import { parseSource, handleWebmention } from "../webmention.ts";
 import { parseMf2 } from "../lib/mf2.ts";
 import { renderInboxMail } from "../inbox.ts";
@@ -252,10 +252,9 @@ test("the parse is bounded on a hostile page", () => {
   // 60,000 unclosed divs: past the node cap and far past the depth cap, and deep
   // enough to overflow any walk that recursed once per open tag.
   const hostile = "<div>".repeat(60000) + '<article class="h-entry"><span class="p-author">late</span></article>';
-  const t0 = performance.now();
-  const p = parseSource(hostile, "https://mari.example/post", TARGET);
-  const ms = performance.now() - t0;
-  assert.equal(p.author, "mari.example", "the entry past the node cap is not read, and the floor holds");
+  let author = "";
+  const ms = fastest(2000, () => (author = parseSource(hostile, "https://mari.example/post", TARGET).author));
+  assert.equal(author, "mari.example", "the entry past the node cap is not read, and the floor holds");
   assert.ok(ms < 2000, `parsed in ${ms.toFixed(0)}ms`);
 
   const wide = `<article class="h-entry"><span class="p-author">${"x".repeat(50000)}</span></article>`;

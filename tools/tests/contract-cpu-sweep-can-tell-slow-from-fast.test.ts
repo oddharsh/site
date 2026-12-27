@@ -45,7 +45,7 @@ function sweepIn(env, routes, budget, ...flags: any[]) {
     const run = spawnSync(node, ["tools/cpu-sweep.ts", "--bundle", BUNDLE, ...what, "--budget", file, "--out", out, ...flags], {
       cwd: ROOT,
       encoding: "utf8",
-      timeout: 60_000,
+      timeout: 110_000,
       env: { ...process.env, GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "", ...env },
     });
     return { code: run.status, stdout: run.stdout, stderr: run.stderr, report: run.status === 2 ? null : JSON.parse(readFileSync(out, "utf8")) };

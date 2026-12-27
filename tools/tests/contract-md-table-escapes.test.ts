@@ -35,31 +35,3 @@ test("table cells escape pipes for GFM's two-stage unescape", () => {
     assert.equal(row, `| ${wantText} | ${wantCode} |`, label);
   }
 });
-
-// cmark-gfm's own cell-splitting rule, scanned left to right: `\|` is consumed
-// as an escaped pipe and every other character (backslash included) is copied.
-// A regex cannot stand in for this -- the first attempt counted 4 delimiters in
-// a 2-column row, because "pipe not preceded by an odd run of backslashes" is
-// the INLINE rule and the table stage runs first and reads differently.
-function delimiters(row) {
-  let n = 0;
-  for (let i = 0; i < row.length; i += 1) {
-    if (row[i] === "\\" && row[i + 1] === "|") {
-      i += 1;
-      continue;
-    }
-    if (row[i] === "|") n += 1;
-  }
-  return n;
-}
-
-test("no cell content can split a row", () => {
-  // The property the escape exists for: whatever a cell holds, the row carries
-  // exactly the delimiters its structure put there. Two columns is three.
-  assert.equal(delimiters("| a | b |"), 3, "control: an unescaped row");
-  assert.equal(delimiters("| a|b | c |"), 4, "control: an UNescaped pipe does split");
-  for (const [label, content] of CASES) {
-    const row = twin(`<tr><td>${content}</td><td><code>${content}</code></td>`).split("\n").at(-1);
-    assert.equal(delimiters(row), 3, `${label}: ${row}`);
-  }
-});

@@ -4,14 +4,9 @@
 // /<pre[^>]*>([\s\S]*?)<\/pre>/gi, which rescan to the end of the input from
 // every opener that has no closer: "<pre>" repeated 64,000 times took 3.6 s in
 // Node 26. The budget below is about 50x what the linear scan takes on 256 KB.
-import { assert, test } from "../../../tools/tests/contract-shared.ts";
+import { assert, fastest, test } from "../../../tools/tests/contract-shared.ts";
 
 const BUDGET_MS = 250;
-const elapsed = (run: () => void) => {
-  const start = performance.now();
-  run();
-  return performance.now() - start;
-};
 
 // The regexes lensElements replaced, each given an inner group so the fuzz can
 // compare what a callback sees. Group 1 is the name wherever the closer repeats it.
@@ -95,7 +90,7 @@ test("lensText and lensMarkdown stay inside the budget on 256 KB of openers with
     const html = `<p>kept</p>${lead}${unit.repeat(Math.floor((256 * 1024) / unit.length))}`;
     let md = "";
     let text = "";
-    const ms = elapsed(() => {
+    const ms = fastest(BUDGET_MS, () => {
       md = lensMarkdown(html, "https://x.test/");
       text = lensText(html);
     });

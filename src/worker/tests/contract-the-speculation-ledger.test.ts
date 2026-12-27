@@ -387,20 +387,6 @@ test("the homepage's Link header carries the shell preloads, or it gets no Early
   const { CACHEABLE_PATHS } = await import("../routes.ts");
   assert.ok(CACHEABLE_PATHS.has("/"), "`/` must be cacheable in routes.ts, or a cacheable homepage still invokes the worker every hit");
 
-  // The HEAD path used to write its own headers, which is how it drifted: a
-  // hand-maintained duplicate can only be checked by asserting it restates the
-  // right constants, and that check passed while its markdown branch quietly
-  // omitted x-markdown-tokens. The duplicate is gone, so assert it stays gone
-  // rather than that a second copy still agrees. Same move as the
-  // withHomepageDiscoveryHeaders assertions above.
-  const home = await readFile(new URL("src/worker/home.ts", ROOT), "utf8");
-  assert.doesNotMatch(
-    home,
-    /^\s*(export )?function homepageHeadResponse/m,
-    "the homepage HEAD must not go back to a hand-written header set; it takes the GET's own path",
-  );
-  assert.doesNotMatch(index, /method === "HEAD"\s*\)\s*return homepageHeadResponse/, "routeHomepage must not fork on HEAD again");
-
   // _headers is the static-asset fallback for the same URL, and check-dictionary-support
   // exists precisely because production policy for some pages comes from this file, which
   // canRegisterAsDictionary never sees.

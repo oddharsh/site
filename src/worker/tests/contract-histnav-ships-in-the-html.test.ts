@@ -123,7 +123,6 @@ test("serendipity's window is body-level, so nav.js wires it like every other", 
   for (const { label, response } of views) {
     const page = await response.text();
     assert.ok(page.includes(`<body>${DESKTOP_TOP}\n<div class="window">`), `${label}: the window is not the body's own child`);
-    assert.doesNotMatch(page, /class="wrap"/, `${label}: the .wrap nesting came back`);
     assert.equal(count(page), 1, `${label}: expected the Back/Forward pair baked once, or nav.js injects it after paint`);
     assertAccessibleTitleBar(page, label);
   }

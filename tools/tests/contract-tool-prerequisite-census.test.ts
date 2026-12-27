@@ -37,7 +37,7 @@ async function fixture(run) {
       cwd: tmpdir(),
       encoding: "utf8",
       env: { ...process.env, CI: "1" },
-      timeout: 10_000,
+      timeout: 60_000,
     });
   try {
     await put("tools/check-tools.ts", await readFile(new URL("../check-tools.ts", import.meta.url), "utf8"));

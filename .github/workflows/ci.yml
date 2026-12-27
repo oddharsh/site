@@ -445,9 +445,9 @@ jobs:
       matrix:
         # Pull requests shard too: a diff that reached 90 checks spent 528 s on
         # baselines alone and hit the 15-minute limit twice on one runner
-        # (#2344, 2026-12-19), while each push shard runs every control in
-        # 487 to 653 s.
-        shard: ["1/2", "2/2"]
+        # (#2344, 2026-12-19). Four since 2026-12-26: the two shards of a push
+        # were the last jobs to finish, at 477 and 547 s.
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       # Depth 2: a pull request checks out its merge commit, whose first
       # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
@@ -568,11 +568,17 @@ jobs:
   # install) and continue-on-error on the same terms: a dead button is a
   # finding to fix, never a reason to hold up a release.
   act-check:
-    name: act check
+    name: act check (${{ matrix.shard }})
     if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    # Three shards since 2026-12-26, when a push read its 76 pages in one 274 s
+    # job. The split weighs each page by the controls its document serves.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       # Depth 2 for HEAD^1, as in browser-check.
       - name: Check out source
@@ -594,7 +600,7 @@ jobs:
       - name: Operate the controls
         env:
           PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
-        run: bun run act:check -- $PICK
+        run: bun run act:check -- --shard ${{ matrix.shard }} $PICK
 
   # The route oracle's `remote` rows (production R2 and KV content, the
   # signing secret) against the preview URL Workers Builds mints for the pull
