@@ -66,8 +66,9 @@
 //
 // THE GATE. --gate exits 1 when a route's median is over its ceiling: GATE_MS,
 // or the ceilingMs that config/cpu-budget.json allows it with a reason. An entry
-// for a route the sweep doesn't know fails too, and an entry whose route now
-// reads under STALE_MS is printed as stale, so the list only shrinks. CI runs it
+// for a route the sweep doesn't know fails too, and so does one whose route
+// answers 5xx. An entry whose route now reads under STALE_MS is printed as
+// stale, so the list only shrinks. CI runs it
 // with --gate, each failure an annotation on the run. Without --gate it prints,
 // writes .build/cpu-sweep.json and exits 0.
 //
@@ -267,6 +268,11 @@ if (values.one) {
       case "ratelimit":
         return { limit: async () => ({ success: true }) };
       case "do":
+        // cal asks the ledger in COUNTER which slots are held, and answers its
+        // error page when the ledger can't say. A 503 stub here timed that page
+        // as /coffee/slots.html from #1939 to 2026-12-26, at a third of the
+        // fragment's cost. The real class starts unseeded, as an empty one does.
+        if (name === "COUNTER") return memoryCounterNamespace();
         return {
           idFromName: () => ({}),
           idFromString: () => ({}),
@@ -293,6 +299,7 @@ if (values.one) {
   // on { ...env, BASE_PATH }, and with the bindings only behind the proxy,
   // /coffee/slots.html read env.BOOKINGS as undefined and threw. The proxy still
   // answers any other capitalised name, which is how a secret reads.
+  const { memoryCounterNamespace } = await import("./lib/memory-counter.ts");
   const { siteConfig } = await import("./lib/site-config.ts");
   const c = await siteConfig();
   const declared: Record<string, unknown> = { ASSETS, ...c.vars };
@@ -482,7 +489,11 @@ const rows = await pool(
 rows.sort((a, b) => b.ms - a.ms);
 const over = rows.filter((r) => r.ms > r.ceilingMs);
 const unknown = [...new Set([...Object.keys(budget.routes), ...Object.keys(budget.reference?.routes ?? {})])].filter((r) => !known.has(r));
-const stale = rows.filter((r) => budget.routes[r.route] && r.ms < STALE_MS);
+// An entry's ceiling was fit on the route's real answer, so a 5xx is the sweep
+// timing an error page. /coffee/slots.html did from 2026-12-01 to 12-26, and
+// read cheap enough that the stale note asked to drop its entry.
+const broken = rows.filter((r) => budget.routes[r.route] && r.status >= 500);
+const stale = rows.filter((r) => budget.routes[r.route] && r.ms < STALE_MS && !broken.includes(r));
 const noisy = floor * scale > FLOOR_MAX_MS;
 // How far this run's reference routes, scaled, read from their usual medians:
 // a runner slower or faster all over than its model's factor says. Only a
@@ -505,6 +516,7 @@ writeFileSync(
       inconclusive,
       unknown,
       stale: stale.map((r) => r.route),
+      broken: broken.map((r) => r.route),
       rows,
     },
     null,
@@ -521,7 +533,10 @@ const verdict = noisy
   : offModel && budget.reference
     ? `inconclusive: its ${ratios.length} reference routes read a median ${pct(drift)} off their usual EPYC 7763 ms (over ±${Math.round(budget.reference.drift * 100)}%), so this runner is off its model`
     : `${over.length} of ${rows.length} routes over their ceiling, against a ${(floor * scale).toFixed(2)} ms floor`;
+const brokenNote = (r: { route: string; status: number }) =>
+  `${r.route} answered ${r.status}, so this timed its error page: fix the route, or the binding stub in tools/cpu-sweep.ts it reads`;
 const notes = [
+  ...broken.map(brokenNote),
   ...unknown.map((r) => `config/cpu-budget.json names ${r}, which the sweep doesn't know`),
   ...stale.map((r) => `${r.route} reads ${r.ms.toFixed(2)} ms, under ${STALE_MS} ms, half the gate: drop its entry from config/cpu-budget.json`),
 ];
@@ -564,6 +579,7 @@ if (values.gate) {
         "error",
         `${r.route} read ${r.ms.toFixed(2)} ms, over ${budget.routes[r.route] ? `the ${r.ceilingMs} ms ceiling config/cpu-budget.json allows it` : `the ${GATE_MS} ms gate`}`,
       );
+  for (const r of broken) annotate("error", brokenNote(r));
   for (const r of unknown) annotate("error", `config/cpu-budget.json names ${r}, which the sweep doesn't know`);
 }
-process.exit(values.gate && ((judged && over.length) || unknown.length) ? 1 : 0);
+process.exit(values.gate && ((judged && over.length) || unknown.length || broken.length) ? 1 : 0);

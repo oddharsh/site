@@ -106,6 +106,26 @@ test("this CPU model's factor scales every reading, and an unknown allowlist ent
   assert.equal(code, 1, "an entry for a route the sweep doesn't know fails the gate");
 });
 
+// /coffee/slots.html answered 503 in the sweep from #1939 to 2026-12-26, because
+// the Durable Object stub couldn't speak for the coffee ledger, and the cheap
+// error page earned a note to drop its entry. /still reads under the stale line,
+// so at 200 it is stale and at 503 it is broken.
+test("--gate fails on a budgeted route that answers 5xx, and doesn't call its entry stale", () => {
+  const budget = atFactor(1, { "/still": { ceilingMs: 100, why: "the fixture's still" }, "/spin": { ceilingMs: 1000, why: "the fixture's spin" } });
+  const answering = (status: number) => {
+    const { report } = recording();
+    const rows = report.rows.map((r) => (r.route === "/still" ? { ...r, status } : r));
+    return sweepIn({ GITHUB_ACTIONS: "true" }, { replay: { ...report, rows } }, budget, "--gate");
+  };
+  const ok = answering(200);
+  assert.equal(ok.code, 0);
+  assert.deepEqual([ok.report.stale, ok.report.broken], [["/still"], []]);
+  const failed = answering(503);
+  assert.equal(failed.code, 1);
+  assert.deepEqual([failed.report.stale, failed.report.broken], [[], ["/still"]]);
+  assert.match(failed.stdout, /^::error title=CPU per route::\/still answered 503, so this timed its error page: /m);
+});
+
 test("--gate judges nothing on a CPU model with no factor, and says so", () => {
   const { code, stdout, report } = replayIn({ GITHUB_ACTIONS: "true" }, UNCALIBRATED, "--gate");
   assert.equal(report.calibration.calibrated, false);
