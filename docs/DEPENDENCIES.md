@@ -56,7 +56,7 @@ The judgment goes in [WHATS-NEW.md](WHATS-NEW.md): why upstream made the change,
 what it unlocks here, and a verdict. The `whats-new` skill writes an entry. Look
 hardest at changes to:
 
-- Cloudflare Workers, Wrangler, R2/KV/D1, Browser Run, or Workers Builds APIs;
+- Cloudflare Workers, cf, R2/KV/D1, Browser Run, or Workers Builds APIs;
 - bundle size, runtime compatibility, browser support, or performance budgets;
 - local photo tooling, metadata extraction, the image encoders (zenjpeg through
   `zenc`, and the system binaries `config/tools.json` declares), or CI behavior.
@@ -891,7 +891,7 @@ the reason, rather than written here with the caret quietly dropped.
   the `$workerd` override puts that on the root's workerd. Nothing on that path
   boots it: `--prebuilt` uploads bytes, and the startup check
   (`cf workers check`) is the one cf command that runs it. cf's bin is a node
-  script, so the wrapper runs it under node. Account tools also use the
+  script, so the wrapper runs it under node; gotcha 38 has what works under bun. Account tools also use the
   lockfile-pinned CLI via `tools/lib/cf.ts`, including `sql query`,
   `o11y issues`, and `builds workers`.
 

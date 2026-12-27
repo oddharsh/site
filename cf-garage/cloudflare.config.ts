@@ -1,33 +1,8 @@
-// cf-garage's Worker config: the demo Worker behind /garage/cf/*, in Wrangler's
-// experimental TypeScript format. tools/lib/build-output.ts bundles it, so it
-// has no wrangler.config.ts beside it (deleted 2026-12-07).
-//
-// It replaced `wrangler.toml` on 2026-08-23, the first config in this repo on
-// the new format. cf-garage went first because it was the cheapest place to be
-// wrong: a failure here costs a live demo, never the site.
-//
-// EVERY COMMAND THAT READS THIS FILE MUST PASS `--x-new-config` and run from
-// this directory, because `--config`/`-c` is refused alongside the flag and the
-// loader reads cloudflare.config.ts from the working directory (gotcha 41). The
-// flag was `hidden: true` in wrangler 4.124.0, and `@cloudflare/config`'s README
-// calls the format not yet stable for external use, so expect the shape to
-// move. Workers Builds deploys this Worker through .github/deploy-cf.sh with
-// WORKER_DIR=cf-garage (docs/MAINTENANCE.md, "Auxiliary Workers deploy
-// themselves"): tools/lib/build-output.ts bundles it in this repo and cf
-// publishes the tree with --prebuilt --provision=false, reading this file
-// through @cloudflare/config rather than wrangler. With wrangler, by hand:
-//
-//     cd cf-garage && bun x --no-install wrangler deploy --x-new-config
-//
-// The loader refuses bun ("cloudflare.config.ts loading is not supported on
-// Bun"), and only one door reaches it. Measured 2026-08-23 on wrangler 4.124.0:
-//
-//     bun x --no-install wrangler deploy --dry-run --x-new-config   loads, deploys
-//     bun ./node_modules/wrangler/bin/wrangler.js ... --x-new-config   REFUSED
-//
-// `bun x` and `bun run` resolve node_modules/.bin/wrangler, whose
-// `#!/usr/bin/env node` shebang hands the process to node. Only running
-// wrangler's entry FILE under bun puts bun in front of the loader (gotcha 38).
+// cf-garage's Worker config: the demo Worker behind /garage/cf/*.
+// tools/lib/build-output.ts bundles it and reads this file through
+// @cloudflare/config, and Workers Builds publishes it through
+// .github/deploy-cf.sh with WORKER_DIR=cf-garage (docs/MAINTENANCE.md,
+// "Auxiliary Workers deploy themselves").
 //
 // NOT EXPRESSIBLE, at no cost: `[dependencies_instrumentation] enabled = true`.
 // The new schema has no field for it and `unsafe` carries only `metadata` and

@@ -136,7 +136,7 @@ skips it.
 
 26. **`run_worker_first` caps at 100 RAW rows.** Duplicates count. The list is
     derived from `src/worker/routes.ts`; check for a covering wildcard before
-    adding a row. `wrangler deploy --dry-run` catches an over-cap config.
+    adding a row.
     Checked by: `src/worker/tests/contract-the-route-list-derives-every-route-list.test.ts`.
 
 27. **A red `github-advanced-security` check is usually Copilot's agent
@@ -210,25 +210,18 @@ skips it.
     Checked by: nothing (judgment).
 
 38. **Bun is the toolchain; node stays for cf, `cpu:sweep` and `test:node`.**
-    cf's bin is a node script. Wrangler, here until 2026-12-26, refused some
-    subcommands under bun, and miniflare's
-    `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
-    (oven-sh/bun#39247). The contract tests that dispatched through the
-    harness wrapped their body in `underNode()` until 2026-12-05, when they
-    moved to bare workerd (`bootWorker`) and to bun. Check support per
-    command, never per tool.
-    Wrangler's `createTestHarness()` hits the same bug: under bun it answers
-    every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
-    bun 1.4.4, node 26.13.1).
-    `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
-    bare workerd boot (tools/lib/workerd-boot.ts), `routes:check:remote` on
-    2026-12-05 for a preview URL, `test:workerd` for `workerd test`, and the
-    zstd and Temporal probes on 2026-12-05 (tools/lib/workerd-probe.ts); under
-    bun, the harness had made `browser:check` read the 503 as an unstyled page
-    and exit 2 (BLIND). The served diff `browser:check` and `act:check` run
-    under --changed, `tools/served-pages.ts` in a node child per checkout, left
-    on 2026-12-05 for two in-process workerd boots (`servedChange` in
-    tools/lib/browser-pages.ts).
+    cf's bin is a node script that declares `engines.node`. Measured on cf
+    1.4.0 under bun 1.5.0 (2026-12-26), against a local stand-in for the
+    Cloudflare API: `deploy --prebuilt` for 4 Workers, `workers versions
+    create --prebuilt` with the site's 3,070 asset files, and 8 account
+    commands sent the same requests as node. One metadata field differed, the
+    installed version of `amaro`, which bun reads correctly.
+    `cf workers check` is the exception, and it fails silently. It calls
+    Miniflare's `dispatchFetch`, which needs fetch to honour
+    `{ dispatcher }`; bun doesn't (oven-sh/bun#39247), so the call goes to the
+    real example.com, the Worker never starts, and the command exits 0 with a
+    1-sample profile where node records 35. Check support per command, never
+    per tool.
     `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
     Checked by: nothing (judgment).
 
@@ -243,12 +236,6 @@ skips it.
     under bash `${PIPESTATUS[0]}`. An empty array under bash 3.2 `-u` needs
     `${A+"${A[@]}"}`.
     Checked by: `tools/tests/contract-committed-shell-scripts-fail-loudly.test.ts`.
-
-41. **cf-garage, lwe-ask and lens-reader use wrangler's TypeScript config.**
-    Commands need `--x-new-config` and must run from the Worker's own
-    directory (`-c` is refused). `bun run --bun` in front of the config loader
-    is refused; the `.bin` shim runs node and works.
-    Checked by: nothing (fails loudly).
 
 42. **JSDoc type tags are inert in `.ts` files.** Write real annotations; a
     contract test fails on a JSDoc type tag in `.ts`.
@@ -345,12 +332,6 @@ skips it.
     rather than in a deploy.
     Checked by: `.github/install-bun.sh`, `tools/typecheck.ts`.
 
-53. **Wrangler's `--outfile` is a multipart upload, with a random boundary.**
-    Two byte-identical Workers can give different upload-file hashes. Compare
-    the named `index.js`, `index.js.map`, and `metadata` parts before blaming
-    a Bun or bundler change; keep public asset comparisons byte-for-byte.
-    Checked by: nothing (judgment).
-
 54. **A background CI step can weaken the gate without failing it.** Since
     2026-10-06 `validate` runs independent checks as Actions `background`
     steps. Two of the contract tests that read `.build/` skip ("needs a
@@ -373,9 +354,9 @@ skips it.
     that reports nothing new looks exactly like one that reads nothing.
     Checked by: `tools/build.ts`.
 
-56. **Top-level I/O in a lazily imported module works only while wrangler
-    inlines it.** Wrangler ships the Worker as one module. esbuild turns
-    `await import("./x.ts")` into an `__esm` initializer that runs inside the
+56. **Top-level I/O in a lazily imported module works only while the bundler
+    inlines it.** The Worker ships as one module. esbuild, wrangler's bundler,
+    turned `await import("./x.ts")` into an `__esm` initializer that ran inside the
     request, so `crypto.getRandomValues`, timers and `fetch` at the module's
     top level work. The same module runs in global scope when workerd loads
     it as its own module: `no_bundle`, `find_additional_modules`, a split
@@ -417,22 +398,6 @@ skips it.
     telemetry query`, grouped by `$metadata.trigger`), then profile the cold
     request in node with real KV values, the way `tools/cpu-sweep.ts` does.
     Checked by: nothing (how to measure).
-
-59. **Wrangler refuses to deploy beside `.cloudflare/output`, and a dry run
-    can't show it.** Since 4d90f32 (workers-sdk#16128, pinned in #1271),
-    `deploy`, `versions upload` and `preview` stop with "builds for the
-    Cloudflare CLI" when the working directory or the config's directory
-    holds `.cloudflare/output/v0/config.json`. `tools/gen-runtime-types.ts`
-    wrote exactly that in `cf-garage/` before every typecheck and lint, so a
-    workstation deploy of cf-garage after either was refused. Workers Builds
-    clones clean and never saw it. All three call sites skip the guard under
-    `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
-    with no credential instead: refused with the tree, and past the guard to
-    the API-token error without it. Since 2026-12-07 the script writes cf-garage's
-    types without `wrangler build`, so it writes no tree, and nothing here
-    builds or deploys with wrangler since 2026-12-26. A `bunx wrangler deploy`
-    beside that tree would still hit it.
-    Checked by: nothing (judgment).
 
 60. **An edge check that asserts an absence passes on any page that isn't
     production.** `infra:check`'s edge tier never asked who answered. On
@@ -1496,19 +1461,16 @@ skips it.
     kernel's placement.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
 
-128. **A Worker wrangler doesn't bundle keeps its source map only if the
-    file names it.** Since 2026-12-06 the build bundles the Worker itself
-    (Bun.build, then oxc) and wrangler uploads `.build/worker/index.js`
-    with `noBundle`. On that path the pinned wrangler's `loadSourceMaps`
-    has no bundle metadata, so `scanSourceMaps` reads the module's last
-    `//# sourceMappingURL=` comment and uploads nothing without it, with no
-    warning: the deploy is green and every Workers Logs frame points at
-    minified code. `--metafile` is ignored the same way, which is why
-    perf-budget and perf-snapshot read the build's own
-    `.build/worker/bundle-meta.json`. Two maps also have to become one:
-    Bun's maps the bundle to the modules and oxc's maps the minified file
-    to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
-    joins them, and a token it can't place is dropped rather than guessed.
+128. **Minifying the bundle leaves two source maps, and logs need one.** The
+    build bundles the Worker itself (Bun.build, then oxc). Bun's map takes the
+    bundle to the modules and oxc's takes the minified file to the bundle, so
+    `composeSourceMaps` in `tools/lib/worker-bundle.ts` joins them, and a
+    token it can't place is dropped rather than guessed. Uploading either map
+    alone deploys green and points every Workers Logs frame at the wrong code.
+    `tools/lib/build-output.ts` lists the joined map in the Build Output
+    manifest, and cf 1.4.0 uploads it from there whether or not the file ends
+    in `//# sourceMappingURL=` (measured 2026-12-26). Keep the comment:
+    whether Workers Logs reads it wasn't checked.
     Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
 
 129. **Identical documents don't mean identical serving.** paint:diff read
@@ -1523,7 +1485,7 @@ skips it.
     import leaves `.build/`, and the build stamps no commit or time into it.
     If paint-serve starts reading another path, add it to `SERVED`. The
     control `paint-diff-hashes-the-staged-worker` drops `.build/worker`, the
-    bundle wrangler uploads, from the hash.
+    bundle cf uploads, from the hash.
     Checked by: `tools/tests/contract-paint-diff-skips-only-identical-served-bytes.test.ts`.
 
 130. **A baseline validate already ran is a second run of the same proof.**
