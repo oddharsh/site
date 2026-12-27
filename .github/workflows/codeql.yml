@@ -83,6 +83,14 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # On the default branch the action keeps its database as the base a pull
+      # request scan would build on, and saves it to the Actions cache. Nothing
+      # here scans a pull request (see `on`), so nothing ever restored one: on
+      # 2026-12-26, 37 of them held 7.6 GB of the repository's 10 GB, and the
+      # cache evicts the least recently used entry of any workflow to make
+      # room. Drop this if a pull_request trigger returns.
+      CODEQL_OVERLAY_DATABASE_MODE: none
 
     strategy:
       fail-fast: false

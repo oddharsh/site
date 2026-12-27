@@ -1,20 +1,23 @@
 // ── test-inputs: a diff selects the test files that opened what it changed ──
 import { assert, test } from "./contract-shared.ts";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
   PRODUCERS,
   accesses,
   changeSince,
   entry,
+  fetchCommit,
   inertConfig,
   lockPackages,
   mapArtifact,
   packageOf,
   sample,
   select,
+  sharedMap,
+  sharedMapPath,
   snapshot,
   suiteCommand,
 } from "../test-inputs.ts";
@@ -497,5 +500,73 @@ test("test-inputs: a fetched artifact moves in only when it is the map alone", (
     assert.throws(() => mapArtifact(linked), /not test-inputs\.json alone/);
   } finally {
     for (const dir of [ok, extra, notMap, linked]) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: every worktree reads one shared map, fetched when it's missing or a day old", () => {
+  const top = mkdtempSync(join(tmpdir(), "test-inputs-shared-"));
+  const repo = join(top, "repo"),
+    linked = join(top, "linked");
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore" });
+  const DAY = 24 * 60 * 60 * 1000;
+  try {
+    mkdirSync(repo);
+    git("init", "--quiet");
+    git("commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "x");
+    git("worktree", "add", "--quiet", "--detach", linked);
+    const path = sharedMapPath(repo);
+    assert.equal(realpathSync(dirname(sharedMapPath(linked))), realpathSync(dirname(path)), "a linked worktree resolves to the main checkout's git dir");
+
+    const fetched: string[] = [];
+    const fetch = (out: string) => {
+      fetched.push(out);
+      writeFileSync(out, "{}");
+    };
+    const offline = () => {
+      throw new Error("offline");
+    };
+    assert.equal(sharedMap(path, offline), path);
+    assert.equal(existsSync(path), false, "a failed first fetch leaves no map, so the caller runs the whole suite");
+    sharedMap(path, fetch);
+    assert.deepEqual(fetched, [path], "a missing map is fetched");
+    const made = statSync(path).mtimeMs;
+    sharedMap(path, fetch, made + DAY - 1);
+    assert.equal(fetched.length, 1, "a map under a day old is reused");
+    sharedMap(path, offline, made + DAY);
+    assert.equal(readFileSync(path, "utf8"), "{}", "a failed refresh keeps the old map");
+    sharedMap(path, fetch, made + DAY);
+    assert.equal(fetched.length, 2, "a day-old map is fetched again");
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
+});
+
+test("test-inputs: fetching the map's commit cuts history only in a checkout that holds one commit", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "test-inputs-fetch-")));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const [up, full, cut, ci] = ["up", "full", "cut", "ci"].map((name) => join(dir, name));
+  try {
+    mkdirSync(up);
+    git(up, "init", "-q", "-b", "main");
+    git(up, "config", "uploadpack.allowAnySHA1InWant", "true");
+    for (const m of ["one", "two"]) git(up, "commit", "-q", "--allow-empty", "-m", m);
+    for (const clone of [full, cut]) git(dir, "clone", "-q", `file://${up}`, clone);
+    git(dir, "clone", "-q", "--depth=1", `file://${up}`, ci);
+    // A side branch fetched at depth 1 marks the whole clone shallow.
+    git(up, "checkout", "-q", "-b", "side");
+    git(up, "commit", "-q", "--allow-empty", "-m", "side");
+    git(cut, "fetch", "-q", "--depth=1", "origin", git(up, "rev-parse", "HEAD"));
+    assert.equal(git(cut, "rev-parse", "--is-shallow-repository"), "true");
+    git(up, "checkout", "-q", "main");
+    git(up, "commit", "-q", "--allow-empty", "-m", "three");
+    const commit = git(up, "rev-parse", "HEAD");
+    for (const clone of [full, cut, ci]) fetchCommit(clone, commit);
+    assert.equal(git(full, "rev-list", "--count", commit), "3");
+    assert.equal(git(full, "rev-parse", "--is-shallow-repository"), "false");
+    assert.equal(git(cut, "rev-list", "--count", commit), "3", "main keeps its history in a clone cut somewhere else");
+    assert.equal(git(ci, "rev-list", "--count", commit), "1");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

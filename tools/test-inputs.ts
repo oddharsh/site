@@ -17,7 +17,7 @@
 //   bun tools/test-inputs.ts trace --out map.json          Linux, strace on PATH
 //   bun tools/test-inputs.ts select --map map.json --why   files to run, one a line
 //   bun tools/test-inputs.ts run --map map.json            the suite, narrowed
-//   bun tools/test-inputs.ts run --map map.json --since-last-run
+//   bun tools/test-inputs.ts run --since-last-run          the local loop
 //   bun tools/test-inputs.ts run --map map.json --sample 5  and 1 in 5 of the files it would skip
 //
 // `run` is validate's suite step. With no map (a push to main restores none),
@@ -31,7 +31,9 @@
 // last saw green, and a red run reruns until it passes because the baseline
 // only moves on exit 0. The baseline is a git tree, so the diff compares
 // content where Vitest compares mtimes. With no baseline it falls back to the
-// map's commit. The map comes from `gh run download -n test-inputs`.
+// map's commit. With no `--map` it reads one map all of this repo's worktrees
+// share, in the common git dir, and fetches it when it's missing or a day old
+// (sharedMap below).
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
@@ -535,6 +537,73 @@ export function suiteCommand(script: string, files: string[] | null): string[] {
   return files ? [...argv, ...files.map((f) => `./${f}`)] : script.trim().split(/\s+/);
 }
 
+/**
+ * Where every worktree of this repo finds the map. The worktree's own
+ * test-inputs.json is gitignored, so a fresh worktree never had one and ran the
+ * whole suite: on 2026-12-26, 0 of 36 worktrees with dependencies held a map.
+ */
+export const sharedMapPath = (root: string) => resolve(root, gitAt(root, "rev-parse", "--git-common-dir").trim(), "test-inputs.json");
+
+/** The nightly trace runs once a day, so a map older than this has a successor. */
+const MAP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const GH_TIMEOUT_MS = 20_000;
+
+/**
+ * The shared map's path, fetched first when it's missing or a day old. A fetch
+ * that fails (offline, no gh) says so and keeps the old map; with none at all
+ * the caller runs the whole suite.
+ */
+export function sharedMap(path: string, fetch: (out: string) => void, now = Date.now()): string {
+  if (existsSync(path) && now - statSync(path).mtimeMs < MAP_MAX_AGE_MS) return path;
+  try {
+    fetch(path);
+  } catch (error) {
+    const [said] = (error instanceof Error ? error.message : String(error)).split("\n");
+    console.error(`test-inputs: couldn't fetch the input map (${said}); ${existsSync(path) ? "using the last one" : "`bun run test:map` retries"}`);
+  }
+  return path;
+}
+
+/**
+ * Download the newest map main traced into `out`.
+ * `gh run download -n test-inputs` alone takes the newest artifact of that
+ * name from any run, a fork PR's included, and unpacks whatever it holds
+ * into the checkout. So: main's own trace, by run id, into a temp dir,
+ * and only one regular file that parses as a map moves into place.
+ */
+function fetchMap(out: string) {
+  const gh = (...args: string[]) => execFileSync("gh", args, { cwd: ROOT, encoding: "utf8", timeout: GH_TIMEOUT_MS });
+  const runs: { databaseId: number; event: string }[] = JSON.parse(
+    gh("run", "list", "--workflow", "test-inputs.yml", "--branch", "main", "--status", "success", "--limit", "20", "--json", "databaseId,event"),
+  );
+  const run = runs.find((r) => r.event === "schedule" || r.event === "workflow_dispatch");
+  if (!run) throw new Error("no successful scheduled or dispatched test-inputs run on main");
+  const dir = mkdtempSync(join(tmpdir(), "test-inputs-map-"));
+  try {
+    gh("run", "download", String(run.databaseId), "-n", "test-inputs", "-D", dir);
+    const map = mapArtifact(dir);
+    // Two worktrees can fetch at once, so each writes its own partial file.
+    const partial = `${out}.${process.pid}.partial`;
+    copyFileSync(join(dir, "test-inputs.json"), partial);
+    renameSync(partial, out);
+    console.error(`test-inputs: map for ${map.commit.slice(0, 8)} from run ${run.databaseId}, in ${out}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Fetch one commit from origin. --depth=1 only in a checkout that holds one
+ * commit, as CI's does: anywhere else it writes .git/shallow, which cuts
+ * history at that commit for every worktree sharing the clone. It asks about
+ * HEAD because a clone can report itself shallow over an unrelated branch, as
+ * this repo's did on 2026-12-26, and still hold all of main.
+ */
+export function fetchCommit(root: string, commit: string) {
+  const onlyHead = gitAt(root, "rev-list", "--count", "--max-count=2", "HEAD").trim() === "1";
+  gitAt(root, "fetch", "--quiet", ...(onlyHead ? ["--depth=1"] : []), "--no-tags", "origin", commit);
+}
+
 /** The map at `path` with its commit fetched; null with a reason when it can't be read. */
 function loadMap(path: string | undefined): { map: InputMap } | { map: null; reason: string } {
   if (!path || !existsSync(path)) return { map: null, reason: "no input map" };
@@ -544,7 +613,7 @@ function loadMap(path: string | undefined): { map: InputMap } | { map: null; rea
   } catch {
     // CI checks out one commit; the map's is on main, a fetch away.
     try {
-      git("fetch", "--quiet", "--depth=1", "--no-tags", "origin", map.commit);
+      fetchCommit(ROOT, map.commit);
     } catch {
       return { map: null, reason: `the map's commit ${map.commit.slice(0, 8)} can't be fetched` };
     }
@@ -593,36 +662,14 @@ if (import.meta.main) {
     console.log(`traced ${Object.keys(files).length} entries in ${Math.round((Date.now() - started) / 1000)} s; ${always.length} always run:`);
     for (const [name, e] of always) console.log(`  ${name}: ${e.always}`);
   } else if (mode === "fetch") {
-    // `gh run download -n test-inputs` alone takes the newest artifact of that
-    // name from any run, a fork PR's included, and unpacks whatever it holds
-    // into the checkout. So: main's own trace, by run id, into a temp dir,
-    // and only one regular file that parses as a map moves into place.
-    const out = arg("--out") ?? "test-inputs.json";
-    const runs: { databaseId: number; event: string }[] = JSON.parse(
-      execFileSync(
-        "gh",
-        ["run", "list", "--workflow", "test-inputs.yml", "--branch", "main", "--status", "success", "--limit", "20", "--json", "databaseId,event"],
-        { encoding: "utf8" },
-      ),
-    );
-    const run = runs.find((r) => r.event === "schedule" || r.event === "workflow_dispatch");
-    if (!run) throw new Error("no successful scheduled or dispatched test-inputs run on main");
-    const dir = mkdtempSync(join(tmpdir(), "test-inputs-map-"));
-    try {
-      execFileSync("gh", ["run", "download", String(run.databaseId), "-n", "test-inputs", "-D", dir], { stdio: "inherit" });
-      const map = mapArtifact(dir);
-      copyFileSync(join(dir, "test-inputs.json"), `${out}.partial`);
-      renameSync(`${out}.partial`, out);
-      console.error(`test-inputs: map for ${map.commit.slice(0, 8)} from run ${run.databaseId}, in ${out}`);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    fetchMap(arg("--out") ?? sharedMapPath(ROOT));
   } else if (mode === "select" || mode === "run") {
-    const loaded = loadMap(arg("--map"));
+    const sinceLastRun = process.argv.includes("--since-last-run");
+    const loaded = loadMap(arg("--map") ?? (sinceLastRun ? sharedMap(sharedMapPath(ROOT), fetchMap) : undefined));
     const tests = testFiles();
     // Taken before the suite runs, so an edit made while it runs counts next time.
     const now: LastGreen = { tree: snapshot(ROOT), head: git("rev-parse", "HEAD").trim() };
-    const last = process.argv.includes("--since-last-run") ? lastGreen() : null;
+    const last = sinceLastRun ? lastGreen() : null;
     let selection: Selection, reason: string;
     if (last && last.tree === now.tree && last.head === now.head) {
       // Even the always-run files: nothing they can see in this repo moved.
@@ -647,7 +694,7 @@ if (import.meta.main) {
     const { run, skip, why } = selection;
     console.error(`test-inputs: ${reason}; running ${run.length} of ${tests.length} test files`);
     const green = () => {
-      if (process.argv.includes("--since-last-run")) writeFileSync(lastGreenPath(), JSON.stringify(now));
+      if (sinceLastRun) writeFileSync(lastGreenPath(), JSON.stringify(now));
     };
     if (mode === "select") {
       if (process.argv.includes("--why")) for (const t of run) console.error(`  ${t}: ${why[t]}`);
@@ -666,7 +713,7 @@ if (import.meta.main) {
     }
   } else {
     console.error(
-      "usage: bun tools/test-inputs.ts fetch [--out FILE] | trace --out FILE | select --map FILE [--why] [--since-last-run] [--sample N] | run --map FILE [--since-last-run] [--sample N]",
+      "usage: bun tools/test-inputs.ts fetch [--out FILE] | trace --out FILE | select [--map FILE] [--why] [--since-last-run] [--sample N] | run [--map FILE] [--since-last-run] [--sample N]",
     );
     process.exit(2);
   }

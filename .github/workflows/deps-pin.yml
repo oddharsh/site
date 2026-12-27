@@ -117,6 +117,7 @@ jobs:
       # chore/deps-* branches; main and production carry rulesets with zero
       # bypass actors.
       contents: read
+      checks: read # push-bot-branch.ts asks whether validate passed on the branch
     steps:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,6 +158,7 @@ jobs:
         if: env.SKIP != '1'
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
+          CHECKS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git checkout -B "$BRANCH"
@@ -164,11 +166,11 @@ jobs:
           # may touch, so anything else in the tree stays out of the commit.
           git add -u -- package.json bun.lock '*/package.json' lens-reader/bun.lock docs/DEPENDENCIES.md config/browser-image.json
           git -c core.hooksPath=/dev/null commit -m "$TITLE" -m "Opened by .github/workflows/deps-pin.yml."
-          git -c core.hooksPath=/dev/null push --force origin "$BRANCH"
+          bun tools/push-bot-branch.ts "$BRANCH"
 
           if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr edit "$BRANCH" --title "$TITLE" --body-file body.md
-            echo "PR already open for $BRANCH; the force-push updated it."
+            echo "PR already open for $BRANCH; its text now matches this run."
           else
             gh pr create --base main --head "$BRANCH" \
               --assignee oddharsh \

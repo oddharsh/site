@@ -79,7 +79,7 @@ validation used to propose runtime pins.
 
 | Command | Purpose |
 | --- | --- |
-| `bun run check:fast` | Local lint, format check, typecheck, and the contracts the edit since the last green run can reach (`tools/test-inputs.ts`); the whole suite with no `test-inputs.json`, which `bun run test:map` fetches |
+| `bun run check:fast` | Local lint, format check, typecheck, and the contracts the edit since the last green run can reach (`tools/test-inputs.ts`); the first run each day fetches the map of what each test reads into the git common dir, which all worktrees share, and `bun run test:map` fetches it by hand. With no map the whole suite runs |
 | `bun run build` | Produce `.build/`, including minified assets and readable twins |
 | `bun run perf-budget` | Check built size budgets |
 | `bun run derive:check` | Verify generated artifacts against their declared sources |
