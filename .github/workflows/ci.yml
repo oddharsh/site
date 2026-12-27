@@ -295,6 +295,15 @@ jobs:
         run: bun run typecheck
         background: true
 
+      # lens-reader is outside the workspace, so the root typecheck and suite
+      # skip it. Until 2026-12-26 nothing here ran either one, and #1586 shipped
+      # a `ratelimit-policy: "undefined"` that its typecheck reports.
+      - name: Typecheck and test the Reader Worker
+        id: reader
+        working-directory: lens-reader
+        run: bun install --frozen-lockfile && bun run typecheck && bun run test
+        background: true
+
       - name: Wait for timbrado's engine
         wait: engine
 

@@ -25,6 +25,9 @@ const workflow = JSON.parse(
 // everywhere else.
 const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json --sample 5";
 
+// lens-reader has its own install, so no root step typechecks or tests it.
+const READER = "bun install --frozen-lockfile && bun run typecheck && bun run test";
+
 test("only a pull request restores the map that narrows the suite, so main runs all of it", () => {
   const { steps } = workflow.jobs.validate;
   const restore = steps.findIndex((step) => String(step.uses ?? "").startsWith("actions/cache/restore@") && step.with?.path === "test-inputs.json");
@@ -178,9 +181,9 @@ test("background steps keep the three ordering edges and all join before the job
   assert.ok(built(at(SUITE)), "the suite must start after the build it reads");
   assert.ok(built(at("bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle")), "the route oracle loads the build's bundle");
 
-  // lint and typecheck both open with the generator; it finishes, once, first.
+  // lint and both typechecks open with the generator; it finishes, once, first.
   const gen = at("bun tools/gen-runtime-types.ts");
-  for (const run of ["bun run lint", "bun run typecheck"]) {
+  for (const run of ["bun run lint", "bun run typecheck", READER]) {
     const i = at(run);
     assert.ok(gen < i && (!steps[gen].background || waited(steps[gen].id, i)), `generate the runtime types before \`${run}\` races to`);
   }

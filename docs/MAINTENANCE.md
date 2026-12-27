@@ -139,8 +139,8 @@ The procedures moved to the [rotate-secret skill](../.claude/skills/rotate-secre
 
 1. [CI](../.github/workflows/ci.yml) runs one required job, `validate`: lint,
    typecheck, the build with its performance budget, `derive:check`, the local
-   route oracle, the bun contract suite, and Cal's tests. Cal and Serendipity
-   ship inside the site Worker. [Photos](../.github/workflows/photos.yml) runs
+   route oracle, the bun contract suite, Cal's tests, and the Reader Worker's
+   typecheck and tests. Cal and Serendipity ship inside the site Worker. [Photos](../.github/workflows/photos.yml) runs
    zenc's tests and the histogram reproduction only on PRs that touch photo
    code, tiers, `rust-toolchain.toml` or `.cargo/`. `infra:check`, `checkpoints:check`, the osv scan and the
    auxiliary Worker dry-runs are workstation commands now.
