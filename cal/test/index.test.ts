@@ -496,6 +496,7 @@ describe("book → approve / decline lifecycle", () => {
     const { body } = guestMail();
     expect(body.to).toEqual(["gus@x.dev"]);
     expect(body.subject).toContain("updated:");
+    expect(body.html).toContain("is unchanged, and the spot is");
     const update = icsOf(guestMail());
     // same UID as the invite, so a client rewrites rather than adds …
     const uid = (t) => t.match(/UID:(.+)/)[1];
@@ -676,6 +677,12 @@ describe("book → approve / decline lifecycle", () => {
         .replace(/\.\d{3}/, "");
     expect(update).toContain(`DTSTART:${fmt(target.start)}`);
     expect(icsOf(hostMail())).toContain(`DTSTART:${fmt(target.start)}`);
+    // The words have to say it moved: the .ics rewrites the entry silently.
+    expect(guestMail().body.subject).toStartWith("moved: ");
+    expect(guestMail().body.html).toContain("the coffee moved to <strong>");
+    expect(guestMail().body.html).not.toContain("is unchanged");
+    expect(hostMail().body.subject).toBe(`moved: Ash, ${hostMail().body.subject.split(", ").slice(1).join(", ")}`);
+    expect(hostMail().body.html).toContain(", moved.</p>");
   });
 
   it("refuses a slot that is not open, and changes nothing", async () => {

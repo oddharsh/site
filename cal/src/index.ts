@@ -455,7 +455,7 @@ async function route_reschedule_save(req, env, ctx) {
 
   const mailed = moved.status === "confirmed";
   if (mailed) {
-    ctx.waitUntil(mailBooking(env, moved, "updated", await hostLinks(req, env, id)));
+    ctx.waitUntil(mailBooking(env, moved, "moved", await hostLinks(req, env, id)));
   }
   // Both slots changed state, so the cached index is wrong in two directions.
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env)));
