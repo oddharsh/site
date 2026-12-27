@@ -43,6 +43,9 @@
 .pqc-bars .v{font-family:var(--font-mono);font-size:var(--text-micro);color:#4a5870;white-space:nowrap}
 .pqc-read{margin:0;padding:2px 12px 10px;font-size:var(--text-micro);color:var(--slate-52)}
 .pqc-live-body{padding:8px 10px;font-family:var(--font-mono);font-size:var(--text-micro);color:#33455f;word-break:break-all;line-height:1.6}
+/* prose; holds the longest answer (2 lines, 3 on a phone) so it lands without pushing the page down */
+.pqc-kex{font-family:var(--font-ui);word-break:normal;min-height:calc(3.2em + 16px)}
+@media(max-width:620px){.pqc-kex{min-height:calc(4.8em + 16px)}}
 .pqc-live-body b{font-family:var(--font-ui)}
 .pqc-retired{border-left:3px solid var(--blue-40);background:var(--mist-96);padding:8px 10px;margin:0 0 14px}
 .pqc-retired p{margin:0}
@@ -70,6 +73,11 @@
 Negotiated TLS1.3 group: X25519MLKEM768
 Peer signature type:     ecdsa_secp256r1_sha256
 Certificate:             ecdsa-with-SHA256, P-256</code></pre>
+<p>That's my terminal. Your browser has to offer the hybrid group too, so here's what your own connection used, as <a href="/whoareyou">/whoareyou</a> reports it:</p>
+<div class="pqc-live">
+  <div class="pqc-live-head">Your connection's key exchange</div>
+  <div class="pqc-live-body pqc-kex" id="pqc-kex">reading /whoareyou.json&hellip;</div>
+</div>
 <p>The <a class="term" data-t="key-agreement" href="https://en.wikipedia.org/wiki/Key-agreement_protocol" title="The step where two parties who share no secret yet create one together over an open network, then use it to encrypt what follows." rel="external">key agreement</a> is already post-quantum, while the certificate and handshake signature stay classical. Public <a class="term" data-t="certificate-authority" href="https://en.wikipedia.org/wiki/Certificate_authority" title="An organization browsers trust to issue certificates that vouch a public key belongs to a given website." rel="external">CAs</a> don't issue <a class="term" data-t="ml-dsa" href="https://csrc.nist.gov/pubs/fips/204/final" title="A post-quantum digital signature standard from NIST (FIPS 204), built on lattice math. Its keys and signatures are far larger than classical ones." rel="external">ML-DSA</a> certificates for the WebPKI yet. Cloudflare estimates that ML-DSA chains add about 14KB per handshake, so it's backing <a href="https://blog.cloudflare.com/ml-dsa-will-have-to-do/" target="_blank" rel="noopener">Merkle Tree Certificates</a> for browsers.</p>
 <p>Key agreement had to migrate early because of <strong><a class="term" data-t="harvest-now-decrypt-later" href="https://en.wikipedia.org/wiki/Harvest_now,_decrypt_later" title="An attack where encrypted traffic is recorded today and stored until a future quantum computer can decrypt it." rel="external">harvest now, decrypt later</a></strong>. An attacker who records today's ciphertext can decrypt it once a large enough quantum computer exists.</p>
 <p>Breaking a signature later works differently. If an attacker forges a 2026 signature in 2035, the request is already over and no server checks it.</p>
@@ -200,6 +208,23 @@ Certificate:             ecdsa-with-SHA256, P-256</code></pre>
 </div>
 
 <script>
+// Which key exchange this visitor's own connection used. The page is the same
+// bytes for everybody, so the answer comes from /whoareyou.json (never cached),
+// where src/worker/whoareyou.ts judges the group Cloudflare reported.
+(function(){
+  var kex = document.getElementById("pqc-kex");
+  if (!kex) return;
+  fetch("/whoareyou.json").then(function (r) { return r.json(); }).then(function (d) {
+    var k = d.keyExchange;
+    kex.textContent =
+      k.kind === "post-quantum" ? "Post-quantum. Your connection used " + k.group + ", so its keys don't rest on classical math alone." :
+      k.kind === "classical" ? "Classical. Cloudflare reports the group as " + k.group + ". Your browser may not offer X25519MLKEM768, or a proxy in between may have ended TLS for it." :
+      "Unknown. Cloudflare reported " + (k.group || "no group") + " for your connection, which doesn't say whether it was post-quantum.";
+  }).catch(function () {
+    kex.textContent = "Couldn't read your connection's key exchange from here.";
+  });
+})();
+
 (function(){
   // Measured with @noble/post-quantum 0.6.1 on an M3 Max under Node 26.
   // sign is the median of 5 runs of 300 signatures over this site's real
