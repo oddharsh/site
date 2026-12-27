@@ -67,7 +67,8 @@ export async function sendApprovalRequest(env, booking, approveUrl, declineUrl, 
 }
 
 // What happened to a confirmed booking, which decides both mails.
-export type BookingChange = "confirmed" | "updated" | "cancelled";
+// `updated` is a new spot at the same time; `moved` is a new time.
+export type BookingChange = "confirmed" | "updated" | "moved" | "cancelled";
 
 const firstName = (name: string) => name.split(" ")[0] || name;
 
@@ -105,10 +106,10 @@ export async function guestMail(env, booking, change: BookingChange) {
     }</p>
     <p>see you soon.<br>${esc(env.HOST_NAME)}</p>
   `
-      : change === "updated"
+      : change === "updated" || change === "moved"
         ? `
     <p>hi ${esc(first)},</p>
-    <p>small update: <strong>${esc(when)}</strong> is unchanged, and the spot is
+    <p>small update: ${change === "moved" ? `the coffee moved to <strong>${esc(when)}</strong>` : `<strong>${esc(when)}</strong> is unchanged`}, and the spot is
        <strong>${esc(booking.location || "still to come")}</strong>.</p>
     <p>your calendar entry should update itself from the attachment. no need to
        re-accept.</p>
@@ -176,7 +177,7 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
       above does not.
     </p>`;
   const html = `
-    <p><strong>${esc(name)}</strong> &lt;${esc(email)}&gt;${change === "updated" ? ", updated" : ""}.</p>
+    <p><strong>${esc(name)}</strong> &lt;${esc(email)}&gt;${change === "updated" || change === "moved" ? `, ${change}` : ""}.</p>
     <p><strong>when:</strong> ${esc(when)}<br>
        <strong>where:</strong> ${esc(location || "still to set")}</p>
     <blockquote style="border-left:3px solid #888;padding-left:.8em;margin-left:0;color:#333">
@@ -193,7 +194,7 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
         : `<p>the attached .ics adds this to your calendar as <em>your</em> event:
            you can move it, rename it or invite someone else, and none of that
            touches what ${esc(first)} is holding.
-           ${change === "updated" ? "adding it again updates the entry in place." : ""}</p>`
+           ${change === "updated" || change === "moved" ? "adding it again updates the entry in place." : ""}</p>`
     }
     ${manage}
   `;

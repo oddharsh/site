@@ -63,13 +63,12 @@ Measured 2026-12-26, one Worker fetching `http://example.com`:
 | 1.20261217.1 | origin's 404 | origin's 404 |
 | 1.20261223.1 | origin's 404 | the proxy's answer |
 
-**Try.** Every local boot inherits the shell's environment
-([`workerd-boot.ts:291`](../tools/lib/workerd-boot.ts)), so after #2388 a shell
-with a proxy set should change what `routes:check` talks to. I tested a bare
-Worker, not our config. The same default gives us
-a recorder: point it at a local proxy, run `routes:check`, and read every
-plain-HTTP URL and every HTTPS host the site's routes reach. Today that list
-comes from reading code.
+**Adopted.** `routes:check` boots workerd with a proxy that refuses every
+connection ([`DEAD_PROXY`](../tools/lib/workerd-boot.ts)), so no row can depend
+on an outside host. A recording proxy in its place counted 20 connections a run:
+16 to `cloudflare-dns.com` and 4 to `raw.githubusercontent.com`. All 442 rows
+pass the same way without them. The other local boots still inherit the shell's
+environment, so a shell with a proxy set changes what they talk to.
 
 ### cf stopped guessing for you
 

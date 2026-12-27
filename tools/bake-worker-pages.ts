@@ -14,9 +14,10 @@
 // step 5 minified its CSS literal. So every page baked here shipped with no
 // Markdown alternate link and no "Read this as Markdown" task while its twin
 // answered at `.md` (found 2026-09-30).
-// stands now, whatever any earlier step imported, and build.ts checks the
-// result (tools/lib/twin-links.ts). It was a child process until 2026-12-19;
-// a plain import() in build.ts's own registry fails that check on 26 pages.
+// A fresh module graph reads the staged tree as it stands now, whatever any
+// earlier step imported, and build.ts checks the result
+// (tools/lib/twin-links.ts). It was a child process until 2026-12-19; a plain
+// import() in build.ts's own registry fails that check on 26 pages.
 //
 //   bun tools/bake-worker-pages.ts [.build] [pages-dir]
 //
