@@ -286,6 +286,12 @@ for (const file of (await readdir(join(ROOT, "src/pages"), { recursive: true }))
   // is the path under test. Bun has no `caches`.
   const miss = { match: async () => undefined, put: async () => {} };
   (globalThis as { caches?: unknown }).caches ??= { default: miss, open: async () => miss };
+  // No network either: /garage/dyno/pulls.html read GitHub and /agent-ready read
+  // DNS over HTTPS on every run until 2026-12-26, so this check waited on both
+  // hosts and read different text when one was down.
+  (globalThis as { fetch: unknown }).fetch = async () => {
+    throw new TypeError("pages:check renders offline");
+  };
   const env = { ASSETS: content };
   const ctx = { waitUntil() {}, passThroughOnException() {} };
   const get = (path: string) => new Request(`https://aadhar.sh${path}`, { headers: { "accept": "text/html", "sec-fetch-dest": "document" } });
