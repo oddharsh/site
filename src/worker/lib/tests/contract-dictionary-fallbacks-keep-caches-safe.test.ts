@@ -42,7 +42,9 @@ function environment(brokenDelta?: "empty" | "zero-length" | "encoded") {
 
 async function serve(path: string, dictionary?: string, brokenDelta?: "empty" | "zero-length" | "encoded") {
   const env = environment(brokenDelta);
-  const request = new Request(`https://aadhar.sh${path}`, { headers: dictionary === undefined ? {} : { "available-dictionary": dictionary } });
+  const request = new Request(`https://aadhar.sh${path}`, {
+    headers: dictionary === undefined ? {} : { "accept-encoding": "br, dcz", "available-dictionary": dictionary },
+  });
   const response =
     path === shell ? await servePrecompressedShell(request, env, new URL(request.url)) : await serveStaticPage(request, env, new URL(request.url));
   return { response, body: await response.text(), asked: env.asked };
@@ -52,6 +54,30 @@ for (const [path, label] of [
   [shell, "shell"],
   [page, "page"],
 ] as const) {
+  test(`${label} requires an explicit client offer of dcz before looking up a delta`, async () => {
+    for (const [header, original, accepted] of [
+      ["br, dcb", undefined, false],
+      ["", undefined, false],
+      ["br, dcz;q=0.000, *", undefined, false],
+      ["br, xdcz, dcz;q=1.1", undefined, false],
+      ["br, gzip", "br, DCZ; q=0.5", true],
+      ["br, dcz", "br, dcb", false],
+      ["br, dcz", "", false],
+    ] as const) {
+      const env = environment();
+      const request = new Request(`https://aadhar.sh${path}`, { headers: { "available-dictionary": available(known), "accept-encoding": header } });
+      if (original !== undefined) Object.assign(request, { cf: { clientAcceptEncoding: original } });
+      const handler = path === shell ? servePrecompressedShell : serveStaticPage;
+      const response = await handler(request, env, new URL(request.url));
+      assert.equal(response.headers.get("content-encoding"), accepted ? "dcz" : "br");
+      assert.equal(
+        env.asked.some((name) => name.endsWith(".dcz")),
+        accepted,
+      );
+      assert.equal(await response.text(), `${label} ${accepted ? "delta" : "brotli"}`);
+    }
+  });
+
   test(`${label} fallbacks vary on dictionary and do not store unknown hashes at the CDN`, async () => {
     const plain = await serve(path);
     assert.equal(plain.body, `${label} brotli`);
@@ -84,7 +110,7 @@ for (const [path, label] of [
 test("a page revalidation preserves the unknown-hash cache policy on its 304", async () => {
   const env = environment();
   const request = new Request(`https://aadhar.sh${page}`, {
-    headers: { "available-dictionary": available(unknown), "if-none-match": 'W/"asset-br"' },
+    headers: { "accept-encoding": "br, dcz", "available-dictionary": available(unknown), "if-none-match": 'W/"asset-br"' },
   });
   const response = await serveStaticPage(request, env, new URL(request.url));
   assert.equal(response.status, 304);
