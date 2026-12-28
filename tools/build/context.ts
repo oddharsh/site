@@ -6,6 +6,7 @@ import { readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import { brotliCompress, brotliDecompressSync, constants as zlibConstants, zstdDecompressSync } from "node:zlib";
+import { transport } from "spokeshave/transport";
 import { DCZ_ZSTD_LEVEL } from "../../src/worker/lib/dictionary-names.ts";
 import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { sourceDigest } from "../lib/build-cache.ts";
@@ -59,11 +60,14 @@ export function resolveFromTools(spec: string): string {
 
 /** Creates the cached brotli q11 and zstd raw-dictionary encoders. */
 export function createEncoders(cache: BuildCache, runtime: string) {
+  // This is a checked-in encoder input, separate from the optional local
+  // build cache. Every hit decodes against the final staged bytes.
+  const frames = transport(readFileSync(new URL("../../config/shave.pack", import.meta.url)));
   const Q11 = {
-    name: `brotli ${createHash("sha256").update(compressQ11.toString()).digest("hex")} ${runtime}`,
+    name: `brotli ${frames.version} ${createHash("sha256").update(compressQ11.toString()).digest("hex")} ${runtime}`,
     keyOf: (bytes: Buffer) => [bytes],
     verify: (bytes: Buffer, out: Buffer) => brotliDecompressSync(out).equals(bytes),
-    encode: async ([bytes]: Buffer[]) => [await compressQ11(bytes)],
+    encode: async ([bytes]: Buffer[]) => [frames.twin(bytes) ?? (await compressQ11(bytes))],
   };
 
   const brotliQ11 = async (bytes: Buffer): Promise<Buffer> => (await cache.many([bytes], Q11))[0];
@@ -80,10 +84,16 @@ export function createEncoders(cache: BuildCache, runtime: string) {
   };
 
   const ZSTD = {
-    name: `zstd level${DCZ_ZSTD_LEVEL} raw-dictionary ${runtime}`,
+    name: `zstd ${frames.version} level${DCZ_ZSTD_LEVEL} raw-dictionary ${runtime}`,
     keyOf: ({ bytes, dictionary }: ZstdJob) => [digestOf(dictionary), bytes],
     verify: ({ bytes, dictionary }: ZstdJob, out: Buffer) => zstdDecompressSync(out, { dictionary }).equals(bytes),
-    encode: (jobs: ZstdJob[]) => zstdCompressDictionaryBatch(jobs),
+    encode: async (jobs: ZstdJob[]) => {
+      const hits = jobs.map((job) => frames.delta(job));
+      const missing = jobs.filter((_, i) => !hits[i]);
+      const encoded = await zstdCompressDictionaryBatch(missing);
+      let next = 0;
+      return hits.map((hit) => hit ?? encoded[next++]);
+    },
   };
 
   const zstdBatch = (jobs: ZstdJob[]): Promise<Buffer[]> => cache.many(jobs, ZSTD);

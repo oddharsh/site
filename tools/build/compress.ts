@@ -1,7 +1,11 @@
 // compress.ts — shell asset brotli q11 + dcz deltas (7), page brotli q11 + family &
 // per-page dcz deltas (8), JSON/XML compaction, and static text asset q11 twins.
+import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { brotliDecompressSync } from "node:zlib";
+import { moveField } from "spokeshave/transport";
+import type { Move } from "spokeshave/transport";
+import photoFields from "../../config/shave-fields.json";
 import type { ShellAsset } from "../../src/worker/lib/dictionary-names.ts";
 
 type PageSnapshot = { slug: string; tag: string; name: string };
@@ -339,6 +343,7 @@ export async function compactStagedData(out: string, io: BuildIO): Promise<void>
       const path = `${out}/public/${rel}`;
       const src = await readFile(path, "utf8");
       let compact: string;
+      let reordered = false;
       if (rel.endsWith(".json")) {
         let parsed: unknown;
         try {
@@ -347,10 +352,20 @@ export async function compactStagedData(out: string, io: BuildIO): Promise<void>
           return 0;
         }
         compact = JSON.stringify(parsed);
+        // Photo fields are read by key. Keep the order of photos and arrays.
+        const collection = rel === "images/metadata.json";
+        if (collection || /^images\/meta\/[^/]+\.json$/.test(rel)) {
+          const plans: Record<string, Move> = photoFields;
+          const move = plans[createHash("sha256").update(compact).digest("hex")];
+          if (move && move.collection === collection) {
+            compact = moveField(compact, move);
+            reordered = true;
+          }
+        }
       } else {
         compact = src.replace(/>\s+</g, "><").trim();
       }
-      if (compact.length < src.length) {
+      if (compact.length < src.length || (reordered && compact.length === src.length && compact !== src)) {
         await io.write(path, compact);
         return src.length - compact.length;
       }
