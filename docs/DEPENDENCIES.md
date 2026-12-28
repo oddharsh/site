@@ -891,7 +891,8 @@ the reason, rather than written here with the caret quietly dropped.
   the `$workerd` override puts that on the root's workerd. Nothing on that path
   boots it: `--prebuilt` uploads bytes, and the startup check
   (`cf workers check`) is the one cf command that runs it. cf's bin is a node
-  script, so the wrapper runs it under node; gotcha 38 has what works under bun. Account tools also use the
+  script that declares `engines.node`, and the wrapper runs it under bun; gotcha 38
+  has the measurements and the two calls that stay on node. Account tools also use the
   lockfile-pinned CLI via `tools/lib/cf.ts`, including `sql query`,
   `o11y issues`, and `builds workers`.
 

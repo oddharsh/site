@@ -186,7 +186,7 @@ export const BUN_WATCHES: Watch[] = [
     name: "fetch-honours-dispatcher",
     issue: "https://github.com/oven-sh/bun/issues/39247",
     landed:
-      "`fetch(url, { dispatcher })` calls the dispatcher's `dispatch()` under bun, which is what miniflare's `dispatchFetch()` relies on and the reason wrangler's harness hangs under bun (robobun's fix is oven-sh/bun#39250; this is the issue that decides whether node can leave `engines`)",
+      "`fetch(url, { dispatcher })` calls the dispatcher's `dispatch()` under bun, which is what miniflare's `dispatchFetch()` relies on and the reason `cf workers check` profiles an idle Worker under bun (robobun's fix is oven-sh/bun#39250; once it lands, drop `workers check` from needsNode in tools/lib/cf.ts)",
     measured:
       "2026-11-23, bun 1.4.5-canary.20261121.1+b15f513 (the pin) and 1.4.5-canary.20261122.1+25c4fca: dispatch() never called, ECONNREFUSED. Control: node 22.23.5 and 26.13.1 read landed: true",
     runtime: "bun",

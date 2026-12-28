@@ -247,7 +247,7 @@ bash .github/deploy-cf.sh workers versions create   # non-production branches
 
 The wrapper builds (`tools/build.ts`), lays out the Build Output tree
 (`tools/lib/build-output.ts`, which refuses a tree that leaves cf anything to
-create), and runs the pinned cf entrypoint under Node with `--prebuilt`. Keep the
+create), and runs the pinned cf entrypoint under Bun with `--prebuilt`. Keep the
 dashboard Build command empty to avoid building twice.
 For the auxiliary `cf-garage/` Worker, commands run from its directory with
 `--x-new-config`; its TypeScript config does not accept `-c`.

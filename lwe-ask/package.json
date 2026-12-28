@@ -6,7 +6,7 @@
   "$comment": "`deploy` runs cf from THIS directory, because the Worker config is cloudflare.config.ts (migrated from wrangler.toml with `cf migrate` on 2026-09-28) and cf loads the config in its working directory without walking up to the root's. `dev` boots bare workerd, which has no Workers AI or Vectorize, so it serves the captcha and not the answers; test those on the deployed Worker. `tail` runs cf's live tail by Worker name, which reads no config; cf's tail follows the Worker's observability sampling, which keeps every event here (no logs sampling rate is set, so it is 1).",
   "scripts": {
     "dev": "bun ../tools/dev.ts lwe-ask",
-    "deploy": "bun ../tools/lib/build-output.ts lwe-ask && node ../node_modules/cf/bin/cf deploy --prebuilt --provision=false",
+    "deploy": "bun ../tools/lib/build-output.ts lwe-ask && bun ../node_modules/cf/bin/cf deploy --prebuilt --provision=false",
     "tail": "bun ../tools/cf.ts observability tail --worker lwe-ask"
   }
 }

@@ -209,21 +209,25 @@ skips it.
     It validates no encoder option (oven-sh/bun#40490).
     Checked by: nothing (judgment).
 
-38. **Bun is the toolchain; node stays for cf, `cpu:sweep` and `test:node`.**
-    cf's bin is a node script that declares `engines.node`. Measured on cf
+38. **Bun is the toolchain; node stays for `test:node` and 3 measurements.**
+    They are `cpu:sweep` (V8, like workerd) and two cf calls. cf's bin is a node
+    script that declares `engines.node`, and publishing and account calls run
+    it under bun anyway since 2026-12-26. Measured on cf
     1.4.0 under bun 1.5.0 (2026-12-26), against a local stand-in for the
     Cloudflare API: `deploy --prebuilt` for 4 Workers, `workers versions
-    create --prebuilt` with the site's 3,070 asset files, and 8 account
+    create --prebuilt` with the site's 3,070 asset files, and 15 account
     commands sent the same requests as node. One metadata field differed, the
     installed version of `amaro`, which bun reads correctly.
     `cf workers check` is the exception, and it fails silently. It calls
     Miniflare's `dispatchFetch`, which needs fetch to honour
     `{ dispatcher }`; bun doesn't (oven-sh/bun#39247), so the call goes to the
     real example.com, the Worker never starts, and the command exits 0 with a
-    1-sample profile where node records 35. Check support per command, never
-    per tool.
-    `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
-    Checked by: nothing (judgment).
+    1-sample profile where node records 35. cf's upload dry run works, but
+    bun's zlib prints a gzip size about 1.8 KiB smaller, a step in
+    perf-history's `worker_gzip` that no change caused. `installedCfCommand` in
+    tools/lib/cf.ts sends both to node. Check support per command, never per
+    tool.
+    Checked by: `tools/tests/contract-the-cf-helper-reads-what-the-config-declares.test.ts`.
 
 39. **A dev server on your port may belong to another checkout.** Check the
     process's cwd (`lsof -a -p <pid> -d cwd`) before trusting a response, and

@@ -26,14 +26,25 @@ export const CF_ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "1c99acdb61415790
 
 const exec = promisify(execFile);
 
-// Resolved from this file, under node: cf's bin is a node script that
-// declares `engines.node`, so it never runs under whatever runtime is running.
+// Resolved from this file, so the caller's directory never picks the cf.
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const CF_ENTRY = join(REPO, "node_modules", "cf", "bin", "cf");
 
-/** [command, argv] for the tree's pinned cf under node. */
+// The two measurements stay on node (gotcha 38). `workers check` profiles an
+// idle Worker under bun and exits 0. A dry run prints the gzip size that
+// perf-history keeps, and bun's zlib reads about 1.8 KiB smaller.
+const needsNode = (args: string[]) =>
+  args.includes("--dry-run") ||
+  args
+    .filter((a) => !a.startsWith("-"))
+    .slice(0, 2)
+    .join(" ") === "workers check";
+
+/** [command, argv] for the tree's pinned cf: under bun, or node for a measurement. */
 export function installedCfCommand(args: string[] = []): [cmd: string, argv: string[]] {
-  return [process.versions.bun ? "node" : process.execPath, [CF_ENTRY, ...args]];
+  const running = process.versions.bun ? "bun" : "node";
+  const wanted = needsNode(args) ? "node" : "bun";
+  return [wanted === running ? process.execPath : wanted, [CF_ENTRY, ...args]];
 }
 
 export type CfCall = { path: string; flags: string[] };
