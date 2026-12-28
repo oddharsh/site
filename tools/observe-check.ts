@@ -19,7 +19,7 @@ import { promisify } from "node:util";
 import { analyticsRows, apiToken, CF_ACCOUNT, cf } from "./lib/cf.ts";
 import { redactCredentials } from "./lib/redact.ts";
 import { CADENCE_FRESH_HOURS, LEDGER_FRESH_HOURS, verdicts } from "./lib/observe-signals.ts";
-import type { Automation, Ingest, Policy, Reading, Route, Webhook } from "./lib/observe-signals.ts";
+import type { Automation, Ingest, Policy, Reading, Route, Starts, Webhook } from "./lib/observe-signals.ts";
 
 const exec = promisify(execFile);
 const SCRIPT = "aadhar-sh";
@@ -91,6 +91,24 @@ async function ingest(): Promise<Ingest> {
     let peak = { peakBytes: 0, peakDay: "none" };
     for (const [day, bytes] of byDay) if (bytes > peak.peakBytes) peak = { peakBytes: bytes, peakDay: day };
     return { kind: "read", ...peak };
+  } catch (e) {
+    return { kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+// Cold starts and GC in one read of the fetches (crons and RPC are left out, so
+// the share is of visitors' requests). `startupCpuTimeUs` is 0 on a warm
+// isolate, so the median weights those 0. The dialect refuses `quantile` and
+// `APPROX_QUANTILE`. The window stops at 14 days because a longer one is not
+// repeatable: on 2026-12-26 this query over 30 days answered 231,833 fetches
+// and then 343,830, the short answer missing everything before 12-07. Over 14
+// days, 7 variants of it agreed within 4 fetches of 144,846.
+async function starts(): Promise<Starts> {
+  const window = Math.min(days, 14);
+  const query = `SELECT COUNT(*) AS requests, countIf(startupCpuTimeUs > 0) AS cold, quantileExactWeighted(0.5)(startupCpuTimeUs, CASE WHEN startupCpuTimeUs > 0 THEN sampleInterval ELSE 0 END) AS p50, AVG(gcTimeUs) AS gc FROM events.workersInvocations WHERE scriptName = '${SCRIPT}' AND invocationType = 'fetch' AND timestamp >= NOW() - INTERVAL '${window}' DAY`;
+  try {
+    const [row] = await analyticsRows(query);
+    return { kind: "read", days: window, requests: Number(row.requests), cold: Number(row.cold), medianStartupUs: Number(row.p50), meanGcUs: Number(row.gc) };
   } catch (e) {
     return { kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) };
   }
@@ -184,7 +202,7 @@ async function github(): Promise<Reading> {
   }
 }
 
-const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh, ingested] = await Promise.all([
+const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh, ingested, started] = await Promise.all([
   apiToken().then(invocations, (e: unknown) => ({ invocations: unreadable(e), exceptions: unreadable(e) })),
   sqlCount("logs.workersLogs", "timestamp", `scriptName = '${SCRIPT}'`),
   exceptionIssues(),
@@ -194,9 +212,10 @@ const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh, ingested] = a
   sqlCount("events.analyticsEngine.aadhar_bot_ledger", "timestamp", "", LEDGER_FRESH_HOURS),
   github(),
   ingest(),
+  starts(),
 ]);
 
-const rows = verdicts({ days, ...inv, logs, issues, route: routes, github: gh, spans, perfProbe, botLedger, ingest: ingested });
+const rows = verdicts({ days, ...inv, logs, issues, route: routes, github: gh, spans, perfProbe, botLedger, ingest: ingested, starts: started });
 const width = Math.max(...rows.map((r) => r.signal.length));
 console.log(`observe:check, last ${days} days to ${now.toISOString()}`);
 for (const r of rows) console.log(`  ${r.verdict.padEnd(10)} ${r.signal.padEnd(width)}  ${r.detail}`);
