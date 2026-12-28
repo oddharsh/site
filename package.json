@@ -39,6 +39,7 @@
     "deps:audit": "bun audit",
     "secret:version": "bun tools/secret-version.ts",
     "cf": "bun tools/cf.ts",
+    "counter:backup": "bun tools/counter-backup.ts",
     "routes:check": "bun tools/check-routes-workerd.ts",
     "routes:check:remote": "bun tools/check-routes-preview.ts",
     "infra:check": "bun tools/check-infra.ts",
