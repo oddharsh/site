@@ -398,6 +398,7 @@ export function createRun(options) {
 
 
   var ACCESSORIES: RunItem[] = [
+    { label: "Page Properties", hint: "this document · timing, bytes, compression", kind: "accessory", accId: "properties", path: "", icon: "📄", build: buildProperties },
     { label: "Clock", hint: "the current time, ticking", kind: "accessory", accId: "clock", path: "", icon: "🕐", build: buildClock },
     { label: "Tip of the Day", hint: "did you know · a new tip each day", kind: "accessory", accId: "tips", path: "" }
   ];
@@ -408,6 +409,52 @@ export function createRun(options) {
   var SAVERS: RunItem[] = [
     { label: "3D Pipes", hint: "screen saver · sspipes.scr", kind: "saver", path: "" }
   ];
+  function buildProperties(body: HTMLElement) {
+    const entry = performance.getEntriesByType("navigation")[0];
+    if (!("PerformanceNavigationTiming" in window) || !(entry instanceof PerformanceNavigationTiming)) {
+      body.textContent = "Navigation timing is unavailable in this browser.";
+      return;
+    }
+    const panel = el('<div class="page-props"></div>');
+    const title = D.createElement("strong");
+    title.textContent = location.pathname;
+    panel.appendChild(title);
+    body.appendChild(panel);
+    function group(title: string) {
+      const field = D.createElement("fieldset"),
+        legend = D.createElement("legend"),
+        list = D.createElement("dl");
+      legend.textContent = title;
+      field.append(legend, list);
+      panel.appendChild(field);
+      return (label: string, value: string) => {
+        const term = D.createElement("dt"),
+          detail = D.createElement("dd");
+        term.textContent = label;
+        detail.textContent = value || "Unavailable";
+        list.append(term, detail);
+      };
+    }
+    const nav: PerformanceNavigationTiming & { activationStart?: number; contentEncoding?: string; finalResponseHeadersStart?: number } = entry;
+    const activation = nav.activationStart || 0;
+    const delivery = group("Document");
+    delivery("Delivery", activation ? "Prerendered" : nav.deliveryType || (nav.type === "navigate" ? "Navigation" : nav.type));
+    delivery("Protocol", nav.nextHopProtocol);
+    delivery("Encoding", nav.contentEncoding || "");
+    const bytes = (n: number) => (n > 0 ? n.toLocaleString() + " B" : "");
+    delivery("Encoded body", bytes(nav.encodedBodySize));
+    delivery("Decoded body", bytes(nav.decodedBodySize));
+    const timing = group("Original navigation");
+    const ms = (n: number) => (Number.isFinite(n) && n >= 0 ? n.toFixed(1) + " ms" : "");
+    const headers = nav.finalResponseHeadersStart || nav.responseStart;
+    timing("Before request", nav.requestStart ? ms(nav.requestStart) : "");
+    timing("Request wait", nav.requestStart && headers ? ms(headers - nav.requestStart) : "");
+    const worker = nav.serverTiming?.find((t) => t.name === "site");
+    if (worker) timing("Worker (within wait)", ms(worker.duration));
+    timing("Response download", headers && nav.responseEnd ? ms(nav.responseEnd - headers) : "");
+    const paint = performance.getEntriesByName("first-contentful-paint", "paint")[0];
+    timing(activation ? "Paint after activation" : "First contentful paint", paint ? ms(paint.startTime - activation) : "");
+  }
   function accFront(win) { front(win); }
   function openAccessory(id) {
     var a = ACCESSORIES.filter((x) => { return x.accId === id; })[0]; if (!a) return;
@@ -417,11 +464,17 @@ export function createRun(options) {
     var win = el('<div class="axp-acc"><div class="tb"><span class="ic" aria-hidden="true">' + a.icon + '</span><span class="t">' + a.label + '</span><button type="button" class="x" title="Close" aria-label="Close">✕</button></div><div class="bd"></div></div>');
     win.style.left = Math.max(8, Math.min(innerWidth - 200, 86 + n * 24)) + "px";
     win.style.top = Math.max(8, 64 + inset("sa-t") + n * 24) + "px";
+    win.setAttribute("role","dialog");
+    win.setAttribute("aria-label",a.label);
     D.body.appendChild(win);
     var bdFound = win.querySelector<HTMLElement & { _iv?: ReturnType<typeof setTimeout> }>(".bd");
     if (!bdFound) throw new Error("Accessory window is missing its body");
     var bd = bdFound;
     try { a.build(bd); } catch (e) { /* An accessory that throws while building opens an empty window rather than breaking the Run dialog. */ }
+    if (id === "properties") {
+      win.style.left = Math.max(4, (innerWidth - win.offsetWidth)/2) + "px";
+      win.style.top = Math.max(4, (innerHeight - 32 - win.offsetHeight)/2) + "px";
+    }
     accFront(win);
     var btn = el('<button class="axp-pin axp-acc-btn" title="' + a.hint + '"><span class="fav" aria-hidden="true">' + a.icon + '</span><span class="lbl">' + a.label + '</span></button>');
     var bar = D.getElementById("axp-taskbar"), spacer = D.getElementById("axp-spacer");

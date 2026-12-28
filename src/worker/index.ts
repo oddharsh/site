@@ -104,10 +104,17 @@ export class CachedPages extends WorkerEntrypoint<Env> {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (isEdgeCacheable(request, url) && ctx.exports?.CachedPages) {
-      return withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request));
-    }
-    return serveWorkerRequest(request, env, ctx, url);
+    // Measure outside CachedPages so a hit cannot replay its fill time.
+    const document = request.headers.get("sec-fetch-dest") === "document";
+    const start = document ? performance.now() : 0;
+    const response =
+      isEdgeCacheable(request, url) && ctx.exports?.CachedPages
+        ? withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request))
+        : await serveWorkerRequest(request, env, ctx, url);
+    if (!document || response.status !== 200 || !response.headers.get("content-type")?.startsWith("text/html")) return response;
+    const timed = new Response(response.body, response);
+    timed.headers.append("server-timing", `site;dur=${(performance.now() - start).toFixed(1)}`);
+    return timed;
   },
 
   async scheduled(event, env, ctx) {

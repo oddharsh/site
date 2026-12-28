@@ -49,3 +49,14 @@
 .axp-acc>.bd{padding:8px;background:var(--face)}
 .clk{text-align:center;padding:5px 12px}.clk-t{font-family:var(--font-mono);font-size:22pt;font-weight:bold;color:var(--slate-26);letter-spacing:1px}.clk-d{font-size:var(--text-micro);color:var(--slate-45);margin-top:3px;white-space:nowrap}
 .axp-acc.axp-dragging>.tb{cursor:grabbing}
+
+/* Page Properties is a Run accessory. Its timing covers the document only. */
+.axp-acc:has(.page-props){touch-action:auto;max-width:calc(100vw - 12px)}
+.axp-acc:has(.page-props)>.tb{touch-action:none}
+.axp-acc:has(.page-props)>.bd{overflow:auto;max-height:calc(100dvh - 100px)}
+.page-props{width:min(310px,calc(100vw - 42px));font:var(--text-ui) var(--font-ui);color:var(--ink);overflow-wrap:anywhere}
+.page-props strong{display:block;padding:5px 8px 9px}
+.page-props fieldset{margin:0 0 6px;min-width:0;border:1px solid var(--grey-70);border-radius:3px;padding:6px 10px 10px}
+.page-props legend{color:var(--luna-34);padding:0 4px}
+.page-props dl{display:grid;grid-template-columns:1fr minmax(0,44%);gap:6px;margin:3px 0}
+.page-props dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
