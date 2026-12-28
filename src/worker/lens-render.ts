@@ -177,7 +177,7 @@ const stripped = (html) =>
   stripTags(
     lensReplaceElements(
       lensReplaceElements(html, LENS_ELEMENTS.tallySkip, () => " "),
-      LENS_ELEMENTS.tallyComment,
+      LENS_ELEMENTS.comment,
       () => " ",
     ),
     " ",

@@ -123,7 +123,7 @@ export function renderScript(data: Data, picked: Set<string> | null = null) {
  *  runs it, so the browser checks only that there is a list to render. */
 export function parseData(json: string): Data {
   const data: unknown = JSON.parse(json);
-  if (!(data instanceof Object) || !Array.isArray(Reflect.get(data, "options"))) throw new Error("dotfiles-data: no options array");
+  if (!(data instanceof Object) || !("options" in data) || !Array.isArray(data.options)) throw new Error("dotfiles-data: no options array");
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the page's own data block; parsePageData in tools/gen-dotfiles.ts checks every field at build time
   return data as Data;
 }

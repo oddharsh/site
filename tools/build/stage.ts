@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { resolve, sep } from "node:path";
+import { minifyXml } from "spokeshave/shave";
 import { cloneTree } from "../lib/clone-tree.ts";
 import { clientEdgeDecl, clientEdgeMirror, GEOMETRY_MIRROR } from "./context.ts";
 import type { BuildIO } from "./context.ts";
@@ -67,14 +68,14 @@ export async function warmWasmTwins(out: string, twinHeadStart: (body: string | 
   }
 }
 
-/** Strips generator banners from icons/section-icons and minifies bimi.svg. */
+/** Minifies icons/section-icons and bimi.svg with `shave` (WASM). */
 export async function stripStagedSvgs(out: string, io: BuildIO): Promise<void> {
   const svgs = ["icons.svg", ...(await readdir(`${out}/public/section-icons`)).map((f) => `section-icons/${f}`)].filter((rel) => rel.endsWith(".svg"));
   const results = await Promise.all(
     svgs.map(async (rel) => {
       const path = `${out}/public/${rel}`;
       const src = await readFile(path, "utf8");
-      const trimmed = src.replace(/^(<svg\b[^>]*>)<!--[\s\S]*?-->/, "$1");
+      const trimmed = minifyXml(src);
       if (trimmed !== src) {
         await io.write(path, trimmed);
         return src.length - trimmed.length;
@@ -83,17 +84,12 @@ export async function stripStagedSvgs(out: string, io: BuildIO): Promise<void> {
     }),
   );
   const stripped = results.reduce((sum, n) => sum + n, 0);
-  console.log(`svg: generator comments stripped from ${svgs.length} files, ${stripped} bytes raw`);
+  console.log(`svg: minified ${svgs.length} files with shave, ${stripped} bytes raw saved`);
 
   const bimi = `${out}/public/bimi.svg`;
   const bimiSrc = await readFile(bimi, "utf8");
-  let bimiOut = bimiSrc;
-  for (let prev = ""; prev !== bimiOut;) {
-    prev = bimiOut;
-    bimiOut = bimiOut.replace(/<!--[\s\S]*?-->/g, "");
-  }
-  if (bimiOut.includes("<!--")) throw new Error("bimi.svg: an unterminated <!-- survived the comment strip");
-  bimiOut = bimiOut.replace(/>\s+</g, "><").trim();
+  const bimiOut = minifyXml(bimiSrc);
+  if (bimiOut.includes("<!--")) throw new Error("bimi.svg: an unterminated <!-- survived minification");
   if (!bimiOut.includes('baseProfile="tiny-ps"') || !bimiOut.includes("<title>")) {
     throw new Error("bimi.svg: minified copy lost the Tiny-PS profile or its <title>, which BIMI validators require");
   }

@@ -1688,3 +1688,40 @@ skips it.
     passed, then takes the observer's queued entries. Plant against an event
     that opens the window, never a delay.
     Checked by: `tools/check-browser.ts`.
+
+144. **An HTML comment regex that matches only `-->` misses `--!>` and trips
+    CodeQL `js/bad-tag-filter`.** The HTML5 comment-end-bang state closes a
+    comment on `--!>` as well as `-->`. In #2432 (2026-12-27), extracting
+    `documentTally`'s comment strip added `LENS_ELEMENTS.tallyComment` with
+    closer `/-->/g` right beside `LENS_ELEMENTS.comment` (`/-->|--!>/g`),
+    filing CodeQL alert #162 on merge, and two other Worker scans
+    (`webmention-send.ts`, `lib/mf2.ts`) carried the same gap. Reuse the
+    shared comment closer or spell every generic HTML comment closer
+    `--!?>` / `(?:-->|--!>)`. Literal marker regexes (`<!-- axp:shell -->`)
+    are unaffected.
+    Checked by: `tools/tests/contract-codeql-guards.test.ts`.
+
+145. **A computed property write (`obj[key] = domText`) collapses static taint
+    onto every property of `obj`.** In `src/pages/access/index.html`,
+    `n[key] = n.why.slice(...).trim()` wrote DOM text onto the node record
+    through a variable key. Because `key` is dynamic, CodeQL marked every
+    property of `n` tainted—including the numeric layout coordinates `n.x`
+    and `n.y`—and filed `js/xss-through-dom` (alert #160) at
+    `canvas.innerHTML` even after every text field and `n.status` (#2361)
+    were escaped. Assign named properties directly (`n.bet = val`,
+    `n.costs = val`, `n.blocker = val`) on DOM-populated records, and inspect
+    the SARIF `codeFlows` before guessing which field an alert traces.
+    Checked by: `tools/tests/contract-codeql-guards.test.ts`.
+
+146. **A root `bun audit` skips standalone lockfiles outside the workspace,
+    and pnpm-migrated lockfile entries can freeze transitive ranges.**
+    `lens-reader/` sits outside `package.json`'s `workspaces` on purpose, so
+    `bun run deps:audit` and `deps-pin.yml`'s `Audit` step read only the root
+    `bun.lock` while six `domutils` advisories (2 high, 4 moderate, Dependabot
+    alerts #27–#32) sat in `lens-reader/bun.lock`. In the same lockfile,
+    exact versions carried over from pnpm (`"domutils": "4.0.2"` inside
+    `css-select@7.0.0`'s metadata instead of npm's `"^4.0.2"`) caused
+    `bun audit fix` to report the upgrade as blocked until the lockfile was
+    re-resolved. Audit every tracked `bun.lock` (`--cwd lens-reader` as well
+    as root).
+    Checked by: `tools/tests/contract-bun-audit-covers-every-lockfile.test.ts`.

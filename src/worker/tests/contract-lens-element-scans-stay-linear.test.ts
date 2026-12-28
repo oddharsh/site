@@ -22,7 +22,6 @@ const ORIGINALS = {
   em: [/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, true],
   comment: [/<!--([\s\S]*?)(?:-->|--!>)/g, false],
   tallySkip: [/<(script|style|template|noscript)\b[^>]*>([\s\S]*?)<\/\1>/gi, true],
-  tallyComment: [/<!--([\s\S]*?)-->/g, false],
   textSkip: [/<(script|style|noscript|template|svg)([\s\S]*?)<\/\1>/gi, true],
   // markdownSkip's name ends where the tokenizer ends one (whitespace, a
   // solidus or the bracket) since 2026-12-01, so `<script-x>` and `</script-x>`
@@ -108,6 +107,11 @@ test("a <pre> loses its trailing newlines and keeps the ones inside", async () =
   assert.equal(lensMarkdown("", "https://x.test/"), "");
 });
 
+test("documentTally strips comments closed with --!> as well as -->", async () => {
+  const { documentTally } = await import("../lens-render.ts");
+  assert.equal(documentTally("<p>one<!-- hidden --!> two<!-- also hidden --> three</p>").words, 3);
+});
+
 test("lensJsonHead prints the head JSON.stringify prints, however deep the value nests", async () => {
   const { lensJsonHead } = await import("../lens-document.ts");
   const next = random(0x1d);
@@ -162,7 +166,7 @@ test("documentTally and lensNeed stay inside the budget on tags that never close
   for (const unit of ["<a ", "<script ", "<script>", "<!--", "<meta ", "<html "]) {
     const html = `<p>kept</p><xmp>${unit.repeat(Math.floor((256 * 1024) / unit.length))}</xmp>`;
     let links = -1;
-    const ms = elapsed(() => {
+    const ms = fastest(BUDGET_MS, () => {
       links = documentTally(html).links;
       lensNeed({ anatomy: { rawHtml: html } });
     });

@@ -53,7 +53,14 @@ type Interval = {
 
 export function trainFamilyDictionary(pages: readonly Uint8Array[], size: number): Buffer {
   // Dual 32-bit FNV-1a packed into a 53-bit safe integer key (27 + 26 bits).
-  const ids = new Map<number, number>();
+  // The input bounds the number of distinct keys. Linear probing avoids
+  // boxing millions of 53-bit keys. Slot zero means empty, IDs start at one
+  // in the table and at zero in the scoring arrays. Compare the full key.
+  const windows = pages.reduce((n, page) => n + Math.max(0, page.length - K + 1), 0);
+  const slots = new Uint32Array(2 ** Math.ceil(Math.log2(Math.max(2, windows * 1.25))));
+  const mask = slots.length - 1;
+  const keys = new Float64Array(windows);
+  let count = 0;
   const kmerIds = pages.map((page) => {
     const len = Math.max(0, page.length - K + 1);
     const out = new Uint32Array(len);
@@ -66,19 +73,20 @@ export function trainFamilyDictionary(pages: readonly Uint8Array[], size: number
         h2 = Math.imul(h2 ^ (b + j * 31), 2246822519);
       }
       const key = (h1 >>> 5) * 0x4000000 + (h2 >>> 6);
-      let id = ids.get(key);
-      if (id === undefined) {
-        id = ids.size;
-        ids.set(key, id);
+      let slot = ((h1 >>> 5) ^ (h2 >>> 6)) & mask;
+      while (slots[slot] && keys[slots[slot] - 1] !== key) slot = (slot + 1) & mask;
+      if (!slots[slot]) {
+        keys[count] = key;
+        slots[slot] = ++count;
       }
-      out[i] = id;
+      out[i] = slots[slot] - 1;
     }
     return out;
   });
 
   // A string earns (pages containing it - 1): a string in one page helps no other page.
-  const weight = new Float64Array(ids.size);
-  const stamp = new Int32Array(ids.size).fill(-1);
+  const weight = new Float64Array(count);
+  const stamp = new Int32Array(count).fill(-1);
   kmerIds.forEach((row, page) => {
     for (let i = 0; i < row.length; i++) {
       const id = row[i];
@@ -90,7 +98,7 @@ export function trainFamilyDictionary(pages: readonly Uint8Array[], size: number
   });
   for (let i = 0; i < weight.length; i++) weight[i] = weight[i] >= 2 ? weight[i] - 1 : 0;
 
-  const covered = new Uint8Array(ids.size);
+  const covered = new Uint8Array(count);
   stamp.fill(-1);
   let generation = 0;
 

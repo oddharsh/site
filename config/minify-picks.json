@@ -1,17 +1,17 @@
 {
   "dotfiles.js": {
     "pipeline": "swc>oxc",
-    "code_sha256": "dc00d9d9bfe1b648aa3c666099649c543fc642c9891a99f634045535b1e5f447",
+    "code_sha256": "3f422b479eaaa9275a21a94d2c3568ab0a42d704d86d4fced763ac9483e96c46",
     "module": true,
     "engines": {
       "swc": "1.16.22",
       "oxc": "0.159.0",
       "terser": "5.51.3"
     },
-    "renames": "- - - n n r a - o - t - n r r i - - - - - - - - - - - n - n r a o t - r r a o o i",
+    "renames": "t t t n n s - t - t - t n s s c t e t t o t t o t t t n t n s - - - t s s - o o c e t t t t t o",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 1488,
-    "brotli_pick": 1465
+    "brotli_oxc": 1486,
+    "brotli_pick": 1457
   },
   "garage/av2-decode.js": {
     "pipeline": "swc>oxc",
@@ -55,44 +55,43 @@
     "brotli_pick": 1091
   },
   "infotip.js": {
-    "pipeline": "oxc>terser",
+    "pipeline": "shave",
     "code_sha256": "3b4f4c6fd001269508d7257625da73e71adf72bccaef404d54cac99cec77b8df",
     "module": true,
     "engines": {
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "a - C - - - C - - - - - - - j - - - - - - - - - - - - - - - - a C - y - - - - - v i F - - - - - C - - - - - - - - - w - - - - - - - - - - - l - - - - - a - - - - - - - a - - - - - - a - - - - - - - - - - - - - C - - - - - - - - a - - b",
+    "renames": "- - o - - - o - - - - - T j - h - - - - d - - - - - - E - - - - - o - - - - s - - k - - - - - a - - - - - D - - - - l - - - - - - T - - - - o T - - s - - - - - - - - - - T j - - - - - - - - - - - - - - - - - - - - - - o - - - - - - - - - g - y",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 2752,
-    "brotli_pick": 2686
+    "brotli_pick": 2679
   },
   "lens-boot.js": {
-    "pipeline": "swc>oxc",
+    "pipeline": "shave",
     "code_sha256": "3ed9de4b7e81be4e254cb4b81031202b1d435f5b63e605358826620b3c00d118",
     "module": true,
     "engines": {
-      "swc": "1.16.22",
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "t r a e - a r o n t - t r l c t e o t e o n t t r r",
+    "renames": "e t n a - - - - e a - - - e a - - - e t a e n t e e e t",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 661,
-    "brotli_pick": 644
+    "brotli_pick": 637
   },
   "lens-browser.js": {
-    "pipeline": "oxc>terser",
+    "pipeline": "shave",
     "code_sha256": "08b0d0307d8481fe53504ff9733e77cc9a52d0595b716eb40549b3b650cd0fad",
     "module": true,
     "engines": {
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "- - - i - i - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - h - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - o",
+    "renames": "t - e - - - t u - - - - - e - - - d t t - e - u - t u - - - - e - - - t n d t t l t u - l t d t u - - e - t u - t - t u - - e - - t d t u t",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 3662,
-    "brotli_pick": 3600
+    "brotli_pick": 3591
   },
   "lens-delta.js": {
     "pipeline": "swc>oxc",
@@ -162,18 +161,17 @@
     "brotli_pick": 9877
   },
   "lens-reader.js": {
-    "pipeline": "swc>oxc",
+    "pipeline": "shave",
     "code_sha256": "fa75e6455be79b1331756ccfef202a69e9f2e8f1de75f215d25a309e9baba33f",
     "module": true,
     "engines": {
-      "swc": "1.16.22",
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "m - - - d l f u - o - c m - - c - m - - c s - - - s",
+    "renames": "t - - t e - t t e - - t e - - t t e t - l - t e l e d t e - t t d",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 2206,
-    "brotli_pick": 2168
+    "brotli_pick": 2171
   },
   "lens-readiness.js": {
     "pipeline": "swc>oxc",
@@ -256,17 +254,17 @@
     "brotli_pick": 12388
   },
   "lwe/ask.js": {
-    "pipeline": "swc",
+    "pipeline": "shave",
     "code_sha256": "230631ae0077e5fd9ee28ef9d1ba2b7473327dd9b70352ffc8b721e84033d4e3",
     "module": true,
     "engines": {
-      "swc": "1.16.22",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "o - a - k r b w - i x - - - h - v m n l - f - l o o - e o - a - o - s o - o o o o - r o o o - l o o o",
+    "renames": "o e r u h - n - d b - g - - - l t - - e r v - u o o e - o e r u o e - o e o o o o e - o o o e u o o o",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 2990,
-    "brotli_pick": 2941
+    "brotli_pick": 2939
   },
   "nav-pipes.js": {
     "pipeline": "swc",
@@ -295,17 +293,17 @@
     "brotli_pick": 5877
   },
   "nav-sound.js": {
-    "pipeline": "swc",
+    "pipeline": "shave",
     "code_sha256": "c7a8133a3642a31cb84d7bee32bdef36af57b6a3b7f93941c3ecc3c5a29e3612",
     "module": true,
     "engines": {
-      "swc": "1.16.22",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "- - a - - a - t - - - - - - - t - t - - - - - - - - a t a - i",
+    "renames": "- r n - r - - r - r - - r n - - - n - r n - - t - - - r n - t",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 483,
-    "brotli_pick": 478
+    "brotli_pick": 473
   },
   "nav-tips.js": {
     "pipeline": "oxc>terser",
@@ -321,31 +319,30 @@
     "brotli_pick": 2686
   },
   "nav-tray.js": {
-    "pipeline": "swc>oxc",
+    "pipeline": "shave",
     "code_sha256": "fa10ab47833bc43cda58ddd6704feccdf422ca57f7c69332ee683862ea228176",
     "module": true,
     "engines": {
-      "swc": "1.16.22",
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "t n o e - - r - - t t - - t n t t - t n o t n o t n o t t n t n - - - t o - t t e - - - t t o e t n e t t t n o e - - n",
+    "renames": "t o - r n - s - e t o - - - - t o - t o - t t o t o - t r n - - t r n - i t - r t o r - t t t o - r n t - t o t t t o t t t r r t",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 2098,
-    "brotli_pick": 2084
+    "brotli_pick": 2083
   },
   "nav.js": {
-    "pipeline": "oxc>terser",
+    "pipeline": "shave",
     "code_sha256": "bc3d764e4cd9ab7059b65bf7f40da1b1dba45796fcb65b15f7261afe47a7cb04",
     "module": true,
     "engines": {
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "t i - t s u r - - p - a d e b - t i d I t i - i - - - - - v - - - - i D - - - _ t i - t t t s i t - t t t - t - t - - B t - s o I t - O t i - - s u r j t t i - t t i - - t i - t W S i - t t i - i t t t i t s - t - s u r - t s - t o t - s t i t u t i - d - - X t t t i t i - t t - s u r - - p - i - d e b - $ t n d a e b - t p t - s u r - - p - a d t p $ b t t i - t - t i - s u r - - t i - t - X s u t t - s u t - r - - p - a d e t b - i n a s t i u t $ - p t i t t i t e V t - s u t s l u r r t t i - - p i i s t - s u u",
+    "renames": "t l - t s p - d o a - v h r e u m t l - t l t s t l f - t - b E - - W - t - - - - - - Y t l - t t t l - t - t t t - t - t - _ L t - s p - t B - t l - - s p - - t t l - t t l - - t l j t - G l - t t t t t t l t - t - s p - d t n M - s t - s t t t p t l - d o a t z n l t l - t t t - s p - d o a v r e u t - h l - h r e u K t l t a t - s p - d o a - v h t a t r e t t l - p d t l - t s p - d o t l - o a t p - t - s p t - i - d o a - v h r e t u m l t - f t l p t s o a t l t t l t l t t e V v h r f t l - s - t t t t - s p t t l n d s p p",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 5562,
-    "brotli_pick": 5374
+    "brotli_pick": 5386
   },
   "notepad.js": {
     "pipeline": "swc",
@@ -362,16 +359,16 @@
   },
   "photos-view.js": {
     "pipeline": "oxc>terser",
-    "code_sha256": "98de0da2921880bb64b33197df6cd232c1cdacc3816addfea42a446d236a1cb5",
+    "code_sha256": "5bd7cd63b274069c38333f6cb6377e720d7f5cab666a20194a6f08591593b86d",
     "module": true,
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.3"
     },
-    "renames": "n d s e l - t - c r a y O - n d s e E - - - - n - n n - n n - n n - n n n n n n n n - n n n n n n u - q m f - - - n - d s e n - n d s k n d s d - n n d d s e l - - t - n d s - n n - n d - n d n n d s n n n d - n n d d s e l - n n d s e d n d s e - d n s e l n n d s e l d s n n d e l n n - t s e - n d s e l - t - c r n n n d s n n d e d a n n d n d s - e l n d s A d n d s n d n d n n",
+    "renames": "s - n e p - h a c r m - - l s - n e L o - y u s T s s - s s - s s - s s s s s s s s - s s s s s s g - - j b H k - - s S - n e s - s - n - s - n - - s s - - n e p - - h a s - n - s s R s - - s - s s - n s s s - - s s - - n e p - s s - n e - s - n e - - s n e p s s - n e p - n s s - e p s s - j n e A s - - s s - s - n e p - h a c r s - e s s s - n s s - e - m s s - s - n - e p s - n - - s - n s - s - s s",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 3789,
-    "brotli_pick": 3766
+    "brotli_oxc": 3963,
+    "brotli_pick": 3918
   },
   "quiz.js": {
     "pipeline": "terser",
@@ -414,30 +411,29 @@
     "brotli_pick": 2852
   },
   "webmcp.js": {
-    "pipeline": "swc>oxc",
-    "code_sha256": "446be7135033d91b8b68023f04a3e0d184d5ce3bfdadc413c5aef76d64f6f8ff",
+    "pipeline": "shave",
+    "code_sha256": "0efb44b7fa6e66a6d0f74f26af130216900d98b21bf1fcff3c5b5056009cc695",
     "module": true,
     "engines": {
-      "swc": "1.16.22",
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "r - u e - - - - r - r - u - r r r - r r p d r e r - u i u e - - n r - e - - - r - u e - - - - - d n - l r r - - r r r - - e i r i - e r - e",
+    "renames": "t n - - e - a a a r a a a - - a r o c a r i c n - - - a - a r c t - r a r o c a r o c t a n - - e - - - - a a n o r a a r a r a i a a a r o r a r a r o c a a a a o c t a r o",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 2196,
-    "brotli_pick": 2178
+    "brotli_oxc": 2257,
+    "brotli_pick": 2230
   },
   "whoareyou.js": {
-    "pipeline": "oxc",
+    "pipeline": "shave",
     "code_sha256": "8573cdcd98c70cc651cb4eb196c9a50150e201d3d47a53a2ebc0d1306b3e8669",
     "module": true,
     "engines": {
-      "oxc": "0.159.0",
+      "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "n n - n l n i n u n n - _ - v a - r e - - - - n - n - n - s o - - v n i l n a n - l i u n - n - u r n - l e n - n - l n n - n - n",
+    "renames": "- o y o e o r o o - o - n i - o - - - - o o - o - l - - - - o - a o - o o - n i y o o - - - y o o - n i - o o - n o - n o",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 1173,
-    "brotli_pick": 1155
+    "brotli_pick": 1156
   }
 }

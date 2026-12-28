@@ -6,6 +6,7 @@ import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { minifySync } from "oxc-minify";
+import { minifyHtml as shaveHtml, renameCustomProperties } from "spokeshave/shave";
 import { censusFile, planRename, proveRename } from "../lib/class-names.ts";
 import { MINIFY_INPUT_DIR, minifiedStyles, minifyInput } from "../lib/client-assets.ts";
 import { NON_BLOCKING_PAGES, nonBlocking, nonBlockingPage } from "../lib/critical-css.ts";
@@ -13,8 +14,7 @@ import { spliceMinLiterals } from "../lib/css-literal.ts";
 import { hashClientAssets } from "../lib/hash-client-assets.ts";
 import { HTML_MARKERS } from "../lib/html-markers.ts";
 import { asList, asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
-import { minifyHtml } from "../lib/html-minify.ts";
-import { RESERVED, applyMangle, assertIntegrity, assertNoDynamicPropertyNames, planNames, pruneUnread, unresolved } from "../lib/mangle-custom-properties.ts";
+import { RESERVED } from "../lib/mangle-custom-properties.ts";
 import { hash8 } from "../lib/page-family.ts";
 import { repauseAfterFirstFold } from "../lib/parser-pause.ts";
 import { extractQuizData, quizBase, quizReference } from "../lib/quiz-data.ts";
@@ -83,7 +83,7 @@ export async function minifyHomepage(out: string, transformInlineHtmlBlocks: (so
   const srcPath = "/index.src.html";
   const banner = `<!-- minified at deploy; readable source: ${srcPath} -->\n`;
   const inlineMinified = transformInlineHtmlBlocks(staged, "src/pages/index.html");
-  const body = minifyHtml(inlineMinified);
+  const body = shaveHtml(inlineMinified);
   const min = banner + body;
   for (const [label, marker] of HTML_MARKERS) {
     if (!marker.test(min)) throw new Error("index.html: HTML minifier lost required marker " + label);
@@ -188,23 +188,10 @@ export async function mangleCustomProperties(out: string, shellRanked: ReadonlyS
     if (text !== null) staged0.set(rel, text);
   });
 
-  assertNoDynamicPropertyNames(staged0);
-
-  const pruned = pruneUnread(staged0, (rel) => rel.endsWith(".css"));
-  const before = pruned.files;
-  const danglingAt = (files: Map<string, string>) => [...unresolved(files)].sort().join(" ");
-  if (danglingAt(staged0) !== danglingAt(before)) throw new Error("mangle: pruning unread definitions changed the dangling var() set");
-
-  const map = planNames(before, shellRanked);
-  const after = new Map<string, string>();
-  for (const [rel, text] of before) after.set(rel, applyMangle(text, map));
-
-  assertIntegrity(before, after, map, 80);
-
-  const changed = [...after].filter(([rel, text]) => text !== staged0.get(rel));
-  await Promise.all(changed.map(([rel, text]) => io.write(`${out}/${rel}`, text)));
+  const { changed, map, dropped } = renameCustomProperties(staged0, shellRanked, 80);
+  await Promise.all([...changed].map(([rel, text]) => io.write(`${out}/${rel}`, text)));
   console.log(
-    `custom properties: ${pruned.dropped.length} unread definitions dropped, ${map.size} renamed across ${changed.length} staged files (${RESERVED.size} reserved for the DOM calls that name them)`,
+    `custom properties: ${dropped.length} unread definitions dropped, ${map.size} renamed across ${changed.size} staged files (${RESERVED.size} reserved for the DOM calls that name them)`,
   );
 }
 

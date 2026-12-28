@@ -36,6 +36,7 @@
 
 import { readFileSync } from "node:fs";
 import { Features, transform as transformCss } from "lightningcss";
+import { minifyCss as shaveCss } from "spokeshave/shave";
 
 // `@custom-media` (src/styles/custom-media.css) is resolved HERE, for every
 // stylesheet, by the one engine that already parses them all. Two flags do it:
@@ -111,6 +112,24 @@ export const parseCss = (filename: string, sourceText: string, { minify = false 
   for (const selector of new Set(tolerated)) {
     if (!out.includes(selector)) {
       throw new Error(`${filename}: Lightning CSS dropped the selector it could not parse (${selector}); it must be preserved verbatim`);
+    }
+  }
+  return out;
+};
+
+/** Minifies CSS with `shave` (WASM) using `src/styles/custom-media.css` and checks gotcha 82. */
+export const minifyCss = (filename: string, sourceText: string): string => {
+  let out: string;
+  try {
+    out = shaveCss(sourceText, { customMedia: CUSTOM_MEDIA });
+  } catch (error) {
+    throw new Error(`${filename}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
+  for (const [, value] of out.matchAll(ANIMATION_DECL)) {
+    if (carriesTimeline(value)) {
+      throw new Error(
+        `${filename}: \`animation: ${value.trim()}\` puts a timeline in the shorthand, which no engine parses, so the browser drops the declaration (gotcha 82). Write animation-name/-timing-function/-fill-mode as longhands beside animation-timeline; Lightning CSS only folds a full shorthand`,
+      );
     }
   }
   return out;
