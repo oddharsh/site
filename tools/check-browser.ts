@@ -376,24 +376,35 @@ async function confirmed(ctx: BrowserContext, url: string, widths: number[], max
     : first;
 }
 
-/** Every viewport this run reads gets its plants, so no reading is trusted that a plant didn't prove. */
+/**
+ * Every viewport this run reads gets its plants, so no reading is trusted that
+ * a plant didn't prove. Each entry of `plants` is its own load of /search and
+ * shares nothing with the next, so PARALLEL of them are read at once. One that
+ * misses beside others is read again alone and judged on that, as a shift is
+ * in the sweep: a busy machine can move a reading, and a broken one misses
+ * alone too.
+ */
 async function controls(browser: Browser, base: string) {
-  const blind: string[] = [];
   const url = `${base}/search`;
+  const plants: ((blind: string[]) => Promise<void>)[] = [];
+  const contexts: BrowserContext[] = [];
   for (const v of viewports) {
     const { at, widths, open } = VIEWPORTS[v];
     const ctx = await prepared(await open(browser), base);
-    const clean = await load(ctx, url, []);
-    if (!clean.styled)
-      blind.push(`the control page /search is unstyled in ${engine.name} at ${at}: its taskbar is not position: fixed, so no page was read as it ships`);
-    if (clean.shift > SHIFT_MAX || clean.intl.length || clean.csp.length || clean.errors.length)
-      blind.push(`the control page /search is not clean itself at ${at}: ${JSON.stringify(clean)}`);
+    contexts.push(ctx);
+    plants.push(async (blind) => {
+      const clean = await load(ctx, url, []);
+      if (!clean.styled)
+        blind.push(`the control page /search is unstyled in ${engine.name} at ${at}: its taskbar is not position: fixed, so no page was read as it ships`);
+      if (clean.shift > SHIFT_MAX || clean.intl.length || clean.csp.length || clean.errors.length)
+        blind.push(`the control page /search is not clean itself at ${at}: ${JSON.stringify(clean)}`);
+    });
     // Pushed in by the click's own pointerdown, so Chrome flags the shift
     // hadRecentInput on every run. A timer 300 ms after load landed on either
     // side of the 500 ms window under CI load (gotchas 102 and 143).
-    const shifted = !reads("shift")
-      ? null
-      : await load(
+    if (reads("shift"))
+      plants.push(async (blind) => {
+        const shifted = await load(
           ctx,
           url,
           [],
@@ -404,69 +415,91 @@ async function controls(browser: Browser, base: string) {
           },
           true,
         );
-    if (shifted && shifted.shift <= SHIFT_MAX) blind.push(`shift: a 300px block pushed in above /search's content read ${shifted.shift} at ${at}`);
-    const formatted = await load(ctx, url, [], () => void (1234).toLocaleString());
-    if (!formatted.intl.includes("toLocaleString")) blind.push(`intl: a number formatted on /search went uncounted at ${at}`);
-    const built = await load(ctx, url, [], () => {
-      new Intl.DateTimeFormat("en-US");
+        if (shifted.shift <= SHIFT_MAX) blind.push(`shift: a 300px block pushed in above /search's content read ${shifted.shift} at ${at}`);
+      });
+    // Four plants in one load: each is read by a name no other one makes.
+    plants.push(async (blind) => {
+      const four = await load(ctx, url, [], () => {
+        (1234).toLocaleString();
+        new Intl.DateTimeFormat("en-US");
+        setTimeout(() => {
+          throw new Error("planted");
+        }, 0);
+        document.querySelector("main")?.insertAdjacentHTML("beforeend", '<b onclick="void 0"></b>');
+      });
+      if (!four.intl.includes("toLocaleString")) blind.push(`intl: a number formatted on /search went uncounted at ${at}`);
+      if (!four.intl.includes("Intl.DateTimeFormat")) blind.push(`intl: an Intl.DateTimeFormat built on /search went uncounted at ${at}`);
+      if (!four.errors.some((e) => e.includes("planted"))) blind.push(`error: an exception thrown on /search went unreported at ${at}`);
+      if (reads("csp") && !four.csp.some((s) => s.startsWith("script-src-attr")))
+        blind.push(`csp: an inline onclick parsed into /search went unreported at ${at}`);
     });
-    if (!built.intl.includes("Intl.DateTimeFormat")) blind.push(`intl: an Intl.DateTimeFormat built on /search went uncounted at ${at}`);
-    const thrown = await load(ctx, url, [], () => {
-      setTimeout(() => {
-        throw new Error("planted");
-      }, 0);
-    });
-    if (!thrown.errors.some((e) => e.includes("planted"))) blind.push(`error: an exception thrown on /search went unreported at ${at}`);
-    const handler = !reads("csp")
-      ? null
-      : await load(ctx, url, [], () => document.querySelector("main")?.insertAdjacentHTML("beforeend", '<b onclick="void 0"></b>'));
-    if (handler && !handler.csp.some((s) => s.startsWith("script-src-attr"))) blind.push(`csp: an inline onclick parsed into /search went unreported at ${at}`);
     if (reads("csp")) {
       // The negative half: /search served with a report-only policy that
       // refuses every script, the shape Cloudflare's script monitor adds. Its
       // reports must reach the page (reported) and stay out of the csp reading.
-      await ctx.route(url, async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy-report-only": "script-src 'none'; connect-src 'none'" } });
+      // In its own context, since the route would hand the policy to every
+      // other load of /search in this one.
+      plants.push(async (blind) => {
+        const monitoredCtx = await prepared(await open(browser), base);
+        await monitoredCtx.route(url, async (route) => {
+          const response = await route.fetch();
+          await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy-report-only": "script-src 'none'; connect-src 'none'" } });
+        });
+        const monitored = await load(monitoredCtx, url, []);
+        await monitoredCtx.close();
+        if (!monitored.reported) blind.push(`csp: a report-only policy planted on /search raised no report at ${at}, so its skip went untested`);
+        if (monitored.csp.length) blind.push(`csp: a report-only policy planted on /search was counted as a failure at ${at}: ${monitored.csp.join("; ")}`);
       });
-      const monitored = await load(ctx, url, []);
-      await ctx.unroute(url);
-      if (!monitored.reported) blind.push(`csp: a report-only policy planted on /search raised no report at ${at}, so its skip went untested`);
-      if (monitored.csp.length) blind.push(`csp: a report-only policy planted on /search was counted as a failure at ${at}: ${monitored.csp.join("; ")}`);
     }
     if (widths.length) {
-      const widened = await load(ctx, url, widths, () => {
-        document.querySelector("main")?.insertAdjacentHTML("beforeend", '<div id="planted" style="width:600px;height:1px"></div>');
+      plants.push(async (blind) => {
+        const widened = await load(ctx, url, widths, () => {
+          document.querySelector("main")?.insertAdjacentHTML("beforeend", '<div id="planted" style="width:600px;height:1px"></div>');
+        });
+        for (const width of widths) {
+          if (!widened.scroll[width]?.some((line) => line.includes("div#planted")))
+            blind.push(`scroll: a 600px block planted in /search went unreported at ${width}px`);
+        }
       });
-      for (const width of widths) {
-        if (!widened.scroll[width]?.some((line) => line.includes("div#planted")))
-          blind.push(`scroll: a 600px block planted in /search went unreported at ${width}px`);
-      }
       // /garage/html-over-js before #1901: a grid item grown to 480px by its
       // content, inside a content-visibility section that clips it.
-      const clipped = await load(ctx, url, widths, () => {
-        document
-          .querySelector("main")
-          ?.insertAdjacentHTML(
-            "beforeend",
-            '<section style="content-visibility:auto"><div style="display:grid"><div><div style="min-width:480px"><button id="planted-cut" style="margin-left:400px">x</button></div></div></div></section>' +
-              '<div style="overflow-x:auto"><div style="width:480px"><button id="planted-reached" style="margin-left:400px">x</button></div></div>',
-          );
+      plants.push(async (blind) => {
+        const clipped = await load(ctx, url, widths, () => {
+          document
+            .querySelector("main")
+            ?.insertAdjacentHTML(
+              "beforeend",
+              '<section style="content-visibility:auto"><div style="display:grid"><div><div style="min-width:480px"><button id="planted-cut" style="margin-left:400px">x</button></div></div></div></section>' +
+                '<div style="overflow-x:auto"><div style="width:480px"><button id="planted-reached" style="margin-left:400px">x</button></div></div>',
+            );
+        });
+        for (const width of widths) {
+          const cut = clipped.cut[width] ?? [];
+          if (!cut.some((line) => line.includes("button#planted-cut")))
+            blind.push(`cut: a button in a clipped 480px grid item on /search went unreported at ${width}px`);
+          const others = cut.filter((line) => !line.includes("button#planted-cut"));
+          if (others.length) blind.push(`cut: /search reads controls cut off that are not, at ${width}px: ${others.join("; ")}`);
+          if (clipped.scroll[width]?.length)
+            blind.push(`scroll: the clipped grid item planted for cut was read as scroll at ${width}px: ${clipped.scroll[width].join("; ")}`);
+        }
+        if (clipped.shift > SHIFT_MAX || clipped.intl.length || clipped.csp.length || clipped.errors.length)
+          blind.push(`the plant for cut tripped another reading at ${at}: ${JSON.stringify(clipped)}`);
       });
-      for (const width of widths) {
-        const cut = clipped.cut[width] ?? [];
-        if (!cut.some((line) => line.includes("button#planted-cut")))
-          blind.push(`cut: a button in a clipped 480px grid item on /search went unreported at ${width}px`);
-        const others = cut.filter((line) => !line.includes("button#planted-cut"));
-        if (others.length) blind.push(`cut: /search reads controls cut off that are not, at ${width}px: ${others.join("; ")}`);
-        if (clipped.scroll[width]?.length)
-          blind.push(`scroll: the clipped grid item planted for cut was read as scroll at ${width}px: ${clipped.scroll[width].join("; ")}`);
-      }
-      if (clipped.shift > SHIFT_MAX || clipped.intl.length || clipped.csp.length || clipped.errors.length)
-        blind.push(`the plant for cut tripped another reading at ${at}: ${JSON.stringify(clipped)}`);
     }
-    await ctx.close();
   }
+  const queue = [...plants];
+  const missed: typeof plants = [];
+  const lane = async () => {
+    for (let plant = queue.shift(); plant; plant = queue.shift()) {
+      const beside: string[] = [];
+      await plant(beside);
+      if (beside.length) missed.push(plant);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, lane));
+  const blind: string[] = [];
+  for (const plant of missed) await plant(blind);
+  await Promise.all(contexts.map((ctx) => ctx.close()));
   return blind;
 }
 
