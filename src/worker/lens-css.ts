@@ -620,8 +620,10 @@ export const LENS_WAIT_CSS = `/*min*/
    unpainted until all three have parsed: one painted by halves dropped its text
    16px on 5 of 12 slow 4G loads (2026-12-26). LENS_DONE_CSS ends both. */
 .lx-panes { position:relative; }
+.lx-vs { position:relative; min-height:240px; }
 .lx-wait { position:absolute; inset:0; margin:0; overflow-wrap:anywhere; }
 .lx-wait ~ .lx-pane { visibility:hidden; }
+.lx-wait ~ .lx-vs-note, .lx-wait ~ .lx-vs-grid, .lx-wait ~ .lx-vs-headline { visibility:hidden; }
 /* The finished page scrolls and the waiting one is too short to, so its scrollbar is
    drawn from the start. Arriving with the panes, it narrowed the text by 16px. */
 #main { overflow-y:scroll; }
@@ -642,3 +644,6 @@ body { reading-flow:source-order; }
 /** Follows the last pane down the stream. A sheet rather than a :has() rule, so a
  *  browser without :has() drops the waiting line too. */
 export const LENS_DONE_CSS = ".lx-wait{display:none}.lx-wait~.lx-pane{visibility:visible}#main{overflow-y:auto}";
+
+/** Same closer for streamed ?url=A&vs=B comparisons, releasing the #lx-vs box height. */
+export const LENS_VS_DONE_CSS = ".lx-wait{display:none}.lx-wait~*{visibility:visible}.lx-vs{min-height:0}#main{overflow-y:auto}";

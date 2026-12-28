@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 import { DESKTOP_CHROME } from "../lib/desktop.ts";
-import { LENS_DONE_CSS, LENS_WAIT_CSS } from "../lens-css.ts";
+import { LENS_DONE_CSS, LENS_VS_DONE_CSS, LENS_WAIT_CSS } from "../lens-css.ts";
 import { handleLens, renderLensShell, streamLensShell } from "../lens.ts";
 
 // lensInspect parses HTML with HTMLRewriter (Bun and workerd), so test:node
@@ -38,7 +38,7 @@ const HOSTILE = [
   "<".repeat(2000) + "<!--" + "<p".repeat(500),
 ] as const;
 
-type Transport = (url: string) => Promise<Response>;
+type Transport = (url: string, init?: RequestInit) => Promise<Response>;
 const site: Transport = async (url) =>
   url.endsWith(".example/")
     ? new Response(HTML, { headers: { "content-type": "text/html; charset=utf-8" } })
@@ -59,10 +59,10 @@ function buffered(html: string, target: string, state: unknown) {
 }
 
 /** A streamed page with what only it carries taken out, and its desktop back behind the window. */
-function settled(html: string) {
+function settled(html: string, doneCss = LENS_DONE_CSS) {
   const wait = /<p class="lx-spin lx-wait" id="lx-wait" role="status">(?:(?!<\/p>)[\s\S])*<\/p>/;
   assert.match(html, wait);
-  const done = `<style>${LENS_DONE_CSS}</style>`;
+  const done = `<style>${doneCss}</style>`;
   for (const part of [LENS_WAIT_CSS, done, DESKTOP_CHROME]) assert.equal(html.split(part).length, 2);
   return html
     .replace(wait, "")
@@ -250,4 +250,114 @@ test("a body nobody reads starts no scan, and a visitor who leaves mid-scan reje
     process.off("unhandledRejection", note);
   }
   assert.deepEqual(rejections, []);
+});
+
+test("GET /lens?url=A&vs=B streams the head-to-head shell before either site answers, and settles to the buffered page", needsParser, async () => {
+  using _fetch = noDnsRecords();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const env = await envWith(async (url) => {
+    await gate;
+    return site(url);
+  });
+
+  const left = "https://left.example/";
+  const right = "https://right.example/";
+  const response = await lens({ url: left, vs: right }, env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store, must-revalidate");
+  assert.equal(response.headers.get("x-robots-tag"), "noindex");
+
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  const first = await reader.read();
+  assert.equal(first.done, false);
+  const chunk1 = decoder.decode(first.value, { stream: true });
+  assert.ok(chunk1.includes(`value="${left}"`), "address bar names left target");
+  assert.ok(chunk1.includes(`value="${right}"`), "vs bar names right target");
+  assert.ok(chunk1.includes('class="lx-addr lx-addr-vs" id="lx-addr-vs"'), "vs row is visible in chunk 1");
+  assert.ok(chunk1.includes('<link rel="expect" href="#lx-wait" blocking="render">'));
+  assert.match(
+    chunk1,
+    />Comparing https:\/\/left\.example\/ and https:\/\/right\.example\/ as AadharshBot&hellip;<span class="lx-late">[^<]*<a href="">Try again<\/a><\/span><\/p>$/,
+  );
+
+  const restPromise = (async () => {
+    let out = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      out += decoder.decode(value, { stream: true });
+    }
+    return out + decoder.decode();
+  })();
+  release();
+  const full = chunk1 + (await restPromise);
+  assert.ok(full.includes("Head-to-head"));
+  assert.ok(full.includes("left.example"));
+  assert.ok(full.includes("right.example"));
+  assert.ok(full.endsWith("</body>\n</html>"));
+
+  // A compare stream with a marker-spelling target must still settle cleanly to the buffered render.
+  const payload = { ok: false, error: "<!--lens-hole-->" };
+  const badLeft = 'https://a.example/"><!--lens-hole-->$&';
+  const badRight = 'https://b.example/"><!--lens-hole-->';
+  const streamed = await (await streamLensShell(badLeft, STATE, async () => payload, { vsValue: badRight })).text();
+  const expected = await renderLensShell(null, STATE, badLeft, { vsValue: badRight, payload }).text();
+  assert.equal(settled(streamed, LENS_VS_DONE_CSS), expected);
+});
+
+test("cancelling a streamed /lens?url= response aborts the in-flight crawl signal", needsParser, async () => {
+  let resolveSignal = (_signal: AbortSignal) => {};
+  const started = new Promise<AbortSignal>((resolve) => {
+    resolveSignal = resolve;
+  });
+  const urls: string[] = [];
+  const env = await envWith(async (url, init) => {
+    urls.push(url);
+    if (url.endsWith("/robots.txt")) {
+      return new Response("User-agent: *\nAllow: /\n", { headers: { "content-type": "text/plain" } });
+    }
+    const signal = init!.signal!;
+    resolveSignal(signal);
+    return await new Promise<Response>((_res, rej) => {
+      if (signal.aborted) {
+        rej(new DOMException("Aborted", "AbortError"));
+        return;
+      }
+      signal.addEventListener("abort", () => rej(new DOMException("Aborted", "AbortError")), { once: true });
+    });
+  });
+
+  const response = await lens({ url: "https://cancel.example/" }, env);
+  const reader = response.body!.getReader();
+  await reader.read();
+  const next = reader.read();
+  const crawlSignal = await started;
+  assert.equal(crawlSignal.aborted, false);
+
+  await reader.cancel();
+  assert.equal((await next).done, true);
+  assert.equal(crawlSignal.aborted, true, "cancelling the stream must abort the upstream crawl");
+  assert.deepEqual(urls, ["https://cancel.example/robots.txt", "https://cancel.example/"]);
+});
+
+test("HEAD /lens?url= and HEAD /lens?url=A&vs=B answer headers without starting any crawl", async () => {
+  let fetches = 0;
+  const env = await envWith(async () => {
+    fetches++;
+    return new Response("ok");
+  });
+  const queries: Record<string, string>[] = [{ url: "https://head.example/" }, { url: "https://left.example/", vs: "https://right.example/" }];
+  for (const query of queries) {
+    const response = await handleLens(new Request("https://aadhar.sh/lens?" + new URLSearchParams(query), { method: "HEAD" }), env, {});
+    assert.equal(response.status, 200);
+    assert.equal(response.body, null);
+    assert.equal(response.headers.get("cache-control"), "no-store, must-revalidate");
+    assert.equal(response.headers.get("x-robots-tag"), "noindex");
+    assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+  }
+  assert.equal(fetches, 0, "HEAD must not trigger any third-party fetch");
 });
