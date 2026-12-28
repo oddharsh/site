@@ -398,7 +398,7 @@ export function findEndpointIn(html, linkHeader, baseUrl) {
   // Comments are not markup: a rel=webmention inside <!-- --> must not count
   // (discovery test 13). Escaped HTML (test 14) never matches anyway, since
   // these patterns want a literal "<".
-  const body = dropRegions(String(html), /<!--[\s\S]*?(?:(-->)|$)/g);
+  const body = dropRegions(String(html), /<!--[\s\S]*?(?:(-->|--!>)|$)/g);
   for (const m of body.matchAll(/<(?:link|a)\b[^>]*(>|$)/gi)) {
     if (!m[1]) break; // a tag the input ends inside, with no other tag after it
     const rel = attr(m[0], "rel");
