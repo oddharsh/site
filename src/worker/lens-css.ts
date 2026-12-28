@@ -612,3 +612,33 @@ textarea.lx-tf-input { field-sizing:content; }
 footer { text-align:center; font-size:var(--text-xs); color:var(--ink-quiet); margin-top:14px; padding-top:11px; border-top:1px solid var(--rule); }
 footer a { color:var(--link); }
 @media (max-width:720px){ .lx-panes{ flex-direction:column; } .lx-panes.is-both .lx-pane{ min-height:280px; } }`;
+
+// Only a streamed ?url= page carries these two, so the idle shell keeps its bytes.
+export const LENS_WAIT_CSS = `/*min*/
+/* What a ?url= visitor reads while the scan runs. It lies over the box the panes
+   fill, which is 560px tall either way, so the swap moves nothing. The panes stay
+   unpainted until all three have parsed: one painted by halves dropped its text
+   16px on 5 of 12 slow 4G loads (2026-12-26). LENS_DONE_CSS ends both. */
+.lx-panes { position:relative; }
+.lx-wait { position:absolute; inset:0; margin:0; overflow-wrap:anywhere; }
+.lx-wait ~ .lx-pane { visibility:hidden; }
+/* The finished page scrolls and the waiting one is too short to, so its scrollbar is
+   drawn from the start. Arriving with the panes, it narrowed the text by 16px. */
+#main { overflow-y:scroll; }
+/* The desktop is sent ahead of the window here, and Tab still takes it after, as on
+   every page: 16 stops to the address box, where source order makes it 40 (Chrome 159,
+   2026-12-26). WebKit and Firefox have no reading-order and keep the skip link. */
+body { reading-flow:source-order; }
+#axp-icons, #axp-taskbar { reading-order:1; }
+/* A stream cut short leaves Chrome and WebKit parsing for good, so no script on
+   the page can report it (Chrome 159, WebKit 27.2, 2026-12-26). This clock can. The
+   35 seconds the line names clears the scan's own deadlines end to end, 31.5: 8 for
+   the page, 10 for the two agents.md tries, 5 for a declared sitemap, 5 for Markdown
+   negotiation and 3.5 for Clef. */
+.lx-late { display:block; margin-top:8px; visibility:hidden; --lx-late-after:10s; animation:lx-late 0s var(--lx-late-after) forwards; }
+@keyframes lx-late { to { visibility:visible; } }
+`;
+
+/** Follows the last pane down the stream. A sheet rather than a :has() rule, so a
+ *  browser without :has() drops the waiting line too. */
+export const LENS_DONE_CSS = ".lx-wait{display:none}.lx-wait~.lx-pane{visibility:visible}#main{overflow-y:auto}";

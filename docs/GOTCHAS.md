@@ -1588,6 +1588,10 @@ skips it.
     (`<link rel="expect" href="#axp-icons" blocking="render">`) holds the
     first frame until the element after the window is parsed. Every
     renderer that ships `DESKTOP_CHROME` needs it in `<head>`.
+    One page holds for something else: `/lens?url=` streams since 2026-12-26,
+    and `#axp-icons` arrives with its scan, seconds later. It holds for
+    `#lx-wait`, the end of its first chunk, sends the icons and taskbar ahead
+    of the window, and keeps the panes hidden until all three have parsed.
     Checked by: `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
 
 137. **A container that mounts the checkout gets dangling node_modules.**
