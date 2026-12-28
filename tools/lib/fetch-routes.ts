@@ -39,7 +39,8 @@ export function routeFetch(routes: Record<string, Route>) {
   const prefixes = Object.keys(routes).sort((a, b) => b.length - a.length);
 
   glob.fetch = async function routedFetch(input: RequestInfo | URL, init?: RequestInit) {
-    const request = new Request(input, init);
+    // Client modules fetch by path, which a page resolves against this origin.
+    const request = new Request(input instanceof Request ? input : new URL(input, "https://aadhar.sh"), init);
     const prefix = prefixes.find((candidate) => request.url.startsWith(candidate));
     if (prefix === undefined) {
       escaped.push(request.url);
