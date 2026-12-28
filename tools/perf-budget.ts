@@ -35,6 +35,7 @@
 // it), and the diff is the signal (what moved, by how much, in this PR). A slow
 // 500-bytes-per-PR drift is invisible to everything here and obvious there.
 
+import { FAMILY_DICT_SIZE } from "./lib/page-family.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir } from "node:fs/promises";
@@ -410,8 +411,8 @@ try {
   if (!name) bad("page-family.dict: content-hashed build asset missing");
   else {
     const [dict, br] = await Promise.all([readFile(`.build/public/a/${name}`), readFile(`.build/public/a/${name}.br`)]);
-    if (dict.length !== 65_536 || dict.readUInt32LE(0) === 0xec30a437) {
-      bad("page-family.dict: expected an exact 64KB raw-content dictionary, not a trained zstd dictionary");
+    if (dict.length !== FAMILY_DICT_SIZE || dict.readUInt32LE(0) === 0xec30a437) {
+      bad(`page-family.dict: expected ${FAMILY_DICT_SIZE} raw bytes without zstd training magic`);
     } else if (br.length >= dict.length) {
       bad("page-family.dict: q11 twin is not smaller than the dictionary");
     } else {

@@ -87,7 +87,7 @@ if (buildCacheEnabled()) {
 }
 const cache = buildCache({ enabled: buildCacheEnabled() });
 const RUNTIME = `bun@${Bun.revision}`;
-const { brotliQ11, twinHeadStart, zstdBatch } = createEncoders(cache, RUNTIME);
+const { brotliQ11, twinHeadStart, zstdBatch, dcbBatch } = createEncoders(cache, RUNTIME);
 
 // ── invariants ───────────────────────────────────────────────────────────────
 phase("invariants");
@@ -412,7 +412,7 @@ phase("7 shell q11 + deltas");
     );
   }
 
-  await generateShellDeltas(OUT, files, twinSizes, zstdBatch, io, {
+  await generateShellDeltas(OUT, files, twinSizes, zstdBatch, dcbBatch, io, {
     parseShellAsset,
     shellDeltaName: (asset, tag) => shellDeltaName(asset, tag),
   });
@@ -437,7 +437,7 @@ await hashInlineScriptsForCsp(OUT, io);
 // Derives the site-page corpus, chooses between the committed site-page dictionary
 // and the fresh candidate, and emits per-page (src/dict/p-dict) and family deltas.
 phase("8 page q11 + deltas");
-await compressPagesAndDeltas(OUT, "src/dict/p-dict", brotliQ11, zstdBatch, io, {
+await compressPagesAndDeltas(OUT, "src/dict/p-dict", brotliQ11, zstdBatch, dcbBatch, io, {
   parsePageSnapshot,
   pageSlug: (page) => pageSlug(page),
   pageDeltaName: (slug, tag) => pageDeltaName(slug, tag),

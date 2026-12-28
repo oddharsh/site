@@ -3,7 +3,8 @@
 
 import { forMethod, wantsMarkdown } from "./http.ts";
 import { notModifiedIfFresh } from "./cache.ts";
-import { familyDeltaPath, pageDeltaPaths, parseFamilyDictionary, shellDeltaPath, tagFromAvailableDictionary } from "./dictionary-names.ts";
+import type { DeltaCoding } from "./dictionary-names.ts";
+import { deltaVariant, familyDeltaPath, pageDeltaPaths, parseFamilyDictionary, shellDeltaPath, tagFromAvailableDictionary } from "./dictionary-names.ts";
 
 type AssetOptions = {
   notFoundBody?: BodyInit | null;
@@ -301,7 +302,7 @@ const canRegisterAsDictionary = (cacheControl) => {
 const variantEtag = (etag, suffix) => {
   if (!etag) return null;
   const opaque = etag.replace(/^W\//, "").replace(/^"|"$/g, "");
-  const base = opaque.replace(/-(?:br|dcz)$/, "");
+  const base = opaque.replace(/-(?:br|dcz|dcb)$/, "");
   return `W/"${base}-${suffix}"`;
 };
 
@@ -332,20 +333,18 @@ const variantEtag = (etag, suffix) => {
 //   dcz deltas: luna.css served as 116 bytes against its previous version, round-tripping
 //   byte-exact. 65x under the plain response for a returning Chromium visitor.
 
-// The tag build.ts put in each .dcz filename for the dictionary this client says it
-// holds, or null. The parse (and why it is strict) is lib/dictionary-names.ts, the
-// module the build names those files with.
-// Available-Dictionary names bytes, not a decoder. Cloudflare preserves
-// the original offer on cf when it normalizes the origin header (gotcha 114).
-function dictionaryTag(request) {
-  const tag = tagFromAvailableDictionary(request.headers.get("available-dictionary"));
-  if (!tag) return null;
+// An available hash identifies bytes, not a decoder. Cloudflare preserves
+// the original offer on cf when it normalizes the header (gotcha 114).
+function dictionaryCodings(request): DeltaCoding[] {
   const offer = request.cf?.clientAcceptEncoding ?? request.headers.get("accept-encoding");
+  const quality = { dcb: 0, dcz: 0 };
   for (const item of offer?.split(",") ?? []) {
-    const match = /^dcz(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(item.trim());
-    if (match && Number(match[1] ?? 1) > 0) return tag;
+    const match = /^(dcb|dcz)(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(item.trim());
+    if (match) quality[match[1].toLowerCase()] = Number(match[2] ?? 1);
   }
-  return null;
+  // DCB is staged only when smaller. Prefer it on equal quality.
+  const order: DeltaCoding[] = ["dcb", "dcz"];
+  return order.filter((c) => quality[c] > 0).sort((a, b) => quality[b] - quality[a]);
 }
 
 // A miss must vary just like a hit, but caching one Brotli copy for each
@@ -365,40 +364,39 @@ function dictionaryFallback(headers: Headers, request: Request) {
 const usableDictionaryDelta = (response: Response) =>
   response.ok && response.body !== null && response.headers.get("content-length") !== "0" && !response.headers.has("content-encoding");
 
-// serveDictionaryDelta: hand back the precomputed dcz for the dictionary this client
-// says it holds, or null to let the caller fall through.
-async function serveDictionaryDelta(url, ext, request, env) {
-  const tag = dictionaryTag(request);
+// Share the same negotiation and failure policy for pages, assets and
+// dictionary updates. The build can omit either coding when it loses.
+async function findDictionaryDelta(request, env, origin: string, paths: (tag: string) => (string | null)[]) {
+  const tag = tagFromAvailableDictionary(request.headers.get("available-dictionary"));
   if (!tag) return null;
-
-  // /a/<base>.<hash8>.<ext> -> /ad/<base>.<hash8>.<tag>.dcz
-  const deltaPath = ext === "dict" ? familyDeltaPath(url.pathname, tag) : shellDeltaPath(url.pathname, tag);
-  if (!deltaPath) return null;
-  let res;
-  try {
-    res = await env.ASSETS.fetch(
-      new Request(`${url.origin}${deltaPath}`, {
-        headers: { "accept-encoding": "identity" },
-      }),
-    );
-  } catch {
-    return null;
-  }
-  if (!usableDictionaryDelta(res)) {
-    try {
-      await res.body?.cancel();
-    } catch {
-      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+  const candidates = paths(tag);
+  for (const coding of dictionaryCodings(request)) {
+    for (const path of candidates) {
+      if (!path) continue;
+      try {
+        const res: Response = await env.ASSETS.fetch(new Request(origin + deltaVariant(path, coding), { headers: { "accept-encoding": "identity" } }));
+        if (usableDictionaryDelta(res)) return { res, coding };
+        await res.body?.cancel();
+      } catch {
+        // A missing or unusable variant leaves the next accepted coding eligible.
+      }
     }
-    return null;
   }
+  return null;
+}
 
+async function serveDictionaryDelta(url, ext, request, env) {
+  const delta = await findDictionaryDelta(request, env, url.origin, (tag) => [
+    ext === "dict" ? familyDeltaPath(url.pathname, tag) : shellDeltaPath(url.pathname, tag),
+  ]);
+  if (!delta) return null;
+  const { res, coding } = delta;
   const headers = new Headers(res.headers);
   headers.set("content-type", SHELL_TYPES[ext]);
-  headers.set("content-encoding", "dcz");
+  headers.set("content-encoding", coding);
   headers.set("cache-control", "public, max-age=31536000, immutable");
   // Both dimensions matter to a shared cache: the same URL now answers with identity, br,
-  // or a dcb that is only decodable against ONE dictionary. Cloudflare varies its cache on
+  // or a delta that is only decodable against ONE dictionary. Cloudflare varies its cache on
   // exactly these two for shared dictionaries.
   headers.set("vary", "accept-encoding, available-dictionary");
   // Keep offering the shell as a dictionary, so a client that just delta-updated adopts
@@ -406,7 +404,7 @@ async function serveDictionaryDelta(url, ext, request, env) {
   const offer = dictionaryOffer(url.pathname, ext);
   if (offer) headers.set("use-as-dictionary", offer);
   deprioritizeFamily(headers, ext);
-  headers.delete("etag"); // described the .dcz file, not this resource
+  headers.delete("etag"); // described the delta file, not this resource
   return new Response(res.body, { status: 200, headers, encodeBody: "manual" });
 }
 
@@ -444,24 +442,7 @@ export async function servePrecompressedShell(request, env, url: URL) {
     return serveAssetWith404Clamp(request, env, identityOpts(url.pathname));
   }
 
-  // ── dcz: the delta path ────────────────────────────────────────────────────────
-  // A Chromium client that accepted our Use-As-Dictionary offer sends back the SHA-256
-  // of the shell bytes it already holds. tools/build.ts step 7 has precomputed
-  // zstd-against-that-dictionary at deploy time, so serving the diff is a filename lookup:
-  // /ad/<base>.<hash8>.<dicttag>.dcz. The first real one: luna.css in 115 bytes instead
-  // of 7,615, a 98.5% cut, from an ordinary CSS change.
-  //
-  // dcz rather than dcb because Cloudflare passes both through identically on all plans,
-  // so the choice is bytes vs decode time. zstd decodes ~2x faster (0.046ms vs 0.094ms on
-  // a bare 46KB asset), and on the real shipping pair brotli was smaller by exactly ONE
-  // byte (79 vs 80). Bytes are the proxy; latency is the goal, and the decode gap widens
-  // on the slow phones that need it most.
-  //
-  // Any miss falls through to the br path below and then to identity, so a client whose
-  // dictionary we have no delta for (skipped several deploys, or a hand-crafted header)
-  // just gets the ordinary asset.
-  // DICTIONARY_TYPES gates this: the family dictionary (.dict) sits it out, since it is
-  // the dictionary rather than something a dictionary compresses.
+  // A miss on every accepted delta format falls through to the Brotli twin.
   const onDictionaryPath = Boolean(DICTIONARY_TYPES[ext]);
   const plainShell = async () => {
     const response = await serveAssetWith404Clamp(request, env, identityOpts(url.pathname));
@@ -779,37 +760,16 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
   const bases = [rel, `${rel}/index`];
 
   const findDelta = async () => {
-    const tag = dictionaryTag(request);
-    if (!tag) return null;
-    for (const deltaPath of pageDeltaPaths(rel, tag)) {
-      try {
-        const d = await env.ASSETS.fetch(
-          new Request(`${url.origin}${deltaPath}`, {
-            headers: { "accept-encoding": "identity" },
-          }),
-        );
-        if (usableDictionaryDelta(d)) {
-          const h = new Headers(d.headers);
-          h.set("content-type", "text/html; charset=utf-8");
-          h.set("content-encoding", "dcz");
-          h.set("vary", "accept-encoding, available-dictionary");
-          h.delete("etag"); // described the .dcz file, not this page
-          applyExtraHeaders(h);
-          // The self-offer is reconciled once more below, after this response borrows the
-          // twin's cache-control; deciding it here would read a header about to change.
-          offerIfStorable(h);
-          return new Response(d.body, { status: 200, headers: h, encodeBody: "manual" });
-        }
-        try {
-          await d.body?.cancel();
-        } catch {
-          // Cancel only frees a body nobody reads; one already closed has nothing to free.
-        }
-      } catch {
-        /* fall through to the twin */
-      }
-    }
-    return null;
+    const delta = await findDictionaryDelta(request, env, url.origin, (tag) => pageDeltaPaths(rel, tag));
+    if (!delta) return null;
+    const h = new Headers(delta.res.headers);
+    h.set("content-type", "text/html; charset=utf-8");
+    h.set("content-encoding", delta.coding);
+    h.set("vary", "accept-encoding, available-dictionary");
+    h.delete("etag");
+    applyExtraHeaders(h);
+    offerIfStorable(h);
+    return new Response(delta.res.body, { status: 200, headers: h, encodeBody: "manual" });
   };
 
   const findBrotli = async () => {
@@ -879,8 +839,8 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
         if (value) delta.headers.set(name, value);
       }
       // The validator belongs to the representation on the wire. Reusing the
-      // Brotli tag on a dcz body lets a cache/client validate the wrong encoding.
-      const encoded = variantEtag(br.headers.get("etag"), "dcz");
+      // Brotli tag on a delta body lets a cache/client validate the wrong encoding.
+      const encoded = variantEtag(br.headers.get("etag"), delta.headers.get("content-encoding"));
       if (encoded) delta.headers.set("etag", encoded);
       try {
         await br.body?.cancel();

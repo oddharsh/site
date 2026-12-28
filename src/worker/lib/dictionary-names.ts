@@ -184,3 +184,15 @@ export function parseDcz(bytes: Uint8Array): { digest: Uint8Array; frame: Uint8A
     frame: bytes.subarray(DCZ_HEADER_BYTES),
   };
 }
+
+// Both codings share the same target and full dictionary digest.
+export type DeltaCoding = "dcz" | "dcb";
+export function deltaVariant(path: string, coding: DeltaCoding): string {
+  if (!path.endsWith(".dcz")) throw new Error("expected a DCZ delta path");
+  return path.slice(0, -3) + coding;
+}
+
+export function dcbHeader(digest: Uint8Array): Uint8Array {
+  if (digest.length !== 32) throw new Error("dcb header requires a 32-byte dictionary digest");
+  return Uint8Array.of(0xff, 0x44, 0x43, 0x42, ...digest);
+}

@@ -1,6 +1,6 @@
 // page-family.ts — the site-page dictionary as a COMMITTED, stable artifact.
 //
-// build.ts derives a fresh 64 KiB family corpus from the staged documents on
+// build.ts derives a fresh 32 KiB family corpus from the staged documents on
 // every run (tools/lib/family-trainer.ts since 2026-11-21), and until 2026-09-02 it shipped that derivation as-is at
 // /a/page-family.<hash8>.dict. The hash is of the corpus bytes, and the corpus
 // samples pages that carry every /a/<name>.<hash8> shell reference, so any
@@ -46,7 +46,9 @@ export const FAMILY_DICT_DIR = "src/dict/f-dict";
 // one while a fresh corpus ships), at /ad/page-family.<hash8>.<tag>.dcz. One slot:
 // a browser two re-mints behind pays the full fetch, as everyone did before.
 export const FAMILY_PREVIOUS = "previous";
-export const FAMILY_DICT_SIZE = 65_536;
+export const FAMILY_DICT_SIZE = 32_768;
+// Browsers may still offer the 64 KiB dictionary replaced by this roll.
+const LEGACY_SIZE = 65_536;
 // The committed dictionary ships while its family tier is within this fraction
 // of the fresh derivation's. See the header for the arithmetic behind the number.
 export const FAMILY_DRIFT = 0.1;
@@ -67,6 +69,10 @@ export type CommittedFamily = { bytes: Buffer; hash8: string; name: string };
 // Anything else that is not exactly one well-formed file is a hard error,
 // because the alternative is a build that quietly picks one of two.
 export async function readCommittedFamily(dir = FAMILY_DICT_DIR): Promise<CommittedFamily | null> {
+  return readFamily(dir, false);
+}
+
+async function readFamily(dir: string, historical: boolean): Promise<CommittedFamily | null> {
   const entries = await readdir(dir, { withFileTypes: true }).catch((): Dirent[] => []);
   const names = entries.filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name);
   if (!names.length) return null;
@@ -77,7 +83,7 @@ export async function readCommittedFamily(dir = FAMILY_DICT_DIR): Promise<Commit
   const named = committedHash8(name);
   if (!named) throw new Error(`${dir}/${name}: not a page-family.<hash8>.dict.br file`);
   const bytes = brotliDecompressSync(await readFile(`${dir}/${name}`));
-  if (bytes.length !== FAMILY_DICT_SIZE) {
+  if (bytes.length !== FAMILY_DICT_SIZE && !(historical && bytes.length === LEGACY_SIZE)) {
     throw new Error(`${dir}/${name}: decodes to ${bytes.length} B, expected ${FAMILY_DICT_SIZE}`);
   }
   if (bytes.readUInt32LE(0) === ZSTD_DICT_MAGIC) {
@@ -91,21 +97,19 @@ export async function readCommittedFamily(dir = FAMILY_DICT_DIR): Promise<Commit
 }
 
 // The dictionary the last roll replaced, or null. Same rules as the committed one.
-export const readPreviousFamily = (dir = FAMILY_DICT_DIR) => readCommittedFamily(`${dir}/${FAMILY_PREVIOUS}`);
+export const readPreviousFamily = (dir = FAMILY_DICT_DIR) => readFamily(`${dir}/${FAMILY_PREVIOUS}`, true);
 
 // Write ONE committed dictionary, replacing whatever was there and keeping what it
 // replaced in previous/. Stored brotli'd like the p-dict snapshots: build input
 // only, never served, and the raw bytes round-trip exactly.
 export async function writeCommittedFamily(bytes: Uint8Array, dir = FAMILY_DICT_DIR): Promise<string> {
-  const replaced = await readCommittedFamily(dir);
+  if (bytes.length !== FAMILY_DICT_SIZE) throw new Error(`refusing to commit a ${bytes.length} B family dictionary; the build derives ${FAMILY_DICT_SIZE}`);
+  const replaced = await readFamily(dir, true);
   if (replaced && replaced.hash8 !== hash8(bytes)) await writeOneFamily(replaced.bytes, `${dir}/${FAMILY_PREVIOUS}`);
   return writeOneFamily(bytes, dir);
 }
 
 async function writeOneFamily(bytes: Uint8Array, dir: string): Promise<string> {
-  if (bytes.length !== FAMILY_DICT_SIZE) {
-    throw new Error(`refusing to commit a ${bytes.length} B family dictionary; the build derives ${FAMILY_DICT_SIZE}`);
-  }
   await mkdir(dir, { recursive: true });
   const name = familyFileName(bytes);
   for (const stale of await readdir(dir, { withFileTypes: true })) {
@@ -158,7 +162,7 @@ export async function chooseFamilyDictionary({
 }): Promise<FamilyChoice> {
   const freshFrames = await familyFrames(pages, fresh, encode);
   const freshTotal = freshFrames.reduce((n, f) => n + f.length, 0);
-  if (!committed) {
+  if (!committed || committed.length !== fresh.length) {
     return { dictionary: Buffer.from(fresh), source: "fresh", frames: freshFrames, freshTotal, committedTotal: null, drift: null, threshold };
   }
   const committedFrames = await familyFrames(pages, committed, encode);

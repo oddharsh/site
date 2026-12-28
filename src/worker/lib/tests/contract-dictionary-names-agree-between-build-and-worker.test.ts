@@ -17,6 +17,8 @@ import {
   DCZ_HEADER_BYTES,
   DCZ_ZSTD_LEVEL,
   dczHeader,
+  dcbHeader,
+  deltaVariant,
   familyDictionaryName,
   pageDeltaName,
   pageDeltaPaths,
@@ -214,4 +216,14 @@ test("the build and the Worker name deltas through the module, never by hand", a
   // the Worker's copy must load outside workerd and outside node
   const names = await readFile(new URL("../dictionary-names.ts", import.meta.url), "utf8");
   assert.ok(!/from\s+"(node|cloudflare):/.test(names), "dictionary-names.ts must stay pure");
+});
+
+test("DCB uses the RFC 9842 signature and the full digest of the required dictionary", () => {
+  const dictionary = Buffer.from("dictionary");
+  const digest = createHash("sha256").update(dictionary).digest();
+  const header = Buffer.from(dcbHeader(digest));
+  assert.deepEqual(header, Buffer.concat([Buffer.from("ff444342", "hex"), digest]));
+  assert.throws(() => dcbHeader(digest.subarray(1)), /32-byte/);
+  const stem = "/pd/index." + digest.toString("hex");
+  assert.equal(deltaVariant(stem + ".dcz", "dcb"), stem + ".dcb");
 });
