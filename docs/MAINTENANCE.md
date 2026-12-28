@@ -104,6 +104,25 @@ and a one-word page edit to 1.7 s. CI and Workers Builds never enable it
 hand-run `deploy:direct` or `deploy:version` builds cold too. To time a cold build locally, run
 `BUILD_CACHE=0 bun run build`; deleting the directory is always safe.
 
+Cold builds also read two reviewed inputs from `config/`. The Shave frame
+pack (`shave.pack`) supplies Brotli streams and raw Zstandard frames. Each
+lookup hashes the final bytes and, for a delta, the full decoded dictionary.
+The build decodes every hit against those inputs. A changed asset or dictionary
+automatically uses the usual encoder. Damage fails the build. The optional
+field moves in `shave-fields.json` apply only to exact photo records and the
+values of the photo index. Consumers must read those fields by name.
+
+To refresh both inputs, follow `node_modules/spokeshave/docs/transport.md`
+in a checkout of the pinned Spokeshave revision. Start with a disposable site
+worktree. For an untrained reference, generate an empty pack with
+`bun tasks/pack.ts "$empty" "$empty" "$site/config/shave.pack"` using an
+empty directory, and generate an empty field plan with
+`bun -e 'await Bun.write(process.argv[1], JSON.stringify({}) + "\n")' "$site/config/shave-fields.json"`.
+Build the reference cold, train, then copy both generated files into the
+candidate worktree and rebuild cold. Compare every decoded file, the full
+DCZ inventory and total bytes before committing. The pack stays out of the
+public tree. An ordinary content edit requires no refresh.
+
 A checkout with no cache directory starts from a copy-on-write clone of the one
 most recently written by another worktree of this repository (macOS only), and
 owns that copy from then on. So deleting one directory re-copies a sibling's
