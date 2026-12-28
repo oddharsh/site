@@ -66,7 +66,7 @@ for (const [path, label] of [
     ] as const) {
       const env = environment();
       const request = new Request(`https://aadhar.sh${path}`, { headers: { "available-dictionary": available(known), "accept-encoding": header } });
-      if (original !== undefined) Object.assign(request, { cf: { clientAcceptEncoding: original } });
+      if (original !== undefined) Object.defineProperty(request, "cf", { value: { clientAcceptEncoding: original } });
       const handler = path === shell ? servePrecompressedShell : serveStaticPage;
       const response = await handler(request, env, new URL(request.url));
       assert.equal(response.headers.get("content-encoding"), accepted ? "dcz" : "br");
