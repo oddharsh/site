@@ -259,12 +259,15 @@ export async function auditActionPins(io: ActionIo): Promise<ActionAudit> {
     for (const found of scanActionRefs(rel, source)) {
       audit.refs.push(found);
       if (found.kind === "unreadable" || found.kind === "unpinned") {
-        audit.problems.push({ file: rel, line: found.line, ref: found.ref, kind: found.kind as ActionProblem["kind"], why: found.why ?? "" });
+        audit.problems.push({ file: rel, line: found.line, ref: found.ref, kind: found.kind, why: found.why ?? "" });
         continue;
       }
+      // classifyRef answers "unreadable" for a null ref, so a pinned or local one has text.
+      const ref = found.ref;
+      if (ref === null) throw new Error(`action refs: ${rel}:${found.line} is ${found.kind} with no ref`);
       if (found.kind === "pinned") {
         audit.remote++;
-        const path = found.ref!.split("@")[0];
+        const path = ref.split("@")[0];
         audit.paths.add(path);
         audit.repos.add(path.split("/").slice(0, 2).join("/"));
         continue;
@@ -272,7 +275,7 @@ export async function auditActionPins(io: ActionIo): Promise<ActionAudit> {
 
       // local. Resolve it or fail; never exempt it.
       audit.local++;
-      const dir = localTargetDir(found.ref!);
+      const dir = localTargetDir(ref);
       if (dir === null) {
         audit.problems.push({
           file: rel,

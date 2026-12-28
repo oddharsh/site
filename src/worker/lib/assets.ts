@@ -3,7 +3,7 @@
 
 import { forMethod, wantsMarkdown } from "./http.ts";
 import { notModifiedIfFresh } from "./cache.ts";
-import { pageDeltaPaths, parseFamilyDictionary, shellDeltaPath, tagFromAvailableDictionary } from "./dictionary-names.ts";
+import { familyDeltaPath, pageDeltaPaths, parseFamilyDictionary, shellDeltaPath, tagFromAvailableDictionary } from "./dictionary-names.ts";
 
 type AssetOptions = {
   notFoundBody?: BodyInit | null;
@@ -27,7 +27,9 @@ export async function serveFreshAsset(request, env, contentType) {
   if (res.status === 404) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return new Response("not found", {
       status: 404,
       headers: {
@@ -60,7 +62,9 @@ export async function serveMarkdownTwin(request, env, twinPath, extraHeaders = {
   if (!res.ok) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return null;
   }
   const body = await res.text();
@@ -96,7 +100,9 @@ export async function serveAssetWith404Clamp(request, env, opts: AssetOptions = 
   if (res.status === 404) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return new Response(opts.notFoundBody || "not found", {
       status: 404,
       headers: {
@@ -138,8 +144,17 @@ const shellType = (pathname: string, ext: string) => (SPECULATION_RULES_FILE.tes
 const identityOpts = (pathname: string): AssetOptions => (SPECULATION_RULES_FILE.test(pathname) ? { headers: { "content-type": SPECULATION_RULES_TYPE } } : {});
 
 // Which of those may travel the SHARED-DICTIONARY path (the `use-as-dictionary` offer
-// and the dcz delta): js, css and, since 2026-09-26, svg. The family .dict stays off,
-// being the dictionary rather than something one compresses.
+// and the dcz delta): js, css, since 2026-09-26 svg, and since 2026-12-20 the family
+// .dict, whose new version arrives as a delta against the one a browser holds.
+//
+// The family .dict sat off until a probe showed how Chrome fetches it. A page's
+// Link rel="compression-dictionary" fetch goes out as Sec-Fetch-Dest: empty, so the
+// old document-only offer meant no browser ever sent a hash on it. With "" in the
+// offer, Chrome sent the previous version's hash, took the dcz and registered the
+// decoded bytes, and a delta built against the wrong dictionary failed to register
+// (Chrome 159 and Canary 162 over http://localhost, 2026-12-20). Replaying four
+// committed re-mints, the delta was 7,225 to 17,489 B against 14,846 to 19,521 B of
+// q11 brotli, so 2.0 to 9.4 KB off each returning visitor's re-mint fetch.
 //
 // svg sat out from July to 2026-09-26 because of one incident: when #114 turned the
 // icon sprite into an <img>, the next deploy blanked the 12 taskbar and tray icons for
@@ -168,7 +183,7 @@ const identityOpts = (pathname: string): AssetOptions => (SPECULATION_RULES_FILE
 // http://localhost rather than production's h2/h3 through Cloudflare, so a json
 // entry here would still owe the canary svg got. The number to revisit is a
 // hashed json that changes most releases with a small delta.
-const DICTIONARY_TYPES = { js: 1, css: 1, svg: 1 };
+const DICTIONARY_TYPES = { js: 1, css: 1, svg: 1, dict: 1 };
 
 // Offer the shell's own bytes as a compression dictionary for future /a/ requests
 // (RFC 9842). This is what makes a Chromium client send `Available-Dictionary` back, which
@@ -216,7 +231,17 @@ const shellOffer = (pathname, ext) => {
 // `hasRegExpGroups` is false, as RFC 9842 requires.
 export const PAGE_FAMILY_MATCH = "/:sitewide_html_dictionary_preferred_over_uncaptured_exact_page_snapshots*/*";
 const pageFamilyOffer = (pathname) =>
-  pathname.startsWith("/a/") && parseFamilyDictionary(pathname.slice("/a/".length)) ? `match="${PAGE_FAMILY_MATCH}", match-dest=("document")` : null;
+  pathname.startsWith("/a/") && parseFamilyDictionary(pathname.slice("/a/".length)) ? `match="${PAGE_FAMILY_MATCH}", match-dest=("document" "")` : null;
+// The family dictionary offers itself for documents AND for "", the destination of the
+// Link fetch that brings its successor (DICTIONARY_TYPES has the measurement). The cost:
+// every same-origin fetch() now names the family hash too, and gets plain bytes back
+// unless it asked for a page.
+// RFC 9218 urgency 7 for the family dictionary, on the br and the dcz answer alike;
+// servePrecompressedShell has the reasoning.
+const deprioritizeFamily = (headers: Headers, ext: string) => {
+  if (ext === "dict") headers.set("priority", "u=7");
+};
+const dictionaryOffer = (pathname, ext) => (ext === "dict" ? pageFamilyOffer(pathname) : shellOffer(pathname, ext));
 const pageOffer = (pathname) => (pathname.length < PAGE_FAMILY_MATCH.length ? `match="${pathname}", match-dest=("document")` : null);
 
 // Can the BROWSER keep an offer made on a response with this cache-control?
@@ -280,7 +305,7 @@ const variantEtag = (etag, suffix) => {
   return `W/"${base}-${suffix}"`;
 };
 
-// A WORKER CANNOT NEGOTIATE COMPRESSION. Measured in wrangler dev 2026-07-26: the
+// The rewritten header cannot negotiate compression. Measured in wrangler dev 2026-07-26: the
 // runtime rewrites the request's Accept-Encoding to a constant before the worker sees
 // it. Four probes sending `identity`, `br`, `gzip`, and `br;q=0, gzip` ALL arrived as
 // "br, gzip". That value describes what the EDGE can handle, never what the client
@@ -310,7 +335,35 @@ const variantEtag = (etag, suffix) => {
 // The tag build.ts put in each .dcz filename for the dictionary this client says it
 // holds, or null. The parse (and why it is strict) is lib/dictionary-names.ts, the
 // module the build names those files with.
-const dictionaryTag = (request) => tagFromAvailableDictionary(request.headers.get("available-dictionary"));
+// Available-Dictionary names bytes, not a decoder. Cloudflare preserves
+// the original offer on cf when it normalizes the origin header (gotcha 114).
+function dictionaryTag(request) {
+  const tag = tagFromAvailableDictionary(request.headers.get("available-dictionary"));
+  if (!tag) return null;
+  const offer = request.cf?.clientAcceptEncoding ?? request.headers.get("accept-encoding");
+  for (const item of offer?.split(",") ?? []) {
+    const match = /^dcz(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(item.trim());
+    if (match && Number(match[1] ?? 1) > 0) return tag;
+  }
+  return null;
+}
+
+// A miss must vary just like a hit, but caching one Brotli copy for each
+// unrecognized hash lets arbitrary hashes fill the edge cache. Keep the browser
+// policy while forbidding shared caches from storing those fallback variants.
+function dictionaryFallback(headers: Headers, request: Request) {
+  if (
+    !headers
+      .get("vary")
+      ?.split(",")
+      .some((name) => name.trim().toLowerCase() === "available-dictionary")
+  )
+    headers.append("vary", "available-dictionary");
+  if (request.headers.has("available-dictionary")) headers.set("cdn-cache-control", "no-store");
+}
+
+const usableDictionaryDelta = (response: Response) =>
+  response.ok && response.body !== null && response.headers.get("content-length") !== "0" && !response.headers.has("content-encoding");
 
 // serveDictionaryDelta: hand back the precomputed dcz for the dictionary this client
 // says it holds, or null to let the caller fall through.
@@ -319,7 +372,7 @@ async function serveDictionaryDelta(url, ext, request, env) {
   if (!tag) return null;
 
   // /a/<base>.<hash8>.<ext> -> /ad/<base>.<hash8>.<tag>.dcz
-  const deltaPath = shellDeltaPath(url.pathname, tag);
+  const deltaPath = ext === "dict" ? familyDeltaPath(url.pathname, tag) : shellDeltaPath(url.pathname, tag);
   if (!deltaPath) return null;
   let res;
   try {
@@ -331,10 +384,12 @@ async function serveDictionaryDelta(url, ext, request, env) {
   } catch {
     return null;
   }
-  if (!res.ok) {
+  if (!usableDictionaryDelta(res)) {
     try {
       await res.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
     return null;
   }
 
@@ -348,7 +403,9 @@ async function serveDictionaryDelta(url, ext, request, env) {
   headers.set("vary", "accept-encoding, available-dictionary");
   // Keep offering the shell as a dictionary, so a client that just delta-updated adopts
   // the new bytes and the chain continues on the next deploy.
-  headers.set("use-as-dictionary", shellOffer(url.pathname, ext));
+  const offer = dictionaryOffer(url.pathname, ext);
+  if (offer) headers.set("use-as-dictionary", offer);
+  deprioritizeFamily(headers, ext);
   headers.delete("etag"); // described the .dcz file, not this resource
   return new Response(res.body, { status: 200, headers, encodeBody: "manual" });
 }
@@ -406,6 +463,15 @@ export async function servePrecompressedShell(request, env, url: URL) {
   // DICTIONARY_TYPES gates this: the family dictionary (.dict) sits it out, since it is
   // the dictionary rather than something a dictionary compresses.
   const onDictionaryPath = Boolean(DICTIONARY_TYPES[ext]);
+  const plainShell = async () => {
+    const response = await serveAssetWith404Clamp(request, env, identityOpts(url.pathname));
+    if (!onDictionaryPath) return response;
+    const headers = new Headers(response.headers);
+    dictionaryFallback(headers, request);
+    const init: ResponseInit = { status: response.status, statusText: response.statusText, headers };
+    if (response.headers.has("content-encoding")) init.encodeBody = "manual";
+    return new Response(response.body, init);
+  };
   if (onDictionaryPath) {
     const delta = await serveDictionaryDelta(url, ext, request, env);
     if (delta) return delta;
@@ -424,14 +490,16 @@ export async function servePrecompressedShell(request, env, url: URL) {
     });
     br = await env.ASSETS.fetch(sub);
   } catch {
-    return serveAssetWith404Clamp(request, env, identityOpts(url.pathname));
+    return plainShell();
   }
 
   if (!br.ok || br.headers.get("content-encoding")) {
     try {
       await br.body?.cancel();
-    } catch {}
-    return serveAssetWith404Clamp(request, env, identityOpts(url.pathname));
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
+    return plainShell();
   }
 
   // Carry the asset layer's headers (so the _headers `/a/*` immutable rule still
@@ -450,22 +518,19 @@ export async function servePrecompressedShell(request, env, url: URL) {
   // override there could only demote something the parser is waiting on.
   // Nothing on the wire reports whether the override took, so this is set on
   // the argument rather than on a measurement (roadmap, 2026-09-02).
-  if (ext === "dict") headers.set("priority", "u=7");
+  deprioritizeFamily(headers, ext);
   // Only offer a type we are willing to answer with a delta. Offering anything else
   // would teach Chromium to send Available-Dictionary for it and then get plain br
   // anyway: wasted storage on the client and a header we deliberately ignore.
-  if (onDictionaryPath) {
-    headers.set("use-as-dictionary", shellOffer(url.pathname, ext));
-  } else {
-    const familyOffer = pageFamilyOffer(url.pathname);
-    if (familyOffer) headers.set("use-as-dictionary", familyOffer);
-    else headers.delete("use-as-dictionary");
-  }
+  const offer = onDictionaryPath ? dictionaryOffer(url.pathname, ext) : null;
+  if (offer) headers.set("use-as-dictionary", offer);
+  else headers.delete("use-as-dictionary");
   // The URL is content-addressed, so these bytes never change identity. Vary still
   // has to name accept-encoding: the same URL answers with br or identity depending
   // on the request, and a shared cache must not serve one to a client that asked for
   // the other.
   headers.append("vary", "accept-encoding");
+  if (onDictionaryPath) dictionaryFallback(headers, request);
   // The asset layer's ETag describes the .br file. Two encodings of one resource
   // must not share a strong validator, so weaken it and mark the encoding.
   const etag = headers.get("etag");
@@ -478,7 +543,7 @@ export async function servePrecompressedShell(request, env, url: URL) {
   });
 }
 
-// servePrecompressedText: the brotli q11 twin for a static TEXT asset that is
+// servePrecompressedAsset: the brotli q11 twin for a static asset that is
 // neither a page nor part of the /a/ shell: the Markdown twins, the photo data
 // indexes, llms.txt, the sitemap, the feeds.
 //
@@ -516,23 +581,26 @@ export async function servePrecompressedShell(request, env, url: URL) {
 // shell path: without it the runtime would brotli these already-brotli bytes.
 //
 // js and css joined on 2026-09-16, for the scripts that live under a section
-// prefix rather than in the content-hashed shell (/lwe/ask.js, the vendored
-// /garage/pretext.lib.js) and for the readable .src.js / .src.css twins. html is
+// prefix rather than in the content-hashed shell (/lwe/ask.js and, until
+// 2026-11-30, the vendored /garage/pretext.lib.js) and for the readable .src.js /
+// .src.css twins, which redirect to GitHub since 2026-12-08 (lib/repo-twins.ts). html is
 // deliberately NOT a member: `/garage/horizon.html` reaches serveStaticPage's
 // extension branch too, and a twin lookup there would answer the page at a
 // second URL with a 200 where the asset layer redirects it to the canonical one.
-// Only the `.src.html` readable twin is admitted, by name, through hasTextTwin.
-const TEXT_TWIN_TYPES = new Set(["md", "json", "txt", "xml", "svg", "js", "css"]);
+// Only the `.src.html` readable twin is admitted, by name, through hasStaticTwin.
+// WASM shares this path so streaming compilation keeps the plain asset's
+// application/wasm type while the body comes from its q11 twin.
+const STATIC_TWIN_TYPES = new Set(["md", "json", "txt", "xml", "svg", "js", "css", "wasm"]);
 const SOURCE_TWIN = /\.src\.html$/i;
 
 /** Does the build write a q11 twin beside this path, if the Worker claims it? */
-export function hasTextTwin(pathname: string): boolean {
+export function hasStaticTwin(pathname: string): boolean {
   const ext = (pathname.split(".").pop() ?? "").toLowerCase();
-  return TEXT_TWIN_TYPES.has(ext) || SOURCE_TWIN.test(pathname);
+  return STATIC_TWIN_TYPES.has(ext) || SOURCE_TWIN.test(pathname);
 }
 
-export async function servePrecompressedText(request, env, url: URL, opts: AssetOptions = {}) {
-  if (request.method !== "GET" || !hasTextTwin(url.pathname) || env.IDENTITY_BODY) {
+export async function servePrecompressedAsset(request, env, url: URL, opts: AssetOptions = {}) {
+  if (request.method !== "GET" || request.headers.has("range") || !hasStaticTwin(url.pathname) || env.IDENTITY_BODY) {
     return serveAssetWith404Clamp(request, env, opts);
   }
 
@@ -547,7 +615,9 @@ export async function servePrecompressedText(request, env, url: URL, opts: Asset
   const drop = async (r) => {
     try {
       await r?.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
   };
   if (!plain?.ok || !twin?.ok || twin.headers.get("content-encoding")) {
     await Promise.all([drop(plain), drop(twin)]);
@@ -658,18 +728,18 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
   // index.html, which build.ts bakes into a deterministic document precisely so
   // it can take this path. Has to come before the guard below, which would
   // otherwise hand `/` to the asset layer and skip the twin entirely.
-  const rel = url.pathname === "/" ? "index" : url.pathname.replace(/^\/+/, "").replace(/\/+$/, "");
+  const rel = url.pathname === "/" ? "index" : url.pathname.replace(/^\/+/, "").replace(/(?<!\/)\/+$/, "");
   if (rel !== "index" && url.pathname.endsWith("/")) return serveAssetWith404Clamp(request, env);
 
   if (!rel || rel.includes("..") || /\.[a-z0-9]+$/i.test(rel)) {
     // Sub-resources under these prefixes are not pages. The TEXT ones (a page's
     // .md twin, a section's llms.txt or feed.xml, and since 2026-09-16 its
     // scripts and its readable .src.html twin) have a q11 twin of their own and
-    // take servePrecompressedText, which falls through to the plain asset on any
+    // take servePrecompressedAsset, which falls through to the plain asset on any
     // miss; everything else (the garage's images) goes straight to the asset
     // layer untouched, as it always did.
-    if (!rel.includes("..") && hasTextTwin(rel)) {
-      return servePrecompressedText(request, env, url);
+    if (!rel.includes("..") && hasStaticTwin(rel)) {
+      return servePrecompressedAsset(request, env, url);
     }
     return serveAssetWith404Clamp(request, env);
   }
@@ -718,7 +788,7 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
             headers: { "accept-encoding": "identity" },
           }),
         );
-        if (d.ok) {
+        if (usableDictionaryDelta(d)) {
           const h = new Headers(d.headers);
           h.set("content-type", "text/html; charset=utf-8");
           h.set("content-encoding", "dcz");
@@ -732,7 +802,9 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
         }
         try {
           await d.body?.cancel();
-        } catch {}
+        } catch {
+          // Cancel only frees a body nobody reads; one already closed has nothing to free.
+        }
       } catch {
         /* fall through to the twin */
       }
@@ -762,7 +834,9 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
         }
         try {
           await br.body?.cancel();
-        } catch {}
+        } catch {
+          // Cancel only frees a body nobody reads; one already closed has nothing to free.
+        }
       } catch {
         /* fall through to the plain asset */
       }
@@ -783,12 +857,15 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
   // is a compression of the very asset `plain` returns, so the document is the
   // same one, and the two lookups it avoids are pure cost on this path.
   const [br, delta] = env.IDENTITY_BODY ? [null, null] : await Promise.all([findBrotli(), findDelta()]);
+  if (br && !delta) dictionaryFallback(br.headers, request);
   if (br) {
     const fresh = notModifiedIfFresh(request, br);
     if (fresh.status === 304) {
       try {
         await delta?.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
       return fresh;
     }
   }
@@ -807,7 +884,9 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
       if (encoded) delta.headers.set("etag", encoded);
       try {
         await br.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
     }
     // cache-control just moved; the self-offer has to agree with the one that shipped.
     offerIfStorable(delta.headers);
@@ -824,5 +903,6 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
     },
   });
   plain.headers.delete("use-as-dictionary");
+  if (!env.IDENTITY_BODY) dictionaryFallback(plain.headers, request);
   return notModifiedIfFresh(request, plain);
 }

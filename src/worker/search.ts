@@ -6,6 +6,10 @@ import { SEARCH_LIMITS, clampParam } from "./lib/api-limits.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { esc, publicJsonResponse } from "./lib/http.ts";
+import { unpackSearchIndex } from "./lib/search-pack.ts";
+import type { SearchIndexFile, SearchPack } from "./lib/search-pack.ts";
+import { pickPassages, readPassagePack } from "./lib/passages.ts";
+import type { Passage, PassageIndex } from "./lib/passages.ts";
 import { compareCodepoints, queryTerms as queryTermsOf, terms } from "./lib/text.ts";
 
 export type SearchRecord = {
@@ -23,7 +27,14 @@ type PreparedRecord = {
   fields: string[];
 };
 
-let indexCache: PreparedRecord[] | null = null;
+// The records, and for a query term, which of them hold it in their body: the
+// pack's word index, or bodyMatchers over each body where the corpus came from
+// the JSON. lib/search-pack.ts says why the two always agree.
+type Corpus = { records: PreparedRecord[]; bodiesMatching: (term: string) => (record: number) => boolean };
+
+const EMPTY: Corpus = { records: [], bodiesMatching: () => () => false };
+
+let indexCache: Corpus | null = null;
 
 // Test seam, never called by the worker, like _resetPhotoCaches in photos.ts.
 // The corpus is cached per ISOLATE, which is right in production and becomes
@@ -33,15 +44,34 @@ let indexCache: PreparedRecord[] | null = null;
 // reshuffled which files share a worker.
 export function _resetSearchIndex() {
   indexCache = null;
+  passageCache = null;
 }
 
-async function getSearchIndex(env): Promise<PreparedRecord[]> {
+// The pack where the build wrote one (lib/search-pack.ts says what it saves),
+// and the JSON it was packed from where it did not. A pack that is missing or
+// will not unpack costs one extra read; the JSON answers either way.
+async function readSearchIndex(env): Promise<SearchPack | { index: SearchIndexFile | null; bodiesMatching: null }> {
+  const pack = await env.ASSETS.fetch("https://assets.local/search-index.pack");
+  if (pack.ok) {
+    try {
+      return unpackSearchIndex(await pack.arrayBuffer());
+    } catch (error) {
+      // build.ts unpacks every pack it writes, so this is a deploy that went
+      // wrong; say so, and answer from the JSON.
+      console.error(`search: search-index.pack unreadable, reading search-index.json instead: ${error}`);
+    }
+  } else {
+    await pack.body?.cancel();
+  }
+  const response = await env.ASSETS.fetch("https://assets.local/search-index.json");
+  return { index: response.ok ? await response.json() : null, bodiesMatching: null };
+}
+
+async function getSearchIndex(env): Promise<Corpus> {
   if (indexCache) return indexCache;
   try {
-    const response = await env.ASSETS.fetch("https://assets.local/search-index.json");
-    if (!response.ok) return [];
-    const payload = await response.json();
-    if (!payload || !Array.isArray(payload.records)) return [];
+    const { index: payload, bodiesMatching } = await readSearchIndex(env);
+    if (!payload || !Array.isArray(payload.records)) return EMPTY;
     // The complete corpus is immutable for this Worker version. Normalize its
     // scoring fields once, after the lazy read, rather than allocating and
     // lowercasing every article for every query. Keep only completed data here:
@@ -63,11 +93,19 @@ async function getSearchIndex(env): Promise<PreparedRecord[]> {
       record,
       fields: [record.title, record.description].map((value) => String(value || "").toLowerCase()),
     }));
-    indexCache = prepared;
-    return prepared;
+    indexCache = {
+      records: prepared,
+      bodiesMatching:
+        bodiesMatching ??
+        ((term) => {
+          const [matcher] = bodyMatchers([term]);
+          return (at) => Boolean(prepared[at].record.text) && matcher.test(prepared[at].record.text);
+        }),
+    };
+    return indexCache;
   } catch {
     // A transient read/parse failure must not pin an empty corpus to an isolate.
-    return [];
+    return EMPTY;
   }
 }
 
@@ -124,17 +162,18 @@ export async function searchSiteRanked(env, query: string, limit: string | numbe
   // Before the index read: a query with no terms answers nothing either way,
   // and reading it first charged an empty MCP search the whole cold prepare.
   if (!queryTerms.length) return { query: q, terms: [], total: 0, returned: 0, results: [] };
-  const records = await getSearchIndex(env);
+  const { records, bodiesMatching } = await getSearchIndex(env);
   const matchers = bodyMatchers(queryTerms);
+  const inBody = queryTerms.map(bodiesMatching);
   const results = records
-    .map((entry) => {
-      const { record, fields } = entry;
+    .map((entry, at) => {
+      const { fields } = entry;
       let score = 0;
       for (let i = 0; i < queryTerms.length; i++) {
         const term = queryTerms[i];
         if (fields[0].includes(term)) score += 8;
         if (fields[1].includes(term)) score += 4;
-        if (record.text && matchers[i].test(record.text)) score += 1;
+        if (inBody[i](at)) score += 1;
       }
       return score ? { entry, score } : null;
     })
@@ -167,7 +206,7 @@ export async function searchCorpusFor(env, query: string) {
     .slice(0, SEARCH_LIMITS.queryMax);
   const meaningful = queryTermsOf(q).terms;
   const queryTerms = meaningful.length ? meaningful : terms(q);
-  const records = await getSearchIndex(env);
+  const { records } = await getSearchIndex(env);
   const matchers = bodyMatchers(queryTerms);
   return records.map((entry) => ({ ...entry.record, snippet: snippet(entry, queryTerms, matchers) }));
 }
@@ -180,6 +219,48 @@ export async function searchSite(env, query: string, limit: string | number | nu
     returned: ranked.returned,
     results: ranked.results.map(({ url, title, description, kind, snippet: excerpt }) => ({ url, title, description, kind, snippet: excerpt })),
   };
+}
+
+let passageCache: PassageIndex | null = null;
+
+/**
+ * The passages that answer `query` (lib/passages.ts). `ranked` is the page
+ * ranking the caller settled on, Clef's or the lexical one. Passages are build
+ * output, so where there is no build (`bun run dev`) there are none, and a
+ * failure to read them leaves the page list standing on its own.
+ */
+export async function answerPassages(env, query: string, ranked: readonly string[]): Promise<Passage[]> {
+  const q = String(query || "")
+    .trim()
+    .slice(0, SEARCH_LIMITS.queryMax);
+  if (!q) return [];
+  try {
+    if (!passageCache) {
+      const response = await env.ASSETS.fetch("https://assets.local/passages.pack");
+      if (!response.ok) {
+        await response.body?.cancel();
+        return [];
+      }
+      passageCache = readPassagePack(new Uint8Array(await response.arrayBuffer()));
+    }
+    return pickPassages(q, passageCache, ranked);
+  } catch (error) {
+    console.error(`search: no passages for this answer, /passages.pack is unreadable: ${error}`);
+    return [];
+  }
+}
+
+/** searchSite plus the passages, which is what the search_site tool answers.
+ *  /search.json, the /search page and the terminal list pages, so they don't
+ *  pay for a second read; /ask is the REST route that quotes. */
+export async function searchSiteWithPassages(env, query: string, limit: string | number | null = 20) {
+  const found = await searchSite(env, query, limit);
+  const passages = await answerPassages(
+    env,
+    query,
+    found.results.map((r) => r.url),
+  );
+  return { ...found, passages };
 }
 
 export async function handleSearchJson(request, env, _ctx?, url = new URL(request.url)) {

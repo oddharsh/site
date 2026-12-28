@@ -8,8 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { digestOf, hashInputs, project, record, relock, resolveInputs, verify } from "../lib/derive.ts";
 import { SHELL_FLOOR, WRITER_FLOOR, declaredBy, findShellTouchers, findWriters } from "../lib/derive-writers.ts";
-
-type Derivation = import("../lib/derive.ts").Derivation;
+import type { Derivation } from "../lib/derive.ts";
 
 const root = fileURLToPath(ROOT);
 const decl = JSON.parse(await readFile(new URL("config/derivations.json", ROOT), "utf8"));
@@ -64,11 +63,6 @@ test("derivations: the recorded digest matches the bytes on disk", async () => {
     assert.ok(made, `${d.id}: record() returned nothing for a pinned derivation`);
     assert.equal(made.recorded.inputs, d.recorded.inputs, `${d.id} is stale: run bun run derive:check`);
   }
-});
-
-test("derivations: package.json exposes the check", async () => {
-  const pkg = JSON.parse(await readFile(new URL("package.json", ROOT), "utf8"));
-  assert.ok(pkg.scripts["derive:check"], "no derive:check script");
 });
 
 // ── the kernel's teeth, tested on a scratch tree rather than on the repo ──────

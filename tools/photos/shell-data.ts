@@ -24,30 +24,37 @@
 //                of navigating, so the render had no reader (#337)
 //   /rn          a 302 to Spotify built from a KV read, so the prerender spends
 //                a worker invocation and then dies at the cross-origin redirect
+//   /lens        its example chips are links to /lens?url=<a third-party
+//                site> since #1893, so hovering one would prerender a fetch
+//                and inspection of that site nobody asked for
 //   the others   raw text and images, which are not documents
 //
-// There is deliberately NO prefetch rule. An eager /garage/* + /lwe/* one lived
-// on the 12 lwe pages and was measured fetching NOTHING, twice, by
-// tools/speculation-probe.ts (deleted 2026-10-24; `git show
-// 8c013511:tools/speculation-probe.ts` restores it): zero documents when /lwe offered it 12 matching
-// anchors at load, and zero when the Run palette injected 30 more on /lwe/utf8,
-// while the control in the same run (hover a link, moderate) reached the origin.
-// The homepage had already deleted its own copy on 2026-07-30 after measuring
-// the same nothing. Re-add one only behind a fresh measurement, never because
-// the rule reads like it ought to work.
-export const SPECULATION = {
-  prerender: [
-    {
-      where: {
-        and: [
-          { href_matches: "/*" },
-          ...["/whoareyou*", "/run", "/rn*", "/images*", "/index.md", "/llms.txt"].map((href_matches) => ({ not: { href_matches } })),
-        ],
-      },
-      eagerness: "moderate",
-    },
-  ],
+// The prefetch rule beside it is for Safari. Safari 27.3 (2026-12-14) runs
+// prefetch rules and ignores prerender ones, so until this rule shipped a Safari
+// visitor got no speculation at all: from 2026-12-19, when the ledger started
+// recording the engine (#2367), to 2026-12-26 it counted 31 chromium
+// speculations and no webkit row. Both rules share one target, so a path
+// excluded from prerendering is excluded from prefetching too.
+//
+// It stays only while /ledger/speculation.json's engines split shows webkit
+// prefetches and activations, and chromium prerenders holding level. Chrome
+// may satisfy its prerender with this rule's prefetch, and then the origin
+// counts a prefetch where it used to count a prerender; that drop is the
+// reason to revert. An earlier eager /garage/* + /lwe/* prefetch rule fetched
+// nothing, twice, in a headful probe (`git show 8c013511:tools/speculation-probe.ts`),
+// and the homepage dropped its own copy on 2026-07-30 for the same nothing,
+// which is why this one is judged by the origin and not by reasoning.
+const HOVERED_SAME_ORIGIN_LINK = {
+  where: {
+    and: [
+      { href_matches: "/*" },
+      ...["/whoareyou*", "/run", "/rn*", "/lens*", "/images*", "/index.md", "/llms.txt"].map((href_matches) => ({ not: { href_matches } })),
+    ],
+  },
+  eagerness: "moderate",
 };
+
+export const SPECULATION = { prerender: [HOVERED_SAME_ORIGIN_LINK], prefetch: [HOVERED_SAME_ORIGIN_LINK] };
 
 export const PROFILES = [
   { label: "GitHub", url: "https://github.com/oddharsh" },
@@ -85,7 +92,7 @@ export const TASKBAR = [
   { label: "serendipity", path: "/serendipity", hint: "events worth going to" },
   { label: "around", path: "/around", hint: "the VC neighborhood" },
   { label: "lens", path: "/lens", hint: "the other web: how machines read a URL" },
-  { label: "pixel peeper", path: "/pixel-peeper", hint: "a compression vision test — whose eye do you have?" },
+  { label: "pixel peeper", path: "/pixel-peeper", hint: "a compression vision test: whose eye do you have?" },
   { label: "dotfiles", path: "/dotfiles", hint: "folder options for a mac: tick the defaults you want, get the script" },
   { label: "music", path: "/rn", hint: "what I'm listening to right now" },
   { label: "coffee", path: "/coffee", hint: "book a coffee / bagel" },
@@ -212,6 +219,13 @@ export const TRAY_ITEMS = [
     svg: '<svg viewBox="0 0 24 24"><defs><filter id="wmSh" x="-30%" y="-20%" width="160%" height="150%"><feDropShadow dx="0" dy=".5" stdDeviation=".5" flood-color="#000" flood-opacity=".28"></feDropShadow></filter><linearGradient id="wmPad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf8ee"></stop><stop offset=".55" stop-color="#e7e1cd"></stop><stop offset="1" stop-color="#c8c1a8"></stop></linearGradient><linearGradient id="wmBar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fb0e8"></stop><stop offset=".5" stop-color="#2f72b6"></stop><stop offset="1" stop-color="#16548f"></stop></linearGradient><linearGradient id="wmChip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#74cf52"></stop><stop offset="1" stop-color="#2c861d"></stop></linearGradient><linearGradient id="wmGl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".55"></stop><stop offset="1" stop-color="#ffffff" stop-opacity="0"></stop></linearGradient></defs><g filter="url(#wmSh)"><rect x="3.2" y="2.4" width="15.6" height="19.2" rx="1.8" fill="url(#wmPad)" stroke="#8b8268" stroke-width=".55"></rect><rect x="3.95" y="3.15" width="14.1" height="17.7" rx="1.3" fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width=".5"></rect><rect x="5.2" y="4.3" width="11.6" height="3.4" rx=".7" fill="url(#wmBar)"></rect><path d="M5.2 4.3 H16.8 V5.9 Q11 7.6 5.2 6.2 Z" fill="url(#wmGl)"></path><g fill="none" stroke="#6d6753" stroke-width="1.1" stroke-linecap="round"><path d="M5.9 10.2 H16.1"></path><path d="M5.9 12.9 H14"></path><path d="M5.9 15.6 H15.2"></path></g><circle cx="18" cy="18.2" r="4.3" fill="url(#wmChip)" stroke="#ffffff" stroke-width=".9"></circle><path d="M15.9 18.3 L17.4 19.8 L20.2 16.6" fill="none" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"></path></g></svg>',
   },
 ];
+
+// Speaker states for #axp-sound; cropped into icons.svg so nav.js swaps a
+// sprite fragment instead of shipping inline SVG markup on every page.
+export const SOUND_ICONS = {
+  on: '<svg viewBox="0 0 24 24"><defs><filter id="sdSh" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="0" dy=".5" stdDeviation=".5" flood-color="#000" flood-opacity=".25"></feDropShadow></filter><linearGradient id="sdC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfbfb"></stop><stop offset=".5" stop-color="#cfcfcf"></stop><stop offset="1" stop-color="#9c9c9c"></stop></linearGradient></defs><g filter="url(#sdSh)"><rect x="2" y="8.6" width="2.6" height="6.8" rx=".6" fill="#8c8c8c"></rect><path d="M3.4 9 H6.4 L11 4.6 V17.4 L6.4 13 H3.4 Z" fill="url(#sdC)" stroke="#5f5f5f" stroke-width=".6" stroke-linejoin="round"></path><path d="M3.9 9.4 H6.1 L9.6 6 V8.6 Z" fill="#ffffff" opacity=".4"></path><g fill="none" stroke="#2e8fd6" stroke-linecap="round"><path d="M13.4 8 Q15.4 11 13.4 14" stroke-width="1.6"></path><path d="M15.7 6 Q19.2 11 15.7 16" stroke-width="1.5" opacity=".82"></path><path d="M18 4.3 Q22.4 11 18 17.7" stroke-width="1.4" opacity=".62"></path></g></g></svg>',
+  off: '<svg viewBox="0 0 24 24"><defs><filter id="muSh" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="0" dy=".5" stdDeviation=".5" flood-color="#000" flood-opacity=".25"></feDropShadow></filter><linearGradient id="muC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ededed"></stop><stop offset=".5" stop-color="#c2c2c2"></stop><stop offset="1" stop-color="#969696"></stop></linearGradient><radialGradient id="muR" cx=".4" cy=".34" r=".75"><stop offset="0" stop-color="#f47f72"></stop><stop offset="1" stop-color="#c2271c"></stop></radialGradient></defs><g filter="url(#muSh)"><rect x="2" y="8.6" width="2.6" height="6.8" rx=".6" fill="#8c8c8c"></rect><path d="M3.4 9 H6.4 L11 4.6 V17.4 L6.4 13 H3.4 Z" fill="url(#muC)" stroke="#5f5f5f" stroke-width=".6" stroke-linejoin="round"></path><circle cx="16.6" cy="10.8" r="5.1" fill="url(#muR)" stroke="#8c1a10" stroke-width=".7"></circle><path d="M13.3 7.5 L19.9 14.1" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"></path><ellipse cx="14.9" cy="8.4" rx="2.5" ry="1.2" fill="#ffffff" opacity=".28"></ellipse></g></svg>',
+};
 
 export const DESKTOP = [
   { label: "Notepad", path: "/writing", kind: "note", hint: "writing, in flux" },

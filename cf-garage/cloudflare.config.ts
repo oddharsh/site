@@ -1,31 +1,8 @@
-// cf-garage's Worker config: the demo Worker behind /garage/cf/*, in Wrangler's
-// experimental TypeScript format. wrangler.config.ts beside it holds the
-// bundling settings.
-//
-// It replaced `wrangler.toml` on 2026-08-23, the first config in this repo on
-// the new format. cf-garage went first because it was the cheapest place to be
-// wrong: a failure here costs a live demo, never the site.
-//
-// EVERY COMMAND THAT READS THIS FILE MUST PASS `--x-new-config` and run from
-// this directory, because `--config`/`-c` is refused alongside the flag and the
-// loader reads cloudflare.config.ts from the working directory (gotcha 41). The
-// flag was `hidden: true` in wrangler 4.124.0, and `@cloudflare/config`'s README
-// calls the format not yet stable for external use, so expect the shape to
-// move. Workers Builds deploys this Worker through .github/deploy-wrangler.sh
-// with WRANGLER_CWD=cf-garage, which adds the flag (docs/MAINTENANCE.md,
-// "Auxiliary Workers deploy themselves"). By hand:
-//
-//     cd cf-garage && bun x --no-install wrangler deploy --x-new-config
-//
-// The loader refuses bun ("cloudflare.config.ts loading is not supported on
-// Bun"), and only one door reaches it. Measured 2026-08-23 on wrangler 4.124.0:
-//
-//     bun x --no-install wrangler deploy --dry-run --x-new-config   loads, deploys
-//     bun ./node_modules/wrangler/bin/wrangler.js ... --x-new-config   REFUSED
-//
-// `bun x` and `bun run` resolve node_modules/.bin/wrangler, whose
-// `#!/usr/bin/env node` shebang hands the process to node. Only running
-// wrangler's entry FILE under bun puts bun in front of the loader (gotcha 38).
+// cf-garage's Worker config: the demo Worker behind /garage/cf/*.
+// tools/lib/build-output.ts bundles it and reads this file through
+// @cloudflare/config, and Workers Builds publishes it through
+// .github/deploy-cf.sh with WORKER_DIR=cf-garage (docs/MAINTENANCE.md,
+// "Auxiliary Workers deploy themselves").
 //
 // NOT EXPRESSIBLE, at no cost: `[dependencies_instrumentation] enabled = true`.
 // The new schema has no field for it and `unsafe` carries only `metadata` and
@@ -34,23 +11,14 @@
 // explicit `true`. Verified by reading wrangler's upload path, since a dry run
 // never reports it. tools/lib/site-config.ts points here for this read.
 //
-// THE `cf` CLI RUNS HERE since 2026-09-28. `cf build` wants a dev server in
-// THIS project's manifest and does not walk up to the workspace root, so
-// package.json names the root's exact wrangler URL and `tools/check-wrangler.ts`
-// tests for equality. `cf deploy --dry-run` needs no credential: measured on cf
-// 1.0.0-beta.5 with no token or login, plain and `--prebuilt` both print 8.84
-// KiB / 3.07 KiB gzip and exit 0. For a JavaScript Worker cf delegates to
-// wrangler, so `cf build` writes the same three files under
-// .cloudflare/output/v0/ as `wrangler build --x-new-config --x-cf-build-output`,
-// sha256 for sha256. cf is a workstation global (`bun add -g cf`), never a tree
-// dependency, because its CLI half pins a second Miniflare and workerd. Deploys
-// stay on wrangler (gotcha 50), and a leftover .cloudflare/output/ makes
-// wrangler refuse to deploy from here (gotcha 59).
+// DEPLOYS GO THROUGH cf: .github/deploy-cf.sh with WORKER_DIR=cf-garage bundles
+// this Worker in the repo and publishes it with --prebuilt (gotcha 50). `cf
+// build` and `cf dev` need a dev server installed here and the repo has none.
 
 // The helpers live in `cf/config` since workers-sdk#15914, which left
 // `wrangler/experimental-config` with only `defineWranglerConfig`. The old
 // import fails with "does not provide an export named 'bindings'", and because
-// gen-runtime-types builds this Worker first, it reds lint, typecheck and
+// gen-runtime-types loads this config first, it reds lint, typecheck and
 // lens-reader with it (measured 2026-09-28 on 3bdcd0d).
 //
 // `cf/config` is one line, `export * from "@cloudflare/config/public"`, so this
@@ -73,10 +41,10 @@ import { bindings, defineConfig, defineWorker, exports, triggers } from "@cloudf
 // type `env`.
 const worker = defineWorker({
   name: "cf-garage",
-  compatibilityDate: "2026-06-16",
-  // `new_module_registry` is not date-gated; the argument is at the same key in
-  // the root cloudflare.config.ts, and every Worker here carries it.
-  compatibilityFlags: ["nodejs_compat", "new_module_registry"],
+  // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
+  // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
+  compatibilityDate: "2026-12-17",
+  compatibilityFlags: [],
 
   // toml's `main`.
   entrypoint: "./src/index.ts",

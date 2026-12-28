@@ -19,6 +19,10 @@
 // these seams real.
 import type {
   AgentAnswer,
+  AliasCname,
+  AliasRedirect,
+  DnsAlias,
+  ChainCertificate,
   DnsObservation,
   DnsObservations,
   EarlyDataResult,
@@ -26,6 +30,7 @@ import type {
   Read,
   RepositoryObservation,
   RulesetsObservation,
+  TlsHandshakeResult,
   VersionAffinityObservation,
   WorkersBuildsObservation,
   ZoneSettingObservation,
@@ -186,6 +191,14 @@ export function edgeFetcher(fetchImpl: Fetch = globalFetch): EdgeFetch {
  *  agent Markdown sweep counted the six text/plain surfaces as answering. */
 export const servedByEdge = (res: Response) => res.headers.has("cf-ray");
 
+export function readAliasRedirect(alias: DnsAlias, fetchEdge: EdgeFetch): Promise<Read<AliasRedirect>> {
+  return attempt(async () => {
+    const res = await fetchEdge(`https://${alias.name}${alias.redirect.path}`, {}, { redirect: "manual" });
+    if (!servedByEdge(res)) throw new Error(`HTTP ${res.status} without cf-ray`);
+    return { status: res.status, location: res.headers.get("location") };
+  });
+}
+
 // The thumbnail URLs are content-hashed, so a re-encode mints new ones and any
 // URL pinned in infra.json would rot within a release. Resolve one from the
 // live manifest instead, which is the same indirection the site itself uses.
@@ -217,6 +230,10 @@ export type EdgePort = {
   /** The TLS 0-RTT probe. No HTTP response can carry that answer, so it is its
    *  own instrument (openssl, in check-infra.ts) handed in here. */
   probeEarlyData: (host: string) => Promise<EarlyDataResult>;
+  /** A handshake offering exactly `version`, the other TLS-layer instrument. */
+  probeTls: (host: string, version: string) => Promise<TlsHandshakeResult>;
+  /** The certificate chain a default handshake receives, leaf first. */
+  probeChain: (host: string) => Promise<ChainCertificate[]>;
 };
 
 /** One observation per declared edge check, keyed by its id. What to ASK is
@@ -268,6 +285,10 @@ export async function readEdge(edge, port: EdgePort): Promise<Map<string, EdgeOb
         observed.set(check.id, { kind: "prefers", got: encodingOf(res) });
       } else if (want.earlyData) {
         observed.set(check.id, { kind: "early-data", result: await port.probeEarlyData(new URL(url).hostname) });
+      } else if (want.tlsRefused) {
+        observed.set(check.id, { kind: "tls-handshake", result: await port.probeTls(new URL(url).hostname, want.tlsRefused) });
+      } else if (want.caKeyAvoids) {
+        observed.set(check.id, { kind: "tls-chain", certificates: await port.probeChain(new URL(url).hostname) });
       } else {
         // A check may need to ASK for something before it can assert what comes back.
         // Content negotiation is the case that forced this: "the zone is not converting
@@ -360,6 +381,24 @@ export function readWorkersBuilds(cf: CloudflareGet, accountId: string, worker: 
 async function zoneIdFor(cf: CloudflareGet, zoneName: string): Promise<string | null> {
   const zones = await cf(`/zones?name=${encodeURIComponent(zoneName)}`);
   return zones?.[0]?.id || null;
+}
+
+export async function readAliasCnames(cf: CloudflareGet, zoneName: string, aliases: DnsAlias[]): Promise<Read<AliasCname[]>[]> {
+  const zone = await attempt(async () => {
+    const id = await zoneIdFor(cf, zoneName);
+    if (!id) throw new Error(`zone ${zoneName} is not visible to this token`);
+    return id;
+  });
+  if (!zone.ok) return aliases.map(() => zone);
+  return Promise.all(
+    aliases.map(({ name }) =>
+      attempt<AliasCname[]>(async () => {
+        const records = await cf(`/zones/${zone.value}/dns_records?type=CNAME&name.exact=${encodeURIComponent(name)}&per_page=5`);
+        if (!Array.isArray(records)) throw new Error("Cloudflare did not return a DNS record list");
+        return records.map(({ content, proxied }) => ({ content, proxied }));
+      }),
+    ),
+  );
 }
 
 export function readZoneSetting(cf: CloudflareGet, zoneName: string, setting: string): Promise<Read<ZoneSettingObservation>> {

@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2D78BD">
+<link rel="preload" as="style" href="/luna.css">
+<title>aadhar.sh/garage/speculation: Can we predict your next click before you hover a link?</title>
+<meta name="description" content="What if the site started loading your next page before your cursor even reached the link? Let&#39;s test five prefetch and prerender strategies against cursor paths and see what wrong guesses cost.">
+<link rel="canonical" href="https://aadhar.sh/garage/speculation">
+<meta property="og:type" content="article">
+<meta property="og:title" content="aadhar.sh/garage/speculation: Can we predict your next click before you hover a link?">
+<meta property="og:description" content="What if the site started loading your next page before your cursor even reached the link? Let&#39;s test five prefetch and prerender strategies against cursor paths and see what wrong guesses cost.">
+<meta property="og:url" content="https://aadhar.sh/garage/speculation">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="https://aadhar.sh/og/garage-speculation.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The aadhar.sh/garage/speculation interactive demo, screenshotted">
+<meta name="twitter:image" content="https://aadhar.sh/og/garage-speculation.jpg">
+<link rel="stylesheet" href="/prose.css">
+<style>.title-bar .icon{width:14px;height:14px;flex:0 0 14px;background:#fff;border:1px solid var(--amber-49-b)}.title-bar .icon:before{content:"✦";position:absolute;inset:0;display:grid;place-items:center;font-size:10px;color:var(--amber-74);text-shadow:none}
+.content p{margin:0 0 12px}.content code,.content pre{font-family:var(--font-mono)}
+.garage-intro{font-size:var(--text-lede);color:var(--ink-soft);max-width:70ch}
+@media(max-width:620px){.window{--axp-gutter:12px}.content{padding:14px 12px 6px}}
+
+.sp-scroll{overflow-x:auto;margin:10px 0 12px}
+.sp-table{border-collapse:collapse;font-size:var(--text-micro);width:100%;min-width:520px;background:var(--surface-window)}
+.sp-table th{text-align:left;background:var(--surface-desktop);border:1px solid var(--slate-84);padding:4px 7px;font-family:var(--font-caption);color:var(--slate-38)}
+.sp-table td{border:1px solid var(--slate-90);padding:4px 7px;vertical-align:top;line-height:1.45}
+.sp-table tbody tr:nth-child(odd) td{background:var(--paper-cool)}
+.sp-n{text-align:right;font-family:var(--font-mono);white-space:nowrap}
+.sp-note{font-size:var(--text-xs);color:var(--ink-soft)}
+.sp-code{background:var(--row-alt);border:1px solid var(--slate-84);border-left:3px solid var(--luna-44);padding:8px 10px;margin:0 0 12px;overflow-x:auto;font-size:var(--text-xs);line-height:1.5}
+.sp-code code{white-space:pre;font-family:var(--font-mono)}
+.sp-demo{border:1px solid var(--slate-73);background:var(--row-alt);margin:14px 0 16px;box-shadow:var(--bevel-sunken)}
+.sp-pad{position:relative;height:240px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;place-items:center;background:var(--surface-field);border-bottom:1px solid var(--slate-84);overflow:hidden;touch-action:manipulation}
+.sp-link{font:inherit;font-size:var(--text-sm);padding:6px 14px;border:1px solid var(--slate-73);background:var(--grad-button);border-radius:var(--radius-control);color:var(--link);cursor:pointer;text-decoration:underline}
+.sp-at0{justify-self:start;margin-left:12%}.sp-at2{align-self:end;margin-bottom:18%}.sp-at3{align-self:start;margin-top:14%}.sp-at5{justify-self:end;margin-right:12%}
+.sp-link.sp-guessed{outline:2px dotted var(--luna-44);outline-offset:2px}
+.sp-dot{position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;background:var(--danger);opacity:.7;pointer-events:none}
+.sp-out{padding:8px 10px;font-size:var(--text-xs)}
+.sp-hint{margin:0;color:var(--ink-soft)}
+.sp-row{display:grid;grid-template-columns:9.5em 1fr 4.5em;gap:8px;align-items:center;margin:3px 0}
+.sp-bar{height:10px;background:var(--luna-44);min-width:1px}
+.sp-bar.sp-html{background:var(--go)}
+.sp-ms{text-align:right;font-family:var(--font-mono)}
+@media (max-width:480px){.sp-pad{height:200px}.sp-row{grid-template-columns:7em 1fr 4em}}
+</style>
+<link rel="stylesheet" href="/luna.css">
+<link rel="expect" href="#axp-icons" blocking="render">
+</head>
+<body>
+<!-- axp:desktop --><a class="axp-skip" href="#main">Skip to content</a><div id="axp-desktop" aria-hidden="true"></div><!-- /axp:desktop -->
+<div class="window">
+  <!-- axp:window --><div class="title-bar"><span class="axp-histnav"><button type="button" class="axp-back" aria-label="Back" title="Back"></button><button type="button" class="axp-fwd" aria-label="Forward" title="Forward"></button></span>
+    <span class="title-text"><span class="icon" aria-hidden="true"></span>aadhar.sh/garage/speculation</span>
+    <span class="controls"><span class="min" aria-hidden="true"></span><button type="button" class="max" title="maximize" aria-label="maximize"></button><a class="close" href="/garage" title="back to the garage" aria-label="back to the garage"></a></span>
+  </div><!-- /axp:window -->
+  <main id="main" class="content prose">
+<h1>Can we predict your next click before you hover a link?</h1>
+<p class="garage-intro"><a href="https://foresightjs.com/" rel="external">ForesightJS</a> predicts which link you'll click from your cursor's path, and <a href="https://tanstack.com/router/latest/docs/framework/react/guide/preloading" rel="external">TanStack Router</a> gives that guess something cheap to load. This site already speculates with 1 <a href="https://developer.chrome.com/docs/web-platform/prerender-pages" rel="external">Speculation Rules</a> entry that prerenders a page once your pointer rests on a link.</p>
+<p>I ran 5 strategies over the same 65 cursor paths to measure each strategy's head start and the cost of each wrong guess. The predictor here is 965 bytes of plain JavaScript, while ForesightJS ships about 32 KB.</p>
+
+<h2>The baseline rule</h2>
+<p>The shell sends 1 rule in a <code>Speculation-Rules</code> header: prerender any <a class="term" data-t="same-origin" href="https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Same-origin_policy" title="The browser rule that treats a page's own scheme, host and port as one site, and limits what pages from other origins can read." rel="external">same-origin</a> link at eagerness <code>moderate</code>, minus 6 paths that can't produce a reusable document. Chrome starts a moderate prerender after your pointer rests on a link for 200 ms, or at pointerdown if that happens first. Over the 30 days ending 2026-11-13, the speculation ledger recorded 363 speculated documents and 123 activations (<data value="33.9% (123 of 363)">34%</data>, or about 1 in 3).</p>
+
+<h2>5 strategies</h2>
+<div class="sp-scroll"><table class="sp-table"><thead><tr><th>strategy</th><th>what triggers it</th><th>what it fetches</th></tr></thead><tbody><tr><td>moderate (today)</td><td>pointer rests 200 ms, or pointerdown</td><td>the page</td></tr><tr><td>predictor</td><td>the cursor's path, projected 120 ms ahead, lands on the link</td><td>the page</td></tr><tr><td>prefetch tier</td><td>predictor fires; moderate still prerenders later</td><td>HTML early, the page at moderate</td></tr><tr><td>50 ms hover</td><td>pointer rests 50 ms, or pointerdown</td><td>the page</td></tr><tr><td>combo</td><td>predictor fetches HTML; a 50 ms hover prerenders</td><td>HTML early, the page at 50 ms</td></tr></tbody></table></div>
+<p>All 4 new strategies add a data attribute to the chosen link and match it with a second rule at eagerness <code>immediate</code>:</p>
+<pre class="sp-code"><code>{ "prerender": [{
+    "where": { "and": [ &lt;the shell rule's where&gt;, { "selector_matches": "[data-intent]" } ] },
+    "eagerness": "immediate" }] }</code></pre>
+<p>Chrome handles the fetch, merges it with any moderate speculation for the same URL, and drops it when the tag comes off. Each strategy keeps at most 2 tags, matching Chrome's cap on moderate. Here's the entire 50 ms hover script:</p>
+<pre class="sp-code"><code>let timer = 0, over = null;
+addEventListener("pointerover", (e) =&gt; {
+  const a = e.target.closest?.("a[href]");
+  if (a === over) return;
+  clearTimeout(timer);
+  over = a;
+  if (a) timer = setTimeout(() =&gt; mark(a), 50); // sets data-intent
+});</code></pre>
+<p>The predictor copies ForesightJS's approach: 8 cursor samples, a straight line projected 120 ms ahead, and a hit test along that line. ForesightJS clips that line against each registered element's rectangle, so it needs observers to track every rectangle. My version calls <code>elementFromPoint</code> so the browser runs the hit test directly, without tracking any element rectangles:</p>
+<pre class="sp-code"><code>// keep the last 8 pointer positions; velocity from the oldest to the newest
+const [x0, y0, t0] = pts[0], [x1, y1, t1] = pts[pts.length - 1];
+const vx = (x1 - x0) / (t1 - t0), vy = (y1 - y0) / (t1 - t0);
+// walk the line to where the cursor will be in 120 ms, nearest point first
+for (const f of [0, 1 / 3, 2 / 3, 1]) {
+  const a = document.elementFromPoint(x1 + vx * 120 * f, y1 + vy * 120 * f)?.closest("a[href]");
+  if (a) return mark(a); // sets data-foresight; an immediate rule matches it
+}</code></pre>
+
+<h2>Try it</h2>
+<p>Move your cursor to a link below and click it. The dot shows where the predictor projects your cursor 120 ms ahead. The demo times each strategy's trigger against your click and charts the head start without making network requests.</p>
+<div class="sp-demo">
+  <div class="sp-pad" id="sp-pad">
+    <button type="button" class="sp-link sp-at0" data-sp="/about">/about</button>
+    <button type="button" class="sp-link sp-at1" data-sp="/writing">/writing</button>
+    <button type="button" class="sp-link sp-at2" data-sp="/garage">/garage</button>
+    <button type="button" class="sp-link sp-at3" data-sp="/lwe">/lwe</button>
+    <button type="button" class="sp-link sp-at4" data-sp="/reading">/reading</button>
+    <button type="button" class="sp-link sp-at5" data-sp="/coffee">/coffee</button>
+    <span class="sp-dot" id="sp-dot" hidden></span>
+  </div>
+  <div class="sp-out" id="sp-out"><p class="sp-hint" id="sp-hint">Waiting for a click. On a touch screen, only the tap fires, so all 5 strategies tie.</p></div>
+</div>
+
+<h2>Results</h2>
+<p>For each trial, the test script loads the page in Chrome 157 and picks a link with a seeded random number generator. It then moves the cursor along a minimum-jerk path with a slight bow and 1 px of jitter, timed by Fitts's law.</p>
+<p>The cursor rests for 80 to 250 ms before clicking, and all 5 strategies replay the same paired paths: 40 trials on <code>/</code> and 25 on <code>/garage</code>. Chrome's <code>Preload</code> protocol events record when each speculation starts.</p>
+<div class="sp-scroll"><table class="sp-table"><thead><tr><th>strategy</th><th>HTML head start, ms</th><th>render head start, ms</th><th>wasted prerenders per click</th><th>wasted prefetches per click</th></tr></thead><tbody><tr><td>moderate (today)</td><td class="sp-n">87 / 105</td><td class="sp-n">87 / 104</td><td class="sp-n">0.05 / 0.04</td><td class="sp-n">0 / 0</td></tr><tr><td>predictor</td><td class="sp-n">352 / 380</td><td class="sp-n">352 / 380</td><td class="sp-n">0.53 / 0.84</td><td class="sp-n">0 / 0</td></tr><tr><td>prefetch tier</td><td class="sp-n">378 / 396</td><td class="sp-n">99 / 96</td><td class="sp-n">0.03 / 0.00</td><td class="sp-n">0.47 / 0.76</td></tr><tr><td>50 ms hover</td><td class="sp-n">271 / 271</td><td class="sp-n">271 / 271</td><td class="sp-n">0.10 / 0.20</td><td class="sp-n">0 / 0</td></tr><tr><td>combo</td><td class="sp-n">360 / 390</td><td class="sp-n">263 / 278</td><td class="sp-n">0.13 / 0.32</td><td class="sp-n">0.42 / 0.52</td></tr></tbody></table></div>
+<p class="sp-note">Values are medians (<code>/</code> then <code>/garage</code>), and no strategy missed the clicked link in any of the 65 trials. Run 1 produced the predictor and prefetch-tier rows, and run 2 produced the other 3 on the same paths. Between runs, moderate's medians shifted 2 to 13 ms and 50 ms hover shifted 5 to 6 ms (the noise floor).</p>
+<p>Because most trials finish before a 200 ms hover elapses, pointerdown triggers moderate with a head start of <data value="87 ms on /, 104 to 105 ms on /garage">about 1 click</data>. The 50 ms hover fires while the cursor slows down over the link and adds 166 to 184 ms over moderate, at 0.10 to 0.20 wasted prerenders per click (0.05 to 0.16 above moderate). The predictor adds another 81 to 109 ms over 50 ms hover (265 to 276 ms over moderate), at a cost of <data value="0.53 on /, 0.84 on /garage">0.53 to 0.84 wasted prerenders per click</data>.</p>
+<p>The prefetch tier splits fetching HTML from rendering the page: Chrome starts the HTML prefetch 378 to 396 ms before the click, while moderate triggers rendering at 96 to 99 ms. How much time that saves depends on whether the page is waiting on HTML or on rendering. The combo pairs the predictor's HTML prefetch with the 50 ms hover prerender, and each keeps its own timing.</p>
+
+<h2>Cost of a wrong guess</h2>
+<div class="sp-scroll"><table class="sp-table"><thead><tr><th>page</th><th>HTML, KiB</th><th>whole page, KiB</th></tr></thead><tbody><tr><td><code>/</code></td><td class="sp-n">11.0</td><td class="sp-n">219.1</td></tr><tr><td><code>/about</code></td><td class="sp-n">1.6</td><td class="sp-n">34.6</td></tr><tr><td><code>/writing</code></td><td class="sp-n">3.8</td><td class="sp-n">40.3</td></tr><tr><td><code>/garage</code></td><td class="sp-n">19.4</td><td class="sp-n">112.8</td></tr><tr><td><code>/lwe</code></td><td class="sp-n">2.6</td><td class="sp-n">37.1</td></tr><tr><td><code>/reading</code></td><td class="sp-n">1.5</td><td class="sp-n">55.1</td></tr><tr><td><code>/coffee</code></td><td class="sp-n">3.5</td><td class="sp-n">38.0</td></tr><tr><td><code>/serendipity</code></td><td class="sp-n">3.2</td><td class="sp-n">46.0</td></tr><tr><td><code>/around</code></td><td class="sp-n">1.9</td><td class="sp-n">37.4</td></tr><tr><td><code>/dotfiles</code></td><td class="sp-n">8.5</td><td class="sp-n">42.7</td></tr></tbody></table></div>
+<p>A wasted prefetch costs only the HTML, which is a median of <data value="3.35 KiB (1.5 to 19.4 KiB)">about 3 KiB</data> across these 10 pages. A wasted prerender costs the whole page (median <data value="41.5 KiB (34.6 to 219.1 KiB)">about 42 KiB</data> on an empty cache, about 12x the HTML median) plus the work to render it.</p>
+<p>Those empty-cache totals overstate a repeat visit's bytes because <code>nav.js</code> and <code>luna.css</code> are usually <a class="term" data-t="http-cache" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Caching" title="The browser's store of earlier responses, which it reuses instead of downloading again for as long as the server's cache headers allow." rel="external">cached</a> already, while leaving out the CPU time spent rendering. Even with those shared assets cached, a wrong prerender stays far pricier than a wrong prefetch.</p>
+
+<h2>DevTools disables prerendering</h2>
+<p>Chrome 157 disables prerendering whenever a <a class="term" data-t="cdp" href="https://chromedevtools.github.io/devtools-protocol/" title="The message protocol Chrome's developer tools use to inspect and control the browser. Automation libraries like Puppeteer use it too." rel="external">DevTools Protocol</a> session is attached, Playwright's included, and reports <code>PrerenderingDisabledByDevTools</code>. Each speculation falls back to a prefetch, so the timing entry shows <code>deliveryType: "navigational-prefetch"</code> with <code>activationStart</code> set to 0. Because DevTools blocks prerendering, the results above only time when each speculation starts.</p>
+<p>I ran a separate check for readiness by scheduling the prerender from page JavaScript, detaching DevTools, letting the page navigate, and reattaching to read the timing entry. Prerendered pages also report <code>"navigational-prefetch"</code>, so only a nonzero <code>activationStart</code> separates a prerender from a prefetch.</p>
+
+<h2>TanStack Router's preload model</h2>
+<p>TanStack Router preloads a route's code and loader data after 50 ms of hover (<code>defaultPreloadDelay</code>) and keeps the result fresh for 30 s (<code>preloadStaleTime</code>). Because a wrong guess there costs 1 JSON request, pairing it with an eager predictor stays cheap. A wrong prerender costs a whole page.</p>
+<p>The prefetch tier and combo apply that split to <a class="term" data-t="speculation-rules" href="https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API" title="A browser API where a page lists links the browser may fetch or fully render ahead of time, so the next page appears instantly on click." rel="external">Speculation Rules</a>: prefetch <data value="median 3.35 KiB (1.5 to 19.4 KiB)">about 3 KiB</data> of HTML on a weak signal, and prerender on a strong one. I haven't replicated the 30 s freshness window yet, though removing the tag after 30 s would match it.</p>
+
+<h2>Checking readiness in production</h2>
+<p>Cursor paths in the lab are smoother than real mouse movement, and every trial ends in a click. In the lab, moderate wastes 0.04 to 0.05 prerenders per click; in the production ledger, <data value="240 of 363 (66.1%)">2 in 3</data> go unused. These lab runs also don't measure whether today's prerenders finish before the click.</p>
+<p><a href="https://github.com/oddharsh/site/pull/1671" rel="external">PR 1671</a> updated <code>nav.js</code> to report each prerender's state at activation: <code>complete</code>, <code>interactive</code>, <code>early</code>, or <code>prefetch</code>. If most activations report <code>complete</code>, moderate already starts early enough and any new strategy only adds waste. If <code>early</code> or <code>interactive</code> shows up often, I'll test the 50 ms hover first because it adds 166 to 184 ms with the fewest extra prerenders.</p>
+    <section id="luq" aria-label="understanding check"></section>
+  </main>
+  <div class="xp-statusbar"><span>garage</span><span>watching</span><span>2026-11-14</span></div>
+</div>
+
+<script>
+(function () {
+  // The demo times each strategy's trigger against the visitor's click and
+  // fetches nothing. The predictor here is the same arithmetic the lab arm ran.
+  var pad = document.getElementById("sp-pad"), dot = document.getElementById("sp-dot"), out = document.getElementById("sp-out");
+  if (!pad || !dot || !out) return;
+  var HISTORY = 8, AHEAD = 120, pts = [], raf = 0, guessed = {}, entered = {}, down = 0;
+  var now = function () { return performance.now(); };
+  function predict() {
+    raf = 0;
+    var a = pts[0], b = pts[pts.length - 1], dt = b[2] - a[2];
+    var vx = dt > 0 ? (b[0] - a[0]) / dt : 0, vy = dt > 0 ? (b[1] - a[1]) / dt : 0;
+    var box = pad.getBoundingClientRect();
+    dot.hidden = false;
+    dot.style.transform = "translate(" + (b[0] + vx * AHEAD - box.left) + "px," + (b[1] + vy * AHEAD - box.top) + "px)";
+    var steps = [0, 1 / 3, 2 / 3, 1];
+    for (var i = 0; i < steps.length; i++) {
+      var el = document.elementFromPoint(b[0] + vx * AHEAD * steps[i], b[1] + vy * AHEAD * steps[i]);
+      var link = el && el.closest("[data-sp]");
+      if (link) {
+        var k = link.getAttribute("data-sp");
+        if (!(k in guessed)) { guessed[k] = now(); link.classList.add("sp-guessed"); }
+        return;
+      }
+    }
+  }
+  pad.addEventListener("pointermove", function (e) {
+    if (e.pointerType !== "mouse") return;
+    pts.push([e.clientX, e.clientY, e.timeStamp]);
+    if (pts.length > HISTORY) pts.shift();
+    if (!raf) raf = requestAnimationFrame(predict);
+  });
+  pad.addEventListener("pointerleave", function () { dot.hidden = true; pts = []; });
+  pad.addEventListener("pointerover", function (e) {
+    var link = e.target.closest && e.target.closest("[data-sp]");
+    if (link) entered[link.getAttribute("data-sp")] = now();
+  });
+  pad.addEventListener("pointerdown", function () { down = now(); });
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  // Bars scale to the click's largest head start, so a long rest still shows
+  // the gaps between strategies; the ms column carries the absolute numbers.
+  function row(label, ms, scale, cls) {
+    var bar = el("span", "sp-bar" + (cls || ""));
+    bar.style.width = Math.max(0, Math.min(100, (ms / scale) * 100)) + "%";
+    var r = el("div", "sp-row");
+    r.append(el("span", "", label), bar, el("span", "sp-ms", Math.round(ms) + " ms"));
+    return r;
+  }
+  pad.addEventListener("click", function (e) {
+    var link = e.target.closest && e.target.closest("[data-sp]");
+    if (!link) return;
+    var k = link.getAttribute("data-sp"), click = now(), pd = down || click, enter = entered[k] == null ? pd : entered[k];
+    var hovered = pd - enter;
+    var moderate = hovered >= 200 ? enter + 200 : pd;
+    var hover50 = hovered >= 50 ? enter + 50 : pd;
+    var predictor = k in guessed ? Math.min(guessed[k], pd) : pd;
+    var head = el("p", "sp-hint", "Head start before your click on ");
+    head.append(el("code", "", k), ", after resting " + Math.round(Math.max(0, hovered)) + " ms on it:");
+    var leads = [click - moderate, click - predictor, click - hover50, click - Math.min(predictor, hover50), click - hover50];
+    var scale = Math.max.apply(null, leads.concat(1));
+    out.replaceChildren(head,
+      row("moderate (today)", leads[0], scale), row("predictor", leads[1], scale), row("50 ms hover", leads[2], scale),
+      row("combo, HTML", leads[3], scale, " sp-html"), row("combo, render", leads[4], scale));
+    guessed = {}; entered = {}; down = 0;
+    var tagged = pad.querySelectorAll(".sp-guessed");
+    for (var j = 0; j < tagged.length; j++) tagged[j].classList.remove("sp-guessed");
+  });
+})();
+</script>
+<script type="application/json" id="luq-data">
+{
+  "skin": "garage",
+  "intro": "5 questions on how these strategies buy time, what wrong guesses cost, and how DevTools skews lab runs.",
+  "questions": [
+    {
+      "q": "Why is moderate's head start only about 1 click long?",
+      "options": [
+        {
+          "t": "Most clicks finish before a 200 ms hover elapses, so pointerdown triggers it.",
+          "ok": true,
+          "why": "Right. Visitors usually click before 200 ms is up, so moderate starts at pointerdown, 87 to 105 ms before the click in the lab."
+        },
+        {
+          "t": "Chrome holds every moderate prerender until the browser's main thread goes idle.",
+          "why": "Moderate has no idle gate. Its 2 triggers are a 200 ms hover and pointerdown, and the lab hit pointerdown."
+        },
+        {
+          "t": "A moderate prerender waits for images on the current page to load.",
+          "why": "Speculation doesn't wait for images on the current page. It triggers from pointer activity on the link."
+        }
+      ]
+    },
+    {
+      "q": "On /, the prefetch-tier HTML prefetch starts 378 ms early while rendering starts 99 ms early. Why do those 2 numbers differ?",
+      "options": [
+        {
+          "t": "Chrome delays any prerender that upgrades from an existing HTML prefetch.",
+          "why": "Chrome reuses the prefetched HTML once the prerender starts. The prerender's own trigger sets when rendering begins."
+        },
+        {
+          "t": "The predictor rule only prefetches HTML, while rendering waits for moderate.",
+          "ok": true,
+          "why": "Right. The prefetch tier pairs 2 rules: the predictor prefetches HTML on a weak signal, and moderate prerenders on a strong one."
+        },
+        {
+          "t": "Parsing the prefetched HTML took the remaining 279 ms on that machine.",
+          "why": "Both numbers are trigger timestamps from Chrome's Preload events. Parsing the HTML isn't part of either number."
+        }
+      ]
+    },
+    {
+      "q": "Why does an eager cursor predictor fit TanStack Router better than full-page prerendering?",
+      "options": [
+        {
+          "t": "TanStack cancels a wrong preload before any bytes leave the visitor's browser.",
+          "why": "A TanStack preload runs the route's loader and makes real network requests. Those requests are small."
+        },
+        {
+          "t": "TanStack only preloads routes that you've already opened.",
+          "why": "TanStack's intent strategy fires after 50 ms of hover whether you've visited the route or not."
+        },
+        {
+          "t": "A wrong preload costs 1 JSON request, while a wrong prerender costs a page.",
+          "ok": true,
+          "why": "Right. The predictor makes the same wrong guesses in both setups; the difference is what each miss costs."
+        }
+      ]
+    },
+    {
+      "q": "A lab run reports every speculated page as a prefetch with activationStart 0. What should you check first?",
+      "options": [
+        {
+          "t": "An attached DevTools Protocol session, which disables prerendering.",
+          "ok": true,
+          "why": "Right. Chrome 157 logs PrerenderingDisabledByDevTools and falls back to a prefetch, so the timing entry matches a normal prefetch."
+        },
+        {
+          "t": "The pages arrived without a Cache-Control header that Chrome accepts.",
+          "why": "Chrome doesn't need a Cache-Control header to prerender a same-origin page. Attaching DevTools triggers the fallback."
+        },
+        {
+          "t": "The rule's eagerness is set to moderate when it needs to be set to eager.",
+          "why": "Eagerness changes when a speculation starts. It doesn't downgrade a prerender into a prefetch."
+        }
+      ]
+    },
+    {
+      "q": "Which production result from PR 1671 would make all 4 new strategies a net loss?",
+      "options": [
+        {
+          "t": "Most activations report early, meaning that nav.js wasn't parsed before the click.",
+          "why": "That means prerenders are starting too late, which is when an earlier trigger helps."
+        },
+        {
+          "t": "The ledger's activation rate climbs from 34% to 50% on its own.",
+          "why": "A higher activation rate means more guesses get used, without showing whether those prerenders finish before the click."
+        },
+        {
+          "t": "Most activations already report complete under today's moderate rule.",
+          "ok": true,
+          "why": "Right. If moderate prerenders already finish before the click, starting earlier only adds wasted speculations."
+        }
+      ]
+    }
+  ]
+}
+</script>
+<script type="island" src="/quiz.js" data-near="#luq"></script>
+<script type="module" src="/nav.js"></script>
+<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">Ctrl K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="27"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test: whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden><img src="/icons.svg#tray-sound-off" alt=""></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
+</body>
+</html>

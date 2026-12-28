@@ -18,7 +18,16 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs";
 import { brotliCompressSync, brotliDecompressSync, constants as zc } from "node:zlib";
 import { execFileSync } from "node:child_process";
-import { chooseFamilyDictionary, FAMILY_DICT_DIR, FAMILY_FRESH, FAMILY_REPORT, hash8, readCommittedFamily, writeCommittedFamily } from "./lib/page-family.ts";
+import {
+  chooseFamilyDictionary,
+  FAMILY_DICT_DIR,
+  FAMILY_FRESH,
+  FAMILY_REPORT,
+  hash8,
+  parseFamilyReport,
+  readCommittedFamily,
+  writeCommittedFamily,
+} from "./lib/page-family.ts";
 import { SHELL_DISCOVERY_ROOTS, shellAssetRefs } from "./lib/shell-roots.ts";
 import { dictionaryTag } from "./lib/dcz.ts";
 import { pageSlug, pageSnapshotName, parseFamilyDictionary, parsePageSnapshot, parseShellAsset } from "../src/worker/lib/dictionary-names.ts";
@@ -145,8 +154,8 @@ if (!live && !existsSync(BUILT)) {
 // The live shell, read the way the page half reads pages. No single document references
 // every dictionary-carrying asset, so this walks a few: the homepage pulls nav + luna +
 // hoist + tooltip, /lens pulls lens-boot, an LWE page pulls lwe-base.css, quiz.js and
-// ask.js, /writing pulls notepad.js, and /dotfiles and /garage/pretext each pull the
-// one page-scoped script only they load (SHELL_DISCOVERY_ROOTS in lib/shell-roots.ts,
+// ask.js, /writing pulls notepad.js, and /dotfiles pulls the one page-scoped
+// script only it loads (SHELL_DISCOVERY_ROOTS in lib/shell-roots.ts,
 // shared with dcz:check).
 //
 // Walking DOCUMENTS alone is not enough, and the gap was silent for as long as --live has
@@ -211,22 +220,26 @@ async function liveShell() {
     console.error(`shell:roll --live: no /a/ references found at ${ORIGIN}. Refusing to roll.`);
     process.exit(1);
   }
-  return [...names].map(parse).filter(Boolean);
+  return [...names].map(parse).filter((asset) => asset !== null);
 }
 
 if (only === "pages" || only === "family") console.log(`shell:roll — --${only} given, leaving src/dict/a-dict/ alone.`);
 else {
   await mkdir(DICTS, { recursive: true });
-  const shell = live ? await liveShell() : (await readdir(BUILT)).map(parse).filter(Boolean);
+  const shell = live ? await liveShell() : (await readdir(BUILT)).map(parse).filter((asset) => asset !== null);
   console.log(`shell:roll: ${shell.length} candidate(s) from ${live ? `${ORIGIN} (live)` : BUILT}`);
   let adopted = 0;
   for (const a of shell) {
     if (existsSync(`${DICTS}/${a.name}`)) continue;
     // liveBody already holds every .js the walk fetched; css was never walked, so it
     // still costs one request here.
-    const bytes = live
-      ? (liveBody.get(a.name) ?? Buffer.from(await (await fetch(`${ORIGIN}/a/${a.name}`, { headers: { "accept-encoding": "identity" } })).arrayBuffer()))
-      : await readFile(`${BUILT}/${a.name}`);
+    const bytes = live ? (liveBody.get(a.name) ?? (await fetchLive(`/a/${a.name}`))) : await readFile(`${BUILT}/${a.name}`);
+    // Only bytes the name names. A referenced asset production no longer serves
+    // answers 404, and until 2026-12 its body was adopted as the dictionary (#1072).
+    if (!bytes || hash8(bytes) !== a.hash8) {
+      console.log(`  skipped ${a.name} (${bytes ? `bytes hash to ${hash8(bytes)}` : "not served"})`);
+      continue;
+    }
     await writeFile(`${DICTS}/${a.name}`, bytes);
     adopted++;
     console.log(`adopted ${a.name}`);
@@ -318,7 +331,7 @@ else {
     throw new Error(`pages:roll — no s-maxage + stale-while-revalidate in PAGE_CACHE_CONTROL (${PAGE_CACHE_CONTROL}); refusing to prune without a lifetime`);
   const FETCH_CONCURRENCY = 6;
   const parse = parsePageSnapshot;
-  // `.build/public/garage/pretext.html` is served at `/garage/pretext`, and an
+  // `.build/public/garage/resample.html` is served at `/garage/resample`, and an
   // index file is served at its directory: `garage/index.html` -> `/garage`,
   // `index.html` -> `/`.
   const routeOf = (rel) => {
@@ -422,8 +435,9 @@ else {
 // shell reference. Each re-mint cost every returning visitor a 17 KB fetch for a
 // dictionary measured 0.1 point better than the one they held (2026-09-02). So the
 // build ships the COMMITTED dictionary while it is within FAMILY_DRIFT of the fresh
-// one, and this half is what commits it. Exactly one file lives here; there is no
-// KEEP, because a page advertises exactly one family dictionary at a time.
+// one, and this half is what commits it. Exactly one file lives here, because a page
+// advertises exactly one family dictionary at a time, plus the one it replaced in
+// previous/, which the build ships the new one as a delta against.
 //
 // The rule, in order:
 //   1. The committed dictionary is within drift of the fresh one: leave it alone.
@@ -444,7 +458,7 @@ else {
     console.error("  is derived from the FINAL staged pages, and the drift check compares against those bytes.");
     process.exit(1);
   }
-  const report = JSON.parse(await readFile(FAMILY_REPORT, "utf8"));
+  const report = parseFamilyReport(await readFile(FAMILY_REPORT, "utf8"));
   const fresh = await readFile(FAMILY_FRESH);
   if (hash8(fresh) !== report.fresh) {
     console.error(`family:roll — ${FAMILY_FRESH} (${hash8(fresh)}) disagrees with ${FAMILY_REPORT} (${report.fresh}); rebuild.`);
@@ -481,7 +495,9 @@ else {
       const offered = home.headers.get("link")?.match(/<([^>]+)>;\s*rel="compression-dictionary"/)?.[1];
       try {
         await home.body?.cancel();
-      } catch {}
+      } catch {
+        // Only the headers matter here; the body is dropped either way.
+      }
       if (!offered) {
         console.error(`family:roll --live: no rel="compression-dictionary" Link on ${ORIGIN}/. Refusing to roll.`);
         process.exit(1);

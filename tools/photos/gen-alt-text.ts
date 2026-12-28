@@ -42,7 +42,7 @@
 // captioned nothing: Python's json.dump(indent=0, sort_keys=True,
 // ensure_ascii=False) is one key per line, no indentation, keys in code-point
 // order, and no trailing newline. serializeAlt below reproduces that, and
-// contract-the-photo-pipeline-runs-no-python round-trips the committed file
+// contract-alt-text-round-trips-the-committed-file round-trips the committed file
 // through it.
 import fs from "node:fs";
 import path from "node:path";
@@ -164,7 +164,9 @@ async function main(): Promise<number> {
         break;
       }
     }
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => {
+      setTimeout(r, 500);
+    });
   }
 
   const total = stems.filter((s) => alt[s]).length;

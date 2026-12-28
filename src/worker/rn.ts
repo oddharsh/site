@@ -1,12 +1,14 @@
 import { signedFetch } from "./lib/botauth.ts";
-import { SUBREQUEST_CAP_FREE, createBudget, recordBudget, type Budget } from "./lib/budget.ts";
+import { SUBREQUEST_CAP_FREE, createBudget, recordBudget } from "./lib/budget.ts";
+import type { Budget } from "./lib/budget.ts";
 import { deleteSWRKV, swrKV } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { mapWithConcurrency } from "./lib/crawl.ts";
-import { EMPTY, html, joinHtml, unsafeHtml, type Html } from "./lib/html.ts";
+import { EMPTY, html, joinHtml, unsafeHtml } from "./lib/html.ts";
+import type { Html } from "./lib/html.ts";
 import { islandResponse } from "./lib/island.ts";
 import { asList, asNumber, asRecord, asText } from "./lib/parse.ts";
-import { esc, isOwnerBust, publicCacheControl, publicJsonResponse, secretMatches, wantsMarkdown } from "./lib/http.ts";
+import { cappedRequestBody, esc, isOwnerBust, publicCacheControl, publicJsonResponse, secretMatches, wantsMarkdown } from "./lib/http.ts";
 import { span } from "./lib/trace.ts";
 
 // ── /rn redirect target ─────────────────────────────────────────────
@@ -42,7 +44,7 @@ export const RN_FALLBACK = "https://open.spotify.com/playlist/4IRq9W1N2tOWHhH0O3
 export const PLAYLIST_ID_CACHE_TTL = 900;
 
 const PLAYLIST_ID = /^[0-9A-Za-z]{22}$/;
-const FALLBACK_ID = RN_FALLBACK.split("/").pop() as string;
+const FALLBACK_ID = RN_FALLBACK.slice(RN_FALLBACK.lastIndexOf("/") + 1);
 
 // The stored playlist id, or null when it is unset or not a Spotify id. A KV
 // failure THROWS: /rn/tracks and the cron report it as their own outcome.
@@ -459,7 +461,7 @@ export async function warmArtCache(payload, request, env, ctx) {
   // an undeclared identifier to hand it to a parser throws ReferenceError, so
   // `typeof` is the only operator that can ask the question. This is the one
   // class lib/parse.ts cannot cover.
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof
+  // oxlint-disable-next-line no-restricted-syntax
   if (!ctx || typeof caches === "undefined") return none;
   const urls = artWarmList(payload, new URL(request.url).origin);
   if (!urls.length) return none;
@@ -671,13 +673,11 @@ export function renderTrackListHtml(payload): Html {
       const artistsText = t.artists_text || (t.artists || []).map((a) => a.name).join(", ");
       return html`<li data-track-title="${t.title}" data-track-artists="${artistsText}"${artAttrs("track", t.image_url)}${
         t.duration_ms ? html` data-track-duration="${dur}"` : EMPTY
-      }${t.is_explicit ? html` data-track-explicit="1"` : EMPTY}>
-      <a href="${t.song_link_url}" target="_blank" rel="noopener">${
+      }${t.is_explicit ? html` data-track-explicit="1"` : EMPTY}>${
         dur ? html`<span class="np-duration">${dur}</span>` : EMPTY
-      }<span class="np-title">${t.title}</span><span class="np-sep">&mdash;</span><span class="np-artist">${linkifyArtists(t.artists, artistsText)}</span>${
+      }<a class="np-track-link" href="${t.song_link_url}" target="_blank" rel="noopener"><span class="np-title">${t.title}</span></a><span class="np-sep">&mdash;</span><span class="np-artist">${linkifyArtists(t.artists, artistsText)}</span>${
         t.is_explicit ? html`<span class="np-explicit">E</span>` : EMPTY
-      }</a>
-    </li>`;
+      }</li>`;
     }),
   );
 }
@@ -760,7 +760,7 @@ function linkifyArtists(artists, fallbackText): Html {
     return joinHtml(
       artists.map((a) => {
         const href = a.spotify_url || `https://open.spotify.com/search/${encodeURIComponent(a.name)}/artists`;
-        return html`<span class="np-artist-link" data-href="${href}" data-artist-name="${a.name}"${artAttrs("artist", a.image_url)} role="link" tabindex="0">${a.name}</span>`;
+        return html`<a class="np-artist-link" href="${href}" target="_blank" rel="noopener" data-artist-name="${a.name}"${artAttrs("artist", a.image_url)}>${a.name}</a>`;
       }),
       ", ",
     );
@@ -773,7 +773,7 @@ function linkifyArtists(artists, fallbackText): Html {
       .filter(Boolean)
       .map((name) => {
         const href = `https://open.spotify.com/search/${encodeURIComponent(name)}/artists`;
-        return html`<span class="np-artist-link" data-href="${href}" data-artist-name="${name}" role="link" tabindex="0">${name}</span>`;
+        return html`<a class="np-artist-link" href="${href}" target="_blank" rel="noopener" data-artist-name="${name}">${name}</a>`;
       }),
     ", ",
   );
@@ -887,10 +887,11 @@ function withTrackMeta(track, meta) {
 // took the covers with it.
 //
 // Budgets are per RUN and deliberately small. Worst case per tick is 3 KV reads
-// + 6 track embeds + 6 artist embeds + 6 artist writes + 2 payload writes = 23
-// subrequests, against a cap of 50. Raise these ONLY with that arithmetic
-// redone: the cap counts KV operations, which is the part that is easy to
-// forget and is how the inline version got to 67.
+// + 6 track embeds + 6 artist embeds + 6 artist writes + 2 writes at the end
+// (the map and the payload, each skipped when unchanged) = 23 subrequests,
+// against a cap of 50. Raise these ONLY with that arithmetic redone: the cap
+// counts KV operations, which is the part that is easy to forget and is how the
+// inline version got to 67.
 //
 // Two of those three reads are BULK reads, which is why 6 artist reads left the
 // sum (see kvBulkJson). The 6 subrequests that frees are deliberately NOT spent
@@ -907,7 +908,7 @@ function withTrackMeta(track, meta) {
 const TRACK_META_KEY = "trackmeta:v1";
 const ENRICH_TRACK_BUDGET = 6;
 const ENRICH_ARTIST_BUDGET = 6;
-// Held back for the two payload writes at the end, plus slack. A tick that
+// Held back for the 2 writes a tick can end on, plus slack. A tick that
 // spends its last subrequest cannot save the work it just did, so the failure
 // lands on the one call whose whole job is making the tick worth having.
 const ENRICH_BUDGET_RESERVE = 4;
@@ -916,6 +917,11 @@ const ENRICH_BUDGET_RESERVE = 4;
 // longer than any plausible upstream wobble: see the prune block for what a
 // short window cost. A playlist swap leaves ~21 dead entries for 30 days.
 const TRACK_META_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+// How old a live entry's `seen` gets before a tick restamps it. Restamping on
+// every tick made the map differ every time, so it was written 48 times a day
+// to say nothing. The cost of a day: a track that leaves the playlist can age
+// out up to a day sooner.
+const TRACK_META_RESTAMP_MS = 24 * 60 * 60 * 1000;
 
 // The stored shape under TRACK_META_KEY, one entry per track id. `checked` and
 // `seen` are the cron's bookkeeping, absent on entries older deploys wrote.
@@ -1014,7 +1020,7 @@ export async function cronEnrichTracks(env, ctx) {
       return { ok: false, reason: "no_playlist_set" };
     }
     // The invocation's subrequest allowance, threaded through both fan-outs
-    // below. The reserve is for the two KV writes at the end: a tick that spends
+    // below. The reserve is for the KV writes at the end: a tick that spends
     // its last subrequest cannot record what it did, and the write that saves
     // this pass's work is the one that would fail.
     const budget = createBudget(SUBREQUEST_CAP_FREE, { reserve: ENRICH_BUDGET_RESERVE });
@@ -1058,7 +1064,9 @@ export async function cronEnrichTracks(env, ctx) {
     const now = Date.now();
     const liveSet = new Set(live);
     for (const id of liveSet) {
-      if (meta[id]) meta[id].seen = now;
+      const seen = meta[id]?.seen;
+      // an unstamped entry is left to the loop below, which stamps it.
+      if (seen !== undefined && now - seen >= TRACK_META_RESTAMP_MS) meta[id].seen = now;
     }
     let pruned = 0;
     for (const id of Object.keys(meta)) {
@@ -1195,15 +1203,24 @@ export async function cronEnrichTracks(env, ctx) {
     // same thing and goes back unchanged, since a put without metadata clears
     // it and swrKV reads a missing stamp as stale (a re-scrape per tick).
     //
-    // No compare-and-set exists in KV, so an SWR refresh landing between the
-    // read above and this put gets overwritten. The older bytes carry their own
-    // older stamp, so they read fresh no longer than they would have anyway.
+    // Each is written only when it moved. Over 6.5 days to 2026-12-26, 310 of
+    // 312 ticks changed nothing, and these 2 puts were 51% of the namespace's
+    // writes against Workers Free's 1,000 a day. The map is compared with what
+    // was STORED rather than with readTrackMeta's copy of it, so a malformed
+    // entry that parse dropped still leaves KV.
+    //
+    // No compare-and-set exists in KV, so on a tick that does write the
+    // payload, an SWR refresh landing between the read above and this put gets
+    // overwritten. The older bytes carry their own older stamp, so they read
+    // fresh no longer than they would have anyway.
     const next = { ...payload, tracks: payload.tracks.map((t) => withTrackMeta(t, meta[t.id])) };
-    budget.charge(2);
-    await Promise.all([
-      env.RN_KV.put(TRACK_META_KEY, JSON.stringify(meta)),
-      env.RN_KV.put(cacheKey, JSON.stringify(next), payloadStamp ? { metadata: payloadStamp } : undefined),
-    ]);
+    const metaJson = JSON.stringify(meta);
+    const nextJson = JSON.stringify(next);
+    const writes: Promise<void>[] = [];
+    if (metaJson !== JSON.stringify(storedMeta)) writes.push(env.RN_KV.put(TRACK_META_KEY, metaJson));
+    if (nextJson !== JSON.stringify(payload)) writes.push(env.RN_KV.put(cacheKey, nextJson, payloadStamp ? { metadata: payloadStamp } : undefined));
+    budget.charge(writes.length);
+    await Promise.all(writes);
 
     const covered = live.filter((id) => meta[id]?.image_url).length;
     s.setAttribute("rn.tracks_total", live.length);
@@ -1386,19 +1403,23 @@ export async function readParams(request, url) {
   const out = new URLSearchParams(url.searchParams);
   if (request.method === "POST") {
     const ct = (request.headers.get("content-type") || "").toLowerCase();
+    const capped = await cappedRequestBody(request);
+    if (!capped) return out;
     try {
       if (ct.startsWith("application/x-www-form-urlencoded")) {
-        const body = await request.text();
+        const body = await capped.text();
         for (const [k, v] of new URLSearchParams(body)) {
           if (!out.has(k)) out.set(k, v);
         }
       } else if (ct.startsWith("application/json")) {
-        const data = await request.json();
-        for (const k of Object.keys(data || {})) {
+        const data = asRecord(await capped.json()) ?? {};
+        for (const k of Object.keys(data)) {
           if (!out.has(k)) out.set(k, String(data[k]));
         }
       }
-    } catch {}
+    } catch {
+      // A body that won't parse adds no params; the query string still counts.
+    }
   }
   return out;
 }

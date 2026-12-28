@@ -20,7 +20,7 @@
 // the token retyped at another rounding (`--link` as `0.2353`), and every
 // stylesheet beside luna.css. The check now matches by OKLab distance under
 // COPY_DE and walks src/styles whole. The band above COPY_DE is a person's
-// call, so `bun run colors:drift` lists it and nothing here gates on it.
+// call, so nothing here gates on it.
 import { readdir } from "node:fs/promises";
 import { ROOT, assert, readFile, test } from "./contract-shared.ts";
 import {

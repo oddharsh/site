@@ -1,6 +1,11 @@
-// trust.ts: /about, /contact, /privacy and /developers.
+// trust.ts: /about, /now, /contact, /privacy and /developers.
 //
-// The four pages an agent (or a person) checks before trusting a site: who runs
+// /now is the odd one out: what the owner is doing, which goes stale where the
+// others don't. Its date is the now-page record in claims.json, so
+// contract-every-claim-has-a-fresh-record fails once nobody has re-read it for
+// 180 days. Only the owner can say it's still true; don't bump the date for them.
+//
+// The other four are the pages an agent (or a person) checks before trusting a site: who runs
 // it, how to reach them, what a visit leaves behind, and how to call it from
 // code. Each is a fixed document, rendered at deploy by build.ts beside
 // /bot.html and served through serveBuiltPage.
@@ -11,16 +16,17 @@
 // generated from these pages at build (gen-md-twins.ts, generated tier), so
 // there is no second copy to drift. A claim on /privacy with no constant
 // behind it names the module that makes it true.
+import { CLAIMS, claimTitle } from "./claims.ts";
 import { lunaPage } from "./lib/chrome.ts";
-import { html, type Html } from "./lib/html.ts";
+import { html } from "./lib/html.ts";
+import type { Html } from "./lib/html.ts";
 import { missJson } from "./lib/not-found.ts";
 import { LEAVES_OUT, OPENAPI_PATH, OPERATIONS, exampleUrl, operation } from "./lib/public-api.ts";
 import { API_READ_BUDGET } from "./lib/api-limits.ts";
 import { RATE_WINDOW_S, rateLimitPolicy } from "./lib/ratelimit.ts";
 import { ASK_BUDGET } from "./ask-rank.ts";
 import { LENS_BUDGETS } from "./lens-pipeline.ts";
-import { RDAP_CACHE_TTL_S } from "./whoareyou.ts";
-import { TTL_BOOKING_DAYS } from "../../cal/src/booking.ts";
+import { TTL_BOOKING_DAYS } from "../../cal/src/ledger.ts";
 import { UID_COOKIE, UID_COOKIE_MAX_AGE_S } from "../../serendipity/serendipity.ts";
 
 export const CONTACT_EMAIL = "coffee@aadhar.sh";
@@ -34,7 +40,7 @@ function years(seconds: number): string {
   return words[n];
 }
 
-// The /bot page's document style, shared by all four.
+// The /bot page's document style, shared by all five.
 const CSS = `/*min*/
   h2 { font-family: var(--font-caption); font-size: var(--text-h2); color: var(--blue-40); margin: 16px 0 6px; font-weight: bold; line-height: 1.3; }
   h2::after { content: ""; display: block; height: 1px; background: var(--rule); margin-top: 8px; }
@@ -55,6 +61,7 @@ const FOOTER = html`
     <footer>
       &larr; <a href="/">aadhar.sh</a> &middot;
       <a href="/about">about</a> &middot;
+      <a href="/now">now</a> &middot;
       <a href="/contact">contact</a> &middot;
       <a href="/privacy">privacy</a> &middot;
       <a href="/developers">developers</a> &middot;
@@ -90,7 +97,7 @@ export function renderAboutPage() {
       <a href="https://www.archetype.fund/" rel="external">Archetype</a>, a venture firm
       focused on all things programmable, and I build this site by hand (and prompt) in
       the meantime as a way of learning about web technologies and where engineering is
-      culturally heading.
+      culturally heading. What I'm working on this season is at <a href="/now">/now</a>.
     </p>
 
     <h2>Work</h2>
@@ -135,6 +142,82 @@ export function renderAboutPage() {
       <a href="https://open.spotify.com/user/aadharsh2010" rel="external me">Spotify</a>
       and <a href="https://app.ens.domains/aadharsh.eth" rel="external me">aadharsh.eth</a>.
       To reach me, see <a href="/contact">/contact</a>.
+    </p>
+`,
+  });
+}
+
+const NOW_CLAIM = "now-page";
+
+/** /now's record in claims.json, and the day it was last true, YYYY-MM-DD. */
+export function nowPageRecord() {
+  const record = CLAIMS.get(NOW_CLAIM);
+  if (record?.check.kind !== "measured") throw new Error(`trust: ${NOW_CLAIM} needs a measured record in claims.json, because /now prints its date`);
+  return { record, day: record.check.on };
+}
+
+export function renderNowPage() {
+  const { record, day } = nowPageRecord();
+  const shown = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+  return page({
+    route: "/now",
+    title: "What Aadharsh Pannirselvam is doing now",
+    description: "What Aadharsh Pannirselvam is doing now: tinkering, open source, tooling and investing, with the date it was last true.",
+    body: html`
+    <h1>Now</h1>
+    <p class="lede">
+      What I'm doing <span class="claim" data-claim="${record.id}" title="${claimTitle(record)}">right now</span> is a whole lot of
+      tinkering, open source work, building tooling, and investing in the smartest people I
+      meet doing things that seem interesting or valuable!
+    </p>
+    <p>From New York, updated <time datetime="${day}">${shown}</time>.</p>
+
+    <h2>Tinkering</h2>
+    <ul>
+      <li>JavaScript and CSS minifiers, to learn what each engine knows that the others don't.</li>
+      <li>AV2, the image and video codec after AV1. <a href="/garage/av2">/garage/av2</a> decodes its stills in your browser.</li>
+      <li>Shared compression dictionaries, which started with <a href="/garage/dictionary">one that workerd dropped</a>.</li>
+      <li>Model checkers. I pointed one at my own coffee bookings and <a href="/garage/coffee-races">it found races</a>.</li>
+      <li><a href="/lwe/dac">DACs</a> and tube amps.</li>
+    </ul>
+
+    <h2>Open source</h2>
+    <p>
+      Mostly <a href="https://github.com/cloudflare/workerd" rel="external">workerd</a>,
+      <a href="https://github.com/oven-sh/bun" rel="external">Bun</a>,
+      <a href="https://github.com/paradigmxyz/centaur" rel="external">Centaur</a> and
+      <a href="https://github.com/driceroland/Search" rel="external">Search</a>, a browser.
+      The rest is on <a href="https://github.com/oddharsh" rel="external me">GitHub</a>.
+    </p>
+    <p>
+      I'm also, technically, the first author on Chromium (its
+      <a href="https://chromium.googlesource.com/chromium/src/+/refs/heads/main/AUTHORS" rel="external">AUTHORS file</a>
+      is alphabetical, and good luck beating aad-).
+    </p>
+
+    <h2>Tooling</h2>
+    <ul>
+      <li>Archie, Archetype's Slack agent, built on Centaur.</li>
+      <li><a href="https://github.com/oddharsh/houseguest" rel="external">houseguest</a>, which helps coding agents send pull requests that fit the repo they're visiting.</li>
+      <li>This site, and the checks that keep it honest. <a href="/garage/controls">/garage/controls</a> shows each one can still fail.</li>
+    </ul>
+
+    <h2>Investing</h2>
+    <p>
+      At <a href="https://www.archetype.fund/" rel="external">Archetype</a>. If you're making
+      something interesting or valuable, <a href="/coffee">grab a coffee</a> with me.
+    </p>
+
+    <h2>Between updates</h2>
+    <p>
+      These move on their own: what I'm <a href="/reading">reading</a>, what I'm
+      <a href="/rn">listening to</a>, <a href="/photos">photos</a>, and
+      <a href="/updates">changes to this site</a>.
+    </p>
+
+    <p>
+      This is a <a href="https://nownownow.com/about" rel="external">now page</a>.
+      <a href="/about">/about</a> covers who I am the rest of the time.
     </p>
 `,
   });
@@ -200,14 +283,14 @@ export function renderContactPage() {
 // speculation.ts (Analytics Engine), serendipity/serendipity.ts (the one
 // cookie, contributor cookies, attendees), cal/src/booking.ts (90-day
 // bookings), webmention.ts, ask-rank.ts and lwe-ask (AI Gateway),
-// whoareyou.ts (RDAP), lens.ts (isitagentready, KV caches), representation.ts,
+// lens.ts (isitagentready, KV caches), representation.ts,
 // pixel-peeper-crowd.ts.
 export const PRIVACY_REVIEWED = "2026-10-15";
 
 export function renderPrivacyPage() {
   return page({
     route: "/privacy",
-    title: "Privacy at aadhar.sh",
+    title: "Privacy",
     description: "What a visit to aadhar.sh leaves behind, read from the site's code: logs, counters, the one cookie, and what happens to anything you send.",
     body: html`
     <h1>Privacy</h1>
@@ -287,9 +370,9 @@ export function renderPrivacyPage() {
         the page you scanned, so that site sees your visit like any page you open.</li>
       <li><strong>A representation capture</strong> (an MCP tool): the URL and its
         normalized response headers, never the body, with no record of who asked.</li>
-      <li><strong><a href="/whoareyou">/whoareyou</a></strong>: to name your network, the
-        server sends your IP address to ARIN's public RDAP service, and Cloudflare caches
-        that answer for ${RDAP_CACHE_TTL_S / 3600} hours.</li>
+      <li><strong><a href="/whoareyou">/whoareyou</a></strong>: your browser, not this
+        server, sends your IP address to its regional internet registry's public RDAP
+        service to show who the address block is registered to.</li>
     </ul>
 
     <h2>Serendipity</h2>
@@ -343,10 +426,10 @@ export function renderDevelopersPage() {
 
   return page({
     route: "/developers",
-    title: "aadhar.sh for developers: API, OpenAPI and MCP",
+    title: "aadhar.sh API documentation and MCP setup",
     description: "Call aadhar.sh from code: keyless JSON endpoints described in OpenAPI 3.1, an MCP server, Markdown twins, rate limits and the error shape.",
     body: html`
-    <h1>Developers</h1>
+    <h1>aadhar.sh API documentation</h1>
     <p class="lede">
       Everything on aadhar.sh can be read from code. The endpoints are read-only, need no
       key or signup, and production is the sandbox: there is nothing to break.
@@ -354,13 +437,23 @@ export function renderDevelopersPage() {
 
     <dl class="fields">
       <dt>OpenAPI 3.1</dt><dd><a href="${OPENAPI_PATH}">${OPENAPI_PATH}</a></dd>
-      <dt>MCP server</dt><dd><a href="/mcp">https://aadhar.sh/mcp</a> (card: <a href="/.well-known/mcp/server-card.json">server-card.json</a>)</dd>
+      <dt>MCP</dt><dd><a href="#mcp">Connect to the aadhar.sh MCP server</a></dd>
       <dt>API catalog</dt><dd><a href="/.well-known/api-catalog">/.well-known/api-catalog</a> (RFC 9727)</dd>
       <dt>Site map for agents</dt><dd><a href="/llms.txt">/llms.txt</a></dd>
+      <dt>Source code</dt><dd><a href="https://github.com/oddharsh/site">oddharsh/site</a> · <a href="https://github.com/oddharsh/site/blob/main/AGENTS.md">AGENTS.md</a></dd>
       <dt>Authentication</dt><dd>none</dd>
     </dl>
 
     <h2>Quickstart</h2>${quickstart}
+
+    <h2 id="mcp">aadhar.sh MCP server</h2>
+    <p>In a client that supports Streamable HTTP, add <a href="/mcp">https://aadhar.sh/mcp</a> as a remote
+      server. The <a href="/.well-known/mcp/server-card.json">server card</a> lists its tools and their
+      schemas. Use <code>resources/list</code> to find published pages and <code>resources/read</code> to read them.</p>
+    <p>Both servers are listed in the official MCP Registry as
+      <a href="https://registry.modelcontextprotocol.io/v0.1/servers/sh.aadhar%2Fsite/versions/latest">sh.aadhar/site</a> and
+      <a href="https://registry.modelcontextprotocol.io/v0.1/servers/sh.aadhar%2Fserendipity/versions/latest">sh.aadhar/serendipity</a>.</p>
+    <p>For event and attendee searches, see the <a href="/serendipity/mcp-info">Serendipity MCP setup guide</a>.</p>
 
     <h2>Endpoints</h2>
     <ul>${endpoints}

@@ -1,4 +1,37 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(git reset --hard*)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git checkout . *)",
+      "Bash(git checkout .)",
+      "Bash(git restore *)",
+      "Bash(git clean *)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(gh pr merge*)",
+      "Bash(gh api *pulls/*/merge*)",
+      "Bash(gh api *pulls/*/auto_merge*)",
+      "Bash(gh api *ccr/auto_merge*)",
+      "Bash(gh api *repos/*/merges*)",
+      "Bash(bun run deploy:direct*)",
+      "Bash(bun run deploy:promote*)",
+      "Bash(bun tools/deploy-promote.ts*)",
+      "Bash(bun run secret:version*)",
+      "Bash(bun tools/secret-version.ts*)",
+      "Bash(bun run cf deploy*)",
+      "Bash(bun run cf workers deployments create*)",
+      "Bash(bun run cf workers secret*)",
+      "Bash(bun run cf workers versions secret*)",
+      "Bash(bunx wrangler deploy*)",
+      "Bash(bunx wrangler versions deploy*)",
+      "Bash(bunx wrangler versions secret*)",
+      "Bash(bunx wrangler secret*)",
+      "Read(**/.dev.vars*)",
+      "Read(**/.env*)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -18,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/push-gate.ts\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" push-gate.ts push create",
             "timeout": 120
           }
         ]
@@ -30,7 +63,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/conflict-hook.ts\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" conflict-hook.ts merge rebase cherry-pick pull revert stash ' am'",
             "timeout": 10
           }
         ]
@@ -52,8 +85,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/conflict-hook.ts\"",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/tools/hook-when.sh\" conflict-hook.ts merge rebase cherry-pick pull revert stash ' am'",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$CLAUDE_PROJECT_DIR/tools/stop-gate.ts\"",
+            "timeout": 600
           }
         ]
       }

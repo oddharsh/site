@@ -10,7 +10,7 @@
 //
 // The question is the same kind roles.ts asks Clef, so it follows the same
 // rules: one bio per request, and the decision whether it goes into the Worker
-// left to the baseline tool (tools/serendipity-company-baseline.ts), scored on
+// left to the baseline tool (`git show e7b9e2fb:tools/serendipity-company-baseline.ts`), scored on
 // hand labels. It earned that on 2026-10-30, so the cron's company pass
 // (extractCompanies in serendipity.ts) stores one answer per bio, the way
 // event-tags.ts stores one tag per event, and the roster reads it.
@@ -22,7 +22,8 @@
 // Pure apart from askClairic's binding call, and node-safe (gotcha 16).
 
 import { asNumber, asText } from "../src/worker/lib/parse.ts";
-import { runClef, type ClefEnv, type ClefModel } from "../src/worker/lib/clef.ts";
+import { runClef } from "../src/worker/lib/clef.ts";
+import type { ClefEnv, ClefModel } from "../src/worker/lib/clef.ts";
 import { tagInputHash } from "./event-tags.ts";
 
 export const COMPANY_MODEL: ClefModel = "clairic";
@@ -104,3 +105,5 @@ export async function askClairic(
 // when p_null is high, so a new threshold applies without asking again.
 export const ATTENDEE_COMPANIES_DDL =
   "CREATE TABLE IF NOT EXISTS attendee_companies (attendee_id TEXT PRIMARY KEY REFERENCES attendees(id), company TEXT, p_null REAL NOT NULL, confidence REAL NOT NULL, model TEXT NOT NULL, input_hash TEXT NOT NULL, extracted_at TEXT NOT NULL DEFAULT (datetime('now')))";
+// The bio pass reads its oldest answers first (askOwedBios). Migration 0006.
+export const ATTENDEE_COMPANIES_STAMP_DDL = "CREATE INDEX IF NOT EXISTS idx_attendee_companies_stamp ON attendee_companies(extracted_at)";

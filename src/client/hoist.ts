@@ -26,7 +26,9 @@ export const hoverCapable = () => !(window.matchMedia && (window.matchMedia("(ho
 
 // CSS anchor positioning, for the anchored mode. Unsupported engines simply
 // never get the class, so their users are no worse off than before it existed.
-export const ANCHOR_OK = !!(window.CSS && CSS.supports && (CSS.supports("position-area: bottom") || CSS.supports("inset-area: bottom")));
+// Only `position-area` is probed: its pre-rename spelling, `inset-area`,
+// shipped in Chrome 125 to 128 alone, and every later engine takes this one.
+export const ANCHOR_OK = !!(window.CSS && CSS.supports && CSS.supports("position-area: bottom"));
 
 export function createHoist(o: {
   node: HTMLElement;
@@ -340,6 +342,16 @@ export function createHoist(o: {
       { capture: true, passive: true },
     );
 
+    // Escape dismisses an open surface without moving the pointer or focus
+    // (WCAG 1.4.13, per Modern Web Guidance's interest-triggered-tooltips,
+    // 2026-11-15). popover="manual" gets no Escape handling of its own, and
+    // "hint" isn't Baseline. Not prevented, so a dialog under it still closes.
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !isOpen()) return;
+      cancelOpen();
+      hide();
+    });
+
     // Keyboard-focus path: same content, tethered to the focused element. Only
     // for :focus-visible, so a mouse click that happens to focus a link doesn't
     // double-trigger on top of the cursor-following one.
@@ -349,7 +361,9 @@ export function createHoist(o: {
         if (!target) return;
         try {
           if (!target.matches(":focus-visible")) return;
-        } catch (_) {}
+        } catch (_) {
+          // Engines without :focus-visible throw here, and their focus still gets the tip.
+        }
         showAnchored(target); // keyboard focus is deliberate: no cold delay
       });
       document.addEventListener("focusout", (e) => {

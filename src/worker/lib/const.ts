@@ -39,7 +39,7 @@ export function isCanonicalHost(hostname) {
 // /garage/encoding.
 //
 // 4 (2026-10-16): 103 HIF archives re-encoded as JPEG XL straight from the HIF by
-// tools/photos/reencode-hif-archives.ts, 2.090 -> 1.883 GB. Lossy, so the pixels
+// reencode-hif-archives.ts (deleted after e7b9e2fb), 2.090 -> 1.883 GB. Lossy, so the pixels
 // change; the other 16 HIF archives stayed JPEG repacks, since no direct encode
 // that beat their bar came out smaller.
 export const ARCHIVE_VERSION = 4;

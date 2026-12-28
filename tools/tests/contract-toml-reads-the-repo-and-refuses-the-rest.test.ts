@@ -71,7 +71,7 @@ test("what it doesn't read throws, naming the line", () => {
   assert.throws(() => parse("a = 1\nb = 2\na = 3"), /duplicate key a at line 3/);
 });
 
-test("every TOML file in the tree parses, and the two the tools read have their shape", () => {
+test("every TOML file in the tree parses, and the one the tools read has its shape", () => {
   const files: any[] = [];
   const walk = (dir) => {
     for (const e of readdirSync(new URL(dir, ROOT), { withFileTypes: true })) {
@@ -87,10 +87,4 @@ test("every TOML file in the tree parses, and the two the tools read have their 
 
   const cargo = parse(readFileSync(new URL("tools/photos/zenc/Cargo.toml", ROOT), "utf8"));
   assert.ok(Object.keys(cargo.dependencies ?? {}).length > 0, "zenc's Cargo.toml has a dependencies table");
-  const osv = parse(readFileSync(new URL("osv-scanner.toml", ROOT), "utf8"));
-  const ignored = Array.isArray(osv.IgnoredVulns) ? osv.IgnoredVulns : ([] as Record<string, unknown>[]);
-  assert.ok(
-    ignored.length > 0 && ignored.every((v) => String((v as Record<string, unknown>).id).startsWith("GHSA-")),
-    "osv-scanner.toml's IgnoredVulns is an array of tables with advisory ids",
-  );
 });

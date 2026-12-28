@@ -26,6 +26,7 @@
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { dnsRecordValues } from "./lib/infra-compare.ts";
 
 const ROOT = new URL("../", import.meta.url).pathname;
 const CONFIRM = process.argv.includes("--confirm");
@@ -54,7 +55,8 @@ const unmanaged = infra.dns.filter((r) => r.match !== "exact");
 const OWNER = {
   present: "owned elsewhere (value deliberately unpinned)",
   proxied: "created by Cloudflare with the Worker custom domain",
-  sameAs: "created by Cloudflare with the Worker custom domain",
+  alias: "proxied alias managed separately with its redirect",
+  effective: "published records include Cloudflare-generated values",
   contains: "generated and rotated by Cloudflare; only its parameters are ours",
 };
 
@@ -63,7 +65,7 @@ const OWNER = {
 // is how the HTTPS RR looked after the `contains` mode arrived in a later
 // change than this map. Fail loudly instead, so the next new mode cannot
 // quietly degrade the one list whose entire job is explaining what is skipped.
-for (const mode of new Set(infra.dns.map((r) => r.match)) as Set<string>) {
+for (const mode of new Set<string>(infra.dns.map((r) => r.match))) {
   if (mode !== "exact" && !OWNER[mode]) {
     console.error(`infra.json uses match mode ${JSON.stringify(mode)}, which has no owner explanation in apply-infra.ts.`);
     console.error(`Add one to OWNER so the out-of-scope list says who owns those records instead of naming the mode.`);
@@ -139,9 +141,9 @@ async function loadApiRecords(zoneId, token) {
 const SVCB_KEY_ORDER = { mandatory: 0, alpn: 1, "no-default-alpn": 2, port: 3, ipv4hint: 4, ech: 5, ipv6hint: 6 };
 
 function canonicalSvcb(value) {
-  const m = /^(\d+)\s+(\S+)\s*(.*)$/.exec(value.trim());
+  const m = /^(\d+)\s+(\S+)(?:\s+(\S.*))?$/.exec(value.trim());
   if (!m) return value.trim();
-  const [, priority, target, rest] = m;
+  const [, priority, target, rest = ""] = m;
   const params = [...rest.matchAll(/([a-zA-Z0-9-]+)(?:=(?:"([^"]*)"|([^\s]+)))?/g)]
     .map((x) => ({ k: x[1], v: x[2] ?? x[3] ?? null }))
     .filter((p) => p.k)
@@ -234,7 +236,7 @@ const blocked: string[] = [];
 for (const record of managed) {
   let live;
   try {
-    live = await liveAnswers(record.name, record.type);
+    live = dnsRecordValues(record, await liveAnswers(record.name, record.type));
   } catch (e) {
     blocked.push(`${record.type} ${record.name}: could not read live state (${e.message})`);
     continue;
@@ -242,8 +244,8 @@ for (const record of managed) {
   // Both sides through the same normaliser. Comparing a declared value against
   // a normalised live one would be an asymmetry, and for SVCB that asymmetry is
   // the whole bug: the declaration's param order is not the API's.
-  const want = new Set(record.expect.map((v) => normalize(record.type, v))) as Set<string>;
-  const have = new Set(live) as Set<string>;
+  const want = new Set<string>(record.expect.map((v) => normalize(record.type, v)));
+  const have = new Set<string>(live);
 
   for (const value of want) if (!have.has(value)) create.push({ record, value });
   for (const value of have) if (!want.has(value)) prune.push({ record, value });
@@ -269,7 +271,11 @@ for (const c of [...create]) {
 // several values at one name.
 for (const c of create) {
   const declared = c.record.expect.length;
-  const liveCount = (apiRecords?.get(`${c.record.name}|${c.record.type}`) || []).length;
+  const records = apiRecords?.get(`${c.record.name}|${c.record.type}`) || [];
+  const liveCount = dnsRecordValues(
+    c.record,
+    records.map((record) => record.value),
+  ).length;
   if (declared === 1 && liveCount > 0) {
     blocked.push(
       `${c.record.type} ${c.record.name}: plan would CREATE a second record where ${liveCount} already ` +

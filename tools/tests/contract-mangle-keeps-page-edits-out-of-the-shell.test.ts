@@ -135,25 +135,28 @@ test("the rename still passes the dangling-reference invariant", () => {
 // (tools/lib/client-assets.ts), so they cannot disagree.
 test("step 5c plans with the registry's shell tier, which is every hashed file minus the page-scoped ones", () => {
   const build = readFileSync(new URL("../build.ts", import.meta.url), "utf8");
-  assert.ok(build.includes("planNames(before, SHELL_RANKED)"), "5c must plan with the shell part of the content-hashed set");
+  const transforms = readFileSync(new URL("../build/transforms.ts", import.meta.url), "utf8");
+  assert.ok(transforms.includes("renameCustomProperties(staged0, shellRanked,"), "5c must plan with the shell part of the content-hashed set");
   assert.ok(build.includes("const SHELL_RANKED = shellRankedFiles();"), "and that set must come from the registry step 6 hashes from");
-  assert.ok(build.includes("await hashClientAssets(OUT,"), "step 6 must hash from the same registry");
+  assert.ok(build.includes("mangleCustomProperties(OUT, SHELL_RANKED, io)"), "step 5c receives SHELL_RANKED from build.ts");
+  assert.ok(transforms.includes("await hashClientAssets(out,"), "step 6 must hash from the same registry");
 
   const shell = shellRankedFiles();
   const hashed = contentHashedFiles();
   const pageScoped = [
     "serendipity.js",
     "lwe/ask.js",
-    "garage/pretext.lib.js",
     "garage/md-to-html.js",
     "garage/av2-decode.js",
     "dotfiles.js",
     "photos-view.js",
+    "whoareyou.js",
     "pixel-peeper/manifest.json",
     "quiz.css",
     "prose.css",
+    "home-music.css",
   ].map((f) => `public/${f}`);
-  assert.deepEqual([...hashed].filter((f) => !shell.has(f)).sort(), pageScoped.sort(), "exactly these ten are hashed and ranked as pages");
+  assert.deepEqual([...hashed].filter((f) => !shell.has(f)).sort(), pageScoped.sort(), "exactly these assets are hashed and ranked as pages");
   assert.ok(
     [...shell].every((f) => hashed.has(f)),
     "the shell tier is a subset of what step 6 hashes",

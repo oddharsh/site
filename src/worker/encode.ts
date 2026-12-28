@@ -41,6 +41,54 @@ const ANNEX_K_LUMA = [
   77, 24, 35, 55, 64, 81, 104, 113, 92, 49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
 ];
 
+export type QualityEstimate = {
+  quality: number | null;
+  mad: number;
+  standard: boolean;
+};
+
+export type JpegTable = {
+  id: number;
+  precision: number;
+  values: number[];
+};
+
+export type JpegInfo = {
+  format: "jpeg";
+  width: number | null;
+  height: number | null;
+  progressive: boolean | null;
+  scans: number;
+  subsampling: string | null;
+  components: number | null;
+  precision: number | null;
+  tables: JpegTable[];
+  icc: boolean;
+  exif: boolean;
+  xmp: boolean;
+  jfif: boolean;
+  restartInterval: number | null;
+  truncated: boolean;
+  comments: string[];
+};
+
+export type AvifInfo = {
+  format: "avif";
+  brand: string | null;
+  bitDepth: 8 | 10 | 12 | null;
+  subsampling: "4:2:0" | "4:2:2" | "4:4:4" | "grayscale" | null;
+  monochrome: boolean | null;
+  alpha: boolean;
+  width?: number | null;
+  height?: number | null;
+  truncated?: boolean;
+};
+
+export type ImageInfo = JpegInfo | AvifInfo;
+
+export type FetchImageResult =
+  { ok: true; bytes: Uint8Array; type: string; truncated: boolean; declaredLength: number } | { ok: false; unreadable?: boolean; why: string };
+
 /**
  * Estimate quality by asking which Annex K scaling best explains this table.
  *
@@ -49,8 +97,8 @@ const ANNEX_K_LUMA = [
  * the residual is large the table is custom, and the honest answer is to say so
  * rather than print a confident number derived from the wrong model.
  */
-export function estimateQuality(table) {
-  let best = { quality: null, residual: Infinity };
+export function estimateQuality(table: number[]): QualityEstimate {
+  let best: { quality: number | null; residual: number } = { quality: null, residual: Infinity };
   for (let q = 1; q <= 100; q++) {
     const scale = q < 50 ? 5000 / q : 200 - q * 2;
     let residual = 0;
@@ -66,7 +114,7 @@ export function estimateQuality(table) {
   return { quality: best.quality, mad, standard: mad < 1.0 };
 }
 
-const SUBSAMPLING = { "2,2": "4:2:0", "2,1": "4:2:2", "1,1": "4:4:4", "1,2": "4:4:0", "4,1": "4:1:1" };
+const SUBSAMPLING: Record<string, string> = { "2,2": "4:2:0", "2,1": "4:2:2", "1,1": "4:4:4", "1,2": "4:4:0", "4,1": "4:1:1" };
 
 /**
  * Walk JPEG markers. Pure byte reading — no decode, no allocation per pixel.
@@ -74,8 +122,8 @@ const SUBSAMPLING = { "2,2": "4:2:0", "2,1": "4:2:2", "1,1": "4:4:4", "1,2": "4:
  * Returns what the container SAYS. Anything it cannot determine is left null
  * rather than guessed, the same discipline the photo pipeline applies to EXIF.
  */
-export function parseJpeg(bytes) {
-  const out = {
+export function parseJpeg(bytes: Uint8Array): JpegInfo {
+  const out: JpegInfo = {
     format: "jpeg",
     width: null,
     height: null,
@@ -121,7 +169,7 @@ export function parseJpeg(bytes) {
       while (p < payload + length - 2) {
         const spec = bytes[p];
         const precision = spec >> 4;
-        const values = [];
+        const values: number[] = [];
         for (let k = 0; k < 64; k++) values.push(precision ? u16(p + 1 + k * 2) : bytes[p + 1 + k]);
         out.tables.push({ id: spec & 0x0f, precision, values });
         p += 1 + (precision ? 128 : 64);
@@ -174,17 +222,16 @@ export function parseJpeg(bytes) {
  * pixels. Deliberately shallow — brand, bit depth, subsampling, alpha — because
  * anything deeper starts wanting a real parser and this is a lint, not a demuxer.
  */
-export function parseAvif(bytes) {
-  const out = { format: "avif", brand: null, bitDepth: null, subsampling: null, monochrome: null, alpha: false };
-  const ascii = (at, n) => String.fromCharCode(...bytes.slice(at, at + n));
-  if (ascii(4, 4) !== "ftyp") return null;
-  out.brand = ascii(8, 4);
+export function parseAvif(bytes: Uint8Array): AvifInfo | null {
+  const out: AvifInfo = { format: "avif", brand: null, bitDepth: null, subsampling: null, monochrome: null, alpha: false };
+  if (bytes.length < 12 || bytes[4] !== 0x66 || bytes[5] !== 0x74 || bytes[6] !== 0x79 || bytes[7] !== 0x70) return null; // "ftyp"
+  out.brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
 
   // Scan for the av1C box rather than walking the full tree: it is a leaf deep
   // inside meta/iprp/ipco, and locating it by signature is honest here because a
   // false positive would have to be four exact bytes followed by a valid record.
   for (let i = 0; i < bytes.length - 8; i++) {
-    if (ascii(i, 4) !== "av1C") continue;
+    if (bytes[i] !== 0x61 || bytes[i + 1] !== 0x76 || bytes[i + 2] !== 0x31 || bytes[i + 3] !== 0x43) continue; // "av1C"
     const p = i + 4;
     // av1C: marker+version, seq_profile+seq_level_idx_0, then the flags byte
     const b2 = bytes[p + 2];
@@ -197,13 +244,11 @@ export function parseAvif(bytes) {
     out.subsampling = out.monochrome ? "grayscale" : subX && subY ? "4:2:0" : subX ? "4:2:2" : "4:4:4";
     break;
   }
-  if (bytes.length) {
-    // An alpha plane shows up as an auxiliary item; the tag is enough for a lint.
-    for (let i = 0; i < bytes.length - 4; i++) {
-      if (ascii(i, 4) === "auxC") {
-        out.alpha = true;
-        break;
-      }
+  // An alpha plane shows up as an auxiliary item; the "auxC" tag is enough for a lint.
+  for (let i = 0; i < bytes.length - 4; i++) {
+    if (bytes[i] === 0x61 && bytes[i + 1] === 0x75 && bytes[i + 2] === 0x78 && bytes[i + 3] === 0x43) {
+      out.alpha = true;
+      break;
     }
   }
   return out.bitDepth === null ? null : out;
@@ -211,7 +256,7 @@ export function parseAvif(bytes) {
 
 // ── the verdicts, which are where this site's measurements pay off ─────────
 export function judgeEncode(info, byteLength) {
-  const findings = [];
+  const findings: { id: string; verdict: string; detail: string }[] = [];
   const add = (id, verdict, detail) => findings.push({ id, verdict, detail });
   const pixels = info.width && info.height ? info.width * info.height : null;
   const bpp = pixels ? (byteLength * 8) / pixels : null;
@@ -221,11 +266,11 @@ export function judgeEncode(info, byteLength) {
     // delivery sizes — /pixel-peeper's whole thesis. 4:2:2 is the deliberate
     // ARCHIVE choice here (Fuji HIF is 4:2:2 native), so it is not a fault.
     if (info.subsampling === "4:4:4") {
-      add("chroma", "warn", "4:4:4 — full chroma resolution. At delivery sizes this is a byte tax for detail the eye does not resolve; 4:2:0 is usually free.");
+      add("chroma", "warn", "4:4:4, full chroma resolution. At delivery sizes this is a byte tax for detail the eye does not resolve; 4:2:0 is usually free.");
     } else if (info.subsampling === "4:2:2") {
-      add("chroma", "ok", "4:2:2 — the archive choice (and what a Fuji HIF is natively). Defensible for masters, more than delivery needs.");
+      add("chroma", "ok", "4:2:2, the archive choice (and what a Fuji HIF is natively). Defensible for masters, more than delivery needs.");
     } else if (info.subsampling === "4:2:0") {
-      add("chroma", "ok", "4:2:0 — the right default for delivery");
+      add("chroma", "ok", "4:2:0, the right default for delivery");
     } else if (info.subsampling) {
       add("chroma", "ok", info.subsampling);
     }
@@ -235,7 +280,7 @@ export function judgeEncode(info, byteLength) {
       add(
         "scan",
         "ok",
-        `progressive, ${info.scans} scan${info.scans === 1 ? "" : "s"}${info.truncated ? "+ (walk truncated)" : ""} — typically several percent smaller than baseline at equal quality`,
+        `progressive, ${info.scans} scan${info.scans === 1 ? "" : "s"}${info.truncated ? "+ (walk truncated)" : ""}, typically several percent smaller than baseline at equal quality`,
       );
     } else if (info.progressive === false) {
       add("scan", "warn", "baseline. Progressive is usually a few percent smaller at identical quality and costs nothing but encoder time.");
@@ -245,7 +290,7 @@ export function judgeEncode(info, byteLength) {
     if (luma) {
       const q = estimateQuality(luma.values);
       if (q.standard) {
-        add("quality", "ok", `~q${q.quality} against the IJG Annex K table (deviation ${q.mad.toFixed(2)}/coefficient) — a libjpeg-family encoder`);
+        add("quality", "ok", `~q${q.quality} against the IJG Annex K table (deviation ${q.mad.toFixed(2)}/coefficient): a libjpeg-family encoder`);
       } else {
         add(
           "quality",
@@ -255,14 +300,14 @@ export function judgeEncode(info, byteLength) {
       }
     }
 
-    const metaBytes = [];
+    const metaBytes: string[] = [];
     if (info.icc) metaBytes.push("ICC");
     if (info.exif) metaBytes.push("EXIF");
     if (info.xmp) metaBytes.push("XMP");
     add(
       "metadata",
       metaBytes.length ? "warn" : "ok",
-      metaBytes.length ? `carries ${metaBytes.join(", ")} — fine for an archive, dead weight on a thumbnail` : "stripped, which is what a delivery tier wants",
+      metaBytes.length ? `carries ${metaBytes.join(", ")}: fine for an archive, dead weight on a thumbnail` : "stripped, which is what a delivery tier wants",
     );
   }
 
@@ -271,10 +316,10 @@ export function judgeEncode(info, byteLength) {
       add(
         "depth",
         "warn",
-        "8-bit. 10-bit AVIF measured ~6% smaller at equal quality on this site's corpus, for free — the extra depth improves the transform, it does not cost bytes.",
+        "8-bit. 10-bit AVIF measured ~6% smaller at equal quality on this site's corpus, for free: the extra depth improves the transform, it does not cost bytes.",
       );
     } else if (info.bitDepth) {
-      add("depth", "ok", `${info.bitDepth}-bit — the free win; 10-bit beats 8-bit at equal quality`);
+      add("depth", "ok", `${info.bitDepth}-bit: the free win; 10-bit beats 8-bit at equal quality`);
     }
     // NOT the JPEG rule above, measured 2026-09-26 on this site's own tiers: at
     // equal bytes 4:4:4 AVIF beat 4:2:0 by ~0.5 ssimulacra2 on every tier size,
@@ -305,7 +350,7 @@ export function encodeReadout(info, byteLength) {
     kv("format", info.format, INNER, { gutter: 14 }),
     kv("dimensions", info.width ? `${info.width} x ${info.height}` : null, INNER, { gutter: 14 }),
     kv("bytes", byteLength.toLocaleString(), INNER, { gutter: 14 }),
-    info.truncated ? [s("  (read the first 1 MB — scan count is a floor, not a total)", "warn")] : blank(),
+    info.truncated ? [s("  (read the first 1 MB; scan count is a floor, not a total)", "warn")] : blank(),
     blank(),
     rule(INNER, "what the encoder did"),
     ...findings.map((f) => [s(MARK[f.verdict] || "  ??  ", f.verdict === "warn" ? "warn" : "ok"), ...fit([s(f.id, "strong")], 12), s(f.detail, "dim")]),
@@ -315,7 +360,7 @@ export function encodeReadout(info, byteLength) {
       : [s("  Nothing here is leaving bytes on the table.", "ok")],
     blank(),
     ...wrap(
-      "No pixels were decoded. Every fact above comes from the container — quantization tables, the scan script, component sampling factors, the av1C record — which is why this runs in a Worker at all.",
+      "No pixels were decoded. Every fact above comes from the container (quantization tables, the scan script, component sampling factors, the av1C record), which is why this runs in a Worker at all.",
       INNER,
     ).map((row) => [s(row, "dim")]),
   );
@@ -330,7 +375,7 @@ export function encodeReadout(info, byteLength) {
  * needs a binary reader, and the failure mode of getting this wrong is a
  * confident wrong verdict rather than an error.
  */
-export async function fetchImageBytes(url, env, lensFetch) {
+export async function fetchImageBytes(url, env, lensFetch): Promise<FetchImageResult> {
   const deadline = AbortSignal.timeout(8000);
   try {
     const res = await lensFetch(url, env, deadline, "image/avif,image/jpeg,image/*;q=0.8");
@@ -338,7 +383,7 @@ export async function fetchImageBytes(url, env, lensFetch) {
     const type = (res.headers.get("content-type") || "").split(";")[0].trim();
     const reader = res.body?.getReader();
     if (!reader) return { ok: false, why: "no body" };
-    const chunks = [];
+    const chunks: Uint8Array[] = [];
     let total = 0,
       truncated = false;
     for (;;) {

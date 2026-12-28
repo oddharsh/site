@@ -68,7 +68,7 @@ const detailOf = (probe, whenOpen) =>
 export async function agentReadyFrame(target, env, { self = false } = {}) {
   const doors = await readDoors(target, env).catch(() => null);
   if (!doors) {
-    return { title: "agent-ready — unreadable", body: [[s("that origin could not be read.", "bad")]], status: [] };
+    return { title: "agent-ready - unreadable", body: [[s("that origin could not be read.", "bad")]], status: [] };
   }
   const score = scoreDoors(doors);
   const totals = liftTotals();
@@ -105,25 +105,25 @@ export async function agentReadyFrame(target, env, { self = false } = {}) {
         [s(`${"total".padEnd(20)} ${String(totals.files).padStart(5)} ${String(totals.lines).padStart(6)}`, "strong")],
         blank(),
         ...wrap(
-          `Baseline agent compatibility — an MCP server, an llms.txt, and the discovery files — is ${totals.baseline} lines of the ${totals.lines}. That part is a weekend. The rest is drift-proofing and the tools themselves, which is where the cost actually hides and where nobody budgets.`,
+          `Baseline agent compatibility (an MCP server, an llms.txt, and the discovery files) is ${totals.baseline} lines of the ${totals.lines}. That part is a weekend. The rest is drift-proofing and the tools themselves, which is where the cost actually hides and where nobody budgets.`,
           INNER,
         ).map((row) => [s(row)]),
         blank(),
         ...wrap(
-          "The harder half is not in this table at all: it is the discipline of not lying to a caller. Every genuinely difficult problem here was an honesty problem, not a protocol one — a door that could not be checked reported as shut, a score computed without its inputs, a delta that was really plain zstd, an ETag that can never match. A site can be perfectly conformant and still mislead every agent that visits.",
+          "The harder half is not in this table at all: it is the discipline of not lying to a caller. Every genuinely difficult problem here was an honesty problem, not a protocol one: a door that could not be checked reported as shut, a score computed without its inputs, a delta that was really plain zstd, an ETag that can never match. A site can be perfectly conformant and still mislead every agent that visits.",
           INNER,
         ).map((row) => [s(row, "dim")]),
       )
     : rows(blank(), [s("  add no url to see what this origin cost to build.", "dim")]);
 
   return {
-    title: `agent-ready — ${doors.origin}`,
+    title: `agent-ready - ${doors.origin}`,
     body: rows(body, bill),
     status: [
       [
         s("doors ", "label"),
         s(`${score.open}/${score.total}`, score.open === score.total ? "ok" : "warn"),
-        s("  counted, never scored — a check that could not run is not a failure", "dim"),
+        s("  counted, never scored: a check that could not run is not a failure", "dim"),
       ],
     ],
   };

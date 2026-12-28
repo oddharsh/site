@@ -1,0 +1,62 @@
+// ── the SSR deadline ────────────────────────────────────────────────
+import { assert, test } from "../../../../tools/tests/contract-shared.ts";
+import { deadline } from "../cache.ts";
+
+// deadline() is what keeps a KV eviction (100-200ms, untunable) from gating
+// homepage TTFB. Two properties are load-bearing: a fast read never marks
+// itself deadlined (the timer is cleared on settle), and a slow read's
+// fallback arrives at the budget while the underlying promise keeps running
+// (so the read still warms the colo behind the response).
+test("deadline lets a fast read through unmarked", async () => {
+  let marked = false;
+  const v = await deadline(Promise.resolve("fast"), 50, null, () => {
+    marked = true;
+  });
+  assert.equal(v, "fast");
+  // The deadline's 50 ms timer is real, so the wait is on its expiry. Timers fire
+  // in expiry order, and this one is set after it with the same 50 ms, so the
+  // deadline's would have fired first had settling not cleared it.
+  // oxlint-disable-next-line no-restricted-syntax
+  await new Promise((r) => {
+    setTimeout(r, 50);
+  });
+  assert.equal(marked, false, "a settled read must never be marked deadlined");
+});
+
+// The ORDER is the property and the wall clock is a proxy for it. `settled`
+// cannot flake: both sides are timers, expired timers fire in expiry order,
+// so the 15ms budget lands before the read however long the event loop
+// stalls. The elapsed-time bound can, and did: 60ms read, 55ms bound, 40ms
+// of headroom, and the third pass of the suite (4 workers, symlinked TMPDIR)
+// stalled past it on CI for main at 16924db2 (2026-09-15), which skipped that
+// commit's promotion. 400ms against 200ms keeps the same claim (the fallback
+// arrives well before the read) with 185ms for a loaded runner.
+test("deadline ships the fallback at the budget and leaves the read running", async () => {
+  let marked = false;
+  let settled = false;
+  const slow = new Promise((r) => {
+    setTimeout(() => {
+      settled = true;
+      r("late");
+    }, 400);
+  });
+  const t0 = Date.now();
+  const v = await deadline(slow, 15, "fallback", () => {
+    marked = true;
+  });
+  assert.equal(v, "fallback");
+  assert.equal(marked, true);
+  assert.ok(Date.now() - t0 < 200, "fallback must arrive at the budget, not at the read");
+  assert.equal(settled, false, "the read must still be in flight when the fallback ships");
+  await slow;
+  assert.equal(settled, true, "the abandoned read still completes");
+});
+
+test("deadline distinguishes fallback values for slow vs missing", async () => {
+  // counter semantics: null = a real miss (triggers the mirror reseed),
+  // undefined = merely slow (must NOT trigger it)
+  const missing = await deadline(Promise.resolve(null), 50, undefined, () => {});
+  assert.equal(missing, null);
+  const slow = await deadline(new Promise(() => {}), 10, undefined, () => {});
+  assert.equal(slow, undefined);
+});

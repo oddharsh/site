@@ -51,7 +51,10 @@ limiter refused this one, and the row printed UNREADABLE as it should.)
    wrangler login every `logs.*` dataset answers `403 Authorization error`,
    because no wrangler OAuth scope grants observability reads. `cf` has no
    GraphQL command, so invocations still read with `CLOUDFLARE_API_TOKEN` or
-   the wrangler login. CI's `site-ci-read` token has neither.
+   the wrangler login. CI's `site-ci-read` token has neither. Corrected
+   2026-12-18: the cf login's token reads GraphQL too, when sent with `fetch`
+   (36885 invocations over 3 days under either login), so observe:check now
+   needs only the cf login.
 4. **Analytics Engine and traces are healthy.** PERF_PROBE wrote 336 of the
    336 rows the :07/:37 cron should write in 7 days, and Traces holds 330
    `cron.home_probe` spans. Both had 4 in the last 2 hours, one per tick.
@@ -100,8 +103,8 @@ and can't collide with real error text.
   `scriptName = 'aadhar-sh' AND message LIKE '%observability-drill <id>%'`.
 - **Expected words.** `observability-drill <id>` in `message` or `error`.
   Deadline 10 minutes.
-- **Cost.** 2 to 3 events (the invocation log and the exception) against
-  200,000 a day, about 0.0015%.
+- **Cost.** 2 to 3 events (the invocation log and the exception), about 7 KB
+  at 2.4 KB a log line, against 500 MB a day.
 - **Blast radius.** None past the dashboard.
 
 ### 3. Workers Traces
@@ -124,9 +127,9 @@ and can't collide with real error text.
   occurrences by Cloudflare's definition.
 - **Read back.** `logs.issues`: `errorMessage LIKE '%observability-drill <id>%'`.
 - **Expected words.** `observability-drill <id>`. Deadline 15 minutes.
-- **Cost.** 1 occurrence. Issues' price on Workers Free is undocumented
-  (`cloudflare.config.ts` says the same), so the first drills double as a
-  measurement: watch events/day on the Observability dashboard.
+- **Cost.** 1 occurrence. Issues shares the 0.5 GB daily ingest allowance,
+  but on 2026-11-28 `logs.issues` reported `eventSizeBytes` 0 on all 279 of
+  its rows, so `observe:check`'s ingest row leaves it out.
 - **Blast radius.** One "observability-drill" issue in the Issues dashboard,
   grouped with every later drill.
 
@@ -195,7 +198,7 @@ later, once CI holds a token that can read observability data.
 | | per drill | per year (every 8 days) |
 |---|---|---|
 | Worker invocations | 1 | 46 |
-| Observability events (logs + spans) | under 10 | under 460, against 200,000 a day |
+| Observability events (logs + spans) | under 10, under 25 KB | under 460, about 1.1 MB, against 500 MB a day |
 | Issues occurrences | 1 | 46 |
 | Routine runs | 1 | 46 |
 | GitHub comments | 1 | 46 |
@@ -223,7 +226,7 @@ later, once CI holds a token that can read observability data.
 1. **Configure the automation, before any drill.** The runbook in
    `docs/MAINTENANCE.md` has the steps. The drill can't prove a route that
    doesn't exist, and this break needs no drill to see: `observe:check` reads
-   it today. `cf observability issues automations create` now exists, but it
+   it today. `cf o11y issues automations create` now exists, but it
    takes a `policy-id` for the destination, and the Claude Code destination
    with its routine token is still made in the dashboard.
 2. **Decide what to do about vulnerability scans.** 12 of the 15 active Issues
@@ -234,7 +237,8 @@ later, once CI holds a token that can read observability data.
    in the routine prompt that closes `Potential vulnerability scan` Issues
    without investigating would cover it.
 3. **Build the drill.** That means the route, `DRILL_TOKEN` (set with
-   `bun run wrangler:site versions secret put`, then promoted), the routine's
+   `bun run secret:version put`, promoted only as
+   `docs/MAINTENANCE.md` "Rotate Cal's calendar or approval secret" allows), the routine's
    step 0, and `observe:drill`. The route ships through a normal PR and the
    release path. No drill runs before that PR merges and the owner says go.
    It reads back with the `cf` login, so it needs no new token. Running it

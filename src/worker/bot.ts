@@ -7,6 +7,7 @@ import { cachedRender } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { esc, wantsMarkdown } from "./lib/http.ts";
+import { claimSpan } from "./claims.ts";
 
 // The HTML rides the caches.default layer like the other rendered pages: edge
 // TTL is the s-maxage in the render, version-keyed so a deploy busts it.
@@ -86,7 +87,7 @@ export function renderBotPage() {
     </p>
     <p>
       Browser rendering, webmention delivery and verification, and ancillary
-      service calls can also use this User-Agent but do not currently carry Web
+      service calls can also use this User-Agent but do not ${claimSpan("bot-ancillary-calls-unsigned", "currently")} carry Web
       Bot Auth signatures. They are outside the signed identity described here.
     </p>
 

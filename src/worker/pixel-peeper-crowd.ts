@@ -36,7 +36,7 @@
 //
 // Nothing about the caller is stored: no IP, no user agent, no cookie.
 // /privacy says so (trust.ts).
-import { jsonResponse, methodGuard } from "./lib/http.ts";
+import { cappedRequestBody, jsonResponse } from "./lib/http.ts";
 import { isolateMemo } from "./lib/isolate-memo.ts";
 import type { Env } from "./lib/env.ts";
 import { asList, asNumber, asRecord, asText } from "./lib/parse.ts";
@@ -123,10 +123,10 @@ export function scoreRun(index: TileIndex, body: unknown): { ok: true; run: Scor
     const shown = asList(c?.shown).map((s) => asText(s, ""));
     if (!pick || shown.length < 2) return { ok: false, error: "each call needs a pick and the tiles shown" };
     if (new Set(shown).size !== shown.length) return { ok: false, error: "a call showed the same tile twice" };
-    const hits = shown.map((s) => index.get(s));
-    if (hits.some((h) => !h)) return { ok: false, error: "a tile is not in the manifest" };
-    const trial = hits[0]!.trial;
-    if (hits.some((h) => h!.trial !== trial)) return { ok: false, error: "a call's tiles come from different calls" };
+    const hits = shown.map((s) => index.get(s)).filter((h) => h !== undefined);
+    if (hits.length !== shown.length) return { ok: false, error: "a tile is not in the manifest" };
+    const trial = hits[0].trial;
+    if (hits.some((h) => h.trial !== trial)) return { ok: false, error: "a call's tiles come from different calls" };
     if (seen.has(trial)) return { ok: false, error: "a call appears twice" };
     seen.add(trial);
     if (!shown.includes(pick)) return { ok: false, error: "a pick was not among the tiles shown" };
@@ -137,9 +137,10 @@ export function scoreRun(index: TileIndex, body: unknown): { ok: true; run: Scor
 
     const { rated, disagree } = rate(
       trial,
-      hits.map((h) => h!.option),
+      hits.map((h) => h.option),
     );
-    const chosen = rated.find((r) => r.option.src === pick)!;
+    const chosen = rated.find((r) => r.option.src === pick);
+    if (!chosen) throw new Error(`rate() returned no option for the pick ${pick}, which the call showed`);
     const answer = ANSWERS[trial.axis];
     if (answer) {
       run.clear++;
@@ -271,16 +272,12 @@ const loadIndex = isolateMemo(
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => jsonResponse(body, status, headers, { pretty: false });
 
 export async function handlePixelPeeperCrowd(request: Request, env) {
-  const refused = methodGuard(request, ["GET"]);
-  if (refused) return refused;
   const db = env.SOCIAL_DB;
   if (!db) return json({ error: "the crowd is not bound on this deployment" }, 503);
   return json(crowdFromTally(await readTally(db)), 200, { "cache-control": "public, max-age=60" });
 }
 
 export async function handlePixelPeeperRun(request: Request, env, ctx?: ExecutionContext) {
-  const refused = methodGuard(request, ["POST"]);
-  if (refused) return refused;
   // application/json forces a CORS preflight, which this route never answers,
   // so another site's page can't post runs from its visitors' browsers
   if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return json({ error: "send application/json" }, 415);
@@ -289,8 +286,9 @@ export async function handlePixelPeeperRun(request: Request, env, ctx?: Executio
   if (await overBudget(PIXEL_PEEPER_BUDGET, request, env)) {
     return json({ error: "too many runs from this address; try again in a minute" }, 429, rateLimitedHeaders(PIXEL_PEEPER_BUDGET));
   }
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) return json({ error: "too large" }, 413);
+  const capped = await cappedRequestBody(request, MAX_BODY_BYTES);
+  if (!capped) return json({ error: "too large" }, 413);
+  const text = await capped.text();
   let body: unknown;
   try {
     body = JSON.parse(text);

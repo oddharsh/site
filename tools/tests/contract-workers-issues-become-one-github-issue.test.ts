@@ -47,6 +47,6 @@ test("workers-issue: the label the routine applies is declared, and the runbook 
     "the routine names a type the account must carry",
   );
 
-  const claude = await readFile(new URL("CLAUDE.md", ROOT), "utf8");
-  assert.ok(claude.includes(PROMPT), "CLAUDE.md's setup runbook must name the committed prompt");
+  const runbook = await readFile(new URL("docs/MAINTENANCE.md", ROOT), "utf8");
+  assert.ok(runbook.includes(PROMPT.replace(/^docs\//, "")), "the setup runbook must name the committed prompt");
 });

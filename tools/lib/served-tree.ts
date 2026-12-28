@@ -78,6 +78,10 @@ export type ServedTreePlan = {
   directories: Map<string, string[]>;
   // Derived source paths that EXIST on this machine and were left out.
   skipped: string[];
+  // Declaration files (`*.d.ts`), left out of every root. They exist for the
+  // type checker (config/tsconfig.browser.json, tsconfig.sw.json) and nothing
+  // loads them, so staging one only puts dead bytes at a public URL.
+  declarations: string[];
 };
 
 // One owner per served path. Thrown once, by the planner, naming every
@@ -107,6 +111,7 @@ export async function planServedTree(options: PlanOptions = {}): Promise<ServedT
   const files = new Map<string, string>();
   const directories = new Map<string, string[]>();
   const skipped: string[] = [];
+  const declarations: string[] = [];
   const claims = new Map<string, string[]>();
   const contest = (path: string, prior: string, root: string) => {
     const seen = claims.get(path) ?? [];
@@ -122,8 +127,14 @@ export async function planServedTree(options: PlanOptions = {}): Promise<ServedT
       const authored = rel ? `${rel}/${entry.name}` : entry.name;
       const source = `${root}/${authored}`;
       const child = root === "src/client" && authored.endsWith(".ts") && !authored.endsWith(".d.ts") ? authored.replace(/\.ts$/, ".js") : authored;
-      if (derived.has(source)) {
+      // A tests/ directory under a src/ root is suite code beside the module it
+      // covers (tools/lib/test-roots.ts): it never ships, so it never claims a URL.
+      if (derived.has(source) || (entry.isDirectory() && entry.name === "tests" && root.startsWith("src/"))) {
         skipped.push(source);
+        continue;
+      }
+      if (entry.isFile() && entry.name.endsWith(".d.ts")) {
+        declarations.push(source);
         continue;
       }
       const priorFile = files.get(child);
@@ -157,10 +168,13 @@ export async function planServedTree(options: PlanOptions = {}): Promise<ServedT
 
   for (const owners of claims.values()) owners.sort((a, b) => roots.indexOf(a) - roots.indexOf(b));
   if (claims.size) throw new ServedTreeCollision(claims);
-  return { roots, files, directories, skipped };
+  return { roots, files, directories, skipped, declarations };
 }
 
-type AdapterOptions = { cwd?: string };
+type Erase = (sources: ReadonlyMap<string, string>) => Map<string, string> | Promise<Map<string, string>>;
+// `erase` turns client TypeScript into browser JavaScript. The build passes a
+// memoized one (tools/build.ts); everything else spawns node each time.
+type AdapterOptions = { cwd?: string; erase?: Erase };
 
 // The first root (public/, 994 of the 1,102 staged files on 2026-10-16) cloned whole
 // with one clonefile(2) where the platform allows (tools/lib/clone-tree.ts),
@@ -195,13 +209,13 @@ async function cloneFirstRoot(plan: ServedTreePlan, out: string, cwd: string): P
 // THE BUILD ADAPTER: copy every planned file to `dest`. Directories are made
 // first, from the plan's union, so no two copies race through mkdir for a
 // directory several roots share, and an empty authored directory still ships.
-async function clientScripts(plan: ServedTreePlan, cwd: string): Promise<Map<string, string>> {
+async function clientScripts(plan: ServedTreePlan, cwd: string, erase: Erase): Promise<Map<string, string>> {
   const sources = await Promise.all(
     [...plan.files]
       .filter(([served, source]) => source.endsWith(".ts") && served.endsWith(".js"))
       .map(async ([, source]): Promise<[string, string]> => [source, await readFile(resolve(cwd, source), "utf8")]),
   );
-  return browserJavaScripts(new Map(sources));
+  return erase(new Map(sources));
 }
 
 const COPY_WIDTH = 64;
@@ -212,14 +226,16 @@ export async function copyServedTree(
 ): Promise<{ files: number; dirs: number; cloned: string | null }> {
   const cwd = options.cwd ?? ".";
   const out = resolve(cwd, dest);
-  const scripts = await clientScripts(plan, cwd);
+  const scripts = await clientScripts(plan, cwd, options.erase ?? browserJavaScripts);
   const cloned = await cloneFirstRoot(plan, out, cwd);
   await Promise.all([...plan.directories.keys()].map((dir) => mkdir(resolve(out, dir), { recursive: true })));
   const pending = cloned ? [...plan.files].filter(([rel, source]) => source !== `${cloned}/${rel}`) : [...plan.files];
   const worker = async () => {
     for (let next = pending.pop(); next; next = pending.pop()) {
       if (next[1].endsWith(".ts") && next[0].endsWith(".js")) {
-        await writeFile(resolve(out, next[0]), scripts.get(next[1])!);
+        const script = scripts.get(next[1]);
+        if (script === undefined) throw new Error(`served tree: no erased script for ${next[1]}`);
+        await writeFile(resolve(out, next[0]), script);
       } else await copyFile(resolve(cwd, next[1]), resolve(out, next[0]));
     }
   };
@@ -235,8 +251,8 @@ export async function copyServedTree(
 //     because a symlink can only point at one of them
 //
 // One more case makes a real directory: a single-owner directory that holds a
-// skipped (derived) path. A whole-directory symlink would expose the leftover:
-// public/images has one owner, so a symlinked public/images would serve a
+// skipped (derived) path or a declaration file. A whole-directory symlink
+// would expose the leftover: public/images has one owner, so a symlinked public/images would serve a
 // leftover public/images/meta in dev. On a checkout with no leftovers every
 // single-owner directory is still one link.
 //
@@ -245,7 +261,7 @@ export async function copyServedTree(
 export async function linkServedTree(plan: ServedTreePlan, dest: string, options: AdapterOptions = {}): Promise<{ links: number; dirs: number }> {
   const cwd = options.cwd ?? ".";
   const out = resolve(cwd, dest);
-  const scripts = await clientScripts(plan, cwd);
+  const scripts = await clientScripts(plan, cwd, options.erase ?? browserJavaScripts);
 
   const children = new Map<string, Set<string>>();
   const adopt = (path: string) => {
@@ -263,11 +279,13 @@ export async function linkServedTree(plan: ServedTreePlan, dest: string, options
   const link = async (served: string, source: string) => {
     const at = served ? resolve(out, served) : out;
     if (source.endsWith(".ts") && served.endsWith(".js")) {
-      await writeFile(at, scripts.get(source)!);
+      const script = scripts.get(source);
+      if (script === undefined) throw new Error(`served tree: no erased script for ${source}`);
+      await writeFile(at, script);
     } else await symlink(relative(dirname(at), resolve(cwd, source)), at);
     links++;
   };
-  const hidesSkipped = (source: string) => plan.skipped.some((path) => path.startsWith(`${source}/`));
+  const hidesSkipped = (source: string) => [...plan.skipped, ...plan.declarations].some((path) => path.startsWith(`${source}/`));
 
   const place = async (dir: string): Promise<void> => {
     const providers = plan.directories.get(dir) ?? [];

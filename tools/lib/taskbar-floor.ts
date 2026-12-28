@@ -74,7 +74,7 @@ function canonical(expr: string): string {
   let px = 0;
   const rest: string[] = [];
   for (const [sign, term] of terms) {
-    const n = term.match(/^(-?\d*\.?\d+)px$/);
+    const n = term.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+))px$/);
     if (n) px += sign * Number(n[1]);
     else rest.push(`${sign < 0 ? "-" : "+"} ${term}`);
   }
@@ -108,5 +108,5 @@ function collect(expr: string, sign: 1 | -1, out: Array<[1 | -1, string]>): void
     out.push([sign, s.replace(/\s+/g, "").toLowerCase()]);
     return;
   }
-  for (const [partSign, part] of parts) collect(part, (sign * partSign) as 1 | -1, out);
+  for (const [partSign, part] of parts) collect(part, sign === partSign ? 1 : -1, out);
 }

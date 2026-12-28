@@ -10,6 +10,9 @@
 //   gotcha 73  quoteProps "as-needed" unquotes keys that lint rules then read
 //   gotcha 74  files whose exact text something else reads
 //
+// and one the agent hook added: gotcha 134, a nested worktree formatted from
+// the checkout that holds it.
+//
 // Each behaviour is checked twice on the running bun: once under the repo's
 // config, where nothing may change, and once in a directory with no config,
 // where the hazard must reproduce. The second half is the control. Without it
@@ -17,7 +20,7 @@
 import { ROOT, assert, readFile, test } from "./contract-shared.ts";
 
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,12 +75,12 @@ test("bunfig.toml's [fmt] section keeps every setting the hazards need", async (
     "design/tokens/**",
     "**/*.json",
     "pipelines/*/specs/**",
-    "**/pretext.lib.*",
     "src/worker/lib/desktop.*",
     "src/worker/lib/site-manifest.*",
     "src/client/nav-run.ts",
     "src/client/lwe/ask.ts",
     "lwe-ask/src/passages.ts",
+    "tools/fixtures/twins/**",
   ])
     assert.ok(conf.ignorePatterns.includes(pattern), `gotcha 74: ${pattern} left [fmt].ignorePatterns`);
 });
@@ -111,8 +114,6 @@ test("bun fmt never reaches a file whose exact text something else reads", () =>
     "src/worker/lib/site-manifest.ts",
     "src/client/nav-run.ts",
     "src/client/lwe/ask.ts",
-    "src/client/garage/pretext.lib.js",
-    "src/client/garage/pretext.lib.d.ts",
     "config/derivations.json",
     "config/ts-baseline.json",
     "src/pages/index.html",
@@ -154,6 +155,30 @@ test("the format hook formats an edited file in scope and leaves a protected one
     for (const stdin of ["", "not json", "{}", JSON.stringify({ tool_input: { file_path: join(dir, "missing.ts") } })]) {
       assert.equal(hook(dir, stdin).status, 0, `the hook exits 0 on ${JSON.stringify(stdin)}`);
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+// gotcha 134: a session in a nested worktree edits files under
+// .claude/worktrees/<name>/, while CLAUDE_PROJECT_DIR names the checkout that
+// holds it. Formatting from there read src/pages/** against the wrong root and
+// rewrote 18,095 lines of a worktree's /garage/horizon page (2026-12-07).
+test("the format hook formats a nested worktree's file from that worktree, under its own ignorePatterns", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "format-hook-nested-"));
+  try {
+    const tree = join(dir, ".claude/worktrees/w");
+    await mkdir(join(tree, "src/pages"), { recursive: true });
+    for (const at of [dir, tree]) await copyFile(join(repo, "bunfig.toml"), join(at, "bunfig.toml"));
+    const page = '<div   id="a">x</div>\n';
+    await writeFile(join(tree, "src/pages/p.html"), page);
+    await writeFile(join(tree, "t.ts"), "const t={x:1}\n");
+
+    for (const file of [join(tree, "src/pages/p.html"), join(tree, "t.ts")]) {
+      const out = hook(dir, JSON.stringify({ cwd: tree, tool_input: { file_path: file } }));
+      assert.equal(out.status, 0, `the hook must never fail the tool call: ${out.stderr}`);
+    }
+    assert.equal(await readFile(join(tree, "src/pages/p.html"), "utf8"), page, "gotcha 134: the worktree's src/pages/** stays ignored");
+    assert.equal(await readFile(join(tree, "t.ts"), "utf8"), "const t = { x: 1 };\n", "an in-scope worktree edit still lands formatted");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

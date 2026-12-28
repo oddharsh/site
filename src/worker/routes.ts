@@ -37,8 +37,26 @@ export const INBOX_MAIL_URL = "/inbox/mail.html";
 export const AROUND_SNAPSHOT_URL = "/around/snapshot.html";
 export const GUESTBOOK_ENTRIES_URL = "/guestbook/entries.html";
 
+// The methods a route answers, which dispatch.ts enforces before its handler
+// runs (lib/http.ts methodGuard: a JSON 405 whose Allow matches its body). GET
+// implies HEAD. Omitted means GET alone, so a route that forgets to declare a
+// write refuses it instead of serving it. "handler" means the module behind
+// the route answers every method itself: cal's and serendipity's own routers,
+// and MCP's JSON-RPC 405 with the CORS a browser client needs. The documented
+// API paths take theirs from lib/public-api.ts and declare none here, so the
+// two can't disagree (contract-every-route-declares-its-methods).
+//
+// Before 2026-11-22 each handler guarded itself. Measured that day on an
+// in-process Worker, 5 mechanisms answered a wrong method: the API preflight
+// (13 paths), methodGuard (17), the asset layer's bare 405 with no Allow
+// header (41, against RFC 9110 section 15.5.6), 2 hand-written checks, and
+// nothing at all on 19 paths, which answered DELETE with a 200.
+export type Method = "GET" | "POST" | "OPTIONS";
+export type Methods = readonly Method[] | "handler";
+
 type ExactRoute = {
   path: string;
+  methods?: Methods;
   // The run_worker_first rows this route needs. Omitted means the path itself.
   // A FOLD names a wildcard instead, and several routes naming one wildcard is
   // how 104 exact routes fit under wrangler's cap of 100 rows (gotcha 26).
@@ -59,6 +77,7 @@ type ExactRoute = {
 
 type PrefixRoute = {
   label: string;
+  methods?: Methods;
   match: (pathname: string) => boolean;
   // A real path this route answers, for checks that need one: claim coverage
   // today, the route oracle's presence row later.
@@ -97,6 +116,8 @@ export const EXACT_ROUTES = [
   { path: READING_LIST_URL, claim: ["/reading*"] },
   // the GitHub shortcut infotip reads this (github.ts); one row of its own
   { path: "/github.json" },
+  // the claim infotip reads this (claims.ts): each claim's verified date
+  { path: "/claims.json" },
   // FOLDED 2026-10-13, two rows to one each, to make room for the trust pages
   // below. Nothing static lives under /updates* or /perf*, the same reason
   // /security* folds.
@@ -107,15 +128,6 @@ export const EXACT_ROUTES = [
   { path: "/garage/dyno", claim: ["/garage/*"] },
   { path: DYNO_PULLS_URL, claim: ["/garage/*"] },
   { path: "/garage/dyno.json", claim: ["/garage/*"] },
-  // The slashed section and module roots, 301 to the slashless canonical. Exact
-  // routes beat the prefix routes below, which would otherwise answer these:
-  // /garage/ and /lwe/ got the asset layer's drop-trailing-slash, which
-  // redirects with a 307 (measured 2026-10-17), and /coffee/ and /serendipity/
-  // got their module's own root as a duplicate 200.
-  { path: "/garage/", claim: ["/garage/*"] },
-  { path: "/lwe/", claim: ["/lwe/*"] },
-  { path: "/coffee/", claim: ["/coffee/*"] },
-  { path: "/serendipity/", claim: ["/serendipity/*"] },
   { path: "/perf", claim: ["/perf*"] },
   { path: "/perf.json", claim: ["/perf*"] },
 
@@ -126,7 +138,6 @@ export const EXACT_ROUTES = [
   // its own row, and /lens/read belongs to the lens-reader Worker through a
   // ZONE ROUTE, which is matched before this allowlist is consulted.
   { path: "/lens", claim: ["/lens"], cacheable: true, selfFetch: true },
-  { path: "/lens/", claim: ["/lens/*"] },
   { path: "/lens/fetch", claim: ["/lens/*"], selfFetch: true },
   { path: "/lens/shot", claim: ["/lens/*"], selfFetch: true },
   { path: "/lens/browser", claim: ["/lens/*"], selfFetch: true },
@@ -139,18 +150,18 @@ export const EXACT_ROUTES = [
   { path: CENSUS_TABLE_URL, claim: ["/lens/*"] },
   { path: "/lens/census.json", claim: ["/lens/*"] },
 
-  { path: "/mcp", writes: "per-tool", selfFetch: true },
+  { path: "/mcp", methods: "handler", writes: "per-tool", selfFetch: true },
 
   // The retired console: one wildcard for the 410 at /terminal and under it.
-  { path: "/terminal", claim: ["/terminal*"] },
-  { path: "/terminal/", claim: ["/terminal*"] },
+  { path: "/terminal", methods: "handler", claim: ["/terminal*"] },
+  { path: "/terminal/", methods: "handler", claim: ["/terminal*"] },
 
   // One wildcard per tool covers the bare route and its .txt frame. NOT
   // cosmetic: twelve exact rows put the config at 102 of 100.
   { path: "/finger", claim: ["/finger*"] },
   { path: "/finger.txt", claim: ["/finger*"] },
-  { path: "/radar", claim: ["/radar*"] },
-  { path: "/radar.txt", claim: ["/radar*"] },
+  { path: "/radar", methods: ["GET", "POST"], claim: ["/radar*"] },
+  { path: "/radar.txt", methods: ["GET", "POST"], claim: ["/radar*"] },
   { path: "/dict", claim: ["/dict*"] },
   { path: "/dict.txt", claim: ["/dict*"] },
   { path: "/cache", claim: ["/cache*"] },
@@ -180,13 +191,13 @@ export const EXACT_ROUTES = [
   { path: "/ledger/speculation.json", claim: ["/ledger/*"] },
   // field vitals from /garage/horizon (vitals.ts). A POST, which preview.ts
   // and early-data.ts already refuse on a preview and on 0-RTT.
-  { path: "/ledger/vitals", claim: ["/ledger/*"] },
+  { path: "/ledger/vitals", methods: ["POST"], claim: ["/ledger/*"] },
 
   { path: "/writing", cacheable: true },
-  { path: "/writing/", claim: ["/writing/*"] },
 
+  // its GET 405 explains the endpoint in plain text to a person poking at it
+  { path: "/webmention", methods: "handler" },
   // HMAC-signed host actions, the same construction as cal's booking approvals
-  { path: "/webmention" },
   { path: "/webmention/approve", claim: ["/webmention/*"], writes: "get" },
   { path: "/webmention/decline", claim: ["/webmention/*"], writes: "get" },
   // the page and its island; nothing static lives under /inbox
@@ -196,27 +207,31 @@ export const EXACT_ROUTES = [
   { path: "/rn" },
   // carries an extension, so the asset layer would answer first and 404 it
   { path: "/rn.md" },
-  { path: "/rn/tracks", cacheable: true },
-  { path: "/rn/tracks.html", cacheable: true },
-  { path: "/rn/admin" },
-  { path: "/rn/set" },
+  // "/rn/*" FOLDED these four and /rn/art/* 2026-12-15, five rows to one, when
+  // /friends and /now landed together and made 101. Nothing static lives under
+  // /rn/ (no public/rn, no src/pages/rn).
+  { path: "/rn/tracks", claim: ["/rn/*"], cacheable: true },
+  { path: "/rn/tracks.html", claim: ["/rn/*"], cacheable: true },
+  { path: "/rn/admin", claim: ["/rn/*"] },
+  { path: "/rn/set", methods: ["GET", "POST"], claim: ["/rn/*"] },
 
   // Pixel Peeper's pooled picks (pixel-peeper-crowd.ts). Both sit under the
   // section's own "/pixel-peeper/*" claim, so they cost no allowlist row. The
   // POST is an unsafe method, which preview.ts and early-data.ts already refuse
   // on a preview and on 0-RTT without a `writes` flag.
-  { path: "/pixel-peeper/runs", claim: ["/pixel-peeper/*"] },
+  { path: "/pixel-peeper/runs", methods: ["POST"], claim: ["/pixel-peeper/*"] },
   { path: "/pixel-peeper/crowd.json", claim: ["/pixel-peeper/*"] },
   // The guestbook (guestbook.ts): the page, which also takes the POST that
   // signs it, its island, and its JSON, folded under one row. The POST is an
   // unsafe method, so preview.ts and early-data.ts refuse it with no flag.
-  { path: "/guestbook", claim: ["/guestbook*"] },
+  { path: "/guestbook", methods: ["GET", "POST"], claim: ["/guestbook*"] },
   { path: GUESTBOOK_ENTRIES_URL, claim: ["/guestbook*"] },
   { path: "/guestbook.json", claim: ["/guestbook*"] },
 
   { path: "/bot", cacheable: true },
   // the trust pages (trust.ts): fixed documents baked at deploy, one row each
   { path: "/about", cacheable: true },
+  { path: "/now", cacheable: true },
   { path: "/contact", cacheable: true },
   { path: "/privacy", cacheable: true },
   { path: "/developers", cacheable: true },
@@ -255,9 +270,9 @@ export const EXACT_ROUTES = [
 
 export type ExactPath = (typeof EXACT_ROUTES)[number]["path"];
 
-// One generated page per album (albums.ts) plus its slashed twin. A root path
-// has no wildcard to inherit, so each album costs two rows: fold before adding.
-export const ALBUM_ROUTES: readonly ExactRoute[] = Object.values(ALBUMS).flatMap((album) => [{ path: albumPath(album) }, { path: `${albumPath(album)}/` }]);
+// One generated page per album (albums.ts). Its slashed twin is SLASHED_TWINS's
+// to answer, so each album costs one row.
+export const ALBUM_ROUTES: readonly ExactRoute[] = Object.values(ALBUMS).map((album) => ({ path: albumPath(album) }));
 
 // ── prefix routes ────────────────────────────────────────────────────────────
 // ORDERED: the dispatcher takes the first match, after the exact routes. Three
@@ -271,6 +286,7 @@ export const ALBUM_ROUTES: readonly ExactRoute[] = Object.values(ALBUMS).flatMap
 export const PREFIX_ROUTES = [
   {
     label: "/coffee/<path>",
+    methods: "handler",
     match: (pathname: string) => pathname === "/coffee" || pathname.startsWith("/coffee/"),
     probe: "/coffee",
     claim: ["/coffee", "/coffee/*"],
@@ -281,6 +297,7 @@ export const PREFIX_ROUTES = [
   },
   {
     label: "/serendipity/<path>",
+    methods: "handler",
     match: (pathname: string) => pathname === "/serendipity" || pathname.startsWith("/serendipity/"),
     probe: "/serendipity",
     claim: ["/serendipity", "/serendipity/*"],
@@ -313,6 +330,7 @@ export const PREFIX_ROUTES = [
   },
   {
     label: "/terminal/<anything>",
+    methods: "handler",
     match: (pathname: string) => pathname.startsWith("/terminal/"),
     probe: "/terminal/finger",
     claim: ["/terminal*"],
@@ -321,7 +339,7 @@ export const PREFIX_ROUTES = [
     label: "/rn/art/<hash>-<width>-<v>.<ext>",
     match: (pathname: string) => pathname.startsWith("/rn/art/"),
     probe: "/rn/art/0123456789abcdef-160-1.jpg",
-    claim: ["/rn/art/*"],
+    claim: ["/rn/*"],
   },
   {
     label: "/images/meta/<stem>.json",
@@ -420,6 +438,12 @@ export const PREFIX_ROUTES = [
     claim: ["/dotfiles", "/dotfiles/*"],
   },
   {
+    label: "/friends",
+    match: (pathname: string) => pathname === "/friends" || pathname.startsWith("/friends/"),
+    probe: "/friends",
+    claim: ["/friends", "/friends/*"],
+  },
+  {
     // the content-hashed shell, worker-first to hand out the q11 twin. The `.br`
     // suffix is excluded so the twin itself stays a plain static asset.
     label: "/a/<asset>",
@@ -437,6 +461,16 @@ export type PrefixLabel = (typeof PREFIX_ROUTES)[number]["label"];
 // claims so a file that ever lands at /book cannot answer cal's host first.
 export const CAL_HOST = { host: "cal.aadhar.sh", claim: ["/slots", "/book", "/approve", "/decline"] } as const;
 
+// Every slashed path but "/" 301s to its slashless canonical (dispatch.ts
+// route(), between the exact table and the prefix walk). The asset layer's
+// drop-trailing-slash agrees on the direction but answers 307 (gotcha 78), and
+// a page the Worker renders at an exact row (/about, /privacy) never sent its
+// slashed twin here at all, so the asset layer answered for 9 of 76 page
+// surfaces (measured 2026-11-14). One row brings every slashed path in; `*`
+// spans slashes and "/" is not matched. It costs an invocation only for a
+// URL no page links to.
+export const SLASHED_TWINS = { claim: "/*/" } as const;
+
 // ── derived ──────────────────────────────────────────────────────────────────
 const unique = (xs: Iterable<string>): string[] => [...new Set(xs)];
 const claimsOf = (r: ExactRoute) => r.claim ?? [r.path];
@@ -449,6 +483,7 @@ export const RUN_WORKER_FIRST: readonly string[] = unique([
   ...[...EXACT_ROUTES, ...ALBUM_ROUTES].flatMap(claimsOf),
   ...PREFIX_ROUTES.flatMap((r) => r.claim),
   ...CAL_HOST.claim,
+  SLASHED_TWINS.claim,
 ]);
 
 /** Exact paths Workers Cache may answer (dispatch.ts isEdgeCacheable). */
@@ -470,6 +505,14 @@ export const GET_WRITES: ReadonlySet<string> = new Set([
   ...(EXACT_ROUTES as readonly ExactRoute[]).filter((r) => r.writes === "get").map((r) => r.path),
   ...(PREFIX_ROUTES as readonly PrefixRoute[]).flatMap((r) => r.getWrites ?? []),
 ]);
+
+/** Declared methods by exact path, then by prefix label (dispatch.ts guards with them). */
+export const EXACT_METHODS: ReadonlyMap<string, Methods> = new Map(
+  (EXACT_ROUTES as readonly ExactRoute[]).flatMap((r) => (r.methods ? [[r.path, r.methods] as const] : [])),
+);
+export const PREFIX_METHODS: ReadonlyMap<string, Methods> = new Map(
+  (PREFIX_ROUTES as readonly PrefixRoute[]).flatMap((r) => (r.methods ? [[r.label, r.methods] as const] : [])),
+);
 
 /** Paths a preview admits unsafe methods on, refusing writes per tool instead. */
 export const PER_TOOL_WRITES: ReadonlySet<string> = new Set((EXACT_ROUTES as readonly ExactRoute[]).filter((r) => r.writes === "per-tool").map((r) => r.path));

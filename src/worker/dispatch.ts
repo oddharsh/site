@@ -18,22 +18,26 @@
 // which reaches `cloudflare:workers` too), so it binds one per route id and
 // this module never imports a page.
 import type { Env, SiteRequest } from "./lib/env.ts";
-import { ALBUMS, albumPath, type Album } from "./albums.ts";
+import { ALBUMS, albumPath } from "./albums.ts";
+import type { Album } from "./albums.ts";
 import { withBotPolicyCache } from "./lib/botauth.ts";
 import { shouldUseWorkersCache } from "./lib/cache.ts";
 import { CANONICAL_HOST, isCanonicalHost } from "./lib/const.ts";
-import { apiPreflight, withApiContract } from "./lib/api-contract.ts";
+import { apiMethods, apiPreflight, withApiContract } from "./lib/api-contract.ts";
 import { earlyDataDenial } from "./lib/early-data.ts";
+import { methodGuard } from "./lib/http.ts";
 import { mcpEraOf } from "./lib/mcp-protocol.ts";
-import { countMiss, recoverNotFound } from "./lib/not-found.ts";
+import { canonicalPage, countMiss, recoverNotFound, sitemapPaths } from "./lib/not-found.ts";
 import { isCallable } from "./lib/parse.ts";
 import { isPreviewHost, previewDenial } from "./lib/preview.ts";
-import { withSecurityHeaders } from "./lib/security.ts";
+import { offersDictionary, withSecurityHeaders } from "./lib/security.ts";
 import { serverError } from "./lib/server-error.ts";
+import { answerNoted, noteFailure, noteRoute } from "./lib/failure-note.ts";
 import { span } from "./lib/trace.ts";
 import { countCrawlerHit } from "./ledger.ts";
 import { countSpeculativeLoad } from "./speculation.ts";
-import { CACHEABLE_PATHS, CAL_HOST, EXACT_ROUTES, PREFIX_ROUTES, SELF_FETCH_PATHS, type ExactPath, type PrefixLabel } from "./routes.ts";
+import { CACHEABLE_PATHS, CAL_HOST, EXACT_METHODS, EXACT_ROUTES, PREFIX_METHODS, PREFIX_ROUTES, SELF_FETCH_PATHS } from "./routes.ts";
+import type { ExactPath, Methods, PrefixLabel } from "./routes.ts";
 
 // A worker-owned route handler, as dispatchTraced() calls one. A real type
 // because a `@typedef` in a .ts file is inert (gotcha 42). index.ts's handler
@@ -115,19 +119,33 @@ export function createDispatch(handlers: DispatchHandlers) {
     return handle;
   };
 
+  // A wrong method is refused here, before the handler runs, from routes.ts's
+  // `methods` (or the API contract's, for a documented API path).
+  const guarded = (declared: Methods | undefined, path: string | null, handle: RouteHandler): RouteHandler => {
+    if (declared === "handler") return handle;
+    const allow = (path === null ? null : apiMethods(path)) ?? declared ?? ["GET"];
+    return (request, env, ctx, url) => methodGuard(request, allow) ?? handle(request, env, ctx, url);
+  };
+
   const exactRoutes = new Map<string, RouteHandler>();
   for (const { path } of EXACT_ROUTES) {
     const handle = need(handlers.exact[path], path);
-    exactRoutes.set(path, SELF_FETCH_PATHS.has(path) ? withSelfFetchHandler(handle) : handle);
+    exactRoutes.set(path, guarded(EXACT_METHODS.get(path), path, SELF_FETCH_PATHS.has(path) ? withSelfFetchHandler(handle) : handle));
   }
   // one page per album (albums.ts), generated at deploy like /photos, with the
-  // dynamic handler as the 404 fallback and the slashed twin 301ing to it
+  // dynamic handler as the 404 fallback
   for (const album of Object.values(ALBUMS)) {
-    exactRoutes.set(albumPath(album), (request, env, ctx, url) => handlers.album(album, request, env, ctx, url));
-    exactRoutes.set(`${albumPath(album)}/`, (_request, _env, _ctx, url) => Response.redirect(url.origin + albumPath(album), 301));
+    exactRoutes.set(
+      albumPath(album),
+      guarded(undefined, null, (request, env, ctx, url) => handlers.album(album, request, env, ctx, url)),
+    );
   }
   // Walked in routes.ts's order, which is load-bearing (its PREFIX_ROUTES header).
-  const prefixRoutes = PREFIX_ROUTES.map((r) => ({ label: r.label, match: r.match, handle: need(handlers.prefix[r.label], r.label) }));
+  const prefixRoutes = PREFIX_ROUTES.map((r) => ({
+    label: r.label,
+    match: r.match,
+    handle: guarded(PREFIX_METHODS.get(r.label), null, need(handlers.prefix[r.label], r.label)),
+  }));
 
   // The self-dispatcher itself, factored out because the CRON needs it too and a
   // second copy is how the two drift. `scheduled()` has no request to build one
@@ -228,13 +246,14 @@ export function createDispatch(handlers: DispatchHandlers) {
     // cal.aadhar.sh is its own host with its own handler, so it is left alone.
     const onApiHost = hostname !== CAL_HOST.host;
     // A throw becomes a 500 in the caller's format (lib/server-error.ts). The
-    // console.error is what keeps Workers Issues counting it: Issues records a
-    // logged error and a 5xx as well as an uncaught throw.
+    // 5xx line below console.errors it with the error, which is what keeps
+    // Workers Issues counting it: Issues records a logged error and a 5xx as
+    // well as an uncaught throw.
     let response: Response;
     try {
       response = (onApiHost ? await apiPreflight(request, pathname, env) : null) ?? (await route(request, env, ctx, url));
     } catch (error) {
-      console.error(`unhandled error on ${request.method} ${pathname}:`, error);
+      noteFailure(request, "threw", error);
       response = serverError(request);
     }
     // A 404 gets one more look before it leaves (lib/not-found.ts): a redirect
@@ -255,6 +274,17 @@ export function createDispatch(handlers: DispatchHandlers) {
     // request. Its numerator (the activation beacon) arrives at /ledger/prefetch.
     countSpeculativeLoad(env, request, response, pathname);
     const mcpEra = mcpEraOf(request);
+    // Every 5xx names its route template, the handler's reason (lib/failure-note.ts)
+    // and its cause. The message holds no ray or raw path, because Issues groups
+    // error logs by their text: one issue per route, status and reason, each
+    // titled with the handler that answered. The ray rides the log line below.
+    const failed = response.status >= 500 ? (answerNoted(request) ?? {}) : undefined;
+    if (failed) {
+      const reason = failed.reason ? `: ${failed.reason}` : "";
+      const where = failed.route ? `route ${failed.route}` : "no route";
+      const cause = failed.cause === undefined ? [] : [failed.cause];
+      console.error(`HTTP ${response.status} from ${request.method} ${where}${reason}`, ...cause);
+    }
     try {
       console.log(
         JSON.stringify({
@@ -280,16 +310,21 @@ export function createDispatch(handlers: DispatchHandlers) {
           mcp: mcpEra?.era,
           mv: mcpEra?.version,
           mc: mcpEra?.client,
+          rt: failed?.route,
+          why: failed?.reason,
+          ray: failed ? request.headers.get("cf-ray") || undefined : undefined,
         }),
       );
-    } catch {}
+    } catch {
+      // A log line that won't serialize is dropped; the response still goes out.
+    }
     // noindex EVERY hostname that is not the canonical site, not just previews.
     // `cal.aadhar.sh` is a declared zone route that mostly 404s, but /coffee* really
     // does serve there, and cal's own templates carry no rel=canonical — so the
     // booking page was publishable at two hostnames. Keying on "is this aadhar.sh"
     // rather than listing the hosts that are not means the next alias is covered by
     // arriving, which is the same argument the preview guard's default-deny wins on.
-    return withSecurityHeaders(response, pathname, { noindex: !isCanonicalHost(hostname) });
+    return withSecurityHeaders(response, pathname, { noindex: !isCanonicalHost(hostname), offerDictionary: offersDictionary(request) });
   }
 
   // SELF_FETCH and the cron arrive without a parsed URL; serveWorkerRequest
@@ -321,6 +356,23 @@ export function createDispatch(handlers: DispatchHandlers) {
     const exact = exactRoutes.get(url.pathname);
     if (exact) return dispatchTraced(url.pathname, "exact", exact, request, env, ctx, url);
 
+    // Canonical URLs carry no trailing slash, so a slashed GET 301s to its twin
+    // with the query kept (routes.ts SLASHED_TWINS claims every such path).
+    // After the exact table, so /images/ keeps its own redirect; before the
+    // prefix walk, which would hand /garage/horizon/ to the asset layer's 307
+    // and /coffee/ to cal's root as a second 200. The twin must be real: a
+    // sitemap page (canonicalPage also fixes case, so /Reading/ lands on
+    // /reading in one hop) or a path a Worker route answers. Anything else,
+    // /wp-admin/ say, falls through to one 404 and the miss recovery below
+    // rather than a 301 to a second 404. Other methods fall through too: a
+    // 301 lets a client turn a POST into a GET.
+    if ((request.method === "GET" || request.method === "HEAD") && url.pathname.length > 1 && url.pathname.endsWith("/")) {
+      const bare = url.pathname.replace(/(?<!\/)\/+$/, "") || "/";
+      const twin = canonicalPage(url.pathname, await sitemapPaths(env)) ?? (exactRoutes.has(bare) || prefixRoutes.some((r) => r.match(bare)) ? bare : null);
+      if (twin)
+        return dispatchTraced("/<path>/", "slash", (_request, _env, _ctx, u) => Response.redirect(u.origin + twin + u.search, 301), request, env, ctx, url);
+    }
+
     for (const r of prefixRoutes) {
       if (r.match(url.pathname)) return dispatchTraced(r.label, "prefix", r.handle, request, env, ctx, url);
     }
@@ -339,9 +391,12 @@ function dispatchTraced(template: string, kind: string, handle: RouteHandler, re
   return span(
     `route ${template}`,
     async (s) => {
+      // Before the handler runs, so a throw still has its route on record for
+      // the 5xx line in serveWorkerRequest.
+      noteRoute(request, template);
       // DID THE VISITOR HANG UP WHILE WE WERE STILL WORKING? `route.aborted`
       // answers that, and it is what cloudflare.config.ts's `enable_request_signal`
-      // was taken for: nothing on this origin can currently count an abandoned
+      // was taken for: before it, nothing on this origin could count an abandoned
       // request. /lens is the surface that wants the number and needs no
       // attribute of its own, since /lens is an exact ROUTES entry: its dispatch
       // lands here and the rate is a group-by on route.template. A second
@@ -354,40 +409,48 @@ function dispatchTraced(template: string, kind: string, handle: RouteHandler, re
       // instrumentation must never be why a request fails.
       const signal: AbortSignal | undefined = request.signal;
       const listening = signal instanceof EventTarget;
+      // The hang-up is written FROM THE LISTENER, because in production a
+      // hang-up cancels the handler: `await handle()` below never returns, so a
+      // line after it never runs. Measured 2026-11-28 with curl --max-time
+      // against /lens/fetch: 20 of 20 hung-up spans closed at the hang-up with
+      // no route.aborted at all, while 10 completed ones read false (#1911).
       let hungUp = false;
       const onAbort = () => {
         hungUp = true;
+        s.setAttribute("route.aborted", true);
       };
       // `once` so one signal cannot double-fire, and the removal below so the
       // listener cannot outlive the dispatch that registered it. A request
       // reaches here exactly once anyway (route() returns on its first match,
       // and a /lens self-scan builds a NEW Request), so this makes that true by
-      // construction rather than by reading the caller.
-      if (listening) signal?.addEventListener("abort", onAbort, { once: true });
+      // construction rather than by reading the caller. A signal already
+      // aborted on arrival never fires an abort event, so it's recorded here.
+      if (listening && signal?.aborted) onAbort();
+      else if (listening) signal?.addEventListener("abort", onAbort, { once: true });
       try {
         const response = await handle(request, env, ctx, url);
         // status lands on the span rather than only in the log line, so a trace
         // can be read end to end without cross-referencing Workers Logs.
         s.setAttribute("http.response.status_code", response.status);
         // Recorded as a real boolean and SKIPPED entirely when there is no
-        // signal to read, which is the attribute discipline working in both
-        // directions: absent means the instrument is not there, false means it
-        // is there and the visitor stayed. Emitting only the true case would
+        // signal to read: true means the visitor hung up while the handler ran,
+        // false means it ran to the end. Emitting only the true case would
         // make a flag that silently stopped working read as a site nobody ever
         // abandons, which is the failure shape gotcha 36 already cost twice.
+        // Absent means no signal, or a handler that threw or was cancelled
+        // before the listener saw an abort.
         //
-        // `signal.aborted` is read beside the listener rather than instead of
-        // it, because a signal already aborted on arrival never fires an abort
-        // event and the listener alone would miss it. What neither catches is a
-        // hang-up AFTER the handler settles, since the span ends with this
-        // callback. That is out of scope on purpose: the question is wasted work.
+        // What none of this catches is a hang-up AFTER the handler settles,
+        // since the span ends with this callback. A streaming route settles at
+        // its first byte (/lens did at 0.12 s of a 10 s scan, 2026-11-28), so
+        // it reads false by construction however its body ends.
         //
         // EXPECT FALSE EVERYWHERE LOCALLY. The in-process harness never delivers
         // a hang-up to a Worker at all, measured across four flag settings on
         // 2026-08-28 (the argument is at compatibility_flags in cloudflare.config.ts),
         // so a green routes:check says this line does not throw and says nothing
         // about the number. Production is the only place it can answer.
-        if (listening) s.setAttribute("route.aborted", hungUp || signal?.aborted === true);
+        if (listening && !hungUp) s.setAttribute("route.aborted", false);
         return response;
       } finally {
         if (listening) signal?.removeEventListener("abort", onAbort);

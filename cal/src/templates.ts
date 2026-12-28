@@ -33,7 +33,7 @@
 // resolves in both. Emitted only under /coffee (see `onShell` in shell()): on
 // the bare cal.aadhar.sh fallback the shell's links would be cross-origin and
 // /nav.js 404s, so that host stays a standalone window, as it always has.
-import { DESKTOP_CHROME, DESKTOP_HISTNAV, DESKTOP_TOP } from "../../src/worker/lib/desktop.ts";
+import { DESKTOP_CHROME, DESKTOP_HISTNAV, DESKTOP_HOLD, DESKTOP_TOP } from "../../src/worker/lib/desktop.ts";
 // The site's island contract, imported the same way desktop.ts is: island.ts
 // and html.ts are pure modules that never reach cloudflare:workers (gotcha 16).
 // cal builds strings with the site's esc(), so what it hands island() is
@@ -41,6 +41,7 @@ import { DESKTOP_CHROME, DESKTOP_HISTNAV, DESKTOP_TOP } from "../../src/worker/l
 import { unsafeHtml } from "../../src/worker/lib/html.ts";
 import { esc } from "../../src/worker/lib/http.ts";
 import { island, islandScript } from "../../src/worker/lib/island.ts";
+import type { Booking } from "./booking.ts";
 
 const STYLES = `/*min*/
 * { box-sizing: border-box; }
@@ -272,6 +273,8 @@ button.xp-button.primary {
   background: linear-gradient(to bottom, oklch(95% 0.06 100) 0%, oklch(86% 0.08 95) 100%);
   border-color: oklch(50% 0.10 95);
 }
+:root:has(input[name="start"]:checked) #submit .idle { display: none; }
+:root:has(input[name="start"]:checked) #submit::after { content: "request " var(--picked); }
 button.xp-button.primary:disabled,
 button.xp-button:disabled {
   color: var(--ink-faint);
@@ -425,11 +428,11 @@ function shell(title, body, env, head = "") {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2D78BD">
 <link rel="preload" as="style" href="/luna.css">
-<link rel="stylesheet" href="/luna.css">
+<link rel="stylesheet" href="/luna.css">${onShell ? "\n" + DESKTOP_HOLD : ""}
 <title>${esc(fullTitle)}</title>
 <meta name="description" content="let's grab coffee or a bagel with ${esc(env.HOST_NAME)} in NYC. requests are reviewed by hand.">
 <link rel="icon" type="image/svg+xml" href="/section-icons/coffee.svg">
-${head}<style>:root{--font-caption:"Trebuchet MS",Verdana,Geneva,sans-serif;--font-ui:Tahoma,Verdana,Geneva,sans-serif;--font-mono:"Courier New",Courier,monospace}${STYLES}${onShell ? SHELL_GEOMETRY : STANDALONE_GUTTER}</style>
+${head}<style>:root{--font-caption:"Trebuchet MS",Verdana,Geneva,sans-serif;--font-ui:Tahoma,Verdana,Geneva,sans-serif;--font-mono:"Courier New",Menlo,Courier,monospace}${STYLES}${onShell ? SHELL_GEOMETRY : STANDALONE_GUTTER}</style>
 </head>
 <body>${onShell ? DESKTOP_TOP : ""}
 <div class="window">
@@ -458,7 +461,7 @@ ${head}<style>:root{--font-caption:"Trebuchet MS",Verdana,Geneva,sans-serif;--fo
 </div>${
     onShell
       ? `${DESKTOP_CHROME}
-<script src="/nav.js" defer></script>`
+<script type="module" src="/nav.js"></script>`
       : ""
   }
 </body>
@@ -485,20 +488,10 @@ export const SLOTS_PATH = "/slots.html";
 // a reader without scripts never gets the island swapped in.
 export const PICK_PATH = "/pick";
 
-// Optional sugar, and the page books without it: relabel the submit button
-// "request Tue, Oct 6, 10:00 AM" when a slot is picked. Delegated on document,
-// so it reaches radios the island injects after this script ran, and re-read on
-// pageshow, so a back-navigation that restores a checked radio relabels too.
-//
-// It stays a CONSTANT. The timezone arrives as `data-tz` on the submit button,
-// escaped by esc(), and the script reads it from there, so nothing is ever
-// interpolated into script text. It used to be `timeZone: ${JSON.stringify(tz)}`,
-// which CodeQL flags (js/bad-code-sanitization) and rightly: JSON.stringify
-// escapes neither `</script>` nor U+2028, so it is not a sanitizer for a script
-// context. It is written compact because the cal.aadhar.sh fallback and the
-// no-script page ship it unbuilt; the baked page is minified again anyway. No
-// backticks inside, because one would end this template literal (gotcha 19).
-const RELABEL_SCRIPT = `(function(){function u(t){var b=document.getElementById("submit");if(!b||!t||t.name!=="start"||t.type!=="radio"||!t.checked)return;b.textContent="request "+new Date(parseInt(t.value,10)).toLocaleString("en-US",{timeZone:b.dataset.tz,weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}document.addEventListener("change",function(e){u(e.target)});addEventListener("pageshow",function(){u(document.querySelector('input[name="start"]:checked'))})})()`;
+// Escape a string for inclusion inside a double-quoted CSS string inside <style>.
+function cssStr(s: string) {
+  return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/</g, "\\3c ").replace(/\r?\n/g, "\\a ");
+}
 
 // The placeholder model (island rule 1): the SAME renderer draws it, so the
 // swap changes values rather than markup. Five days of eight is about what a
@@ -506,25 +499,27 @@ const RELABEL_SCRIPT = `(function(){function u(t){var b=document.getElementById(
 const PENDING_DAYS = 5;
 const PENDING_PER_DAY = 8;
 
-// ONE FORMATTER PER ZONE AND SHAPE, reused, as availability.ts does for its
-// arithmetic. toLocaleDateString and toLocaleTimeString build a fresh
-// Intl.DateTimeFormat on every call, about 33 µs each under node, and a slot
-// listing made two per slot: 8 ms of the 18 ms /coffee/slots.html cost on a
-// cold isolate (a CPU sweep, 2026-10-08). A cached formatter's format() is the
-// same string by spec, since both shapes name their own fields and so take no
-// defaults; cal/test/templates.test.ts holds the two together across both
-// 2026 New York transitions.
-const SLOT_LABELS = new Map<string | undefined, { day: Intl.DateTimeFormat; time: Intl.DateTimeFormat }>();
-export function slotLabels(tz: string | undefined) {
-  let l = SLOT_LABELS.get(tz);
-  if (!l) {
-    l = {
-      day: new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric" }),
-      time: new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }),
-    };
-    SLOT_LABELS.set(tz, l);
-  }
-  return l;
+// The labels a slot listing shows, built from Temporal's fields with English
+// names. Any Intl.DateTimeFormat in an isolate pays ICU's start-up first
+// (about 9 ms in workerd, 2026-12-19), and these labels were the last Intl on
+// the slot listing's path once availability.ts read zones through Temporal.
+// The strings are workerd's and node's en-US output exactly: plain space before
+// AM/PM, and a comma before the time in `short` (bun prints " at " there).
+// cal/test/templates.test.ts holds them to Intl across both 2026 New York
+// transitions.
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export function slotLabels(ms: number, tz: string | undefined) {
+  // No zone means the runtime's own, as Intl.DateTimeFormat takes it.
+  const z = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(tz ?? Temporal.Now.timeZoneId());
+  const weekday = WEEKDAYS[z.dayOfWeek - 1];
+  const month = MONTHS[z.month - 1];
+  const time = `${z.hour % 12 || 12}:${String(z.minute).padStart(2, "0")} ${z.hour < 12 ? "AM" : "PM"}`;
+  return {
+    day: `${weekday}, ${month} ${z.day}`,
+    time,
+    short: `${weekday.slice(0, 3)}, ${month.slice(0, 3)} ${z.day}, ${time}`,
+  };
 }
 
 type SlotModel = { pending: true } | { slots: { start: number; end: number }[]; picked?: number; invalid?: boolean };
@@ -539,10 +534,9 @@ export function renderSlotList(model: SlotModel, env) {
     return day.repeat(PENDING_DAYS);
   }
   // Slots bucketed by day label, so the keys are dates the feed supplied.
-  const labels = slotLabels(env.HOST_TIMEZONE);
   const groups: Record<string, any[]> = {};
   for (const s of model.slots) {
-    const dayKey = labels.day.format(s.start);
+    const dayKey = slotLabels(s.start, env.HOST_TIMEZONE).day;
     (groups[dayKey] = groups[dayKey] || []).push(s);
   }
   if (Object.keys(groups).length === 0) {
@@ -551,13 +545,17 @@ export function renderSlotList(model: SlotModel, env) {
   // A refused slot puts focus on the first radio, the way autofocus lands on
   // the first refused field in the form.
   let focus = "invalid" in model && model.invalid;
-  return Object.entries(groups)
+  // Relabel #submit via CSS :has() when a slot is checked — works with JS off,
+  // survives back-navigation bfcache, and injects zero inline script.
+  const rules: string[] = [];
+  const listHtml = Object.entries(groups)
     .map(
       ([day, list]) => `
         <div class="xp-day-label">${esc(day)}</div>
         <ul class="slots">${list
           .map((s) => {
-            const t = labels.time.format(s.start);
+            const { time: t, short } = slotLabels(s.start, env.HOST_TIMEZONE);
+            rules.push(`:root:has(input[name="start"][value="${esc(s.start)}"]:checked){--picked:"${cssStr(short)}"}`);
             // `required` on the group is what the browser checks on submit; the
             // aria-label names the day too, since the visible label is only the time.
             const picked = "picked" in model && model.picked === s.start ? " checked" : "";
@@ -568,6 +566,7 @@ export function renderSlotList(model: SlotModel, env) {
           .join("")}</ul>`,
     )
     .join("");
+  return `${listHtml}<style>${rules.join("")}</style>`;
 }
 
 /** The island body at SLOTS_PATH: a fragment, never a document. */
@@ -690,19 +689,18 @@ export function bookingPage(env, opts: { slots?: { start: number; end: number }[
           <label for="topic">What would you like to talk about?</label>
           <textarea id="topic" name="topic" required maxlength="1000"
                     title="This is what I read before saying yes, so specific beats generic."
-                    placeholder="A sentence or two — specific beats generic."${invalid("topic")}>${esc(values.topic ?? "")}</textarea>
+                    placeholder="A sentence or two. Specific beats generic."${invalid("topic")}>${esc(values.topic ?? "")}</textarea>
           ${message("topic")}
         </div>
 
         <input type="text" name="website" class="honeypot" tabindex="-1" autocomplete="off" aria-hidden="true">
 
         <div class="actions">
-          <button type="submit" class="xp-button primary" id="submit" data-tz="${esc(env.HOST_TIMEZONE || "UTC")}">send request</button>
+          <button type="submit" class="xp-button primary" id="submit"><span class="idle">send request</span></button>
         </div>
       </div>
     </form>
 
-    <script>${RELABEL_SCRIPT}</script>
     ${inline ? "" : islandScript().html}
   `;
 
@@ -735,7 +733,7 @@ export function successPage(env) {
     <div class="banner success">
       <div>
         <strong>thanks for writing.</strong> you should hear back from
-        <strong>${esc(env.HOST_NAME)}</strong> within a day or two — usually faster.
+        <strong>${esc(env.HOST_NAME)}</strong> within a day or two, usually faster.
       </div>
     </div>
     <p>if approved, you'll get a calendar invite at the email you provided.
@@ -773,7 +771,7 @@ export function confirmedPage(booking, env, already, locationUrl?: string, manag
       locationUrl
         ? `<p>${
             booking.location
-              ? `it's at <strong>${esc(booking.location)}</strong> — <a href="${esc(locationUrl)}">change the spot</a>.`
+              ? `it's at <strong>${esc(booking.location)}</strong> (<a href="${esc(locationUrl)}">change the spot</a>).`
               : `<a href="${esc(locationUrl)}">set the spot</a> whenever you know it. this same link keeps working afterwards.`
           }</p>`
         : ""
@@ -883,10 +881,9 @@ export function reschedulePage(booking, env, action, sig, slots) {
   });
   const live = booking.status === "confirmed";
 
-  const labels = slotLabels(env.HOST_TIMEZONE);
   const groups: Record<string, any[]> = {};
   for (const sl of slots) {
-    const dayKey = labels.day.format(sl.start);
+    const dayKey = slotLabels(sl.start, env.HOST_TIMEZONE).day;
     (groups[dayKey] = groups[dayKey] || []).push(sl);
   }
 
@@ -902,7 +899,7 @@ export function reschedulePage(booking, env, action, sig, slots) {
         <ul class="slots">
           ${list
             .map((sl) => {
-              const t = labels.time.format(sl.start);
+              const t = slotLabels(sl.start, env.HOST_TIMEZONE).time;
               return `<li><label class="slot-radio">
               <input type="radio" name="start" value="${sl.start}" required> ${esc(t)}
             </label></li>`;
@@ -1041,6 +1038,30 @@ export function declinedPage(booking, env, already) {
     </div>
   `;
   return shell(title, body, env);
+}
+
+// What an approve or decline link shows when it lost the race to settle the
+// booking: the status the loser re-read, whichever link was clicked.
+export function settledPage(booking: Booking, env, locationUrl?: string, manage: { reschedule?: string; cancel?: string } = {}) {
+  switch (booking.status) {
+    case "confirmed":
+      return confirmedPage(booking, env, /*already=*/ true, locationUrl, manage);
+    case "declined":
+      return declinedPage(booking, env, /*already=*/ true);
+    case "expired":
+      return shell(
+        "Expired",
+        `<h1>Expired</h1><div class="banner"><div>this request timed out before anyone answered it, so the slot went back on offer.</div></div>`,
+        env,
+      );
+    case "cancelled":
+      return shell("Cancelled", `<h1>Cancelled</h1><div class="banner"><div>this coffee was cancelled, and ${esc(booking.name)} was told.</div></div>`, env);
+    case "pending":
+      // The ledger refuses a pending booking only as "lapsed", which
+      // route_approve answers before it gets here, so neither caller reaches
+      // this arm today. It stays for the switch's exhaustiveness.
+      return errorPage("this booking is still settling. open the link again in a minute.", env);
+  }
 }
 
 export function errorPage(message, env) {

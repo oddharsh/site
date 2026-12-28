@@ -8,12 +8,14 @@
 // so they are resampled to a fixed FPS by time instead of being taken as fast
 // as screenshot() returns (that came out at 10 to 20 uneven fps and stuttered).
 // Frame 0 is the page before any step runs, which is the still card's state.
-import { chromium, type Browser } from "playwright-core";
+import { chromium } from "playwright-core";
+import type { Browser } from "playwright-core";
 import { chromeChannel } from "../../lib/browser-channel.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { CLIPS, type Clip } from "./clips.ts";
+import { CLIPS } from "./clips.ts";
+import type { Clip } from "./clips.ts";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
 const BASE = (process.env.OG_BASE || "https://aadhar.sh").replace(/\/$/, "");
@@ -202,7 +204,7 @@ async function record(browser, cardPage, luna, c: Clip, out) {
   await page.evaluate(
     (sels) => {
       for (const sel of sels) {
-        const el = document.querySelector(sel) as HTMLElement | null;
+        const el = document.querySelector<HTMLElement>(sel);
         if (el) el.style.minHeight = `${el.getBoundingClientRect().height}px`;
       }
     },
@@ -259,8 +261,12 @@ async function record(browser, cardPage, luna, c: Clip, out) {
         const im = new Image();
         im.src = url;
         await im.decode();
-        (document.getElementById("s") as HTMLElement).style.backgroundImage = `url(${url})`;
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const shot = document.getElementById("s");
+        if (!shot) throw new Error("the card page has no #s element");
+        shot.style.backgroundImage = `url(${url})`;
+        await new Promise((r) => {
+          requestAnimationFrame(() => requestAnimationFrame(r));
+        });
       }, raw[j].data);
       last = j;
     }
@@ -293,7 +299,7 @@ export async function recordClips(out: string, only: Set<string> | null = null):
         console.log(`  ok ${r.id}  ${r.frames} frames from ${r.painted} paints, ${r.ms} ms`);
         done.push(c.id);
       } catch (e) {
-        console.log(`  FAIL ${c.id}  ${(e as Error).message}`);
+        console.log(`  FAIL ${c.id}  ${e instanceof Error ? e.message : String(e)}`);
       }
     }
   } finally {

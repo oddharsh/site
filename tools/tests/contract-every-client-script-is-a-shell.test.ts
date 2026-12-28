@@ -1,10 +1,11 @@
 // ── every client script is a row of the client asset registry ───────────────
 // build.ts step 3 minifies the client scripts the registry names
-// (tools/lib/client-assets.ts), ships each one a readable .src.js twin, and
-// fails the build when the minified output has lost that row's MARKER. The
-// marker is the one tripwire that turns a minifier deleting a whole island
-// into a red build: measured 2026-09-15, `propertyWriteSideEffects: false`
-// minified six /lens islands to 0 bytes, and "lens-browser.js: minified output
+// (tools/lib/client-assets.ts), names each one's readable .src.js twin (a
+// redirect to its .ts file on GitHub since 2026-12-08), and fails the build
+// when the minified output has lost that row's MARKER. The marker is the one
+// tripwire that turns a minifier deleting a whole island into a red build:
+// measured 2026-09-15, `propertyWriteSideEffects: false` minified six /lens
+// islands to 0 bytes, and "lens-browser.js: minified output
 // lost the LensBrowser marker" is what stopped it. A file in src/client that is
 // NOT a row gets none of that: it stages readable and verbatim, with no twin
 // and nothing watching it.
@@ -61,6 +62,10 @@ test("build.ts runs the same completeness check as an invariant and minifies fro
     /const problems = clientScriptProblems\(await readdir\("src\/client", \{ recursive: true \}\)\);\n\s*if \(problems\.length\) throw new Error/,
     "the build fails on what clientScriptProblems reports, reading src/client recursively",
   );
-  assert.match(build, /for \(const \{ file, twin: srcPath, marker, module \} of minifiedScripts\(\)\) \{/, "step 3 minifies the registry's rows");
+  assert.match(
+    build,
+    /minifiedScripts\(\)\.map\(async \(\{ file, twin: srcPath, marker, module \}\) => \{[\s\S]*?await Promise\.all\(minified\)/,
+    "step 3 minifies the registry's rows",
+  );
   assert.match(build, /if \(marker && !min\.includes\(marker\)\) \{\n\s*throw new Error/, "and fails on a minified output that lost its marker");
 });

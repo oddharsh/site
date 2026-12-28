@@ -28,8 +28,10 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { asText } from "../src/worker/lib/parse.ts";
 import { downloadManifest as fetchManifest, originBuild } from "./lib/ci-manifest.ts";
-import { changedUrls, checkOrigin, parseManifest, type ServedManifest, type UrlResult } from "./lib/served-manifest.ts";
+import { changedUrls, checkOrigin, parseManifest } from "./lib/served-manifest.ts";
+import type { ServedManifest, UrlResult } from "./lib/served-manifest.ts";
 
 const { values } = parseArgs({
   options: {
@@ -54,7 +56,7 @@ async function productionCommit(): Promise<{ commit: string | null; version: str
   try {
     return await originBuild(values.origin);
   } catch (e) {
-    instrument((e as Error).message);
+    instrument(e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -67,7 +69,10 @@ function attested(path: string): boolean {
     gh(["attestation", "verify", path, "--repo", values.repo, "--signer-workflow", SIGNER, "--source-ref", "refs/heads/main"]);
     return true;
   } catch (e) {
-    const err = (e as { stderr?: string }).stderr?.trim().split("\n").slice(-1)[0];
+    const err = asText(e instanceof Object && "stderr" in e ? e.stderr : undefined)
+      ?.trim()
+      .split("\n")
+      .slice(-1)[0];
     console.log(`  attestation: NOT verified (${err || "gh attestation verify failed"})`);
     return false;
   }
@@ -117,7 +122,7 @@ const by = new Map<string, UrlResult[]>();
 for (const r of results) by.set(r.verdict, [...(by.get(r.verdict) ?? []), r]);
 for (const [verdict, rs] of [...by].sort((a, b) => a[0].localeCompare(b[0]))) {
   console.log(`  ${verdict}: ${rs.length}`);
-  if (verdict === "match") continue;
+  if (verdict === "match" || verdict === "agent-metadata") continue;
   for (const r of rs.slice(0, 20)) console.log(`    ${r.url}${r.detail ? `  (${r.detail})` : ""}`);
   if (rs.length > 20) console.log(`    … and ${rs.length - 20} more`);
   findings.push(`${rs.length} URL(s) ${verdict}`);
@@ -136,4 +141,4 @@ if (!results.length) {
   );
   process.exit(0);
 }
-console.log(`served:check: ${values.origin} serves what CI built, ${results.length} of ${results.length} URLs`);
+console.log(`served:check: ${values.origin} verified ${results.length} URLs, ${by.get("agent-metadata")?.length ?? 0} with Cloudflare AI Search metadata`);

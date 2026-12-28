@@ -8,11 +8,13 @@
 // (2026-10-14) and keeps its async copy of the build below, with a test stub.
 // photo-metrics-parity.ts still runs libjxl on purpose: it is the oracle.
 //
-// Inputs are PNG or PNM, 8 or 16 bits. A JPEG goes through djpeg first, the
+// Inputs are PNG or PNM, 8 or 16 bits. A PNG with an iCCP or cICP chunk, or gAMA
+// or cHRM without sRGB, is refused (gotcha 101). A JPEG goes through djpeg first, the
 // libjpeg-turbo decode libjxl's tools read JPEG with (export-for-instagram.sh).
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { numberAt, recordAt } from "./lib/fields.ts";
 
 const CRATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "photo-metrics");
 let bin: string | undefined;
@@ -36,7 +38,7 @@ export type PhotoScores = { s2: number; ba: number; ba3: number };
 export function photoMetrics(ref: string, img: string): PhotoScores {
   const r = spawnSync(photoMetricsBin(), [ref, img], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`photo-metrics exited ${r.status}: ${r.stderr.trim()}`);
-  const scores = JSON.parse(r.stdout) as PhotoScores;
-  if (![scores.s2, scores.ba, scores.ba3].every(Number.isFinite)) throw new Error(`photo-metrics printed ${r.stdout.trim()}`);
-  return scores;
+  const where = `photo-metrics output ${r.stdout.trim()}`;
+  const rec = recordAt(JSON.parse(r.stdout), where);
+  return { s2: numberAt(rec, "s2", where), ba: numberAt(rec, "ba", where), ba3: numberAt(rec, "ba3", where) };
 }

@@ -20,7 +20,6 @@
 // middle, shift) passes straight through to it. Each window is enhanced
 // independently — hence the per-window enhance() below.
 (() => {
-  "use strict";
   var D = document;
 
   type MenuAction = { id: string; label: string; acc?: string; check?: () => boolean; fn: () => void };
@@ -32,12 +31,14 @@
   function el(h: string) {
     var t = D.createElement("template");
     t.innerHTML = h.trim();
-    return t.content.firstChild as HTMLElement;
+    var node = t.content.firstChild;
+    if (node instanceof HTMLElement) return node;
+    throw new Error("notepad: el() built no element from " + h.slice(0, 40));
   }
 
   function esc(s: string) {
     return String(s).replace(/[&<>"]/g, (c) => {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!;
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c;
     });
   }
   // Notepad's F5 stamp. Intl does the formatting and the two formatters are
@@ -172,12 +173,12 @@
         // Light dismiss and a native Esc both close from outside this code, so
         // the bookkeeping follows the popover rather than the other way round.
         drop.addEventListener("beforetoggle", (e) => {
-          if ((e as ToggleEvent).newState === "closed") settle(menu);
+          if (e.newState === "closed") settle(menu);
         });
         drop.addEventListener("toggle", (e) => {
-          if ((e as ToggleEvent).newState === "closed") drop.remove();
+          if (e.newState === "closed") drop.remove();
         });
-        drop.showPopover({ source: btn } as ShowPopoverOptions);
+        drop.showPopover({ source: btn });
       } else {
         drop.style.left = btn.offsetLeft + "px";
       }
@@ -203,18 +204,19 @@
       pressedOpen = opened ? opened.btn : null;
     });
     menubar.addEventListener("focusout", (e) => {
-      if (!menubar.contains(e.relatedTarget as Node | null)) close();
+      var to = e.relatedTarget;
+      if (!(to instanceof Node && menubar.contains(to))) close();
     });
     menubar.addEventListener("keydown", (e) => {
       pressedOpen = null;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       var active = D.activeElement;
-      var top = buttons.indexOf(active as HTMLElement);
+      var top = active instanceof HTMLElement ? buttons.indexOf(active) : -1;
       var rows = opened ? opened.rows : [];
-      var row = rows.indexOf(active as HTMLElement);
+      var row = active instanceof HTMLElement ? rows.indexOf(active) : -1;
       if (top < 0 && row < 0) return;
       var key = e.key,
-        index = top >= 0 ? top : buttons.indexOf((opened as OpenMenu).btn);
+        index = top >= 0 ? top : opened ? buttons.indexOf(opened.btn) : -1;
       if (key === "Tab") {
         close(true);
         return;
@@ -264,24 +266,26 @@
       },
       { once: true },
     );
-    var pressedOutside = false;
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      var pressedOutside = false;
 
-    function outside(e: MouseEvent) {
-      if (e.target !== box) return false;
-      var rect = box.getBoundingClientRect();
-      return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+      var outside = (e: MouseEvent) => {
+        if (e.target !== box) return false;
+        var rect = box.getBoundingClientRect();
+        return e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom;
+      };
+      // A text-selection drag that starts inside must not become a backdrop click.
+      box.addEventListener("pointerdown", (e) => {
+        pressedOutside = e.button === 0 && outside(e);
+      });
+      box.addEventListener("pointercancel", () => {
+        pressedOutside = false;
+      });
+      box.addEventListener("click", (e) => {
+        if (pressedOutside && outside(e)) box.close();
+        pressedOutside = false;
+      });
     }
-    // A text-selection drag that starts inside must not become a backdrop click.
-    box.addEventListener("pointerdown", (e) => {
-      pressedOutside = e.button === 0 && outside(e);
-    });
-    box.addEventListener("pointercancel", () => {
-      pressedOutside = false;
-    });
-    box.addEventListener("click", (e) => {
-      if (pressedOutside && outside(e)) box.close();
-      pressedOutside = false;
-    });
     D.body.appendChild(box);
     box.showModal();
   }
@@ -295,14 +299,6 @@
     var statusEl = win.querySelector(".np-status");
     var posEl = win.querySelector(".np-pos");
     var wcEl = win.querySelector(".np-wc");
-    // a popover note's close button hides the popover instead of navigating
-    var closeBtn = win.querySelector(".np-controls .close[data-pop]");
-    if (closeBtn && win.matches("[popover]")) {
-      closeBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        if (win.hidePopover) win.hidePopover();
-      });
-    }
     if (!ta) return; // folder index has no textarea — nothing more to wire
 
     var wrap = ta.getAttribute("wrap") !== "off"; // default on (readable prose)
@@ -362,13 +358,14 @@
     function about() {
       if (D.querySelector(".np-about")) return;
       var box = el(
-        '<dialog class="np-about" aria-label="About Notepad"><form method="dialog">' +
+        '<dialog class="np-about" aria-label="About Notepad" closedby="any"><form method="dialog">' +
           '<div class="np-titlebar"><span class="np-ico"></span><span class="np-title">About Notepad</span>' +
           '<span class="np-controls"><button type="submit" class="close" aria-label="Close">✕</button></span></div>' +
           '<div class="np-about-body"><p><b>Notepad</b>, a resto-mod of the Windows&nbsp;XP app.</p>' +
           "<p>This is a real text field: edit it however you like. Nothing saves, so a reload restores my canonical version. The writing here is always in flux.</p>" +
           '<div class="np-about-btns"><button type="submit" class="xp-button default" autofocus>OK</button></div></div></form></dialog>',
-      ) as HTMLDialogElement;
+      );
+      if (!(box instanceof HTMLDialogElement)) throw new Error("notepad: the About box is not a <dialog>");
       Dialog(box);
     }
 
@@ -408,7 +405,9 @@
               ta.focus();
               try {
                 D.execCommand("undo");
-              } catch (e) {}
+              } catch (e) {
+                // execCommand throws where undo isn't supported; the menu item then does nothing.
+              }
             },
           },
           "sep",
@@ -479,9 +478,10 @@
       // let a modified / non-primary click through so the real /writing/<slug>
       // permalink still opens (Cmd/Ctrl-click new tab, middle-click, etc.).
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-      var a = (e.target as Element).closest("a[data-note]");
-      if (!a) return;
-      var pop = D.getElementById("note-" + (a as HTMLElement).dataset.note);
+      var t = e.target;
+      var a = t instanceof Element ? t.closest("a[data-note]") : null;
+      if (!(a instanceof HTMLElement)) return;
+      var pop = D.getElementById("note-" + a.dataset.note);
       if (!pop) return;
       e.preventDefault();
       openNote(pop);
@@ -496,7 +496,7 @@
       (e) => {
         if (e.key !== "Escape") return;
         if (D.querySelector(".np-drop:popover-open, dialog:modal")) return;
-        var open = D.querySelectorAll(".np-note:popover-open") as NodeListOf<HTMLElement>;
+        var open = D.querySelectorAll<HTMLElement>(".np-note:popover-open");
         if (open.length) {
           e.preventDefault();
           open[open.length - 1].hidePopover();
@@ -520,7 +520,9 @@
       try {
         pop.hidePopover();
         pop.showPopover();
-      } catch (_) {}
+      } catch (_) {
+        // The popover calls throw on a popover that left the page; the text area still takes focus.
+      }
       if (ta) ta.focus();
       return;
     }

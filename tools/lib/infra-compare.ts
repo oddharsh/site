@@ -32,7 +32,9 @@
 // findings are plain data, and tools/lib/infra-report.ts redacts every message
 // on the way into its store.
 
-import { agentRepresentation, type AgentSurface } from "./agent-representation.ts";
+import { asRecord, asScalarText, asText } from "../../src/worker/lib/parse.ts";
+import { agentRepresentation } from "./agent-representation.ts";
+import type { AgentSurface } from "./agent-representation.ts";
 
 export type Level = "fail" | "warn" | "pass";
 export type Finding = { level: Level; message: string };
@@ -84,9 +86,9 @@ export const AUX_CONFIGS = [
   { path: "lwe-ask/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   { path: "lens-reader/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
   // aadhar-counter hosts the site's Counter Durable Object (the preview URL
-  // section of docs/MAINTENANCE.md says why it moved). It stays on JSONC deliberately: the transfer's lifecycle
-  // states were rehearsed in that form, and the key is quoted there.
-  { path: "counter/wrangler.jsonc", key: "account_id", pattern: /^\s*"account_id":\s*"([^"]+)"/m },
+  // section of docs/MAINTENANCE.md says why it moved). It left wrangler.jsonc on
+  // 2026-12-07, after the transfer it was kept there for had long finished.
+  { path: "counter/cloudflare.config.ts", key: "accountId", pattern: /^\s*accountId:\s*"([^"]+)"/m },
 ];
 
 /** What the tree tier observed: the auxiliary configs' text, keyed by path,
@@ -158,8 +160,7 @@ export function compareConsumers(dns, presentConsumers: Set<string>): Finding[] 
 // declares, because wrangler only auto-selects while the login can see
 // exactly one and that is not a property this repo controls — a second
 // account appearing on the login is enough to break every non-interactive
-// wrangler call at once (2026-08-07). Local dev needs the same pin (dev:remote
-// reaches production bindings) and INHERITS it: config/dev/ spreads
+// wrangler call at once (2026-08-07). config/dev/ INHERITS it: it spreads
 // cloudflare.config.ts, so since 2026-10-01 there is no dev copy to check.
 //
 // cloudflare.config.ts's accountId is the SOURCE OF TRUTH and every copy below is
@@ -218,11 +219,30 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
   return out.list;
 }
 
-// The two provisioning flags every publishing command must pin. Both default
-// to TRUE and both let a publish create real KV/R2/D1 for any id-less binding,
-// which is the one thing no deploy path here may do. One list, read by the
-// tree tier (the declared string) and the API tier (the live dashboard value).
-export const PROVISIONING_PINS = ["--x-provision=false", "--x-auto-create=false"];
+// A command that publishes a Worker, bare or through its Workers Builds
+// wrapper. The [^&|;] run keeps a match inside one command of a chain.
+export const PUBLISHES_CF = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
+const CF_DEPLOYS = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?deploy\b/;
+
+// What a publishing command must carry so it creates no Cloudflare resource, or
+// null for a command this doesn't know, which every caller treats as a failure:
+// a publisher nobody wrote a rule for may create KV, R2 or D1.
+// One rule, read by the tree tier, the API tier and the contract suite.
+//   cf deploy: --provision=false (cf 1.0.0-rc.7 sets resourcesProvision from
+//     the flag; read in its dist, 2026-12-07).
+//   cf workers versions create: no flag exists (gotcha 50), so the command
+//     must upload a tree tools/lib/build-output.ts wrote, whose guard refuses
+//     to leave cf anything to create. deploy-cf.sh writes that tree on every
+//     run.
+export function provisioningPinsFor(cmd: string): string[] | null {
+  if (!PUBLISHES_CF.test(cmd)) return null;
+  if (CF_DEPLOYS.test(cmd)) return ["--provision=false"];
+  return /\bdeploy-cf\.sh\b/.test(cmd) ? [] : ["tools/lib/build-output.ts", "--prebuilt"];
+}
+
+// A branch build may only upload a version; a deploy would hand a feature
+// branch production traffic.
+const UPLOADS_ONLY = /\bworkers\s+versions\s+create\b/;
 
 // The release block against the site config. This is the TREE tier's half of
 // the Workers Builds check: it reads the intent recorded in infra.json and
@@ -238,12 +258,10 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     out.fail(`cloudflare.config.ts names the Worker ${JSON.stringify(wrangler.name)} but infra.json's release block expects ${JSON.stringify(release.worker)}`);
   }
   if (release.build_command !== "") {
-    out.fail(
-      `infra.json's release.build_command must stay empty (wrangler.config.ts's build.command owns the build); got ${JSON.stringify(release.build_command)}`,
-    );
+    out.fail(`infra.json's release.build_command must stay empty (.github/deploy-cf.sh runs BUILD_COMMAND); got ${JSON.stringify(release.build_command)}`);
   }
   if (!wrangler.build?.command) {
-    out.fail(`wrangler.config.ts lost its build.command — the deploy would ship the readable originals`);
+    out.fail(`the site projection lost its build.command (BUILD_COMMAND in tools/lib/site-config.ts)`);
   }
   // EVERY publishing command, from one list. Until 2026-08-04 this read only
   // the production command, and the non-production one ran bare, so a push to
@@ -260,7 +278,14 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     ...(previewCmd ? [["non_production_deploy_command", previewCmd]] : []),
   ];
   for (const [field, cmd] of publishCommands) {
-    for (const flag of PROVISIONING_PINS) {
+    const pins = provisioningPinsFor(cmd);
+    if (!pins) {
+      out.fail(
+        `infra.json's release.${field} is not a publishing command this check knows (\`cf deploy\` or \`cf workers versions create\`), so nothing shows it creates no resources; got ${JSON.stringify(cmd)}`,
+      );
+      continue;
+    }
+    for (const flag of pins) {
       if (!cmd.includes(flag)) {
         out.fail(`infra.json's release.${field} must pin ${flag} (it defaults to TRUE and would let a publish create resources); got ${JSON.stringify(cmd)}`);
       }
@@ -269,12 +294,14 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     // at 100% (the ramp was deleted as overhead), while a branch build must only
     // UPLOAD: every push to every branch builds against production's bindings,
     // so a `deploy` there would hand a feature branch production traffic.
-    if (field === "non_production_deploy_command" && !/\bversions upload\b/.test(cmd)) {
-      out.fail(`infra.json's release.${field} must be a \`versions upload\` so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`);
-    }
-    if (field === "deploy_command" && !/\bdeploy-wrangler\.sh deploy\b/.test(cmd)) {
+    if (field === "non_production_deploy_command" && !UPLOADS_ONLY.test(cmd)) {
       out.fail(
-        `infra.json's release.${field} should be a \`deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
+        `infra.json's release.${field} must upload only (\`workers versions create\`) so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`,
+      );
+    }
+    if (field === "deploy_command" && !/\bdeploy-cf\.sh deploy\b/.test(cmd)) {
+      out.fail(
+        `infra.json's release.${field} should run \`deploy-cf.sh deploy\`: nothing ramps an uploaded version any more, so an upload here ships nothing; got ${JSON.stringify(cmd)}`,
       );
     }
   }
@@ -287,7 +314,7 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     );
   }
   out.pass(
-    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, build owned by Wrangler, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
+    `release block agrees with cloudflare.config.ts (Worker ${wrangler.name}, dashboard build command blank, production deploys and branches only upload, previews ${wrangler.preview_urls ? "on" : "off"})`,
   );
   return out.list;
 }
@@ -316,9 +343,53 @@ export type DnsObservations = Map<string, DnsObservation>;
 
 export const dnsKey = (name: string, type: string) => `${type} ${name}`;
 
+/** Select a declared subset of an RRset, such as SPF among verification TXT records. */
+export function dnsRecordValues(record: { valuePrefix?: string }, values: string[]) {
+  const prefix = record.valuePrefix?.toLowerCase();
+  if (prefix === undefined) return values;
+  return values.filter((value) => value.toLowerCase().split(/\s+/, 1)[0] === prefix);
+}
+
+export type DnsAlias = {
+  name: string;
+  expect: string;
+  redirect: { path: string; status: number; destination: string };
+};
+export type AliasCname = { content: string; proxied: boolean };
+export type AliasRedirect = { status: number; location: string | null };
+
+export function compareDnsAlias(alias: DnsAlias, cname: Read<AliasCname[]>, redirect: Read<AliasRedirect>): Finding[] {
+  const out = collector();
+  const fqdn = (name: string) => name.toLowerCase().replace(/\.$/, "");
+  if (!cname.ok) {
+    out.warn(`CNAME ${alias.name} unchecked: ${cname.error}`);
+  } else {
+    const [record] = cname.value;
+    if (cname.value.length === 1 && record.proxied && fqdn(record.content) === fqdn(alias.expect)) {
+      out.pass(`CNAME ${alias.name} is proxied to ${alias.expect}`);
+    } else {
+      const live = cname.value.map(({ content, proxied }) => `${content} (${proxied ? "proxied" : "DNS only"})`).join(", ");
+      out.fail(`CNAME ${alias.name} expected one proxied target ${alias.expect}; live: ${live || "(none)"}`);
+    }
+  }
+
+  const source = `https://${alias.name}${alias.redirect.path}`;
+  const destination = `https://${alias.expect}${alias.redirect.destination}`;
+  if (!redirect.ok) {
+    out.warn(`redirect ${source} unchecked: ${redirect.error}`);
+  } else if (redirect.value.status === alias.redirect.status && redirect.value.location === destination) {
+    out.pass(`redirect ${source} returns ${alias.redirect.status} to ${destination}`);
+  } else {
+    out.fail(
+      `redirect ${source} expected ${alias.redirect.status} to ${destination}; live: ${redirect.value.status} to ${redirect.value.location || "(no Location)"}`,
+    );
+  }
+  return out.list;
+}
+
 /** Every lookup compareDns will ask for, so the port can answer them up front.
- *  `proxied` wants the AAAA beside the A, `sameAs` wants the baseline's A, and
- *  the zone identity wants NS and DS. Deduplicated, in first-use order. */
+ *  `proxied` wants the AAAA beside the A, and the zone identity wants NS and DS.
+ *  Proxied aliases are read through the Cloudflare API because public DNS flattens them. */
 export function dnsQueries(infra): { name: string; type: string }[] {
   const seen = new Set<string>();
   const out: { name: string; type: string }[] = [];
@@ -329,9 +400,9 @@ export function dnsQueries(infra): { name: string; type: string }[] {
     out.push({ name, type });
   };
   for (const record of infra.dns) {
+    if (record.match === "alias") continue;
     want(record.name, record.type);
     if (record.match === "proxied") want(record.name, "AAAA");
-    if (record.match === "sameAs") want(record.expect, "A");
   }
   want(infra.zone.name, "NS");
   want(infra.zone.name, "DS");
@@ -348,6 +419,7 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
   for (const record of infra.dns) {
     const { name, type, match } = record;
+    if (match === "alias") continue;
     const got = look(name, type);
     if (got.unreachable) {
       out.warn(`could not resolve ${type} ${name} (${got.unreachable.join("; ")})`);
@@ -358,11 +430,13 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
     // chain broke or something is answering that should not be.
     if (!got.authenticated) out.warn(`${type} ${name} resolved but was not DNSSEC-authenticated (AD flag unset via ${got.resolver})`);
 
-    if (match === "exact") {
+    if (match === "exact" || match === "effective") {
       const want = [...record.expect].sort(byCodeUnit);
-      const same = want.length === got.answers.length && want.every((v, i) => v === got.answers[i]);
-      if (same) out.pass(`${type} ${name} matches (${got.resolver})`);
-      else out.fail(`${type} ${name} drifted\n      declared: ${want.join(" | ") || "(none)"}\n      live:     ${got.answers.join(" | ") || "(none)"}`);
+      const live = dnsRecordValues(record, got.answers);
+      const same = want.length === live.length && want.every((v, i) => v === live[i]);
+      const label = `${type} ${name}${record.valuePrefix ? ` (${record.valuePrefix})` : ""}`;
+      if (same) out.pass(`${label} matches (${got.resolver})`);
+      else out.fail(`${label} drifted\n      declared: ${want.join(" | ") || "(none)"}\n      live:     ${live.join(" | ") || "(none)"}`);
     } else if (match === "present") {
       if (got.answers.length) out.pass(`${type} ${name} present (${got.answers.length} record${got.answers.length === 1 ? "" : "s"})`);
       else out.fail(`${type} ${name} is missing entirely — ${record.why?.split(".")[0] || "declared as required"}`);
@@ -382,18 +456,6 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
       if (!got.answers.length) out.fail(`${type} ${name} has no A records — the apex is not resolving`);
       else if (!v6.unreachable && !v6.answers.length) out.fail(`${name} has A records but no AAAA — the proxy should answer on both families`);
       else out.pass(`${name} proxied (${got.answers.length}x A, ${v6.answers?.length ?? "?"}x AAAA)`);
-    } else if (match === "sameAs") {
-      const base = look(record.expect, "A").answers;
-      if (!base?.length) {
-        out.warn(`could not compare ${name} against ${record.expect} (no baseline answers)`);
-        continue;
-      }
-      const same = base.length === got.answers.length && base.every((v, i) => v === got.answers[i]);
-      if (same) out.pass(`${name} resolves to the same edge as ${record.expect}`);
-      else
-        out.fail(
-          `${name} no longer resolves to the same edge as ${record.expect}\n      ${record.expect}: ${base.join(" | ")}\n      ${name}: ${got.answers.join(" | ") || "(none)"}`,
-        );
     } else {
       out.fail(`infra.json: unknown match mode ${JSON.stringify(match)} on ${type} ${name}`);
     }
@@ -420,6 +482,26 @@ export function compareDns(infra, observed: DnsObservations): Finding[] {
 
 export type EarlyDataResult = { skip: string; accepted?: undefined; attempts?: undefined } | { accepted: boolean; attempts: number; skip?: undefined };
 
+/** What one `s_client -sess_in -early_data` run says about 0-RTT. Only a
+ *  resumed handshake can carry early data, so a full handshake ("New, TLS")
+ *  measured nothing about the zone setting. On 2026-12-19 the edge resumed 4
+ *  of 8 tickets over IPv4 and 4 of 8 over IPv6, and every resumed handshake
+ *  accepted early data; the probe had been counting the other half as
+ *  rejections. */
+export function readEarlyDataAttempt(output: string): "accepted" | "rejected" | "not-resumed" {
+  if (!/^Reused, TLS/m.test(output)) return "not-resumed";
+  if (/^Early data was accepted/m.test(output)) return "accepted";
+  return "rejected";
+}
+
+/** A handshake that offered exactly one TLS version: the version it completed
+ *  on, or the alert the edge refused it with. */
+export type TlsHandshakeResult = { negotiated: string; refusal?: undefined } | { refusal: string; negotiated?: undefined };
+
+/** One certificate of the chain the edge served, leaf first. `curve` is the
+ *  NIST name of an EC key (P-256, P-384) and null for any other key type. */
+export type ChainCertificate = { subject: string; isCa: boolean; curve: string | null };
+
 /** What the edge port saw for one declared check. The first two arms are the
  *  failed reads: a target that could not be resolved to a URL, and a request
  *  that never came back. */
@@ -431,6 +513,8 @@ export type EdgeObservation =
   // One request offering the full set a browser sends.
   | { kind: "prefers"; got: string }
   | { kind: "early-data"; result: EarlyDataResult }
+  | { kind: "tls-handshake"; result: TlsHandshakeResult }
+  | { kind: "tls-chain"; certificates: ChainCertificate[] }
   // Header names are lower-cased; `body` is present when the check reads it.
   | { kind: "response"; headers: Record<string, string>; body?: string };
 
@@ -438,13 +522,40 @@ export type EdgeOptions = {
   /** GITHUB_ACTIONS is set: a 0-RTT rejection is an advisory rather than a
    *  drift there, for the measured reason at the early-data arm below. */
   hostedRunner: boolean;
+  /** The clock a dated assertion (caKeyAvoids) is judged against. */
+  now: Date;
 };
 
 export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts: EdgeOptions): Finding[] {
-  const out = collector();
+  // `accepted` is the owner keeping a known drift on purpose, with its reason
+  // and a date to look again. Before `until` the drift reports as a warning that
+  // names the reason; from `until` on it fails like any other, so an accepted
+  // drift can't outlive the decision behind it.
+  const accepted = check.accepted;
+  if (accepted) {
+    const until = new Date(accepted.until);
+    if (Number.isNaN(until.getTime())) throw new Error(`${check.id}: accepted.until ${JSON.stringify(accepted.until)} is not a date; write it as YYYY-MM-DD`);
+    if (!accepted.reason) throw new Error(`${check.id}: accepted has no reason; say why the drift is kept`);
+  }
+  // A check that holds while it still carries `accepted` means the drift went
+  // away, so the block now excuses nothing and would hide the next drift. Every
+  // pass below goes through out.pass, so this wraps it once.
+  const base = collector();
+  const out = accepted
+    ? {
+        ...base,
+        pass: (m: string) => {
+          base.pass(m);
+          base.warn(`edge check ${check.id} holds but still carries accepted (until ${accepted.until}); delete its accepted block in config/infra.json`);
+        },
+      }
+    : base;
   // Prefix findings so nobody reads a production drift as a regression in the
   // branch being reviewed.
-  const drift = (m: string) => out.fail(`production edge: ${m}`);
+  const drift = (m: string) => {
+    if (accepted && opts.now < new Date(accepted.until)) out.warn(`production edge: ${m} (accepted until ${accepted.until}: ${accepted.reason})`);
+    else out.fail(`production edge: ${m}`);
+  };
 
   if (!seen) {
     out.warn(`edge check ${check.id} could not run: no observation was recorded for it`);
@@ -462,9 +573,11 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
 
   // An assertion handed the wrong kind of observation was not checked. Say so
   // rather than letting a response without the headers it wants compare clean.
+  const isKind = <K extends EdgeObservation["kind"]>(observed: EdgeObservation, kind: K): observed is Extract<EdgeObservation, { kind: K }> =>
+    observed.kind === kind;
   const expect = <K extends EdgeObservation["kind"]>(kind: K) => {
-    if (seen.kind !== kind) throw new Error(`the observation is ${JSON.stringify(seen.kind)} where this assertion needs ${JSON.stringify(kind)}`);
-    return seen as Extract<EdgeObservation, { kind: K }>;
+    if (!isKind(seen, kind)) throw new Error(`the observation is ${JSON.stringify(seen.kind)} where this assertion needs ${JSON.stringify(kind)}`);
+    return seen;
   };
 
   try {
@@ -532,6 +645,32 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
       return out.list;
     }
 
+    // TLS-layer too, but deterministic: the edge either completes a handshake
+    // capped at the old version or sends protocol_version, so one sample is
+    // the answer and no hosted-runner split is needed.
+    if (want.tlsRefused) {
+      const r = expect("tls-handshake").result;
+      if (r.negotiated) drift(`${check.id}: a handshake offering only ${want.tlsRefused} completed on ${r.negotiated}. ${check.why.split(".")[0]}`);
+      else out.pass(`edge ${check.id}: ${want.tlsRefused} refused (${r.refusal})`);
+      return out.list;
+    }
+
+    // A key the chain must lose by a date: a warning while there is time to
+    // replace the certificate, a drift from failFrom on, so a renewal that
+    // lands on the same CA surfaces weeks before browsers refuse it.
+    if (want.caKeyAvoids) {
+      const { curve, failFrom } = want.caKeyAvoids;
+      const failAt = new Date(failFrom);
+      if (Number.isNaN(failAt.getTime())) throw new Error(`caKeyAvoids.failFrom ${JSON.stringify(failFrom)} is not a date`);
+      const { certificates } = expect("tls-chain");
+      if (!certificates.some((c) => c.isCa)) throw new Error("the served chain carried no CA certificate");
+      const offenders = certificates.filter((c) => c.isCa && c.curve === curve).map((c) => c.subject);
+      if (offenders.length === 0) out.pass(`edge ${check.id}: no ${curve} CA key in the served chain`);
+      else if (opts.now < failAt) out.warn(`edge check ${check.id}: CA ${offenders.join(", ")} has a ${curve} key, a drift from ${failFrom}`);
+      else drift(`${check.id}: CA ${offenders.join(", ")} has a ${curve} key. ${check.why.split(".")[0]}`);
+      return out.list;
+    }
+
     const res = expect("response");
     const header = (name: string): string | null => res.headers[name.toLowerCase()] ?? null;
     const problems: string[] = [];
@@ -552,9 +691,16 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
       const got = (header(name) || "").trim();
       if (got !== expected) problems.push(`${name} is ${JSON.stringify(got || "(absent)")}, declared ${JSON.stringify(expected)}`);
     }
-    for (const [name, needle] of Object.entries(want.headerContains || {}) as [string, string][]) {
+    for (const [name, needle] of Object.entries<string>(want.headerContains || {})) {
       const got = header(name) || "";
       if (!got.includes(needle)) problems.push(`${name} does not contain ${JSON.stringify(needle)} (got ${JSON.stringify(got || "(absent)")})`);
+    }
+    // headerLacks exists for a header both sides may send. speed-brain-off is the
+    // case: the Worker sets speculation-rules itself, so only Speed Brain's
+    // /cdn-cgi/ value is drift. An absent header lacks everything and passes.
+    for (const [name, needle] of Object.entries<string>(want.headerLacks || {})) {
+      const got = header(name);
+      if (got !== null && got.includes(needle)) problems.push(`${name} contains ${JSON.stringify(needle)} (got ${JSON.stringify(got)})`);
     }
     if (want.bodyLacks) {
       // A body nobody read cannot be shown to lack anything.
@@ -692,7 +838,7 @@ export function compareR2Buckets(wrangler, buckets: Read<any> | undefined): Find
 
 export function compareD1Databases(wrangler, databases: Read<any[]> | undefined): Finding[] {
   return section("D1 databases", "D1:Read", databases, (d1, out) => {
-    const dbs = new Map(d1.map((d) => [d.uuid, d.name])) as Map<string, string>;
+    const dbs = new Map(d1.map((d) => [asScalarText(d.uuid), asScalarText(d.name)]));
     for (const d of wrangler.d1_databases || []) {
       if (!dbs.has(d.database_id)) out.fail(`D1 binding ${d.binding} points at database ${d.database_id}, which does not exist`);
       else if (dbs.get(d.database_id) !== d.database_name)
@@ -728,8 +874,8 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
 
     // The docs show a bare trigger object; a list endpoint may wrap it. Accept
     // either rather than guessing which, and say so if it is neither.
-    const wrapped = raw as { triggers?: unknown } | null | undefined;
-    const triggers: any[] | null = Array.isArray(raw) ? raw : Array.isArray(wrapped?.triggers) ? wrapped.triggers : null;
+    const wrapped = asRecord(raw)?.triggers;
+    const triggers: any[] | null = Array.isArray(raw) ? raw : Array.isArray(wrapped) ? wrapped : null;
     if (!triggers) {
       out.warn(`release config unchecked: unexpected triggers response shape (${JSON.stringify(raw).slice(0, 160)})`);
       return;
@@ -765,10 +911,9 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
     }
 
     // The non-production trigger, held to the SAME standard as the production
-    // one: compare the whole string. A command can pass a `versions upload`
-    // match and still publish with --x-provision and --x-auto-create at their
-    // default TRUE, which is exactly what this trigger did until 2026-08-04, so
-    // a dropped flag must read as drift like any other.
+    // one: compare the whole string. A command can upload only and still publish
+    // with provisioning at its default ON, which is what this trigger did until
+    // 2026-08-04, so a dropped flag must read as drift like any other.
     const preview = triggers.find((t) => t !== prod);
     const expectedPreview = String(release.non_production_deploy_command || "");
     if (expectedPreview && !preview) {
@@ -786,12 +931,15 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
         // Name the CONSEQUENCE of this particular difference. "the strings
         // differ" sends whoever reads it back to diffing two long commands by
         // eye, and the two differences that matter have very different stakes.
-        const missing = PROVISIONING_PINS.filter((f) => !live.includes(f));
-        const why = missing.length
-          ? `it is missing ${missing.join(" and ")}, so a push to ANY branch publishes with resource creation ON`
-          : !/\bversions upload\b/.test(live)
-            ? `it is not a \`versions upload\`, so a branch build would take production traffic on push`
-            : `the commands differ in some other way, and the dashboard is what actually runs`;
+        const pins = provisioningPinsFor(live);
+        const missing = (pins ?? []).filter((f) => !live.includes(f));
+        const why = !pins
+          ? `it is not a publishing command this check knows, so a push to ANY branch may publish with resource creation ON`
+          : missing.length
+            ? `it is missing ${missing.join(" and ")}, so a push to ANY branch publishes with resource creation ON`
+            : !UPLOADS_ONLY.test(live)
+              ? `it is not a \`workers versions create\`, so a branch build would take production traffic on push`
+              : `the commands differ in some other way, and the dashboard is what actually runs`;
         out.fail(
           `Workers Builds non_production_deploy_command is ${JSON.stringify(live)} but infra.json declares ${JSON.stringify(expectedPreview)} — ${why}. The dashboard is the live value, so fix it there`,
         );
@@ -804,7 +952,7 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
 // which is invisible from inside this repo.
 export function compareWorkerInventory(workers, scripts: Read<any[]> | undefined): Finding[] {
   return section("Worker inventory", "Workers Scripts:Read", scripts, (listing, out) => {
-    const live = new Set(listing.map((s) => s.id)) as Set<string>;
+    const live = new Set(listing.map((s) => asScalarText(s.id)));
     for (const w of workers.expected) {
       if (live.has(w.name)) out.pass(`Worker ${w.name} deployed`);
       else out.fail(`Worker ${w.name} is declared but not deployed`);
@@ -848,7 +996,7 @@ export function compareTokens(infra, accountId: string, tokens: Read<any[]> | un
     const accountResource = `com.cloudflare.api.account.${accountId}`;
     const writeGroup = new RegExp(infra.tokens.write_group_pattern, "i");
 
-    const byName = new Map((listing || []).map((t) => [t.name, t])) as Map<string, any>;
+    const byName = new Map((listing || []).map((t) => [asScalarText(t.name), t]));
 
     // `checked` is an explicit flag rather than a read of `location`, and the
     // first draft is why: it filtered on location.includes("GitHub"), and the
@@ -1017,7 +1165,9 @@ export function compareVersionAffinity(declared, zoneName: string, observed: Rea
       return;
     }
 
-    const entry = Object.entries(rule.action_parameters.headers).find(([h]) => h.toLowerCase() === wanted)![1] as { value?: string; expression?: string };
+    const found = Object.entries(rule.action_parameters.headers).find(([h]) => h.toLowerCase() === wanted);
+    if (found === undefined) throw new Error(`the ${declared.header} Transform Rule matched by header name has no ${declared.header} header`);
+    const entry = asRecord(found[1]) ?? {};
 
     // "Set dynamic" comes back as an `expression`; "Set static" comes back as a
     // `value`. The difference is not cosmetic here: a static key is the SAME key
@@ -1030,7 +1180,7 @@ export function compareVersionAffinity(declared, zoneName: string, observed: Rea
       );
       return;
     }
-    if (String(entry.expression || "").trim() !== String(declared.value).trim()) {
+    if ((asText(entry.expression) ?? "").trim() !== String(declared.value).trim()) {
       out.fail(
         `${declared.header} is derived from ${JSON.stringify(entry.expression)} but infra.json declares ${JSON.stringify(declared.value)}. The dashboard is the live value, so fix it there`,
       );
@@ -1131,7 +1281,7 @@ export function compareRulesets(repo, core: Read<RulesetsObservation> | undefine
 
   const byName = new Map(live.map((r) => [r.name, r]));
   for (const want of repo.rulesets) {
-    const found = byName.get(want.name) as { id?: string } | undefined;
+    const found = byName.get(want.name);
     byName.delete(want.name);
     if (!found) {
       out.fail(`${slug} has no ruleset named ${JSON.stringify(want.name)}: the ${want.name} branch is unprotected`);

@@ -7,13 +7,14 @@
 // question ("is this actually a string?") was asked in a dozen places and
 // answered slightly differently in each.
 //
-// The rule that forced this is anti-slop/no-runtime-typeof, and its argument is
+// The rule that forced this is anti-slop's no-runtime-typeof (a
+// `no-restricted-syntax` selector in bunfig.toml), and its argument is
 // the right one: parse input where it enters, then branch on a value you can
 // trust. This repo declares ZERO runtime dependencies and watches the Worker
 // bundle's size (tools/perf-budget.ts), so a schema library was not the way to
 // get there. These are the primitives instead, and they are deliberately dull.
 //
-// The rule is OFF for this file alone, in .oxlintrc.json. That is not a
+// The rule is OFF for this file alone, in bunfig.toml. That is not a
 // loophole: a hand-rolled parser is made of `typeof` by construction, so the
 // only thing the rule can buy here is that the checks live in ONE named place
 // rather than scattered across the call sites. Suppressing it anywhere else
@@ -35,8 +36,13 @@ export function asNumber(value: unknown, fallback: unknown = null): unknown {
 
 /** A plain object, or null. Arrays are NOT records: `{}` and `[]` both answer
  *  "object" to typeof, and every caller here means the first one. */
-export const asRecord = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+export const asRecord = (value: unknown): Record<string, unknown> | null => (isRecord(value) ? value : null);
+
+// Any non-null, non-array object can be read by string key, and each read is
+// unknown, so this predicate claims no more than the check proves.
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 /** An array, or an empty one, so callers can map without a guard. */
 export const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);

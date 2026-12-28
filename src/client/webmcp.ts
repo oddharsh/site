@@ -83,7 +83,7 @@ const META = {
 // an agent did to THIS page in front of THIS person rather than building a
 // profile of either.
 
-const audit: Array<{ name: string; at: number; ms: number; outcome: "ok" | "refused" | "failed"; gated: boolean }> = [];
+const audit: Array<{ name: string; at: number; ms: number; outcome: "ok" | "refused" | "failed" | "cancelled"; gated: boolean }> = [];
 
 const listeners: Set<() => void> = new Set();
 let registered = 0;
@@ -101,8 +101,11 @@ function notify() {
   }
 }
 
+// `started` is performance.now(), which no clock change can move: Date.now() is
+// the wall clock, so an NTP correction while the consent gate waited could
+// read a call as negative or hours long. `at` stays a wall time for display.
 function record(name, started, outcome, gated) {
-  audit.push({ name, at: started, ms: Date.now() - started, outcome, gated });
+  audit.push({ name, at: performance.timeOrigin + started, ms: performance.now() - started, outcome, gated });
   notify();
 }
 
@@ -189,9 +192,18 @@ function safetyNote(a: Record<string, unknown>, writes: boolean): string {
 // "capture a representation of <someone else's URL>" may not be.
 
 let dialog: HTMLDialogElement | null = null;
+let lastAnswer: Promise<unknown> = Promise.resolve();
 
-function gate(name: string, args: Record<string, unknown>): Promise<boolean> {
-  if (!globalThis.document || !document.body) return Promise.resolve(false);
+// One dialog element holds one question, so calls wait their turn for it. A
+// second call used to overwrite the first one's question and share its answer.
+function gate(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
+  const answer = lastAnswer.then(() => ask(name, args, signal));
+  lastAnswer = answer.catch(() => {});
+  return answer;
+}
+
+function ask(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
+  if (!globalThis.document || !document.body || signal?.aborted) return Promise.resolve(false);
   if (!dialog) {
     dialog = document.createElement("dialog");
     dialog.id = "webmcp-consent";
@@ -223,11 +235,17 @@ function gate(name: string, args: Record<string, unknown>): Promise<boolean> {
   pre.textContent = body;
   pre.style.cssText =
     'margin:0 0 10px;padding:6px;background:#fff;border:1px solid #7f9db9;max-height:9rem;overflow:auto;font:11px var(--font-mono,"Courier New",monospace);white-space:pre-wrap;word-break:break-word';
-  const row = document.createElement("div");
+  const row = document.createElement("form");
+  row.method = "dialog";
   row.style.cssText = "display:flex;gap:6px;justify-content:flex-end";
   const no = document.createElement("button");
+  no.type = "submit";
+  no.value = "no";
+  no.autofocus = true;
   no.textContent = "Refuse";
   const yes = document.createElement("button");
+  yes.type = "submit";
+  yes.value = "yes";
   yes.textContent = "Allow once";
   for (const b of [no, yes])
     b.style.cssText =
@@ -235,22 +253,25 @@ function gate(name: string, args: Record<string, unknown>): Promise<boolean> {
   row.append(no, yes);
   inner.append(p, pre, row);
   wrap.append(bar, inner);
+  d.setAttribute("closedby", "any");
   d.appendChild(wrap);
 
   return new Promise((resolve) => {
-    let done = false;
-    const finish = (ok) => {
-      if (done) return;
-      done = true;
-      d.close();
-      resolve(ok);
-    };
-    no.addEventListener("click", () => finish(false));
-    yes.addEventListener("click", () => finish(true));
-    // Esc, backdrop dismissal, and anything else that closes it all mean no.
-    d.addEventListener("close", () => finish(false), { once: true });
+    // Esc, backdrop dismissal, and Refuse all mean no; only Allow once returns "yes".
+    d.returnValue = "";
+    const onAbort = () => d.close("no");
+    d.addEventListener(
+      "close",
+      () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve(d.returnValue === "yes");
+      },
+      { once: true },
+    );
+    // A call the agent or the person cancelled has nobody waiting on the answer,
+    // so the question goes away with it rather than staying up to be allowed.
+    signal?.addEventListener("abort", onAbort, { once: true });
     d.showModal();
-    no.focus();
   });
 }
 
@@ -269,23 +290,36 @@ function gate(name: string, args: Record<string, unknown>): Promise<boolean> {
 //  - a throwing execute rejects the caller with a generic message, so a tool that
 //    wants to explain itself has to return isError instead of throwing.
 
-export async function registerTool(def: {
+type ToolDef = {
   name: string;
   description: string;
   inputSchema?: unknown;
   annotations?: Record<string, unknown>;
   writes?: boolean;
-  execute: (args: any) => unknown;
-}): Promise<"registered" | "taken" | "unsupported" | "failed"> {
-  if (!MC) return "unsupported";
+  execute: (args: any, signal?: AbortSignal) => unknown;
+};
+
+function claims(def: Pick<ToolDef, "annotations" | "writes">) {
   const annotations = def.annotations || { readOnlyHint: true };
   // Default to the server reading: a /mcp tool that is not read-only is one that
   // persists something. A page tool that only drives the UI passes writes:false
   // explicitly and keeps its honest readOnlyHint:false.
   const writes = def.writes === undefined ? annotations.readOnlyHint === false : def.writes === true;
+  return { annotations, writes };
+}
+
+/** The description the browser receives: the tool's own plus its safety line. */
+export function registeredDescription(def: Pick<ToolDef, "description" | "annotations" | "writes">): string {
+  const { annotations, writes } = claims(def);
+  return def.description + safetyNote(annotations, writes);
+}
+
+export async function registerTool(def: ToolDef): Promise<"registered" | "taken" | "unsupported" | "failed"> {
+  if (!MC) return "unsupported";
+  const { annotations, writes } = claims(def);
 
   let schema = def.inputSchema;
-  /* oxlint-disable-next-line anti-slop/no-runtime-typeof -- this IS the I/O
+  /* oxlint-disable-next-line no-restricted-syntax -- this IS the I/O
      boundary. inputSchema arrives as an object from /mcp and as a JSON string
      from getTools(), and telling those apart is the whole job of this branch. */
   if (typeof schema === "string") {
@@ -298,9 +332,9 @@ export async function registerTool(def: {
     }
   }
 
-  const tool: Record<string, unknown> = {
+  const tool: ModelContextToolInit = {
     name: def.name,
-    description: def.description + safetyNote(annotations, writes),
+    description: registeredDescription(def),
     // A UI-only page tool is honestly not read-only, yet repainting the Lens
     // window is not a consequence worth a prompt, so `consequentialHint`
     // follows `writes` rather than `readOnlyHint`.
@@ -309,13 +343,18 @@ export async function registerTool(def: {
       untrustedContentHint: annotations.untrustedContentHint === true,
       consequentialHint: writes,
     },
-    execute: async (args: any) => {
-      const started = Date.now();
+    // The second argument is per execution: { signal } aborts when the agent or
+    // the person cancels this call (Modern Web Guidance, agentic-javascript-
+    // tools, 2026-11-20). An engine that passes none leaves it undefined.
+    execute: async (args: any, options?: { signal?: AbortSignal }) => {
+      const started = performance.now();
+      const signal = options?.signal;
       let gated = false;
       try {
         if (writes) {
           gated = true;
-          const allowed = await gate(def.name, args || {});
+          const allowed = await gate(def.name, args || {}, signal);
+          signal?.throwIfAborted();
           if (!allowed) {
             record(def.name, started, "refused", gated);
             // isError rather than throw: a throw reaches the agent as "the script
@@ -326,12 +365,19 @@ export async function registerTool(def: {
             };
           }
         }
-        const out = await def.execute(args || {});
+        const out = await def.execute(args || {}, signal);
+        signal?.throwIfAborted();
         record(def.name, started, "ok", gated);
         return out;
       } catch (error) {
+        // A cancelled call rethrows so the caller sees the abort itself; nobody
+        // is left to read an isError result.
+        if (signal?.aborted) {
+          record(def.name, started, "cancelled", gated);
+          throw signal.reason;
+        }
         record(def.name, started, "failed", gated);
-        const message = (error && (error as Error).message) || String(error);
+        const message = (error instanceof Error && error.message) || String(error);
         return { content: [{ type: "text", text: "Tool failed: " + message }], isError: true };
       }
     },
@@ -341,23 +387,24 @@ export async function registerTool(def: {
   try {
     const taken = (await listTools()).some((t) => t.name === def.name);
     if (taken) return "taken";
-    await MC.registerTool(tool as any);
+    await MC.registerTool(tool);
     registered += 1;
     notify();
     return "registered";
   } catch (error) {
     // The catalog is shared with whatever the edge injected, so losing a race
     // for a name is an expected outcome rather than a fault.
-    const message = (error && (error as Error).message) || "";
+    const message = (error instanceof Error && error.message) || "";
     return /Duplicate tool name/i.test(message) ? "taken" : "failed";
   }
 }
 
 // ---- the site's own /mcp tools ----------------------------------------------
 
-async function callSiteTool(name: string, args: Record<string, unknown>) {
+async function callSiteTool(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
   const response = await fetch("/mcp", {
     method: "POST",
+    signal,
     headers: {
       "content-type": "application/json",
       // Both framings, because a Streamable HTTP server may answer either and
@@ -374,6 +421,27 @@ async function callSiteTool(name: string, args: Record<string, unknown>) {
   return payload ? payload.result : { content: [], isError: true };
 }
 
+// The four fields registration reads, as a hashed immutable file, so only the
+// first page of a visit downloads them. tools/gen-mcp-cards.ts projects it from
+// the server's own registry. A tools/list answer is a POST reply, which no
+// browser reuses: 15.6 KB of brotli on every document (measured 2026-12-26). It
+// stays as the one fallback, for a page whose file the last deploy replaced.
+async function siteCatalog() {
+  try {
+    const response = await fetch("/webmcp-tools.json");
+    if (response.ok) return await response.json();
+  } catch (error) {
+    /* a dropped or cut-off file asks the server, below */
+  }
+  const response = await fetch("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "Mcp-Method": "tools/list" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method: "tools/list", params: { _meta: META } }),
+  });
+  const payload = await response.json();
+  return (payload && payload.result && payload.result.tools) || [];
+}
+
 /**
  * Register every tool `/mcp` advertises, carrying the annotations the browser
  * would otherwise drop. Returns a per-outcome tally.
@@ -383,13 +451,7 @@ export async function registerSiteTools(): Promise<{ registered: string[]; taken
   if (!MC) return out;
   let tools: any[] = [];
   try {
-    const response = await fetch("/mcp", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "Mcp-Method": "tools/list" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method: "tools/list", params: { _meta: META } }),
-    });
-    const payload = await response.json();
-    tools = (payload && payload.result && payload.result.tools) || [];
+    tools = await siteCatalog();
   } catch (error) {
     return out;
   }
@@ -399,7 +461,7 @@ export async function registerSiteTools(): Promise<{ registered: string[]; taken
       description: tool.description,
       inputSchema: tool.inputSchema,
       annotations: tool.annotations || {},
-      execute: (args) => callSiteTool(tool.name, args),
+      execute: (args, signal) => callSiteTool(tool.name, args, signal),
     });
     if (outcome === "registered") out.registered.push(tool.name);
     else if (outcome === "taken") out.taken.push(tool.name);

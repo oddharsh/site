@@ -32,7 +32,7 @@
 
 import { agentReadyFrame } from "./agent-ready.ts";
 import { unsafeHtml } from "./lib/html.ts";
-import { asScalarText } from "./lib/parse.ts";
+import { asList, asRecord, asScalarText, asText } from "./lib/parse.ts";
 import { ENCODE_CAP, encodeReadout, fetchImageBytes, parseAvif, parseJpeg, sniff } from "./encode.ts";
 import { probeRevalidation } from "./cache-lint.ts";
 import { readDoors } from "./lib/doors.ts";
@@ -41,13 +41,15 @@ import { RADAR_LIMITS, radarFrame, readSamples } from "./radar.ts";
 import { readAroundChanges } from "./around.ts";
 import { getPublicAvailability } from "../../cal/src/slots.ts";
 import { LENS_BUDGETS, LENS_INSPECT, lensFetch, lensObservationSummary } from "./lens.ts";
-import { defineLens, type LensOutcome } from "./lens-pipeline.ts";
+import { defineLens } from "./lens-pipeline.ts";
+import type { LensOutcome } from "./lens-pipeline.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { CANONICAL_HOST } from "./lib/const.ts";
-import { esc, methodGuard } from "./lib/http.ts";
+import { cappedRequestBody, esc } from "./lib/http.ts";
 import { AGENT_SURFACES } from "./lib/site-manifest.ts";
 import { COLS, blank, emit, fit, keys as keyHints, kv, meter, rows, rule, s, table, plainFrame, wrap } from "./lib/tui.ts";
-import { photoFacets, queryPhotos } from "./photos.ts";
+import type { Line, SpanStyle } from "./lib/tui.ts";
+import { photoCount, photoFacets, queryPhotos } from "./photos.ts";
 import { currentPlaylistId, getTracksSWR } from "./rn.ts";
 import { getCuriusCached } from "./reading.ts";
 import { searchSite } from "./search.ts";
@@ -71,8 +73,101 @@ const NAMED = { cr: "\r", enter: "\r", esc: "\x1b", tab: "\t", sp: " ", up: "k",
 // does not depend on reading the memo table is the one worth stating.
 const MAX_KEYS = 32;
 
+// ── fast plain-text frame layout ──────────────────────────────────────────
+// Static idle frames (/dict, /radar, /cache, /encode, /lens) and /finger's
+// overview contain plain BMP/ASCII prose, so formatting them directly avoids
+// tui.ts's per-word grapheme split arrays and Span allocations on cold isolates.
+// Every helper produces the exact same bytes as emit(plainFrame(...)).
+type TerminalFrame = {
+  title: string;
+  body?: Line[];
+  status?: Line | Line[];
+  text?: string;
+};
+
+const plainTrunc = (text: string, w: number): string => (w <= 0 ? "" : text.length <= w ? text : `${text.slice(0, w - 1)}…`);
+
+const plainFit = (text: string, w: number): string => {
+  const cut = plainTrunc(text, w);
+  return cut.length < w ? cut + " ".repeat(w - cut.length) : cut;
+};
+
+const plainRule = (w: number, label = ""): string => {
+  if (!label) return "─".repeat(w);
+  const text = ` ${label} `;
+  return `──${text}${"─".repeat(Math.max(0, w - 2 - text.length))}`;
+};
+
+const plainKv = (label: string, value: string | number | boolean | null | undefined, w: number, gutter = 18): string => {
+  const val = value == null ? "—" : String(value);
+  return `${plainFit(label, Math.min(gutter, w))}${plainTrunc(val, Math.max(0, w - gutter))}`;
+};
+
+function plainWrap(text: string, w: number): string[] {
+  const words = text.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (!words.length) return [];
+  const out: string[] = [];
+  let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (!cur) {
+      cur = word;
+    } else if (cur.length + 1 + word.length <= w) {
+      cur += ` ${word}`;
+    } else {
+      out.push(cur);
+      cur = word;
+    }
+  }
+  if (cur) out.push(cur);
+  const fitted: string[] = [];
+  for (let i = 0; i < out.length; i++) {
+    const row = out[i];
+    if (row.length <= w) {
+      fitted.push(row);
+    } else {
+      for (let j = 0; j < row.length; j += w) fitted.push(row.slice(j, j + w));
+    }
+  }
+  return fitted;
+}
+
+const plainKeys = (pairs: readonly [string, string][]): string => pairs.map(([key, label]) => `${key} ${label}`).join("  ");
+
+function plainDoc(title: string, bodyLines: string[], statusLines?: string[]): string {
+  const out: string[] = [];
+  if (title) {
+    out.push(title.replace(/[ \t]+$/, ""));
+    out.push("");
+  }
+  for (let i = 0; i < bodyLines.length; i++) {
+    const line = bodyLines[i];
+    out.push(line ? `  ${line}`.replace(/[ \t]+$/, "") : "");
+  }
+  if (statusLines !== undefined) {
+    out.push("");
+    for (let i = 0; i < statusLines.length; i++) {
+      const line = statusLines[i];
+      out.push(line ? `  ${line}`.replace(/[ \t]+$/, "") : "");
+    }
+  }
+  return out.join("\n");
+}
+
+// Memoised idle frames for stateless tool landing screens. Built lazily on
+// first hit per isolate so cold startup pays zero and warm requests pay O(1).
+const _idleFrames = new Map<string, TerminalFrame>();
+function cachedIdleFrame(key: string, build: () => TerminalFrame): TerminalFrame {
+  let frame = _idleFrames.get(key);
+  if (!frame) {
+    frame = build();
+    _idleFrames.set(key, frame);
+  }
+  return frame;
+}
+
 export function tokenizeKeys(input) {
-  const out = [];
+  const out: string[] = [];
   const text = String(input ?? "").slice(0, 256);
   let i = 0;
   while (i < text.length && out.length < MAX_KEYS) {
@@ -85,7 +180,9 @@ export function tokenizeKeys(input) {
         continue;
       }
     }
-    const cp = String.fromCodePoint(text.codePointAt(i));
+    const code = text.codePointAt(i);
+    if (code === undefined) break;
+    const cp = String.fromCodePoint(code);
     out.push(cp);
     i += cp.length;
   }
@@ -100,7 +197,7 @@ const FINGER_PANES = ["overview", "writing", "reading", "listening", "photos", "
 // FINGER_PANES. That is the accurate behavior — the original protocol had no
 // menu either, you fingered a name and got whatever was in the file. Reachable
 // only by already knowing to ask: ?pane=plan.
-const HIDDEN_PANES = ["plan"];
+const HIDDEN_PANES = new Set(["plan"]);
 
 const clampInt = (raw, min, max, fallback) => {
   const n = Number.parseInt(raw ?? "", 10);
@@ -113,7 +210,7 @@ export function readState(url, app) {
   const pane = str(params.get("pane"), 24);
   return {
     app,
-    pane: FINGER_PANES.includes(pane) || HIDDEN_PANES.includes(pane) ? pane : FINGER_PANES[0],
+    pane: FINGER_PANES.includes(pane) || HIDDEN_PANES.has(pane) ? pane : FINGER_PANES[0],
     cursor: clampInt(params.get("cursor"), 0, 4999, 0),
     open: str(params.get("open"), 160),
     q: str(params.get("q"), 120),
@@ -188,17 +285,26 @@ const PANES = {
     // Every source here is a bundled file or an asset read, deliberately: the
     // first frame of the flagship app should not wait on Spotify, Curius, or a
     // calendar. Those load on the pane that shows them, and nowhere else.
-    const [posts, photos, checkpoints] = await Promise.all([readPosts(env), queryPhotos(env, { limit: 1 }), readCheckpoints(env)]);
-    return { posts, photos, checkpoints, list: [] };
+    const [posts, total, checkpoints] = await Promise.all([readPosts(env), photoCount(env), readCheckpoints(env)]);
+    return { posts, photoCount: total, checkpoints, list: [] };
   },
   async writing(env) {
     const posts = await readPosts(env);
     return { posts, list: posts.map((p) => ({ id: p.slug, label: p.title || p.slug, meta: p.date || "" })) };
   },
   async reading(env, ctx, request) {
-    const payload = await getCuriusCached(request, env, ctx).catch(() => null);
-    const links = Array.isArray(payload?.links) ? payload.links.slice(0, 200) : [];
-    return { links, stale: !!payload?.stale, list: links.map((l, i) => ({ id: String(i), label: l.title, meta: l.domain || "" })) };
+    const payload = asRecord(await getCuriusCached(request, env, ctx).catch(() => null));
+    const links = asList(payload?.links)
+      .slice(0, 200)
+      .flatMap((l): Record<string, unknown>[] => {
+        const link = asRecord(l);
+        return link ? [link] : [];
+      });
+    return {
+      links,
+      stale: !!payload?.stale,
+      list: links.map((l, i) => ({ id: String(i), label: asText(l.title) ?? undefined, meta: asText(l.domain) || "" })),
+    };
   },
   async listening(env, ctx) {
     const pid = await currentPlaylistId(env);
@@ -210,7 +316,9 @@ const PANES = {
     return { facets: await photoFacets(env), list: [] };
   },
   async around(env) {
-    const changes = await readAroundChanges(env, 40).catch(() => null);
+    const changes = (await readAroundChanges(env, 40).catch(() => null)) as {
+      changes?: { host?: string; url?: string; kind?: string; ts?: string; observedAt?: string; detail?: string; summary?: string }[];
+    } | null;
     const rowsOut = Array.isArray(changes?.changes) ? changes.changes : [];
     return { changes: rowsOut, list: rowsOut.map((c, i) => ({ id: String(i), label: c.host || c.url || "", meta: c.kind || "" })) };
   },
@@ -248,9 +356,9 @@ function listBody(list, state, { empty = "nothing here yet.", metaWidth = 16 } =
   const out = slice.map((item, i) => {
     const index = Math.max(0, start) + i;
     const selected = index === cursor;
-    const style = selected ? "sel" : null;
+    const style: SpanStyle | null = selected ? "strong" : null;
     const marker = selected ? "▶ " : "  ";
-    const meta = item.meta ? fit([s(String(item.meta), selected ? "sel" : "dim")], metaWidth) : [];
+    const meta = item.meta ? fit([s(String(item.meta), selected ? "strong" : "dim")], metaWidth) : [];
     const label = fit([s(marker + String(item.label ?? ""), style)], INNER - metaWidth);
     return [...label, ...meta];
   });
@@ -258,8 +366,47 @@ function listBody(list, state, { empty = "nothing here yet.", metaWidth = 16 } =
   return out;
 }
 
+const OVERVIEW_PLAN_LINES = plainWrap(
+  "Researching how machines use the internet, and applied cryptography, at Archetype. This site is the workshop: prototypes in /garage, chat-style explainers in /lwe, photographs shot on a Fuji X-T50, and whatever I am reading. Everything here is public and readable by machines on purpose.",
+  INNER,
+);
+
+function renderOverviewText(data, state): string {
+  const { posts, photoCount, checkpoints } = data;
+  const latest = (checkpoints.points || [])[checkpoints.points.length - 1];
+  const bodyLines = [
+    plainRule(INNER, "identity"),
+    plainKv("login", "aadharsh", INNER),
+    plainKv("name", "Aadharsh Pannirselvam", INNER),
+    plainKv("host", "aadhar.sh", INNER),
+    plainKv("shell", "a resto-mod Windows XP desktop, served from a Cloudflare Worker", INNER),
+    "",
+    plainRule(INNER, "plan"),
+    ...OVERVIEW_PLAN_LINES,
+    "",
+    plainRule(INNER, "what this host knows"),
+    plainKv("writing", `${posts.length} note${posts.length === 1 ? "" : "s"}`, INNER),
+    plainKv("photographs", `${photoCount} published`, INNER),
+    plainKv("public surfaces", `${AGENT_SURFACES.length} listed for agents`, INNER),
+    plainKv("deploys logged", `${(checkpoints.points || []).length}`, INNER),
+    latest ? plainKv("last shipped", `${latest.ymd || ""}: ${latest.title || latest.slug || ""}`, INNER) : "",
+  ];
+  const statusLines = [
+    plainKeys([
+      ["1-9", "pane"],
+      ["j/k", "move"],
+      ["<cr>", "open"],
+      ["/", "search"],
+      ["?", "help"],
+      ["q", "quit"],
+    ]),
+    `state ${stateUrl(state)}   pane 1/${FINGER_PANES.length} · overview`,
+  ];
+  return plainDoc("finger - aadharsh@aadhar.sh", bodyLines, statusLines);
+}
+
 function renderOverview(data) {
-  const { posts, photos, checkpoints } = data;
+  const { posts, photoCount, checkpoints } = data;
   const latest = (checkpoints.points || [])[checkpoints.points.length - 1];
   return rows(
     rule(INNER, "identity"),
@@ -269,17 +416,14 @@ function renderOverview(data) {
     kv("shell", "a resto-mod Windows XP desktop, served from a Cloudflare Worker", INNER),
     blank(),
     rule(INNER, "plan"),
-    ...wrap(
-      "Researching how machines use the internet, and applied cryptography, at Archetype. This site is the workshop: prototypes in /garage, chat-style explainers in /lwe, photographs shot on a Fuji X-T50, and whatever I am reading. Everything here is public and readable by machines on purpose.",
-      INNER,
-    ).map((row) => [s(row)]),
+    ...OVERVIEW_PLAN_LINES.map((row) => [s(row)]),
     blank(),
     rule(INNER, "what this host knows"),
     kv("writing", `${posts.length} note${posts.length === 1 ? "" : "s"}`, INNER),
-    kv("photographs", `${photos.total} published`, INNER),
+    kv("photographs", `${photoCount} published`, INNER),
     kv("public surfaces", `${AGENT_SURFACES.length} listed for agents`, INNER),
     kv("deploys logged", `${(checkpoints.points || []).length}`, INNER),
-    latest ? kv("last shipped", `${latest.ymd || ""} — ${latest.title || latest.slug || ""}`, INNER) : blank(),
+    latest ? kv("last shipped", `${latest.ymd || ""}: ${latest.title || latest.slug || ""}`, INNER) : blank(),
   );
 }
 
@@ -377,7 +521,7 @@ function renderCoffee(data) {
   const avail = data.availability;
   if (!avail) return [[s("availability is unavailable right now.", "bad")]];
   if (!avail.available) {
-    return rows([s("CLOSED — the calendar could not be read, so no slot is offered.", "warn")]);
+    return rows([s("CLOSED: the calendar could not be read, so no slot is offered.", "warn")]);
   }
   const slots = (avail.slots || []).slice(0, 12);
   return rows(
@@ -447,12 +591,12 @@ function renderPlan() {
     kv("last edited", "2026-08-18", INNER),
     blank(),
     ...wrap(
-      "Most finger daemons died with the machines they ran on. This one didn't, because the daemon is an HTTP handler now and a .plan file is a function that returns a string — same convention, different transport.",
+      "Most finger daemons died with the machines they ran on. This one didn't, because the daemon is an HTTP handler now and a .plan file is a function that returns a string. Same convention, different transport.",
       INNER,
     ).map((row) => [s(row)]),
     blank(),
     ...wrap(
-      "Nothing on this host links here, and that's correct: a real .plan was never in a menu. You fingered a name and got whatever was in the file. If you're reading this you read the source, guessed ?pane=plan, or someone told you — all three are the protocol working as intended.",
+      "Nothing on this host links here, and that's correct: a real .plan was never in a menu. You fingered a name and got whatever was in the file. If you're reading this you read the source, guessed ?pane=plan, or someone told you. All three are the protocol working as intended.",
       INNER,
     ).map((row) => [s(row)]),
     blank(),
@@ -575,27 +719,30 @@ function quitBody() {
     [s("  connection closed.", "strong")],
     blank(),
     ...wrap(
-      "Nothing was stored, so there is nothing to resume — start again at /finger, or jump straight back to wherever you were with the URL that frame printed.",
+      "Nothing was stored, so there is nothing to resume. Start again at /finger, or jump straight back to wherever you were with the URL that frame printed.",
       INNER,
     ).map((row) => [s("  " + row, "dim")]),
     blank(),
   );
 }
 
-export async function fingerFrame(env, ctx, request, state, tokens) {
-  if (state.quit) return { title: "finger — aadharsh@aadhar.sh", body: quitBody(), status: keyHints([["/finger", "reconnect"]]) };
+export async function fingerFrame(env, ctx, request, state, tokens): Promise<TerminalFrame> {
+  if (state.quit) return { title: "finger - aadharsh@aadhar.sh", body: quitBody(), status: keyHints([["/finger", "reconnect"]]) };
   const data = await driveFinger(env, ctx, request, state, tokens);
   if (state.help)
     return {
-      title: "finger — help",
+      title: "finger - help",
       body: helpBody(),
       status: keyHints([
         ["any pane key", "leave help"],
         ["q", "quit"],
       ]),
     };
+  if (state.pane === "overview" && !state.open) {
+    return { title: "finger - aadharsh@aadhar.sh", text: renderOverviewText(data, state) };
+  }
   const body = RENDER[state.pane](data, state);
-  return { title: `finger — aadharsh@aadhar.sh`, body, status: fingerStatus(state, data) };
+  return { title: `finger - aadharsh@aadhar.sh`, body, status: fingerStatus(state, data) };
 }
 
 // ── photos ────────────────────────────────────────────────────────────────
@@ -649,7 +796,7 @@ export async function photosFrame(env, ctx, state, tokens) {
     const meta = photo.metadata || {};
     const recipe = meta.recipe || {};
     return {
-      title: `photos — ${photo.stem}`,
+      title: `photos - ${photo.stem}`,
       body: rows(
         ...wrap(photo.alt || "", INNER).map((row) => [s(row)]),
         blank(),
@@ -686,7 +833,7 @@ export async function photosFrame(env, ctx, state, tokens) {
   const from = result.offset + 1;
   const to = Math.min(result.offset + shown.length, result.total);
   return {
-    title: "photos — the archive",
+    title: "photos - the archive",
     body: rows(
       kv("filters", filters, INNER, { gutter: 10 }),
       kv("showing", result.total ? `${from}-${to} of ${result.total}` : "0 of 0", INNER, { gutter: 10 }),
@@ -696,8 +843,13 @@ export async function photosFrame(env, ctx, state, tokens) {
             cols: [{ title: "", width: 2 }, { title: "frame", width: 16 }, { title: "film", width: 17 }, { title: "caption" }],
             rows: shown.map((photo, i) => {
               const sel = i === Math.min(state.cursor, shown.length - 1);
-              const style = sel ? "sel" : null;
-              return [[s(sel ? "▶" : "", style)], [s(photo.stem, style)], [s(photo.metadata?.film || "—", sel ? "sel" : "dim")], [s(photo.alt || "", style)]];
+              const style: SpanStyle | null = sel ? "strong" : null;
+              return [
+                [s(sel ? "▶" : "", style)],
+                [s(photo.stem, style)],
+                [s(photo.metadata?.film || "—", sel ? "strong" : "dim")],
+                [s(photo.alt || "", style)],
+              ];
             }),
             width: INNER,
           })
@@ -739,7 +891,7 @@ function lensReadout(obs) {
     obs.parseTruncated
       ? kv(
           "parsed",
-          [s(`first ${Math.round(obs.parsedBytes / 1024)} KB of ${Math.round(obs.bytes / 1024)} KB — words and cost are for that prefix`, "warn")],
+          [s(`first ${Math.round(obs.parsedBytes / 1024)} KB of ${Math.round(obs.bytes / 1024)} KB; words and cost are for that prefix`, "warn")],
           INNER,
         )
       : blank(),
@@ -773,34 +925,41 @@ const TERMINAL_CACHE = terminalLens((url, env) => probeRevalidation(url, env));
 const TERMINAL_AGENT_READY = terminalLens((url, env) => agentReadyFrame(url, env));
 const TERMINAL_ENCODE = terminalLens((url, env) => fetchImageBytes(url, env, lensFetch));
 
-function refusalFrame(tool: string, o: LensOutcome<unknown>, opts: { failed?: string; refusedStatus?: unknown } = {}) {
+function refusalFrame(tool: string, o: LensOutcome<unknown>, opts: { failed?: string; refusedStatus?: Line | Line[] } = {}): TerminalFrame {
   if (o.kind === "refused" && o.reason === "over_budget") {
-    return { title: `${tool} — rate limited`, body: wrap(o.error, INNER).map((row) => [s(row, "warn")]), status: [] };
+    return { title: `${tool} - rate limited`, body: wrap(o.error, INNER).map((row) => [s(row, "warn")]), status: [] };
   }
   if (o.kind === "refused") {
-    return { title: `${tool} — refused`, body: wrap(o.error, INNER).map((row) => [s(row, "bad")]), status: opts.refusedStatus || [] };
+    return { title: `${tool} - refused`, body: wrap(o.error, INNER).map((row) => [s(row, "bad")]), status: opts.refusedStatus || [] };
   }
-  return { title: `${tool} — failed`, body: [[s(opts.failed || "the target could not be read.", "bad")]], status: [] };
+  return { title: `${tool} - failed`, body: [[s(opts.failed || "the target could not be read.", "bad")]], status: [] };
 }
 
-export async function lensFrame(env, request, state, ctx) {
+export async function lensFrame(env, request, state, ctx): Promise<TerminalFrame> {
   if (!state.url) {
-    return {
-      title: "lens — the other web",
-      body: rows(
-        ...wrap("Inspect any public URL the way a machine does: what it returns, how much of it is readable, and which agent doors it leaves open.", INNER).map(
-          (row) => [s(row)],
+    return cachedIdleFrame("lens", () => {
+      const title = "lens - the other web";
+      return {
+        title,
+        text: plainDoc(
+          title,
+          [
+            ...plainWrap(
+              "Inspect any public URL the way a machine does: what it returns, how much of it is readable, and which agent doors it leaves open.",
+              INNER,
+            ),
+            "",
+            "  curl 'aadhar.sh/lens?url=https://example.com'",
+            "",
+            ...plainWrap(
+              `Private, local, and non-HTTP targets are refused. Lookups are rate-limited to ${LENS_BUDGETS.inspect.max}/min per address, shared with /lens/fetch, so knocking on the cheaper door does not buy a second budget.`,
+              INNER,
+            ),
+          ],
+          [plainKeys([["&url=", "inspect a target"]])],
         ),
-        blank(),
-        [s("  curl 'aadhar.sh/lens?url=https://example.com'", "accent")],
-        blank(),
-        ...wrap(
-          `Private, local, and non-HTTP targets are refused. Lookups are rate-limited to ${LENS_BUDGETS.inspect.max}/min per address, shared with /lens/fetch — knocking on the cheaper door does not buy a second budget.`,
-          INNER,
-        ).map((row) => [s(row, "dim")]),
-      ),
-      status: keyHints([["&url=", "inspect a target"]]),
-    };
+      };
+    });
   }
   const inspected = await LENS_INSPECT.run({ url: state.url, skipBotViews: true }, request, env, ctx);
   if (inspected.kind !== "ok") {
@@ -820,7 +979,7 @@ export async function lensFrame(env, request, state, ctx) {
     const doors = await readDoors(target.url, env).catch(() => null);
     if (doors) {
       const door = (label, probe, detail) => {
-        const mark = probe.ok ? ["  open ", "ok"] : probe.unreadable ? ["unread ", "warn"] : ["  shut ", "dim"];
+        const mark: [string, SpanStyle] = probe.ok ? ["  open ", "ok"] : probe.unreadable ? ["unread ", "warn"] : ["  shut ", "dim"];
         return [...fit([s(mark[0], mark[1]), s(label)], 30), s(detail || "", "dim")];
       };
       doorsBody = rows(
@@ -840,7 +999,7 @@ export async function lensFrame(env, request, state, ctx) {
               blank(),
               // LISTED, NEVER CALLED. tools/list asks a server to describe itself;
               // tools/call is execution on somebody else's infrastructure.
-              rule(INNER, "their tools — listed, never called"),
+              rule(INNER, "their tools: listed, never called"),
               ...doors.mcp.tools.slice(0, 8).map((t) => [...fit([s(t.name, "strong")], 24), s(t.description, "dim")]),
             )
           : blank(),
@@ -849,7 +1008,7 @@ export async function lensFrame(env, request, state, ctx) {
   }
 
   return {
-    title: `lens — ${obs.finalUrl || obs.url}`,
+    title: `lens - ${obs.finalUrl || obs.url}`,
     body: rows(lensReadout(obs), doorsBody),
     status: [
       keyHints([
@@ -862,83 +1021,97 @@ export async function lensFrame(env, request, state, ctx) {
 }
 
 // ── radar: the instrument for a sensor somebody else is holding ───────────
-function radarIdleFrame() {
-  return {
-    title: "radar — post readings, get an instrument",
-    body: rows(
-      ...wrap(
-        "A server has no antenna and neither does an agent, so this half does not sense anything. POST signal readings and it draws them: concentric bands by strength, a meter and a trend per source.",
-        INNER,
-      ).map((row) => [s(row)]),
-      blank(),
-      [s("  node tools/photos/radar-sample.ts --at https://aadhar.sh", "accent")],
-      [s('  curl -X POST aadhar.sh/radar -d \'{"samples":[{"name":"AP","rssi":-58}]}\'', "accent")],
-      blank(),
-      rule(INNER, "the shape"),
-      kv("name", "whatever you want on the label", INNER, { gutter: 10 }),
-      kv("rssi", "dBm, negative; anything else is dropped rather than fatal", INNER, { gutter: 10 }),
-      kv("kind", "optional tag, e.g. wifi or ble", INNER, { gutter: 10 }),
-      kv("history", "optional trailing readings, for the trend sparkline", INNER, { gutter: 10 }),
-      blank(),
-      rule(INNER, "what it will not pretend to know"),
-      ...wrap(
-        "RSSI is a scalar: it carries distance-ish information and no bearing. The rings are real; the angles are a hash of the name, stable so nothing jumps between frames, and meaningless. Bands are findphone's field calibration.",
-        INNER,
-      ).map((row) => [s(row, "dim")]),
-      blank(),
-      ...wrap(
-        "Nothing is stored. Post the whole set each time — which also means device names travel in the request, so use --anonymize when pointing the sampler at a public host.",
-        INNER,
-      ).map((row) => [s(row, "dim")]),
-    ),
-    status: keyHints([
-      ["POST", "readings"],
-      [`${RADAR_LIMITS.samples}`, "max sources"],
-    ]),
-  };
+function radarIdleFrame(): TerminalFrame {
+  return cachedIdleFrame("radar", () => {
+    const title = "radar - post readings, get an instrument";
+    return {
+      title,
+      text: plainDoc(
+        title,
+        [
+          ...plainWrap(
+            "A server has no antenna and neither does an agent, so this half does not sense anything. POST signal readings and it draws them: concentric bands by strength, a meter and a trend per source.",
+            INNER,
+          ),
+          "",
+          "  node tools/photos/radar-sample.ts --at https://aadhar.sh",
+          '  curl -X POST aadhar.sh/radar -d \'{"samples":[{"name":"AP","rssi":-58}]}\'',
+          "",
+          plainRule(INNER, "the shape"),
+          plainKv("name", "whatever you want on the label", INNER, 10),
+          plainKv("rssi", "dBm, negative; anything else is dropped rather than fatal", INNER, 10),
+          plainKv("kind", "optional tag, e.g. wifi or ble", INNER, 10),
+          plainKv("history", "optional trailing readings, for the trend sparkline", INNER, 10),
+          "",
+          plainRule(INNER, "what it will not pretend to know"),
+          ...plainWrap(
+            "RSSI is a scalar: it carries distance-ish information and no bearing. The rings are real; the angles are a hash of the name, stable so nothing jumps between frames, and meaningless. Bands are findphone's field calibration.",
+            INNER,
+          ),
+          "",
+          ...plainWrap(
+            "Nothing is stored. Post the whole set each time, which also means device names travel in the request, so use --anonymize when pointing the sampler at a public host.",
+            INNER,
+          ),
+        ],
+        [
+          plainKeys([
+            ["POST", "readings"],
+            [`${RADAR_LIMITS.samples}`, "max sources"],
+          ]),
+        ],
+      ),
+    };
+  });
 }
 
 // ── dict: will a browser ever actually use your dictionary? ───────────────
-const VERDICT_STYLE = { ok: "ok", warn: "warn", veto: "bad" };
-const VERDICT_MARK = { ok: "  ok  ", warn: " warn ", veto: " VETO " };
+const VERDICT_STYLE: Record<string, SpanStyle> = { ok: "ok", warn: "warn", veto: "bad" };
+const VERDICT_MARK: Record<string, string> = { ok: "  ok  ", warn: " warn ", veto: " VETO " };
 
-export async function dictFrame(env, request, state, ctx) {
+export async function dictFrame(env, request, state, ctx): Promise<TerminalFrame> {
   if (!state.url.trim()) {
-    return {
-      title: "dict — compression dictionary lint",
-      body: rows(
-        ...wrap(
-          "Compression dictionaries fail silently. Chromium declines to register a perfectly good one because of a cache directive on it, and nothing tells you: no console warning, no header, no failed request. Your site just serves full responses forever while you believe it is serving deltas.",
-          INNER,
-        ).map((row) => [s(row)]),
-        blank(),
-        [s("  curl 'aadhar.sh/dict?url=https://example.com/app.js'", "accent")],
-        blank(),
-        rule(INNER, "what it checks"),
-        ...wrap(
-          "The rules that decide registration, applied to the response headers of the resource you point it at, plus the other half of the handshake: whether a delta-serving response varies on available-dictionary. A cache that does not is not a slow page, it is ERR_CONTENT_DECODING_FAILED.",
-          INNER,
-        ).map((row) => [s(row, "dim")]),
-        blank(),
-        rule(INNER, "measured on this origin"),
-        ...MEASURED.map(([label, value]) => kv(label, value, INNER, { gutter: 26 })),
-        blank(),
-        ...wrap(
-          "There is deliberately no delta calculator here. workerd's node:zlib has zstdCompressSync and SILENTLY IGNORES its dictionary option — measured 2026-08-05, identical byte counts with the right dictionary, a wrong one, and none. A delta computed here would be plain zstd reporting a saving that does not exist.",
-          INNER,
-        ).map((row) => [s(row, "dim")]),
-      ),
-      status: keyHints([["&url=", "audit a resource"]]),
-    };
+    return cachedIdleFrame("dict", () => {
+      const title = "dict - compression dictionary lint";
+      return {
+        title,
+        text: plainDoc(
+          title,
+          [
+            ...plainWrap(
+              "Compression dictionaries fail silently. Chromium declines to register a perfectly good one because of a cache directive on it, and nothing tells you: no console warning, no header, no failed request. Your site just serves full responses forever while you believe it is serving deltas.",
+              INNER,
+            ),
+            "",
+            "  curl 'aadhar.sh/dict?url=https://example.com/app.js'",
+            "",
+            plainRule(INNER, "what it checks"),
+            ...plainWrap(
+              "The rules that decide registration, applied to the response headers of the resource you point it at, plus the other half of the handshake: whether a delta-serving response varies on available-dictionary. A cache that does not is not a slow page, it is ERR_CONTENT_DECODING_FAILED.",
+              INNER,
+            ),
+            "",
+            plainRule(INNER, "measured on this origin"),
+            ...MEASURED.map(([label, value]) => plainKv(label, value, INNER, 26)),
+            "",
+            ...plainWrap(
+              "There is deliberately no delta calculator here. workerd's node:zlib has zstdCompressSync and SILENTLY IGNORES its dictionary option (measured 2026-08-05: identical byte counts with the right dictionary, a wrong one, and none). A delta computed here would be plain zstd reporting a saving that does not exist.",
+              INNER,
+            ),
+          ],
+          [plainKeys([["&url=", "audit a resource"]])],
+        ),
+      };
+    });
   }
 
   const gated = await TERMINAL_DICT.run({ url: state.url }, request, env, ctx);
   if (gated.kind !== "ok") return refusalFrame("dict", gated);
   const { url, value: audit } = gated.value;
   const target = { url };
-  if (!audit.ok) {
+  if (!audit.ok || !audit.dictionary || !audit.consumer) {
     return {
-      title: "dict — unreadable",
+      title: "dict - unreadable",
       body: [[s(audit.unreadable ? `could not reach it: ${audit.why}` : audit.why, audit.unreadable ? "warn" : "bad")]],
       status: stateLine(state),
     };
@@ -946,7 +1119,7 @@ export async function dictFrame(env, request, state, ctx) {
 
   const { dictionary, consumer } = audit;
   return {
-    title: `dict — ${target.url}`,
+    title: `dict - ${target.url}`,
     body: rows(
       kv("status", audit.status, INNER, { gutter: 16 }),
       kv("cache-control", dictionary.cacheControl || "(none)", INNER, { gutter: 16 }),
@@ -968,9 +1141,7 @@ export async function dictFrame(env, request, state, ctx) {
       rule(INNER, "as a delta-served response"),
       kv("content-encoding", consumer.encoding || "(none)", INNER, { gutter: 20 }),
       kv("vary", consumer.vary || "(none)", INNER, { gutter: 20 }),
-      consumer.isDelta && !consumer.variesOnDictionary
-        ? [s("  serving a delta WITHOUT vary: available-dictionary — a shared cache will hand", "bad")]
-        : blank(),
+      consumer.isDelta && !consumer.variesOnDictionary ? [s("  serving a delta WITHOUT vary: available-dictionary; a shared cache will hand", "bad")] : blank(),
       consumer.isDelta && !consumer.variesOnDictionary
         ? [s("  this to a client with no dictionary: ERR_CONTENT_DECODING_FAILED, not a slow page.", "bad")]
         : blank(),
@@ -980,41 +1151,47 @@ export async function dictFrame(env, request, state, ctx) {
 }
 
 // ── cache: does your validator actually revalidate? ───────────────────────
-const CACHE_MARK = { ok: "  ok  ", warn: " warn ", veto: " VETO ", "bad-but-explained": " 200  " };
-const CACHE_STYLE = { ok: "ok", warn: "warn", veto: "bad", "bad-but-explained": "warn" };
+const CACHE_MARK: Record<string, string> = { ok: "  ok  ", warn: " warn ", veto: " VETO ", "bad-but-explained": " 200  " };
+const CACHE_STYLE: Record<string, SpanStyle> = { ok: "ok", warn: "warn", veto: "bad", "bad-but-explained": "warn" };
 
-export async function cacheFrame(env, request, state, ctx) {
+export async function cacheFrame(env, request, state, ctx): Promise<TerminalFrame> {
   if (!state.url.trim()) {
-    return {
-      title: "cache — a behavioral revalidation lint",
-      body: rows(
-        ...wrap(
-          "Plenty of origins serve an ETag that can never match: compression or a template nonce varies per response, so every If-None-Match comes back 200 with a full body. The headers look perfect and nothing warns — your cache revalidates forever and never once succeeds.",
-          INNER,
-        ).map((row) => [s(row)]),
-        blank(),
-        [s("  curl 'aadhar.sh/cache?url=https://example.com/app.css'", "accent")],
-        blank(),
-        rule(INNER, "what it does"),
-        ...wrap(
-          "No header grading. It fetches the target twice to see whether the validator survives two identical requests, then replays it with If-None-Match and reports what the origin actually did. For HTML it also asks for a second representation and checks the Vary header against the answer — the shared-cache trap this site hit in production (#195).",
-          INNER,
-        ).map((row) => [s(row, "dim")]),
-        blank(),
-        kv("cost", "3-4 subrequests, headers only; bodies are cancelled unread", INNER, { gutter: 8 }),
-        kv("shares", `Lens's ${LENS_BUDGETS.inspect.max}/min per-address budget`, INNER, { gutter: 8 }),
-      ),
-      status: keyHints([["&url=", "probe a resource"]]),
-    };
+    return cachedIdleFrame("cache", () => {
+      const title = "cache - a behavioral revalidation lint";
+      return {
+        title,
+        text: plainDoc(
+          title,
+          [
+            ...plainWrap(
+              "Plenty of origins serve an ETag that can never match: compression or a template nonce varies per response, so every If-None-Match comes back 200 with a full body. The headers look perfect and nothing warns, while your cache revalidates forever and never once succeeds.",
+              INNER,
+            ),
+            "",
+            "  curl 'aadhar.sh/cache?url=https://example.com/app.css'",
+            "",
+            plainRule(INNER, "what it does"),
+            ...plainWrap(
+              "No header grading. It fetches the target twice to see whether the validator survives two identical requests, then replays it with If-None-Match and reports what the origin actually did. For HTML it also asks for a second representation and checks the Vary header against the answer: the shared-cache trap this site hit in production (#195).",
+              INNER,
+            ),
+            "",
+            plainKv("cost", "3-4 subrequests, headers only; bodies are cancelled unread", INNER, 8),
+            plainKv("shares", `Lens's ${LENS_BUDGETS.inspect.max}/min per-address budget`, INNER, 8),
+          ],
+          [plainKeys([["&url=", "probe a resource"]])],
+        ),
+      };
+    });
   }
 
   const gated = await TERMINAL_CACHE.run({ url: state.url }, request, env, ctx);
   if (gated.kind !== "ok") return refusalFrame("cache", gated);
   const { url, value: probe } = gated.value;
   const target = { url };
-  if (!probe.ok) {
+  if (!probe.ok || !probe.verdict || !probe.observations) {
     return {
-      title: "cache — unreadable",
+      title: "cache - unreadable",
       body: [[s(probe.unreadable ? `could not reach it: ${probe.why}` : probe.why, probe.unreadable ? "warn" : "bad")]],
       status: stateLine(state),
     };
@@ -1022,7 +1199,7 @@ export async function cacheFrame(env, request, state, ctx) {
 
   const { verdict } = probe;
   return {
-    title: `cache — ${target.url}`,
+    title: `cache - ${target.url}`,
     body: rows(
       kv("status", probe.status, INNER, { gutter: 16 }),
       kv("cache-control", probe.observations.first.headers["cache-control"] || "(none)", INNER, { gutter: 16 }),
@@ -1043,7 +1220,7 @@ export async function cacheFrame(env, request, state, ctx) {
 }
 
 // ── agent-ready: the scorecard, pointed at anyone including us ────────────
-export async function agentReadyRoute(env, request, state, ctx) {
+export async function agentReadyRoute(env, request, state, ctx): Promise<TerminalFrame> {
   // No url means audit THIS origin and show the bill. That default is the
   // dogfood: the tool that grades other people grades its author first.
   if (!state.url.trim()) {
@@ -1054,32 +1231,38 @@ export async function agentReadyRoute(env, request, state, ctx) {
 }
 
 // ── encode: what did your encoder actually do? ────────────────────────────
-export async function encodeFrame(env, request, state, ctx) {
+export async function encodeFrame(env, request, state, ctx): Promise<TerminalFrame> {
   if (!state.url.trim()) {
-    return {
-      title: "encode — what did your encoder actually do?",
-      body: rows(
-        ...wrap(
-          "Point it at a JPEG or an AVIF and it reads the container: quantization tables, the scan script, component sampling factors, the av1C record. No pixels are decoded, which is the only reason this can run in a Worker at all.",
-          INNER,
-        ).map((row) => [s(row)]),
-        blank(),
-        [s("  curl 'aadhar.sh/encode?url=https://example.com/photo.jpg'", "accent")],
-        blank(),
-        rule(INNER, "what it will tell you"),
-        kv("chroma", "JPEG 4:4:4 is a byte tax; AVIF 4:4:4 wins at equal bytes", INNER, { gutter: 12 }),
-        kv("scan", "baseline vs progressive, and how many scans", INNER, { gutter: 12 }),
-        kv("quality", "estimated against the IJG Annex K table, with the deviation shown", INNER, { gutter: 12 }),
-        kv("depth", "8-bit vs 10-bit AVIF — the latter measured ~6% smaller here, free", INNER, { gutter: 12 }),
-        kv("metadata", "ICC/EXIF/XMP riding along on a thumbnail", INNER, { gutter: 12 }),
-        blank(),
-        ...wrap(
-          "Quality is an ESTIMATE and the frame says so. There is no quality number in a JPEG, only quantization tables, and every tool that prints one is inferring it. The method and its deviation are shown so the number can be argued with.",
-          INNER,
-        ).map((row) => [s(row, "dim")]),
-      ),
-      status: keyHints([["&url=", "read an image"]]),
-    };
+    return cachedIdleFrame("encode", () => {
+      const title = "encode - what did your encoder actually do?";
+      return {
+        title,
+        text: plainDoc(
+          title,
+          [
+            ...plainWrap(
+              "Point it at a JPEG or an AVIF and it reads the container: quantization tables, the scan script, component sampling factors, the av1C record. No pixels are decoded, which is the only reason this can run in a Worker at all.",
+              INNER,
+            ),
+            "",
+            "  curl 'aadhar.sh/encode?url=https://example.com/photo.jpg'",
+            "",
+            plainRule(INNER, "what it will tell you"),
+            plainKv("chroma", "JPEG 4:4:4 is a byte tax; AVIF 4:4:4 wins at equal bytes", INNER, 12),
+            plainKv("scan", "baseline vs progressive, and how many scans", INNER, 12),
+            plainKv("quality", "estimated against the IJG Annex K table, with the deviation shown", INNER, 12),
+            plainKv("depth", "8-bit vs 10-bit AVIF: the latter measured ~6% smaller here, free", INNER, 12),
+            plainKv("metadata", "ICC/EXIF/XMP riding along on a thumbnail", INNER, 12),
+            "",
+            ...plainWrap(
+              "Quality is an ESTIMATE and the frame says so. There is no quality number in a JPEG, only quantization tables, and every tool that prints one is inferring it. The method and its deviation are shown so the number can be argued with.",
+              INNER,
+            ),
+          ],
+          [plainKeys([["&url=", "read an image"]])],
+        ),
+      };
+    });
   }
 
   const gated = await TERMINAL_ENCODE.run({ url: state.url }, request, env, ctx);
@@ -1088,7 +1271,7 @@ export async function encodeFrame(env, request, state, ctx) {
   const target = { url };
   if (!got.ok) {
     return {
-      title: "encode — unreadable",
+      title: "encode - unreadable",
       body: [[s(got.unreadable ? `could not fetch it: ${got.why}` : got.why, got.unreadable ? "warn" : "bad")]],
       status: stateLine(state),
     };
@@ -1100,7 +1283,7 @@ export async function encodeFrame(env, request, state, ctx) {
   const info = kind === "jpeg" ? parseJpeg(got.bytes) : kind === "avif" ? parseAvif(got.bytes) : null;
   if (!info) {
     return {
-      title: `encode — ${kind || "unknown container"}`,
+      title: `encode - ${kind || "unknown container"}`,
       body: rows(
         [s(kind === "heif" ? "HEIF/HEIC container." : kind ? `${kind} container.` : "unrecognised container.", "warn")],
         blank(),
@@ -1117,7 +1300,7 @@ export async function encodeFrame(env, request, state, ctx) {
   const inspected = got.truncated ? { ...info, truncated: true } : info;
 
   return {
-    title: `encode — ${target.url}`,
+    title: `encode - ${target.url}`,
     body: encodeReadout(inspected, got.declaredLength),
     status: [
       [s("read ", "label"), s(`${Math.min(got.bytes.length, ENCODE_CAP).toLocaleString()} bytes of container`, "dim"), s("  no pixels decoded", "dim")],
@@ -1130,7 +1313,7 @@ export async function encodeFrame(env, request, state, ctx) {
 function indexFrame() {
   const app = (name, line) => rows([s(`  /${name}`, "accent")], ...wrap(line, INNER - 4).map((row) => [s("    " + row)]), blank());
   return {
-    title: "aadhar.sh — terminal utilities",
+    title: "aadhar.sh - terminal utilities",
     body: rows(
       ...wrap(
         "Three programs, drawn as terminal frames. Each one answers a plain GET, so curl works and so does an agent with nothing but an HTTP client. The same frames are callable over MCP at /mcp.",
@@ -1141,7 +1324,7 @@ function indexFrame() {
       blank(),
       app(
         "finger",
-        "Who runs this host: writing, reading, listening, photographs, neighborhood, availability, deploy log, and a search over all of it. Drivable — send keys, get the next frame.",
+        "Who runs this host: writing, reading, listening, photographs, neighborhood, availability, deploy log, and a search over all of it. Drivable: send keys, get the next frame.",
       ),
       app(
         "photos",
@@ -1150,13 +1333,13 @@ function indexFrame() {
       app("lens", "Inspect any public URL the way a machine does: readability, agent doors, and what one scan of it costs to read."),
       app(
         "cache",
-        "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID — the failure header-reading graders cannot see.",
+        "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID, the failure header-reading graders cannot see.",
       ),
       app(
         "encode",
-        "What did your encoder actually do? Reads a JPEG or AVIF container — quantization tables, scan script, subsampling, bit depth — and says where bytes are being left on the table. No pixels decoded.",
+        "What did your encoder actually do? Reads a JPEG or AVIF container (quantization tables, scan script, subsampling, bit depth) and says where bytes are being left on the table. No pixels decoded.",
       ),
-      app("agent-ready", "How much of an origin can a machine actually use — and, for this one, what that cost to build. Doors are counted, never scored."),
+      app("agent-ready", "How much of an origin can a machine actually use, and what this one cost to build. Doors are counted, never scored."),
       app(
         "dict",
         "Will a browser ever actually use the compression dictionary you are serving? The registration rules are undocumented, unguessable, and fail in total silence. This encodes them, measured.",
@@ -1198,8 +1381,8 @@ async function buildFrame(name, request, env, ctx, url) {
 const frameLines = (frame) => plainFrame({ title: frame.title, body: frame.body, status: frame.status });
 
 /** The frame as plain text: what curl, MCP, and the contract tests all read. */
-export function frameText(frame) {
-  return emit(frameLines(frame));
+export function frameText(frame: TerminalFrame) {
+  return frame.text ?? emit(frameLines(frame));
 }
 
 // ── a tool asked for HTML ─────────────────────────────────────────────────
@@ -1243,22 +1426,23 @@ async function serveFrame(name, request, env, ctx, url: URL, { explicitText = fa
   // antenna. Everything else stays GET-only, so the surface does not quietly
   // become writable.
   if (request.method === "POST" && name === "radar") {
-    let payload = null;
+    const capped = await cappedRequestBody(request);
+    if (!capped) return new Response("radar: that body is too large for its samples.\n", { status: 413 });
+    let payload: { source?: unknown; samples?: unknown } | null = null;
     try {
-      payload = await request.json();
+      payload = await capped.json();
     } catch {
       payload = null;
     }
     const samples = readSamples(payload);
-    const frame = radarFrame(samples, { source: String(payload?.source || "").slice(0, 60) });
+    const frame = radarFrame(samples, { source: asScalarText(payload?.source).slice(0, 60) });
     return new Response(frameText(frame) + "\n", {
       headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
     });
   }
-  const refused = methodGuard(request, name === "radar" ? ["GET", "POST"] : ["GET"]);
-  if (refused) return refused;
 
   const frame = await buildFrame(name, request, env, ctx, url);
+  if (!frame) return new Response("not found\n", { status: 404 });
   const wantsHtml = !explicitText && (request.headers.get("accept") || "").includes("text/html") && !url.searchParams.has("plain");
 
   if (wantsHtml) return toolPage(frame, url.pathname);
@@ -1280,7 +1464,7 @@ async function serveFrame(name, request, env, ctx, url: URL, { explicitText = fa
 
 /** Every tool in TOOL_NAMES, and its .txt representation. */
 export async function handleTool(request, env, ctx, url = new URL(request.url)) {
-  const raw = url.pathname.replace(/^\//, "").replace(/\/+$/, "");
+  const raw = url.pathname.replace(/^\//, "").replace(/(?<!\/)\/+$/, "");
   const explicitText = raw.endsWith(".txt");
   const name = raw.replace(/\.txt$/, "");
   if (!TOOL_NAMES.has(name)) {

@@ -107,6 +107,17 @@ test("CONTROL: the gate fails on a dropped error, on a crash, and says whether t
   }
 });
 
+test("tsc 7.1 exits 2 on errors under --noEmit and bun check exits 1: the same verdict", () => {
+  const { dir, paths } = fakes({ tsc: print(OUT, 2), same: print(OUT, 1), short: print(`${A}\n`, 1), clean: print("", 0) });
+  try {
+    assert.equal(checkerAgreementGate(paths.same, paths.same, paths.tsc, REPO, ["config/tsconfig.json"]).ok, true);
+    assert.equal(checkerAgreementGate(paths.short, paths.same, paths.tsc, REPO, ["config/tsconfig.json"]).ok, false);
+    assert.equal(checkerAgreementGate(paths.clean, paths.same, paths.tsc, REPO, ["config/tsconfig.json"]).ok, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a tsc that cannot finish throws, because then there is no reference", () => {
   const { dir, paths } = fakes({ tsc: print("panic: runtime error\n", 2), same: print(OUT, 1) });
   try {

@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { renderUnderstanding, validatePageSpec } from "../content/page-contract.ts";
-import { DESKTOP_CHROME, DESKTOP_TOP } from "../../src/worker/lib/desktop.ts";
+import { DESKTOP_CHROME, DESKTOP_HOLD, DESKTOP_TOP } from "../../src/worker/lib/desktop.ts";
 import { titleBar } from "../../src/worker/lib/window.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -36,7 +36,7 @@ function html(value) {
         ">": "&gt;",
         '"': "&quot;",
         "'": "&#39;",
-      })[c]!,
+      })[c] ?? c,
   );
 }
 
@@ -98,6 +98,7 @@ export function pageHtml(spec) {
 <link rel="stylesheet" href="/prose.css">
 <style>${BASE_CSS}${pageCss}</style>
 <link rel="stylesheet" href="/luna.css">
+${DESKTOP_HOLD}
 </head>
 <body>
 <!-- axp:desktop -->${DESKTOP_TOP}<!-- /axp:desktop -->
@@ -111,7 +112,7 @@ ${spec.bodyHtml}
 </div>
 ${pageJs}
 ${renderUnderstanding(spec.understanding, "garage")}
-<script src="/nav.js" defer></script>
+<script type="module" src="/nav.js"></script>
 <!-- axp:shell -->${DESKTOP_CHROME}<!-- /axp:shell -->
 </body>
 </html>

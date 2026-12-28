@@ -59,8 +59,8 @@ test("a name defined in a stylesheet and in markup loses only the stylesheet cop
 });
 
 test("a BEM selector is left alone, and the pass ends", () => {
-  // `.tab--active:hover` looks like a definition of --active to DEFINITION, and
-  // the first version looped forever trying to remove it
+  // `.tab--active:hover` once read to DEFINITION as `--active:`, and the first
+  // version looped forever trying to remove it (gotcha 135)
   const { files, dropped } = prune([["a.css", ".tab--active:hover{color:red}:root{--unread:1}"]]);
   assert.deepEqual(dropped, ["--unread"]);
   assert.equal(files.get("a.css"), ".tab--active:hover{color:red}:root{}");

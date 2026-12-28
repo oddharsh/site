@@ -6,7 +6,7 @@
 //   build.ts step 4      minifiedStyles()         which stylesheets to minify
 //   build.ts step 5c     shellRankedFiles()       the shell tier the property mangler ranks by
 //   build.ts step 6      hash-client-assets.ts    hash ORDER, rewrite patterns, witnesses
-//   perf-budget.ts       budgetedAssets(), unbudgetedAssets(), readableTwins()
+//   perf-budget.ts       budgetedAssets(), unbudgetedAssets()
 //   verify-routes.ts     twinOracleRows()
 //
 // One registry replaced those hand-kept lists on 2026-10-02. Adding one island
@@ -22,12 +22,14 @@
 // How a dependent NAMES the asset, which decides the pattern step 6 rewrites.
 // Each shape is exact syntax on purpose: the garage pages mention /nav.js and
 // /hoist.js in prose and in <code>, and a bare-path match would rewrite them.
+import { inTestsDir } from "./test-roots.ts";
+
 export type Loader =
   // src="/x.js" or href="/x.css" in markup, quoted, backslash-quoted or unquoted
   // (the HTML minifier unquotes). `fragment` keeps a #fragment (the icon sprite).
   | { via: "attr"; attr: "src" | "href"; fragment?: true }
   // import("/x.js"). `query` is a literal suffix the source carries ("?v=1");
-  // `also` lists other spellings of the same specifier ("./pretext.lib.js").
+  // `also` lists other spellings of the same specifier ("./md-to-html.js").
   | { via: "import"; query?: string; also?: readonly string[] }
   // "/x.js?v=1" as a bare string literal (script.src = "...").
   | { via: "string"; query: string }
@@ -35,7 +37,8 @@ export type Loader =
   | { via: "fetch" }
   // <prefix>"/x.css": a quoted path directly after `prefix`, a regex source.
   // Covers a static `from "/x.js"`, a keyed map entry, and `.href = "/x.css"`.
-  | { via: "after"; prefix: string };
+  // `also` lists other spellings, as import's does ("./lens-kit.js").
+  | { via: "after"; prefix: string; also?: readonly string[] };
 
 const FROM: Loader = { via: "after", prefix: "\\bfrom\\s*" };
 const IMPORT: Loader = { via: "import" };
@@ -79,6 +82,22 @@ export type ClientAsset = {
 // contract-client-asset-registry proves a shuffled registry hashes to the same
 // bytes. Keeping the old order means hashOrder() reproduces it exactly.
 export const CLIENT_ASSETS: readonly ClientAsset[] = [
+  {
+    file: "home-music.css",
+    kind: "style",
+    scope: "page",
+    budget: { role: "homepage track list", gzipKiB: 1, brotliKiB: 0.75 },
+    load: [{ via: "attr", attr: "href" }],
+    loadedBy: ["public/index.html"],
+  },
+  {
+    file: "tooltip.css",
+    kind: "style",
+    scope: "shell",
+    budget: { role: "rich hover styles", gzipKiB: 1.5, brotliKiB: 1.25 },
+    load: [{ via: "after", prefix: "\\.href\\s*=\\s*" }],
+    loadedBy: ["public/index.html"],
+  },
   // Three first-interaction sheets, each extracted byte-for-byte from luna.css
   // and loaded by nav.js beside its matching island.
   {
@@ -128,19 +147,30 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // through import(), tooltip.js through a static `from`.
   {
     file: "hoist.js",
-    kind: "script",
+    kind: "module",
     marker: "createHoist",
     scope: "shell",
     budget: { role: "shared hover engine", gzipKiB: 2, brotliKiB: 1.5 },
     load: [IMPORT, FROM],
     loadedBy: ["public/index.html", "public/nav.js", "public/nav-run.js", "public/tooltip.js", "public/infotip.js", "public/lens.js", "public/serendipity.js"],
   },
+  // The tool catalog webmcp.js registers from, written by tools/gen-mcp-cards.ts.
+  // An edit to it re-mints webmcp.js and nav.js too, because each names the next
+  // by hash; the four fields changed 7 times in the 90 days to 2026-12-26.
+  {
+    file: "webmcp-tools.json",
+    kind: "static",
+    scope: "shell",
+    budget: "unbudgeted",
+    load: [{ via: "fetch" }],
+    loadedBy: ["public/webmcp.js"],
+  },
   // First-party WebMCP registration, loaded on idle from nav.js on every page
   // and from lens-webmcp.js. Hashed since 2026-09-26; before that it shipped at
   // the edge's q4 with no twin (2,436 B against 2,098 at q11).
   {
     file: "webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "registerSiteTools",
     scope: "shell",
     budget: "unbudgeted",
@@ -149,7 +179,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-run.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-run",
     scope: "shell",
     budget: { role: "first-open Run island", gzipKiB: 12, brotliKiB: 10 },
@@ -158,7 +188,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-tray.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-balloon",
     scope: "shell",
     budget: { role: "first-click tray island", gzipKiB: 5, brotliKiB: 4 },
@@ -167,7 +197,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "nav-pipes.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-pipes",
     scope: "shell",
     budget: { role: "idle screen-saver island", gzipKiB: 6, brotliKiB: 5 },
@@ -177,15 +207,45 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // Tip of the Day, once a day. Its stylesheet is nav-tray.css.
   {
     file: "nav-tips.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-tips",
     scope: "shell",
     budget: { role: "once-a-day tips island", gzipKiB: 3, brotliKiB: 2.5 },
     load: [IMPORT],
     loadedBy: ["public/nav.js"],
   },
-  // The six /lens feature modules, each loaded by lens.js as script.src. The
-  // ?v=1 ritual retires at the rewrite: the hash IS the version.
+  // Web Audio chime synthesizer, loaded lazily once sounds are turned on.
+  {
+    file: "nav-sound.js",
+    kind: "module",
+    marker: "createOscillator",
+    scope: "shell",
+    budget: { role: "optional sound synthesizer", gzipKiB: 1, brotliKiB: 1 },
+    load: [IMPORT],
+    loadedBy: ["public/nav.js"],
+  },
+  // The helpers the six /lens feature modules share. Each imports it by a
+  // relative specifier, so bun test and the type checker resolve the same file
+  // the browser does; that spelling is the `also`. lens.js import()s it beside
+  // each island so the two fetches overlap.
+  {
+    file: "lens-kit.js",
+    kind: "module",
+    marker: "lx-sec",
+    scope: "shell",
+    budget: { role: "shared lens island helpers", gzipKiB: 1, brotliKiB: 1 },
+    load: [{ ...FROM, also: ["./lens-kit.js"] }, IMPORT],
+    loadedBy: [
+      "public/lens.js",
+      "public/lens-browser.js",
+      "public/lens-reader.js",
+      "public/lens-wire.js",
+      "public/lens-tools.js",
+      "public/lens-nlweb.js",
+      "public/lens-markdown.js",
+    ],
+  },
+  // The six /lens feature modules, loaded lazily by lens.js with import().
   //
   // lens-browser's envelope was raised from 4/3.5 on 2026-08-08 for the
   // interaction recipes: the chip row, the before/after screenshot pair, and
@@ -193,62 +253,100 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // +1.4 KiB gzip, 3.0 -> 4.4. Bumped deliberately rather than discovered by CI.
   {
     file: "lens-browser.js",
-    kind: "script",
+    kind: "module",
     marker: "LensBrowser",
     scope: "shell",
     budget: { role: "optional browser island", gzipKiB: 5, brotliKiB: 4.5 },
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-reader.js",
-    kind: "script",
+    kind: "module",
     marker: "LensReader",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-wire.js",
-    kind: "script",
+    kind: "module",
     marker: "LensWire",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-tools.js",
-    kind: "script",
+    kind: "module",
     marker: "LensTools",
     scope: "shell",
     budget: { role: "optional MCP-form island", gzipKiB: 7, brotliKiB: 6 },
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-nlweb.js",
-    kind: "script",
+    kind: "module",
     marker: "LensNlweb",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens.js"],
   },
   {
     file: "lens-markdown.js",
-    kind: "script",
+    kind: "module",
     marker: "LensMarkdown",
     scope: "shell",
     budget: "unbudgeted",
-    load: [{ via: "string", query: V1 }],
+    load: [IMPORT],
+    loadedBy: ["public/lens.js"],
+  },
+  // On-demand ES module views extracted from lens.js so the default Compare +
+  // Anatomy load stays well inside its wire-size envelope.
+  {
+    file: "lens-panels.js",
+    kind: "module",
+    marker: "lensStructured",
+    scope: "shell",
+    budget: "unbudgeted",
+    load: [IMPORT, { via: "fetch" }],
+    loadedBy: ["public/lens.js"],
+  },
+  {
+    file: "lens-readiness.js",
+    kind: "module",
+    marker: "lensReadinessBody",
+    scope: "shell",
+    budget: "unbudgeted",
+    load: [IMPORT, { via: "fetch" }],
+    loadedBy: ["public/lens.js"],
+  },
+  {
+    file: "lens-delta.js",
+    kind: "module",
+    marker: "deltaViewBody",
+    scope: "shell",
+    budget: "unbudgeted",
+    load: [IMPORT, { via: "fetch" }],
+    loadedBy: ["public/lens.js"],
+  },
+  {
+    file: "lens-vs.js",
+    kind: "module",
+    marker: "renderVsHtml",
+    scope: "shell",
+    budget: "unbudgeted",
+    load: [IMPORT, { via: "fetch" }],
     loadedBy: ["public/lens.js"],
   },
   // The WebMCP-capable idle shell loads only this registrar.
   {
     file: "lens-webmcp.js",
-    kind: "script",
+    kind: "module",
     marker: "LensWebMcp",
     scope: "shell",
     budget: { role: "idle WebMCP registrar", gzipKiB: 5, brotliKiB: 4 },
@@ -259,7 +357,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // immutable URL covers the complete lazy chain.
   {
     file: "lens.js",
-    kind: "script",
+    kind: "module",
     marker: "replaceState",
     scope: "shell",
     budget: { role: "post-intent Lens application", gzipKiB: 24, brotliKiB: 21 },
@@ -268,7 +366,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "tooltip.js",
-    kind: "script",
+    kind: "module",
     marker: "function start",
     scope: "shell",
     budget: { role: "optional hover island", gzipKiB: 6, brotliKiB: 5 },
@@ -276,23 +374,8 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     loadedBy: ["public/index.html"],
   },
   // The shell's own tooltips, imported by nav.js on the first hover with a tip.
-  { file: "infotip.js", kind: "script", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
+  { file: "infotip.js", kind: "module", marker: "axp-infotip", scope: "shell", budget: "unbudgeted", load: [IMPORT], loadedBy: ["public/nav.js"] },
   // Page-scoped since 2026-09-30: each was a plain URL every visit revalidated.
-  //
-  // The vendored @chenglou/pretext (tools/vendor-pretext.ts). /garage/pretext
-  // imports it RELATIVELY, so the pattern takes both spellings; the page's prose names the path in
-  // <code> twice, and call syntax is what keeps those mentions out of reach.
-  // The marker is an export NAME, which survives minification by construction.
-  {
-    file: "garage/pretext.lib.js",
-    kind: "module",
-    marker: "prepareWithSegments",
-    base: "pretext-lib",
-    scope: "page",
-    budget: "unbudgeted",
-    load: [{ via: "import", also: ["./pretext.lib.js"] }],
-    loadedBy: ["public/garage/pretext.html"],
-  },
   // /garage/round-trip's parser: the inverse of tools/lib/html-to-md.ts. The
   // page imports it RELATIVELY, and the contract suite imports the source to
   // hold every twin to the round trip. The marker is its export name.
@@ -349,7 +432,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // only loses the immutable cache, which nothing else would notice.
   {
     file: "nav.js",
-    kind: "script",
+    kind: "module",
     marker: "axp-histnav",
     scope: "shell",
     budget: { role: "shared deferred shell", gzipKiB: 20, brotliKiB: 18 },
@@ -367,7 +450,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The server-rendered idle Lens shell emits only this interaction bootstrap.
   {
     file: "lens-boot.js",
-    kind: "script",
+    kind: "module",
     marker: "requestSubmit",
     scope: "shell",
     budget: { role: "idle Lens bootstrap", gzipKiB: 1, brotliKiB: 1 },
@@ -389,7 +472,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // Page-scoped since it joined /a/ on 2026-10-02.
   {
     file: "serendipity.js",
-    kind: "script",
+    kind: "module",
     marker: "data-event-time",
     scope: "page",
     budget: "unbudgeted",
@@ -398,7 +481,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "quiz.js",
-    kind: "script",
+    kind: "module",
     marker: "luq-data",
     scope: "shell",
     budget: { role: "understanding-check island", gzipKiB: 6, brotliKiB: 5 },
@@ -407,7 +490,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   {
     file: "notepad.js",
-    kind: "script",
+    kind: "module",
     marker: "np-window",
     scope: "shell",
     budget: { role: "writing-only island", gzipKiB: 4, brotliKiB: 3.5 },
@@ -417,13 +500,25 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // The /photos View menu: Filmstrip and Details over the contact sheet.
   {
     file: "photos-view.js",
-    kind: "script",
+    kind: "module",
     marker: "ph-menubar",
     scope: "page",
     // 3.4 KiB gzip and 3.1 KiB brotli q11 on 2026-11-07.
     budget: { role: "photos-only island", gzipKiB: 4, brotliKiB: 3.5 },
     load: [{ via: "attr", attr: "src" }],
     loadedBy: ["public/photos.html"],
+  },
+  // /whoareyou's Edge Trace and Registry record, read by the visitor's browser.
+  // Inline, it cost the page its inlined CSS (2026-12-18; the module header has
+  // the numbers).
+  {
+    file: "whoareyou.js",
+    kind: "module",
+    marker: "rdap-grid",
+    scope: "page",
+    budget: { role: "whoareyou trace and registry island", gzipKiB: 2, brotliKiB: 2 },
+    load: [FROM],
+    loadedBy: ["public/whoareyou.html"],
   },
   // Shared LWE structure, a separate warm-cache object.
   {
@@ -442,7 +537,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   // at the edge's q4 against 2,833 with a q11 twin); /lwe/ask.js stays served.
   {
     file: "lwe/ask.js",
-    kind: "script",
+    kind: "module",
     marker: "lwe-q",
     base: "ask",
     scope: "page",
@@ -459,14 +554,14 @@ export const assetBase = (a: ClientAsset): string => a.base ?? stemOf(a.file);
 export const assetExt = (a: ClientAsset): string => extOf(a.file);
 // The staged path the mangler and the edges use, relative to the staged root.
 export const stagedPath = (a: ClientAsset): string => `public/${a.file}`;
-// The readable twin a minified asset ships beside: nav.js -> nav.src.js.
+// The readable twin's served path: nav.js -> nav.src.js, luna.css -> luna.src.css.
 export const twinOf = (a: ClientAsset): string | null => (a.kind === "static" ? null : a.file.replace(/\.(js|css)$/, ".src.$1"));
 
 const isScript = (a: ClientAsset): boolean => a.kind === "script" || a.kind === "module";
 
 // ── projections ──────────────────────────────────────────────────────────────
 
-export const clientSourceFile = (file: string): string => `src/client/${file === "garage/pretext.lib.js" ? file : file.replace(/\.js$/, ".ts")}`;
+export const clientSourceFile = (file: string): string => `src/client/${file.replace(/\.js$/, ".ts")}`;
 
 export type ScriptRow = { file: string; twin: string; marker: string; module: boolean };
 
@@ -485,19 +580,28 @@ export const contentHashedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSET
 export const shellRankedFiles = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Set<string> =>
   new Set(assets.filter((a) => a.scope === "shell").map(stagedPath));
 
-// perf-budget: the assets with an envelope, the declared gap, and every twin.
+// perf-budget: the assets with an envelope, and the declared gap.
 export const budgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ file: string; envelope: Envelope }> =>
   assets.flatMap((a) => (a.budget === "unbudgeted" ? [] : [{ file: a.file, envelope: a.budget }]));
 // Minified assets nobody has typed an envelope for. A static asset has no
 // minified form to budget, so it is not part of the gap.
 export const unbudgetedAssets = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] =>
   assets.filter((a) => a.budget === "unbudgeted" && a.kind !== "static").map((a) => a.file);
-export const readableTwins = (assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] => assets.flatMap((a) => twinOf(a) ?? []);
+// Where step 3 leaves a script's type-erased source, the minifier's input, for
+// bun run minify:pick and the tests that replay a pick. It sits outside
+// .build/public because nothing serves it: a script's readable twin is its .ts
+// file, which the Worker redirects to on GitHub (src/worker/lib/repo-twins.ts).
+// The build's whole-tree passes (the custom-property mangler, the class-name
+// census) skip this directory, because rewriting it would change the bytes a
+// pick's freshness digest is checked against.
+export const MINIFY_INPUT_DIR = "minify-input";
+export const minifyInput = (file: string): string => `.build/${MINIFY_INPUT_DIR}/${file}`;
 
-// The route oracle: each script's readable twin serves, and still carries the
-// marker the build holds the minified copy to.
-export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number; ct: string[]; marker: string }> =>
-  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 200, ct: ["text/javascript", "application/javascript"], marker: r.marker }));
+// The route oracle: each script's readable twin answers with the redirect to its
+// .ts file. The Location names the deployed commit, so the Worker's contract test
+// (contract-repo-twins-are-the-files-the-build-stopped-shipping) holds the URL.
+export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): Array<{ path: string; status: number }> =>
+  minifiedScripts(assets).map((r) => ({ path: r.twin, status: 302 }));
 
 // ── checks ───────────────────────────────────────────────────────────────────
 
@@ -510,7 +614,7 @@ export const twinOracleRows = (assets: readonly ClientAsset[] = CLIENT_ASSETS): 
 export function clientScriptProblems(srcClientFiles: readonly string[], assets: readonly ClientAsset[] = CLIENT_ASSETS): string[] {
   const rows = new Map(minifiedScripts(assets).map((r) => [clientSourceFile(r.file).slice("src/client/".length), r.marker]));
   const problems: string[] = [];
-  const missing = srcClientFiles.filter((f) => /\.(?:js|ts)$/.test(f) && !f.endsWith(".d.ts") && f !== "sw.ts" && !rows.has(f));
+  const missing = srcClientFiles.filter((f) => /\.(?:js|ts)$/.test(f) && !f.endsWith(".d.ts") && f !== "sw.ts" && !inTestsDir(f) && !rows.has(f));
   if (missing.length)
     problems.push(`${missing.join(", ")} in src/client but not in the client asset registry, so it would ship unminified with no twin and no marker tripwire`);
   const unmarked = [...rows].filter(([, marker]) => !marker).map(([file]) => file);
@@ -551,13 +655,16 @@ export function hashOrder(assets: readonly ClientAsset[] = CLIENT_ASSETS): Clien
   for (const dep of assets) {
     for (const path of dep.loadedBy) {
       const dependent = byStaged.get(path);
-      if (dependent) waitsFor.get(dependent)!.add(dep);
+      if (!dependent) continue;
+      const waits = waitsFor.get(dependent);
+      if (waits === undefined) throw new Error(`hashOrder: ${stagedPath(dependent)} has no waitsFor entry`);
+      waits.add(dep);
     }
   }
   const order: ClientAsset[] = [];
   const done = new Set<ClientAsset>();
   while (order.length < assets.length) {
-    const next = assets.find((a) => !done.has(a) && [...waitsFor.get(a)!].every((d) => done.has(d)));
+    const next = assets.find((a) => !done.has(a) && [...(waitsFor.get(a) ?? [])].every((d) => done.has(d)));
     if (!next) {
       const stuck = assets.filter((a) => !done.has(a)).map((a) => a.file);
       throw new Error(`client assets: a dependency cycle among ${stuck.join(", ")}; a content hash cannot name bytes that contain it`);
@@ -577,7 +684,7 @@ const QUOTE = "([\"'`])";
 // skips it before running a pattern. Keep the two functions together; a new
 // loader shape whose pattern can match without one of these must widen this.
 export function loaderNeedles(a: ClientAsset, loader: Loader): string[] {
-  return loader.via === "import" && loader.also?.length ? [`/${a.file}`, ...loader.also] : [`/${a.file}`];
+  return (loader.via === "import" || loader.via === "after") && loader.also?.length ? [`/${a.file}`, ...loader.also] : [`/${a.file}`];
 }
 
 // The rewrites that point one loader shape at `to`, as [pattern, replacement].
@@ -602,7 +709,9 @@ export function loaderRewrites(a: ClientAsset, loader: Loader, to: string): Arra
       return [[new RegExp(`${QUOTE}${esc(path)}${esc(loader.query)}\\1`, "g"), `$1${to}$1`]];
     case "fetch":
       return [[new RegExp(`fetch\\(${QUOTE}${esc(path)}\\1\\)`, "g"), `fetch($1${to}$1)`]];
-    case "after":
-      return [[new RegExp(`(${loader.prefix})${QUOTE}${esc(path)}\\2`, "g"), `$1$2${to}$2`]];
+    case "after": {
+      const spec = loader.also?.length ? `(?:${[path, ...loader.also].map(esc).join("|")})` : esc(path);
+      return [[new RegExp(`(${loader.prefix})${QUOTE}${spec}\\2`, "g"), `$1$2${to}$2`]];
+    }
   }
 }

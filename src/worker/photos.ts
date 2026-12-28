@@ -2,16 +2,20 @@
 // /images/full, the curated and album pools, /photos and the album pages,
 // /photos/query.json, and the image manifest and sitemap.
 
-import { cachedRender } from "./lib/cache.ts";
+import { cachedRender, shouldUseWorkersCache } from "./lib/cache.ts";
 import { PHOTO_QUERY_LIMITS, clampParam } from "./lib/api-limits.ts";
-import { EMPTY, html, joinHtml, unsafeHtml, type Html } from "./lib/html.ts";
-import { asScalarText } from "./lib/parse.ts";
+import { EMPTY, html, joinHtml, unsafeHtml } from "./lib/html.ts";
+import type { Html } from "./lib/html.ts";
+import { asNumber, asRecord, asScalarText, asText } from "./lib/parse.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { ARCHIVE_VERSION } from "./lib/const.ts";
 import { errorResp, esc, publicJsonResponse } from "./lib/http.ts";
 import { compareCodepoints, queryTerms } from "./lib/text.ts";
-import { buildPhotoSearchIndex, decodePhotoSearchIndex, rankPhotoRows, rowsOf, type PhotoSearchIndex } from "./lib/photo-search.ts";
-import { ALBUMS, albumPath, type Album } from "./albums.ts";
+import { buildPhotoSearchIndex, decodePhotoSearchIndex, rankPhotoRows, rowsOf } from "./lib/photo-search.ts";
+import type { PhotoSearchIndex } from "./lib/photo-search.ts";
+import { ALBUMS, albumPath } from "./albums.ts";
+import type { Album } from "./albums.ts";
+import { CACHEABLE_PATHS } from "./routes.ts";
 // the photo pool, as BUILD INPUTS: photo-index.json (which photos exist — full
 // R2 key, byte size, upload date; written by add-photos.sh at upload time) and
 // hashes.json (the content-hash map the /i/ URLs are minted from). esbuild
@@ -98,8 +102,8 @@ export async function servePhotoFromR2(request, env, ctx) {
   // A JPEG original that moved to JPEG XL keeps its old URL as a redirect, so
   // links from before the move (search engines, the sitemap, other sites) land
   // on the same photo. The index answers from module memory; the head() below
-  // covers the window when migrate-originals.ts has deleted a JPEG and the
-  // deploy recording its .jxl hasn't shipped yet, and costs a subrequest only
+  // covers the window when a JPEG has been deleted from R2 and the deploy
+  // recording its .jxl hasn't shipped yet, and costs a subrequest only
   // on a miss.
   const recorded = MOVED_JPEGS.get(key);
   if (recorded) return movedTo(url, recorded);
@@ -113,9 +117,17 @@ export async function servePhotoFromR2(request, env, ctx) {
   // because an original is never overwritten in place (a new upload is a new
   // filename), NOT because the URL is content-addressed. Range and conditional requests
   // bypass the cache because they need R2's range/onlyIf handling and must not
-  // populate a full-body entry. x-photo-cache: hit|miss proved this layer works
-  // and keeps proving it on every request.
+  // populate a full-body entry.
+  //
+  // x-photo-cache: hit|miss reports this tier, and only on a response Workers
+  // Cache won't keep (gotcha 100). Workers Cache sits in front of the Worker and
+  // stores this route's whole response, so a header stamped on a clean-URL GET
+  // repeats on every front-tier HIT until eviction: on 2026-10-24, 4 of 13
+  // sampled originals answered `miss` from a HIT with age 500+ s. Audit this
+  // tier with a query string (`?probe=1`), which skips Workers Cache and maps to
+  // the same caches.default key below.
   const cacheable = request.method === "GET" && !range && !ifNoneMatch;
+  const marksTier = cacheable && !shouldUseWorkersCache(request, CACHEABLE_PATHS, url);
   const cache = caches.default;
   // Version-scoped Cache API key. The public URL stays clean (/images/full/<stem>),
   // but the caches.default entry is stored under ?av=ARCHIVE_VERSION. Cloudflare's
@@ -128,7 +140,7 @@ export async function servePhotoFromR2(request, env, ctx) {
     const hit = await cache.match(cacheKey);
     if (hit) {
       const r = new Response(hit.body, hit);
-      r.headers.set("x-photo-cache", "hit");
+      if (marksTier) r.headers.set("x-photo-cache", "hit");
       return r;
     }
   }
@@ -185,9 +197,10 @@ export async function servePhotoFromR2(request, env, ctx) {
   const resp = new Response(obj.body, { status: 200, headers });
   if (cacheable && ctx) {
     // store a clean clone (no x-photo-cache marker) for future hits, then mark
-    // THIS response a miss. resp.clone() tees the R2 stream to both consumers.
+    // this response a miss where the mark can't go stale. resp.clone() tees the
+    // R2 stream to both consumers.
     ctx.waitUntil(cache.put(cacheKey, resp.clone()));
-    resp.headers.set("x-photo-cache", "miss");
+    if (marksTier) resp.headers.set("x-photo-cache", "miss");
   }
   return resp;
 }
@@ -226,8 +239,8 @@ export async function servePhotoFromR2(request, env, ctx) {
 //   thumb_xs     200px AVIF, the DPR-1 candidate
 //   thumb_small  400px AVIF, DPR-2, and the plain src every tile carries
 //   thumb_avif   600px AVIF, DPR-3
-//   thumb_jpg    600px JPG, which the grid never emits — it is what /photos
-//                renders, and the target of index.html's AVIF decode repair
+//   thumb_jpg    600px JPG, the gallery's no-script fallback and the target
+//                of both grids' AVIF decode repair
 //
 // AVIF decode failures are still real (Kitesurf, 2026-08-12) and are handled by
 // the recovery listener in index.html rather than by a second candidate here.
@@ -268,6 +281,7 @@ export function derivePhotoPool(index: PhotoIndexMap, hashes: ThumbHashMap) {
 }
 
 export const PHOTO_POOL = derivePhotoPool(photoIndex, thumbHashes);
+const manifestByStem = new Map(PHOTO_POOL.map((photo) => [photo.stem, photo]));
 
 // The pool the homepage draws from and /photos lists: everything that is NOT in
 // an album. Album photos stay in PHOTO_POOL (the manifest, the query utility and
@@ -354,7 +368,8 @@ export function _resetPhotoCaches() {
   _altMap = undefined;
   _thumbHashes = undefined;
   _histograms = undefined;
-  _photoJson.clear();
+  _photoMetadata = undefined;
+  _photoSemantics = undefined;
   _photoSearch = undefined;
 }
 
@@ -400,20 +415,80 @@ const PHOTO_PUBLIC_FIELDS = [
 // immutable for a Worker version, and queryPhotos used to fetch and parse both
 // on every request. Memoised per isolate like _altMap, with one difference: only a
 // successful read is kept, so a transient ASSETS failure costs one request its
-// answer instead of pinning an empty archive to the isolate.
-const _photoJson = new Map<string, unknown>();
+// answer instead of pinning an empty archive to the isolate. A metadata.json
+// that parses to the wrong shape is a build bug, not a failed read: the build
+// refuses to ship one (photoIndexProblem), so the read below trusts the file.
+// Checking all 165 records again on each isolate's first read, as #2346 did,
+// took /photos/query.json?q=red+car from about 14.3 to 16.6 ms on CI's CPU gate
+// (medians of main's runs, 2026-12-26).
+type PhotoSemantics = Record<string, { terms?: unknown }>;
+let _photoMetadata: PhotoIndexMap | undefined;
+let _photoSemantics: PhotoSemantics | undefined;
 
-async function getStaticPhotoJson<T>(env, path, fallback: T): Promise<T> {
-  if (_photoJson.has(path)) return _photoJson.get(path) as T;
+async function readStaticPhotoJson(env, path: string): Promise<unknown> {
   try {
     const r = await env.ASSETS.fetch(`https://assets.local/${path}`);
-    if (!r.ok) return fallback;
-    const value = (await r.json()) as T;
-    _photoJson.set(path, value);
-    return value;
+    return r.ok ? await r.json() : undefined;
   } catch {
-    return fallback;
+    return undefined;
   }
+}
+
+const isNullableText = (v: unknown) => v === undefined || v === null || v === "" || asText(v) !== null;
+const isNullableScalar = (v: unknown) => isNullableText(v) || asNumber(v) !== null;
+
+/** The first field of a metadata.json record that PhotoRecord doesn't allow ("" for a record that isn't an object), or null if it fits. */
+function photoRecordProblem(value: unknown): string | null {
+  const r = asRecord(value);
+  if (r === null) return "";
+  if (r.full !== undefined && !isNullableText(r.full)) return "full";
+  if (r.size !== undefined && asNumber(r.size) === null) return "size";
+  for (const field of ["uploaded", "album", "heif"]) if (!isNullableText(r[field])) return field;
+  for (const field of ["camera", "lens", "film", "date"]) if (!isNullableScalar(r[field])) return field;
+  const recipe = r.recipe === undefined ? {} : asRecord(r.recipe);
+  if (recipe === null) return "recipe";
+  for (const key in recipe) {
+    const v = recipe[key];
+    if (v === undefined || !(isNullableScalar(v) || v === true || v === false)) return `recipe.${key}`;
+  }
+  return null;
+}
+
+/**
+ * Why this isn't a metadata.json index, naming the photo and field, or null if it is one.
+ * Only the build calls this (tools/build/photos.ts), on the file it is about to ship.
+ */
+export function photoIndexProblem(value: unknown): string | null {
+  const r = asRecord(value);
+  if (r === null) return "metadata.json is not an object of records";
+  for (const stem in r) {
+    const record = r[stem];
+    const field = photoRecordProblem(record);
+    if (field === "") return `metadata.json: ${stem} is not an object, got ${JSON.stringify(record)}`;
+    if (field !== null)
+      return `metadata.json: ${stem} has a ${field} PhotoRecord doesn't allow, got ${JSON.stringify(record)}; fix the photo pipeline that wrote it`;
+  }
+  return null;
+}
+
+function isPhotoSemantics(value: unknown): value is PhotoSemantics {
+  const r = asRecord(value);
+  return r !== null && Object.values(r).every((entry) => asRecord(entry) !== null);
+}
+
+async function readPhotoMetadata(env): Promise<PhotoIndexMap> {
+  if (_photoMetadata) return _photoMetadata;
+  const value = await readStaticPhotoJson(env, "images/metadata.json");
+  if (value === undefined) return {};
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the build ran photoIndexProblem on this same file and ships none that fails it
+  return (_photoMetadata = value as PhotoIndexMap);
+}
+
+async function readPhotoSemantics(env): Promise<PhotoSemantics | null> {
+  if (_photoSemantics) return _photoSemantics;
+  const value = await readStaticPhotoJson(env, "images/semantics.json");
+  if (!isPhotoSemantics(value)) return null;
+  return (_photoSemantics = value);
 }
 
 function photoMetadata(record) {
@@ -423,7 +498,7 @@ function photoMetadata(record) {
 // ── ranking ───────────────────────────────────────────────────────────────
 // The ranker and its index live in lib/photo-search.ts. build.ts bakes the
 // index into /images/photo-search.bin; this decodes it once per isolate and,
-// like _photoJson, keeps only a successful read. null where no baked file
+// like _photoMetadata, keeps only a successful read. null where no baked file
 // exists (local dev, the contract fixtures), and queryPhotos then builds the
 // same index from the JSON it read.
 let _photoSearch: PhotoSearchIndex | undefined;
@@ -440,95 +515,77 @@ async function getPhotoSearchIndex(env): Promise<PhotoSearchIndex | null> {
   }
 }
 
+const photoDate = (record: PhotoRecord) =>
+  String(record.date || "")
+    .slice(0, 10)
+    .replaceAll(":", "-");
+
+function normalizePhotoQuery(options: PhotoQueryOptions) {
+  const { textMax, dateMax } = PHOTO_QUERY_LIMITS;
+  const bounded = (value: PhotoQueryValue | undefined, max: number) =>
+    String(value || "")
+      .trim()
+      .slice(0, max);
+  const text = (value?: PhotoQueryValue) => bounded(value, textMax).toLowerCase();
+  return {
+    q: text(options.q),
+    camera: text(options.camera),
+    lens: text(options.lens),
+    film: text(options.film),
+    recipe: text(options.recipe),
+    from: bounded(options.from, dateMax),
+    to: bounded(options.to, dateMax),
+  };
+}
+
+function matchesField(value: PhotoQueryValue | undefined, filter: string) {
+  return (
+    !filter ||
+    String(value || "")
+      .toLowerCase()
+      .includes(filter)
+  );
+}
+
+// Every structured filter must match. Only free text participates in ranking.
+function matchesPhoto(record: PhotoRecord, { camera, lens, film, recipe, from, to }: ReturnType<typeof normalizePhotoQuery>) {
+  if (!matchesField(record.camera, camera) || !matchesField(record.lens, lens) || !matchesField(record.film, film)) return false;
+  if (recipe) {
+    const card = Object.entries(record.recipe || {})
+      .map(([k, v]) => `${k}: ${asScalarText(v)}`)
+      .join("\n")
+      .toLowerCase();
+    if (!card.includes(recipe)) return false;
+  }
+  if (!from && !to) return true;
+  const date = photoDate(record);
+  if (from && date < from) return false;
+  if (to && date > to) return false;
+  return true;
+}
+
 // Shared photo query used by /photos/query.json and the site MCP tool. GPS and
 // other unlisted EXIF fields never cross this boundary, even if the source
 // metadata grows later.
 export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = null) {
-  const { textMax, dateMax } = PHOTO_QUERY_LIMITS;
-  const q = String(options.q || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const camera = String(options.camera || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const lens = String(options.lens || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const film = String(options.film || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  // `recipe` matches anywhere in the derived card ("DR400", "Acros", "+2 Red"),
-  // so one param answers "which shots used this look?" without a client-side scan.
-  const recipe = String(options.recipe || "")
-    .trim()
-    .slice(0, textMax)
-    .toLowerCase();
-  const from = String(options.from || "")
-    .trim()
-    .slice(0, dateMax);
-  const to = String(options.to || "")
-    .trim()
-    .slice(0, dateMax);
+  const query = normalizePhotoQuery(options);
+  const { q } = query;
   const limit = clampParam(options.limit, PHOTO_QUERY_LIMITS.limitDefault, PHOTO_QUERY_LIMITS.limitMax);
   const offset = clampParam(options.offset, 0, PHOTO_QUERY_LIMITS.offsetMax, 0);
   const [metadata, altMap, hashes, semantics, bakedIndex] = await Promise.all([
-    getStaticPhotoJson<Record<string, PhotoRecord>>(env, "images/metadata.json", {}),
+    readPhotoMetadata(env),
     getAltMap(env),
     getThumbHashes(env),
-    getStaticPhotoJson<Record<string, { terms?: unknown }> | null>(env, "images/semantics.json", null),
+    readPhotoSemantics(env),
     q ? getPhotoSearchIndex(env) : null,
   ]);
-  const manifestByStem = new Map(PHOTO_POOL.map((photo) => [photo.stem, photo]));
 
-  // The structured parameters are FILTERS and stay exact — a caller asking for
-  // lens "XF27mm" wants that lens, not the closest thing to it. Only `q` is
-  // ranked. Mixing the two would make a filter negotiable, which is the one
-  // property a filter has.
-  const kept = Object.entries(metadata || {}).filter(([, record]) => {
-    if (
-      camera &&
-      !String(record.camera || "")
-        .toLowerCase()
-        .includes(camera)
-    )
-      return false;
-    if (
-      lens &&
-      !String(record.lens || "")
-        .toLowerCase()
-        .includes(lens)
-    )
-      return false;
-    if (
-      film &&
-      !String(record.film || "")
-        .toLowerCase()
-        .includes(film)
-    )
-      return false;
-    if (recipe) {
-      const card = Object.entries(record.recipe || {})
-        .map(([k, v]) => `${k}: ${asScalarText(v)}`)
-        .join("\n")
-        .toLowerCase();
-      if (!card.includes(recipe)) return false;
-    }
-    const date = String(record.date || "")
-      .slice(0, 10)
-      .replaceAll(":", "-");
-    if (from && date < from) return false;
-    if (to && date > to) return false;
-    return true;
-  });
-
+  const kept = Object.entries(metadata || {}).filter(([, record]) => matchesPhoto(record, query));
   const { terms: queryTermList, dropped } = queryTerms(q);
-  let ranked = kept.map(([stem, record]) => ({ stem, record, scored: null }));
+  type Score = Omit<ReturnType<typeof rankPhotoRows>["scored"][number], "stem">;
+  let ranked: { stem: string; record: PhotoRecord; date: string; scored?: Score }[];
   let mode = "filters-only";
-  let common = [];
+  let common: string[] = [];
 
   if (q) {
     const index = bakedIndex ?? buildPhotoSearchIndex(metadata || {}, altMap, semantics);
@@ -544,7 +601,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
       ),
     );
     common = suppressed;
-    const scoredRows = scored.map(({ stem, ...score }) => ({ stem, record: metadata[stem], scored: score }));
+    const scoredRows = scored.map(({ stem, ...score }) => ({ stem, record: metadata[stem], date: photoDate(metadata[stem]), scored: score }));
     // Prefer photos that answer the WHOLE query. Falling straight to a bag of
     // terms would let one strong field on one term outrank a photo that matched
     // every term, which is how "classic chrome bridge" returns chrome bumpers.
@@ -557,19 +614,15 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
     // fact nothing matched at all — a caller deciding whether to broaden its
     // query needs those two apart.
     mode = !queryTermList.length ? "no-terms" : full.length ? "all-terms" : scoredRows.length ? "partial" : "no-match";
+  } else {
+    ranked = kept.map(([stem, record]) => ({ stem, record, date: photoDate(record) }));
   }
 
   // Score first, then newest, then stem. The old ordering was stem-alphabetical,
   // which is filename order — stable, and meaningless to a reader.
-  const dateOf = (record) =>
-    String(record.date || "")
-      .slice(0, 10)
-      .replaceAll(":", "-");
-  ranked.sort(
-    (a, b) => (b.scored?.score || 0) - (a.scored?.score || 0) || compareCodepoints(dateOf(b.record), dateOf(a.record)) || compareCodepoints(a.stem, b.stem),
-  );
+  ranked.sort((a, b) => (b.scored?.score || 0) - (a.scored?.score || 0) || compareCodepoints(b.date, a.date) || compareCodepoints(a.stem, b.stem));
 
-  const rows = ranked.map(({ stem, record, scored }) => {
+  const photos = ranked.slice(offset, offset + limit).map(({ stem, record, scored }) => {
     const manifestPhoto = manifestByStem.get(stem);
     const hash = hashes?.[stem] || {};
     const row: {
@@ -611,14 +664,14 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
   ranking.semantic = Boolean(semantics);
 
   return {
-    query: { q, camera, lens, film, recipe, from, to },
+    query,
     // How the result set was arrived at, so a caller can tell a precise answer
     // from a best-effort one without guessing from the scores.
     ranking,
-    total: rows.length,
+    total: ranked.length,
     offset,
     limit,
-    photos: rows.slice(offset, offset + limit),
+    photos,
   };
 }
 
@@ -633,7 +686,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
 // archive outgrows the second one. Facets are also the one question where the
 // public-field projection doesn't apply: these are counts, not records.
 export async function photoFacets(env) {
-  const metadata = await getStaticPhotoJson<Record<string, PhotoRecord>>(env, "images/metadata.json", {});
+  const metadata = await readPhotoMetadata(env);
   const tally = { camera: new Map(), lens: new Map(), film: new Map(), year: new Map() };
   const bump = (map, key) => {
     if (key) map.set(key, (map.get(key) || 0) + 1);
@@ -648,6 +701,17 @@ export async function photoFacets(env) {
   // Counts descending, then name, so a redraw of the same archive is byte-identical.
   const rank = (map) => [...map.entries()].sort((a, b) => b[1] - a[1] || compareCodepoints(a[0], b[0])).map(([name, count]) => ({ name, count }));
   return { total: records.length, camera: rank(tally.camera), lens: rank(tally.lens), film: rank(tally.film), year: rank(tally.year) };
+}
+
+// How many photos are published: what queryPhotos with no filters reports as
+// `total`, read from the same metadata.json, and 0 when it can't be read, as there.
+// /finger's overview shows only this count, and asking queryPhotos for it also
+// loaded alt, hashes and semantics and built every row: 7.4 ms cold in Node
+// against 1.1 ms for this (median of 9 fresh processes each, Response warmed
+// first since workerd implements it natively, 2026-12-07).
+export async function photoCount(env): Promise<number> {
+  const metadata = await readPhotoMetadata(env);
+  return Object.keys(metadata || {}).length;
 }
 
 export async function handlePhotoQuery(request, env, ctx, url = new URL(request.url)) {
@@ -671,7 +735,7 @@ export async function handlePhotoQuery(request, env, ctx, url = new URL(request.
 
 // /images/manifest.json is BUILD OUTPUT since 2026-09-26: build.ts step 1e stages
 // these bytes and the text-twin step writes their q11 twin, so the route serves
-// them through servePrecompressedText. Rendered per request, the edge compressed
+// them through servePrecompressedAsset. Rendered per request, the edge compressed
 // them on the fly: 13,082 B on the wire against 9,803 at q11 (+33.4%), measured
 // in production the day this moved. The inputs are the bundled pool alone, which
 // only a deploy can change, so nothing about the body was ever per-request.
@@ -749,62 +813,41 @@ export function handleImagesManifest() {
 // has; derivePhotoPool never emits a row without one.
 const fullUrl = (key: string | undefined) => `/images/full/${encodeURIComponent(key ?? "").replace(/%2F/g, "/")}`;
 
-// One tile: the 400px AVIF over the 600px JPG, opening the SOOC JPEG. `extra`
-// is the album page's per-tile format links; it sits OUTSIDE the anchor because
-// an <a> inside an <a> is invalid HTML and the parser hoists it out (gotcha 8).
-// Built with the `html` tag, so every interpolation is escaped by construction
-// and the album page below opens no unescaped door at all.
-//
-// The first EAGER_TILES load with the page. Every later tile names its URLs in
-// data-srcset and data-src, so the browser has nothing to fetch until
-// GALLERY_DEFER swaps them in as the tile nears the screen. Both halves of the
-// <picture> are deferred: with only the <img> deferred, the browser still picks
-// the AVIF <source> and fetches it at once. A <noscript> twin keeps every photo
-// for a reader without JavaScript.
-//
-// This replaced loading="lazy" on 2026-10-07. Chrome resolves lazy images
-// within about 1,250 px of the screen on a fast link, so a desktop visit to
-// /photos fetched 47 tiles (563 KB) where 12 were meant to be eager.
-const EAGER_TILES = 12;
+// The first twelve expose URLs at parse time. Later tiles remain URL-deferred
+// until the scroller observer reaches them; native lazy loading alone fetched
+// 47 tiles on a desktop visit (2026-10-07). The first image stays eager with
+// its existing 400px candidate. The others use automatic sizes, which requires
+// lazy loading, inside that explicit URL boundary. All reuse the existing
+// 200/400/600px tiers in both the fluid sheet and the filmstrip.
+const INITIAL_TILES = 12;
 function renderTile(p, altMap, i: number, extra: Html = EMPTY): Html {
   const alt = (altMap && altMap[p.stem]) || p.stem;
-  const picture =
-    i < EAGER_TILES
-      ? html`<picture>
-<source type="image/avif" srcset="${p.thumb_small}">
-<img src="${p.thumb_jpg}" alt="${alt}" width="400" height="400" decoding="async">
-</picture>`
-      : html`<picture data-defer>
-<source type="image/avif" data-srcset="${p.thumb_small}">
-<img data-src="${p.thumb_jpg}" alt="${alt}" width="400" height="400" decoding="async">
-</picture><noscript><picture>
+  const candidates = [p.thumb_xs ? `${p.thumb_xs} 200w` : "", `${p.thumb_small} 400w`, `${p.thumb_avif} 600w`].filter(Boolean).join(", ");
+  const priority = i === 0 ? html` fetchpriority="high"` : i < 6 ? EMPTY : html` fetchpriority="low"`;
+  const image =
+    i < INITIAL_TILES
+      ? html`<img data-gallery src="${p.thumb_small}" srcset="${i === 0 ? `${p.thumb_small} 400w` : candidates}" sizes="${i === 0 ? "400px" : "auto, 400px"}" data-photo-jpg="${p.thumb_jpg}"${i === 0 ? html` data-photo-avif="${p.thumb_avif}"` : EMPTY} alt="${alt}" width="400" height="400" loading="${i === 0 ? "eager" : "lazy"}"${priority} decoding="async">`
+      : html`<img data-gallery data-defer data-src="${p.thumb_small}" data-srcset="${candidates}" sizes="auto, 400px" data-photo-jpg="${p.thumb_jpg}" alt="${alt}" width="400" height="400" loading="lazy"${priority} decoding="async">`;
+  const noScript = html`<noscript><picture>
 <source type="image/avif" srcset="${p.thumb_small}">
 <img src="${p.thumb_jpg}" alt="${alt}" width="400" height="400" loading="lazy" decoding="async">
 </picture></noscript>`;
   return html`<div class="ph">
 <a class="ph-open" href="${fullUrl(p.full)}">
-${picture}
+${image}${noScript}
 </a>
 <span class="ph-name">${p.stem}</span>${extra}
 </div>`;
 }
 
-// Swaps a deferred tile's URLs in once it comes within a quarter of a screen of
-// view. It starts one frame after first paint, so it never delays it.
-//
-// The root is the sheet's scrolling ancestor. Luna pages scroll inside
-// `.window > .content`, and a rootMargin only enlarges the root: with the
-// viewport as root, the scroller still clips each tile to its visible area, and
-// the quarter-screen lead would shrink to nothing. `body` and `html` are skipped,
-// because their overflow can propagate to the viewport, and observing against
-// them would count every tile as in view.
-//
-// Without JavaScript the deferred <picture> is hidden and its <noscript> twin
-// shows. The 25% margin is the cheapest that left no tile empty while scrolling
-// at 1,000 and 2,000 px/s, measured across 0, 25, 50 and 100% in the build-off
-// merge (buildoff/merge, 44e6c344) and again on this sheet.
-// A static `html` literal: it interpolates nothing, so it opens no unescaped door.
-const GALLERY_DEFER = html`<noscript><style>picture[data-defer]{display:none}</style></noscript><script>requestAnimationFrame(()=>setTimeout(()=>{let r=document.querySelector(".sheet");while((r=r.parentElement)&&r!==document.body&&!/auto|scroll/.test(getComputedStyle(r).overflowY));if(r===document.body)r=null;const o=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){const p=e.target;for(const s of p.querySelectorAll("[data-srcset]"))s.srcset=s.dataset.srcset;const i=p.querySelector("img");i.src=i.dataset.src;o.unobserve(p)}},{root:r,rootMargin:"25%"});for(const p of document.querySelectorAll("picture[data-defer]"))o.observe(p)}))</script>`;
+// Installed in the head so a failed initial image cannot beat its recovery
+// listener. A failed JPEG cannot loop because the recovery target is consumed.
+const GALLERY_RECOVERY = html`<script>document.addEventListener("error",e=>{const i=e.target;if(!(i instanceof HTMLImageElement)||!i.dataset.photoJpg)return;const jpg=i.dataset.photoJpg;delete i.dataset.photoJpg;i.removeAttribute("srcset");i.removeAttribute("data-srcset");i.src=jpg},true)</script>`;
+
+// The observer follows the internal window scroller and gives the next tiles
+// a quarter-screen lead, the margin measured in the gallery build-off.
+// A viewport root cannot enlarge the scroller's clip, so its lead was zero.
+const GALLERY_DEFER = html`<noscript><style>img[data-gallery]{display:none}</style></noscript><script>requestAnimationFrame(()=>setTimeout(()=>{let r=document.querySelector(".sheet");while((r=r.parentElement)&&r!==document.body&&!/auto|scroll/.test(getComputedStyle(r).overflowY));if(r===document.body)r=null;const o=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){const i=e.target;if(i.dataset.srcset)i.srcset=i.dataset.srcset;i.src=i.dataset.src;o.unobserve(i)}},{root:r,rootMargin:"25%"});for(const i of document.querySelectorAll("img[data-defer]"))o.observe(i)}))</script>`;
 
 const SHEET_CSS = `/*min*/
   h1 { font-size: 18pt; }
@@ -815,6 +858,8 @@ const SHEET_CSS = `/*min*/
   }
   .ph {
   display: block; text-align: center;
+  }
+  .ph:nth-child(n+13) {
   content-visibility: auto; contain-intrinsic-size: auto 190px;
   }
   .ph-open { display: block; text-decoration: none; }
@@ -870,10 +915,10 @@ const VIEW_CSS = `/*min*/
   .window:has(>.axp-tasks):has(>.ph-menubar) { grid-template-rows: auto auto auto minmax(0, 1fr); }
   .window:has(>.axp-tasks):has(>.ph-menubar) > .ph-menubar { grid-column: 1 / -1; }
   .window:has(>.axp-tasks):has(>.ph-menubar) > .axp-tasks,
-  .window:has(>.axp-tasks):has(>.ph-menubar) > .content,
-  .window:has(>.axp-tasks):has(>.ph-menubar) > .axp-resize { grid-row: 4; }
+  .window:has(>.axp-tasks):has(>.ph-menubar) > .content { grid-row: 4; }
   #ph-view { border: 0; background: none; font: inherit; color: var(--ink); padding: 1px 7px; cursor: default; }
-  #ph-view:hover, #ph-view:focus-visible, #ph-view[aria-expanded="true"] { background: var(--selection); color: var(--selection-text); outline: 0; }
+  /* the transparent outline shows only in High Contrast, which strips the selection background */
+  #ph-view:hover, #ph-view:focus-visible, #ph-view[aria-expanded="true"] { background: var(--selection); color: var(--selection-text); outline: 1px solid transparent; outline-offset: -1px; }
   .ph-drop { position: fixed; inset: auto; margin: 0; padding: 2px; min-width: 140px; background: var(--face-light); border: 1px solid var(--darkshadow); box-shadow: var(--shadow-tip); font: 11px/1.5 var(--font-ui); }
   .ph-drop button { display: flex; align-items: center; width: 100%; padding: 2px 20px 2px 0; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: default; }
   .ph-drop button::before { content: ""; flex: 0 0 20px; text-align: center; font-size: 7px; }
@@ -907,13 +952,12 @@ const VIEW_CSS = `/*min*/
   @media (max-width: 640px) { .ph-film { grid-template-columns: minmax(0, 1fr); } }
 
   .ph-list { overflow-x: auto; margin: 8px 0 16px; border: 1px solid var(--slate-80); background: var(--paper); }
+  .ph-list caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ph-list table { width: 100%; border-collapse: collapse; font: 11px/1.4 var(--font-ui); white-space: nowrap; }
   .ph-list th { padding: 0; font-weight: 400; text-align: left; }
   .ph-list th button { display: block; width: 100%; box-sizing: border-box; padding: 3px 6px 1px; border: 0; border-right: 1px solid var(--shadow); border-bottom: 3px solid var(--face); background: var(--grad-button); font: inherit; color: var(--ink); text-align: inherit; cursor: default; }
   .ph-list th button:hover { border-bottom-color: var(--amber-70); }
   .ph-list th button:focus-visible { outline: 1px dotted var(--ink); outline-offset: -3px; }
-  .ph-list th[aria-sort="ascending"] button::after { content: " ▴"; }
-  .ph-list th[aria-sort="descending"] button::after { content: " ▾"; }
   .ph-list th.num, .ph-list td.num { text-align: right; }
   .ph-list td { padding: 2px 6px; color: var(--ink); }
   .ph-list td.sorted { background: var(--row-alt); }
@@ -953,11 +997,12 @@ export function renderPhotosPage(photos, altMap) {
     width: 980,
     description: `All ${curated.length} photos, straight out of camera. FUJIFILM X-T50 + Leica M.`,
     menubar: VIEW_MENUBAR,
-    scripts: html`<script src="/photos-view.js" defer></script>`,
+    scripts: html`<script type="module" src="/photos-view.js"></script>`,
     // The unfurl card shows the sheet's first photo, the same one the page opens on.
     ogImage: curated[0].thumb_jpg,
     ogImageAlt: (altMap && altMap[curated[0].stem]) || curated[0].stem,
     css: SHEET_CSS + VIEW_CSS,
+    head: GALLERY_RECOVERY,
     body: unsafeHtml(`
   <h1>Photos</h1>
   <p class="lede">
@@ -1001,7 +1046,7 @@ export function renderAlbumPage(album: Album, photos, altMap) {
     members.map((p, i) => {
       // `download`: the tile opens the original in the browser, the format links
       // save it. Same-origin, so the attribute is honoured; the filename is the R2
-      // key. An original is a JPEG until migrate-originals.ts moves it to JPEG XL.
+      // key. An original is a JPEG until it moves to JPEG XL.
       const links = [html`<a href="${fullUrl(p.full)}" download>${/\.jxl$/i.test(p.full ?? "") ? "JPEG XL" : "JPEG"}</a>`];
       if (p.heif) links.push(html`<a href="${fullUrl(p.heif)}" download>HEIF</a>`);
       return renderTile(
@@ -1024,6 +1069,7 @@ export function renderAlbumPage(album: Album, photos, altMap) {
     ogImage: members[0].thumb_jpg,
     ogImageAlt: (altMap && altMap[members[0].stem]) || members[0].stem,
     css: SHEET_CSS,
+    head: GALLERY_RECOVERY,
     body: html`
   <h1>${album.title}</h1>
   <p class="lede">

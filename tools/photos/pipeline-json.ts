@@ -68,23 +68,24 @@ type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
  *  which agrees inside the BMP and disagrees past it; stems are ASCII today
  *  and this keeps the tie from ever mattering. */
 const byCodePoint = (a: string, b: string): number => {
-  const A = Array.from(a, (c) => c.codePointAt(0)!),
-    B = Array.from(b, (c) => c.codePointAt(0)!);
+  const A = Array.from(a, (c) => c.codePointAt(0) ?? 0),
+    B = Array.from(b, (c) => c.codePointAt(0) ?? 0);
   for (let i = 0; i < Math.min(A.length, B.length); i += 1) if (A[i] !== B[i]) return A[i] - B[i];
   return A.length - B.length;
 };
 
+// JSON.parse output holds exactly four scalar shapes and one object shape,
+// and a plain object is the only one whose constructor is Object.
+const isJsonObject = (value: Json): value is { [k: string]: Json } => value !== null && !Array.isArray(value) && value.constructor === Object;
+
 /** jaq -S: every object's keys sorted, recursively. */
 export function sortKeysDeep(value: Json): Json {
   if (Array.isArray(value)) return value.map(sortKeysDeep);
-  // JSON.parse output holds exactly four scalar shapes and one object shape,
-  // and a plain object is the only one whose constructor is Object.
-  if (value === null || value.constructor !== Object) return value;
-  const record = value as { [k: string]: Json };
+  if (!isJsonObject(value)) return value;
   return Object.fromEntries(
-    Object.keys(record)
+    Object.keys(value)
       .sort(byCodePoint)
-      .map((k) => [k, sortKeysDeep(record[k])]),
+      .map((k) => [k, sortKeysDeep(value[k])]),
   );
 }
 
@@ -101,8 +102,8 @@ export function jqUri(s: string): string {
   ).join("");
 }
 
-/** `jpeg` is the R2 key a JPEG original had before migrate-originals.ts moved
- *  it to JPEG XL (`full` is then the .jxl). The Worker redirects that old URL,
+/** `jpeg` is the R2 key a JPEG original had before the 2026-10 move
+ *  to JPEG XL (`full` is then the .jxl). The Worker redirects that old URL,
  *  so the key outlives the object it named. */
 export type IndexEntry = { full: string; size: number; uploaded?: string; album?: string; heif?: string; jpeg?: string };
 
@@ -172,7 +173,11 @@ export function mergeIndex(index: Record<string, IndexEntry>, entries: Record<st
     if (old?.jpeg && old.full === entry.full) row.jpeg = old.jpeg;
     merged[stem] = row;
   }
-  return sortKeysDeep(merged as Json) as Record<string, IndexEntry>;
+  // sortKeysDeep reorders keys and changes no value, so the result is merged's
+  // own shape; rebuilding it field by field would set the key order it exists
+  // to sort.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a key reorder of a Record<string, IndexEntry> that no runtime check can type without undoing the order
+  return sortKeysDeep(merged) as Record<string, IndexEntry>;
 }
 
 /** Python's json.dumps(v, sort_keys=True, separators=(",", ":")), byte for
@@ -272,11 +277,12 @@ export function hashTiers(srcDir: string, outDir: string, mapPath: string): stri
   }
   // Python crashed on a map that parsed to anything but an object of objects
   // (`.items()` on a list, `.update` on a string); refusing keeps that loud.
-  if (loaded === null || loaded.constructor !== Object) throw new Error(`${mapPath} is not a JSON object`);
-  const hashes = loaded as TierMap;
-  for (const [stem, entry] of Object.entries(hashes)) {
-    if (entry === null || (entry as Json as object).constructor !== Object) throw new Error(`${mapPath}: entry for ${stem} is not an object`);
+  if (!isJsonObject(loaded)) throw new Error(`${mapPath} is not a JSON object`);
+  for (const [stem, entry] of Object.entries(loaded)) {
+    if (!isJsonObject(entry)) throw new Error(`${mapPath}: entry for ${stem} is not an object`);
   }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- objects of objects checked above; the hash strings inside are not, because tools/tests/photo-pipeline-fixture.ts copies this file with only photo-indexes.ts beside it, so it cannot import parse.ts to narrow the fields
+  const hashes = loaded as TierMap;
 
   // The j-tier hash each histogram was computed from, snapshotted before this
   // run mutates the map. images/histograms.json is a pure function of those
@@ -303,7 +309,7 @@ export function hashTiers(srcDir: string, outDir: string, mapPath: string): stri
     if (Object.keys(entry).length) hashes[stem] = { ...hashes[stem], ...entry };
   }
 
-  fs.writeFileSync(mapPath, pyCompactJson(hashes as Json));
+  fs.writeFileSync(mapPath, pyCompactJson(hashes));
 
   // Clean up so the tree matches the map: drop the un-hashed source tiers just
   // addressed (they live in /i/ now; metadata.json, alt.json, hashes.json and
@@ -353,6 +359,11 @@ export function hashTiers(srcDir: string, outDir: string, mapPath: string): stri
   return lines;
 }
 
+const jsonObjectAt = (value: Json, where: string): { [k: string]: Json } => {
+  if (!isJsonObject(value)) throw new Error(`${where} must be a JSON object`);
+  return value;
+};
+
 /** `-` reads stdin, for the one caller that pipes curl straight in. */
 const readJson = (file: string): Json => JSON.parse(fs.readFileSync(file === "-" ? 0 : file, "utf8"));
 const flag = (args: string[], name: string): string | undefined => {
@@ -380,18 +391,20 @@ export function main(argv: string[]): number {
     case "index-merge": {
       const [indexFile] = positional;
       const entries = parseSpool(fs.readFileSync(need(args, "--entries")));
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- photo-index.json is this pipeline's own output; tools/tests/photo-pipeline-fixture.ts copies this file with only photo-indexes.ts beside it, so it cannot import parse.ts to narrow the fields
       const index = fs.existsSync(indexFile) ? (readJson(indexFile) as Record<string, IndexEntry>) : {};
       // Write beside and rename, so a failure part-way leaves the committed file
       // exactly as it was; the shell used the same .tmp then mv shape.
-      fs.writeFileSync(`${indexFile}.tmp`, pretty(mergeIndex(index, entries, need(args, "--now")) as Json));
+      fs.writeFileSync(`${indexFile}.tmp`, pretty(mergeIndex(index, entries, need(args, "--now"))));
       fs.renameSync(`${indexFile}.tmp`, indexFile);
       return 0;
     }
     case "prune": {
       const [file] = positional;
-      const record = readJson(file) as Record<string, Json>;
-      const published = readJson(need(args, "--published")) as Record<string, Json>;
-      const kept: Record<string, Json> = {};
+      const record = jsonObjectAt(readJson(file), file);
+      const publishedFile = need(args, "--published");
+      const published = jsonObjectAt(readJson(publishedFile), publishedFile);
+      const kept: { [k: string]: Json } = {};
       const dropped: string[] = [];
       // Insertion order is preserved, as jaq preserves it: this file is not -S.
       for (const [k, v] of Object.entries(record)) Object.hasOwn(published, k) ? (kept[k] = v) : dropped.push(k);
@@ -402,8 +415,9 @@ export function main(argv: string[]): number {
     }
     case "unread": {
       const [hashesFile] = positional;
-      const hashes = readJson(hashesFile) as Record<string, Json>;
-      const against = readJson(need(args, "--against")) as Record<string, Json>;
+      const hashes = jsonObjectAt(readJson(hashesFile), hashesFile);
+      const againstFile = need(args, "--against");
+      const against = jsonObjectAt(readJson(againstFile), againstFile);
       for (const k of Object.keys(hashes)
         .filter((k) => !Object.hasOwn(against, k))
         .sort(byCodePoint))
@@ -411,21 +425,26 @@ export function main(argv: string[]): number {
       return 0;
     }
     case "meta-split": {
-      const record = readJson(positional[0]) as Record<string, Record<string, unknown>>;
+      const record = jsonObjectAt(readJson(positional[0]), positional[0]);
       const dir = need(args, "--out-dir");
       fs.mkdirSync(dir, { recursive: true });
       // jaq -c's shape: compact, one trailing newline. Key order is the map's,
       // which is the order the old literal wrote them in.
-      for (const [stem, fields] of Object.entries(record)) fs.writeFileSync(path.join(dir, `${stem}.json`), `${JSON.stringify(projectExifRecord(fields))}\n`);
+      for (const [stem, fields] of Object.entries(record))
+        fs.writeFileSync(path.join(dir, `${stem}.json`), `${JSON.stringify(projectExifRecord(jsonObjectAt(fields, `${positional[0]} ${stem}`)))}\n`);
       return 0;
     }
     case "manifest-keys": {
       // `.photos[]?.full` with -r. The manifest is this site's own
       // (imagesManifestJson in src/worker/photos.ts), where `full` is the R2 object key, a string.
-      const manifest = readJson(positional[0]) as { photos?: { full?: string | null }[] };
-      for (const p of manifest.photos ?? []) {
-        const full = p?.full;
-        if (full !== undefined && full !== null) process.stdout.write(`${full}\n`);
+      const manifest = jsonObjectAt(readJson(positional[0]), positional[0]);
+      const photos = manifest.photos ?? [];
+      if (!Array.isArray(photos)) throw new Error(`${positional[0]}: photos must be an array`);
+      for (const p of photos) {
+        const full = isJsonObject(p) ? p.full : undefined;
+        if (full === undefined || full === null) continue;
+        if (isJsonObject(full) || Array.isArray(full)) throw new Error(`${positional[0]}: a photo's full must be a key, got ${JSON.stringify(full)}`);
+        process.stdout.write(`${full}\n`);
       }
       return 0;
     }
@@ -440,8 +459,10 @@ export function main(argv: string[]): number {
       return 0;
     case "checkpoint-add": {
       const [file] = positional;
-      const { rows, entry } = addCheckpoint(readJson(file) as Checkpoint[], need(args, "--slug"), need(args, "--title"), need(args, "--ymd"));
-      fs.writeFileSync(file, pyPrettyJson(rows as Json));
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checkpoints.json is bump-version.sh's own log; tools/tests/photo-pipeline-fixture.ts copies this file with only photo-indexes.ts beside it, so it cannot import parse.ts to narrow the fields
+      const logged = readJson(file) as Checkpoint[];
+      const { rows, entry } = addCheckpoint(logged, need(args, "--slug"), need(args, "--title"), need(args, "--ymd"));
+      fs.writeFileSync(file, pyPrettyJson(rows));
       process.stdout.write(`staged: v${entry.vnum} (${entry.ymd}) as ${entry.version}\n        ${entry.title}\n`);
       return 0;
     }

@@ -120,7 +120,11 @@ export function validatePageSpec(spec, context = "page", { contentField = "messa
   validateEditorial(spec.editorial, `${context}.editorial`);
   validateUnderstanding(spec.understanding, `${context}.understanding`);
 
-  for (const field of ["description", "buddyStat", "petsLine", "composeNote", "disclosure"]) {
+  if (spec.description != null) {
+    requireText(spec.description, `${context}.description`);
+    if (BANNED_PATTERNS[0][0].test(spec.description)) fail(`${context}.description`, `contains ${BANNED_PATTERNS[0][1]}`);
+  }
+  for (const field of ["buddyStat", "petsLine", "composeNote", "disclosure"]) {
     if (spec[field] != null) lintAuthorText(spec[field], `${context}.${field}`);
   }
   if (contentField === "messages") {
@@ -150,7 +154,7 @@ export function renderUnderstanding(understanding, skin) {
     .replaceAll("<", "\\u003c")
     .replaceAll("\u2028", "\\u2028")
     .replaceAll("\u2029", "\\u2029");
-  return `<script type="application/json" id="luq-data">\n${payload}\n</script>\n<script src="/quiz.js" defer></script>`;
+  return `<script type="application/json" id="luq-data">\n${payload}\n</script>\n<script type="island" src="/quiz.js" data-near="${skin === "lwe" ? "#compose" : "#luq"}"></script>`;
 }
 
 // Authoring guide: the shape every garage/lwe page owes its reader, beside the

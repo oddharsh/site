@@ -19,7 +19,9 @@
 // warms ICU in a throwaway isolate (tools/lib/warm-icu.ts): ICU's data is per
 // process, workerd's processes are shared and already have it, and a cold
 // process charged every date-formatting route about 10 ms that production
-// doesn't pay. --cold-icu skips the warm-up, as the control.
+// doesn't pay. --cold-icu skips the warm-up, as the control. In the timed isolate
+// it also warms node's crypto.subtle and body streams (gotcha 107);
+// --cold-platform skips that.
 //
 // One screening sample per route; a route that reads CONFIRM_AT of its ceiling
 // or more gets CONFIRMS more and is judged on the median. (Confirming everything
@@ -46,20 +48,27 @@
 // A factor is right for a model's usual runner, and one runner can still be
 // slow all over: on 2026-10-09 an EPYC 9V74 read every confirmed route 1.27x
 // higher than the model's six other runs, and failed six routes on a PR that
-// changed no Worker byte (#1273). The control saw it: scaled, /robots.txt read
-// 33% over its usual 2.3 reference ms, where 30 ordinary runs on three models
-// read between 16% under and 16% over. So the control's median, scaled, is checked
-// against `control.ms` in the budget file, and a run more than `control.drift`
-// off it is inconclusive. The factor stays the scale. Used as the scale, the
-// control spread 5.4% around what the routes said each run's scale was, against
-// 3.9% for the model factor, since a 2 ms route is noisy on its own. The
-// control's spread, checked above, missed that runner at a 0.30 ms floor,
-// because a host that is slow all over reads tight.
+// changed no Worker byte (#1273). So the routes themselves say whether a runner
+// is off its model: `reference.routes` in the budget file holds each heavy
+// route's usual median in reference ms, and a run whose routes read, at the
+// median of their ratios to it, more than `reference.drift` off is
+// inconclusive (gotcha 57). The median is the point: one route a PR slows can't
+// move it, so that route still fails, and only a change that slows over half the
+// reference routes reads as a slow host, in which case refitting the references
+// shows it in the diff. Over 178 calibrated runs (2026-11-13 to 11-20) ordinary
+// runners read between 18% under and 10% over, and the 11 slow EPYC 9V74s
+// between 25% and 37% over. The /robots.txt control did this job until
+// 2026-11-20 and was dropped: a slow 9V74 slows heavy routes more than a 2 ms
+// one, and it read +6.5% on a runner whose routes read 1.24 to 1.40x and failed
+// /radar (#1771), while two ordinary runs read 21% and 24% under. The factor
+// stays the scale. The control's spread, checked above, missed #1273's runner
+// too, at a 0.30 ms floor, because a host that is slow all over reads tight.
 //
 // THE GATE. --gate exits 1 when a route's median is over its ceiling: GATE_MS,
 // or the ceilingMs that config/cpu-budget.json allows it with a reason. An entry
-// for a route the sweep doesn't know fails too, and an entry whose route now
-// reads under STALE_MS is printed as stale, so the list only shrinks. CI runs it
+// for a route the sweep doesn't know fails too, and so does one whose route
+// answers 5xx. An entry whose route now reads under STALE_MS is printed as
+// stale, so the list only shrinks. CI runs it
 // with --gate, each failure an annotation on the run. Without --gate it prints,
 // writes .build/cpu-sweep.json and exits 0.
 //
@@ -72,7 +81,8 @@
 // way, since on CI's 4 cores each live sweep of the fixture cost 2.5 to 8.5 s
 // (2026-10-19).
 //
-// What it can't see: KV, D1 and R2 are empty, so data routes render their
+// What it can't see: D1 and R2 are empty, and KV holds only what
+// tools/fixtures/cpu-sweep/kv.json seeds, so most data routes render their
 // fallback; there's no calendar secret, so /coffee/availability.json answers
 // 503; and outbound fetch is refused, so /agent-ready times its error path.
 import { spawn } from "node:child_process";
@@ -82,6 +92,9 @@ import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { asRecord } from "../src/worker/lib/parse.ts";
 import { warmIcu } from "./lib/warm-icu.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -135,15 +148,16 @@ const { values } = parseArgs({
     gate: { type: "boolean" },
     markdown: { type: "boolean" },
     routes: { type: "string" },
-    bundle: { type: "string", default: join(ROOT, ".build/.perfbudget/index.js") },
+    bundle: { type: "string", default: join(ROOT, ".cloudflare/output/v1/workers/default/bundle/index.js") },
     budget: { type: "string", default: join(ROOT, "config/cpu-budget.json") },
     out: { type: "string", default: join(ROOT, ".build/cpu-sweep.json") },
     "cold-icu": { type: "boolean" },
+    "cold-platform": { type: "boolean" },
     replay: { type: "string" },
   },
 });
 // absolute, so a relative --bundle names a file rather than a package in the child
-const BUNDLE = resolve(values.bundle!);
+const BUNDLE = resolve(values.bundle);
 
 function request(spec: string): Request {
   const [method, path, tool] = spec.startsWith("POST ") ? spec.split(" ") : ["GET", spec];
@@ -187,19 +201,56 @@ if (values.one) {
       return new Response(readFileSync(file));
     },
   };
+  type KvType = "text" | "json" | "arrayBuffer" | "stream";
+  type KvReadOptions = KvType | { type?: KvType; cacheTtl?: number };
+  // KV values the sweep seeds, by binding then key, each stored as the string
+  // KV would hold. An empty RN_KV timed /reading/list.html's "couldn't reach
+  // Curius" fallback (550 B) while production renders 120 links (85 KB), and
+  // the real render read 1.5 ms more cold under node. The fixture is the live
+  // island's list on 2026-12-18, rebuilt from its HTML: rendered, it matched
+  // the live island byte for byte once the class renames were mapped back.
+  const seed: Record<string, Record<string, string>> = {};
+  const seedPath = "tools/fixtures/cpu-sweep/kv.json";
+  const seedFile = asRecord(JSON.parse(readFileSync(join(ROOT, seedPath), "utf8")));
+  if (!seedFile) throw new Error(`${seedPath} must be an object of namespaces`);
+  for (const [ns, raw] of Object.entries(seedFile)) {
+    const values = asRecord(raw);
+    if (!values) throw new Error(`${seedPath}: namespace ${ns} must be an object of keys`);
+    seed[ns] = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, JSON.stringify(v)]));
+  }
   // What each binding kind answers with nothing behind it, the way an empty
   // namespace, database or bucket would.
   const none = async () => null;
-  const binding = (kind: string): unknown => {
+  const binding = (kind: string, name = ""): unknown => {
     switch (kind) {
-      case "kv":
+      case "kv": {
+        const values = seed[name] ?? {};
+        // Parsed on every read, as a json-typed read is in workerd. The Worker
+        // names the type both ways: get(key, "json") and get(key, { type, cacheTtl }).
+        const read = (key: string, opts?: KvReadOptions) => {
+          const raw = values[key];
+          if (raw === undefined) return null;
+          const type = opts === "text" || opts === "json" || opts === "arrayBuffer" || opts === "stream" ? opts : opts?.type;
+          return type === "json" ? JSON.parse(raw) : raw;
+        };
         return {
-          get: none,
-          getWithMetadata: async () => ({ value: null, metadata: null }),
+          get: async (key: string, opts?: KvReadOptions) => read(key, opts),
+          // Stamped now, so a stale-while-revalidate reader (lib/cache.ts swrKV)
+          // takes the value as fresh and starts no rebuild in waitUntil.
+          getWithMetadata: async (key: string, opts?: KvReadOptions) => {
+            const value = read(key, opts);
+            return { value, metadata: value === null ? null : { t: Date.now() } };
+          },
           put: none,
           delete: none,
-          list: async () => ({ keys: [], list_complete: true }),
+          list: async (opts?: { prefix?: string }) => ({
+            keys: Object.keys(values)
+              .filter((k) => k.startsWith(opts?.prefix ?? ""))
+              .map((k) => ({ name: k })),
+            list_complete: true,
+          }),
         };
+      }
       case "d1": {
         const stmt = {
           bind: () => stmt,
@@ -217,6 +268,11 @@ if (values.one) {
       case "ratelimit":
         return { limit: async () => ({ success: true }) };
       case "do":
+        // cal asks the ledger in COUNTER which slots are held, and answers its
+        // error page when the ledger can't say. A 503 stub here timed that page
+        // as /coffee/slots.html from #1939 to 2026-12-26, at a third of the
+        // fragment's cost. The real class starts unseeded, as an empty one does.
+        if (name === "COUNTER") return memoryCounterNamespace();
         return {
           idFromName: () => ({}),
           idFromString: () => ({}),
@@ -233,7 +289,7 @@ if (values.one) {
   };
   // Anything else reads as empty: a callable stub whose calls resolve to null,
   // and whose D1-shaped results are empty.
-  const stub = (): any =>
+  const stub = () =>
     new Proxy(function () {}, {
       get: (_, k) => (k === "then" ? undefined : stub()),
       apply: () => Object.assign(Promise.resolve(null), { all: async () => ({ results: [] }), first: async () => null, run: async () => ({}) }),
@@ -243,11 +299,16 @@ if (values.one) {
   // on { ...env, BASE_PATH }, and with the bindings only behind the proxy,
   // /coffee/slots.html read env.BOOKINGS as undefined and threw. The proxy still
   // answers any other capitalised name, which is how a secret reads.
+  const { memoryCounterNamespace } = await import("./lib/memory-counter.ts");
   const { siteConfig } = await import("./lib/site-config.ts");
   const c = await siteConfig();
   const declared: Record<string, unknown> = { ASSETS, ...c.vars };
   const add = (list: { binding?: string; name?: string }[] | undefined, kind: string) => {
-    for (const b of list ?? []) declared[b.binding ?? b.name!] = binding(kind);
+    for (const b of list ?? []) {
+      const name = b.binding ?? b.name;
+      if (name === undefined) throw new Error(`a ${kind} binding in the site config has neither binding nor name`);
+      declared[name] = binding(kind, name);
+    }
   };
   add(c.kv_namespaces, "kv");
   add(c.d1_databases, "d1");
@@ -258,7 +319,7 @@ if (values.one) {
   add(c.workflows, "workflow");
   for (const k of ["browser", "images", "ai", "analytics"]) if (c[k]?.binding) declared[c[k].binding] = stub();
   if (c.version_metadata?.binding) declared[c.version_metadata.binding] = binding("version");
-  const env = new Proxy(declared, { get: (t, k) => (k in t ? t[k as string] : /^[A-Z][A-Z0-9_]*$/.test(String(k)) ? stub() : undefined) });
+  const env = new Proxy(declared, { get: (t, k) => (k in t ? Reflect.get(t, k) : /^[A-Z][A-Z0-9_]*$/.test(String(k)) ? stub() : undefined) });
   const ctx = { waitUntil() {}, passThroughOnException() {} };
   const worker = (await import(pathToFileURL(BUNDLE).href)).default;
   const run = async (spec: string) => {
@@ -267,6 +328,34 @@ if (values.one) {
     return r.status;
   };
   await run(values.one === CONTROL ? "/favicon.ico" : CONTROL); // the warm-up is never the timed route
+  // node implements crypto.subtle and body streams in JS it loads and compiles per
+  // isolate; workerd binds both natively. Since #1746 every POST body goes through
+  // getReader() and a SHA-256 (readResponseCapped), and MCP routes read 4 to 6 ms
+  // over their old cost on all three CI models. Measured 2026-11-20, node 26.13 on
+  // an M3 Max, 15 paired samples: POST /mcp tools/list 3.48 to 1.42 raw ms with
+  // this warm-up, search_site 7.03 to 5.06, and the control and GET routes within
+  // 0.15 ms. One digest left the fixture's /digest at 0.27 to 1.87 ms; three, 0.27
+  // to 0.43. A worker thread can't take this the way warmIcu does, since the cost
+  // is per isolate, so it runs here and touches no Worker code. --cold-platform
+  // skips it, as the control.
+  if (!values["cold-platform"])
+    for (let k = 0; k < 3; k++) {
+      await crypto.subtle.digest("SHA-256", new Uint8Array(64));
+      const body = new Request("https://warm.invalid/", { method: "POST", body: "{}" }).body;
+      if (body === null) throw new Error("a Request built with a string body has a null .body");
+      await body.getReader().read();
+    }
+  // Every byte allocated before this line decides whether a scavenge lands inside
+  // the timed request: under --trace-gc, one fired in the window of every /finger
+  // and /photos/query.json sample, at the 18.3 MB the nursery filled to, and moving
+  // this warm-up moved it (on CI, three passes took /photos/query.json from 13.9 to
+  // 17.4 ms; one pass before the bundle import, 12.7 and /finger 20.6 to 14.5).
+  // A fresh workerd isolate starts its first request with a near-empty nursery,
+  // so a minor GC here does too. Measured 2026-11-20, M3 Max, 5 samples each:
+  // /photos/query.json 13.7-20.2 to 10.0-10.7 raw ms, the control unchanged. A
+  // full GC doubled the control (2.1 to 4.0 ms on CI), so it's minor only.
+  setFlagsFromString("--expose-gc");
+  runInNewContext('gc({ type: "minor" })');
   const t0 = process.cpuUsage();
   const status = await run(values.one);
   const d = process.cpuUsage(t0);
@@ -287,11 +376,11 @@ if (!recorded && !existsSync(BUNDLE)) {
 }
 type Budget = {
   machines: Record<string, { factor: number; runs: number }>;
-  // the control's usual median in reference ms, and how far a run may read from it
-  control?: { ms: number; drift: number };
+  // each heavy route's usual median in reference ms, and how far a run's routes may read from them
+  reference?: { drift: number; routes: Record<string, number> };
   routes: Record<string, { ceilingMs: number; why: string }>;
 };
-const budget: Budget = JSON.parse(readFileSync(values.budget!, "utf8"));
+const budget: Budget = JSON.parse(readFileSync(values.budget, "utf8"));
 // The scale, from this CPU model to the EPYC 7763. A model with no factor reads
 // raw, and --gate judges nothing on it. A replay is judged on the model it ran on.
 const machine = recorded?.machine ?? cpus()[0]?.model.trim() ?? "unknown";
@@ -304,10 +393,22 @@ for (const r of routes) known.add(r);
 
 const sample = (spec: string) =>
   new Promise<{ ms: number; status: number }>((resolve, reject) => {
-    const child = spawn(process.execPath, [import.meta.filename, "--one", spec, "--bundle", BUNDLE, ...(values["cold-icu"] ? ["--cold-icu"] : [])], {
-      cwd: ROOT,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const child = spawn(
+      process.execPath,
+      [
+        import.meta.filename,
+        "--one",
+        spec,
+        "--bundle",
+        BUNDLE,
+        ...(values["cold-icu"] ? ["--cold-icu"] : []),
+        ...(values["cold-platform"] ? ["--cold-platform"] : []),
+      ],
+      {
+        cwd: ROOT,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
     let out = "",
       err = "";
     child.stdout.on("data", (d) => {
@@ -350,7 +451,11 @@ if (recorded) {
   control = recorded.control.samples;
   const taken = new Map(recorded.rows.map((r) => [r.route, r.raw]));
   screen = new Map(recorded.rows.map((r) => [r.route, { ms: r.raw[0], status: r.status }]));
-  again = async (route) => taken.get(route)!.slice(1, 1 + CONFIRMS);
+  again = async (route) => {
+    const raw = taken.get(route);
+    if (raw === undefined) throw new Error(`the recorded sweep has no samples for ${route}`);
+    return raw.slice(1, 1 + CONFIRMS);
+  };
   const short = recorded.rows.filter((r) => confirms(r.route, r.raw[0]) && r.raw.length < 1 + CONFIRMS).map((r) => r.route);
   if (short.length) {
     console.error(`cpu-sweep: this budget re-samples ${short.join(", ")}, which ${values.replay} took once; sweep again instead`);
@@ -374,7 +479,8 @@ if (recorded) {
 const floor = iqr(control);
 const rows = await pool(
   routes.map((route) => async () => {
-    const first = screen.get(route)!;
+    const first = screen.get(route);
+    if (first === undefined) throw new Error(`the screen pass never timed ${route}`);
     const raw = [first.ms];
     if (confirms(route, first.ms)) raw.push(...(await again(route)));
     return { route, status: first.status, ms: median(raw) * scale, rawMs: median(raw), ceilingMs: ceiling(route), samples: raw.length, raw };
@@ -382,26 +488,35 @@ const rows = await pool(
 );
 rows.sort((a, b) => b.ms - a.ms);
 const over = rows.filter((r) => r.ms > r.ceilingMs);
-const unknown = Object.keys(budget.routes).filter((r) => !known.has(r));
-const stale = rows.filter((r) => budget.routes[r.route] && r.ms < STALE_MS);
+const unknown = [...new Set([...Object.keys(budget.routes), ...Object.keys(budget.reference?.routes ?? {})])].filter((r) => !known.has(r));
+// An entry's ceiling was fit on the route's real answer, so a 5xx is the sweep
+// timing an error page. /coffee/slots.html did from 2026-12-01 to 12-26, and
+// read cheap enough that the stale note asked to drop its entry.
+const broken = rows.filter((r) => budget.routes[r.route] && r.status >= 500);
+const stale = rows.filter((r) => budget.routes[r.route] && r.ms < STALE_MS && !broken.includes(r));
 const noisy = floor * scale > FLOOR_MAX_MS;
-// How far this run's control, scaled, reads from the reference: a runner slower
-// or faster all over than its model's factor says. Only a calibrated run has
-// reference ms to compare.
-const drift = calibrated && budget.control ? (median(control) * scale) / budget.control.ms - 1 : 0;
-const offModel = budget.control !== undefined && Math.abs(drift) > budget.control.drift;
+// How far this run's reference routes, scaled, read from their usual medians:
+// a runner slower or faster all over than its model's factor says. Only a
+// calibrated run has reference ms to compare, and a run that swept none of the
+// reference routes (--routes) has nothing to compare them with.
+const refs = calibrated && budget.reference ? budget.reference.routes : {};
+const ratios = rows.filter((r) => r.route in refs).map((r) => r.ms / refs[r.route]);
+const drift = ratios.length ? median(ratios) - 1 : 0;
+const offModel = budget.reference !== undefined && Math.abs(drift) > budget.reference.drift;
 const inconclusive = noisy || offModel;
 writeFileSync(
-  values.out!,
+  values.out,
   JSON.stringify(
     {
       gateMs: GATE_MS,
       machine,
       calibration: { calibrated, scale },
-      control: { median: median(control), iqr: floor, drift, samples: control },
+      control: { median: median(control), iqr: floor, samples: control },
+      reference: { drift, routes: ratios.length },
       inconclusive,
       unknown,
       stale: stale.map((r) => r.route),
+      broken: broken.map((r) => r.route),
       rows,
     },
     null,
@@ -415,11 +530,14 @@ const units = calibrated
 const pct = (x: number) => `${x > 0 ? "+" : ""}${Math.round(x * 100)}%`;
 const verdict = noisy
   ? `inconclusive: the control's spread was ${(floor * scale).toFixed(2)} ms (over ${FLOOR_MAX_MS})`
-  : offModel
-    ? `inconclusive: the control read ${(median(control) * scale).toFixed(2)} ms, ${pct(drift)} off the ${budget.control!.ms} ms this model's factor expects (over ±${Math.round(budget.control!.drift * 100)}%), so this runner is off its model`
+  : offModel && budget.reference
+    ? `inconclusive: its ${ratios.length} reference routes read a median ${pct(drift)} off their usual EPYC 7763 ms (over ±${Math.round(budget.reference.drift * 100)}%), so this runner is off its model`
     : `${over.length} of ${rows.length} routes over their ceiling, against a ${(floor * scale).toFixed(2)} ms floor`;
+const brokenNote = (r: { route: string; status: number }) =>
+  `${r.route} answered ${r.status}, so this timed its error page: fix the route, or the binding stub in tools/cpu-sweep.ts it reads`;
 const notes = [
-  ...unknown.map((r) => `config/cpu-budget.json allows ${r}, which the sweep doesn't know`),
+  ...broken.map(brokenNote),
+  ...unknown.map((r) => `config/cpu-budget.json names ${r}, which the sweep doesn't know`),
   ...stale.map((r) => `${r.route} reads ${r.ms.toFixed(2)} ms, under ${STALE_MS} ms, half the gate: drop its entry from config/cpu-budget.json`),
 ];
 const shown = rows.filter((r) => r.ms > SCREEN_MS || r.ms > r.ceilingMs);
@@ -461,6 +579,7 @@ if (values.gate) {
         "error",
         `${r.route} read ${r.ms.toFixed(2)} ms, over ${budget.routes[r.route] ? `the ${r.ceilingMs} ms ceiling config/cpu-budget.json allows it` : `the ${GATE_MS} ms gate`}`,
       );
-  for (const r of unknown) annotate("error", `config/cpu-budget.json allows ${r}, which the sweep doesn't know`);
+  for (const r of broken) annotate("error", brokenNote(r));
+  for (const r of unknown) annotate("error", `config/cpu-budget.json names ${r}, which the sweep doesn't know`);
 }
-process.exit(values.gate && ((judged && over.length) || unknown.length) ? 1 : 0);
+process.exit(values.gate && ((judged && over.length) || unknown.length || broken.length) ? 1 : 0);

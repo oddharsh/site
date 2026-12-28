@@ -26,9 +26,10 @@
     ".lwe-q{flex:1;min-width:0;border:1px solid #7d8aa3;background:#fff;box-shadow:inset 1px 1px 0 #c3cbdb;padding:4px 7px;font-family:var(--font-ui);font-size:9.5pt}" +
     ".lwe-q:disabled{background:#f1f1f1;color:#66707d}" +
     ".lwe-btn{font-family:var(--font-ui);font-size:9.5pt;padding:3px 11px;cursor:pointer;color:#1a2030;background:linear-gradient(to bottom,#fff 0%,#e9edf5 100%);border:1px solid #7d8aa3;box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 0 #b9c2d4;white-space:nowrap}" +
-    ".lwe-btn:hover{border-color:#3a71f5;background:linear-gradient(to bottom,#fff,#dce8fb)}" +
+    "@media (hover: hover) and (pointer: fine) {.lwe-btn:hover{border-color:#3a71f5;background:linear-gradient(to bottom,#fff,#dce8fb)}}" +
     ".lwe-btn:active{box-shadow:inset 1px 1px 0 #b9c2d4,inset -1px -1px 0 #fff}" +
     ".lwe-btn:disabled{color:#aab;background:linear-gradient(to bottom,#f3f3f3,#e6e6e6);border-color:#bbb;cursor:not-allowed}" +
+    ".lwe-verify{white-space:normal}" +
     ".lwe-btn.go{font-weight:bold;background:linear-gradient(to bottom,#eaf6ec,#cdeccf);border-color:#4a9a52}" +
     ".lwe-status{font-size:8pt;font-family:var(--font-mono);min-height:1em}" +
     ".lwe-status.ok{color:#2c7a36}.lwe-status.no{color:#c43636}" +
@@ -38,14 +39,16 @@
     ".lwe-dlg-tt{display:flex;align-items:center;gap:6px;padding:4px 5px 4px 8px;color:#fff;font-family:var(--font-caption);font-weight:bold;font-size:11pt;text-shadow:1px 1px #0f1089;background:linear-gradient(180deg,#5a8fe6 0%,#1f5fd0 18%,#1655c4 86%,#3a78e0 100%)}" +
     ".lwe-dlg-tt .ico{flex:0 0 auto}.lwe-dlg-tt .t{flex:1;min-width:0}" +
     ".lwe-dlg-x{width:21px;height:21px;border:1px solid #d8401c;border-radius:3px;background:linear-gradient(180deg,#e8795f,#ae3110);color:#fff;font-weight:bold;font-size:11px;cursor:pointer;line-height:1}" +
-    ".lwe-dlg-x:hover{background:linear-gradient(180deg,#ff8b7d,#d34936)}" +
+    "@media (hover: hover) and (pointer: fine) {.lwe-dlg-x:hover{background:linear-gradient(180deg,#ff8b7d,#d34936)}}" +
     ".lwe-dlg-bd{padding:11px 12px 13px}" +
     ".lwe-dlg-lead{font-size:9pt;color:#3a4255;margin:0 0 9px}.lwe-dlg-lead b{color:#15243f}" +
     ".lwe-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}" +
-    ".lwe-tile{position:relative;padding:0;border:2px solid #b9c2d4;cursor:pointer;background:#fff;line-height:0;overflow:hidden;border-radius:3px}" +
+    ".lwe-tile{position:relative;display:block;padding:0;border:2px solid #b9c2d4;cursor:pointer;background:#fff;line-height:0;overflow:hidden;border-radius:3px}" +
+    ".lwe-tile input{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}" +
     ".lwe-tile img{width:100%;aspect-ratio:1;object-fit:cover;display:block}" +
-    ".lwe-tile.on{border-color:#1f5fd0;box-shadow:0 0 0 2px rgba(31,95,208,.45)}" +
-    ".lwe-tile.on::after{content:'✓';position:absolute;top:2px;right:4px;color:#fff;font-weight:bold;font-size:13px;text-shadow:0 0 3px #1f5fd0,0 1px 2px #000}" +
+    ".lwe-tile:has(input:focus-visible){outline:2px solid #1f5fd0;outline-offset:1px}" +
+    ".lwe-tile:has(input:checked){border-color:#1f5fd0;box-shadow:0 0 0 2px rgba(31,95,208,.45)}" +
+    ".lwe-tile:has(input:checked)::after{content:'✓';position:absolute;top:2px;right:4px;color:#fff;font-weight:bold;font-size:13px;text-shadow:0 0 3px #1f5fd0,0 1px 2px #000}" +
     ".lwe-dlg-foot{display:flex;align-items:center;gap:8px;margin-top:10px}" +
     ".lwe-dlg-foot .lwe-status{flex:1}" +
     // ── answer styling ──────────────────────────────────────────────────────
@@ -58,20 +61,28 @@
 
   compose.innerHTML =
     '<div class="lwe-ask">' +
-      '<div class="lwe-row"><input class="lwe-q" type="text" maxlength="400" placeholder="ask ' + esc(BOT) + ' a follow-up…" disabled>' +
-      '<button class="lwe-btn lwe-go" disabled>ask</button></div>' +
-      '<div class="lwe-gate"><button class="lwe-btn lwe-verify">🚗 verify you\'re human to ask: click the cars</button></div>' +
+      '<form class="lwe-row"><input class="lwe-q" type="text" maxlength="400" placeholder="ask ' + esc(BOT) + ' a follow-up…" disabled>' +
+      '<button class="lwe-btn lwe-go" type="submit" disabled>ask</button></form>' +
+      '<div class="lwe-gate"><button class="lwe-btn lwe-verify" type="button">🚗 verify you\'re human to ask: click the cars</button></div>' +
       '<div class="lwe-status" role="status"></div>' +
     '</div>';
-  var q = (compose.querySelector(".lwe-q") as HTMLTextAreaElement),
-      go = (compose.querySelector(".lwe-go") as HTMLButtonElement),
-      verifyBtn = (compose.querySelector(".lwe-verify") as HTMLButtonElement),
+  // Every element pick() reads was written by the innerHTML just above it.
+  function pick<T extends Element>(root: ParentNode, sel: string, kind: { new (): T; prototype: T }): T {
+    var el = root.querySelector(sel);
+    if (el instanceof kind) return el;
+    throw new Error("lwe-ask: no " + sel);
+  }
+  var form = pick(compose, "form.lwe-row", HTMLFormElement),
+      q = pick(compose, ".lwe-q", HTMLInputElement),
+      go = pick(compose, ".lwe-go", HTMLButtonElement),
+      verifyBtn = pick(compose, ".lwe-verify", HTMLButtonElement),
       barStatus = compose.querySelector(".lwe-ask > .lwe-status");
   var askToken: any = null, askExp = 0;
 
   // the pop-out CAPTCHA dialog (built once, repopulated per challenge)
   var dlg = D.createElement("dialog");
   dlg.className = "lwe-dlg";
+  dlg.setAttribute("closedby", "any");
   dlg.innerHTML =
     '<form method="dialog" class="lwe-dlg-tt"><span class="ico" aria-hidden="true">🚗</span><span class="t">Verify you\'re human</span><button class="lwe-dlg-x" value="cancel" aria-label="close">✕</button></form>' +
     '<div class="lwe-dlg-bd">' +
@@ -82,13 +93,13 @@
       '<button class="lwe-btn lwe-cancel" value="cancel">cancel</button></form>' +
     '</div>';
   D.body.appendChild(dlg);
-  var tilesEl = (dlg.querySelector(".lwe-tiles") as HTMLElement),
+  var tilesEl = pick(dlg, ".lwe-tiles", HTMLElement),
       dlgStatus = dlg.querySelector(".lwe-dlg-foot .lwe-status");
 
   function setBar(s, cls?: any) { barStatus.innerHTML = s || ""; barStatus.className = "lwe-status " + (cls || ""); }
   function setDlg(s, cls?: any) { dlgStatus.innerHTML = s || ""; dlgStatus.className = "lwe-status " + (cls || ""); }
   function scrollLog() { var sc = D.querySelector(".window > .content"); if (sc) sc.scrollTop = sc.scrollHeight; }
-  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!; }); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function fmtAnswer(s) { return esc(s).replace(/\[(\d)\]/g, '<sup class="lwe-cite">[$1]</sup>').replace(/\n+/g, "<br>"); }
 
   function appendMsg(who, html) {
@@ -103,19 +114,15 @@
   function loadChallenge() {
     setBar("loading photos…");
     fetch("/lwe/ask/challenge").then(function (r) { return r.json(); }).then(function (ch) {
-      var sel: Record<string, any> = {};
       tilesEl.innerHTML = ch.stems.map(function (s, i) {
-        return '<button type="button" class="lwe-tile" data-i="' + i + '"><img loading="lazy" decoding="async" src="/images/' + esc(s) + '.jpg" alt=""></button>';
+        return '<label class="lwe-tile"><input type="checkbox" value="' + i + '"><img loading="lazy" decoding="async" src="/images/' + esc(s) + '.jpg" alt=""></label>';
       }).join("");
       setBar(""); setDlg("");
-      tilesEl.onclick = function (e) {
-        var t = ((e.target as Element).closest(".lwe-tile") as HTMLElement); if (!t) return;
-        var i = t.dataset.i!; if (sel[i]) { delete sel[i]; t.classList.remove("on"); } else { sel[i] = 1; t.classList.add("on"); }
-      };
-       (dlg.querySelector(".lwe-submit") as HTMLButtonElement).onclick = function () {
+       pick(dlg, ".lwe-submit", HTMLButtonElement).onclick = function () {
         setDlg("checking…");
+        var selected = Array.from(tilesEl.querySelectorAll<HTMLInputElement>("input:checked"), function (el) { return Number(el.value); });
         fetch("/lwe/ask/verify", { method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ stems: ch.stems, exp: ch.exp, token: ch.token, selected: Object.keys(sel).map(Number) }) })
+          body: JSON.stringify({ stems: ch.stems, exp: ch.exp, token: ch.token, selected: selected }) })
           .then(function (r) { return r.json(); }).then(function (v) {
             if (v.ok) { askToken = v.askToken; askExp = v.askExp; dlg.close(); q.disabled = false; go.disabled = false; q.focus(); setBar("verified ✓ · ask away", "ok"); }
             else if (v.expired) { setDlg("that set expired, fetching a fresh one…", "no"); loadChallenge(); }
@@ -123,14 +130,13 @@
           }).catch(function () { setDlg("network hiccup, try again", "no"); });
       };
   // Capability probe: <dialog> support, not a value off the wire.
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof
+  // oxlint-disable-next-line no-restricted-syntax
       if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
     }).catch(function () { setBar("couldn't load the challenge", "no"); });
   }
 
   // ── ask ──────────────────────────────────────────────────────────────────
-  go.addEventListener("click", doAsk);
-  q.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) doAsk(); });
+  form.addEventListener("submit", function (e) { e.preventDefault(); doAsk(); });
   function doAsk() {
     var question = q.value.trim(); if (question.length < 3) return;
     if (!askToken || Date.now() > askExp) { q.disabled = true; go.disabled = true; setBar("verify again to keep asking", "no"); loadChallenge(); return; }

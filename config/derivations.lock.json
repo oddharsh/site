@@ -1,7 +1,7 @@
 {
   "$comment": "Machine-owned. Per-input hashes for config/derivations.json, so a stale result can name what moved. Written by `bun run derive:check -- --lock`; do not hand-edit.",
   "files": {
-    "config/site-manifest.json": "dac152ee47027084124127af998e389b33225daeb4669581c3e767055783427e",
+    "config/site-manifest.json": "929269e484cb57659c697ff03f296aacb1e238fe1a59ead8f07c611712d6471b",
     "images/alt#L1000069_3": "set",
     "images/alt#L1009919_2": "set",
     "images/alt#L1009920": "set",
@@ -995,7 +995,9 @@
     "public/images/alt.json": "d7b22babe37bf87eab5ebe3ed0d7852797b3cdf02d04d7d64e2b9e6778b2e666",
     "public/images/metadata.json": "1bdcd007583755255510c7a8887f2ace3f9711eff4e9d5456b55fd0cad2e2d0d",
     "src/worker/lib/api-limits.ts": "48c457553d7ba4f2ea8e31c544656ad9cefa1a71ab32f4da3c956ebdca9f3247",
-    "src/worker/lib/public-api.ts": "b82be3226e396084777f5a52cd888a76b7e9b8ad42db207923f7e9531a920c3e",
-    "tools/photos/shell-data.ts": "f99344cb233bae43cb9800da2e7a2759d55fd40374529934c37cc6a09cd9f346"
+    "src/worker/lib/openapi.ts": "8ef8d519850ab3cd3b7c1e30dc7ccf0d5dd37f09f1cc380be4737157901237c9",
+    "src/worker/lib/public-api.ts": "9e3129013b41165f342fc89f12425e34394d08e7fb3fea2e83f61d04f643b2e6",
+    "src/worker/lib/tools.ts": "9cc9b70182ca226bd1c0c773250edf13aa954abb1a6257f14bb42edd18dca7ad",
+    "tools/photos/shell-data.ts": "e2a3dad3d5092f98e60a3b675c537617c204133fec838bbc020c0de1407bc2b9"
   }
 }

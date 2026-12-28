@@ -6,8 +6,8 @@
 // standing weekly meeting as ONE VEVENT carrying its RRULE, so reading only the
 // first occurrence leaves every later week's slot bookable over a real meeting.
 // FREQ=DAILY|WEEKLY|MONTHLY|YEARLY expand with INTERVAL, COUNT, UNTIL, BYDAY
-// (weekly) and EXDATE, out to RRULE_HORIZON_DAYS and capped at
-// RRULE_MAX_INSTANCES per rule.
+// (weekly, and monthly with BYSETPOS) and EXDATE, out to RRULE_HORIZON_DAYS
+// and capped at RRULE_MAX_INSTANCES per rule.
 //
 // Known deviations: occurrences step in UTC, so a recurrence across a DST
 // boundary can land an hour off; unsupported RRULE shapes keep only the base
@@ -41,7 +41,10 @@ type BusySnapshot = { ts?: number; busy?: Interval[] };
 // happily from a stale snapshot.
 export const BUSY_KEY = "cal:busy"; // KV: { busy:[{start,end}], ts }
 export const CAL_FRESH_MS = 5 * 60_000; // snapshot is "fresh" under 5 min
-export const CAL_DEADLINE_MS = 2_000; // hard cap on a blocking ICS fetch
+// Hard cap on a blocking ICS fetch. Was 2 s until 2026-11-30: sampled traces had
+// the feed answering in 1160, 1373 and 1716 ms, and one fetch that hit the cap
+// made /coffee/availability.json answer 503 over an 18.5 min old snapshot (issue 1947).
+export const CAL_DEADLINE_MS = 4_000;
 export const BOOK_MAX_STALE_MS = 15 * 60_000; // booking refuses a calendar older than this
 
 // returns { busy, ageMs, ok, source }. ok:false only when there is neither a live
@@ -145,7 +148,7 @@ async function refreshBusy(env, ctx) {
     const write = Promise.resolve(env.BOOKINGS.put(BUSY_KEY, JSON.stringify(snap))).catch(() => {});
     // cal MUST stay independently testable, so keep the narrow capability check
     // local instead of importing the site Worker's context helpers.
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof
+    // oxlint-disable-next-line no-restricted-syntax
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(write);
     else await write;
   }
@@ -164,19 +167,19 @@ function parseICS(text) {
 
   const busy: Interval[] = [];
   let inEvent = false;
-  let dtstart, dtend, status, transp, rrule, exdates;
+  let dtstart, dtend, status, transp, rrule, exdates, tzid;
 
   for (const line of lines) {
     if (line === "BEGIN:VEVENT") {
       inEvent = true;
-      dtstart = dtend = status = transp = rrule = undefined;
+      dtstart = dtend = status = transp = rrule = tzid = undefined;
       exdates = new Set();
       continue;
     }
     if (line === "END:VEVENT") {
       // ignore cancelled events and events marked TRANSP:TRANSPARENT (free time)
       if (inEvent && dtstart && dtend && status !== "CANCELLED" && transp !== "TRANSPARENT") {
-        for (const iv of expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd)) busy.push(iv);
+        for (const iv of expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzid)) busy.push(iv);
       }
       inEvent = false;
       continue;
@@ -188,7 +191,10 @@ function parseICS(text) {
     if (!m) continue;
     const [, key, params = "", value] = m;
 
-    if (key === "DTSTART") dtstart = parseICSDate(value, params);
+    if (key === "DTSTART") {
+      dtstart = parseICSDate(value, params);
+      tzid = (/;TZID=([^:;,]+)/.exec(params) || [])[1];
+    }
     if (key === "DTEND") dtend = parseICSDate(value, params);
     if (key === "STATUS") status = value;
     if (key === "TRANSP") transp = value;
@@ -223,11 +229,39 @@ function addYearsUTC(ms, n) {
   return d.getTime();
 }
 
+// Every start a monthly BYDAY rule holds in the month `monthStart` opens, in
+// order: "2TU" is the 2nd Tuesday, "-1FR" the last Friday, a bare "MO" every
+// Monday. BYSETPOS then keeps the numbered ones, from the end when negative.
+type WeekdayPick = { nth: number; dow: number };
+function monthlyStarts(monthStart: number, picks: WeekdayPick[], setpos: number[]): number[] {
+  const first = new Date(monthStart);
+  const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const days = new Set<number>();
+  for (const { nth, dow } of picks) {
+    const matches: number[] = [];
+    for (let day = (dow - first.getUTCDay() + 7) % 7; day < length; day += 7) matches.push(day);
+    // A month with only 4 Fridays holds no 5th one.
+    const picked = nth ? [matches.at(nth > 0 ? nth - 1 : nth)] : matches;
+    for (const day of picked) if (day !== undefined) days.add(day);
+  }
+  const sorted = [...days].sort((a, b) => a - b).map((day) => monthStart + day * DAY_MS);
+  if (!setpos.length) return sorted;
+  return sorted.filter((_, i) => setpos.includes(i + 1) || setpos.includes(i - sorted.length));
+}
+
 // Expand one VEVENT into busy intervals. A non-recurring event yields its single
 // interval; a recurring one yields every occurrence whose START falls within
 // [windowStart, windowEnd], each keeping the base DURATION, minus EXDATEs. An RRULE
 // we cannot parse yields just the base occurrence — over-block, never under-block.
-function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd) {
+//
+// A rule repeats in DTSTART's own zone (RFC 5545 §3.3.10): a 9:00 standup stays at
+// 9:00 local across a DST change, and BYDAY names the local weekday. So the series
+// is walked in wall time (`tzid`'s clock read as if it were UTC) and each
+// occurrence turned back into an instant by the same offset rule parseICSDate
+// applies to DTSTART. With no TZID (a UTC or floating DTSTART) wall time and
+// instant are the same thing. Until 2026-12 the walk stepped instants, so a rule
+// begun in summer blocked the wrong hour all winter.
+function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzid?: string) {
   const dur = dtend > dtstart ? dtend - dtstart : 0;
   const iv = (start) => ({ start, end: start + dur });
   const ex = exdates || new Set();
@@ -246,13 +280,28 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd) {
   const until = R.UNTIL ? parseICSDate(R.UNTIL, "") : null;
   if (["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].indexOf(freq) === -1) return [iv(dtstart)]; // unknown FREQ → base only
 
+  const zone = tzid && Number.isFinite(icsZoneOffsetMinutes(dtstart, tzid)) ? tzid : null;
+  const toWall = (ms) => (zone ? wallAsUtc(ms, zone) : ms);
+  const toInstant = (wall) => (zone ? wall + icsZoneOffsetMinutes(wall, zone) * 60000 : wall);
+  const startWall = toWall(dtstart);
+  const windowStartWall = toWall(windowStart);
+
   const out: Interval[] = [];
-  let n = 0; // occurrence index (counts toward COUNT even before the window)
+  // n is the occurrence index from DTSTART, which COUNT is measured against, so
+  // the fast-forwards below set it exactly. `steps` counts the occurrences walked
+  // after the fast-forward, and only those spend RRULE_MAX_INSTANCES: until
+  // 2026-12 the cap read n, so a daily meeting begun 400 days back blocked nothing.
+  let n = 0;
+  let steps = 0;
   // true once the series is exhausted (UNTIL / COUNT / cap / past the window)
-  const stop = (start) => (until && start > until) || (count != null && n >= count) || n >= RRULE_MAX_INSTANCES || start > windowEnd;
-  const emit = (start) => {
-    if (!ex.has(start) && start >= windowStart && start <= windowEnd) out.push(iv(start));
+  const stop = (start) => (until && start > until) || (count != null && n >= count) || steps >= RRULE_MAX_INSTANCES || start > windowEnd;
+  const visit = (wall) => {
+    const start = toInstant(wall);
+    if (stop(start)) return false;
+    if (!ex.has(start) && start >= windowStart) out.push(iv(start));
     n++;
+    steps++;
+    return true;
   };
 
   const byday = R.BYDAY
@@ -263,43 +312,60 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd) {
     : null;
 
   if (freq === "WEEKLY" && byday && byday.length) {
-    const weekSunday = dtstart - new Date(dtstart).getUTCDay() * DAY_MS; // whole-day shift keeps time-of-day
+    const weekSunday = startWall - new Date(startWall).getUTCDay() * DAY_MS; // whole-day shift keeps time-of-day
     // fast-forward whole blocks that end before the window, so a weekly meeting from
-    // long ago doesn't burn the instance budget before reaching today. n advances by
-    // one block's worth of occurrences so COUNT/cap stay roughly honest.
+    // long ago doesn't walk every week since. n advances by the occurrences those
+    // blocks held: every listed day, less the days of the first week before DTSTART.
     let block = 0;
-    if (windowStart > weekSunday + 6 * DAY_MS) {
-      block = Math.floor((windowStart - weekSunday) / (interval * 7 * DAY_MS));
-      n = block * byday.length;
+    if (windowStartWall > weekSunday + 6 * DAY_MS) {
+      block = Math.floor((windowStartWall - weekSunday) / (interval * 7 * DAY_MS));
+      const before = byday.filter((dow) => weekSunday + dow * DAY_MS < startWall).length;
+      n = block * byday.length - before;
     }
     for (; block < 100000; block++) {
       const weekBase = weekSunday + block * interval * 7 * DAY_MS;
-      if (weekBase - 7 * DAY_MS > windowEnd) break;
       for (const dow of byday) {
         const occ = weekBase + dow * DAY_MS;
-        if (occ < dtstart) continue; // before the series actually starts
-        if (stop(occ)) return out;
-        emit(occ);
+        if (occ < startWall) continue; // before the series actually starts
+        if (!visit(occ)) return out;
       }
     }
     return out;
   }
 
+  if (freq === "MONTHLY" && R.BYDAY) {
+    const picks = R.BYDAY.split(",").flatMap((s): WeekdayPick[] => {
+      const m = /^([+-]?[1-5])?(SU|MO|TU|WE|TH|FR|SA)$/i.exec(s.trim());
+      return m ? [{ nth: +(m[1] || 0), dow: DOW[m[2].toUpperCase()] }] : [];
+    });
+    if (picks.length !== R.BYDAY.split(",").length || R.BYMONTHDAY || R.BYMONTH) return [iv(dtstart)];
+    const setpos = R.BYSETPOS ? R.BYSETPOS.split(",").map(Number) : [];
+    const begun = new Date(startWall);
+    const timeOfDay = startWall - Date.UTC(begun.getUTCFullYear(), begun.getUTCMonth(), begun.getUTCDate());
+    for (let month = 0; ; month += interval) {
+      const monthStart = Date.UTC(begun.getUTCFullYear(), begun.getUTCMonth() + month, 1) + timeOfDay;
+      // A rule can hold no day in any month (a 9th BYSETPOS), so the window ends the walk too.
+      if (toInstant(monthStart) > windowEnd) return out;
+      for (const occ of monthlyStarts(monthStart, picks, setpos)) {
+        if (occ < startWall) continue;
+        // Before the window an occurrence only counts toward COUNT, so an old
+        // series can't spend RRULE_MAX_INSTANCES before it reaches today.
+        if (occ < windowStartWall - DAY_MS && (count == null || n < count)) n++;
+        else if (!visit(occ)) return out;
+      }
+    }
+  }
+
   const stepMs = freq === "DAILY" ? interval * DAY_MS : freq === "WEEKLY" ? interval * 7 * DAY_MS : 0;
   const advance = (k) =>
-    freq === "MONTHLY" ? addMonthsUTC(dtstart, k * interval) : freq === "YEARLY" ? addYearsUTC(dtstart, k * interval) : dtstart + k * stepMs;
-  // fast-forward arithmetic freqs into the window (monthly/yearly steps are large,
-  // so from k=0 they reach the window in well under the cap even from years back).
+    freq === "MONTHLY" ? addMonthsUTC(startWall, k * interval) : freq === "YEARLY" ? addYearsUTC(startWall, k * interval) : startWall + k * stepMs;
+  // fast-forward arithmetic freqs into the window, so k is the exact occurrence
+  // index (monthly/yearly steps are large, so from k=0 they reach the window in
+  // well under the cap even from years back).
   let k = 0;
-  if (stepMs && windowStart > dtstart) {
-    k = Math.floor((windowStart - dtstart) / stepMs);
-    n = k;
-  }
-  for (; ; k++) {
-    const occ = advance(k);
-    if (stop(occ)) break;
-    emit(occ);
-  }
+  if (stepMs && windowStartWall > startWall) k = Math.floor((windowStartWall - startWall) / stepMs);
+  n = k;
+  for (; ; k++) if (!visit(advance(k))) break;
   return out;
 }
 
@@ -369,7 +435,7 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
   const slotMs = slotMin * 60_000;
   const workStart = +env.WORKING_HOURS_START;
   const workEnd = +env.WORKING_HOURS_END;
-  const workDays = env.WORKING_DAYS.split(",").map((n) => +n);
+  const workDays = new Set(env.WORKING_DAYS.split(",").map((n) => +n));
 
   const now = Date.now();
   const earliest = now + minNotice;
@@ -380,26 +446,30 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
 
   // a slot is unbookable if it overlaps EITHER a real calendar event or an
   // existing coffee booking. limits, below, only count the coffee bookings.
-  const conflicts = [...busy, ...bookings];
+  // Slots advance in time. Once an interval ends before a slot it can
+  // never block a later one. The first remaining start decides overlap.
+  const conflicts = [...busy, ...bookings].sort((a, b) => a.start - b.start);
+  let nextConflict = 0;
 
   const slots: Interval[] = [];
   const dayCounts = {}; // YYYY-MM-DD → count of coffee bookings (pending+confirmed)
   const weekCounts = {}; // YYYY-WW → count
 
   for (const b of bookings) {
-    const k = ymd(b.start, tz);
-    dayCounts[k] = (dayCounts[k] || 0) + 1;
-    weekCounts[yw(b.start, tz)] = (weekCounts[yw(b.start, tz)] || 0) + 1;
+    const { day, week } = bookingKeys(b.start, tz);
+    dayCounts[day] = (dayCounts[day] || 0) + 1;
+    weekCounts[week] = (weekCounts[week] || 0) + 1;
   }
 
-  let cursorDay = startOfDay(now, tz);
+  const cursorDay = startOfDay(now, tz);
   for (let d = 0; d < +env.MAX_LOOKAHEAD_DAYS + 1; d++) {
     const dayStart = localDayAfter(cursorDay, d, tz);
-    const dow = dayOfWeek(dayStart, tz);
-    if (!workDays.includes(dow)) continue;
+    const parts = wallParts(dayStart, tz);
+    const local = new Date(wallTime(parts));
+    if (!workDays.has(local.getUTCDay())) continue;
 
-    const dayKey = ymd(dayStart, tz);
-    const weekKey = yw(dayStart, tz);
+    const dayKey = dateKey(parts);
+    const weekKey = weekOf(local);
     if ((dayCounts[dayKey] || 0) >= dailyLimit) continue;
     if ((weekCounts[weekKey] || 0) >= weeklyLimit) continue;
 
@@ -414,64 +484,33 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
       t += stepMs;
 
       if (slotStart < earliest || slotEnd > latest) continue;
-      if (intersectsAny(slotStart, slotEnd, conflicts)) continue;
+      while (nextConflict < conflicts.length && conflicts[nextConflict].end <= slotStart) nextConflict++;
+      if (nextConflict < conflicts.length && conflicts[nextConflict].start < slotEnd) continue;
       slots.push({ start: slotStart, end: slotEnd });
     }
   }
   return slots;
 }
 
-function intersectsAny(start, end, intervals) {
-  for (const i of intervals) {
-    if (start < i.end && end > i.start) return true;
-  }
-  return false;
-}
-
-// timezone helpers using Intl. enough for our purposes — we don't need
-// arbitrary tz math, just "what's the local day/hour for this instant?"
+// Time-zone helpers. Every one reads the wall clock through wallParts, which
+// asks Temporal for the fields of an instant in a zone. They replaced one
+// cached Intl.DateTimeFormat per zone read with formatToParts (2026-10-07: a
+// fresh formatter per call made /coffee/availability.json the site's worst
+// route at 16 ms cold). A differential run on 2026-12-19 compared the two over
+// nine zones, every 37 minutes of 2026, each offset change minute by minute
+// and 20,000 seeded instants per zone from 1970 to 2100, under bun 1.5.0 with
+// TZ=UTC and TZ=America/Los_Angeles and node 26.15.1: 312,193 inputs, nine
+// outputs each, one disagreement (a fractional ms, pinned in
+// cal/test/availability.test.ts).
 //
-// ONE FORMATTER PER ZONE, reused. Every toLocaleString/toLocaleDateString call
-// that names a timeZone builds a fresh Intl.DateTimeFormat, and generateSlots
-// made several per day across the lookahead window: /coffee/availability.json
-// cost 16 ms of CPU on a cold isolate, the worst route on the site (build-off
-// CPU sweep, 2026-10-07). The helpers below read numeric fields off one cached
-// formatter with formatToParts instead.
-//
-// They also rebuild each wall clock with Date.UTC and read it back with the
-// UTC getters. The old code parsed the formatted string, which reads it in the
-// PROCESS's local zone, so around the process's own DST change an offset came
-// out an hour wrong (run cal's tests with TZ=America/Los_Angeles on the old
-// code and the New York offset at 2026-11-01T06:30Z reads 240, not 300). The
-// Workers runtime runs in UTC, where the two readings are identical: 1.08
-// million old-against-new comparisons under TZ=UTC (nine zones, every 37
-// minutes of 2026 and each DST transition minute by minute, bun and node) found
-// no difference. cal/test/availability.test.ts pins the helpers against known
-// values at both 2026 New York transitions, in any process zone.
-const ZONE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
-function zoneFormatter(tz: string): Intl.DateTimeFormat {
-  let f = ZONE_FORMATTERS.get(tz);
-  if (!f) {
-    // Throws RangeError on an unknown zone, as toLocaleString did; callers that
-    // tolerate junk TZIDs (icsZoneOffsetMinutes) catch it.
-    f = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
-      minute: "numeric",
-      second: "numeric",
-    });
-    ZONE_FORMATTERS.set(tz, f);
-  }
-  return f;
-}
-// The wall-clock fields of `ms` in `tz`: month is 1-based, as formatted.
+// The wall clock comes back as a Date.UTC instant so the UTC getters read its
+// fields with no process zone in between: the old string-parsing code read an
+// offset an hour wrong around the process's own DST change.
+// The wall-clock fields of `ms` in `tz`: month is 1-based. Throws RangeError on
+// an unknown zone; callers that tolerate junk TZIDs (icsZoneOffsetMinutes)
+// catch it.
 function wallParts(ms: number, tz: string) {
-  // UTC needs no time-zone data, so it skips ICU entirely. The UTC getters give
-  // exactly what a UTC formatter would (whole seconds, milliseconds dropped).
+  // UTC needs no time-zone data. The UTC getters give whole seconds, as below.
   if (tz === "UTC") {
     const d = new Date(ms);
     return {
@@ -483,27 +522,39 @@ function wallParts(ms: number, tz: string) {
       second: d.getUTCSeconds(),
     };
   }
-  const p = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
-  for (const { type, value } of zoneFormatter(tz).formatToParts(ms)) {
-    if (type in p) p[type] = +value;
-  }
-  return p;
+  // Date truncates a fractional ms toward zero; Temporal throws on one.
+  const z = Temporal.Instant.fromEpochMilliseconds(Math.trunc(ms)).toZonedDateTimeISO(tz);
+  return { year: z.year, month: z.month, day: z.day, hour: z.hour, minute: z.minute, second: z.second };
 }
 // The wall clock of `ms` in `tz`, encoded as if it were a UTC instant, so the
 // UTC getters read its fields back and two of them subtract with no process
 // zone in between.
 function wallAsUtc(ms: number, tz: string): number {
-  const p = wallParts(ms, tz);
+  return wallTime(wallParts(ms, tz));
+}
+function wallTime(p: ReturnType<typeof wallParts>) {
   return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
 }
 const pad2 = (n: number) => String(n).padStart(2, "0");
-function ymd(ms, tz) {
-  const p = wallParts(ms, tz);
-  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`; // YYYY-MM-DD, as en-CA formatted it
+function dateKey(p: ReturnType<typeof wallParts>) {
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
 }
-function yw(ms, tz) {
-  // approximate ISO week — fine for our daily/weekly limit purposes
-  const local = new Date(wallAsUtc(ms, tz));
+
+// Use the same host clock for the availability limits and the booking ledger.
+export function bookingKeys(ms: number, tz: string) {
+  const parts = wallParts(ms, tz);
+  return { day: dateKey(parts), week: weekOf(new Date(wallTime(parts))) };
+}
+
+export function ymd(ms, tz) {
+  return dateKey(wallParts(ms, tz));
+}
+export function yw(ms, tz) {
+  return weekOf(new Date(wallAsUtc(ms, tz)));
+}
+
+function weekOf(local: Date) {
+  // Preserve the ledger's approximate ISO week, including the time of day.
   const year = local.getUTCFullYear();
   const onejan = new Date(Date.UTC(year, 0, 1));
   const week = Math.ceil(((local.getTime() - onejan.getTime()) / 86400000 + onejan.getUTCDay() + 1) / 7);

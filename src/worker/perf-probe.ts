@@ -28,7 +28,9 @@ export async function cronHomeProbe(env, ctx) {
       }
       try {
         await r.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
       return Date.now() - s;
     };
     // warm: false, because the art warm is a visitor-colo side effect that runs

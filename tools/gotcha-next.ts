@@ -9,12 +9,31 @@
 //   bun run gotcha:next      prints the number, then who holds the ones above main
 
 import { execFileSync } from "node:child_process";
+import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 
 const git = (args: string[]) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 
-/** Every entry in a GOTCHAS.md as [number, title], in file order. */
+/**
+ * Every entry in a GOTCHAS.md as [number, title], in file order. A bold title
+ * can wrap across lines (95 to 99 do), so the title spans newlines and its
+ * whitespace collapses to the one-line form `holdings` compares.
+ */
 export function entries(text: string): [number, string][] {
-  return [...text.matchAll(/^(\d+)\. \*\*(.+?)\*\*/gm)].map((m) => [Number(m[1]), m[2]]);
+  return [...text.matchAll(/^(\d+)\. \*\*([\s\S]+?)\*\*/gm)].map((m) => [Number(m[1]), m[2].replace(/\s+/g, " ")]);
+}
+
+/** Each open PR's number and head branch, from REST's `pulls?state=open`. */
+export function openPrs(json: string): { number: number; headRefName: string }[] {
+  const list: unknown = JSON.parse(json);
+  if (!Array.isArray(list)) throw new Error("pulls?state=open did not return a JSON list");
+  return list.map((item, i) => {
+    const pr = asRecord(item);
+    const number = asNumber(pr?.number);
+    const ref = asText(asRecord(pr?.head)?.ref);
+    if (number === null) throw new Error(`pulls [${i}].number must be a number, got ${JSON.stringify(pr?.number)}`);
+    if (ref === null) throw new Error(`pulls [${i}].head.ref must be a non-empty string, got ${JSON.stringify(asRecord(pr?.head)?.ref)}`);
+    return { number, headRefName: ref };
+  });
 }
 
 /**
@@ -46,9 +65,8 @@ function entriesAt(ref: string): [number, string][] {
 if (import.meta.main) {
   git(["fetch", "--quiet", "--prune", "origin"]);
   const top = Math.max(0, ...entriesAt("origin/main").map(([n]) => n));
-  const prs: { number: number; headRefName: string }[] = JSON.parse(
-    execFileSync("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName"], { encoding: "utf8" }),
-  );
+  // REST, not `gh pr list`: that is GraphQL, which cloud sessions refuse (2026-12-27).
+  const prs = openPrs(execFileSync("gh", ["api", "repos/{owner}/{repo}/pulls?state=open&per_page=100"], { encoding: "utf8" }));
   const held = holdings(
     top,
     prs.map((pr) => ({ number: pr.number, entries: entriesAt(`origin/${pr.headRefName}`) })),

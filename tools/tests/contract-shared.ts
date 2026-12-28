@@ -1,125 +1,23 @@
-// contract-shared.ts: the suite's imports and its cross-section helpers.
+// contract-shared.ts: node builtins and the test doubles more than one section uses.
 //
 // Only helpers used by MORE THAN ONE section live here, plus whatever those
 // helpers themselves reference. That transitive step is not optional: the first
 // attempt moved terminalEnv without TERMINAL_ASSETS and 44 tests failed on a
 // helper that had been left behind.
+//
+// It imports node builtins and nothing from the repo (gotcha 111). Every test
+// loads this file, so a repo module imported here becomes an input of every
+// test, and traced selection (tools/test-inputs.ts) reruns the whole suite when
+// it changes. Until 2026-11-22 it re-exported 107 Worker and tool names, and a
+// change to any route handler selected about 210 test files. A helper that
+// needs a repo module gets its own file, like contract-config.ts and
+// contract-terminal.ts.
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
-import {
-  lensDetectWebmcp,
-  lensFieldEvidence,
-  lensParseCloudflareAgentScore,
-  handleLensBrowser,
-  handleLensCompare,
-  handleLensFetch,
-  handleLensShot,
-  renderLensShell,
-  validateLensTarget,
-} from "../../src/worker/lens.ts";
-import { EXECUTION_META, EXECUTION_PROBE, executionChecks } from "../../src/worker/lib/agent-execution.ts";
-import { httpWords } from "../check-agent.ts";
-import { DEV_CONFIG_DIR, devSiteConfig, siteConfig } from "../lib/site-config.ts";
-import { lensReadiness, lensSitemapVerdict, lensSitemapDeclared, lensAgentDoors } from "../../src/worker/lens.ts";
-import { lensRecipe, lensRecipeIds, lensRecipeScript } from "../../src/worker/lens-recipes.ts";
-import { handleCoffeeAvailability } from "../../src/worker/coffee.ts";
-import { reservationName } from "../../cal/src/reservation.ts";
-import { handleSiteMcp, MCP_TOOLS as SITE_MCP_TOOLS, SITE_MCP_SERVER_INFO } from "../../src/worker/mcp.ts";
-import { absoluteHttpUrl, documentContent, handleWebmention, handleWebmentionDecision, linksTo } from "../../src/worker/webmention.ts";
-import { handleInbox, handleInboxMail, renderInboxPage } from "../../src/worker/inbox.ts";
-import { citationsIn, cronSendWebmentions, findEndpointIn, SELF_LINK_HOSTS } from "../../src/worker/webmention-send.ts";
-import { sign } from "../../src/worker/lib/sign.ts";
-import { AGENT_SURFACES, WEBMENTION_PATHS } from "../../src/worker/lib/site-manifest.ts";
-import { handleWritingIndex } from "../../src/worker/writing.ts";
-import { handleTool, tokenizeKeys } from "../../src/worker/terminal.ts";
-import { DATA_TOOLS } from "../../src/worker/lib/tools.ts";
-import { cronJob } from "../../src/worker/lib/cron.ts";
-import {
-  BASELINE_HEADING,
-  FLOOR_CLAIMS,
-  auditDependencyDocs,
-  baselineSection,
-  checkDependencyDocs,
-  findClaims,
-  parseCargoDeps,
-} from "../lib/dependency-docs.ts";
-import { PAGE_FAMILY_MATCH, serveStaticPage } from "../../src/worker/lib/assets.ts";
-import { serveMarkdown } from "../../src/worker/home.ts";
-import { readManifest, workerModule, navFenceBody, readFenceBody, runProfilesBody } from "../gen-manifest.ts";
-import { PROFILES } from "../photos/shell-data.ts";
-import { faviconHref, sectionFavicons, speculationRulesJson } from "../photos/gen-desktop-partial.ts";
-import { TASKBAR } from "../photos/shell-data.ts";
-import { DESKTOP_CHROME, SECTION_FAVICONS } from "../../src/worker/lib/desktop.ts";
-import { collectBlockClasses, readDocument } from "../lib/html-to-md.ts";
-import { remainderHolder } from "../lib/ramp-split.ts";
-import { wranglerErrorLines } from "../lib/wrangler-error.ts";
-import {
-  SERENDIPITY_MCP_SERVER_INFO,
-  SERENDIPITY_SYNC_LIMITS,
-  cookieJar,
-  adminRefusal,
-  dispatchEnrich,
-  enrichBatchLimit,
-  fetchEventGuests,
-  guestSweepBudget,
-  mayPruneRoster,
-  parseCookies,
-  parseGuestSyncMark,
-  staleGuestIds,
-} from "../../serendipity/serendipity.ts";
-import { MCP_SUPPORTED as MCP_SUPPORTED_VERSIONS } from "../../src/worker/lib/mcp-protocol.ts";
-import {
-  derivePhotoPool,
-  curatedPool,
-  albumPool,
-  renderPhotosPage,
-  renderAlbumPage,
-  handleImagesManifest,
-  handlePhotoQuery,
-  queryPhotos,
-  _resetPhotoCaches,
-} from "../../src/worker/photos.ts";
-import { ALBUMS, albumPath } from "../../src/worker/albums.ts";
-import { renderPhotoSlots } from "../../src/worker/lib/photo-grid.ts";
-import { cachedRender, deadline, deleteSWRKV, swrKV } from "../../src/worker/lib/cache.ts";
-import { ifNoneMatchMatches, notModifiedIfFresh, withWeakEtag } from "../../src/worker/lib/cache.ts";
-import { fetchFollowingPublicRedirects, privateHostBlocked } from "../../src/worker/lib/public-fetch.ts";
-import { handleHit } from "../../src/worker/counter.ts";
-import { cronHomeProbe } from "../../src/worker/perf-probe.ts";
-import { gatherWhoareyou } from "../../src/worker/whoareyou.ts";
-import { handleSearchJson, renderSearchPage, searchSite } from "../../src/worker/search.ts";
-import { renderRun } from "../../src/worker/run.ts";
-import { getPublicAvailability } from "../../cal/src/slots.ts";
-import { botHeaders } from "../../src/worker/lib/botauth.ts";
-import { mapWithConcurrency, readResponseCapped } from "../../src/worker/lib/crawl.ts";
-import {
-  NEIGHBORS,
-  diffAroundRows,
-  handleAroundChangesJson,
-  persistAroundHistory,
-  readAroundChanges,
-  renderAroundPage,
-  renderAroundSnapshot,
-} from "../../src/worker/around.ts";
-import * as tui from "../../src/worker/lib/tui.ts";
-import {
-  ART_VERSION,
-  WARM_MAX_URLS,
-  artUrls,
-  artWarmList,
-  canonicalArtUrl,
-  cronEnrichTracks,
-  handleRnArt,
-  handleRnTracks,
-  handleRnTracksHtml,
-  renderTrackListHtml,
-  spotifyArtHash,
-  warmArtCache,
-} from "../../src/worker/rn.ts";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -315,10 +213,29 @@ function fakeD1() {
     const s = sql.replace(/\s+/g, " ").trim();
     statements.push(s);
     if (/^CREATE/i.test(s)) return { results: [], meta: { changes: 0 } };
+    // retract(): a tombstone, unless the row is declined or a newer send wrote it.
+    if (/^INSERT INTO webmentions .* VALUES \(\?, \?, \?, 'retracted', \?\)/i.test(s)) {
+      const [id, source, target, received_at] = args;
+      const existing = rows.find((r) => r.source === source && r.target === target);
+      if (!existing) rows.push({ id, source, target, kind: "mention", status: "retracted", received_at, approved_at: null });
+      else if (existing.status === "declined" || received_at < existing.received_at) return { meta: { changes: 0 } };
+      else Object.assign(existing, { status: "retracted", approved_at: null, received_at });
+      return { meta: { changes: 1 } };
+    }
     if (/^INSERT INTO webmentions/i.test(s)) {
       const [id, source, target, kind, author, author_url, title, excerpt, received_at] = args;
       const existing = rows.find((r) => r.source === source && r.target === target);
-      if (existing) Object.assign(existing, { kind, author, author_url, title, excerpt, received_at });
+      if (existing && received_at < existing.received_at) return null; // a stale send: the WHERE drops it
+      if (existing)
+        Object.assign(existing, {
+          kind,
+          author,
+          author_url,
+          title,
+          excerpt,
+          received_at,
+          status: existing.status === "retracted" ? "pending" : existing.status,
+        });
       else rows.push({ id, source, target, kind, author, author_url, title, excerpt, status: "pending", received_at, approved_at: null });
       if (/RETURNING status/i.test(s)) return existing || rows.at(-1);
       return { meta: { changes: 1 } };
@@ -342,12 +259,10 @@ function fakeD1() {
       }
       return { meta: { changes: r ? 1 : 0 } };
     }
-    if (/^DELETE FROM webmentions WHERE source/i.test(s)) {
-      const [source, target] = args;
-      const keepDeclined = /AND status != 'declined'/i.test(s);
-      const i = rows.findIndex((x) => x.source === source && x.target === target && !(keepDeclined && x.status === "declined"));
-      if (i >= 0) rows.splice(i, 1);
-      return { meta: { changes: i >= 0 ? 1 : 0 } };
+    if (/^DELETE FROM webmentions WHERE status = 'retracted' AND received_at < \?/i.test(s)) {
+      const before = rows.length;
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].status === "retracted" && rows[i].received_at < args[0]) rows.splice(i, 1);
+      return { meta: { changes: before - rows.length } };
     }
     if (/^SELECT source, target/i.test(s)) {
       return { results: rows.filter((r) => r.status === "approved").sort((a, b) => b.approved_at - a.approved_at) };
@@ -409,35 +324,6 @@ const MODERN_META = {
   },
 };
 
-const TERMINAL_ASSETS = {
-  "/writing/posts.json": [
-    { slug: "one", title: "The first note", date: "2026-01-02" },
-    { slug: "two", title: "The second note", date: "2026-02-03" },
-    { slug: "three", title: "The third note", date: "2026-03-04" },
-  ],
-  "/images/metadata.json": {
-    A_1: {
-      camera: "FUJIFILM X-T50",
-      lens: "XF27mmF2.8",
-      film: "Classic Chrome",
-      date: "2026:01:02",
-      iso: 640,
-      recipe: { "Film Simulation": "Classic Chrome", "Dynamic Range": "DR400" },
-    },
-    A_2: { camera: "FUJIFILM X-T50", lens: "XF23mmF1.4", film: "Acros", date: "2025:05:06" },
-    A_3: { camera: "LEICA M11", lens: "Summicron 35", film: "", date: "2025:07:08" },
-  },
-  "/images/alt.json": { A_1: "A quiet corner", A_2: "Rain on glass", A_3: "A doorway" },
-  "/images/hashes.json": { A_1: { a: "1a1a1a1a", j: "2b2b2b2b", s: "3c3c3c3c" }, A_2: {}, A_3: {} },
-  "/search-index.json": { records: [{ url: "/writing/one", title: "The first note", description: "d", text: "lattice", kind: "writing" }] },
-};
-
-const terminalEnv = () => ({ ASSETS: staticAssets(TERMINAL_ASSETS) });
-
-const terminalReq = (path) => new Request(`https://aadhar.sh${path}`);
-
-const terminalGet = (path) => handleTool(terminalReq(path), terminalEnv(), context());
-
 // The globals, typed loosely for TEST DOUBLES.
 //
 // bun types `globalThis.fetch` as `typeof fetch`, which carries a `preconnect`
@@ -450,186 +336,84 @@ const terminalGet = (path) => handleTool(terminalReq(path), terminalEnv(), conte
 // double; anything else wants a real type.
 const testGlobals: any = globalThis;
 
-// A Worker config as TEXT, by the file name a test names. The site config is
-// cloudflare.config.ts since 2026-09-28 and is read through its legacy-shape
-// projection (lib/site-config.ts), pretty-printed, so parseJsonc and the
-// regex readers both see the shape they were written against. LOCAL DEV is
-// "config/dev", its projection with root-relative paths (the same object
-// `bun run dev` boots from .wrangler.dev.jsonc). Any other config is its bytes
-// on disk.
-async function configText(name) {
-  if (name === "cloudflare.config.ts") return JSON.stringify(await siteConfig(), null, 2);
-  if (name === DEV_CONFIG_DIR) return JSON.stringify(await devSiteConfig(), null, 2);
-  return readFile(new URL(`../../${name}`, import.meta.url), "utf8");
+// The subset of JSON Schema that lib/openapi.ts writes: type (one or a list),
+// properties, required, items, enum, const, anyOf/oneOf and additionalProperties.
+// Returns every violation with its path, so a failure names the field.
+function schemaViolations(schema, value, at = "$"): string[] {
+  if (schema.anyOf || schema.oneOf) {
+    const branches = (schema.anyOf || schema.oneOf).map((branch) => schemaViolations(branch, value, at));
+    return branches.some((b) => b.length === 0) ? [] : [`${at}: matches no branch (${branches.map((b) => b[0]).join("; ")})`];
+  }
+  if ("const" in schema && value !== schema.const) return [`${at}: ${JSON.stringify(value)} is not the const ${JSON.stringify(schema.const)}`];
+  if (schema.enum && !schema.enum.includes(value)) return [`${at}: ${JSON.stringify(value)} is not in ${JSON.stringify(schema.enum)}`];
+  if (schema.type) {
+    const kind = value === null ? "null" : Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : typeof value;
+    const allowed = [schema.type].flat();
+    const fits = allowed.includes(kind) || (kind === "integer" && allowed.includes("number"));
+    if (!fits) return [`${at}: ${kind}, the schema says ${allowed.join("|")}`];
+  }
+  const out: string[] = [];
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    for (const key of schema.required ?? []) if (!(key in value)) out.push(`${at}.${key}: required and missing`);
+    for (const [key, child] of Object.entries(value)) {
+      const sub = schema.properties?.[key];
+      if (sub) out.push(...schemaViolations(sub, child, `${at}.${key}`));
+      else if (schema.additionalProperties === false) out.push(`${at}.${key}: not in the schema`);
+      else if (typeof schema.additionalProperties === "object") out.push(...schemaViolations(schema.additionalProperties, child, `${at}.${key}`));
+    }
+  }
+  if (Array.isArray(value) && schema.items) value.forEach((item, i) => out.push(...schemaViolations(schema.items, item, `${at}[${i}]`)));
+  return out;
+}
+
+/**
+ * The fastest of up to five runs of `run`, in ms, stopping at the first one
+ * under `budget_ms`. For the scans that must stay linear: another process can
+ * only slow a run down, so one run inside the budget proves the scan is, while
+ * a quadratic scan misses it all five times. A run 20 times over is not tried
+ * again: load cost these scans at most 6.6 times their budget (2026-12-26, load
+ * 588), and a quadratic one can take minutes a run. Timed once, these budgets failed
+ * main on 2026-12-04 and 9 local sessions in the month to 2026-12-26, every
+ * time from load.
+ */
+function fastest(budget_ms: number, run: () => void): number {
+  let best_ms = Infinity;
+  for (let attempt = 0; attempt < 5 && best_ms >= budget_ms && (attempt === 0 || best_ms < 20 * budget_ms); attempt++) {
+    const start = performance.now();
+    run();
+    best_ms = Math.min(best_ms, performance.now() - start);
+  }
+  return best_ms;
 }
 
 export {
-  configText,
   testGlobals,
-  AGENT_SURFACES,
-  ART_VERSION,
-  BASELINE_HEADING,
-  DATA_TOOLS,
-  EXECUTION_META,
-  EXECUTION_PROBE,
-  FLOOR_CLAIMS,
-  MCP_SUPPORTED_VERSIONS,
   MODERN_META,
-  NEIGHBORS,
-  PAGE_FAMILY_MATCH,
   PLAYLIST_ID,
-  PROFILES,
   ROOT,
-  DESKTOP_CHROME,
-  SECTION_FAVICONS,
-  SELF_LINK_HOSTS,
-  SERENDIPITY_MCP_SERVER_INFO,
-  SERENDIPITY_SYNC_LIMITS,
-  SITE_MCP_SERVER_INFO,
-  SITE_MCP_TOOLS,
-  TASKBAR,
-  TERMINAL_ASSETS,
   TRACKS,
-  WARM_MAX_URLS,
-  WEBMENTION_PATHS,
   WM_SECRET,
-  _resetPhotoCaches,
-  artUrls,
-  artWarmList,
-  absoluteHttpUrl,
   assert,
   assertFullDocument,
-  auditDependencyDocs,
-  baselineSection,
-  botHeaders,
   brotliCompressSync,
-  cachedRender,
-  canonicalArtUrl,
-  checkDependencyDocs,
-  citationsIn,
-  cronSendWebmentions,
-  collectBlockClasses,
   context,
-  cookieJar,
-  cronEnrichTracks,
-  cronHomeProbe,
-  cronJob,
-  deadline,
-  deleteSWRKV,
   deferredContext,
-  derivePhotoPool,
-  curatedPool,
-  albumPool,
-  ALBUMS,
-  albumPath,
-  diffAroundRows,
-  persistAroundHistory,
-  documentContent,
-  executionChecks,
   existsSync,
   fakeD1,
   fakeImages,
-  faviconHref,
-  fetchFollowingPublicRedirects,
-  findClaims,
-  findEndpointIn,
-  gatherWhoareyou,
-  handleImagesManifest,
-  getPublicAvailability,
-  handleAroundChangesJson,
-  handleCoffeeAvailability,
-  handleHit,
-  handleInbox,
-  handleInboxMail,
-  renderInboxPage,
-  handleLensBrowser,
-  handleLensCompare,
-  handleLensFetch,
-  handleLensShot,
-  handlePhotoQuery,
-  handleRnArt,
-  handleRnTracks,
-  handleRnTracksHtml,
-  handleSearchJson,
-  handleSiteMcp,
-  handleTool,
-  handleWebmention,
-  handleWebmentionDecision,
-  handleWritingIndex,
-  httpWords,
-  ifNoneMatchMatches,
+  fastest,
   kvForTracks,
   kvType,
   labels,
-  lensAgentDoors,
-  lensDetectWebmcp,
-  lensFieldEvidence,
-  lensParseCloudflareAgentScore,
-  lensReadiness,
-  lensRecipe,
-  lensRecipeIds,
-  lensRecipeScript,
-  lensSitemapDeclared,
-  lensSitemapVerdict,
-  linksTo,
-  mapWithConcurrency,
   mcpPost,
-  navFenceBody,
-  notModifiedIfFresh,
-  parseCargoDeps,
-  parseCookies,
-  privateHostBlocked,
-  queryPhotos,
-  readAroundChanges,
-  readDocument,
-  readFenceBody,
   readFile,
   readFileSync,
-  readManifest,
-  readResponseCapped,
   readdir,
-  remainderHolder,
-  renderAroundPage,
-  renderAroundSnapshot,
-  renderLensShell,
-  renderPhotoSlots,
-  renderPhotosPage,
-  renderAlbumPage,
-  renderRun,
-  renderSearchPage,
-  renderTrackListHtml,
   representationD1,
-  reservationName,
-  runProfilesBody,
-  searchSite,
-  sectionFavicons,
-  serveMarkdown,
-  serveStaticPage,
-  sign,
-  speculationRulesJson,
-  spotifyArtHash,
-  adminRefusal,
-  dispatchEnrich,
-  enrichBatchLimit,
-  fetchEventGuests,
-  guestSweepBudget,
-  mayPruneRoster,
-  parseGuestSyncMark,
-  staleGuestIds,
+  schemaViolations,
   staticAssets,
-  swrKV,
-  terminalEnv,
-  terminalGet,
-  terminalReq,
   test,
-  tokenizeKeys,
-  tui,
-  validateLensTarget,
-  warmArtCache,
-  withWeakEtag,
   wmEnv,
   wmPost,
-  workerModule,
-  wranglerErrorLines,
   zlibConstants,
 };

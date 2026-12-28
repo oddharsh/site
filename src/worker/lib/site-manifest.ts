@@ -112,25 +112,31 @@ export const AGENT_SURFACES = [
     "path": "/cache",
     "title": "Cache",
     "mimeType": "text/plain",
-    "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID — the failure header graders cannot see."
+    "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID: the failure header graders cannot see."
   },
   {
     "path": "/encode",
     "title": "Encode",
     "mimeType": "text/plain",
-    "description": "What did your encoder actually do? Reads a JPEG or AVIF container — quantization tables, scan script, chroma subsampling, bit depth — and says where bytes are being left on the table. No pixels are decoded."
+    "description": "What did your encoder actually do? Reads a JPEG or AVIF container (quantization tables, scan script, chroma subsampling, bit depth) and says where bytes are being left on the table. No pixels are decoded."
   },
   {
     "path": "/agent-ready",
     "title": "Agent Ready",
     "mimeType": "text/plain",
-    "description": "How much of an origin a machine can actually use — the agent doors, counted rather than scored — and, for this origin, what building all of it cost in files and lines."
+    "description": "How much of an origin a machine can actually use (the agent doors, counted rather than scored) and, for this origin, what building all of it cost in files and lines."
   },
   {
     "path": "/dotfiles",
     "title": "Dotfiles",
     "mimeType": "text/html",
     "description": "The macOS defaults i changed on my own Mac, read back off the machine: tick the ones you want and get the defaults write script that sets them."
+  },
+  {
+    "path": "/friends",
+    "title": "Friends",
+    "mimeType": "text/html",
+    "description": "People i like who have their own corner of the web, kept in an address book."
   },
   {
     "path": "/pixel-peeper",
@@ -223,178 +229,166 @@ export const AGENT_SURFACES = [
     "description": "AppleFontSmoothing 0 to 3 measured on macOS 27.2, subpixel versus greyscale antialiasing, ClearType, and why external monitors blur on a Mac."
   },
   {
-    "path": "/garage/blueprint",
-    "title": "Blueprint",
-    "mimeType": "text/html",
-    "description": "The teardown's sequel: Fable 5 read every file in the repo and drew the blueprint it would rebuild from."
-  },
-  {
     "path": "/garage/chunks",
-    "title": "Content-addressed chunking",
+    "title": "Can we do Content-addressed chunking in the site, and is it helpful?",
     "mimeType": "text/html",
-    "description": "Live FastCDC content-defined chunking and content-addressing in the browser: pure JS + crypto.subtle."
+    "description": "I took a crack at FastCDC content-defined chunking and content-addressing in the browser using pure JS + crypto.subtle"
   },
   {
     "path": "/garage/cloudflare",
-    "title": "Four free Cloudflare features",
+    "title": "Pushing the envelope of Cloudflare Worker's free tier as a site",
     "mimeType": "text/html",
-    "description": "Live demos of four free Cloudflare Workers platform features, from Durable Objects to Workers AI."
+    "description": "What does Cloudflare Workers do relative to Cloudflare Pages? Let's figure it out."
   },
   {
     "path": "/garage/encoding",
-    "title": "Thumbnail encoding study",
+    "title": "How can we better encode our thumbnails?",
     "mimeType": "text/html",
-    "description": "The same photo through AVIF, WebP, and JPEG (zenc), with real byte counts and quality measurements."
+    "description": "Let's try pushing envelopes both in terms of performant loads and viewing quality!"
   },
   {
     "path": "/garage/ig-prep",
-    "title": "Pixels Instagram has no reason to resample",
+    "title": "How can we pre-compress 40 MP images for Instagram and the Web?",
     "mimeType": "text/html",
-    "description": "A photo converter that owns the downscale Instagram would otherwise do carelessly, and an MCP mode a model can drive against local files."
+    "description": "What sorcery does Meta leverage on the server side to fry my images so badly? Let's dig in and try to build an image processing pipeline"
   },
   {
     "path": "/garage/resample",
-    "title": "Half the light",
+    "title": "Why are resizers messing with luminance?",
     "mimeType": "text/html",
-    "description": "A one pixel checkerboard reduces to sRGB 188 and every resizer says 128. The kernels agree; the colour space is where the quality went."
+    "description": "I found that resizers seem to crush some of my highlights; let's see what's up and if it matters."
   },
   {
     "path": "/garage/compression",
-    "title": "Compression teardown",
+    "title": "Is our CDN actually compressing pages as well as it can?",
     "mimeType": "text/html",
-    "description": "Shipping brotli q11 and zstd shared-dictionary deltas: what the edge really does, three platform limits that turned out innocent, and the one-line bug behind all of them."
-  },
-  {
-    "path": "/garage/gpt56",
-    "title": "5.6 Sol",
-    "mimeType": "text/html",
-    "description": "The performance pass outlined with 5.6 Sol: the bytes, cache boundaries, and first-paint decisions."
+    "description": "I figured putting the site behind Cloudflare meant I could stop thinking about compression. Turns out we can do much better with brotli q11 and zstd shared dictionaries, after a few wrong turns."
   },
   {
     "path": "/garage/horizon",
-    "title": "Web-platform horizon",
+    "title": "What's on the horizon of web platforms?",
     "mimeType": "text/html",
-    "description": "Test-driving upcoming web-platform features (text-box-trim, contrast-color, anchor positioning)."
+    "description": "Here's a test-drive of upcoming browser flags, CSS standards, HTML, and JS; some of these might be broken for you unless you're on a beta browser or using flags"
   },
   {
     "path": "/garage/iroh",
-    "title": "iroh",
+    "title": "Can we use iroh's public-key networking on a static site?",
     "mimeType": "text/html",
-    "description": "iroh 1.0: dial a machine by its public key, not its IP. A native in-browser NodeId generator."
+    "description": "iroh 1.0 lets you dial a machine by its public key instead of an IP address. I tried building a native in-browser NodeId generator and figured out whether the rest of it belongs here."
   },
   {
     "path": "/garage/masonry",
-    "title": "Masonry",
+    "title": "Can CSS Grid Lanes replace our cropped square photo grid?",
     "mimeType": "text/html",
-    "description": "A ragged-height contact-sheet photo grid with CSS Grid Lanes, falling back to the fixed-square grid."
+    "description": "The homepage crops every photo into a 1:1 square, so I took a crack at a ragged-height masonry contact sheet using pure CSS Grid Lanes with a fallback to the squares."
   },
   {
     "path": "/garage/dyno",
-    "title": "Dyno",
+    "title": "How much does this site actually weigh over time?",
     "mimeType": "text/html",
-    "description": "The site on the rollers: worker bundle, pages, and client assets weighed nightly, charted over time."
-  },
-  {
-    "path": "/garage/octane",
-    "title": "Octane, priced against no framework",
-    "mimeType": "text/html",
-    "description": "Nextane's 60.9% win over Next.js, re-measured on the live demo, then given the row every framework benchmark leaves out: a site that ships no framework at all."
-  },
-  {
-    "path": "/garage/pretext",
-    "title": "DOM-free text measurement",
-    "mimeType": "text/html",
-    "description": "chenglou/pretext measures and lays out multiline text with canvas as ground truth instead of the DOM."
+    "description": "A spec sheet is a claim, so let's strap the site onto a nightly dyno and chart how the worker bundle, pages, and client assets move over time."
   },
   {
     "path": "/garage/pqc",
-    "title": "Post-quantum signatures, priced",
+    "title": "What does post-quantum signing actually cost on our crawler?",
     "mimeType": "text/html",
-    "description": "What ML-DSA-44 and the hash-based alternatives cost on the one signature this site controls: its crawler's RFC 9421 request signing, priced in JavaScript and again natively in workerd."
+    "description": "Half of this site's TLS handshake went post-quantum on its own, while signatures stayed classical. Let's price out ML-DSA-44 and hash-based signing on our crawler's RFC 9421 requests."
   },
   {
     "path": "/garage/useragent",
-    "title": "What a crawler name is worth",
+    "title": "Does a Web Crawler's User Agent matter?",
     "mimeType": "text/html",
-    "description": "Sixteen identities against eleven sites: two invented user-agent strings cleared a wall four documented crawler tokens could not, one site caught the lie, and Reddit served a link-preview bot 1,640 words where a browser got one."
-  },
-  {
-    "path": "/garage/typed-config",
-    "title": "The config that types itself",
-    "mimeType": "text/html",
-    "description": "Wrangler's TypeScript config, re-measured on wrangler 4.147.0 and cf: a byte-identical upload and a Durable Object type that now threads across Workers."
-  },
-  {
-    "path": "/garage/hidden-flags",
-    "title": "Flags the docs don't list",
-    "mimeType": "text/html",
-    "description": "Nineteen hidden flags in one CLI, and the control that separates an option being accepted from an option doing anything: on a closed schema those are two questions, and the first one is free."
+    "description": "You might know about User Agents, which identify the operating systems and browsers you use as part of your web fingerprint. How do these work for non human consumers of the internet. And what happens when you lie?"
   },
   {
     "path": "/garage/htmx",
-    "title": "Break-even at three submits",
+    "title": "What sorts of sites benefit from HTMX 4?",
     "mimeType": "text/html",
-    "description": "htmx 4.0 costs 11.46 KiB Brotli and saves 3,968 bytes per submit. Break-even is 2.96 submits per visitor, on a form submitted once."
+    "description": "HTMX jumped from 2.x to 4.x and folks seem to like it because it lets developers forego some CSS and JS by implementing modern web features in HTML. Does any of it help us?"
   },
   {
     "path": "/garage/safari27",
-    "title": "Safari 27",
+    "title": "What did Safari 27 ship that this site already leans on?",
     "mimeType": "text/html",
-    "description": "What WWDC26's Safari 27 ships that this site already leans on: base-select, anchor-positioning, more."
+    "description": "WWDC26 brought about 58 new web features in Safari 27. Let's run live checks in your browser for the ones this site already uses, from base-select to anchor positioning."
   },
   {
     "path": "/garage/scroll",
-    "title": "XP scroll chrome",
+    "title": "How much can we reskin scroll animations without hitting jelly scroll?",
     "mimeType": "text/html",
-    "description": "Scroll-driven animations in a period-correct Windows XP idiom: the Luna file-copy progress bar and more."
-  },
-  {
-    "path": "/garage/teardown",
-    "title": "Teardown",
-    "mimeType": "text/html",
-    "description": "What Fable 5's multi-agent audit found and fixed across aadhar.sh, from a cache-poisoning hole on down."
+    "description": "I took a crack at period-correct Windows XP scroll animations, including the file copy progress bar"
   },
   {
     "path": "/garage/tooltips",
-    "title": "Tooltip experiments",
+    "title": "How should we display mouseover EXIF data on my images?",
     "mimeType": "text/html",
-    "description": "Cursor-following tooltip styles for the photo grid and tracklist. Hover the slots and rows to compare."
+    "description": "EXIF data is criminally slept on, and can be used to sort through the images on my site, so let's build a tooltip primitive to make it pretty"
   },
   {
     "path": "/garage/wire",
-    "title": "Bytes on the wire",
+    "title": "Can a no-build site justify taking on its first build step?",
     "mimeType": "text/html",
-    "description": "The site's first build step, and the brotli rabbit hole that led there: where Cloudflare compresses."
+    "description": "This site was buildless on principle, until a brotli rabbit hole made me curious how many wire bytes we were leaving on the table. Let's measure offline q11, minifiers, and edge caching."
   },
   {
     "path": "/garage/workers",
-    "title": "Off Pages, onto Workers",
+    "title": "Why move this site off Cloudflare Pages onto Workers?",
     "mimeType": "text/html",
-    "description": "Why this site moved from Cloudflare Pages advanced mode to Workers with static assets: an atomic deploy."
+    "description": "This site lived on Cloudflare Pages its whole life until a partial deploy broke our worker routes. Let's see what moving to Workers with static assets changes around the same bytes."
   },
   {
     "path": "/garage/dictionary",
-    "title": "The dictionary the runtime dropped",
+    "title": "Workerd says (dynamic) Dictionary Who, so what?",
     "mimeType": "text/html",
-    "description": "13 pages here are written per request and ship as plain brotli, because workerd's zstd dropped its dictionary option. What the fix would save, what it costs, and what it cannot reach."
+    "description": "Workerd, as a runtime, currently drops dcb / dcz shared compression dictionaries. How hard is it to fix, and what's the use?"
   },
   {
     "path": "/garage/av2",
-    "title": "AV2, before anyone can see it",
+    "title": "Can we implement a decoder for AV2 images on this site before any browser?",
     "mimeType": "text/html",
-    "description": "AV2 still images scored against the AVIF this site ships at matched bytes: about even at speed 6, ahead on about 148 of 162 thumbnails once TCQ and the IST/CCTX search are back on, behind on dense detail, and why an AV2 file behind a picture fallback still breaks."
+    "description": "AV2, the successor to the AV1 file format behind avifs, is starting to be more formalized, but what'll the difference be for most people and their images? Let's design and implement a decoder in WASM to get a rough idea."
   },
   {
     "path": "/garage/round-trip",
-    "title": "There and back",
+    "title": "Can HTML -> Markdown be extended to HTML <-> Markdown?",
     "mimeType": "text/html",
-    "description": "Rebuild a page here from its Markdown twin and convert it back. All 46 generated twins survive the trip byte for byte, after it caught five converter bugs that agents had been reading."
+    "description": "As agents constitute larger portions of web traffic, generating markdown from HTML is useful for agents, but if agents come to grossly outnumber humans, wouldn't it be neat if HTML was generated from markdown to accommodate humans instead?"
   },
   {
     "path": "/garage/ranges",
-    "title": "Ranges, chunk by chunk",
+    "title": "Can chunkwise caching help content load more lazily?",
     "mimeType": "text/html",
-    "description": "Cloudflare's cache now pulls big files from the origin one chunk at a time. Simulate the chunk arithmetic and ten viewers sharing one fetch, then walk a live photo original 32 bytes at a time to see why this site can't use it."
+    "description": "Cloudflare's cache now pulls big files from the origin one chunk at a time. Let's try this out for multiple viewers on one fetch and progressive photo decoding"
+  },
+  {
+    "path": "/garage/speculation",
+    "title": "Can we predict your next click before you hover a link?",
+    "mimeType": "text/html",
+    "description": "What if the site started loading your next page before your cursor even reached the link? Let's test five prefetch and prerender strategies against cursor paths and see what wrong guesses cost."
+  },
+  {
+    "path": "/garage/controls",
+    "title": "How do we know a green CI check is still looking?",
+    "mimeType": "text/html",
+    "description": "A green check can mean a clean tree or a script that quietly stopped reading files. Let's plant real defects against our own checks in the browser and see which ones went blind."
+  },
+  {
+    "path": "/garage/html-over-js",
+    "title": "Should we swap our interactive page scripts for pure HTML and CSS?",
+    "mimeType": "text/html",
+    "description": "Modern HTML and CSS can replace a surprising amount of widget JavaScript, so I tried swapping out scripts across 22 pages. Let's put both versions side by side and see what actually changes."
+  },
+  {
+    "path": "/garage/coffee-races",
+    "title": "Can two people double-book the same coffee slot?",
+    "mimeType": "text/html",
+    "description": "The /coffee booking flow wrote to three stores that couldn't commit together, so I pointed a TLA+ model checker at it. Let's step through the races it caught and try fixing them."
+  },
+  {
+    "path": "/garage/font-fallback",
+    "title": "Why did one arrow character slow the homepage's first paint?",
+    "mimeType": "text/html",
+    "description": "The homepage took 171 ms at 4x CPU between its first byte and its first paint, and most of it went to finding a font for one arrow. Let's measure that search on your device."
   },
   {
     "path": "/bot",
@@ -407,6 +401,12 @@ export const AGENT_SURFACES = [
     "title": "About",
     "mimeType": "text/html",
     "description": "Who runs aadhar.sh: Aadharsh Pannirselvam, researcher and investor at Archetype, and what the site holds."
+  },
+  {
+    "path": "/now",
+    "title": "Now",
+    "mimeType": "text/html",
+    "description": "What Aadharsh Pannirselvam is doing now: tinkering, open source, tooling and investing, with the date it was last true."
   },
   {
     "path": "/contact",
@@ -475,27 +475,20 @@ export const WEBMENTION_PATHS = [
   "/lwe/lean",
   "/lwe/fuse",
   "/lwe/smoothing",
-  "/garage/blueprint",
   "/garage/chunks",
   "/garage/cloudflare",
   "/garage/encoding",
   "/garage/ig-prep",
   "/garage/resample",
   "/garage/compression",
-  "/garage/gpt56",
   "/garage/horizon",
   "/garage/iroh",
   "/garage/masonry",
-  "/garage/octane",
-  "/garage/pretext",
   "/garage/pqc",
   "/garage/useragent",
-  "/garage/typed-config",
-  "/garage/hidden-flags",
   "/garage/htmx",
   "/garage/safari27",
   "/garage/scroll",
-  "/garage/teardown",
   "/garage/tooltips",
   "/garage/wire",
   "/garage/workers",
@@ -503,6 +496,11 @@ export const WEBMENTION_PATHS = [
   "/garage/av2",
   "/garage/round-trip",
   "/garage/ranges",
+  "/garage/speculation",
+  "/garage/controls",
+  "/garage/html-over-js",
+  "/garage/coffee-races",
+  "/garage/font-fallback",
   "/inbox"
 ];
 export const WEBMENTION_SECTIONS = [

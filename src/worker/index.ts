@@ -4,7 +4,7 @@ import type { SpanName } from "./lib/span-vocabulary.ts";
 import calWorker from "../../cal/src/index.ts";
 import { cronAround, handleAroundChangesJson, handleAroundJson, handleAroundSnapshot, refreshAroundSnapshot, renderAroundPage } from "./around.ts";
 import { handleBotPage } from "./bot.ts";
-import { renderAboutPage, renderContactPage, renderDevelopersPage, renderPrivacyPage } from "./trust.ts";
+import { renderAboutPage, renderContactPage, renderDevelopersPage, renderNowPage, renderPrivacyPage } from "./trust.ts";
 import { cronCensus, handleCensus, handleCensusJson, handleCensusTable, renderCensusPage } from "./census.ts";
 import { handleCoffeeAvailability } from "./coffee.ts";
 import { handleHit } from "./counter.ts";
@@ -22,21 +22,23 @@ import { handleLensWire } from "./lens-wire.ts";
 import { handleLensNlweb } from "./lens-nlweb.ts";
 import { handleLensTools } from "./lens-tools.ts";
 import { handleLensMarkdown } from "./lens-markdown.ts";
-import { serveAssetWith404Clamp, serveFreshAsset, servePrecompressedShell, servePrecompressedText, serveStaticPage } from "./lib/assets.ts";
+import { serveAssetWith404Clamp, serveFreshAsset, servePrecompressedShell, servePrecompressedAsset, serveStaticPage } from "./lib/assets.ts";
 import { serveBuiltPage } from "./lib/built-page.ts";
+import { repoTwinRedirect } from "./lib/repo-twins.ts";
 import { BOT_UA, handleSignatureDirectory, withBotPolicyCache } from "./lib/botauth.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
-import { HOMEPAGE_DISCOVERY_LINK } from "./lib/security.ts";
+import { HOMEPAGE_DISCOVERY_LINK, offersDictionary, withDictionaryOffer } from "./lib/security.ts";
 import { isLinkPreviewBot, previewCardHtml, WORK_CALENDAR_CARD } from "./lib/link-preview.ts";
 import { ogVideoFor, serveOgVideo, withOgVideo } from "./lib/og-video.ts";
-import { wantsMarkdown } from "./lib/http.ts";
+import { methodGuard, wantsMarkdown } from "./lib/http.ts";
 import { handleSiteMcp } from "./mcp.ts";
 import { SHELL_PRELOAD_LINK } from "./lib/shell-assets.ts";
 import { cronJob } from "./lib/cron.ts";
 import { installTracing, span } from "./lib/trace.ts";
 import { IMAGES_MANIFEST_HEADERS, getThumbHashes, handleAlbum, handleImagesManifest, handlePhotoQuery, handlePhotos, servePhotoFromR2 } from "./photos.ts";
 import type { Album } from "./albums.ts";
-import { createDispatch, isEdgeCacheable, type RouteHandler } from "./dispatch.ts";
+import { createDispatch, isEdgeCacheable } from "./dispatch.ts";
+import type { RouteHandler } from "./dispatch.ts";
 import {
   AROUND_SNAPSHOT_URL,
   CAL_HOST,
@@ -47,11 +49,11 @@ import {
   LEDGER_LINES_URL,
   READING_LIST_URL,
   WHOAREYOU_VALUES_URL,
-  type ExactPath,
-  type PrefixLabel,
 } from "./routes.ts";
+import type { ExactPath, PrefixLabel } from "./routes.ts";
 import { handleReading, handleReadingList } from "./reading.ts";
 import { handleGithubJson } from "./github.ts";
+import { handleClaimsJson } from "./claims.ts";
 import { cronEnrichReadingHn } from "./reading-hn.ts";
 import { handleRun } from "./run.ts";
 import { cronEnrichTracks, handleRn, handleRnAdmin, handleRnArt, handleRnMarkdown, handleRnSet, handleRnTracks, handleRnTracksHtml } from "./rn.ts";
@@ -84,10 +86,6 @@ import { scriptHashesFor } from "./lib/csp-hashes.ts";
 // `wrangler dev` get.
 installTracing(tracing);
 
-// the coffee-booking expiry timer (Workflows). One durable instance per pending
-// booking replaces the old weekly cron sweep; its class_name must resolve on
-// this entry so the BOOKING_WORKFLOW binding can find it (see cal/src/workflow.ts).
-export { BookingWorkflow } from "../../cal/src/workflow.ts";
 // One instance per census roster host; see census-workflow.ts for why the class
 // sits in its own module and why the unit is an instance rather than a step.
 export { CensusWorkflow } from "./census-workflow.ts";
@@ -95,6 +93,8 @@ export { CensusWorkflow } from "./census-workflow.ts";
 // The named entrypoint is the only one configured to consult Workers Cache in
 // production. A cache hit returns before this method runs; a miss gets the
 // exact same dispatcher, security headers, and observability as the gateway.
+// A hit carries the Link header of whichever request filled it, so the default
+// entrypoint restamps the dictionary offer for this request (gotcha 139).
 export class CachedPages extends WorkerEntrypoint<Env> {
   async fetch(request) {
     return serveWorkerRequest(request, this.env, this.ctx);
@@ -105,7 +105,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (isEdgeCacheable(request, url) && ctx.exports?.CachedPages) {
-      return ctx.exports.CachedPages.fetch(request);
+      return withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request));
     }
     return serveWorkerRequest(request, env, ctx, url);
   },
@@ -243,16 +243,13 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
   "/reading": handleReading,
   [READING_LIST_URL]: handleReadingList,
   "/github.json": handleGithubJson,
+  "/claims.json": handleClaimsJson,
   "/updates": routeUpdates,
   "/updates.json": handleUpdatesJson,
   "/restore": routeRestore,
   "/garage/dyno": routeDyno,
   [DYNO_PULLS_URL]: handleDynoPulls,
   "/garage/dyno.json": handleDynoJson,
-  "/garage/": routeDropSlash,
-  "/lwe/": routeDropSlash,
-  "/coffee/": routeDropSlash,
-  "/serendipity/": routeDropSlash,
   // /perf shipped as the original name and lived for about an hour. The 301s are
   // not for humans: `agents: true` puts a surface in the MCP resources projection,
   // and _headers caches the well-known cards for 30 days, so an agent can hold the
@@ -262,7 +259,6 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
   "/perf.json": (_request, _env, _ctx, url) => Response.redirect(url.origin + "/garage/dyno.json", 301),
 
   "/lens": routeLens,
-  "/lens/": routeDropSlash,
   "/lens/fetch": handleLensFetch,
   "/lens/shot": handleLensShot,
   "/lens/browser": handleLensBrowser,
@@ -337,7 +333,6 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
   "/ledger/vitals": handleVitals,
 
   "/writing": routeWritingIndex,
-  "/writing/": routeDropSlash,
 
   // webmention: the open web's way to say "I linked to you." The endpoint takes
   // the POST; the approve/decline pair are HMAC-signed host actions (same
@@ -368,6 +363,7 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
 
   "/bot": routeBot,
   "/about": routeTrustPage(renderAboutPage),
+  "/now": routeTrustPage(renderNowPage),
   "/contact": routeTrustPage(renderContactPage),
   "/privacy": routeTrustPage(renderPrivacyPage),
   "/developers": routeTrustPage(renderDevelopersPage),
@@ -420,7 +416,7 @@ const PREFIX_HANDLERS: Record<PrefixLabel, RouteHandler> = {
   "/images/meta/<stem>.json": routeImagesMeta,
   "/images/<index>.json": routeTextTwin,
   "/<page>.md": routeTextTwin,
-  "/<path>.src.<ext>": routeTextTwin,
+  "/<path>.src.<ext>": routeSourceTwin,
   "/.well-known/<card>": routeTextTwin,
   "/images/full/<key>": servePhotoFromR2,
   "/images/<thumb>": routeImageThumb,
@@ -433,6 +429,7 @@ const PREFIX_HANDLERS: Record<PrefixLabel, RouteHandler> = {
   "/pixel-peeper/<page>": routeStaticPage,
   "/access": routeStaticPage,
   "/dotfiles": routeStaticPage,
+  "/friends": routeStaticPage,
   "/a/<asset>": routeShellAsset,
 };
 
@@ -467,23 +464,33 @@ async function routeCoffee(request: SiteRequest, env: Env, ctx: ExecutionContext
 }
 
 async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContext, url: URL) {
-  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const path = url.pathname.replace(/(?<!\/)\/+$/, "") || "/";
   if (path === "/") return noStoreRedirect("https://aadhar.sh/coffee");
 
-  if (env.WORK_CALENDAR_SLUG && path === `/${env.WORK_CALENDAR_SLUG}`) {
+  const workLink = Boolean(env.WORK_CALENDAR_SLUG) && path === `/${env.WORK_CALENDAR_SLUG}`;
+  const calendarLink = Boolean(env.CALENDAR_LINK_SLUG) && path === `/${env.CALENDAR_LINK_SLUG}`;
+  if (workLink || calendarLink) {
     try {
-      // The stored secret is always the calendar.app.google SHORT link — the
-      // stable, trusted seed. But that short link costs the visitor an extra
-      // browser round trip: it 30x-bounces to the full calendar.google.com
-      // appointment URL. We resolve that bounce server-side once, cache the
-      // final URL in KV, and redirect straight to it — collapsing two
-      // client-visible navigations into one. If resolution fails for any
-      // reason, we fall back to the short link, so behavior never regresses.
-      const seed = new URL(env.WORK_CALENDAR_URL || "");
-      if (seed.protocol !== "https:" || seed.hostname !== "calendar.app.google") {
-        throw new Error("unexpected work-calendar target");
+      let href: string;
+      if (workLink) {
+        // The stored secret is always the calendar.app.google SHORT link — the
+        // stable, trusted seed. But that short link costs the visitor an extra
+        // browser round trip: it 30x-bounces to the full calendar.google.com
+        // appointment URL. We resolve that bounce server-side once, cache the
+        // final URL in KV, and redirect straight to it — collapsing two
+        // client-visible navigations into one. If resolution fails for any
+        // reason, we fall back to the short link, so behavior never regresses.
+        const seed = new URL(env.WORK_CALENDAR_URL || "");
+        if (seed.protocol !== "https:" || seed.hostname !== "calendar.app.google") {
+          throw new Error("unexpected work-calendar target");
+        }
+        href = (await resolveWorkCalendar(seed.href, env, ctx)) || seed.href;
+      } else {
+        // CALENDAR_LINK_URL is stored as the full calendar.google.com
+        // appointment URL, so there is no short-link bounce to resolve or cache.
+        href = env.CALENDAR_LINK_URL || "";
+        if (!isResolvedCalendarUrl(href)) throw new Error("unexpected calendar-link target");
       }
-      const resolved = await resolveWorkCalendar(seed.href, env, ctx);
       // A link-preview bot gets our card instead of following Google's to a
       // generic one; people keep the redirect (lib/link-preview.ts).
       if (isLinkPreviewBot(request.headers.get("user-agent"))) {
@@ -491,7 +498,7 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
           previewCardHtml({
             ...WORK_CALENDAR_CARD,
             url: `https://${CAL_HOST.host}${path}`,
-            href: resolved || seed.href,
+            href,
           }).html,
           {
             headers: {
@@ -502,7 +509,7 @@ async function routeCalHost(request: SiteRequest, env: Env, ctx: ExecutionContex
           },
         );
       }
-      return noStoreRedirect(resolved || seed.href);
+      return noStoreRedirect(href);
     } catch {
       // Fail closed: an absent or malformed target must not become an open
       // redirect, and should not reveal whether the slug was correct.
@@ -551,7 +558,9 @@ async function resolveWorkCalendar(shortUrl: string, env: Env, ctx: ExecutionCon
       // negative-lookup behaviour before revisiting.
       const cached = await env.RN_KV.get(WORK_CAL_CACHE_KEY);
       if (cached && isResolvedCalendarUrl(cached)) return cached;
-    } catch {}
+    } catch {
+      // A KV failure falls through to resolving the calendar URL live.
+    }
   }
   const resolved = await followToCalendar(shortUrl);
   if (resolved && env.RN_KV) {
@@ -562,7 +571,9 @@ async function resolveWorkCalendar(shortUrl: string, env: Env, ctx: ExecutionCon
     else {
       try {
         await write;
-      } catch {}
+      } catch {
+        // A failed cache write means the next visit resolves the URL again.
+      }
     }
   }
   return resolved;
@@ -615,18 +626,20 @@ function isResolvedCalendarUrl(href) {
 // leaves it. The headers go in through serveStaticPage rather than through
 // withSerendipitySecurityHeaders, because that REBUILDS the Response from an
 // object init, which drops encodeBody on a precompressed body and double-encodes
-// it (gotcha 13). A flash ?msg= view, a HEAD and every other path stay live, and so
-// does local dev, where no bake is staged and the build map has no entry.
+// it (gotcha 13). A flash ?msg= view and every other path stay live, and so does
+// local dev, where no bake is staged and the build map has no entry. A HEAD takes
+// the built page too: until 2026-12-15 it rendered live from D1, so it carried
+// other headers than the GET and was a 500 where D1 has no tables.
 async function routeSerendipity(request: SiteRequest, env: Env, ctx: ExecutionContext, url: URL) {
   // The readable twin of a built page here (/serendipity/mcp-info.src.html),
   // which that page's own first line names as its View Source. This prefix wins
   // before the generic "/<path>.src.<ext>" row, and handleSerendipity has no
   // such file, so it answered 404 until 2026-09-26.
-  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return servePrecompressedText(request, env, url);
+  if (/^\/serendipity\/[^/]+\.src\.html$/i.test(url.pathname)) return methodGuard(request, ["GET"]) ?? servePrecompressedAsset(request, env, url);
   // The dashboard's plain GET and the agents page, both built at deploy; a
   // flash ?msg= belongs to the dashboard only.
   const built = (url.pathname === "/serendipity" && !url.searchParams.has("msg")) || url.pathname === SERENDIPITY_MCP_INFO;
-  if (request.method === "GET" && built) {
+  if ((request.method === "GET" || request.method === "HEAD") && built) {
     const hashes = scriptHashesFor(url.pathname);
     if (hashes) {
       const scriptSrc = ["'self'", ...hashes.map((h) => `'sha256-${h}'`)].join(" ");
@@ -636,7 +649,9 @@ async function routeSerendipity(request: SiteRequest, env: Env, ctx: ExecutionCo
       if (response.status !== 404) return response;
       try {
         await response.body?.cancel();
-      } catch {}
+      } catch {
+        // Cancel only frees a body nobody reads; one already closed has nothing to free.
+      }
     }
   }
   const response = await handleSerendipity(request, env, ctx, url);
@@ -653,8 +668,11 @@ function routeFavicon() {
 }
 
 // Agent-discovery docs: extensionless files need the Worker to name their type.
+// RFC 9727 section 7.4 registers the profile parameter that marks a linkset as
+// an API catalog; public/_headers carries the same value.
+const API_CATALOG_TYPE = 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"';
 function routeApiCatalog(request: SiteRequest, env: Env) {
-  return serveFreshAsset(request, env, "application/linkset+json");
+  return serveFreshAsset(request, env, API_CATALOG_TYPE);
 }
 
 function routeAgentCard(request: SiteRequest, env: Env) {
@@ -663,15 +681,6 @@ function routeAgentCard(request: SiteRequest, env: Env) {
 
 function routePhotosRedirect(_request, _env, _ctx, url) {
   return Response.redirect(url.origin + "/photos", 301);
-}
-
-// canonical URLs carry no trailing slash (sitemap + rel=canonical + llms.txt all
-// say so). A worker route's own slashed twin 301s to the slashless form rather
-// than serving a duplicate 200. The asset layer's drop-trailing-slash agrees on
-// the direction but redirects with a 307, so a worker-first section root
-// (/garage/, /lwe/) is routed here to get the permanent status.
-function routeDropSlash(_request, _env, _ctx, url) {
-  return Response.redirect(url.origin + url.pathname.replace(/\/+$/, "") + url.search, 301);
 }
 
 // /terminal retired 2026-09-16 (the comment on its EXACT_HANDLERS rows says
@@ -795,7 +804,9 @@ async function routeAround(request: SiteRequest, env: Env, _ctx: ExecutionContex
     const busted = await refreshAroundSnapshot(request, env, url);
     try {
       await busted?.body?.cancel();
-    } catch {}
+    } catch {
+      // Cancel only frees a body nobody reads; one already closed has nothing to free.
+    }
   }
   return serveBuiltPage(request, env, url, {
     headers: { ...GENERATED_PAGE_HEADERS, "x-robots-tag": "noindex" },
@@ -896,16 +907,18 @@ const WRITING_PAGE_HEADERS = {
 // IMAGES_MANIFEST_HEADERS overrides the one-year immutable cache _headers puts on
 // /images/*; photos.ts carries the measurement and the reason.
 async function routeImagesManifest(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  const response = await servePrecompressedText(request, env, url, { headers: IMAGES_MANIFEST_HEADERS });
+  const response = await servePrecompressedAsset(request, env, url, { headers: IMAGES_MANIFEST_HEADERS });
   if (response.status !== 404) return response;
   try {
     await response.body?.cancel();
-  } catch {}
+  } catch {
+    // Cancel only frees a body nobody reads; one already closed has nothing to free.
+  }
   return handleImagesManifest();
 }
 
 function routeImagesMetadata(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  return servePrecompressedText(request, env, url, {
+  return servePrecompressedAsset(request, env, url, {
     headers: { "cache-control": "public, max-age=60, s-maxage=60, must-revalidate" },
     notFoundBody: '{"error":"not found"}',
     notFoundType: "application/json; charset=utf-8",
@@ -913,7 +926,7 @@ function routeImagesMetadata(request: SiteRequest, env: Env, _ctx: ExecutionCont
 }
 
 function routeImagesMeta(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  return servePrecompressedText(request, env, url, {
+  return servePrecompressedAsset(request, env, url, {
     notFoundBody: '{"error":"not found"}',
     notFoundType: "application/json; charset=utf-8",
   });
@@ -942,9 +955,15 @@ function routeShellAsset(request: SiteRequest, env: Env, _ctx: ExecutionContext,
 
 // The q11 twin for a static text asset outside /a/ and outside any page
 // prefix. The reasoning, and the measurement that put these behind the
-// Worker, is on servePrecompressedText.
+// Worker, is on servePrecompressedAsset.
 function routeTextTwin(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
-  return servePrecompressedText(request, env, url);
+  return servePrecompressedAsset(request, env, url);
+}
+
+// A readable twin: a 302 to the repository for the ones git serves byte for
+// byte (lib/repo-twins.ts), the build's copy for the rest.
+function routeSourceTwin(request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) {
+  return repoTwinRedirect(url.pathname) ?? servePrecompressedAsset(request, env, url);
 }
 
 // legacy thumbnail URLs (/images/<stem>.<ext>[?v=N]) 301 into their content-

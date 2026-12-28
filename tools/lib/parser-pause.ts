@@ -6,9 +6,12 @@
 // parsing at an in-body stylesheet until it loads and paints what it has
 // meanwhile, so the first frame holds the first screen and not the whole
 // document. The sheet is the understanding check's, which quiz.js loads
-// anyway once the reader nears the quiz at the bottom, so the pause costs no
-// new file: a cold visit fetches it at the fold instead of on scroll, and a
-// warm one has it cached and doesn't pause at all.
+// anyway once the reader nears the quiz at the bottom. A non-quiz page also
+// uses this sheet to release an earlier first frame: removing it delayed cold
+// FCP on Access by 116 ms and Developers by 56 ms (nine paired CI loads,
+// 2026-11-24; docs/experiments/parser-pause-and-navigation.md). The sheet costs
+// 805 B q11 on a cold visit; a warm visit reuses it and does not pause.
+// Quiz presence alone is therefore not an eligibility rule (gotcha 118).
 //
 // Measured in the 2026-10 build-off (follow-up T1, an emulation on production
 // at 59afbac1): phone first paint -85 ms on /garage/compression, -92 ms on
@@ -40,32 +43,54 @@ export const PAUSE_HREF = "/quiz.css";
 const LINK = `<link rel="stylesheet" href="${PAUSE_HREF}">`;
 const BLOCKS = ".window > .content > *:not(.msgr), .window > .content > .msgr > .log > *";
 
+/** The page with its pause moved past the first prose fold, for a page that
+ *  build step 5f decides to swap once 1g has already placed the pause. */
+export function repauseAfterFirstFold(html: string): string {
+  // With no fold, first paint waits on the task pane, which the Explorer
+  // chrome puts before the content, so the pause already sits past it.
+  if (!html.includes('<section class="fold"')) return html;
+  const count = html.split(LINK).length - 1;
+  if (count > 1) throw new Error(`parser-pause: expected at most one ${LINK}, found ${count}`);
+  return pauseBelowFirstScreen(html.replace(LINK, ""), { afterFirstFold: true });
+}
+
 /** The page with the pause before its first block past FOLD_AFTER_CHARS, or unchanged. */
 export function pauseBelowFirstScreen(html: string, { afterFirstFold = false } = {}): string {
   if (html.includes(LINK)) return html; // already paused: the twin writer re-dresses pages
+  // Whitespace collapses across text chunks, because a run split at a tag is
+  // one space on screen. Collapsing each chunk alone counted it twice, which
+  // let /garage/compression pause 2,983 visible characters in (2026-11-09).
   let text = 0,
+    space = true,
     hidden = 0,
     folds = 0;
   const at: { chars: number; afterFold: boolean }[] = [];
   new HTMLRewriter()
     .on(".window > .content", {
       text(t) {
-        text += t.text.replace(/\s+/g, " ").length;
+        if (hidden) return;
+        let s = t.text.replace(/\s+/g, " ");
+        if (space && s.startsWith(" ")) s = s.slice(1);
+        if (s) space = s.endsWith(" ");
+        text += s.length;
       },
     })
     .on(".window > .content script, .window > .content style, .window > .content template", {
-      text(t) {
-        hidden += t.text.replace(/\s+/g, " ").length;
+      element(e) {
+        hidden++;
+        e.onEndTag(() => {
+          hidden--;
+        });
       },
     })
     .on(BLOCKS, {
       element(e) {
-        at.push({ chars: text - hidden, afterFold: folds > 0 });
+        at.push({ chars: text, afterFold: folds > 0 });
         if (e.tagName === "section" && e.getAttribute("class") === "fold") folds++;
       },
     })
     .transform(html);
-  const total = text - hidden;
+  const total = text;
   const pick = at.findIndex((b) => b.chars >= FOLD_AFTER_CHARS && total - b.chars >= PAUSE_MIN_REST && (!afterFirstFold || b.afterFold));
   if (pick < 0) return html;
   let i = -1;

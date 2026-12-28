@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>tabs-js</title>
+<link rel="stylesheet" href="/luna.css">
+<style>.workbench{border:1px solid #6b7f9c;background:#fff;margin:0 0 17px;box-shadow:2px 2px 0 rgba(40,70,115,.16)}.workbench-head{background:linear-gradient(#eef5ff,#d9e8fb);border-bottom:1px solid #8097b6;padding:7px 9px;display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}.workbench-head h2{margin:0;color:#254a87}.workbench-head .mono{color:var(--slate-50);font-size:var(--text-micro)}.workbench-body{padding:10px 11px 11px}
+.mode-output{display:grid;grid-template-columns:minmax(0,1fr) 155px;gap:12px;align-items:start}.mode-output h3{color:#2f4a74}.mode-output p{font-size:var(--text-ui);margin:0;color:#3f4752}.readouts{border-left:1px solid var(--slate-90);padding-left:10px;display:grid;gap:6px}.readout{display:flex;justify-content:space-between;gap:8px;font:var(--text-micro) var(--font-mono);border-bottom:1px dotted #c4ccd7;padding-bottom:3px}.readout b{color:#1d4f99}.meter{height:8px;background:var(--surface-desktop);border:1px solid #8797ad;margin-top:9px;box-shadow:inset 1px 1px 0 var(--slate-80)}.meter i{display:block;height:100%;width:68%;background:linear-gradient(90deg,#5a9de5,#2a55c4);transition:width var(--xp-transition-move)}
+@media(max-width:620px){.hero-grid,.mode-output{grid-template-columns:1fr}.lcd{min-height:0}.bay-grid{grid-template-columns:1fr}.readouts{border-left:0;border-top:1px solid var(--slate-90);padding:8px 0 0;grid-template-columns:repeat(3,1fr)}.readout{display:block}.readout b{display:block;margin-top:2px}}</style>
+<style id="c-css">.modebar{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px}.modebar .xp-button[aria-pressed="true"]{background:linear-gradient(var(--slate-92-b),#a9c9f1);border-color:#235ea8;box-shadow:inset 1px 1px 1px #8eaed8}.modebar .xp-button{min-width:72px}</style>
+</head><body><main class="content prose" style="max-width:760px;margin:20px auto"><!--c-->    <section class="workbench" aria-labelledby="bench-title">
+      <div class="workbench-head"><h2 id="bench-title">performance workbench / three checks</h2><span class="mono" id="bench-state">CHECK 01 · FIRST PAINT</span></div>
+      <div class="workbench-body">
+        <p class="fine">Pick a layer of the tune-up. The readout is deliberately small: one concrete decision, one thing to measure, one thing that can still go wrong.</p>
+        <div class="modebar" role="group" aria-label="choose a performance check">
+          <button class="xp-button default" type="button" data-mode="paint" aria-pressed="true">first paint</button>
+          <button class="xp-button" type="button" data-mode="bytes" aria-pressed="false">bytes</button>
+          <button class="xp-button" type="button" data-mode="ship" aria-pressed="false">ship</button>
+        </div>
+        <div class="mode-output">
+          <div><h3 id="mode-title">Make the first frame honest</h3><p id="mode-copy">Keep the desktop and window geometry in the document, <a class="term" data-t="preload" href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preload" title="A link hint that tells the browser to start downloading a file it will need soon, before it would otherwise discover it." rel="external">preload</a> the shared Luna sheet, and defer the shell behavior. The browser paints the identity before JavaScript has had a chance to help.</p><div class="meter" aria-hidden="true"><i id="mode-meter"></i></div></div>
+          <div class="readouts" aria-live="polite"><div class="readout"><span>count</span><b id="rounds">4</b></div><div class="readout"><span>signal</span><b id="evidence">0.00</b></div><div class="readout"><span>proof</span><b id="handoff">trace</b></div></div>
+        </div>
+      </div>
+    </section><!--/c--></main><script id="c-js">(function(){
+  var data={
+    paint:{title:"Make the first frame honest",copy:"Keep the desktop and window geometry in the document, preload the shared Luna sheet, and defer the shell behavior. The browser paints the identity before JavaScript has had a chance to help.",rounds:"4",evidence:"0.00",handoff:"trace",meter:"74",state:"CHECK 01 · FIRST PAINT"},
+    bytes:{title:"Give every byte a stable home",copy:"Hash the thumbnails, let static assets answer at the edge, and use one cacheable Luna sheet. If a byte changes, its URL or cache key should tell the truth.",rounds:"3",evidence:"35 KB",handoff:"budget",meter:"88",state:"CHECK 02 · BYTES"},
+    ship:{title:"Prove the fast build shipped",copy:"Run the invariant tripwires, minify only the earned shell assets, keep the readable twins, and curl the routes. A green deploy is a claim with evidence attached.",rounds:"44",evidence:"64.74 KB",handoff:"oracle",meter:"96",state:"CHECK 03 · SHIP"}
+  };
+  var title=document.getElementById("mode-title"),copy=document.getElementById("mode-copy"),rounds=document.getElementById("rounds"),evidence=document.getElementById("evidence"),handoff=document.getElementById("handoff"),meter=document.getElementById("mode-meter"),state=document.getElementById("bench-state");
+  document.querySelectorAll("[data-mode]").forEach(function(btn){btn.addEventListener("click",function(){var d=data[btn.dataset.mode];document.querySelectorAll("[data-mode]").forEach(function(b){b.setAttribute("aria-pressed",b===btn?"true":"false")});title.textContent=d.title;copy.textContent=d.copy;rounds.textContent=d.rounds;evidence.textContent=d.evidence;handoff.textContent=d.handoff;meter.style.width=d.meter+"%";state.textContent=d.state})});
+}());
+</script></body></html>

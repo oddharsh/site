@@ -25,7 +25,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type Derivation, type Lock, record, relock, verify } from "./lib/derive.ts";
+import { asRecord, asText } from "../src/worker/lib/parse.ts";
+import { record, relock, verify } from "./lib/derive.ts";
+import type { Derivation, Lock } from "./lib/derive.ts";
 import { SHELL_FLOOR, WRITER_FLOOR, declaredBy, findShellTouchers, findWriters } from "./lib/derive-writers.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,7 +49,12 @@ const readJson = async (file: string, fallback: unknown = null) => {
 };
 
 const declaration = await readJson(DECL);
-const lock: Lock = ((await readJson(LOCK, {})) as { files?: Lock }).files ?? {};
+const lock: Lock = {};
+for (const [file, hash] of Object.entries(asRecord(asRecord(await readJson(LOCK, {}))?.files) ?? {})) {
+  const text = asText(hash);
+  if (text === null) throw new Error(`${LOCK}: files[${JSON.stringify(file)}] must be a hash string, got ${JSON.stringify(hash)}`);
+  lock[file] = text;
+}
 
 /** Declared version records included in the relevant derivation input digests. */
 const toolVersions: Record<string, string> = Object.fromEntries(

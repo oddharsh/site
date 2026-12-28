@@ -64,9 +64,9 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Reading, runWatch as measureWatch, type Watch } from "timbrado/watch";
+import { runWatch as measureWatch } from "timbrado/watch";
+import type { Reading, Watch } from "timbrado/watch";
 
-import { asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { OXC_MINIFY_OPTIONS } from "./oxc-minify-options.ts";
 
 export type { Watch, WatchResult } from "timbrado/watch";
@@ -124,7 +124,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-rejects-out-of-range-quality",
     issue: "https://github.com/oven-sh/bun/issues/40490",
-    landed: "Bun.Image throws on `quality: 999` instead of encoding with it (robobun's fix is oven-sh/bun#40520)",
+    landed:
+      "Bun.Image throws on `quality: 999` instead of encoding with it; robobun's fix, oven-sh/bun#40520, closed unmerged on 2026-11-25, so the open issue is the path",
     measured: "2026-09-15, bun 1.4.2: accepted, wrote 652 B",
     runtime: "bun",
     script: `
@@ -139,7 +140,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-rejects-wrong-option-types",
     issue: "https://github.com/oven-sh/bun/issues/40490",
-    landed: 'Bun.Image throws on `quality: "84"` (a string) instead of falling back to the default (robobun\'s fix is oven-sh/bun#40491)',
+    landed:
+      'Bun.Image throws on `quality: "84"` (a string) instead of falling back to the default; robobun\'s fix, oven-sh/bun#40491, closed unmerged on 2026-11-17, so the open issue is the path',
     measured: "2026-09-15, bun 1.4.2: accepted, wrote 647 B at the q80 default",
     runtime: "bun",
     script: `
@@ -154,7 +156,8 @@ export const BUN_WATCHES: Watch[] = [
   {
     name: "bun-image-linear-light-resize",
     issue: "https://github.com/oven-sh/bun/issues/40510",
-    landed: '`resize(w, h, { colorspace: "linear" })` produces different bytes from the default, so the opt-in exists (robobun\'s fix is oven-sh/bun#40512)',
+    landed:
+      '`resize(w, h, { colorspace: "linear" })` produces different bytes from the default, so the opt-in exists; robobun\'s fix, oven-sh/bun#40512, closed unmerged on 2026-11-24, so the open issue is the path',
     measured: "2026-09-15, bun 1.4.2: byte-identical to the default, the option is ignored",
     runtime: "bun",
     script: `
@@ -183,17 +186,28 @@ export const BUN_WATCHES: Watch[] = [
     name: "fetch-honours-dispatcher",
     issue: "https://github.com/oven-sh/bun/issues/39247",
     landed:
-      "`fetch(url, { dispatcher })` calls the dispatcher's `dispatch()` under bun, which is what miniflare's `dispatchFetch()` relies on and the reason wrangler's harness hangs under bun (robobun's fix is oven-sh/bun#39250; this is the issue that decides whether node can leave `engines`)",
-    measured: "2026-09-15, bun 1.4.2: dispatch() never called, the fetch went to the network and failed to connect",
+      "`fetch(url, { dispatcher })` calls the dispatcher's `dispatch()` under bun, which is what miniflare's `dispatchFetch()` relies on and the reason `cf workers check` profiles an idle Worker under bun (robobun's fix is oven-sh/bun#39250; once it lands, drop `workers check` from needsNode in tools/lib/cf.ts)",
+    measured:
+      "2026-11-23, bun 1.4.5-canary.20261121.1+b15f513 (the pin) and 1.4.5-canary.20261122.1+25c4fca: dispatch() never called, ECONNREFUSED. Control: node 22.23.5 and 26.13.1 read landed: true",
     runtime: "bun",
+    // Two fixes from 2026-11-23, when node, which honours dispatcher, read
+    // false on this probe. The Fetch spec blocks port 1, so node rejected
+    // "bad port" before dispatch(); hence 59999. And the handler node 26
+    // passes has no onError, so an onError-only fake never settled the fetch
+    // and the script printed nothing. A bun matching undici would have read
+    // null, which never moves a verdict.
     script: `
       let called = 0;
-      const dispatcher = { dispatch(opts, h) { called++; if (h && typeof h.onError === "function") h.onError(new Error("watch")); return true; } };
+      const dispatcher = { dispatch(opts, h) { called++; const e = new Error("watch"); if (typeof h?.onResponseError === "function") h.onResponseError(null, e); else if (typeof h?.onError === "function") h.onError(e); return true; } };
       let err = "";
-      try { await fetch("http://127.0.0.1:1/", { dispatcher }); } catch (e) { err = String(e && e.message || e).split("\\n")[0].slice(0, 60); }
+      try { await fetch("http://127.0.0.1:59999/", { dispatcher }); } catch (e) { err = String(e && e.message || e).split("\\n")[0].slice(0, 60); }
       ${out('{ landed: called > 0, detail: called > 0 ? "dispatch() called " + called + "x" : "dispatch() never called; fetch went to the network: " + err }')}
     `,
   },
+  // RETIRED 2026-12-19: `bun-archive-reads-zip`. It watched oven-sh/bun#27077
+  // and read landed under bun 1.5.0, which reads a deflated ZIP entry with
+  // `new Bun.Archive(zip).files()`. downloadBun in lib/bun-gates.ts dropped its
+  // `unzip` branch the same day; .github/install-bun.sh still uses unzip.
   // RETIRED 2026-10-30: `css-minifier-knows-the-seven-pseudo-elements`. It
   // watched oven-sh/bun#41120, which the owner closed 2026-10-19 after
   // #41122 cleared four of the seven. The three warnings left are the
@@ -234,7 +248,7 @@ export const BUN_WATCHES: Watch[] = [
     landed:
       "oxc-minify at the pin, run with the build's exact options over the two frozen fixtures, produces no more brotli q11 bytes than SWC 1.16.2 did on the same bytes (5,786 B)",
     measured:
-      "2026-10-05, oxc-minify 0.151.0: 5,843 B against SWC's 5,786 B, +57 B, the same total 0.150.0 gave on 2026-09-15 (then quiz.js 2,974 vs 2,932; lens-wire.js 2,869 vs 2,854)",
+      "2026-11-28, oxc-minify 0.160.0: 5,851 B against SWC's 5,786 B, +65 B, 8 B wider than 0.151.0 gave on 2026-10-05 (quiz.js 2,982 vs 2,932; lens-wire.js 2,869 vs 2,854)",
     runtime: "bun",
     script: `
       const { minifySync } = require(${JSON.stringify(REPO + "node_modules/oxc-minify/index.js")});
@@ -268,7 +282,7 @@ export const BUN_WATCHES: Watch[] = [
 // is the same cue as a moved one: the premise broke, so re-measure before
 // retiring the row.
 //
-// All four premises move with BUN, which is why they ride the bun leg: the
+// These premises all move with BUN, which is why they ride the bun leg: the
 // canary answers first, so a flip arrives as `changed` a pin bump early
 // rather than as a silent "landed in both" after one. Declines whose premise
 // is a browser's paint, a CI timing, or a judgement call stay out; the PR that
@@ -315,43 +329,53 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         ${out('{ landed: gap <= 0, detail: "bun " + bun + " B vs oxc " + oxc + " B brotli q11 on the frozen fixtures (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
       `,
     },
+    // RETIRED 2026-12-19: `verdict-bun-css-ignores-browser-targets`. It
+    // watched oven-sh/bun#40368 and #40369, and bun 1.5.0 shipped both: newer
+    // default targets and a `cssTarget` option. Re-measured over all 10
+    // stylesheets in src/styles, brotli q11, 2 runs: the site's own step
+    // (parseCss with minify) 16,805 B, bun 16,898 B with cssTarget "esnext"
+    // (+93 B, +0.55%), 0 display-p3 or lab() fallbacks. The +47% premise is
+    // gone, and Bun.build's `files` option minifies inline <style> strings too.
+    // The decline in bun-minifier-not-a-swap.md still holds: the gap is under
+    // the 2% bar, and Bun keeps `@media (--narrow)` unresolved where
+    // css-parse.ts has Lightning CSS expand it, so 20 custom-media queries in
+    // 10 files would stop matching. That blocker is the next watch.
     {
-      // The live luna.css, read by both sides in one run, so the file can
-      // drift without moving a constant. The browserslist gives bun its best
-      // chance: the memory found it changes nothing, and the day it does,
-      // bun stops emitting the fallbacks and the gap closes. oven-sh/bun#40369
-      // (newer default targets) would close it here unaided; #40368 asks for
-      // a `cssTarget` option, and if that ships, pass it in this probe too.
-      name: "verdict-bun-css-ignores-browser-targets",
+      // The repro from oven-sh/bun#51204, which this repository filed on
+      // 2026-12-19. Custom media is the last thing keeping css-parse.ts on
+      // Lightning CSS, so the day bun substitutes the name, the CSS half of
+      // the decline is open again. Landed needs both halves: the name gone
+      // from the query and the definition's condition in its place, so a bun
+      // that drops the rule outright still reads false.
+      name: "verdict-bun-css-keeps-custom-media",
       memory: "bun-minifier-not-a-swap.md",
-      issue: "https://github.com/oven-sh/bun/issues/40368",
-      landed:
-        "`Bun.build({ minify: true })` on luna.css, with a `last 1 chrome version` browserslist beside it, produces no more brotli q11 bytes than lightningcss with no targets, the way build.ts calls it",
-      measured:
-        "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671 and lightningcss 1.33.0: bun 12540 B against 9843 B, +2697 B (+27%); bun's output carries 137 color(display-p3) and 137 lab() fallbacks and lightningcss's carries none",
+      issue: "https://github.com/oven-sh/bun/issues/51204",
+      landed: "`Bun.build({ minify: true })` replaces `@media (--narrow)` with the `@custom-media` definition's condition",
+      measured: "2026-12-19, bun 1.4.6, 1.5.0+9749a871a and 1.5.0-canary.1+086e1593d: `@media (--narrow)` passes through unchanged",
       runtime: "bun",
       script: `
-        const { transform } = require(${JSON.stringify(dependency("lightningcss"))});
-        const { readFileSync, writeFileSync } = require("node:fs");
-        const br = ${brotliQ11};
-        const src = readFileSync(${JSON.stringify(REPO + "src/styles/luna.css")});
-        const lightning = br(transform({ filename: "luna.css", code: src, minify: true }).code);
-        writeFileSync("luna.css", src);
-        writeFileSync("package.json", JSON.stringify({ browserslist: ["last 1 chrome version"] }));
-        const r = await Bun.build({ entrypoints: ["./luna.css"], minify: true, outdir: "out" });
+        await Bun.write("in.css", "@custom-media --narrow (max-width: 600px);\\n@media (--narrow) { .a { margin: 0px } }\\n");
+        const r = await Bun.build({ entrypoints: ["./in.css"], minify: true, outdir: "out" });
         if (!r.success) throw new Error(String(r.logs[0]));
-        const bun = br(await r.outputs[0].text());
-        const gap = bun - lightning;
-        ${out('{ landed: gap <= 0, detail: "luna.css: bun " + bun + " B vs lightningcss " + lightning + " B brotli q11 (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
+        const css = await r.outputs[0].text();
+        const named = css.includes("(--narrow)");
+        const substituted = /@media\\s*\\((?:max-width:\\s*600px|width\\s*<=\\s*600px)\\)/.test(css);
+        ${out("{ landed: !named && substituted, detail: css.trim().slice(0, 120) }")}
       `,
     },
     {
+      // Watches the empty chunk, the one part upstream plans to change:
+      // oven-sh/bun#51133 (Jarred Sumner, open 2026-12-19) stops a script-less
+      // page from getting a JS file and fixes #16920. Bun's docs scope minify
+      // to JS and CSS, so the kept comments are by design and ride in the
+      // detail. The decline in bun-minifier-not-a-swap.md holds either way:
+      // after #51133 the page comes out unchanged, which is still 0%.
       name: "verdict-bun-html-minify-is-a-no-op",
       memory: "bun-minifier-not-a-swap.md",
-      issue: "https://github.com/oven-sh/bun",
-      landed: "`Bun.build({ minify: true })` on an HTML entry drops its comments and comes out smaller than it went in",
+      issue: "https://github.com/oven-sh/bun/pull/51133",
+      landed: "`Bun.build({ minify: true })` on an HTML entry with no script writes no JS file and injects no <script>",
       measured:
-        "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671: 192 B in, 261 B out, both comments kept, plus an injected <script> for an empty chunk, as on 1.4.2",
+        "2026-12-19, bun 1.5.0+9749a871a: 192 B in, 261 B out, a 0 B chunk and its <script> injected, both comments kept; 2026-10-29 on 1.4.4-canary.20261028.1+11c3671 read the same",
       runtime: "bun",
       script: `
         const page = "<!doctype html>\\n<html lang=\\"en\\">\\n  <head>\\n    <!-- one -->\\n    <title>watch</title>\\n  </head>\\n  <body>\\n    <main>\\n      <p>   one   two   </p>\\n      <!-- two -->\\n    </main>\\n  </body>\\n</html>\\n";
@@ -360,118 +384,26 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         if (!r.success) throw new Error(String(r.logs[0]));
         const html = await Bun.file("out/w.html").text();
         const kept = (html.match(/<!--/g) || []).length;
-        ${out('{ landed: kept === 0 && html.length < page.length, detail: page.length + " B in, " + html.length + " B out, " + kept + " of 2 comments kept" }')}
+        const chunks = r.outputs.filter((o) => o.path.endsWith(".js")).length;
+        const injected = html.includes("<script");
+        ${out('{ landed: chunks === 0 && !injected, detail: page.length + " B in, " + html.length + " B out, " + chunks + " JS file(s), <script> " + (injected ? "injected" : "absent") + ", " + kept + " of 2 comments kept" }')}
       `,
     },
-    {
-      // The checker ships inside bun since 1.4.3, so a canary that moves its
-      // TypeScript lib moves this row. Two controls ride in the probe: a line
-      // the lib has typed since ES2024 must check clean, so "landed" is
-      // reachable, and a planted unknown method must error, so a checker that
-      // ran nothing reads as "did not run" rather than as either answer. Node
-      // lacking Math.sumPrecise is the decline's other half, and this leg
-      // cannot see it.
-      name: "verdict-checker-lacks-es2026-types",
-      memory: "es2026-adoption-audit.md",
-      issue: "https://github.com/microsoft/typescript-go",
-      landed: '`bun check` with `lib: ["esnext"]` types Math.sumPrecise, Iterator.concat and JSON.rawJSON',
-      measured: "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671: all three draw TS2339; Array.fromAsync checks clean and the planted Math.notAMethod() errors",
-      runtime: "bun",
-      script: `
-        const { spawnSync } = require("node:child_process");
-        const { writeFileSync } = require("node:fs");
-        writeFileSync("tsconfig.json", JSON.stringify({ compilerOptions: { lib: ["esnext"], target: "esnext", module: "esnext", strict: true, noEmit: true, types: [] }, files: ["w.ts"] }));
-        const lines = ["Math.sumPrecise([1, 2])", "Iterator.concat([1].values())", 'JSON.rawJSON("1")', "Array.fromAsync([1])", "Math.notAMethod()"];
-        writeFileSync("w.ts", lines.map((l, i) => "export const v" + i + " = " + l + ";").join("\\n") + "\\n");
-        const r = spawnSync(process.execPath, ["check", "-p", "tsconfig.json", "--no-pretty"], { encoding: "utf8" });
-        const said = (r.stdout || "") + (r.stderr || "");
-        const errs = (n) => said.split("\\n").some((l) => l.startsWith("w.ts(" + n + ","));
-        if (!errs(5)) throw new Error("the planted Math.notAMethod() drew no error, so the checker did not run: " + said.trim().split("\\n")[0]);
-        if (errs(4)) throw new Error("Array.fromAsync drew an error, so the lib is not esnext: " + said.trim().split("\\n")[0]);
-        const missing = ["Math.sumPrecise", "Iterator.concat", "JSON.rawJSON"].filter((_, i) => errs(i + 1));
-        ${out('{ landed: missing.length === 0, detail: missing.length ? "bun check lacks " + missing.join(", ") : "bun check types all three" }')}
-      `,
-    },
+    // RETIRED 2026-12-19: `verdict-checker-lacks-es2026-types`. It read
+    // whether `bun check`'s esnext lib types Math.sumPrecise, Iterator.concat
+    // and JSON.rawJSON. bun 1.5.0 ships TypeScript 7.1 and types all three
+    // (the probe's controls held: Array.fromAsync clean, Math.notAMethod() an
+    // error), so the row read landed under the pin and the canary alike. The
+    // decline in es2026-adoption-audit.md rested on this checker alone once
+    // the owner took Node out of the premise on 2026-12-18; bun and workerd
+    // run all three, so adopting them is its own change.
   ] satisfies VerdictWatch[]
 ).map((w) => ({ ...w, landed: `${w.landed}; that breaks the premise of the declined verdict in memory ${w.memory}, so re-measure it` }));
 
-/**
- * The wrangler leg's watches. These need a tree and a wrangler entry file
- * rather than a bun executable, so canary-wrangler.ts holds the runners and
- * this is the record: the name that goes in the signature, the thread each
- * one waits on, and the reading on the day it was written.
- */
-export const WRANGLER_WATCHES: Pick<Watch, "name" | "issue" | "landed" | "measured">[] = [
-  {
-    name: "workerd-honours-zstd-dictionary",
-    issue: "https://github.com/cloudflare/workerd/pull/7106",
-    landed:
-      "the workerd this wrangler ships compresses SMALLER with the right zstd dictionary than with none (tools/workerd-zstd-probe.ts), which is what a runtime dcz tier for the pages build.ts cannot precompress would need; cloudflare/workerd#7106 is this repository's fix for cloudflare/workerd#6967",
-    measured: "2026-09-15, workerd 1.20260911.1 via wrangler 982b806: 73 none / 73 good / 73 wrong, the option is accepted and ignored",
-  },
-  // RETIRED 2026-09-26: `wrangler-types-accepts-x-new-config`. It watched the
-  // COMMAND, and what it waited for was the NEED, an Env for cf-garage that
-  // follows cloudflare.config.ts. workers-sdk#15778 met the need through another
-  // door: `wrangler build --x-new-config --x-cf-build-output` writes
-  // cf-garage/.cloudflare/types/index.d.ts, and tools/gen-runtime-types.ts runs
-  // it before every typecheck. `types --x-new-config` still exits 1 on the pin
-  // (3572193, "Unknown arguments"), so the watch would have gone on reading
-  // false while the thing it stood for already shipped. The build door is a
-  // GATE now (typecheck fails without its file), which is the stronger form.
-  // RETIRED 2026-10-11: `vitest-plugin-accepts-vitest-5`. It held the revisit
-  // for Vitest in the Worker suite: #703 took the pool out, and on 2026-09-22
-  // the owner kept the harness test in its place until the plugin could ride the
-  // SAME workers-sdk commit as the wrangler pin. workers-sdk#16132 widened the
-  // peer range, and the pin has carried it since bd7aa67 (#1244). Re-read on
-  // the pin c09832d: `^4.1.0 || ^5.0.0`. The control, e3d1867 from before
-  // #16132, still reads `^4.1.0`. What landed is a decision rather than a fix:
-  // whether the Worker suite goes back to Vitest is the owner's call.
-  {
-    // Not a fix this repository filed. It watches a vendor switch that already
-    // flipped once without notice: cloudflare/workerd#6907 exposed Temporal in
-    // production with `Temporal.Now` stuck at epoch 0, and every `typeof
-    // Temporal` guard in a Worker changed paths that week. The CLOCK is part of
-    // "landed", so a rerun of that build reads not-yet rather than landed.
-    name: "workerd-exposes-temporal",
-    issue: "https://github.com/cloudflare/workerd/issues/6907",
-    landed:
-      "the workerd this wrangler ships exposes a Temporal under production's compatibility date and flags, and `Temporal.Now.instant()` agrees with Date.now() within a minute (tools/workerd-temporal-probe.ts); until then Worker code here uses Date and the client islands keep their typeof guard",
-    measured:
-      "2026-09-23, workerd 1.20260921.1 via wrangler a1f05a3 at compatibility_date 2026-06-01: Temporal absent; V8's harmony_temporal is compiled in and no compat flag enables it",
-  },
-  // RETIRED 2026-10-05: `new-config-dev-boots-auxiliary-workers`. Like the
-  // types watch above, it watched one DOOR (`wrangler dev --x-new-config -c
-  // counter/wrangler.jsonc`, refused since 4.146.0) for a NEED, TS-native dev
-  // with COUNTER bound. workers-sdk#16002 was declined on 2026-10-02 in favour
-  // of `cf`, whose dev delegate refuses -c too, so the door was never going to
-  // open. The need was met through the dev registry instead: Counter in its own
-  // `wrangler dev` process and the site under `cf dev` from config/dev/, on one
-  // registry directory, read COUNTER [connected] and /hit?peek=1 digits.
-  // tools/dev.ts is that door, so `bun run dev` reads config/dev/ natively and
-  // the projection no longer runs on every dev start.
-];
-
-/**
- * Reads tools/workerd-temporal-probe.ts's one JSON line. Landed means present
- * AND sane: a Temporal whose clock is more than a minute off Date.now() is the
- * #6907 failure, and reading it as landed would announce the one build this
- * watch exists to warn about. A line that does not parse is `null`, which by
- * rule 3 moves nothing.
- */
-export function interpretTemporalProbe(stdout: unknown): { landed: boolean | null; detail: string } {
-  let raw: unknown = null;
-  try {
-    raw = JSON.parse(String(stdout).trim().split("\n").at(-1) ?? "");
-  } catch {
-    /* left null on purpose */
-  }
-  const parsed = asRecord(raw);
-  if (!parsed || (parsed.present !== true && parsed.present !== false)) return { landed: null, detail: "probe did not run" };
-  const date = asText(parsed.date);
-  const at = date ? ` at ${date}` : "";
-  if (parsed.present === false) return { landed: false, detail: `Temporal absent${at}` };
-  const skew = asNumber(parsed.skewMs);
-  if (skew === null) return { landed: false, detail: `Temporal present${at} but Temporal.Now threw` };
-  const sane = Math.abs(skew) <= 60_000;
-  return { landed: sane, detail: `Temporal present${at}, clock ${sane ? "agrees" : "is off"} by ${skew} ms` };
-}
+// THE WRANGLER LEG'S WATCHES left with it on 2026-12-26, each with an answer:
+//   - `workerd-exposes-temporal` (cloudflare/workerd#6907) landed. workerd
+//     1.20261223.1 at compatibility date 2026-12-17 has a Temporal within 9 ms
+//     of Date.now().
+//   - `workerd-honours-zstd-dictionary` (cloudflare/workerd#7106) has not: 73 B
+//     with no dictionary, the right one and the wrong one. compat:pin's PR body
+//     asks for tools/workerd-zstd-probe.ts, since a fix arrives in a workerd bump.

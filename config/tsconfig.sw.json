@@ -16,6 +16,7 @@
     "skipLibCheck": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
+    "noUncheckedSideEffectImports": true,
     // This program is checked without a diagnostic baseline. Full strictness
     // is a separate migration; see tsconfig.json.
     "strictNullChecks": true,

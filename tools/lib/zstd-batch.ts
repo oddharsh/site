@@ -8,6 +8,7 @@ import { DCZ_ZSTD_LEVEL } from "../../src/worker/lib/dictionary-names.ts";
 const LEVEL = DCZ_ZSTD_LEVEL;
 
 if (!isMainThread) {
+  if (!parentPort) throw new Error("zstd-batch: a worker thread started with no parentPort to post its frames to");
   const results = workerData.map(({ index, bytes, dictionary }) => ({
     index,
     frame: zstdCompressSync(bytes, {
@@ -38,7 +39,7 @@ export async function zstdCompressDictionaryBatch(jobs) {
   // Eight workers reached the flat part of the curve on a 14-core workstation
   // (12 was within run-to-run noise) without taking every core from the host.
   const workerCount = Math.min(8, availableParallelism(), jobs.length);
-  const chunks = Array.from({ length: workerCount }, () => []);
+  const chunks = Array.from({ length: workerCount }, (): Array<{ index: number }> => []);
   jobs.forEach((job, index) => chunks[index % workerCount].push({ index, ...job }));
   const results = (await Promise.all(chunks.map(runWorker))).flat();
   results.sort((a, b) => a.index - b.index);

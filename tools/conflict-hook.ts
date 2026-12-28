@@ -20,6 +20,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { parseHookInput } from "./lib/hook-input.ts";
 
 /** Git verbs that can leave a worktree stopped on conflicts. */
 export const STOPS = /\bgit\b[^\n;|&]*?\s(merge|rebase|cherry-pick|pull|revert|am|stash\s+(?:pop|apply))\b/;
@@ -87,7 +88,7 @@ export function respond(input: HookInput): object | null {
 
 if (import.meta.main) {
   try {
-    const out = respond(JSON.parse(readFileSync(0, "utf8")) as HookInput);
+    const out = respond(parseHookInput(JSON.parse(readFileSync(0, "utf8"))));
     if (out) process.stdout.write(JSON.stringify(out));
   } catch {
     // A hook that throws shows the user an error on an unrelated command.

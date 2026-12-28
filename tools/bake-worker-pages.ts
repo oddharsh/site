@@ -4,31 +4,33 @@
 // then the ordinary hashing and page precompression passes treat the results
 // exactly like garage/LWE documents.
 //
-// It runs as its OWN PROCESS, spawned by build.ts, and that is the whole reason
-// this file exists. build.ts imports staged Worker modules as early as step 1d
-// (photos.ts, which pulls in lib/chrome.ts and lib/twins.ts), and an ES module
-// is evaluated once per process: the `?build=` query on an entry point busts
-// that entry and none of its imports. So when these renderers ran inside
-// build.ts they got the copy of `lib/twins.ts` loaded before step 1g2 wrote the
-// real TWIN_PATHS, and the chrome.ts loaded before step 5 minified its CSS
-// literal. So every page baked here shipped with no Markdown alternate link and
-// no "Read this as Markdown" task while its twin answered at `.md` (found
-// 2026-09-30).
-// A fresh process reads the staged tree as it stands now, whatever any earlier
-// step imported, and build.ts checks the result (tools/lib/twin-links.ts).
+// It runs in its OWN MODULE GRAPH (Bun.ModuleGraph), and that is the whole
+// reason this file exists. build.ts imports staged Worker modules as early as
+// step 1d (photos.ts, which pulls in lib/chrome.ts and lib/twins.ts), and an ES
+// module is evaluated once per module registry: the `?build=` query on an
+// entry point busts that entry and none of its imports. So when these
+// renderers ran inside build.ts they got the copy of `lib/twins.ts` loaded
+// before step 1g2 wrote the real TWIN_PATHS, and the chrome.ts loaded before
+// step 5 minified its CSS literal. So every page baked here shipped with no
+// Markdown alternate link and no "Read this as Markdown" task while its twin
+// answered at `.md` (found 2026-09-30).
+// A fresh module graph reads the staged tree as it stands now, whatever any
+// earlier step imported, and build.ts checks the result
+// (tools/lib/twin-links.ts). It was a child process until 2026-12-19; a plain
+// import() in build.ts's own registry fails that check on 26 pages.
 //
 //   bun tools/bake-worker-pages.ts [.build] [pages-dir]
 //
 // It READS the staged tree under <.build>/public and WRITES its pages under
 // pages-dir, which defaults to that same public/. build.ts passes a private
-// directory so it can start this process early and run it beside steps 1h to
+// directory so it can start this bake early and run it beside steps 1h to
 // 4: none of those steps can then see a page before step 5b moves it into
 // public/, where it would land anyway.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { siteConfig } from "./lib/site-config.ts";
+import { configVars, siteConfig } from "./lib/site-config.ts";
 
 const OUT = process.argv[2] ?? ".build";
 const PAGES = process.argv[3] ?? `${OUT}/public`;
@@ -189,8 +191,8 @@ await writeFile(`${PAGES}/serendipity/mcp-info.html`, mcpInfoHtml);
 // availability shown to every visitor until the next deploy.
 {
   const cal = await import(pathToFileURL(resolve(OUT, "cal/src/templates.ts")).href);
-  const vars = (await siteConfig()).vars as Record<string, string> | undefined;
-  if (!vars?.HOST_TIMEZONE || !vars.HOST_NAME) throw new Error("static /coffee: the site config carries no HOST_* vars");
+  const vars = configVars(await siteConfig());
+  if (!vars.HOST_TIMEZONE || !vars.HOST_NAME) throw new Error("static /coffee: the site config carries no HOST_* vars");
   const calEnv = { ...vars, BASE_PATH: "/coffee" };
   const coffeeHtml = cal.bookingPage(calEnv);
   if (coffeeHtml !== cal.bookingPage(calEnv)) throw new Error("static /coffee renderer is not deterministic");

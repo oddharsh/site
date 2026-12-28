@@ -25,6 +25,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { asRecord, asText } from "../src/worker/lib/parse.ts";
 import { minimumReleaseAgeSeconds } from "./lib/bun-pin.ts";
 import { DOC_ALIASES, SUB_MANIFEST_POLICY, VERSIONLESS, parseCargoDeps, planDocPinRewrites } from "./lib/dependency-docs.ts";
 import type { Bump, Manifest, RegistryDoc } from "./lib/deps-plan.ts";
@@ -67,8 +68,24 @@ async function fetchDoc(pkg: string): Promise<RegistryDoc | null> {
     console.error(`  registry ${res.status} for ${pkg}; skipped`);
     return null;
   }
-  const doc = (await res.json()) as RegistryDoc;
-  return { versions: doc.versions, time: doc.time };
+  return parseRegistryDoc(await res.json(), pkg);
+}
+
+/** The two fields the bump policy reads: each version's deprecation, and each version's publish time. */
+function parseRegistryDoc(json: unknown, pkg: string): RegistryDoc {
+  const doc = asRecord(json);
+  if (!doc) throw new Error(`registry document for ${pkg} is not an object`);
+  const versions: NonNullable<RegistryDoc["versions"]> = {};
+  for (const [version, meta] of Object.entries(asRecord(doc.versions) ?? {})) {
+    const deprecated = asText(asRecord(meta)?.deprecated);
+    versions[version] = deprecated === null ? {} : { deprecated };
+  }
+  const time: Record<string, string> = {};
+  for (const [version, at] of Object.entries(asRecord(doc.time) ?? {})) {
+    const text = asText(at);
+    if (text !== null) time[version] = text;
+  }
+  return { versions, time };
 }
 
 async function registryFor(names: string[]) {
@@ -78,7 +95,7 @@ async function registryFor(names: string[]) {
   for (let i = 0; i < names.length; i += 8) {
     const batch = names.slice(i, i + 8);
     const docs = await Promise.all(batch.map(fetchDoc));
-    batch.forEach((n, j) => docs[j] && registry.set(n, docs[j]!));
+    batch.forEach((n, j) => docs[j] && registry.set(n, docs[j]));
   }
   return registry;
 }
@@ -152,7 +169,7 @@ function prBody(group: string, bumps: Bump[]) {
     "",
     "`bun.lock` (and `lens-reader/bun.lock` when it is touched) was relocked with `--ignore-scripts`, and the version claims in `docs/DEPENDENCIES.md` moved with the pins. Nothing from the new versions ran in the job that pushed this branch; `validate` on this PR is the first thing that executes them.",
     "",
-    "Read the release notes linked above for anything that changes output bytes, target browsers, lint rules or native installs. `perf-diff.yml` reports wire bytes on this PR.",
+    "`whats-new.yml` comments with the release notes and every setting, default and type these versions changed. Read it for anything that changes output bytes, target browsers, lint rules or native installs. `perf-diff.yml` reports wire bytes on this PR.",
     "",
     `Reproduce with \`bun run deps:pin -- --group ${group} --write\`. Opened by \`.github/workflows/deps-pin.yml\`, because Dependabot cannot read bun.lock v2.`,
   ].join("\n");
@@ -183,7 +200,7 @@ if (JSON_OUT) {
   );
 }
 
-if (WRITE) {
+if (WRITE && GROUP) {
   const mine = bumps.filter((b) => b.group === GROUP);
   if (!mine.length) {
     console.log(`group ${GROUP} has nothing to bump`);
@@ -214,6 +231,6 @@ if (WRITE) {
   // first, and a plain install succeeding does not prove it.
   install("", true);
   if (lensReader) install("lens-reader", true);
-  if (BODY_OUT) writeFileSync(BODY_OUT, prBody(GROUP!, mine) + "\n");
+  if (BODY_OUT) writeFileSync(BODY_OUT, prBody(GROUP, mine) + "\n");
   console.log(`wrote ${GROUP}: ${mine.length} bump(s)`);
 }

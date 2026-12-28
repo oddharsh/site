@@ -23,6 +23,7 @@
 // token resolved by hand at a different rounding. Both are now matched by
 // distance in OKLab (see COPY_DE).
 import { readFileSync, readdirSync } from "node:fs";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 /**
  * Spelling variants collapse so `0.150`, `0.15` and `.15` compare equal, and so
@@ -98,7 +99,7 @@ export const deltaEOK = (x: Lab, y: Lab): number => Math.hypot(x.L - y.L, x.a - 
  * knob resolves 259, dE 0.0003) to whole-digit ones (`--danger-deep` as
  * `46% 0.19 25`, dE 0.0034). From 0.005 the hits mix rounding with intent
  * (`--blue-60` at chroma 0.22, but also `--paper` with its warmth dropped), so
- * that band is a person's call and `bun run colors:drift` lists it instead.
+ * that band is a person's call (`git show e7b9e2fb:tools/color-drift.ts` listed it).
  * Text equality missed every one of these, which is why this compares distance.
  */
 export const COPY_DE = 0.004;
@@ -249,12 +250,11 @@ export interface CssSource {
 
 /**
  * Every place served CSS is authored where luna.css's tokens resolve. The
- * contract holds these at zero copies and `colors:drift` reports on the same
- * set, so the two can never disagree about what was looked at.
+ * contract holds these at zero copies.
  */
 export function cssSources(root: URL): CssSource[] {
   const read = (rel: string) => readFileSync(new URL(rel, root), "utf8");
-  const ls = (rel: string, recursive = false) => readdirSync(new URL(rel, root), { recursive }) as string[];
+  const ls = (rel: string, recursive = false) => readdirSync(new URL(rel, root), { recursive, encoding: "utf8" });
   const out: CssSource[] = [];
   for (const rel of ls("src/pages", true).filter((f) => f.endsWith(".html"))) {
     if (NO_LUNA.has(rel)) continue;
@@ -270,8 +270,8 @@ export function cssSources(root: URL): CssSource[] {
     for (const f of ls(`pipelines/${family}/specs`).filter((f) => f.endsWith(".json"))) {
       // Garage specs carry their CSS as `pageCss`, lwe specs as `demoCss`. Until
       // 2026-10-06 only the first was read, so no lwe demo was ever checked.
-      const spec = JSON.parse(read(`pipelines/${family}/specs/${f}`)) as { pageCss?: string; demoCss?: string };
-      for (const css of [spec.pageCss, spec.demoCss]) {
+      const spec = asRecord(JSON.parse(read(`pipelines/${family}/specs/${f}`)));
+      for (const css of [asText(spec?.pageCss), asText(spec?.demoCss)]) {
         if (css) out.push({ file: `pipelines/${family}/specs/${f}`, css, kind: "spec", offset: null });
       }
     }

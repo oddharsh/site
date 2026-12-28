@@ -61,9 +61,9 @@ test("q11() is build.ts's compressQ11, so a served twin reads as q11", async () 
   // both copies were edited together. compressQ11 is the encoder; brotliQ11 is
   // the build cache in front of it, keyed on compressQ11's source text.
   const { readFile } = await import("node:fs/promises");
-  const build = await readFile(new URL("../build.ts", import.meta.url), "utf8");
+  const build = await readFile(new URL("../build/context.ts", import.meta.url), "utf8");
   assert.match(build, /createHash\("sha256"\)\.update\(compressQ11\.toString\(\)\)/, "the cache key names the encoder's settings");
-  const fn = build.match(/function compressQ11\([\s\S]*?\n}\n/)?.[0] ?? "";
+  const fn = build.match(/export function compressQ11\([\s\S]*?\n}\n/)?.[0] ?? "";
   assert.match(fn, /BROTLI_PARAM_QUALITY\]: 11/);
   assert.match(fn, /BROTLI_PARAM_LGWIN\]: 24/);
   assert.match(fn, /BROTLI_PARAM_SIZE_HINT\]: bytes\.length/);

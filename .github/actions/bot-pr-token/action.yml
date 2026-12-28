@@ -16,7 +16,7 @@ description: >-
 # An App token is an ordinary actor, so its pushes trigger CI the way a
 # person's do.
 #
-# Mint it LAST, after every gate. bun-pin and wrangler-pin run a candidate
+# Mint it LAST, after every gate. bun-pin runs a candidate
 # toolchain published hours ago, and that code should not share a process tree
 # with a token that can push. deps-pin.yml makes the same argument for its
 # `--ignore-scripts` relock. The calling job's checkout passes `persist-credentials: false`,
@@ -43,9 +43,14 @@ runs:
     # nightly job nobody reads.
     - name: Mint the App token
       id: app
-      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+      # `client-id` because v3 deprecated `app-id` and warns on every run.
+      # Both inputs reach the same code (`getInput("client-id") ||
+      # getInput("app-id")` in its main.js) and become the JWT's `iss`, which
+      # GitHub accepts as the App ID or the client ID, so the numeric
+      # RELOCK_APP_ID secret still works here unchanged.
       with:
-        app-id: ${{ inputs.app-id }}
+        client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         permission-contents: write
         permission-pull-requests: write

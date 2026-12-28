@@ -34,23 +34,64 @@
 //     test, because an automation can exist and still send nowhere: it names
 //     a Notifications policy, and the policy names the webhook it delivers
 //     to. The route reads FIRED only when an enabled automation's enabled
-//     policy delivers to a Claude Code routine's fire URL, and that webhook's
-//     last delivery didn't fail (gotcha 93).
+//     policy delivers to a Claude Code destination naming a routine, and that
+//     destination's last delivery didn't fail (gotcha 93).
 
 // `recent` is the count in the canary's freshness window, for the readings
 // the cadence and ledger rules judge.
 export type Reading = { kind: "read"; count: number; last: string | null; recent?: number } | { kind: "unreadable"; reason: string };
 
 // The Issues route as three Cloudflare lists, in the shapes the API returns:
-// `cf observability issues automations list`, `cf alerting policies list` and
+// `cf o11y issues automations list`, `cf alerting policies list` and
 // `cf alerting destinations webhooks list`.
-export type Automation = { id: string; name?: string; enabled: boolean; policyId: string };
+// Read 2026-11-28 from the first dashboard-made route: the automation names its
+// policy as `ansPolicyId`, and the Issues dashboard's Claude Code destination
+// is a webhook of `type: "claude_code"` whose `url` comes back masked
+// ("https://api.anthropic.com/...") with the routine in `configuration`.
+export type Automation = { id: string; name?: string; enabled: boolean; ansPolicyId: string };
 export type Policy = { id: string; name: string; enabled: boolean; mechanisms: { webhooks?: { id: string }[]; email?: { id: string }[] } };
-export type Webhook = { id: string; name: string; url: string; last_success?: string | null; last_failure?: string | null };
+export type Webhook = {
+  id: string;
+  name: string;
+  url: string;
+  type?: string;
+  configuration?: { routine_id?: string };
+  last_success?: string | null;
+  last_failure?: string | null;
+};
 export type Route = { kind: "read"; automations: Automation[]; policies: Policy[]; webhooks: Webhook[] } | { kind: "unreadable"; reason: string };
 
-// A routine's API trigger, https://code.claude.com/docs/en/routines#add-an-api-trigger.
-const ROUTINE_FIRE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/(trig_[A-Za-z0-9]+)\/fire$/;
+// The busiest UTC day's observability ingestion, account-wide, in the bytes
+// Cloudflare bills: logs.workersLogs plus logs.traces `SUM(eventSizeBytes)`.
+export type Ingest = { kind: "read"; peakBytes: number; peakDay: string } | { kind: "unreadable"; reason: string };
+
+// Workers Free's shared observability allowance from 2026-12-01: 0.5 GB a day
+// of uncompressed ingestion across Workers Logs, Traces and Issues, and at the
+// cap ingestion STOPS until 00:00 UTC (developers.cloudflare.com/observability/pricing,
+// read 2026-11-28). It replaced 200K events a day, above which Cloudflare sampled.
+// Decimal GB, the smaller reading of "0.5 GB".
+export const FREE_INGEST_BYTES_PER_DAY = 500_000_000;
+// BROKEN at half the cap: one doubling of the peak day from data loss. Measured
+// 2026-11-28 over 7 days: peak 121.6 MB on 2026-11-25 (57.6 MB logs, 64.1 MB
+// spans), 24% of the cap.
+const INGEST_BROKEN_SHARE = 0.5;
+
+// What starting the Worker costs its visitors over `days`, which can be shorter
+// than the run's window (observe-check.ts says why): the fetches, how many met a cold
+// isolate, the median CPU of those starts, and the mean garbage collection
+// per fetch (Cloudflare counts GC inside cpuTimeUs, and startup outside it).
+export type Starts =
+  { kind: "read"; days: number; requests: number; cold: number; medianStartupUs: number; meanGcUs: number } | { kind: "unreadable"; reason: string };
+
+// BROKEN at a median start of 50 ms. Only the startup median is judged, because
+// the bundle sets it; traffic sets the cold share and the page mix moves GC, so
+// those two are printed to be read. Baseline 2026-12-26 over 7 days: 65,691
+// fetches, 18,663 cold (28%), median 39.4 ms, 0.19 ms of GC a fetch. Daily
+// medians over the 30 days before ran 31.1 to 41.1 ms, so 50 is clear of a bad day.
+const STARTUP_BROKEN_US = 50_000;
+
+// The routine a Claude Code destination fires, or undefined for any other webhook.
+const routineOf = (w: Webhook) => (w.type === "claude_code" ? w.configuration?.routine_id : undefined);
 
 export type Readings = {
   days: number;
@@ -63,6 +104,8 @@ export type Readings = {
   spans: Reading;
   perfProbe: Reading;
   botLedger: Reading;
+  ingest: Ingest;
+  starts: Starts;
 };
 
 export type Verdict = "FIRED" | "SILENT" | "BROKEN" | "UNREADABLE";
@@ -113,9 +156,9 @@ function route(r: Route, issues: number): Row {
 
   const sends: string[] = [];
   for (const a of enabled) {
-    const policy = r.policies.find((p) => p.id === a.policyId);
+    const policy = r.policies.find((p) => p.id === a.ansPolicyId);
     if (!policy) {
-      sends.push(`${a.name ?? a.id} names policy ${a.policyId}, which doesn't exist`);
+      sends.push(`${a.name ?? a.id} names policy ${a.ansPolicyId}, which doesn't exist`);
       continue;
     }
     if (!policy.enabled) {
@@ -123,7 +166,7 @@ function route(r: Route, issues: number): Row {
       continue;
     }
     const hooks = (policy.mechanisms.webhooks ?? []).map((m) => r.webhooks.find((w) => w.id === m.id)).filter((w) => w !== undefined);
-    const routine = hooks.find((w) => ROUTINE_FIRE.test(w.url));
+    const routine = hooks.find((w) => routineOf(w) !== undefined);
     if (!routine) {
       const to = [...hooks.map((w) => `webhook "${w.name}"`), ...(policy.mechanisms.email ?? []).map(() => "email")];
       sends.push(`${a.name ?? a.id} sends to ${to.length ? to.join(", ") : "nothing"}, not a Claude Code routine`);
@@ -135,11 +178,32 @@ function route(r: Route, issues: number): Row {
       sends.push(`${a.name ?? a.id} reaches webhook "${routine.name}", whose last delivery failed at ${failure}`);
       continue;
     }
-    const trigger = ROUTINE_FIRE.exec(routine.url)?.[1];
+    const trigger = routineOf(routine);
     const delivered = routine.last_success ? `, last delivered ${routine.last_success}` : ", nothing delivered yet";
     return { signal, verdict: "FIRED", detail: `${a.name ?? a.id} reaches routine ${trigger}${delivered}` };
   }
   return broken(sends.join("; "));
+}
+
+function ingestRow(r: Ingest): Row {
+  const signal = "ingest budget";
+  if (r.kind === "unreadable") return { signal, verdict: "UNREADABLE", detail: r.reason };
+  const share = r.peakBytes / FREE_INGEST_BYTES_PER_DAY;
+  const detail = `peak ${(r.peakBytes / 1e6).toFixed(1)} MB on ${r.peakDay}, ${Math.round(share * 100)}% of ${FREE_INGEST_BYTES_PER_DAY / 1e6} MB a day`;
+  if (share < INGEST_BROKEN_SHARE) return { signal, verdict: "FIRED", detail };
+  return { signal, verdict: "BROKEN", detail: `${detail}; at the cap Workers Free stops ingesting until 00:00 UTC` };
+}
+
+function startsRow(r: Starts): Row {
+  const signal = "worker starts";
+  if (r.kind === "unreadable") return { signal, verdict: "UNREADABLE", detail: r.reason };
+  if (r.requests === 0) return { signal, verdict: "SILENT", detail: "0 fetches, so nothing to start for" };
+  // Isolates are evicted all day, so a window of fetches with no start is a
+  // column that stopped reporting; its median of 0 must not read as a fast start.
+  if (r.cold === 0) return { signal, verdict: "BROKEN", detail: `0 cold starts in ${r.requests} fetches: startupCpuTimeUs stopped reporting` };
+  const share = Math.round((r.cold / r.requests) * 100);
+  const detail = `${share}% of ${r.requests} fetches cold over ${r.days} days, median start ${(r.medianStartupUs / 1000).toFixed(1)} ms CPU (ceiling ${STARTUP_BROKEN_US / 1000}), GC ${(r.meanGcUs / 1000).toFixed(2)} ms a fetch`;
+  return { signal, verdict: r.medianStartupUs < STARTUP_BROKEN_US ? "FIRED" : "BROKEN", detail };
 }
 
 export function verdicts(r: Readings): Row[] {
@@ -183,6 +247,9 @@ export function verdicts(r: Readings): Row[] {
       rows.push({ signal: "ae BOT_LEDGER", verdict: "BROKEN", detail: `${ledger.count} rows, ${fresh}; organic traffic writes hundreds a day` });
     else rows.push({ signal: "ae BOT_LEDGER", verdict: "FIRED", detail: `${ledger.count}, ${fresh}` });
   }
+
+  rows.push(ingestRow(r.ingest));
+  rows.push(startsRow(r.starts));
 
   return rows;
 }

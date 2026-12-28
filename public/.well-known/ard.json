@@ -36,7 +36,7 @@
       "description": "Read-only MCP server at https://aadhar.sh/serendipity/mcp over the Serendipity event pool: community-curated events worth going to, who is going, and who keeps crossing paths with whom. Public data only.",
       "tags": ["mcp", "events", "people", "co-attendance", "read-only"],
       "capabilities": [
-        "list_events", "get_event", "search_people", "list_contributors", "contributor_events",
+        "list_events", "get_event", "search_people", "lookup_handles", "list_contributors", "contributor_events",
         "frequent_people", "co_attendees", "connections", "shared_events", "stats"
       ],
       "representativeQueries": [

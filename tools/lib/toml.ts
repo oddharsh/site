@@ -1,10 +1,8 @@
 // toml.ts: the TOML reader for the repository's own TOML files.
 //
-// It replaced smol-toml on 2026-10-08. Three readers use it, and each runs
-// under node as well as bun (a contract test, or imported by one), so
-// Bun.TOML can't stand in: tools/lib/dependency-docs.ts and tools/lib/retired.ts
-// read tools/photos/zenc/Cargo.toml, and contract-osv-ignore-names-a-url-pin
-// reads osv-scanner.toml.
+// It replaced smol-toml on 2026-10-08. tools/lib/dependency-docs.ts reads
+// tools/photos/zenc/Cargo.toml through it, and runs under node as well as bun
+// (a contract test imports it), so Bun.TOML can't stand in.
 //
 // It reads what the repository's TOML uses: comments, [tables] and
 // [[arrays of tables]] with dotted names, bare, quoted and dotted keys, basic
@@ -95,13 +93,13 @@ export function parse(src: string): TomlTable {
       const table = Array.isArray(next) ? next.at(-1) : next;
       // a table is the only non-array object this parser makes
       if (!(table instanceof Object) || Array.isArray(table)) return fail(`${keys.join(".")} is not a table`);
-      at = table as TomlTable;
+      at = table;
     }
     return at;
   };
   const set = (obj: TomlTable, keys: string[], v: TomlValue) => {
     const into = descend(obj, keys.slice(0, -1));
-    const last = keys.at(-1) as string;
+    const last = keys.at(-1) ?? fail("empty key");
     if (last in into) fail(`duplicate key ${keys.join(".")}`);
     into[last] = v;
   };
@@ -164,11 +162,11 @@ export function parse(src: string): TomlTable {
       if (!src.startsWith(many ? "]]" : "]", i)) fail("unclosed table header");
       i += many ? 2 : 1;
       const parent = descend(root, keys.slice(0, -1));
-      const last = keys.at(-1) as string;
+      const last = keys.at(-1) ?? fail("empty table header");
       if (many) {
         const list = (parent[last] ??= []);
         if (!Array.isArray(list)) fail(`${keys.join(".")} is not an array of tables`);
-        (list as TomlValue[]).push((table = {}));
+        else list.push((table = {}));
       } else {
         table = descend(parent, [last]);
       }

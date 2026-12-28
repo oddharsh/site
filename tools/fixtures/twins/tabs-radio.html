@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>tabs-radio</title>
+<link rel="stylesheet" href="/luna.css">
+<style>.workbench{border:1px solid #6b7f9c;background:#fff;margin:0 0 17px;box-shadow:2px 2px 0 rgba(40,70,115,.16)}.workbench-head{background:linear-gradient(#eef5ff,#d9e8fb);border-bottom:1px solid #8097b6;padding:7px 9px;display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}.workbench-head h2{margin:0;color:#254a87}.workbench-head .mono{color:var(--slate-50);font-size:var(--text-micro)}.workbench-body{padding:10px 11px 11px}
+.mode-output{display:grid;grid-template-columns:minmax(0,1fr) 155px;gap:12px;align-items:start}.mode-output h3{color:#2f4a74}.mode-output p{font-size:var(--text-ui);margin:0;color:#3f4752}.readouts{border-left:1px solid var(--slate-90);padding-left:10px;display:grid;gap:6px}.readout{display:flex;justify-content:space-between;gap:8px;font:var(--text-micro) var(--font-mono);border-bottom:1px dotted #c4ccd7;padding-bottom:3px}.readout b{color:#1d4f99}.meter{height:8px;background:var(--surface-desktop);border:1px solid #8797ad;margin-top:9px;box-shadow:inset 1px 1px 0 var(--slate-80)}.meter i{display:block;height:100%;width:68%;background:linear-gradient(90deg,#5a9de5,#2a55c4);transition:width var(--xp-transition-move)}
+@media(max-width:620px){.hero-grid,.mode-output{grid-template-columns:1fr}.lcd{min-height:0}.bay-grid{grid-template-columns:1fr}.readouts{border-left:0;border-top:1px solid var(--slate-90);padding:8px 0 0;grid-template-columns:repeat(3,1fr)}.readout{display:block}.readout b{display:block;margin-top:2px}}</style>
+<style id="c-css">.modebar{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 10px;border:0;padding:0;min-inline-size:0}
+.modebar legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.modebar input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.modebar .xp-button{min-width:72px;position:relative}
+.modebar .xp-button:has(:focus-visible){border-color:#003c74;box-shadow:inset 0 0 0 1px #fff,0 0 0 1px #2c628b,0 0 3px 1px rgba(44,98,139,.45);outline:1px dotted #000;outline-offset:-4px}
+.modebar .xp-button:has(:checked){background:linear-gradient(var(--slate-92-b),#a9c9f1);border-color:#235ea8;box-shadow:inset 1px 1px 1px #8eaed8}
+.readouts>[data-p]{display:contents}
+.workbench:not(:has([value=paint]:checked)) [data-p=paint],.workbench:not(:has([value=bytes]:checked)) [data-p=bytes],.workbench:not(:has([value=ship]:checked)) [data-p=ship]{display:none}
+.workbench:has([value=paint]:checked) .meter i{width:74%}
+.workbench:has([value=bytes]:checked) .meter i{width:88%}
+.workbench:has([value=ship]:checked) .meter i{width:96%}</style>
+</head><body><main class="content prose" style="max-width:760px;margin:20px auto"><!--c-->    <section class="workbench" aria-labelledby="bench-title">
+      <div class="workbench-head"><h2 id="bench-title">performance workbench / three checks</h2><span class="mono"><span data-p="paint">CHECK 01 · FIRST PAINT</span><span data-p="bytes">CHECK 02 · BYTES</span><span data-p="ship">CHECK 03 · SHIP</span></span></div>
+      <div class="workbench-body">
+        <p class="fine">Pick a layer of the tune-up. The readout is deliberately small: one concrete decision, one thing to measure, one thing that can still go wrong.</p>
+        <fieldset class="modebar"><legend>choose a performance check</legend>
+          <label class="xp-button default"><input type="radio" name="mode" value="paint" checked>first paint</label>
+          <label class="xp-button"><input type="radio" name="mode" value="bytes">bytes</label>
+          <label class="xp-button"><input type="radio" name="mode" value="ship">ship</label>
+        </fieldset>
+        <div class="mode-output">
+          <div><div data-p="paint"><h3>Make the first frame honest</h3><p>Keep the desktop and window geometry in the document, <a class="term" data-t="preload" href="https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preload" title="A link hint that tells the browser to start downloading a file it will need soon, before it would otherwise discover it." rel="external">preload</a> the shared Luna sheet, and defer the shell behavior. The browser paints the identity before JavaScript has had a chance to help.</p></div><div data-p="bytes"><h3>Give every byte a stable home</h3><p>Hash the thumbnails, let static assets answer at the edge, and use one cacheable Luna sheet. If a byte changes, its URL or cache key should tell the truth.</p></div><div data-p="ship"><h3>Prove the fast build shipped</h3><p>Run the invariant tripwires, minify only the earned shell assets, keep the readable twins, and curl the routes. A green deploy is a claim with evidence attached.</p></div><div class="meter" aria-hidden="true"><i></i></div></div>
+          <div class="readouts" aria-live="polite"><div data-p="paint"><div class="readout"><span>count</span><b>4</b></div><div class="readout"><span>signal</span><b>0.00</b></div><div class="readout"><span>proof</span><b>trace</b></div></div><div data-p="bytes"><div class="readout"><span>count</span><b>3</b></div><div class="readout"><span>signal</span><b>35 KB</b></div><div class="readout"><span>proof</span><b>budget</b></div></div><div data-p="ship"><div class="readout"><span>count</span><b>44</b></div><div class="readout"><span>signal</span><b>64.74 KB</b></div><div class="readout"><span>proof</span><b>oracle</b></div></div></div>
+        </div>
+      </div>
+    </section><!--/c--></main></body></html>

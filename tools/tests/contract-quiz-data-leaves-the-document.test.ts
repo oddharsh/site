@@ -66,7 +66,7 @@ test("quiz.js fetches the payload lazily and still reads an inline one", () => {
   assert.equal(src.split("fetch(src)").length, 2, "start() is the only place the payload is fetched");
   assert.match(src, /new IntersectionObserver\([\s\S]*rootMargin:/, "start() waits on an observer with a margin");
   assert.match(src, /getAttribute\("data-src"\)/, "the served reference is read");
-  assert.match(src, /JSON\.parse\(inline\)/, "the authored inline form still works for dev and the .src.html twin");
+  assert.match(src, /JSON\.parse\(inline\)/, "the authored inline form still works in dev");
   // The build repoints this exact shape to the hashed sheet (the client asset registry's quiz.css loader).
   assert.match(src, /\.href\s*=\s*"\/quiz\.css"/, "the quiz.css href keeps the shape step 6 rewrites");
   // Rendering waits for both halves: never unstyled, never without data.
@@ -77,7 +77,8 @@ test("the staged tree serves no inline answer key, and every reference resolves"
   const pages = readdirSync(".build/public", { recursive: true })
     .map(String)
     .filter((rel) => rel.endsWith(".html") && !rel.endsWith(".src.html") && !rel.startsWith("a/"));
-  let checked = 0;
+  let checked = 0,
+    rendered = 0;
   for (const rel of pages) {
     const html = readFileSync(`.build/public/${rel}`, "utf8");
     const ref = quizReference(html);
@@ -87,11 +88,23 @@ test("the staged tree serves no inline answer key, and every reference resolves"
     const bytes = readFileSync(`.build/public${ref.src}`);
     assert.equal(ref.src.split(".").at(-2), hash8(bytes), `${rel}: ${ref.src} does not name its own bytes`);
     const data = JSON.parse(bytes.toString("utf8"));
-    assert.ok(data.questions?.length, `${rel}: ${ref.src} carries no questions`);
+    // A garage quiz ships rendered (lib/quiz-html.ts); an LWE quiz ships its data.
+    if (data.html !== undefined) {
+      assert.match(data.html, /^<form class="[\w ]+">/, `${rel}: ${ref.src} carries no rendered quiz`);
+      rendered++;
+    } else {
+      assert.equal(data.skin, "lwe", `${rel}: ${ref.src} ships garage data unrendered`);
+      assert.ok(data.questions?.length, `${rel}: ${ref.src} carries no questions`);
+    }
+    // The readable source keeps the quiz inline: /<page>.src.html redirects to
+    // this file on GitHub (src/worker/lib/repo-twins.ts).
+    const source = quizReference(readFileSync(`src/pages/${rel}`, "utf8"));
+    assert.ok(source?.inline.trim(), `src/pages/${rel}: the readable source lost its inline quiz JSON`);
     assert.ok(existsSync(`.build/public${ref.src}.br`), `${rel}: ${ref.src} has no q11 twin`);
     checked++;
   }
   // Count what was checked, so a reader that stopped matching fails here rather
   // than passing over nothing.
+  assert.ok(rendered >= 20 && checked - rendered >= 10, `${rendered} rendered and ${checked - rendered} LWE quizzes; expected both kinds`);
   assert.ok(checked >= 30, `only ${checked} quiz references checked; the reader probably stopped matching`);
 });

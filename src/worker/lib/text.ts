@@ -27,6 +27,46 @@ export const compareCodepoints = (a: string, b: string) => (a < b ? -1 : a > b ?
 // The same regex writing.ts and the lens islands already use client-side.
 export const groupThousands = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
+// html.replace(/<[^>]+>/g, replacement), in linear time. That regex fails only
+// at a "<" with no ">" anywhere after it, and each such "<" rescans to the end,
+// so 16,000 of them after the last ">" took 114 ms in Node 26 (2026-11-18). The
+// tail after the last ">" can hold no match, so it passes through untouched.
+export function stripTags(html: string, replacement: string): string {
+  const end = html.lastIndexOf(">") + 1;
+  return html.slice(0, end).replace(/<[^>]+>/g, replacement) + html.slice(end);
+}
+
+// html.replace(region, " ") for a comment or an element, in linear time. A regex
+// that fails at an opener with no close rescans to the end from every later one,
+// and 64 KB of "<script " took 127 ms in Node 26 (2026-12-26). So `region` also
+// accepts the end of input, its one group captures the close, and a region that
+// reached the end without one goes back unchanged.
+export function dropRegions(html: string, region: RegExp): string {
+  return html.replace(region, (whole, close) => (close ? " " : whole));
+}
+
+// The next match of a global regex at or after `from`, for a scan whose `from`
+// only grows. A match found past where the caller looked is kept for the next
+// call, so a run of tags that fail never rescans the text up to that match.
+export function forwardSearch(re: RegExp, text: string): (from: number) => RegExpExecArray | null {
+  let searched = false;
+  let found: RegExpExecArray | null = null;
+  return (from) => {
+    if (!searched || (found !== null && found.index < from)) {
+      re.lastIndex = from;
+      found = re.exec(text);
+      searched = true;
+    }
+    return found;
+  };
+}
+
+// html.match(/<a\b[^>]*\shref=/gi).length, in linear time, as
+// countTagsWith(html, /<a\b[^>]*/gi, /\shref=/i). The joined regex reruns [^>]*
+// from every opener whose tag lacks the attribute: 64 KB of "<a " took 1,092 ms
+// in Node 26 (2026-12-26). Taking the whole tag first passes each one once.
+export const countTagsWith = (html: string, tag: RegExp, inside: RegExp) => (html.match(tag) ?? []).filter((t) => inside.test(t)).length;
+
 // The original tokenizer, byte-for-byte. Site search is pinned on its behaviour
 // (length > 1 drops "a"/"I", 12 terms caps the fan-out), so it moved houses
 // without changing.

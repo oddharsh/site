@@ -34,6 +34,17 @@ was byte-identical (six photos, three orientations, all three transfer choices).
 The unit suite also checks colour and monochrome paired output against decoding
 and encoding the emitted PNG.
 
+`zenc jpegtran in.jpg out.jpg` ports mozjpeg 4.1.5 `jpegtran -progressive
+-copy all`, the lossless rewrite add-photos.sh phase 2 runs on every share copy,
+and writes the same bytes. It takes 8-bit Huffman grayscale or YCbCr JPEGs and
+exits 1 on anything else, and on every input libjpeg would only warn about,
+since jpegtran exits 2 there and phase 2 keeps the original. On 2026-12-18
+`tools/photos/jpegtran-diff.ts` found it byte-identical on all 164 local phase-2
+inputs (46 camera JPEGs, 118 HIFs through sips and `-q 100 --yuv 422`) and in
+agreement on 20,000 cjpeg-generated inputs (seed 1: 19,393 identical, 607
+refused by both). It takes 2.5 s to jpegtran's 1.2 s on a 10 MB Leica file.
+add-photos.sh phase 2 runs it in place of jpegtran since 2026-12-18.
+
 ## Validation
 
 Install libavif development files and its CLI parity oracle (`brew install
@@ -46,11 +57,11 @@ cargo clippy --locked --manifest-path tools/photos/zenc/Cargo.toml --all-targets
 cargo build --release --locked --manifest-path tools/photos/zenc/Cargo.toml
 ```
 
-The 39 unit tests cover pixel permutations and inverses (the tiled orient checked
+The 45 unit tests cover pixel permutations and inverses (the tiled orient checked
 against the per-pixel one it replaced, across tile edges), RGB channel integrity,
 8/16-bit monochrome decoding, transfer preservation, rejected EXIF values, and
 allocation reuse for the upright transform, and AVIF byte parity with the
-installed CLI. CI runs the tests and Clippy inside the required validate job.
+installed CLI, and 6 jpegtran inputs pinned beside jpegtran's output. CI runs the tests and Clippy inside the required validate job.
 The full-resolution AVIF measurements and their limits are recorded in
 [the experiment report](../../../docs/experiments/photo-memory-encoding.md).
 

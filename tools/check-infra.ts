@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Diff infra.json against reality.
 //
 // cloudflare.config.ts declares the compute layer and CI dry-runs it, so a bad route
@@ -14,10 +14,8 @@
 //                      with cloudflare.config.ts, and every declared `consumer` file
 //                      must exist. Catches the bimi.svg class of bug, where the
 //                      only thing referencing a file is a DNS record.
-//   dns   no secrets.  Public DoH. Every declared record, read from dns.google
-//                      with cloudflare-dns.com as the fallback (infra-ports.ts
-//                      resolveWithFallback). This is most of the value and it
-//                      runs in CI with no credential at all.
+//   dns   Public DoH plus live alias redirects. Proxied CNAME targets are
+//         flattened in public DNS and require a token with Zone Read and DNS Read.
 //   repo  no secrets.  GitHub repository rulesets, the branch half of the
 //                      release model. Public repo, public endpoint, so this
 //                      runs on every PR with no credential; GITHUB_TOKEN buys
@@ -40,9 +38,9 @@
 // perf-budget.ts uses, so a flaky network cannot redden an unrelated PR.
 //
 // Usage:
-//   node tools/check-infra.ts              tree + dns, api if a token exists
-//   node tools/check-infra.ts --offline    tree only
-//   node tools/check-infra.ts --strict     turn advisories into failures
+//   bun tools/check-infra.ts               tree + dns, api if a token exists
+//   bun tools/check-infra.ts --offline     tree only
+//   bun tools/check-infra.ts --strict      turn advisories into failures
 //
 // THIS FILE IS THE COMPOSITION, and only that: adapters, comparers, printing,
 // exit code. The comparers (declaration plus observation in, findings out) are
@@ -56,7 +54,9 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import tls from "node:tls";
 import { promisify } from "node:util";
+import { asRecord, asText } from "../src/worker/lib/parse.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { auditActionPins } from "./lib/action-pins.ts";
 import { agentSurfaces } from "./lib/agent-representation.ts";
@@ -68,6 +68,7 @@ import {
   compareAgentCoverage,
   compareD1Databases,
   compareDns,
+  compareDnsAlias,
   compareEdge,
   compareKvNamespaces,
   compareR2Buckets,
@@ -79,12 +80,15 @@ import {
   compareWorkersBuilds,
   compareZoneSetting,
   dnsQueries,
+  readEarlyDataAttempt,
 } from "./lib/infra-compare.ts";
-import type { EarlyDataResult, WorkflowBlocks } from "./lib/infra-compare.ts";
+import type { ChainCertificate, DnsAlias, EarlyDataResult, TlsHandshakeResult, WorkflowBlocks } from "./lib/infra-compare.ts";
 import {
   cloudflareReader,
   edgeFetcher,
   githubReader,
+  readAliasCnames,
+  readAliasRedirect,
   readD1Databases,
   readDns,
   readEdge,
@@ -153,33 +157,97 @@ async function probeEarlyData(host: string): Promise<EarlyDataResult> {
     // Spacing between attempts, never before the first: a healthy zone answers on
     // attempt 1 and pays none of this. Only a probe already heading for a drift
     // report spends the extra seconds, which is the run where being right matters.
-    const BACKOFF_MS = [0, 1500, 4000];
+    // Five attempts because only a resumed handshake is a sample, and on
+    // 2026-12-19 the edge resumed about half the tickets it issued: three
+    // attempts left a 1 in 8 chance of no sample at all.
+    const BACKOFF_MS = [0, 1500, 4000, 4000, 4000];
     // A resumption only counts as rejected when the handshake before it completed.
     // s_client prints "New, TLSv1.3, Cipher is ..." once it has one; a host it
     // cannot reach (a sandbox with no direct egress) prints only the error, and
     // that run used to report "rejected on 3 spaced resumptions" as drift.
+    // The second connection has to resume too (readEarlyDataAttempt): a full
+    // handshake there carries no early data whatever the zone says, and those
+    // were the three "rejections" infra:check reported on 2026-12-19.
     let resumptions = 0;
+    let handshakes = 0;
     for (let attempt = 0; attempt < BACKOFF_MS.length; attempt++) {
-      if (BACKOFF_MS[attempt]) await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
+      if (BACKOFF_MS[attempt])
+        await new Promise((r) => {
+          setTimeout(r, BACKOFF_MS[attempt]);
+        });
       const first = await execFileP(
         "sh",
         ["-c", `{ cat "${req}"; sleep 2; } | "${ossl}" s_client -connect "${host}:443" -servername "${host}" -sess_out "${sess}" 2>&1`],
         { timeout: 20000 },
-      ).catch((e) => ({ stdout: `${e.stdout || ""}${e.stderr || ""}` }));
+      ).catch((e: unknown) => ({ stdout: `${asText(asRecord(e)?.stdout, "")}${asText(asRecord(e)?.stderr, "")}` }));
       if (!/^New, TLS/m.test(first.stdout || "")) continue;
-      resumptions++;
+      handshakes++;
       const out = await execFileP(
         "sh",
         ["-c", `"${ossl}" s_client -connect "${host}:443" -servername "${host}" -sess_in "${sess}" -early_data "${req}" </dev/null 2>&1`],
         { timeout: 20000 },
-      ).catch((e) => ({ stdout: `${e.stdout || ""}${e.stderr || ""}` }));
-      if (/early data was accepted/i.test(out.stdout || "")) return { accepted: true, attempts: attempt + 1 };
+      ).catch((e: unknown) => ({ stdout: `${asText(asRecord(e)?.stdout, "")}${asText(asRecord(e)?.stderr, "")}` }));
+      const verdict = readEarlyDataAttempt(out.stdout || "");
+      if (verdict === "accepted") return { accepted: true, attempts: attempt + 1 };
+      if (verdict === "rejected") resumptions++;
     }
-    if (!resumptions) return { skip: `no TLS handshake with ${host}:443 completed in ${BACKOFF_MS.length} attempts, so there was no session to resume` };
+    if (!handshakes) return { skip: `no TLS handshake with ${host}:443 completed in ${BACKOFF_MS.length} attempts, so there was no session to resume` };
+    if (!resumptions) return { skip: `${host}:443 resumed none of ${handshakes} session tickets, so no early data was ever offered` };
     return { accepted: false, attempts: resumptions };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+// TLS version probe: one handshake offering exactly `version`. Only the
+// protocol_version alert counts as a refusal (Bun and Node both name it
+// ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION, checked 2026-12-04 against a local
+// TLS-1.3-only server). Anything else, a reset or the timeout included,
+// throws, and readEdge reports it as unreachable instead of a refusal that
+// would pass.
+const TLS_VERSIONS: readonly tls.SecureVersion[] = ["TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"];
+function probeTls(host: string, version: string): Promise<TlsHandshakeResult> {
+  const offered = TLS_VERSIONS.find((v) => v === version);
+  if (!offered) throw new Error(`tlsRefused names ${JSON.stringify(version)}, which is not one of ${TLS_VERSIONS.join(", ")}`);
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: 443, servername: host, minVersion: offered, maxVersion: offered }, () => {
+      resolve({ negotiated: socket.getProtocol() ?? "an unnamed version" });
+      socket.end();
+    });
+    socket.setTimeout(10_000, () => socket.destroy(new Error(`TLS handshake with ${host}:443 took over 10 s`)));
+    socket.on("error", (e: NodeJS.ErrnoException) => {
+      if (e.code === "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION") resolve({ refusal: e.code });
+      else reject(e);
+    });
+  });
+}
+
+// The chain a default handshake receives. getPeerCertificate(true) links each
+// certificate to its issuer, the trust-store root included, and a root links
+// to itself, so the walk stops on a repeat or at CHAIN_DEPTH_MAX.
+const CHAIN_DEPTH_MAX = 8;
+function probeChain(host: string): Promise<ChainCertificate[]> {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host, port: 443, servername: host }, () => {
+      const chain: ChainCertificate[] = [];
+      const seen = new Set<string>();
+      let cert = socket.getPeerCertificate(true);
+      while (cert?.fingerprint256 && !seen.has(cert.fingerprint256)) {
+        if (chain.length === CHAIN_DEPTH_MAX) {
+          reject(new Error(`the chain from ${host} is longer than ${CHAIN_DEPTH_MAX} certificates`));
+          socket.end();
+          return;
+        }
+        seen.add(cert.fingerprint256);
+        chain.push({ subject: String(cert.subject?.CN ?? cert.fingerprint256), isCa: cert.ca, curve: cert.nistCurve ?? null });
+        cert = cert.issuerCertificate;
+      }
+      resolve(chain);
+      socket.end();
+    });
+    socket.setTimeout(10_000, () => socket.destroy(new Error(`TLS handshake with ${host}:443 took over 10 s`)));
+    socket.on("error", reject);
+  });
 }
 
 const ROOT = new URL("../", import.meta.url).pathname;
@@ -482,7 +550,7 @@ async function checkTriageDeclaration(repo) {
   let dbLabels = 0;
   for (let i = 0; i < dbLines.length; i++) {
     if (/^\s*-\s*package-ecosystem:/.test(dbLines[i])) ecosystems++;
-    const head = /^(\s*)labels:\s*(.*)$/.exec(dbLines[i]);
+    const head = /^(\s*)labels:\s*(\S.*|)$/.exec(dbLines[i]);
     if (!head) continue;
 
     const listed: { name: string; line: number }[] = [];
@@ -497,7 +565,7 @@ async function checkTriageDeclaration(repo) {
     } else {
       for (let j = i + 1; j < dbLines.length; j++) {
         if (/^\s*(#|$)/.test(dbLines[j])) continue;
-        const item = /^(\s*)-\s*(.+)$/.exec(dbLines[j]);
+        const item = /^(\s*)-\s*(\S.*|[^\S\n\r\u2028\u2029])$/.exec(dbLines[j]);
         if (!item || item[1].length <= head[1].length) break;
         listed.push({ name: scalar(item[2]), line: j + 1 });
       }
@@ -562,7 +630,7 @@ async function checkCodeqlWorkflow(repo) {
   if (got.join(",") !== declared.join(",")) {
     const added = got.filter((l) => !declared.includes(l));
     const dropped = declared.filter((l) => !got.includes(l));
-    const parts = [];
+    const parts: string[] = [];
     if (added.length) parts.push(`gained ${added.join(", ")}`);
     if (dropped.length) parts.push(`lost ${dropped.join(", ")}`);
     fail(
@@ -599,13 +667,6 @@ async function checkApi(infra, wrangler, token: string) {
   // The account id, in the order it should be trusted. cloudflare.config.ts's accountId pin is
   // the SOURCE OF TRUTH per infra.json's account block, and checkTree has
   // already proven all 7 declarations agree by the time this runs.
-  //
-  // SECOND READER of that field, and deliberately not shared with the first:
-  // tools/print-account-id.ts reads the same field and prints it for a
-  // `$GITHUB_ENV` append. It cannot be imported, because
-  // it reads and writes at module scope, so importing it to borrow the lookup
-  // would print to stdout as a side effect. Two readers of one committed
-  // string, both failing loudly when it is absent, is the cheap shape here.
   //
   // What this replaces: a jump straight from the env var to enumerating
   // /accounts, which is a network call for a value sitting in the object this
@@ -723,10 +784,21 @@ await checkTree(infra, wrangler, auxConfigs);
 if (OFFLINE) {
   warn("--offline: skipped the DNS and API tiers");
 } else {
-  report.add(compareDns(infra, await readDns(dnsQueries(infra))));
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  const aliases: DnsAlias[] = infra.dns.filter((record) => record.match === "alias");
+  const [dns, redirects, cnames] = await Promise.all([
+    readDns(dnsQueries(infra)),
+    Promise.all(aliases.map((alias) => readAliasRedirect(alias, fetchEdge))),
+    token && aliases.length ? readAliasCnames(cloudflareReader(token), infra.zone.name, aliases) : [],
+  ]);
+  report.add(compareDns(infra, dns));
+  for (const [i, alias] of aliases.entries()) {
+    report.add(compareDnsAlias(alias, cnames[i] ?? { ok: false, error: "set CLOUDFLARE_API_TOKEN with Zone Read and DNS Read for this zone" }, redirects[i]));
+  }
   report.add(
-    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData }), {
+    compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData, probeTls, probeChain }), {
       hostedRunner: Boolean(process.env.GITHUB_ACTIONS),
+      now: new Date(),
     }),
   );
   if (infra.repository) {
@@ -736,7 +808,6 @@ if (OFFLINE) {
   }
   await checkAgentMarkdown();
 
-  const token = process.env.CLOUDFLARE_API_TOKEN;
   if (!token) {
     warn("CLOUDFLARE_API_TOKEN unset: skipped the account tier (resource existence, Worker inventory)");
   } else {

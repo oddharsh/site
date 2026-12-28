@@ -48,7 +48,7 @@ jobs:
   # four contract legs crossing bun/node with real/symlinked temp dirs, and a
   # join), which cost about 2 minutes of wall clock and a lot of YAML for a
   # personal site. What stayed is what protects the thing that matters here,
-  # the bytes and speed of what ships: the wrangler pin, lint, types, the build
+  # the bytes and speed of what ships: lint, types, the build
   # with its perf budget, derived-artifact freshness, the route oracle, and the
   # bun suite.
   #
@@ -80,22 +80,44 @@ jobs:
   # Flat `background` steps rather than a `parallel:` group: a group nests its
   # steps, which hides their `run:` lines from the tests that read this file,
   # and it has no way to say "the suite waits for the build".
+  # On ARM since 2026-12-26: the build, the suite and the workerd lane together
+  # took a median 40 s there (38 to 54) against 54 s on ubuntu-latest (50 to
+  # 74), 5 runs each. Workers Builds ships from x64, and the served manifest came out
+  # byte-identical on both; tools/check-served.ts compares it with production
+  # after each release.
   validate:
     name: validate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
 
     steps:
+      # Depth 2: a pull request checks out its merge commit, whose first
+      # parent is the base tip, so the workerd lane's `--since=HEAD^1` diffs
+      # exactly what the PR changes.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
 
-      # wrangler and the route oracle run under node (gotcha 38). It overlaps
+      # The branch name and the commit title are only a claim that this is a
+      # roll, and four jobs skip on it, so the required check tests the claim.
+      - name: Hold a dictionary roll to src/dict
+        if: "github.head_ref == 'chore/dictionary-roll' || startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
+        run: |
+          set -euo pipefail
+          outside=$(git diff --name-only HEAD^1 HEAD -- . ':(exclude)src/dict')
+          if [ -n "$outside" ]; then
+            echo "::error title=a dictionary roll changed more than src/dict::Four advisory jobs skipped this run because it claims to be a roll, so rename the branch and the commit title to run them. Outside src/dict: ${outside//$'\n'/, }"
+            exit 1
+          fi
+
+      # cf's two measurements and cpu:sweep run under node (gotcha 38). It overlaps
       # bun's install; its PATH change lands at the wait below. Bun stays in
       # the foreground because its composite action puts bun on PATH in one
       # inner step and calls it in the next.
       - name: Set up Node.js
         id: node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         background: true
         with:
           node-version-file: .node-version
@@ -108,13 +130,6 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      # Every project that names wrangler must name the root pin and resolve the
-      # root install. Back in CI after one day out: #994 reached main still
-      # naming f96458c after #991 had moved the root to 3bdcd0d, and the job
-      # stayed green. Offline, and about 0.1s, so it runs right after install.
-      - name: Check every project uses the root wrangler
-        run: bun run check-wrangler
 
       # `lint` and `typecheck` both open with this generator, and on a fresh
       # checkout it writes config/.generated/ and deletes, then rewrites,
@@ -147,6 +162,17 @@ jobs:
       - name: Test coffee Worker
         id: cal
         run: bun run --filter cal-aadhar-sh test
+        background: true
+
+      # perf-budget owns the build and the Worker dry-run; the route oracle
+      # below loads that exact bundle. It starts in the background, right
+      # after install, so the Rust cache restores below overlap it instead of
+      # holding it back: they ran first, about 10 s at p50 over 65 PR runs
+      # (2026-11-14 to 11-20), and nothing they write is read by the build,
+      # which calls no cargo or rustc. Every reader of .build/ waits for it.
+      - name: Build, with the performance budget
+        id: build
+        run: bun run perf-budget
         background: true
 
       # rust-toolchain.toml pins the compiler, and the runner image doesn't
@@ -184,7 +210,7 @@ jobs:
           set -euo pipefail
           pkg=$(realpath node_modules/timbrado)
           echo "target=$pkg/target" >> "$GITHUB_OUTPUT"
-          echo "key=timbrado-engine-${RUNNER_OS}-$( { rustc -V; basename "$(dirname "$(dirname "$pkg")")"; cat "$pkg/Cargo.lock"; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "key=timbrado-engine-${RUNNER_OS}-${RUNNER_ARCH}-$( { rustc -V; basename "$(dirname "$(dirname "$pkg")")"; cat "$pkg/Cargo.lock"; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore timbrado's engine
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -199,12 +225,27 @@ jobs:
         run: bun -e 'import { ensureTimbradoEngine } from "./tools/lib/upstream-watches.ts"; console.log(ensureTimbradoEngine())'
         background: true
 
-      # perf-budget owns the build and the Worker dry-run; the route oracle
-      # below loads that exact bundle. It stays in the foreground: the
-      # manifest is cut from what it leaves, and every step after it reads
-      # .build/.
-      - name: Build, with the performance budget
-        run: bun run perf-budget
+      # photo-metrics scores every photo tool, and its tests pin which PNG
+      # colour chunks it refuses and which it reads as sRGB, djxl's among them
+      # (gotcha 101). Keyed like timbrado's engine: rustc and the lock decide
+      # the dependencies, and cargo's fingerprint rebuilds the crate itself.
+      - name: Key photo-metrics' build cache
+        id: metrics
+        run: echo "key=photo-metrics-${RUNNER_OS}-${RUNNER_ARCH}-$( { rustc -V; cat tools/photos/photo-metrics/Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore photo-metrics' build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tools/photos/photo-metrics/target
+          key: ${{ steps.metrics.outputs.key }}
+
+      - name: Test the photo scorer
+        id: metrics-test
+        run: cargo test --locked --quiet --manifest-path tools/photos/photo-metrics/Cargo.toml
+        background: true
+
+      - name: Wait for the build
+        wait: build
 
       # What this build stages, URL by URL, for tools/check-served.ts to compare
       # against production. Cut right after the build, before any later step can
@@ -223,18 +264,21 @@ jobs:
           path: served-manifest.json
           if-no-files-found: error
 
-      # Reads .build/.perfbudget and writes only .wrangler.site.local.jsonc,
-      # which nothing in the suite touches, so the two overlap.
-      - name: Verify route surface against a local Worker
+      # The route oracle against the perf-budget bundle in bare `workerd serve`,
+      # with no Miniflare (tools/check-routes-workerd.ts). Writes only
+      # .wrangler.workerd.jsonc and a mkdtemp and binds port 0, so it overlaps
+      # the suite. Until 2026-12-04 a Miniflare run of the same oracle sat beside
+      # it; they agreed on all 8 CI runs that had both.
+      - name: Verify route surface against bare workerd
         id: routes
-        run: bun run routes:check --prebuilt .build/.perfbudget
+        run: bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle
         background: true
 
       - name: Wait for the runtime types
         wait: types
 
       # Read-only checks: nothing below writes what they read. The linter ignores
-      # .build/** (.oxlintrc.json), and typecheck writes only under --update.
+      # .build/** (bunfig.toml's [lint]), and typecheck writes only under --update.
       - name: Lint
         id: lint
         run: bun run lint
@@ -251,15 +295,26 @@ jobs:
         run: bun run typecheck
         background: true
 
+      # lens-reader is outside the workspace, so the root typecheck and suite
+      # skip it. Until 2026-12-26 nothing here ran either one, and #1586 shipped
+      # a `ratelimit-policy: "undefined"` that its typecheck reports.
+      - name: Typecheck and test the Reader Worker
+        id: reader
+        working-directory: lens-reader
+        run: bun install --frozen-lockfile && bun run typecheck && bun run test
+        background: true
+
       - name: Wait for timbrado's engine
         wait: engine
 
       # A pull request runs the test files its diff can reach, from the map
       # test-inputs.yml traces nightly on main (a PR's cache scope falls back to
       # main). Only a pull request restores one, so a push to main, the commit
-      # promote-production ships, runs the whole suite. Replayed over 40 merged
-      # PRs on 2026-10-31: 7,383 of 10,600 file runs; docs and design PRs ran
-      # 14 to 52 of 265 files, worker changes all of them.
+      # promote-production ships, runs the whole suite. Replayed over the 40
+      # merges to 39715522 on 2026-11-22: 7,742 of 12,280 file runs, where it
+      # had crept to 11,949 of 12,240; an edit to one route handler runs 45 to
+      # 158 of 307 files, and a PR that adds or removes a file still runs all
+      # of them (gotcha 111).
       - name: Restore the test input map
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -269,8 +324,30 @@ jobs:
           restore-keys: test-inputs-
 
       # With no map, or a change to how the suite runs, this is `bun run test`.
+      # --sample 5 also runs 1 in 5 of the files it would skip, a slice that
+      # turns with the merge commit, so a read no trace saw still runs every
+      # few pushes (the same shape as browser:check's --sample).
       - name: Run the contract suite
-        run: bun tools/test-inputs.ts run --map test-inputs.json
+        run: bun tools/test-inputs.ts run --map test-inputs.json --sample 5
+
+      # The contract tests of shipped code, again inside `workerd test`, sorted
+      # against config/workerd-gaps.json; a new difference or a stale gap fails
+      # it. Reads .build/ and writes only a mkdtemp. It ran only locally until
+      # 2026-12-04 and rotted twice (#2053). 19 to 24 s on an M-series laptop.
+      # After the suite rather than beside it: three of its tests hold wall-clock
+      # budgets (lens-element-scans, webmention, lazy-tag-scans), and at load
+      # average 200+ on 14 cores they failed in 2 of 5 runs (#2061). So a pull
+      # request runs only the lane tests the suite picked above, or all of them
+      # when the lane's own machinery moved (lanePick in tools/lib/workerd-lane.ts);
+      # a push, with no map, picks every file. 21 s median on the critical path
+      # of PR validate on 2026-12-07, after #2061.
+      - name: Run shipped code's contract tests in workerd
+        env:
+          LANE_PICK: ${{ runner.temp }}/lane-pick.txt
+          PICK: ${{ github.event_name == 'pull_request' && format('--pick={0}/lane-pick.txt --since=HEAD^1', runner.temp) || '' }}
+        run: |
+          if [ -n "$PICK" ]; then bun tools/test-inputs.ts select --map test-inputs.json --sample 5 > "$LANE_PICK"; fi
+          bun run test:workerd -- $PICK
 
       # Every background step above joins here, and one that failed fails this
       # step by name. Actions would also join them implicitly before post-job
@@ -293,8 +370,18 @@ jobs:
   # tools/route-cpu.ts as a background step (2026-10-08), and 83 to 86 s with
   # this sweep there (2026-10-09). It builds its own bundle through
   # perf-budget, the same dry-run validate measures.
+  #
+  # A dictionary roll skips this job, controls, browser-check and act-check, all
+  # on one condition: they skip together or not at all. It changes only
+  # src/dict/, the past versions deltas are built against, and validate fails a
+  # roll that touches any other path. In 30 roll PR runs to 2026-12-26 the four
+  # found nothing a roll caused: 4 CPU failures, all on search routes that
+  # other merges failed the same week. Rolls were 31 of that fortnight's 157 merges,
+  # and a sampled push run spent 1,675 to 2,737 runner-seconds, 82 to 100 of
+  # them in validate.
   cpu-sweep:
     name: CPU per route
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -303,7 +390,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -316,6 +403,24 @@ jobs:
       - name: Build the dry-run bundle
         run: bun run perf-budget
 
+      # Collecting, from 2026-12-18: the same bundle timed in bare workerd, the
+      # runtime production bills, so its readings can replace the V8-in-node
+      # factors and ceilings above once 20 calibrated runs exist (the plan in
+      # tools/cpu-sweep-workerd.ts). It gates nothing yet, so a crash here
+      # leaves the gate below to run. 5.3 s on an M3 Max, 2026-12-18.
+      - name: Time CPU per route in workerd
+        continue-on-error: true
+        shell: bash
+        run: bun tools/cpu-sweep-workerd.ts --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the workerd CPU readings
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cpu-sweep-workerd
+          path: .build/cpu-sweep-workerd.json
+          if-no-files-found: warn
+
       - name: Check CPU per route
         run: node tools/cpu-sweep.ts --gate --markdown
 
@@ -324,20 +429,34 @@ jobs:
   # tree; this proves they can still fail. Its own runner because it plants in
   # place (CI=true; the checkout is private) and validate's background steps
   # read the same tree, and continue-on-error because a blind guard is a
-  # finding about the checks, never a reason to hold up a release.
+  # finding about the checks, never a reason to hold up a release. It splits
+  # across two runners: on a push because promote-production waits for the
+  # whole run and this was its longest job (460 s on 2026-12-07), and on a
+  # pull request because a wide diff outgrew one (the matrix says by how
+  # much). A pull request plants only the controls its diff reaches
+  # (reached() in tools/lib/controls.ts), and the push after merge plants
+  # every one.
   controls:
-    name: controls
+    name: controls (${{ matrix.shard }})
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pull requests shard too: a diff that reached 90 checks spent 528 s on
+        # baselines alone and hit the 15-minute limit twice on one runner
+        # (#2344, 2026-12-19). Four since 2026-12-26: the two shards of a push
+        # were the last jobs to finish, at 477 and 547 s.
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
+      # Depth 2: a pull request checks out its merge commit, whose first
+      # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .node-version
+          fetch-depth: 2
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
@@ -345,8 +464,47 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # Most pull requests plant nothing that opens a browser, and installing
+      # WebKit alone was 27 s of a 44 s shard (medians of 55 runs a shard,
+      # 2026-12-17 to 12-26). browsersFor in tools/lib/controls.ts names what
+      # this shard's controls launch.
+      - name: Name the browsers this shard launches
+        id: browsers
+        env:
+          PICK: ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+        run: |
+          set -euo pipefail
+          needed=$(bun tools/controls.ts --browsers --shard=${{ matrix.shard }} $PICK)
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+
+      # The minify-diff controls launch the chromium-headless-shell
+      # playwright-core pins (diffChannel in tools/lib/browser-channel.ts).
+      - name: Install the headless shell
+        if: contains(steps.browsers.outputs.needed, 'chromium-headless-shell')
+        run: bun x playwright-core install chromium-headless-shell
+
+      # access-select-as-wide-as-its-option reads /access in WebKit, where a
+      # select is as wide as its longest option and Chrome's is not (gotcha 109).
+      - name: Install WebKit
+        if: contains(steps.browsers.outputs.needed, 'webkit')
+        run: bun node_modules/playwright-core/cli.js install --with-deps webkit
+
+      # The route-handler controls run the suite narrowed the way validate
+      # does on a pull request, so they need the same map (gotcha 111).
+      - name: Restore the test input map for the controls
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: test-inputs.json
+          key: test-inputs-${{ github.sha }}
+          restore-keys: test-inputs-
+
+      # One worker per vCPU; tools/controls.ts gives each its own tree.
       - name: Plant each guard's defect
-        run: bun run controls
+        env:
+          CONTROLS_JOBS: 4
+          PICK: ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+        run: bun run controls -- --shard=${{ matrix.shard }} $PICK
 
   # Opens every manifest page in Chrome and reads what a visitor's browser
   # would: sideways scroll at phone widths, layout shift after paint, Intl
@@ -355,20 +513,33 @@ jobs:
   # launch fails by name. Its own runner because it builds and boots its own
   # Worker, about two minutes on top of the install, and continue-on-error
   # because a page that shifts is a finding to fix, never a reason to hold up a
-  # release.
+  # release. One job per viewport: the two load each page apart, so splitting
+  # halves the sweep and a failure names phone or desktop. A third leg reads
+  # the phone widths in WebKit, the engine every browser on an iPhone runs: it
+  # draws text and selects wider than Chrome does, and 15 pages that passed in
+  # Chrome scrolled sideways in it at 320px (gotcha 109). WebKit comes from the
+  # pinned playwright-core, so its build moves only when that pin does.
   browser-check:
-    name: browser check
+    name: browser check (${{ matrix.viewport }}${{ matrix.engine == 'webkit' && ', WebKit' || '' }})
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { viewport: phone, engine: chromium }
+          - { viewport: desktop, engine: chromium }
+          - { viewport: phone, engine: webkit }
     steps:
+      # Depth 2: a pull request checks out its merge commit, whose first
+      # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version-file: .node-version
+          fetch-depth: 2
+          persist-credentials: false
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
@@ -376,8 +547,107 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Read every page in a browser
-        run: bun run browser:check
+      # A pull request reads the pages its diff reaches and 1 in 5 of the
+      # rest; a push to main, the commit that ships, reads every page. When
+      # the file map can't place a change, the base is built beside HEAD and
+      # only pages served differently are read. Replayed over 60 merges on
+      # 2026-11-17: 3,320 page reads by the map alone, 626 with the diff.
+      - name: Install WebKit
+        if: matrix.engine == 'webkit'
+        run: bun node_modules/playwright-core/cli.js install --with-deps webkit
+
+      - name: Read the pages in a browser
+        env:
+          PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
+        run: bun run browser:check -- --viewport ${{ matrix.viewport }} --engine ${{ matrix.engine }} $PICK
+
+  # Operates every control on the pages it reads once, at 390px, and reads what each
+  # press caused: a thrown error, nothing at all, a task that blocks past
+  # 300 ms under throttle, a page left wider than the phone
+  # (tools/check-interactions.ts, gotcha 108). browser:check stops when a page
+  # has loaded; this is everything after. Its own runner for the same reason
+  # (it builds and boots its own Worker, about three minutes on top of the
+  # install) and continue-on-error on the same terms: a dead button is a
+  # finding to fix, never a reason to hold up a release.
+  act-check:
+    name: act check (${{ matrix.shard }})
+    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    # Three shards since 2026-12-26, when a push read its 76 pages in one 274 s
+    # job. The split weighs each page by the controls its document serves.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
+    steps:
+      # Depth 2 for HEAD^1, as in browser-check.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # A pull request operates the pages its diff reaches and 1 in 5 of the
+      # rest, picked as browser-check picks them; a push to main operates
+      # every page. Replayed over 20 merges on 2026-11-28: 1,559 page reads
+      # before, 619 after.
+      - name: Operate the controls
+        env:
+          PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
+        run: bun run act:check -- --shard ${{ matrix.shard }} $PICK
+
+  # The route oracle's `remote` rows (production R2 and KV content, the
+  # signing secret) against the preview URL Workers Builds mints for the pull
+  # request's head (tools/check-routes-preview.ts). It needs a GitHub read and
+  # no Cloudflare credential. The preview shares production's stores and its
+  # guard (src/worker/lib/preview.ts) lets a GET through, so the rows whose GET
+  # writes (/lens/fetch and /lens/shot, `writesOnGet` in verify-routes.ts)
+  # stay out of this run. Pull requests from this repository only,
+  # since Workers Builds builds no forks, and never on a push: a push to main
+  # would make promote-production.yml, which waits for this workflow, wait on
+  # the build too. HEAD^2 of the merge checkout is the head, the commit the
+  # preview runs; the rows come from the merge, as every other job tests it.
+  # continue-on-error because production content drifting under a row is a
+  # finding, never a reason to hold up a release. --unless-serving builds the
+  # base beside the merge and stops when every served byte matches and the
+  # rows didn't move (probeReason in tools/lib/changed-pages.ts): that preview
+  # runs what production runs, and the build costs less than the 47 to 387 s
+  # its first three runs spent waiting for Workers Builds.
+  routes-remote:
+    name: routes remote
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      # Depth 2 for HEAD^2, the pull request's head.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Probe the remote rows on the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run routes:check:remote -- HEAD^2 --wait 600 --unless-serving HEAD^1
 
   # Signs the served manifest: a SLSA build-provenance attestation saying ci.yml,
   # on main, at this commit, produced these URL hashes. tools/check-served.ts

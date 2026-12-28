@@ -5,8 +5,9 @@ import { WEBMENTION_PATHS, WEBMENTION_SECTIONS } from "./lib/site-manifest.ts";
 import { createBudget, isSubrequestLimit, meteredTransport, recordBudget } from "./lib/budget.ts";
 import { span } from "./lib/trace.ts";
 import type { PublicTransport } from "./lib/public-fetch.ts";
-import { asText } from "./lib/parse.ts";
+import { readPosts } from "./writing.ts";
 import { isolateMemo } from "./lib/isolate-memo.ts";
+import { dropRegions } from "./lib/text.ts";
 
 const SEND_TIMEOUT_MS = 8000;
 const PAGE_BYTE_CAP = 512 * 1024;
@@ -18,6 +19,7 @@ const DISCOVERY_BYTE_CAP = 256 * 1024;
 // Under the subrequest budget below it cannot currently bind — 40 subrequests buy
 // at most ~12 sends — so it is the ceiling that takes over if that budget is ever
 // raised, which is what moving off Workers Free would do.
+// claim: webmention-send-cap-cannot-bind
 // Kept rather than deleted because the two bounds answer different questions and
 // only one of them is about being a good citizen.
 const MAX_SENDS_PER_RUN = 25;
@@ -263,14 +265,7 @@ export async function mentionablePages(env, origin) {
   const paths = WEBMENTION_PATHS.filter((p) => !WEBMENTION_SECTIONS.includes(p));
   for (const section of WEBMENTION_SECTIONS) {
     if (section !== "/writing") continue;
-    try {
-      const res = await env.ASSETS.fetch("https://assets.local/writing/posts.json");
-      if (!res.ok) continue;
-      const posts = await res.json();
-      for (const p of Array.isArray(posts) ? posts : []) {
-        if (p && asText(p.slug) !== null) paths.push(`/writing/${p.slug}`);
-      }
-    } catch {}
+    for (const p of await readPosts(env)) paths.push(`/writing/${p.slug}`);
   }
   return paths.map((p) => origin + p);
 }
@@ -320,8 +315,8 @@ export function contentOf(html) {
     .replace(/<!-- axp:shell -->[\s\S]*?<!-- \/axp:shell -->/g, " ")
     .replace(/<!-- axp:desktop -->[\s\S]*?<!-- \/axp:desktop -->/g, " ")
     .replace(/<head\b[\s\S]*?<\/head\b[^>]*>/i, " ")
-    .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, " ")
-    .replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<script(?=[\t\n\f\r />])[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
+    .replace(/<style(?=[\t\n\f\r />])[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " ")
     .replace(/<!--[\s\S]*?(?:-->|--!>)/g, " ");
 }
 
@@ -387,10 +382,15 @@ function attr(tag, name: keyof typeof ATTR_RE) {
   return m ? m[1].replace(/^["']|["']$/g, "") : undefined;
 }
 
+// A Link header's comma separates two links unless a ">" comes before the next
+// "<". Each run between brackets is read once, and no header value holds the
+// newline that marks its commas.
+const linkHeaderParts = (header: string) => header.replace(/([^<>]+)(>?)/g, (whole, run, gt) => (gt ? whole : run.replaceAll(",", "\n"))).split("\n");
+
 export function findEndpointIn(html, linkHeader, baseUrl) {
   if (linkHeader) {
-    for (const part of String(linkHeader).split(/,(?![^<]*>)/)) {
-      const href = (part.match(/<([^>]*)>/) || [])[1];
+    for (const part of linkHeaderParts(String(linkHeader))) {
+      const href = (part.match(/^[^<]*<([^>]*)>/) || [])[1];
       const rel = (part.match(/rel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;,\s]+))/i) || []).slice(1).find((v) => v != null);
       if (href !== undefined && rel && relHasWebmention(rel)) return abs(href, baseUrl);
     }
@@ -398,8 +398,9 @@ export function findEndpointIn(html, linkHeader, baseUrl) {
   // Comments are not markup: a rel=webmention inside <!-- --> must not count
   // (discovery test 13). Escaped HTML (test 14) never matches anyway, since
   // these patterns want a literal "<".
-  const body = String(html).replace(/<!--[\s\S]*?-->/g, " ");
-  for (const m of body.matchAll(/<(?:link|a)\b[^>]*>/gi)) {
+  const body = dropRegions(String(html), /<!--[\s\S]*?(?:(-->|--!>)|$)/g);
+  for (const m of body.matchAll(/<(?:link|a)\b[^>]*(>|$)/gi)) {
+    if (!m[1]) break; // a tag the input ends inside, with no other tag after it
     const rel = attr(m[0], "rel");
     if (!rel || !relHasWebmention(rel)) continue;
     // A candidate with no href at all is not an endpoint. Keep scanning rather

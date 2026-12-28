@@ -7,8 +7,6 @@
 // They are bound to the Lens content root rather than the document, so the
 // desktop shell's own controls never wait on a module they do not use.
 (() => {
-  "use strict";
-
   var app: Promise<void> | null = null;
   var ready = false;
   var replaying = false;
@@ -40,7 +38,7 @@
         () => {
           ready = true;
         },
-        (error) => {
+        (error: unknown) => {
           app = null;
           throw error;
         },
@@ -65,8 +63,17 @@
     }
   }
 
+  var hasCommands = "commandForElement" in HTMLButtonElement.prototype;
+
+  function isNativeDialogControl(el) {
+    if (!el) return false;
+    if (el.closest('form[method="dialog"]')) return true;
+    return hasCommands && el.hasAttribute("commandfor");
+  }
+
   function control(event) {
-    return event.target && event.target.closest && event.target.closest("button,input,select,textarea");
+    var el = event.target && event.target.closest && event.target.closest("button,input,select,textarea,a[data-url],a[data-vs-pair]");
+    return el && !isNativeDialogControl(el) ? el : null;
   }
 
   function warm(event) {
@@ -74,13 +81,14 @@
   }
 
   function click(event) {
-    var button = event.target && event.target.closest && event.target.closest("button");
-    if (!button || ready || replaying) return;
+    var el = event.target && event.target.closest && event.target.closest("button,a[data-url],a[data-vs-pair]");
+    if (!el || ready || replaying || isNativeDialogControl(el)) return;
+    if (el.tagName === "A" && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     var replay = () => {
       replaying = true;
-      button.click();
+      el.click();
       replaying = false;
     };
     load().then(replay, replay);
@@ -88,6 +96,7 @@
 
   function submit(event) {
     if (ready || replaying) return;
+    if (event.target && event.target.method === "dialog") return;
     event.preventDefault();
     event.stopImmediatePropagation();
     var form = event.target;

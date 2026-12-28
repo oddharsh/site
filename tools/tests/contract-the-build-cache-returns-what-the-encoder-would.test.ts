@@ -3,13 +3,13 @@
 // build writes. A cache that returned the wrong bytes would ship them, so each
 // way an entry could be wrong is pinned here: stale encoder, corrupt file,
 // shared in-flight work, and the off switch CI runs with.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliCompressSync, brotliDecompressSync } from "node:zlib";
 import { assert, test } from "./contract-shared.ts";
 
-const { buildCache, buildCacheEnabled } = await import("../lib/build-cache.ts");
+const { BUILD_CACHE_DIR, buildCache, buildCacheEnabled, seedBuildCache, siblingCache, sourceDigest } = await import("../lib/build-cache.ts");
 
 // A counting brotli encoder: how many inputs actually reached it.
 function counted(name = "brotli test") {
@@ -153,12 +153,17 @@ test("memo never remembers a failure, and shares within a build with the disk of
   assert.throws(() => readdirSync(dir), "nothing touched the disk");
 });
 
-test("whatever wrangler publishes is built with the cache off", async () => {
-  // wrangler.config.ts's build.command is the build behind deploy:direct and
-  // every versions upload; a cache entry must never reach a published byte.
-  const { readFile } = await import("node:fs/promises");
-  const config = await readFile(new URL("../../wrangler.config.ts", import.meta.url), "utf8");
-  assert.match(config, /build:\s*\{\s*command:\s*"BUILD_CACHE=0 bun tools\/build\.ts"\s*\}/);
+test("whatever publishes the site is built with the cache off", async () => {
+  // BUILD_COMMAND is the build behind Workers Builds (deploy-cf.sh) and both
+  // hand deploys; a cache entry must never reach a published byte.
+  const { BUILD_COMMAND, siteConfig } = await import("../lib/site-config.ts");
+  assert.equal(BUILD_COMMAND, "BUILD_CACHE=0 bun tools/build.ts");
+  const deployCf = readFileSync(new URL("../../.github/deploy-cf.sh", import.meta.url), "utf8");
+  assert.ok(deployCf.split("\n").includes(BUILD_COMMAND), "deploy-cf.sh must run BUILD_COMMAND on a line of its own");
+  const scripts = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
+  assert.ok(scripts["deploy:direct"].startsWith(`${BUILD_COMMAND} && `), "deploy:direct must build with BUILD_COMMAND");
+  assert.ok(scripts["deploy:version"].startsWith(`${BUILD_COMMAND} && `), "deploy:version must build with BUILD_COMMAND");
+  assert.deepEqual((await siteConfig()).build, { command: BUILD_COMMAND }, "workerd-boot.ts runs the projection's build.command");
 });
 
 test("prune keeps what this build used, drops stale strangers, and runs at most daily", async () => {
@@ -181,5 +186,117 @@ test("prune keeps what this build used, drops stale strangers, and runs at most 
     assert.equal(await buildCache({ dir, enabled: true }).prune(14), 0, "a second sweep the same day does nothing");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("memoBatch sends only the misses to one produce call, in order", async () => {
+  const dir = fresh();
+  try {
+    const calls: number[][] = [];
+    const produce = async (missed: number[]) => {
+      calls.push(missed);
+      return missed.map((i) => `out ${i}`);
+    };
+    assert.deepEqual(await buildCache({ dir, enabled: true }).memoBatch("batch test", [["a"], ["b"]], produce), ["out 0", "out 1"]);
+    assert.deepEqual(await buildCache({ dir, enabled: true }).memoBatch("batch test", [["a"], ["c"], ["b"]], produce), ["out 0", "out 1", "out 1"]);
+    assert.deepEqual(calls, [[0, 1], [1]], "the second call produced only c");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sourceDigest follows relative imports and refuses a package import", () => {
+  const dir = fresh();
+  try {
+    writeFileSync(join(dir, "entry.ts"), 'import { helper } from "./helper.ts";\nimport { join } from "node:path";\nexport const x = helper + join("a");\n');
+    writeFileSync(join(dir, "helper.ts"), "export const helper = 1;\n");
+    const before = sourceDigest(join(dir, "entry.ts"));
+    assert.equal(sourceDigest(join(dir, "entry.ts")), before, "the same tree digests the same");
+    writeFileSync(join(dir, "helper.ts"), "export const helper = 2;\n");
+    assert.notEqual(sourceDigest(join(dir, "entry.ts")), before, "an edit to the imported helper changes the digest");
+    writeFileSync(join(dir, "entry.ts"), 'import { transform } from "lightningcss";\nexport const y = transform;\n');
+    assert.throws(() => sourceDigest(join(dir, "entry.ts")), /imports the package lightningcss; key on its version instead/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("sourceDigest is the same for the same tree at another path", () => {
+  const [here, there] = [fresh(), fresh()];
+  try {
+    for (const dir of [here, there]) {
+      writeFileSync(join(dir, "entry.ts"), 'import { helper } from "./helper.ts";\nexport const x = helper;\n');
+      writeFileSync(join(dir, "helper.ts"), "export const helper = 1;\n");
+    }
+    assert.equal(sourceDigest(join(here, "entry.ts")), sourceDigest(join(there, "entry.ts")));
+  } finally {
+    for (const dir of [here, there]) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── a new worktree starts from a sibling's cache ───────────────────────────
+
+// A main checkout at main/ and linked worktrees beside it, laid out as `git
+// worktree add` writes them.
+function checkouts(names: string[]): string {
+  const top = realpathSync(fresh());
+  for (const name of names) {
+    mkdirSync(join(top, name), { recursive: true });
+    if (name === "main") {
+      mkdirSync(join(top, "main/.git"));
+      continue;
+    }
+    const gitdir = join(top, "main/.git/worktrees", name);
+    mkdirSync(gitdir, { recursive: true });
+    writeFileSync(join(gitdir, "commondir"), "../..\n");
+    writeFileSync(join(gitdir, "gitdir"), `${join(top, name, ".git")}\n`);
+    writeFileSync(join(top, name, ".git"), `gitdir: ${gitdir}\n`);
+  }
+  return top;
+}
+
+async function giveCache(checkout: string, entries: Record<string, string>, writtenAt: number) {
+  const { utimesSync } = await import("node:fs");
+  const dir = join(checkout, BUILD_CACHE_DIR);
+  mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries(entries)) writeFileSync(join(dir, name), text);
+  utimesSync(dir, writtenAt, writtenAt);
+}
+
+test("the newest finished sibling cache is the one picked", async () => {
+  const top = checkouts(["main", "old", "newer", "filling", "fresh"]);
+  try {
+    assert.equal(await siblingCache(join(top, "fresh")), null, "no sibling has built yet");
+    await giveCache(join(top, "main"), { ".pruned": "", a: "main" }, 1_000);
+    assert.equal(await siblingCache(join(top, "fresh")), join(top, "main", BUILD_CACHE_DIR), "the main checkout counts");
+    await giveCache(join(top, "old"), { ".pruned": "", a: "old" }, 2_000);
+    await giveCache(join(top, "newer"), { ".pruned": "", a: "newer" }, 3_000);
+    await giveCache(join(top, "filling"), { a: "filling" }, 4_000);
+    assert.equal(await siblingCache(join(top, "fresh")), join(top, "newer", BUILD_CACHE_DIR), "a cache no build has finished is passed over");
+    assert.equal(await siblingCache(join(top, "newer")), join(top, "old", BUILD_CACHE_DIR), "a checkout never picks itself");
+    assert.equal(await siblingCache(join(top, "main")), join(top, "newer", BUILD_CACHE_DIR), "from the main checkout too");
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
+});
+
+test("seeding clones a sibling's cache once, and the 2 stay separate", async () => {
+  const top = checkouts(["main", "sibling", "fresh"]);
+  try {
+    await giveCache(join(top, "sibling"), { ".pruned": "", entry: "sibling's" }, 1_000);
+    const from = join(top, "sibling", BUILD_CACHE_DIR);
+    const to = join(top, "fresh", BUILD_CACHE_DIR);
+    // clonefile is macOS only; elsewhere a new checkout starts cold.
+    if (process.platform !== "darwin") {
+      assert.equal(await seedBuildCache(join(top, "fresh")), null);
+      return;
+    }
+    assert.equal(await seedBuildCache(join(top, "fresh")), from);
+    writeFileSync(join(to, "entry"), "fresh's");
+    assert.equal(readFileSync(join(from, "entry"), "utf8"), "sibling's", "a write here never reaches the sibling");
+    assert.equal(await seedBuildCache(join(top, "fresh")), null, "a checkout with a cache keeps its own");
+    assert.equal(readFileSync(join(to, "entry"), "utf8"), "fresh's");
+  } finally {
+    rmSync(top, { recursive: true, force: true });
   }
 });

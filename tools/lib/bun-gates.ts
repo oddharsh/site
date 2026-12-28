@@ -22,18 +22,16 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 import { ZSTD_DICTIONARY_PROBE, interpretZstdProbe } from "./bun-pin.ts";
 import { parseJsonc } from "./jsonc.ts";
+import { outputTail } from "./output-tail.ts";
 
 export type Gate = { name: string; ok: boolean; detail: string; notes?: string[] };
 
 const run = (cmd: string, args: string[], opts: Record<string, unknown> = {}) => spawnSync(cmd, args, { encoding: "utf8", ...opts });
-
-const tail = (out: { stdout?: string | null; stderr?: string | null }, lines = 2) =>
-  `${out.stderr || ""}\n${out.stdout || ""}`.trim().split("\n").slice(-lines).join(" ");
 
 /**
  * Fetch a bun binary into `work` and return its path. Two shapes: a GitHub
@@ -45,12 +43,10 @@ const tail = (out: { stdout?: string | null; stderr?: string | null }, lines = 2
 export async function downloadBun(url: string, work: string, integrity?: string): Promise<string> {
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  const isTgz = url.endsWith(".tgz");
-  const archive = join(work, isTgz ? "bun.tgz" : "bun.zip");
-  writeFileSync(archive, await fetchVerified(url, integrity));
-
-  const unpack = isTgz ? run("tar", ["-xzf", archive, "-C", work]) : run("unzip", ["-qo", archive, "-d", work]);
-  if (unpack.status !== 0) throw new Error(`${isTgz ? "tar" : "unzip"} failed: ${(unpack.stderr || "").trim()}`);
+  const bytes = await fetchVerified(url, integrity);
+  // Bun.Archive reads the release ZIP too since bun 1.5.0 (oven-sh/bun#27077);
+  // before that the ZIP went through the system `unzip`.
+  await new Bun.Archive(bytes).extract(work);
 
   const findBun = (dir: string): string | null => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -104,7 +100,7 @@ export function zstdGate(exe: string): Gate {
 export function lockfileReadGate(exe: string, root: string): Gate {
   const out = run(exe, ["install", "--frozen-lockfile", "--dry-run"], { cwd: root });
   const ok = out.status === 0;
-  return { name: "reads the committed bun.lock", ok, detail: ok ? "frozen install resolves" : tail(out) };
+  return { name: "reads the committed bun.lock", ok, detail: ok ? "frozen install resolves" : outputTail(out, 2) };
 }
 
 // WRITE. A mirror of the manifests alone, resolved by each runtime back to
@@ -216,7 +212,7 @@ export function byteIdenticalBuildGate(candidate: string, pinned: string, root: 
     const out = run(exe, ["tools/build.ts"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
     const ms = Number(process.hrtime.bigint() - started) / 1e6;
     if (out.status !== 0) {
-      throw new Error(`${label} build failed (exit ${out.status}):\n${tail(out, 6)}`);
+      throw new Error(`${label} build failed (exit ${out.status}):\n${outputTail(out, 6)}`);
     }
     return ms;
   };
@@ -352,7 +348,7 @@ export function calSuiteGate(exe: string, root: string, timeoutMs = 5 * 60_000):
 // file that has none today, which is most of them: the baseline only notices
 // counts that move in files it already lists.
 //
-// So the reference is Microsoft's own tsc at 7.0.2, the release the pinned
+// So the reference is Microsoft's own tsc at TSC_REFERENCE, the release the pinned
 // checker matches byte for byte (measured below), fetched from the registry
 // by exact version and checked against its sha512. Diagnostics compare as a multiset of blocks
 // (the `file(l,c): error TSn:` line plus the chain lines under it), so output
@@ -364,7 +360,12 @@ export function calSuiteGate(exe: string, root: string, timeoutMs = 5 * 60_000):
 // tsc 7.0.2, the eight programs `bun run typecheck` checks: 1629 diagnostics
 // (that checkout had no wrangler, so no generated Workers types), and stdout
 // byte-identical program by program.
-export const TSC_REFERENCE = "7.0.2";
+//
+// Moved to 7.1.2 on 2026-12-18 for bun 1.5.0, whose checker follows
+// TypeScript 7.1: 1.5.0 and tsc 7.1.2 print the same 471 diagnostics across
+// the eight programs, while against 7.0.2 it differed on 2 in tools (a new
+// error code and a shorter printed type). The pinned 1.4 disagrees in 1.
+export const TSC_REFERENCE = "7.1.2";
 
 /** Fetch Microsoft's native tsc for this host into `work` and return its path. Its lib .d.ts files sit beside it. Throws. */
 export async function downloadTsc(work: string, version: string = TSC_REFERENCE): Promise<string> {
@@ -379,10 +380,7 @@ export async function downloadTsc(work: string, version: string = TSC_REFERENCE)
 
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
-  const archive = join(work, "tsc.tgz");
-  writeFileSync(archive, await fetchVerified(tarball, integrity));
-  const unpack = run("tar", ["-xzf", archive, "-C", work]);
-  if (unpack.status !== 0) throw new Error(`tar failed: ${(unpack.stderr || "").trim()}`);
+  await new Bun.Archive(await fetchVerified(tarball, integrity)).extract(work);
   const exe = join(work, "package", "lib", process.platform === "win32" ? "tsc.exe" : "tsc");
   if (!existsSync(exe)) throw new Error(`no tsc binary inside ${tarball}`);
   chmodSync(exe, 0o755);
@@ -428,6 +426,22 @@ export function diffDiagnostics(reference: string[], candidate: string[]) {
 }
 
 /**
+ * What a checker's exit says, compared instead of the raw code. tsc 7.0 exits
+ * 1 when `--noEmit` finds errors, tsc 7.1 exits 2 (outputs skipped), and
+ * `bun check` exits 1 on both lines (measured 2026-12-18: tsc 7.1.2 and bun
+ * 1.5.0 print identical diagnostics on config/tsconfig.json, exits 2 and 1).
+ * An exit of 2 with no diagnostic printed is a crash, as is anything else.
+ */
+const isTsError = (block: string) => /\berror TS\d+:/.test(block);
+
+export function checkerVerdict(status: number | null, diagnostics: number): "clean" | "errors" | "crashed" {
+  if (status === 0) return "clean";
+  if (status === 1) return "errors";
+  if (status === 2 && diagnostics > 0) return "errors";
+  return "crashed";
+}
+
+/**
  * The candidate's `bun check` against tsc, program by program, with the pinned
  * bun read the same way so the notes say whether a disagreement is new. THROWS
  * when tsc itself cannot finish a program, because then there is no reference.
@@ -441,22 +455,23 @@ export function checkerAgreementGate(candidate: string, pinned: string, tsc: str
   let pinnedDisagreeing = 0;
   for (const config of programs) {
     const ref = run(tsc, ["-p", config, "--noEmit", "--pretty", "false"], opts);
-    if (ref.error || ref.status === null || ref.status > 1)
-      throw new Error(`tsc ${TSC_REFERENCE} could not check ${config} (exit ${ref.status}): ${tail(ref, 4)}`);
     const reference = diagnosticBlocks(ref.stdout);
+    const refVerdict = checkerVerdict(ref.status, reference.filter(isTsError).length);
+    if (ref.error || refVerdict === "crashed") throw new Error(`tsc ${TSC_REFERENCE} could not check ${config} (exit ${ref.status}): ${outputTail(ref, 4)}`);
     total += reference.length;
     const cand = bunCheck(candidate, config);
-    const d = diffDiagnostics(reference, diagnosticBlocks(cand.stdout ?? ""));
+    const candBlocks = diagnosticBlocks(cand.stdout ?? "");
+    const d = diffDiagnostics(reference, candBlocks);
     const pin = diffDiagnostics(reference, diagnosticBlocks(bunCheck(pinned, config).stdout ?? ""));
     if (!pin.agree) pinnedDisagreeing++;
-    if (d.agree && cand.status === ref.status) continue;
+    if (d.agree && checkerVerdict(cand.status, candBlocks.filter(isTsError).length) === refVerdict) continue;
     disagreeing++;
     notes.push(
       `${config}: tsc exit ${ref.status} with ${reference.length}, candidate exit ${cand.status}, ${d.onlyReference.length} only in tsc, ${d.onlyCandidate.length} only in bun check; the pinned bun ${pin.agree ? "agrees with tsc, so this is new" : "disagrees too"}`,
     );
     for (const b of d.onlyReference.slice(0, 3)) notes.push(`  - tsc: ${b.split("\n")[0]}`);
     for (const b of d.onlyCandidate.slice(0, 3)) notes.push(`  + bun: ${b.split("\n")[0]}`);
-    if (cand.status !== 0 && cand.status !== 1) notes.push(`  ${tail(cand, 2)}`);
+    if (cand.status !== 0 && cand.status !== 1) notes.push(`  ${outputTail(cand, 2)}`);
   }
   return {
     name: `bun check agrees with tsc ${TSC_REFERENCE}`,

@@ -11,7 +11,9 @@ import {
   chooseFamilyDictionary,
   familyFileName,
   hash8,
+  parseFamilyReport,
   readCommittedFamily,
+  readPreviousFamily,
   writeCommittedFamily,
 } from "../lib/page-family.ts";
 
@@ -26,7 +28,7 @@ import {
 // build, the roll and the nightly workflow all still know the directory exists.
 
 test("src/dict/f-dict holds exactly one well-formed dictionary", async () => {
-  const names = (await readdir(FAMILY_DICT_DIR)).filter((n) => !n.startsWith("."));
+  const names = (await readdir(FAMILY_DICT_DIR, { withFileTypes: true })).filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name);
   assert.equal(names.length, 1, `expected one committed family dictionary, found ${names.length}: ${names.join(", ")}`);
   const committed = await readCommittedFamily();
   assert.ok(committed, "readCommittedFamily returned nothing for a populated directory");
@@ -49,12 +51,21 @@ test("readCommittedFamily refuses two files and a lying filename", async () => {
     const ok = await readCommittedFamily(dir);
     assert.ok(ok, "a single well-formed file must read back");
     assert.equal(ok.hash8, hash8(raw));
-    // writeCommittedFamily replaces rather than accumulates: one file, always.
+    // writeCommittedFamily replaces rather than accumulates: one file, always, and
+    // the one it replaced moves to previous/, which the build deltas against.
+    assert.equal(await readPreviousFamily(dir), null, "nothing replaced yet means no previous dictionary");
     const other = Buffer.alloc(FAMILY_DICT_SIZE, "<p>a different corpus</p>\n");
     await writeCommittedFamily(other, dir);
-    const after = await readdir(dir);
+    const after = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
     assert.deepEqual(after, [familyFileName(other)]);
     assert.ok(brotliDecompressSync(await readFile(join(dir, after[0]))).equals(other), "the committed bytes round-trip exactly");
+    assert.equal((await readPreviousFamily(dir))?.hash8, hash8(raw), "the replaced dictionary is kept as previous");
+    await writeCommittedFamily(other, dir);
+    assert.equal((await readPreviousFamily(dir))?.hash8, hash8(raw), "rewriting the same bytes leaves previous alone");
+    const third = Buffer.alloc(FAMILY_DICT_SIZE, "<p>a third corpus</p>\n");
+    await writeCommittedFamily(third, dir);
+    assert.equal((await readPreviousFamily(dir))?.hash8, hash8(other), "one previous slot: the newest replaced dictionary wins");
+    assert.deepEqual(await readdir(join(dir, "previous")), [familyFileName(other)]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -112,4 +123,13 @@ test("the build, the roll and the nightly workflow all know the directory", () =
 
   const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
   assert.equal(scripts["family:roll"], "bun tools/roll-shell-dictionary.ts --family");
+});
+
+test("the roll reads the build's fresh hash, and refuses a report without one", () => {
+  const report = { shipped: "1a2b3c4d", source: "committed", fresh: "5e6f7a8b", pages: 64 };
+  assert.deepEqual(parseFamilyReport(JSON.stringify(report)), { fresh: "5e6f7a8b" });
+  const { fresh: _fresh, ...stale } = report;
+  assert.throws(() => parseFamilyReport(JSON.stringify(stale)), /no fresh hash8; rebuild/);
+  assert.throws(() => parseFamilyReport(JSON.stringify({ ...report, fresh: 7 })), /no fresh hash8; rebuild/);
+  assert.throws(() => parseFamilyReport("[]"), /no fresh hash8; rebuild/);
 });

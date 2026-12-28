@@ -56,11 +56,11 @@
 // TWO LIVE PROBES ride beside the page's own, since 2026-09-15, for the two
 // site features parked on a browser rather than on a card: a JXL `/i/` tier
 // (a 2x2 JPEG XL decoded from a data URI, with a PNG decoded the same way as
-// the control), and dictionary transport (a real visit to production, then a
-// second navigation, read for the `Available-Dictionary` the engine sends and
-// the `dcz` it gets back). Horizon marks jpeg-xl honest-false because no
-// synchronous probe exists, and nothing on the page can see a request header,
-// so neither could ever flip there. They are diffed exactly like the page's
+// the control), and dictionary transport (a real visit to production that
+// continues to a second page, then a third navigation, read for the
+// `Available-Dictionary` the engine sends and the `dcz` it gets back). Horizon
+// marks jpeg-xl honest-false because no synchronous probe exists, and nothing
+// on the page can see a request header, so neither could ever flip there. They are diffed exactly like the page's
 // probes: a prerelease answering true where stable answers false is the
 // feature arriving. `--offline` skips the production visit. The dictionary
 // probe's control is stable chromium, which has sent the header since 130: a
@@ -72,7 +72,8 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
 
-import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -92,6 +93,10 @@ const pagePath = realpathSync(flag("--page") ?? join(ROOT, "src", "pages", "gara
 const jsonPath = flag("--json");
 const offline = argv.includes("--offline");
 const LIVE_ORIGIN = "https://aadhar.sh";
+// The page the dictionary probe continues to. It has to stay off Workers Cache
+// (routes.ts CACHEABLE_PATHS): a cached page carries the offer decision of
+// whichever request filled it, so its link says nothing about this visit.
+export const DICTIONARY_HOP = "/garage";
 const started = Date.now();
 
 type Probe = { value: boolean; honest: boolean };
@@ -120,14 +125,16 @@ export function familyOf(name: string): Snapshot["family"] {
 /** The `data-cap` of every card the page marks as shipped on the site. */
 export function shippedCaps(html: string): string[] {
   const caps: string[] = [];
-  for (const m of html.matchAll(/<section class="([^"]*)" data-cap="([^"]+)"/g)) {
-    if (m[1].split(/\s+/).includes("shipped")) caps.push(m[2]);
+  for (const [tag] of html.matchAll(/<section\b[^>]*>/g)) {
+    const cls = tag.match(/ class="([^"]*)"/)?.[1] ?? "";
+    const cap = tag.match(/ data-cap="([^"]+)"/)?.[1];
+    if (cap && cls.split(/\s+/).includes("shipped")) caps.push(cap);
   }
   return caps;
 }
 
 /** The page's honest-false convention: a probe whose whole body returns false. */
-export const HONEST_FALSE = /\{\s*return\s*\(?\s*false\s*\)?\s*;?\s*\}\s*$/;
+export const HONEST_FALSE = /\{\s*return\s*(?:\(\s*)?false\s*(?:\)\s*)?(?:;\s*)?\}\s*$/;
 
 /** A 2x2 JPEG XL, 190 bytes: `cjxl -d 0 -e 1` (libjxl 0.11) on a 2x2 RGB PNG, decoded back by djxl to the same pixels. Starts with the ff0a codestream signature. */
 export const JXL_2X2 =
@@ -160,12 +167,18 @@ async function decodes(page: Page, mime: string, b64: string): Promise<boolean> 
 
 /**
  * Does this engine fetch the dictionary production offers and send it back on
- * the next navigation? Two page loads against the live site: the first is
- * where the `Link: rel="compression-dictionary"` arrives, the second is where
- * `Available-Dictionary` would go out. An engine that never fetches the
- * dictionary answers false after a bounded wait, which is the honest reading
- * for firefox and webkit today. A network failure throws, and the caller
- * treats that as the instrument.
+ * the next navigation? Three page loads against the live site. Since #1830
+ * (2026-11-23) production offers the dictionary only to a visit that
+ * continues (offersDictionary in src/worker/lib/security.ts), and `goto` is a
+ * landing (`Sec-Fetch-Site: none`). So the probe lands on `/`, follows a
+ * same-origin link to DICTIONARY_HOP, where the
+ * `Link: rel="compression-dictionary"` arrives, and then navigates once more,
+ * which is where `Available-Dictionary` would go out. `/` sits on Workers
+ * Cache, so its landing may carry the link too; the listener takes the
+ * fetch from either load. An engine that never fetches the dictionary answers
+ * false after a bounded wait, which is the honest reading for firefox and
+ * webkit today. A network failure throws, and the caller treats that as the
+ * instrument.
  */
 async function dictionaryTransport(browser: Browser): Promise<{ value: boolean; note: string }> {
   const context = await browser.newContext();
@@ -182,9 +195,16 @@ async function dictionaryTransport(browser: Browser): Promise<{ value: boolean; 
         () => false,
       );
     await page.goto(`${LIVE_ORIGIN}/`, { waitUntil: "load", timeout: 30_000 });
+    // Set from the page, so the engine sends Sec-Fetch-Site: same-origin.
+    await Promise.all([
+      page.waitForURL(`${LIVE_ORIGIN}${DICTIONARY_HOP}`, { waitUntil: "load", timeout: 30_000 }),
+      page.evaluate((hop) => {
+        location.href = hop;
+      }, DICTIONARY_HOP),
+    ]);
     if (!(await dictSeen)) return { value: false, note: "never fetched the offered dictionary" };
     // The registration lands after the response body; a beat before the
-    // second navigation keeps a fast engine from racing its own store.
+    // checking navigation keeps a fast engine from racing its own store.
     await page.waitForTimeout(1000);
     const nav = page.waitForRequest((r) => r.isNavigationRequest() && r.url().startsWith(`${LIVE_ORIGIN}/garage`), { timeout: 15_000 });
     await page.goto(`${LIVE_ORIGIN}/garage`, { waitUntil: "commit", timeout: 30_000 });
@@ -215,10 +235,15 @@ async function snapshot(name: string): Promise<Snapshot> {
     await page.goto(pathToFileURL(pagePath).href, { waitUntil: "domcontentloaded" });
     const probes = await page.evaluate((honest: string) => {
       const re = new RegExp(honest);
-      const h = (window as unknown as { __horizonCaps?: { checks: Record<string, () => boolean>; state: Record<string, boolean> } }).__horizonCaps;
-      if (!h) return null;
+      // The page writes this object, so read it as the page's data: its checks
+      // (each probe function) and the state it settled on for each.
+      const caps: unknown = Reflect.get(window, "__horizonCaps");
+      if (caps === undefined) return null;
+      const checks: unknown = caps instanceof Object ? Reflect.get(caps, "checks") : undefined;
+      const state: unknown = caps instanceof Object ? Reflect.get(caps, "state") : undefined;
+      if (!(checks instanceof Object) || !(state instanceof Object)) throw new Error("__horizonCaps carries no checks and state objects");
       const out: Record<string, { value: boolean; honest: boolean }> = {};
-      for (const k of Object.keys(h.checks)) out[k] = { value: h.state[k] === true, honest: !re.test(String(h.checks[k])) };
+      for (const [k, check] of Object.entries(checks)) out[k] = { value: Reflect.get(state, k) === true, honest: !re.test(String(check)) };
       return out;
     }, HONEST_FALSE.source);
     if (!probes) throw new Error(`${name}: the page exposed no __horizonCaps`);

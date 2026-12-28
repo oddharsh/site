@@ -10,6 +10,7 @@ import { unsafeHtml } from "./lib/html.ts";
 import { esc } from "./lib/http.ts";
 import { AGENT_SURFACES } from "./lib/site-manifest.ts";
 import { PHOTO_POOL } from "./photos.ts";
+import { readPosts } from "./writing.ts";
 
 // Mirrors the pages + profiles set in nav-run.js (kept small on purpose; photo
 // stems resolve against PHOTO_POOL instead of bloating the datalist).
@@ -18,6 +19,7 @@ import { PHOTO_POOL } from "./photos.ts";
 const DESTS = [
   ["home", "/", "the homepage"],
   ["photos", "/photos", "every photo, Thumbnails view"],
+  ["now", "/now", "what I'm doing now"],
   ["writing", "/writing", "notes, in flux"],
   ["reading", "/reading", "the bookshelf"],
   ["garage", "/garage", "experiments, mules, teardowns"],
@@ -40,21 +42,18 @@ const DESTS = [
   ["spotify", "https://open.spotify.com/user/aadharsh2010", "profile"],
 ];
 
-async function resolve(cmd, env, request) {
-  const q = cmd.trim().toLowerCase().replace(/\/+$/, "");
+async function resolve(cmd, env) {
+  const q = cmd
+    .trim()
+    .toLowerCase()
+    .replace(/(?<!\/)\/+$/, "");
   if (!q) return null;
 
   for (const [name, path] of DESTS) {
     if (q === name || q === path.toLowerCase() || "/" + q === path.toLowerCase()) return path;
   }
-  try {
-    const res = await env.ASSETS.fetch(new URL("/writing/posts.json", request.url));
-    if (res.ok) {
-      const posts = await res.json();
-      const hit = Array.isArray(posts) && posts.find((p) => p.slug && p.slug.toLowerCase() === q);
-      if (hit) return `/writing/${hit.slug}`;
-    }
-  } catch {}
+  const post = (await readPosts(env)).find((p) => p.slug.toLowerCase() === q);
+  if (post) return `/writing/${post.slug}`;
   if (/^[a-z0-9_@-]+$/i.test(q)) {
     const hit = PHOTO_POOL.find((p) => p.stem.toLowerCase() === q);
     if (hit) return `/images/full/${encodeURIComponent(hit.full).replace(/%2F/g, "/")}`;
@@ -74,7 +73,7 @@ async function resolve(cmd, env, request) {
 }
 
 export function renderRun({ cmd = "", notFound = false } = {}) {
-  const options = DESTS.map(([name, path, hint]) => `<option value="${esc(name)}">${esc(hint)} — ${esc(path)}</option>`).join("\n");
+  const options = DESTS.map(([name, path, hint]) => `<option value="${esc(name)}">${esc(hint)} (${esc(path)})</option>`).join("\n");
   // XP's own Run error ends "To search for a file, click the Start button, and
   // then click Search." Here the search is one link away, already filled in.
   const search = `/search?q=${encodeURIComponent(cmd.trim())}`;
@@ -148,7 +147,7 @@ export async function handleRun(request, env, ctx, url = new URL(request.url)) {
   const cmd = url.searchParams.get("cmd");
 
   if (cmd) {
-    const dest = await resolve(cmd, env, request);
+    const dest = await resolve(cmd, env);
     if (dest) {
       const location = /^https?:\/\//.test(dest) ? dest : url.origin + dest;
       return new Response(null, { status: 302, headers: { "location": location, "cache-control": "no-store" } });

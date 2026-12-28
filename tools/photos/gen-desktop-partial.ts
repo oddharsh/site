@@ -15,7 +15,7 @@
 
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { readManifest } from "../../tools/gen-manifest.ts";
-import { DESKTOP, PROFILES, SECTION_ICONS, SPECULATION, TASKBAR, TRAY_ITEMS } from "./shell-data.ts";
+import { DESKTOP, PROFILES, SECTION_ICONS, SOUND_ICONS, SPECULATION, TASKBAR, TRAY_ITEMS } from "./shell-data.ts";
 import { unsafeHtml } from "../../src/worker/lib/html.ts";
 import { titleBar } from "../../src/worker/lib/window.ts";
 
@@ -71,7 +71,7 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
     TASKBAR.map((item) => [item.path, surfaces.filter((surface) => surface.path.startsWith(item.path + "/") && surface.flags.run).length]),
   );
 
-  const cells = [];
+  const cells: { name: string; inner: string; dy: number; view: string; right: number; bottom: number }[] = [];
   let spriteY = 0;
   const gutter = 16;
   const spriteRef = (name, svg) => {
@@ -113,8 +113,13 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
     );
   }).join("");
 
+  // Register both speaker states in icons.svg; the button starts muted and
+  // hidden (its space reserved by luna.css), and nav.js swaps the fragment.
+  spriteRef("tray-sound-on", SOUND_ICONS.on);
+  const soundOffImg = spriteRef("tray-sound-off", SOUND_ICONS.off);
+
   const trayHtml =
-    '<div id="axp-tray"><button id="axp-sound" type="button" hidden></button>' +
+    `<div id="axp-tray"><button id="axp-sound" type="button" hidden>${soundOffImg}</button>` +
     TRAY_ITEMS.map(
       (item) =>
         `<a id="${item.id}" class="axp-trayico"${item.hidden ? " hidden" : ""} href="${item.href}" data-kind="${item.kind}" title="${esc(item.title)}" aria-label="${esc(item.label)}">${spriteRef(`tray-${item.kind}`, item.svg)}</a>`,
@@ -123,7 +128,7 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
 
   const taskbarHtml =
     '<div id="axp-taskbar" role="navigation" aria-label="taskbar">' +
-    '<a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a>' +
+    '<a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">Ctrl K</span></a>' +
     `<div id="axp-pins">${pinsHtml}</div><div id="axp-spacer"></div>${trayHtml}</div>`;
   // The speculation ruleset rode here until 2026-09-30, because the chrome was
   // the one projection reaching both static and worker-rendered pages. It is a
@@ -133,6 +138,16 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
   // boot was the version before the inline one, and landed after first paint.
   const chromeHtml = iconsHtml + taskbarHtml;
   const histnavHtml = HISTNAV_HTML;
+  // Holds the first frame until the parser reaches #axp-icons, the first thing
+  // after the window, so the window never paints half parsed (gotcha 136). On a slow CPU
+  // Chrome yields the parser mid-document and paints what it has; markup parsed
+  // after that frame then moves the window: the rail luna.css adds for
+  // .window:has(>.axp-tasks) widened /lwe/dac from 644 to 844px, and /coffee
+  // dropped 32px onto the HyperCam band. Measured 2026-11-20 on a GitHub
+  // ubuntu runner, 4x CPU throttle: /coffee read 0.0136 on 8 of 15 loads. With
+  // the hold, Mac at 12x: 0 of 12, FCP +140 ms median, LCP inside the spread.
+  // Chrome only; other engines ignore it and paint as before.
+  const holdHtml = '<link rel="expect" href="#axp-icons" blocking="render">';
 
   // The sprite banner names the generator by NAME, never by PATH. icons.svg is
   // content-hashed and served from /a/, so a path in its bytes couples the
@@ -146,9 +161,11 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
     `// site-manifest.json. Do not hand-edit; run bun run gen:shell.\n` +
     `// DESKTOP_TOP opens <body>; DESKTOP_CHROME closes it with icons/taskbar.\n` +
     `// DESKTOP_HISTNAV opens the page window's title bar (Back/Forward).\n` +
+    `// DESKTOP_HOLD goes in <head>: no first frame until the window is parsed.\n` +
     `export const DESKTOP_TOP = ${JSON.stringify(desktopHtml)};\n` +
     `export const DESKTOP_CHROME = ${JSON.stringify(chromeHtml)};\n` +
     `export const DESKTOP_HISTNAV = ${JSON.stringify(histnavHtml)};\n` +
+    `export const DESKTOP_HOLD = ${JSON.stringify(holdHtml)};\n` +
     `export const SECTION_FAVICONS = ${JSON.stringify(sectionFavicons(), null, 2)};\n`;
 
   const spriteWidth = Math.max(...cells.map((cell) => cell.right));
@@ -174,7 +191,7 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
     ]),
   );
 
-  return { desktopHtml, chromeHtml, histnavHtml, moduleSource, sprite, favicons };
+  return { desktopHtml, chromeHtml, histnavHtml, holdHtml, moduleSource, sprite, favicons };
 }
 
 // The sprite ships from /a/ on every page, and the icon sources in shell-data.ts
@@ -382,7 +399,9 @@ export function patchStaticShell(source, artifacts, label = "page") {
   let next = source
     .replace(new RegExp(`${TOP_OPEN}[\\s\\S]*?${TOP_CLOSE}\\n?`, "g"), "")
     .replace(new RegExp(`${CHROME_OPEN}[\\s\\S]*?${CHROME_CLOSE}\\n?`, "g"), "");
-  next = stripSpeculationBlocks(next);
+  next = stripSpeculationBlocks(next).replaceAll(`${artifacts.holdHtml}\n`, "");
+  if (!next.includes("</head>")) throw new Error("shell page has no </head>");
+  next = next.replace("</head>", `${artifacts.holdHtml}\n</head>`);
   const body = next.match(/<body[^>]*>/i);
   if (!body) throw new Error("shell page has no <body>");
   if (!next.includes("</body>")) throw new Error("shell page has no </body>");
@@ -395,7 +414,7 @@ export function staticShellPages() {
   // Every HTML document is authored under src/pages now; public/ holds assets
   // and carries none. Reading the wrong root here is silent: the freshness check
   // that consumes this list would report a clean shell it never looked at.
-  return (readdirSync("src/pages", { recursive: true }) as string[])
+  return readdirSync("src/pages", { recursive: true, encoding: "utf8" })
     .filter((relative) => relative.endsWith(".html"))
     .map((relative) => `src/pages/${relative}`)
     .filter((file) => {

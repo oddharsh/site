@@ -13,12 +13,19 @@ directly.
   and tops out at 50.
 - `https://aadhar.sh/ask?query=<question>&streaming=0` answers a
   natural-language question in NLWeb's shape: a `url`, `name`, `score` (0 to
-  100), `description` and a schema.org `schema_object` per match. Leave out
-  `streaming=0` and it answers as an event stream, which is NLWeb's default.
+  100), `description` and a schema.org `schema_object` per match, plus
+  `passages`. Leave out `streaming=0` and it answers as an event stream, which
+  is NLWeb's default.
 - Over MCP at `https://aadhar.sh/mcp`, `search_site` takes `q` and `limit`, and
-  `ask` takes a `query`.
+  `ask` takes a `query`. Both return `passages`.
 
 All four rank the same corpus, `https://aadhar.sh/search-index.json`, which the
-build writes from every public page. Retrieval is lexical: one distinctive word
-usually beats a sentence, and nothing here writes an answer, so what comes back
-is the passages that match.
+build writes from every public page. Nothing here writes an answer: what comes
+back is text the pages already say.
+
+## Passages
+
+`passages` holds up to 6 excerpts of the site's Markdown, best first, each
+`{ url, text }` with at most 1,800 characters of text. They're chosen across
+every page, so one can come from a page the results left out. Quote the text and
+cite its `url`; most questions about a fact need no second fetch.

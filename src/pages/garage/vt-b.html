@@ -4,10 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2D78BD">
-<title>aadhar.sh/garage/vt-b — View Transition diagnostic, page B</title>
+<title>aadhar.sh/garage/vt-b: View Transition diagnostic, page B</title>
 <meta name="robots" content="noindex">
 <style>
 @view-transition { navigation: auto; }
+/* Chrome doesn't turn these off for reduced motion on its own; the readout
+   on vt-check promises "transitions off", so the pair keeps that promise. */
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }
 html { background: linear-gradient(180deg, #3c7d1a, #74af2d); min-height: 100%; }
 body { font: 14px/1.6 Verdana, Tahoma, sans-serif; color: #fff; max-width: 560px; margin: 8vh auto; padding: 0 16px; }
 /* viewport-fit=cover runs this page under the status bar, notch and home indicator;
@@ -28,7 +31,7 @@ addEventListener("pagereveal", (e) => { window.__vtReveal = e.viewTransition ? "
 </script>
 </head>
 <body>
-<h1>Page B — the verdict</h1>
+<h1>Page B: the verdict</h1>
 <div class="card" id="verdict">reading…</div>
 <p>The background deliberately jumps blue to green: with a working transition you
 see a 140ms-ish crossfade; without one, a hard cut (and in browsers that drop
@@ -37,9 +40,9 @@ paint-holding, a white blink between the two).</p>
 <a href="/garage">to the real garage (full shell)</a></p>
 <script>
 setTimeout(() => {
-  const yn = { yes: '<span class="y v">YES — the transition ran</span>',
-               no: '<span class="n v">NO — pagereveal fired with no ViewTransition</span>',
-               "no-event": '<span class="n v">NO — pagereveal never fired (older engine)</span>' };
+  const yn = { yes: '<span class="y v">YES: the transition ran</span>',
+               no: '<span class="n v">NO: pagereveal fired with no ViewTransition</span>',
+               "no-event": '<span class="n v">NO: pagereveal never fired (older engine)</span>' };
   let swap = "unknown";
   try { const s = sessionStorage.getItem("vt-min-swap"); swap = s === "1" ? "yes" : s === "0" ? "no" : "unknown"; } catch (_) {}
   document.getElementById("verdict").innerHTML =

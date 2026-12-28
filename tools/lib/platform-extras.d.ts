@@ -35,3 +35,12 @@ interface JSON {
   /** Whether `value` came from `JSON.rawJSON`. */
   isRawJSON(value: unknown): boolean;
 }
+
+// Playwright ships the PNG codec its screenshot comparisons use as
+// `playwright-core/lib/utilsBundle`, listed in its package exports but without
+// a declaration file. parity:diff reads screenshots through it rather than add
+// a PNG dependency; this names the one call it makes. The exact playwright-core
+// pin means a bump that moves the codec fails the import, not a reading.
+declare module "playwright-core/lib/utilsBundle" {
+  export const PNG: { sync: { read(png: Uint8Array): { width: number; height: number; data: Uint8Array } } };
+}

@@ -31,7 +31,7 @@
 // built by one regex tokenizer with a node cap and a depth cap, so a hostile page
 // can make the parse shorter and never longer. Values are capped too.
 
-import { asList, asRecord, asText } from "./parse.ts";
+import { asRecord, asText } from "./parse.ts";
 
 export type Mf2Item = {
   type: string[];
@@ -116,7 +116,13 @@ export function decodeEntities(s: string): string {
   });
 }
 
-const TOKEN = /<!--[\s\S]*?(?:-->|$)|<![^>]*>?|<\?[^>]*>?|<\/([a-zA-Z][^\s/>]*)[^>]*>|<([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+// Every tag branch also accepts the end of input, so a tag that never closes
+// consumes the rest of the input instead of failing. A failing branch made exec
+// retry at every later "<": "<a" repeated 1,000 times took 1.5 s in Node 26
+// (2026-11-18), and the input cap is 1 MB. A tag cut off by the end of input
+// is dropped, as a browser drops it.
+const TOKEN =
+  /<!--[\s\S]*?(?:--!?>|$)|<![^>]*>?|<\?[^>]*>?|<\/(?<close>[a-zA-Z][^\s/>]*)[^>]*(?<closeEnd>>|$)|<(?<open>[a-zA-Z][^\s/>]*)(?<attrs>(?:[^>"']|"[^"]*(?:"|$)|'[^']*(?:'|$))*)(?<openEnd>>|$)/g;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g;
 
 function parseAttrs(raw: string): Record<string, string> {
@@ -149,8 +155,13 @@ function buildTree(input: string): El {
   for (let m = TOKEN.exec(src); m; m = TOKEN.exec(src)) {
     pushText(src.slice(last, m.index));
     last = TOKEN.lastIndex;
-    if (m[1]) {
-      const tag = m[1].toLowerCase();
+    const { close: closeTag, closeEnd, open, attrs: rawAttrs = "", openEnd } = m.groups ?? {};
+    if ((closeTag && !closeEnd) || (open && !openEnd)) {
+      last = src.length;
+      break;
+    }
+    if (closeTag) {
+      const tag = closeTag.toLowerCase();
       for (let i = stack.length - 1; i > 0; i--) {
         if (stack[i].tag === tag) {
           close(i, m.index);
@@ -159,17 +170,16 @@ function buildTree(input: string): El {
       }
       continue;
     }
-    if (!m[2]) continue; // comment, doctype, processing instruction
+    if (!open) continue; // comment, doctype, processing instruction
     if (++nodes > MAX_NODES) {
       last = src.length;
       break;
     }
 
-    const tag = m[2].toLowerCase();
+    const tag = open.toLowerCase();
     const closers = AUTO_CLOSE[tag];
     if (closers && stack.length > 1 && closers.has(top().tag)) close(stack.length - 1, m.index);
 
-    const rawAttrs = m[3] || "";
     const attrs = parseAttrs(rawAttrs);
     const classes = [...new Set((attrs.class || "").split(/\s+/).filter(Boolean))];
     const el: El = { tag, attrs, classes, children: [], innerStart: TOKEN.lastIndex, innerEnd: TOKEN.lastIndex };
@@ -324,11 +334,12 @@ function parseE(el: El, src: string, base: string): { html: string; value: strin
 function rootsOf(el: El): string[] {
   return el.classes.filter((k) => ROOT.test(k)).sort();
 }
+// el.classes holds no repeat and PROP splits a class one way, so no pair repeats.
 function propsOf(el: El): [string, string][] {
   const out: [string, string][] = [];
   for (const k of el.classes) {
     const m = k.match(PROP);
-    if (m && !out.some(([p, n]) => p === m[1] && n === m[2])) out.push([m[1], m[2]]);
+    if (m) out.push([m[1], m[2]]);
   }
   return out;
 }
@@ -347,6 +358,12 @@ function parseItem(el: El, ctx: Ctx): Mf2Item {
     for (const child of elementChildren(node)) {
       const roots = rootsOf(child);
       const props = propsOf(child);
+      // Each prefix reads the child once however many properties name it: 4,096 p-*
+      // classes on an element with 8,192 children took 979 ms in Node 26 (2026-12-26).
+      let p: string | undefined;
+      let u: string | undefined;
+      let dt: string | undefined;
+      let e: ReturnType<typeof parseE> | undefined;
       if (roots.length) {
         const nested = parseItem(child, ctx);
         seen.nested = true;
@@ -356,11 +373,11 @@ function parseItem(el: El, ctx: Ctx): Mf2Item {
         }
         for (const [prefix, name] of props) {
           const v: Mf2Item = { ...nested };
-          if (prefix === "p") v.value = firstString(nested.properties.name) ?? parseP(child, ctx.base);
-          else if (prefix === "u") v.value = firstString(nested.properties.url) ?? parseU(child, ctx.base);
-          else if (prefix === "dt") v.value = parseDt(child, ctx.base);
+          if (prefix === "p") v.value = firstString(nested.properties.name) ?? (p ??= parseP(child, ctx.base));
+          else if (prefix === "u") v.value = firstString(nested.properties.url) ?? (u ??= parseU(child, ctx.base));
+          else if (prefix === "dt") v.value = dt ??= parseDt(child, ctx.base);
           else {
-            const e = parseE(child, ctx.src, ctx.base);
+            e ??= parseE(child, ctx.src, ctx.base);
             v.value = e.value;
             v.html = e.html;
           }
@@ -371,14 +388,14 @@ function parseItem(el: El, ctx: Ctx): Mf2Item {
       for (const [prefix, name] of props) {
         if (prefix === "p") {
           seen.p = true;
-          add(name, parseP(child, ctx.base));
+          add(name, (p ??= parseP(child, ctx.base)));
         } else if (prefix === "u") {
           seen.u = true;
-          add(name, parseU(child, ctx.base));
-        } else if (prefix === "dt") add(name, parseDt(child, ctx.base));
+          add(name, (u ??= parseU(child, ctx.base)));
+        } else if (prefix === "dt") add(name, (dt ??= parseDt(child, ctx.base)));
         else {
           seen.e = true;
-          add(name, parseE(child, ctx.src, ctx.base));
+          add(name, { ...(e ??= parseE(child, ctx.src, ctx.base)) });
         }
       }
       walk(child);
@@ -445,10 +462,9 @@ function impliedUrl(el: El, base: string): string {
 }
 
 /** A property value as an item, when it is one. Values are built here, so the
- *  parse.ts primitives are the whole check: an item is the record with a type. */
+ *  union is the whole check: an item is the object with a non-empty type. */
 function asItem(v: Mf2Value): Mf2Item | null {
-  const r = asRecord(v);
-  return r && asList(r.type).length ? (r as Mf2Item) : null;
+  return v instanceof Object && "type" in v && Array.isArray(v.type) && v.type.length > 0 ? v : null;
 }
 
 /** The text a value stands for: a plain value, or the `value` an embedded
@@ -471,6 +487,7 @@ export function parseMf2(html: string, pageUrl: string): Mf2Doc {
   let base = pageUrl;
   const items: Mf2Item[] = [];
   const rels: Record<string, string[]> = {};
+  const relsSeen = new Set<string>(); // "rel href"; a rel token holds no space
 
   const findBase = (n: El): boolean => {
     for (const c of elementChildren(n)) {
@@ -493,7 +510,9 @@ export function parseMf2(html: string, pageUrl: string): Mf2Doc {
         const href = resolve(c.attrs.href, base);
         for (const r of c.attrs.rel.toLowerCase().split(/\s+/).filter(Boolean)) {
           const list = (rels[r] ||= []);
-          if (!list.includes(href)) list.push(href);
+          if (relsSeen.has(`${r} ${href}`)) continue;
+          relsSeen.add(`${r} ${href}`);
+          list.push(href);
         }
       }
       const root = !inItem && rootsOf(c).length > 0;

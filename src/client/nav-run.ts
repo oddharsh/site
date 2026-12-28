@@ -12,8 +12,8 @@ export function createRun(options) {
   var loadWriting = options.loadWriting;
   var front = options.front;
   var inset = options.inset || (() => 0);
-  var run, input, list, results = ([] as any[]), sel = -1, lastQuery = (null as string | null), semantic = { q: "", items:  ([] as any[]) }, searchTimer = (null as any);
-  var preview = (null as HTMLElement | null), previewHoist = (null as any), previewLoading = false;
+  var run, input, list, results: any[] = [], sel = -1, lastQuery: string | null = null, semantic: { q: string; items: any[] } = { q: "", items: [] }, searchTimer: ReturnType<typeof setTimeout> | undefined;
+  var preview: HTMLElement | null = null, previewHoist: any = null, previewLoading = false;
   var PHOTOS = (null as any[] | null), WRITING = (null as any[] | null);
 
 
@@ -24,7 +24,7 @@ export function createRun(options) {
     if (!(node instanceof HTMLElement)) throw new Error("Run island template must produce an element");
     return node;
   }
-  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!; }); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function tag(kind, o) { o.kind = kind; return o; }
 
 
@@ -40,19 +40,20 @@ export function createRun(options) {
     { label: "serendipity", path: "/serendipity", hint: "events worth going to" },
     { label: "music", path: "/rn", hint: "what I'm listening to right now" },
     { label: "coffee", path: "/coffee", hint: "book a coffee / bagel" },
-    { label: "writing", path: "/writing", hint: "notes, in flux — an editable notepad" },
-    { label: "inbox", path: "/inbox", hint: "who linked here — webmentions from the open web, rendered as Outlook Express mail" },
+    { label: "writing", path: "/writing", hint: "notes, in flux: an editable notepad" },
+    { label: "inbox", path: "/inbox", hint: "who linked here: webmentions from the open web, rendered as Outlook Express mail" },
     { label: "guestbook", path: "/guestbook", hint: "agents sign in and say why they came" },
-    { label: "reading", path: "/reading", hint: "what I've been reading — saved to Curius, mirrored here" },
-    { label: "lens", path: "/lens", hint: "the other web: see any URL the way a machine does — raw HTML, JSON-LD, llms.txt" },
-    { label: "finger", path: "/finger", hint: "who runs this host — drivable by keypress" },
+    { label: "reading", path: "/reading", hint: "what I've been reading, saved to Curius and mirrored here" },
+    { label: "lens", path: "/lens", hint: "the other web: see any URL the way a machine does (raw HTML, JSON-LD, llms.txt)" },
+    { label: "finger", path: "/finger", hint: "who runs this host, drivable by keypress" },
     { label: "radar", path: "/radar", hint: "signal readings in, a terminal instrument out" },
-    { label: "dict", path: "/dict", hint: "compression dictionary lint — will a browser ever use it?" },
-    { label: "cache", path: "/cache", hint: "behavioral revalidation lint — does your ETag ever 304?" },
+    { label: "dict", path: "/dict", hint: "compression dictionary lint: will a browser ever use it?" },
+    { label: "cache", path: "/cache", hint: "behavioral revalidation lint: does your ETag ever 304?" },
     { label: "encode", path: "/encode", hint: "what did your encoder actually do?" },
     { label: "agent ready", path: "/agent-ready", hint: "the scorecard, pointed at anyone including us" },
-    { label: "pixel peeper", path: "/pixel-peeper", hint: "whose eye do you have? a compression vision test — pick the best encode, blind" },
+    { label: "pixel peeper", path: "/pixel-peeper", hint: "a compression vision test: pick the best encode, blind" },
     { label: "dotfiles", path: "/dotfiles", hint: "folder options for a mac: tick the defaults you want, get the script that sets them" },
+    { label: "friends", path: "/friends", hint: "people i like who have their own corner of the web" },
     { label: "learning with errors", path: "/lwe", hint: "chat-style explainers + live demos" },
     // generated:lwe-pages:start
     { label: "lwe · fhe", path: "/lwe/fhe", hint: "fully homomorphic encryption, explained" },
@@ -70,28 +71,21 @@ export function createRun(options) {
     { label: "lwe · smoothing", path: "/lwe/smoothing", hint: "macOS font smoothing: AppleFontSmoothing, subpixel vs greyscale, ClearType" },
 // generated:lwe-pages:end
     // generated:garage-pages:start
-    { label: "garage · blueprint", path: "/garage/blueprint", hint: "the repo, blueprinted by Fable 5" },
     { label: "garage · chunks", path: "/garage/chunks", hint: "content-addressed chunking" },
     { label: "garage · cloudflare", path: "/garage/cloudflare", hint: "free Cloudflare features" },
     { label: "garage · encoding", path: "/garage/encoding", hint: "thumbnail encoding study" },
     { label: "garage · ig-prep", path: "/garage/ig-prep", hint: "hand Instagram pixels it has no reason to resample" },
     { label: "garage · resample", path: "/garage/resample", hint: "a checkerboard, and six instruments that could not see the defect" },
     { label: "garage · compression", path: "/garage/compression", hint: "brotli q11 + dcz deltas" },
-    { label: "garage · 5.6 sol", path: "/garage/gpt56", hint: "the performance pass outlined with 5.6 Sol" },
     { label: "garage · horizon", path: "/garage/horizon", hint: "web-platform horizon" },
     { label: "garage · iroh", path: "/garage/iroh", hint: "dial a machine by its public key" },
     { label: "garage · masonry", path: "/garage/masonry", hint: "Grid Lanes masonry photo grid (with fixed-square fallback)" },
     { label: "garage · dyno", path: "/garage/dyno", hint: "what this site weighs on the wire, one pull a night" },
-    { label: "garage · octane", path: "/garage/octane", hint: "what a framework's floor costs against no framework" },
-    { label: "garage · pretext", path: "/garage/pretext", hint: "DOM-free text measurement" },
     { label: "garage · pqc", path: "/garage/pqc", hint: "what a PQ signature costs in bytes and milliseconds" },
     { label: "garage · user-agent", path: "/garage/useragent", hint: "what a crawler name is worth when nothing verifies it" },
-    { label: "garage · typed config", path: "/garage/typed-config", hint: "what a config that is a program buys, and what it loses" },
-    { label: "garage · hidden flags", path: "/garage/hidden-flags", hint: "how to tell an ignored option from an honoured one" },
     { label: "garage · htmx", path: "/garage/htmx", hint: "what a hypermedia library costs a site with nothing to swap" },
     { label: "garage · safari 27", path: "/garage/safari27", hint: "WWDC26 Safari 27 features, through this site's lens" },
     { label: "garage · scroll", path: "/garage/scroll", hint: "XP scroll chrome" },
-    { label: "garage · teardown", path: "/garage/teardown", hint: "what a multi-agent audit found + fixed" },
     { label: "garage · tooltips", path: "/garage/tooltips", hint: "tooltip experiments" },
     { label: "garage · wire", path: "/garage/wire", hint: "the first build step + the brotli rabbit hole" },
     { label: "garage · workers", path: "/garage/workers", hint: "off Pages, onto Workers" },
@@ -99,14 +93,19 @@ export function createRun(options) {
     { label: "garage · av2", path: "/garage/av2", hint: "AV2 stills vs shipped AVIF, and the picture fallback trap" },
     { label: "garage · round-trip", path: "/garage/round-trip", hint: "a parser for the twins, and the five bugs it found" },
     { label: "garage · ranges", path: "/garage/ranges", hint: "origin range requests, chunk sizes, and the photo route's R2 ranges" },
+    { label: "garage · speculation", path: "/garage/speculation", hint: "cursor prediction, hover delays, and prefetch versus prerender" },
+    { label: "garage · controls", path: "/garage/controls", hint: "controls: plant each check's defect, and the ledger of what went blind" },
+    { label: "garage · html-over-js", path: "/garage/html-over-js", hint: "html-over-js: five PRs that traded page scripts for CSS, measured" },
+    { label: "garage · coffee-races", path: "/garage/coffee-races", hint: "coffee-races: step through the booking race a TLA+ model found" },
+    { label: "garage · font-fallback", path: "/garage/font-fallback", hint: "font-fallback: time the system font search for one character" },
     // generated:garage-pages:end
     // Raycast deep-link easter eggs — fire built-in Raycast commands (every Raycast
     // user has these). kind "raycast" → location.href to the protocol URL: the OS
     // hands it to Raycast and the page stays put. Without Raycast it's a harmless
     // no-op / "open Raycast?" prompt, so they're explicitly labeled. Naturally
     // excluded from the prerender ruleset (the href isn't a "/*" path).
-    { label: "confetti 🎉", path: "raycast://extensions/raycast/raycast/confetti", hint: "fire Raycast confetti — needs Raycast installed", kind: "raycast" },
-    { label: "toggle bounce", path: "raycast://extensions/raycast/raycast/toggle-bounce-animation", hint: "toggle Raycast's window bounce — needs Raycast", kind: "raycast" }
+    { label: "confetti 🎉", path: "raycast://extensions/raycast/raycast/confetti", hint: "fire Raycast confetti (needs Raycast installed)", kind: "raycast" },
+    { label: "toggle bounce", path: "raycast://extensions/raycast/raycast/toggle-bounce-animation", hint: "toggle Raycast's window bounce (needs Raycast)", kind: "raycast" }
   ];
   // `icon` (when present) keys the tile colour + glyph; `hint` doubles as a Run
   // search alias + tooltip, so "Photos"/"Music" still resolve to insta/spotify.
@@ -129,7 +128,7 @@ export function createRun(options) {
     // trap, Esc handling, inert page, and focus restore — the hand-rolled
     // backdrop div, lastFocus juggling, and aria-modal claims all retire.
     run = el(
-      '<dialog id="axp-run" aria-label="Run">' +
+      '<dialog id="axp-run" aria-label="Run" closedby="any">' +
         '<div class="tb"><span>Run</span><span class="axp-kbd" aria-hidden="true">' + kbd + '</span><button class="x" type="button" title="Close" aria-label="Close">✕</button></div>' +
         '<div class="body"><div class="ico" aria-hidden="true"><div class="doc"></div><div class="sw"></div></div>' +
           '<div class="prompt">Type the name of a page, photo, or profile, and <b>aadhar.sh</b> will open it for you.</div></div>' +
@@ -144,9 +143,21 @@ export function createRun(options) {
     // after the modal opens, so it stacks above it.
     preview = el('<div id="axp-run-preview" popover="manual" aria-hidden="true"></div>');
     D.body.appendChild(preview);
-    // ::backdrop click = light dismiss: a click landing on the dialog element
-    // itself (not its children) can only be the backdrop-covered margin area
-    run.addEventListener("click", (e) => { if (e.target === run) closeRun(); });
+    // Light dismiss: closedby="any" where the engine has it. Elsewhere (Safari,
+    // per Modern Web Guidance's dialog guide, 2026-11-15) a pointer test stands
+    // in. A bare e.target === run check closed the palette on a click in the
+    // 13px strips beside the list (the dialog's own box) and on a text drag
+    // from the Open field that ended on the backdrop, so press and release
+    // must both fall outside the box.
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      var outside = (e: PointerEvent) => {
+        var r = run.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      var pressedOutside = false;
+      run.addEventListener("pointerdown", (e) => { pressedOutside = outside(e); });
+      run.addEventListener("pointerup", (e) => { if (pressedOutside && outside(e)) closeRun(); });
+    }
     // native close (Esc/cancel, or run.close()): one place for the side effects
     // native Esc fires cancel (then close) WITHOUT routing through closeRun, so
     // the card needs its own hook on that path too.
@@ -210,7 +221,7 @@ export function createRun(options) {
     // group. Debounced fetch; the results fold in on a later render with the same query.
     if (q && q.length >= 3) {
       if (semantic.q === q) {
-        var have: Record<string, any> = {}; items.forEach((it) => { have[it.path!] = 1; });
+        var have: Record<string, any> = {}; items.forEach((it) => { if (it.path !== undefined) have[it.path] = 1; });
         items = semantic.items.filter((s) => { return !have[s.path]; }).concat(items);
       } else { scheduleSemantic(input.value.trim()); }
     }
@@ -272,7 +283,7 @@ export function createRun(options) {
           "</" + (navigable ? "a" : "div") + ">";
       });
     });
-    list.innerHTML = html || '<div class="empty">No match. Try a page name, a photo stem, or a profile — or <a href="/photos">browse all photos</a>.</div>';
+    list.innerHTML = html || '<div class="empty">No match. Try a page name, a photo stem, or a profile, or <a href="/photos">browse all photos</a>.</div>';
     // route the freshly-rendered selection through the one funnel, so a new
     // query re-points the preview card instead of stranding it on a dead row.
     setSel(sel);
@@ -296,6 +307,11 @@ export function createRun(options) {
   }
 
   function onKey(e) {
+    // While an IME composes (Japanese, Chinese, Korean), Enter confirms the
+    // candidate, the arrows walk the candidate list and Escape cancels it, so
+    // none of them is meant for the palette. Safari reports isComposing false on
+    // the confirming Enter (WebKit bug 165004) but still sends keyCode 229.
+    if (e.isComposing || (e.key === "Enter" && e.keyCode === 229)) return;
     if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
     else if (e.key === "Enter") { e.preventDefault(); go(results[sel] || results[0]); }
@@ -339,10 +355,11 @@ export function createRun(options) {
   }
   function loadPreview() {
     if (previewHoist || previewLoading || !preview) return;
+    var node = preview;
     previewLoading = true;
     import("/hoist.js").then((m) => {
       previewHoist = m.createHoist({
-        node: preview!,
+        node: node,
         followPointer: false,                      // anchored only; there is no cursor to glide with
         anchorName: "--axp-run-preview",
         contentFor: (row) => {
@@ -401,9 +418,10 @@ export function createRun(options) {
     win.style.left = Math.max(8, Math.min(innerWidth - 200, 86 + n * 24)) + "px";
     win.style.top = Math.max(8, 64 + inset("sa-t") + n * 24) + "px";
     D.body.appendChild(win);
-    var bd = (win.querySelector(".bd") as HTMLElement & {_iv?: number});
-    if (!bd) throw new Error("Accessory window is missing its body");
-    try { a.build(bd); } catch (e) {}
+    var bdFound = win.querySelector<HTMLElement & { _iv?: ReturnType<typeof setTimeout> }>(".bd");
+    if (!bdFound) throw new Error("Accessory window is missing its body");
+    var bd = bdFound;
+    try { a.build(bd); } catch (e) { /* An accessory that throws while building opens an empty window rather than breaking the Run dialog. */ }
     accFront(win);
     var btn = el('<button class="axp-pin axp-acc-btn" title="' + a.hint + '"><span class="fav" aria-hidden="true">' + a.icon + '</span><span class="lbl">' + a.label + '</span></button>');
     var bar = D.getElementById("axp-taskbar"), spacer = D.getElementById("axp-spacer");
@@ -411,7 +429,8 @@ export function createRun(options) {
     btn.addEventListener("click", () => { accFront(win); });
     ACC_OPEN[id] = { win: win, btn: btn };
     win.addEventListener("pointerdown", () => { accFront(win); });
-    var close = (win.querySelector(".x") as HTMLButtonElement);
+    var close = win.querySelector<HTMLButtonElement>(".x");
+    if (!close) throw new Error("Accessory window is missing its close button");
     function closeAcc() {
       // Focus inside a removed node falls to <body>; hand it back to Start,
       // where the Run box that opened this window lives.
@@ -446,7 +465,7 @@ export function createRun(options) {
       accFront(win);
       var r = win.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = r.left, oy = r.top;
       var nx = ox, ny = oy, top = inset("sa-t"), floor = innerHeight - 36 - inset("sa-b");
-      try { tb.setPointerCapture(e.pointerId); } catch (er) {}
+      try { tb.setPointerCapture(e.pointerId); } catch (er) { /* Capture throws if the pointer lifted before this ran; the drag works without it. */ }
       win.classList.add("axp-dragging");   // earn-it: will-change on for the gesture, off on drop
       function mv(ev) {
         nx = Math.max(0, Math.min(innerWidth - 40, ox + ev.clientX - sx));

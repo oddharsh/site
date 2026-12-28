@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#2D78BD">
 <link rel="preload" as="style" href="/luna.css">
-<title>aadhar.sh/garage/round-trip: There and back</title>
-<meta name="description" content="Rebuild a page from its Markdown twin and see what the trip kept, what it dropped, and which converter bugs it caught.">
+<title>aadhar.sh/garage/round-trip: Can HTML -&gt; Markdown be extended to HTML &lt;-&gt; Markdown?</title>
+<meta name="description" content="As agents constitute larger portions of web traffic, generating markdown from HTML is useful for agents, but if agents come to grossly outnumber humans, wouldn&#39;t it be neat if HTML was generated from markdown to accommodate humans instead?">
 <link rel="canonical" href="https://aadhar.sh/garage/round-trip">
 <meta property="og:type" content="article">
-<meta property="og:title" content="aadhar.sh/garage/round-trip: There and back">
-<meta property="og:description" content="Rebuild a page from its Markdown twin and see what the trip kept, what it dropped, and which converter bugs it caught.">
+<meta property="og:title" content="aadhar.sh/garage/round-trip: Can HTML -&gt; Markdown be extended to HTML &lt;-&gt; Markdown?">
+<meta property="og:description" content="As agents constitute larger portions of web traffic, generating markdown from HTML is useful for agents, but if agents come to grossly outnumber humans, wouldn&#39;t it be neat if HTML was generated from markdown to accommodate humans instead?">
 <meta property="og:url" content="https://aadhar.sh/garage/round-trip">
 <meta name="twitter:card" content="summary_large_image">
 <meta property="og:image" content="https://aadhar.sh/og/garage-round-trip.jpg">
@@ -28,6 +28,7 @@
 .rt-proof{font-size:var(--text-micro);color:var(--ink-dim);border-top:1px solid var(--rule);margin-top:14px;padding-top:6px}
 .rt-demo{border:1px solid var(--slate-73);background:var(--row-alt);box-shadow:inset 1px 1px 0 #fff;padding:8px 10px;margin:10px 0}
 .rt-pick{font-size:var(--text-xs);margin:0 0 8px}
+.rt-pick select{max-width:100%}
 .rt-legs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 8px}
 .rt-leg{border:1px solid var(--slate-81);background:#fff;padding:6px 8px;font-size:var(--text-micro)}
 .rt-leg .n{font-family:var(--font-mono);font-size:var(--text-lede);font-weight:700;display:block}
@@ -43,6 +44,7 @@
 @media (max-width:640px){.rt-legs,.rt-panes{grid-template-columns:1fr}#rt-out{min-height:904px}}
 </style>
 <link rel="stylesheet" href="/luna.css">
+<link rel="expect" href="#axp-icons" blocking="render">
 </head>
 <body>
 <!-- axp:desktop --><a class="axp-skip" href="#main">Skip to content</a><div id="axp-desktop" aria-hidden="true"></div><!-- /axp:desktop -->
@@ -53,12 +55,11 @@
   </div><!-- /axp:window -->
   <main id="main" class="content prose">
 <div id="rt-doc" class="rt-pending"><noscript>
-<h1>There and back</h1>
-<p>This page is written in <a href="/garage/round-trip.md">Markdown</a>, and your browser renders it with <a href="/garage/md-to-html.src.js"><code>md-to-html.js</code></a> when the page opens. With JavaScript off, read the Markdown itself.</p>
+<h1>Can HTML -&gt; Markdown be extended to HTML &lt;-&gt; Markdown?</h1>
+<p>Your browser builds this page from <a href="/garage/round-trip.md">Markdown</a> using <a href="/garage/md-to-html.src.js"><code>md-to-html.js</code></a>. With JavaScript off, open the Markdown file directly.</p>
 </noscript></div>
 <div id="rt-demo" class="rt-demo" hidden>
 <div class="rt-pick"><label for="rt-page">Page</label> <select id="rt-page">
-<option value="/garage/octane">/garage/octane</option>
 <option value="/garage/iroh">/garage/iroh</option>
 <option value="/garage/wire">/garage/wire</option>
 <option value="/garage/resample">/garage/resample</option>
@@ -103,15 +104,15 @@
     var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
     var htmlBytes = nav && nav.decodedBodySize ? nav.decodedBodySize : document.documentElement.outerHTML.length;
     doc.after(proof);
-    proof.textContent = "Measured on this visit: the HTML file was " + commas(htmlBytes) +
-      " bytes, the Markdown was " + commas(new Blob([md]).size) +
-      " bytes, and building this page from the Markdown took " + (ms < 1 ? "under 1" : Math.round(ms)) + " ms.";
+    proof.textContent = "Your browser loaded " + commas(htmlBytes) +
+      " bytes of HTML and " + commas(new Blob([md]).size) +
+      " bytes of Markdown, then built the page in " + (ms < 1 ? "under 1" : Math.round(ms)) + " ms.";
     proof.hidden = false;
     run();
   }).catch(function(e){
     doc.classList.remove("rt-pending");
     doc.innerHTML = '<h1>There and back</h1><p></p>';
-    doc.querySelector("p").textContent = "This page is written in Markdown, and the Markdown did not load (" + e.message + "). It lives at /garage/round-trip.md.";
+    doc.querySelector("p").textContent = "This page builds from /garage/round-trip.md, but the file didn't load (" + e.message + ").";
   });
 
   var fmt = function(n){ return commas(n) + " B"; };
@@ -125,11 +126,11 @@
   var leg = function(n, lbl){ return '<div class="rt-leg"><span class="n">' + n + '</span><span class="lbl">' + lbl + '</span></div>'; };
   function run(){
     var path = pick.value;
-    out.textContent = "fetching " + path + " and " + path + ".md";
+    out.textContent = "Fetching " + path + " and " + path + ".md...";
     Promise.all([fetch(path).then(text), fetch(path + ".md").then(function(r){ return r.ok ? r.text() : ""; }), lib])
       .then(function(got){
         var html = got[0], md = got[1], rebuilt = got[2].mdToHtml(md, { origin: ORIGIN });
-        if (!md) { out.textContent = path + " has no twin to rebuild"; return; }
+        if (!md) { out.textContent = path + " has no Markdown twin to rebuild."; return; }
         var page = new DOMParser().parseFromString(html, "text/html");
         // A page that renders from its own Markdown ships a frame, so its HTML
         // has no words to keep and the count would measure the frame.
@@ -140,21 +141,21 @@
           .filter(function(d){ return d[1]; }).map(function(d){ return d[1] + " " + d[0] + (d[1] === 1 ? "" : "s"); });
         content.querySelectorAll("script,style,button,input,select,textarea,label,noscript,template,svg,canvas,#luq,.title-bar,.status").forEach(function(e){ e.remove(); });
         var frag = new DOMParser().parseFromString(rebuilt, "text/html").body;
-        var kept = frame ? "HTML rebuilt here: all of this page's words" : "HTML rebuilt here, " + (recall(words(content.textContent), words(frag.textContent)) * 100).toFixed(1) + "% of words kept";
+        var kept = frame ? "Rebuilt HTML (100% of this page's words)" : "Rebuilt HTML (" + (recall(words(content.textContent), words(frag.textContent)) * 100).toFixed(1) + "% of words kept)";
         out.innerHTML = '<div class="rt-legs">' +
-          leg(fmt(new Blob([html]).size), frame ? "HTML as served, a frame with no page in it" : "HTML, as served") +
-          leg(fmt(new Blob([md]).size), frame ? "Markdown, the source" : "Markdown twin") +
+          leg(fmt(new Blob([html]).size), frame ? "HTML shell (prose loads from Markdown)" : "Served HTML") +
+          leg(fmt(new Blob([md]).size), frame ? "Markdown source" : "Markdown twin") +
           leg(fmt(new Blob([rebuilt]).size), kept) +
-          '</div><div class="rt-panes"><div><div class="rt-pane"><pre></pre></div><p class="rt-cap">the twin, as an agent reads it</p></div>' +
-          '<div><div class="rt-pane prose rt-rebuilt"></div><p class="rt-cap">the twin, rebuilt as HTML</p></div></div>' +
+          '</div><div class="rt-panes"><div><div class="rt-pane"><pre></pre></div><p class="rt-cap">Markdown twin (what agents read)</p></div>' +
+          '<div><div class="rt-pane prose rt-rebuilt"></div><p class="rt-cap">Rebuilt HTML</p></div></div>' +
           '<p class="rt-drop"></p>';
         out.querySelector("pre").textContent = md;
         out.querySelector(".rt-rebuilt").innerHTML = rebuilt;
         out.querySelector(".rt-drop").textContent = dropped.length
-          ? "Left behind on the way down: " + dropped.join(", ") + "."
-          : "Nothing interactive on this page, so nothing was left behind on the way down.";
+          ? "Dropped in conversion: " + dropped.join(", ") + "."
+          : "This page has 0 scripts, buttons, form controls, canvases, or SVGs to drop.";
       })
-      .catch(function(e){ out.textContent = "the trip failed: " + e.message; });
+      .catch(function(e){ out.textContent = "Round trip failed: " + e.message; });
   }
   pick.addEventListener("change", run);
 })();
@@ -162,67 +163,67 @@
 <script type="application/json" id="luq-data">
 {
   "skin": "garage",
-  "intro": "Before you close the hood, check the mechanism in three questions.",
+  "intro": "Check how the round trip works in 3 questions.",
   "questions": [
     {
-      "q": "Why does pressing the rebuilt HTML down again test the converter at all?",
+      "q": "Why does converting the rebuilt HTML back to Markdown test the converter?",
       "options": [
         {
-          "t": "An exact parser makes the twin a fixed point, so a second pass must return the same bytes.",
+          "t": "An exact parser turns the twin into a fixed point, so a 2nd conversion must return identical Markdown.",
           "ok": true,
-          "why": "Right. If the parser reads the twin language exactly, pressing its output down again has to hand back the same twin, so any difference is a bug in one direction. The fixed point gives the trip a pass condition that both converters can fail."
+          "why": "Right. When the parser reads the twin format accurately, converting its HTML back produces the same Markdown. Any diff points to a bug in 1 of the 2 converters."
         },
         {
-          "t": "The rebuilt HTML has to match the original page byte for byte, so any difference is a converter bug.",
-          "why": "It cannot. The trip drops every script, button and style block on purpose, so the HTML is always smaller."
+          "t": "The rebuilt HTML must match the original page HTML completely, so any missing tag or script counts as a converter bug.",
+          "why": "It can't match the original HTML. html-to-md.ts strips interactive and styling markup like scripts, buttons, and style blocks on purpose. That leaves the rebuilt HTML smaller than the served page."
         },
         {
-          "t": "Rendering the twin without a parse error proves it kept everything the page said.",
-          "why": "Every twin rendered fine, including the ones with bugs. Rendering cannot see a dropped caption."
+          "t": "Rendering the twin with 0 parse errors proves that the converter kept all of the page's content.",
+          "why": "Every buggy twin rendered cleanly, including pages with dropped captions. You can't tell from a clean render whether text is missing."
         }
       ]
     },
     {
-      "q": "Which twin failure would point at the inverse parser instead of the forward converter?",
+      "q": "Which failure points to a bug in md-to-html.js when html-to-md.ts is working correctly?",
       "options": [
         {
-          "t": "A construct the generator writes that the parser reads as something else.",
+          "t": "A Markdown construct that html-to-md.ts emits and md-to-html.js parses into the wrong HTML tag.",
           "ok": true,
-          "why": "Right. That breaks the fixed point on the parser's side, which is what the dl and line-break fixes during this build were."
+          "why": "Right. When html-to-md.ts emits valid Markdown that md-to-html.js maps to the wrong HTML tag (such as turning a definition list into a plain list or dropping a table-cell \u003cbr>), the second conversion returns different Markdown."
         },
         {
-          "t": "A table caption that is already missing from the twin before the trip starts.",
-          "why": "The caption was already gone from the twin, so the forward converter lost it."
+          "t": "A table caption that's already missing from the Markdown twin before the browser fetches it.",
+          "why": "html-to-md.ts dropped the caption during the forward pass, before md-to-html.js ever received the twin."
         },
         {
-          "t": "A hand-written twin whose autolinks come back from the trip as bracketed links.",
-          "why": "That is a change of form with no change of meaning, and the trip settles after it."
+          "t": "A hand-written Markdown twin whose autolinks come back from 1 round trip formatted as bracketed links.",
+          "why": "That's a formatting change with 0 lost words, and the twin settles after 1 loop."
         }
       ]
     },
     {
-      "q": "What would you predict for a page whose content is all canvases and buttons?",
+      "q": "What happens on a round trip for a page made mostly of canvases and buttons?",
       "options": [
         {
-          "t": "A short twin, a small rebuilt page, and most of the HTML bytes left behind on the way down.",
+          "t": "You get a short twin and a small rebuilt page, because html-to-md.ts strips those interactive elements.",
           "ok": true,
-          "why": "Right. The converter keeps the prose around a demo and drops the demo, so the twin holds only the words."
+          "why": "Right. html-to-md.ts strips scripts, buttons, and canvases, and keeps the surrounding prose in the twin."
         },
         {
-          "t": "A twin that describes each button and canvas so an agent knows what it can press.",
-          "why": "The converter drops controls on purpose, because a label without its behavior would read as a claim."
+          "t": "The converter writes text descriptions for each button and canvas so an agent knows what controls exist on the page.",
+          "why": "html-to-md.ts strips interactive controls because a button label without its behavior looks like a claim to an agent."
         },
         {
-          "t": "A failed trip, because the parser has no Markdown construct to rebuild a canvas from.",
-          "why": "The canvas never reaches the twin, so the parser never sees it. The trip can still close."
+          "t": "The fixed-point check fails because md-to-html.js has no Markdown syntax to rebuild a canvas.",
+          "why": "The canvas isn't in the twin, so md-to-html.js doesn't receive it. The remaining prose can still pass the fixed-point check."
         }
       ]
     }
   ]
 }
 </script>
-<script src="/quiz.js" defer></script>
-<script src="/nav.js" defer></script>
-<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">⌘K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="29"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test — whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
+<script type="island" src="/quiz.js" data-near="#luq"></script>
+<script type="module" src="/nav.js"></script>
+<!-- axp:shell --><nav id="axp-icons" aria-label="desktop shortcuts"><a class="axp-ico" title="writing, in flux" href="/writing" data-key="Notepad" style="left:9px;top:9px"><span class="ic note" aria-hidden="true"></span><span class="t">Notepad</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="GitHub (opens in a new tab)" href="https://github.com/oddharsh" data-key="GitHub" style="left:9px;top:95px"><span class="ic " style="background:linear-gradient(180deg,oklch(72% 0.05 255),oklch(60% 0.07 257))" aria-hidden="true">G</span><span class="t">GitHub</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Twitter (opens in a new tab)" href="https://x.com/oddhash" data-key="Twitter" style="left:9px;top:181px"><span class="ic " style="background:linear-gradient(180deg,oklch(78% 0.12 233),oklch(64% 0.16 240))" aria-hidden="true">@</span><span class="t">Twitter</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Instagram (opens in a new tab)" href="https://www.instagram.com/aadharsh.hif" data-key="Photos" style="left:9px;top:267px"><span class="ic " style="background:linear-gradient(180deg,oklch(74% 0.08 78),oklch(52% 0.10 52))" aria-hidden="true"><i class="cam" aria-hidden="true"></i></span><span class="t">Photos</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Curius (opens in a new tab)" href="https://curius.app/aadharsh-pannirselvam" data-key="Curius" style="left:9px;top:353px"><span class="ic " style="background:linear-gradient(180deg,oklch(73% 0.15 145),oklch(60% 0.17 146))" aria-hidden="true">C</span><span class="t">Curius</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Beli (opens in a new tab)" href="https://beliapp.com/users/aadharsh" data-key="Beli" style="left:9px;top:439px"><span class="ic " style="background:linear-gradient(180deg,oklch(81% 0.16 70),oklch(68% 0.18 55))" aria-hidden="true">B</span><span class="t">Beli</span></a><a class="axp-ico" target="_blank" rel="noopener me external" title="Spotify (opens in a new tab)" href="https://open.spotify.com/user/aadharsh2010" data-key="Music" style="left:9px;top:525px"><span class="ic " style="background:linear-gradient(180deg,oklch(75% 0.17 146),oklch(62% 0.19 147))" aria-hidden="true">♪</span><span class="t">Music</span></a></nav><div id="axp-taskbar" role="navigation" aria-label="taskbar"><a id="axp-start" href="/run" aria-haspopup="dialog" aria-expanded="false"><span id="axp-cone" aria-hidden="true"></span>start<span class="axp-kbd" aria-hidden="true">Ctrl K</span></a><div id="axp-pins"><a class="axp-pin" title="prototypes + experiments" href="/garage" data-count="27"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-garage" alt=""></span><span class="lbl">garage</span></a><a class="axp-pin" title="chat-style explainers + live demos" href="/lwe" data-count="13"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lwe" alt=""></span><span class="lbl">lwe</span></a><a class="axp-pin" title="notes, in flux: an editable notepad" href="/writing" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-writing" alt=""></span><span class="lbl">writing</span></a><a class="axp-pin" title="what I've been reading, from Curius" href="/reading" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-reading" alt=""></span><span class="lbl">reading</span></a><a class="axp-pin" title="events worth going to" href="/serendipity" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-serendipity" alt=""></span><span class="lbl">serendipity</span></a><a class="axp-pin" title="the VC neighborhood" href="/around" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-around" alt=""></span><span class="lbl">around</span></a><a class="axp-pin" title="the other web: how machines read a URL" href="/lens" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-lens" alt=""></span><span class="lbl">lens</span></a><a class="axp-pin" title="a compression vision test: whose eye do you have?" href="/pixel-peeper" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-pixel-peeper" alt=""></span><span class="lbl">pixel peeper</span></a><a class="axp-pin" title="folder options for a mac: tick the defaults you want, get the script" href="/dotfiles" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-dotfiles" alt=""></span><span class="lbl">dotfiles</span></a><a class="axp-pin" title="what I'm listening to right now" href="/rn" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-music" alt=""></span><span class="lbl">music</span></a><a class="axp-pin" title="book a coffee / bagel" href="/coffee" data-count="0"><span class="fav" aria-hidden="true"><img src="/icons.svg#pin-coffee" alt=""></span><span class="lbl">coffee</span></a></div><div id="axp-spacer"></div><div id="axp-tray"><button id="axp-sound" type="button" hidden><img src="/icons.svg#tray-sound-off" alt=""></button><a id="axp-sysprop" class="axp-trayico" href="/whoareyou" data-kind="sysprop" title="System Properties · what one request reveals" aria-label="System Properties"><img src="/icons.svg#tray-sysprop" alt=""></a><a id="axp-security" class="axp-trayico" href="/security" data-kind="security" title="Security Center · what guards this site" aria-label="Security Center"><img src="/icons.svg#tray-security" alt=""></a><a id="axp-updates" class="axp-trayico" href="/updates" data-kind="updates" title="Windows Update · what shipped lately" aria-label="Windows Update"><img src="/icons.svg#tray-updates" alt=""></a><a id="axp-webmcp" class="axp-trayico" hidden href="/whoareyou" data-kind="webmcp" title="Agent activity · what an agent has asked this page to do" aria-label="Agent activity"><img src="/icons.svg#tray-webmcp" alt=""></a><span id="axp-clock" aria-hidden="true"></span></div></div><!-- /axp:shell -->
 </body>
 </html>

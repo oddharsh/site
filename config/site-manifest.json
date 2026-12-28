@@ -25,7 +25,7 @@
       "section": "photos",
       "kind": "utility",
       "description": "The straight-out-of-camera photo archive and public photo query utility.",
-      "hint": "every photo, Explorer Thumbnails view — the archive the old /images/ listing became",
+      "hint": "every photo, Explorer Thumbnails view: the archive the old /images/ listing became",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -196,7 +196,7 @@
       "section": "writing",
       "kind": "section",
       "description": "Notes, in flux: an editable XP Notepad. Posts are registered in posts.json.",
-      "hint": "notes, in flux — an editable notepad",
+      "hint": "notes, in flux: an editable notepad",
       "flags": {
         "run": true,
         "taskbar": true,
@@ -213,7 +213,7 @@
       "section": "reading",
       "kind": "utility",
       "description": "A native mirror of Aadharsh's saved reading list, synced from Curius.",
-      "hint": "what I've been reading — saved to Curius, mirrored here",
+      "hint": "what I've been reading, saved to Curius and mirrored here",
       "flags": {
         "run": true,
         "taskbar": true,
@@ -230,7 +230,7 @@
       "section": "lens",
       "kind": "utility",
       "description": "Inspect how a public URL reads to people and machines: raw HTML, JSON-LD, llms.txt.",
-      "hint": "the other web: see any URL the way a machine does — raw HTML, JSON-LD, llms.txt",
+      "hint": "the other web: see any URL the way a machine does (raw HTML, JSON-LD, llms.txt)",
       "flags": {
         "run": true,
         "taskbar": true,
@@ -248,7 +248,7 @@
       "section": "finger",
       "kind": "utility",
       "description": "Look up who runs this host: writing, reading, listening, photographs, neighborhood, availability, deploy log, and a search across all of it.",
-      "hint": "who runs this host — drivable by keypress",
+      "hint": "who runs this host, drivable by keypress",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -301,7 +301,7 @@
       "mimeType": "text/plain",
       "section": "cache",
       "kind": "utility",
-      "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID — the failure header graders cannot see.",
+      "description": "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID: the failure header graders cannot see.",
       "hint": "behavioral revalidation lint",
       "flags": {
         "run": true,
@@ -319,7 +319,7 @@
       "mimeType": "text/plain",
       "section": "encode",
       "kind": "utility",
-      "description": "What did your encoder actually do? Reads a JPEG or AVIF container — quantization tables, scan script, chroma subsampling, bit depth — and says where bytes are being left on the table. No pixels are decoded.",
+      "description": "What did your encoder actually do? Reads a JPEG or AVIF container (quantization tables, scan script, chroma subsampling, bit depth) and says where bytes are being left on the table. No pixels are decoded.",
       "hint": "what did your encoder actually do?",
       "flags": {
         "run": true,
@@ -337,7 +337,7 @@
       "mimeType": "text/plain",
       "section": "agent-ready",
       "kind": "utility",
-      "description": "How much of an origin a machine can actually use — the agent doors, counted rather than scored — and, for this origin, what building all of it cost in files and lines.",
+      "description": "How much of an origin a machine can actually use (the agent doors, counted rather than scored) and, for this origin, what building all of it cost in files and lines.",
       "hint": "the scorecard, pointed at anyone including us",
       "flags": {
         "run": true,
@@ -355,7 +355,7 @@
       "section": "access",
       "kind": "page",
       "description": "Device Manager for language models: the flavors of access that shipped, what they depend on, and the ones with no driver installed.",
-      "hint": "a skill tree for model access — what shipped, what's blocked, what nobody built",
+      "hint": "a skill tree for model access: what shipped, what's blocked, what nobody built",
       "note": "EVERY FLAG IS FALSE ON PURPOSE, and this is the only surface here in that state. The route is live and canonical, but it stays out of the Run palette, the taskbar, the sitemap, the agent catalog, and the search index until the internal research presentation it was built for has happened (owner call, 2026-08-03). Flipping run/taskbar/sitemap/agents/searchIndex to true is the entire follow-up: nothing else about the page changes, and build.ts #8b will then demand the matching nav.js and sitemap.xml entries, which is the point of registering it now rather than later.",
       "flags": {
         "run": false,
@@ -378,6 +378,23 @@
       "flags": {
         "run": true,
         "taskbar": true,
+        "sitemap": true,
+        "gallery": false,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": false
+      }
+    },
+    {
+      "path": "/friends",
+      "title": "Friends",
+      "section": "friends",
+      "kind": "page",
+      "description": "People i like who have their own corner of the web, kept in an address book.",
+      "hint": "people i like who have their own corner of the web",
+      "flags": {
+        "run": true,
+        "taskbar": false,
         "sitemap": true,
         "gallery": false,
         "agents": true,
@@ -645,28 +662,11 @@
       }
     },
     {
-      "path": "/garage/blueprint",
-      "title": "Blueprint",
-      "section": "garage",
-      "kind": "content",
-      "description": "The teardown's sequel: Fable 5 read every file in the repo and drew the blueprint it would rebuild from.",
-      "hint": "the repo, blueprinted by Fable 5",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/chunks",
-      "title": "Content-addressed chunking",
+      "title": "Can we do Content-addressed chunking in the site, and is it helpful?",
       "section": "garage",
       "kind": "content",
-      "description": "Live FastCDC content-defined chunking and content-addressing in the browser: pure JS + crypto.subtle.",
+      "description": "I took a crack at FastCDC content-defined chunking and content-addressing in the browser using pure JS + crypto.subtle",
       "hint": "content-addressed chunking",
       "flags": {
         "run": true,
@@ -680,10 +680,10 @@
     },
     {
       "path": "/garage/cloudflare",
-      "title": "Four free Cloudflare features",
+      "title": "Pushing the envelope of Cloudflare Worker's free tier as a site",
       "section": "garage",
       "kind": "content",
-      "description": "Live demos of four free Cloudflare Workers platform features, from Durable Objects to Workers AI.",
+      "description": "What does Cloudflare Workers do relative to Cloudflare Pages? Let's figure it out.",
       "hint": "free Cloudflare features",
       "flags": {
         "run": true,
@@ -697,10 +697,10 @@
     },
     {
       "path": "/garage/encoding",
-      "title": "Thumbnail encoding study",
+      "title": "How can we better encode our thumbnails?",
       "section": "garage",
       "kind": "content",
-      "description": "The same photo through AVIF, WebP, and JPEG (zenc), with real byte counts and quality measurements.",
+      "description": "Let's try pushing envelopes both in terms of performant loads and viewing quality!",
       "hint": "thumbnail encoding study",
       "flags": {
         "run": true,
@@ -714,10 +714,10 @@
     },
     {
       "path": "/garage/ig-prep",
-      "title": "Pixels Instagram has no reason to resample",
+      "title": "How can we pre-compress 40 MP images for Instagram and the Web?",
       "section": "garage",
       "kind": "content",
-      "description": "A photo converter that owns the downscale Instagram would otherwise do carelessly, and an MCP mode a model can drive against local files.",
+      "description": "What sorcery does Meta leverage on the server side to fry my images so badly? Let's dig in and try to build an image processing pipeline",
       "hint": "hand Instagram pixels it has no reason to resample",
       "flags": {
         "run": true,
@@ -731,10 +731,10 @@
     },
     {
       "path": "/garage/resample",
-      "title": "Half the light",
+      "title": "Why are resizers messing with luminance?",
       "section": "garage",
       "kind": "content",
-      "description": "A one pixel checkerboard reduces to sRGB 188 and every resizer says 128. The kernels agree; the colour space is where the quality went.",
+      "description": "I found that resizers seem to crush some of my highlights; let's see what's up and if it matters.",
       "hint": "a checkerboard, and six instruments that could not see the defect",
       "flags": {
         "run": true,
@@ -748,10 +748,10 @@
     },
     {
       "path": "/garage/compression",
-      "title": "Compression teardown",
+      "title": "Is our CDN actually compressing pages as well as it can?",
       "section": "garage",
       "kind": "content",
-      "description": "Shipping brotli q11 and zstd shared-dictionary deltas: what the edge really does, three platform limits that turned out innocent, and the one-line bug behind all of them.",
+      "description": "I figured putting the site behind Cloudflare meant I could stop thinking about compression. Turns out we can do much better with brotli q11 and zstd shared dictionaries, after a few wrong turns.",
       "hint": "brotli q11 + dcz deltas",
       "flags": {
         "run": true,
@@ -764,29 +764,11 @@
       }
     },
     {
-      "path": "/garage/gpt56",
-      "title": "5.6 Sol",
-      "section": "garage",
-      "kind": "content",
-      "short": "5.6 sol",
-      "description": "The performance pass outlined with 5.6 Sol: the bytes, cache boundaries, and first-paint decisions.",
-      "hint": "the performance pass outlined with 5.6 Sol",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/horizon",
-      "title": "Web-platform horizon",
+      "title": "What's on the horizon of web platforms?",
       "section": "garage",
       "kind": "content",
-      "description": "Test-driving upcoming web-platform features (text-box-trim, contrast-color, anchor positioning).",
+      "description": "Here's a test-drive of upcoming browser flags, CSS standards, HTML, and JS; some of these might be broken for you unless you're on a beta browser or using flags",
       "hint": "web-platform horizon",
       "flags": {
         "run": true,
@@ -800,10 +782,10 @@
     },
     {
       "path": "/garage/iroh",
-      "title": "iroh",
+      "title": "Can we use iroh's public-key networking on a static site?",
       "section": "garage",
       "kind": "content",
-      "description": "iroh 1.0: dial a machine by its public key, not its IP. A native in-browser NodeId generator.",
+      "description": "iroh 1.0 lets you dial a machine by its public key instead of an IP address. I tried building a native in-browser NodeId generator and figured out whether the rest of it belongs here.",
       "hint": "dial a machine by its public key",
       "flags": {
         "run": true,
@@ -817,10 +799,10 @@
     },
     {
       "path": "/garage/masonry",
-      "title": "Masonry",
+      "title": "Can CSS Grid Lanes replace our cropped square photo grid?",
       "section": "garage",
       "kind": "content",
-      "description": "A ragged-height contact-sheet photo grid with CSS Grid Lanes, falling back to the fixed-square grid.",
+      "description": "The homepage crops every photo into a 1:1 square, so I took a crack at a ragged-height masonry contact sheet using pure CSS Grid Lanes with a fallback to the squares.",
       "hint": "Grid Lanes masonry photo grid (with fixed-square fallback)",
       "flags": {
         "run": true,
@@ -834,10 +816,10 @@
     },
     {
       "path": "/garage/dyno",
-      "title": "Dyno",
+      "title": "How much does this site actually weigh over time?",
       "section": "garage",
       "kind": "content",
-      "description": "The site on the rollers: worker bundle, pages, and client assets weighed nightly, charted over time.",
+      "description": "A spec sheet is a claim, so let's strap the site onto a nightly dyno and chart how the worker bundle, pages, and client assets move over time.",
       "hint": "what this site weighs on the wire, one pull a night",
       "flags": {
         "run": true,
@@ -850,46 +832,11 @@
       }
     },
     {
-      "path": "/garage/octane",
-      "title": "Octane, priced against no framework",
-      "section": "garage",
-      "kind": "content",
-      "short": "octane",
-      "description": "Nextane's 60.9% win over Next.js, re-measured on the live demo, then given the row every framework benchmark leaves out: a site that ships no framework at all.",
-      "hint": "what a framework's floor costs against no framework",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/pretext",
-      "title": "DOM-free text measurement",
-      "section": "garage",
-      "kind": "content",
-      "description": "chenglou/pretext measures and lays out multiline text with canvas as ground truth instead of the DOM.",
-      "hint": "DOM-free text measurement",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/pqc",
-      "title": "Post-quantum signatures, priced",
+      "title": "What does post-quantum signing actually cost on our crawler?",
       "section": "garage",
       "kind": "content",
-      "description": "What ML-DSA-44 and the hash-based alternatives cost on the one signature this site controls: its crawler's RFC 9421 request signing, priced in JavaScript and again natively in workerd.",
+      "description": "Half of this site's TLS handshake went post-quantum on its own, while signatures stayed classical. Let's price out ML-DSA-44 and hash-based signing on our crawler's RFC 9421 requests.",
       "hint": "what a PQ signature costs in bytes and milliseconds",
       "flags": {
         "run": true,
@@ -903,11 +850,11 @@
     },
     {
       "path": "/garage/useragent",
-      "title": "What a crawler name is worth",
+      "title": "Does a Web Crawler's User Agent matter?",
       "section": "garage",
       "kind": "content",
       "short": "user-agent",
-      "description": "Sixteen identities against eleven sites: two invented user-agent strings cleared a wall four documented crawler tokens could not, one site caught the lie, and Reddit served a link-preview bot 1,640 words where a browser got one.",
+      "description": "You might know about User Agents, which identify the operating systems and browsers you use as part of your web fingerprint. How do these work for non human consumers of the internet. And what happens when you lie?",
       "hint": "what a crawler name is worth when nothing verifies it",
       "flags": {
         "run": true,
@@ -920,47 +867,11 @@
       }
     },
     {
-      "path": "/garage/typed-config",
-      "title": "The config that types itself",
-      "section": "garage",
-      "kind": "content",
-      "short": "typed config",
-      "description": "Wrangler's TypeScript config, re-measured on wrangler 4.147.0 and cf: a byte-identical upload and a Durable Object type that now threads across Workers.",
-      "hint": "what a config that is a program buys, and what it loses",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
-      "path": "/garage/hidden-flags",
-      "title": "Flags the docs don't list",
-      "section": "garage",
-      "kind": "content",
-      "short": "hidden flags",
-      "description": "Nineteen hidden flags in one CLI, and the control that separates an option being accepted from an option doing anything: on a closed schema those are two questions, and the first one is free.",
-      "hint": "how to tell an ignored option from an honoured one",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/htmx",
-      "title": "Break-even at three submits",
+      "title": "What sorts of sites benefit from HTMX 4?",
       "section": "garage",
       "kind": "content",
-      "description": "htmx 4.0 costs 11.46 KiB Brotli and saves 3,968 bytes per submit. Break-even is 2.96 submits per visitor, on a form submitted once.",
+      "description": "HTMX jumped from 2.x to 4.x and folks seem to like it because it lets developers forego some CSS and JS by implementing modern web features in HTML. Does any of it help us?",
       "hint": "what a hypermedia library costs a site with nothing to swap",
       "flags": {
         "run": true,
@@ -974,11 +885,11 @@
     },
     {
       "path": "/garage/safari27",
-      "title": "Safari 27",
+      "title": "What did Safari 27 ship that this site already leans on?",
       "section": "garage",
       "kind": "content",
       "short": "safari 27",
-      "description": "What WWDC26's Safari 27 ships that this site already leans on: base-select, anchor-positioning, more.",
+      "description": "WWDC26 brought about 58 new web features in Safari 27. Let's run live checks in your browser for the ones this site already uses, from base-select to anchor positioning.",
       "hint": "WWDC26 Safari 27 features, through this site's lens",
       "flags": {
         "run": true,
@@ -992,10 +903,10 @@
     },
     {
       "path": "/garage/scroll",
-      "title": "XP scroll chrome",
+      "title": "How much can we reskin scroll animations without hitting jelly scroll?",
       "section": "garage",
       "kind": "content",
-      "description": "Scroll-driven animations in a period-correct Windows XP idiom: the Luna file-copy progress bar and more.",
+      "description": "I took a crack at period-correct Windows XP scroll animations, including the file copy progress bar",
       "hint": "XP scroll chrome",
       "flags": {
         "run": true,
@@ -1008,28 +919,11 @@
       }
     },
     {
-      "path": "/garage/teardown",
-      "title": "Teardown",
-      "section": "garage",
-      "kind": "content",
-      "description": "What Fable 5's multi-agent audit found and fixed across aadhar.sh, from a cache-poisoning hole on down.",
-      "hint": "what a multi-agent audit found + fixed",
-      "flags": {
-        "run": true,
-        "taskbar": false,
-        "sitemap": true,
-        "gallery": true,
-        "agents": true,
-        "searchIndex": false,
-        "webmention": true
-      }
-    },
-    {
       "path": "/garage/tooltips",
-      "title": "Tooltip experiments",
+      "title": "How should we display mouseover EXIF data on my images?",
       "section": "garage",
       "kind": "content",
-      "description": "Cursor-following tooltip styles for the photo grid and tracklist. Hover the slots and rows to compare.",
+      "description": "EXIF data is criminally slept on, and can be used to sort through the images on my site, so let's build a tooltip primitive to make it pretty",
       "hint": "tooltip experiments",
       "flags": {
         "run": true,
@@ -1043,10 +937,10 @@
     },
     {
       "path": "/garage/wire",
-      "title": "Bytes on the wire",
+      "title": "Can a no-build site justify taking on its first build step?",
       "section": "garage",
       "kind": "content",
-      "description": "The site's first build step, and the brotli rabbit hole that led there: where Cloudflare compresses.",
+      "description": "This site was buildless on principle, until a brotli rabbit hole made me curious how many wire bytes we were leaving on the table. Let's measure offline q11, minifiers, and edge caching.",
       "hint": "the first build step + the brotli rabbit hole",
       "flags": {
         "run": true,
@@ -1060,10 +954,10 @@
     },
     {
       "path": "/garage/workers",
-      "title": "Off Pages, onto Workers",
+      "title": "Why move this site off Cloudflare Pages onto Workers?",
       "section": "garage",
       "kind": "content",
-      "description": "Why this site moved from Cloudflare Pages advanced mode to Workers with static assets: an atomic deploy.",
+      "description": "This site lived on Cloudflare Pages its whole life until a partial deploy broke our worker routes. Let's see what moving to Workers with static assets changes around the same bytes.",
       "hint": "off Pages, onto Workers",
       "flags": {
         "run": true,
@@ -1077,10 +971,10 @@
     },
     {
       "path": "/garage/dictionary",
-      "title": "The dictionary the runtime dropped",
+      "title": "Workerd says (dynamic) Dictionary Who, so what?",
       "section": "garage",
       "kind": "content",
-      "description": "13 pages here are written per request and ship as plain brotli, because workerd's zstd dropped its dictionary option. What the fix would save, what it costs, and what it cannot reach.",
+      "description": "Workerd, as a runtime, currently drops dcb / dcz shared compression dictionaries. How hard is it to fix, and what's the use?",
       "hint": "runtime dcz deltas, and the workerd fix they wait on",
       "flags": {
         "run": true,
@@ -1094,10 +988,10 @@
     },
     {
       "path": "/garage/av2",
-      "title": "AV2, before anyone can see it",
+      "title": "Can we implement a decoder for AV2 images on this site before any browser?",
       "section": "garage",
       "kind": "content",
-      "description": "AV2 still images scored against the AVIF this site ships at matched bytes: about even at speed 6, ahead on about 148 of 162 thumbnails once TCQ and the IST/CCTX search are back on, behind on dense detail, and why an AV2 file behind a picture fallback still breaks.",
+      "description": "AV2, the successor to the AV1 file format behind avifs, is starting to be more formalized, but what'll the difference be for most people and their images? Let's design and implement a decoder in WASM to get a rough idea.",
       "hint": "AV2 stills vs shipped AVIF, and the picture fallback trap",
       "flags": {
         "run": true,
@@ -1111,10 +1005,10 @@
     },
     {
       "path": "/garage/round-trip",
-      "title": "There and back",
+      "title": "Can HTML -> Markdown be extended to HTML <-> Markdown?",
       "section": "garage",
       "kind": "content",
-      "description": "Rebuild a page here from its Markdown twin and convert it back. All 46 generated twins survive the trip byte for byte, after it caught five converter bugs that agents had been reading.",
+      "description": "As agents constitute larger portions of web traffic, generating markdown from HTML is useful for agents, but if agents come to grossly outnumber humans, wouldn't it be neat if HTML was generated from markdown to accommodate humans instead?",
       "hint": "a parser for the twins, and the five bugs it found",
       "flags": {
         "run": true,
@@ -1128,11 +1022,96 @@
     },
     {
       "path": "/garage/ranges",
-      "title": "Ranges, chunk by chunk",
+      "title": "Can chunkwise caching help content load more lazily?",
       "section": "garage",
       "kind": "content",
-      "description": "Cloudflare's cache now pulls big files from the origin one chunk at a time. Simulate the chunk arithmetic and ten viewers sharing one fetch, then walk a live photo original 32 bytes at a time to see why this site can't use it.",
+      "description": "Cloudflare's cache now pulls big files from the origin one chunk at a time. Let's try this out for multiple viewers on one fetch and progressive photo decoding",
       "hint": "origin range requests, chunk sizes, and the photo route's R2 ranges",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
+      "path": "/garage/speculation",
+      "title": "Can we predict your next click before you hover a link?",
+      "section": "garage",
+      "kind": "content",
+      "description": "What if the site started loading your next page before your cursor even reached the link? Let's test five prefetch and prerender strategies against cursor paths and see what wrong guesses cost.",
+      "hint": "cursor prediction, hover delays, and prefetch versus prerender",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
+      "path": "/garage/controls",
+      "title": "How do we know a green CI check is still looking?",
+      "section": "garage",
+      "kind": "content",
+      "description": "A green check can mean a clean tree or a script that quietly stopped reading files. Let's plant real defects against our own checks in the browser and see which ones went blind.",
+      "hint": "controls: plant each check's defect, and the ledger of what went blind",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
+      "path": "/garage/html-over-js",
+      "title": "Should we swap our interactive page scripts for pure HTML and CSS?",
+      "section": "garage",
+      "kind": "content",
+      "description": "Modern HTML and CSS can replace a surprising amount of widget JavaScript, so I tried swapping out scripts across 22 pages. Let's put both versions side by side and see what actually changes.",
+      "hint": "html-over-js: five PRs that traded page scripts for CSS, measured",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
+      "path": "/garage/coffee-races",
+      "title": "Can two people double-book the same coffee slot?",
+      "section": "garage",
+      "kind": "content",
+      "description": "The /coffee booking flow wrote to three stores that couldn't commit together, so I pointed a TLA+ model checker at it. Let's step through the races it caught and try fixing them.",
+      "hint": "coffee-races: step through the booking race a TLA+ model found",
+      "flags": {
+        "run": true,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": true,
+        "agents": true,
+        "searchIndex": false,
+        "webmention": true
+      }
+    },
+    {
+      "path": "/garage/font-fallback",
+      "title": "Why did one arrow character slow the homepage's first paint?",
+      "section": "garage",
+      "kind": "content",
+      "description": "The homepage took 171 ms at 4x CPU between its first byte and its first paint, and most of it went to finding a font for one arrow. Let's measure that search on your device.",
+      "hint": "font-fallback: time the system font search for one character",
       "flags": {
         "run": true,
         "taskbar": false,
@@ -1167,6 +1146,23 @@
       "kind": "page",
       "description": "Who runs aadhar.sh: Aadharsh Pannirselvam, researcher and investor at Archetype, and what the site holds.",
       "hint": "who runs the site, and what it holds",
+      "flags": {
+        "run": false,
+        "taskbar": false,
+        "sitemap": true,
+        "gallery": false,
+        "agents": true,
+        "searchIndex": true,
+        "webmention": false
+      }
+    },
+    {
+      "path": "/now",
+      "title": "Now",
+      "section": "identity",
+      "kind": "page",
+      "description": "What Aadharsh Pannirselvam is doing now: tinkering, open source, tooling and investing, with the date it was last true.",
+      "hint": "what I'm working on, and when that was last true",
       "flags": {
         "run": false,
         "taskbar": false,

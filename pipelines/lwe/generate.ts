@@ -33,7 +33,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { renderUnderstanding, validatePageSpec } from "../content/page-contract.ts";
-import { DESKTOP_CHROME, DESKTOP_TOP } from "../../src/worker/lib/desktop.ts";
+import { DESKTOP_CHROME, DESKTOP_HOLD, DESKTOP_TOP } from "../../src/worker/lib/desktop.ts";
 import { unsafeHtml } from "../../src/worker/lib/html.ts";
 import { titleBar } from "../../src/worker/lib/window.ts";
 
@@ -89,7 +89,7 @@ function pageHtml(spec) {
   const pets = spec.petsLine || "Learning&nbsp;With&nbsp;Errors";
   const favFill = c.accent.replaceAll("#", "%23");
   const favFont = c.glyphFont ? c.glyphFont.replace(/"/g, "'") : "Trebuchet MS,sans-serif";
-  const askScript = (spec.hasAsk ?? c.hasAsk) ? `\n<script src="/lwe/ask.js" defer></script>` : "";
+  const askScript = (spec.hasAsk ?? c.hasAsk) ? `\n<script type="island" src="/lwe/ask.js" data-near="#compose"></script>` : "";
   const demoProgram = demoSource(spec);
   const demoJs = demoProgram ? `<script>\n${demoProgram}\n</script>\n` : "";
   const understanding = renderUnderstanding(spec.understanding, "lwe");
@@ -118,6 +118,7 @@ function pageHtml(spec) {
 <style>${chromeCss(c)}
 ${spec.demoCss ? spec.demoCss + "\n" : ""}</style>
 <link rel="stylesheet" href="/luna.css">
+${DESKTOP_HOLD}
 </head>
 <body>
 <!-- axp:desktop -->${DESKTOP_TOP}<!-- /axp:desktop -->
@@ -139,13 +140,13 @@ ${spec.demoCss ? spec.demoCss + "\n" : ""}</style>
 ${spec.messages.map((m) => renderMsg(m, c)).join("\n\n")}
 
       </div>
-      <div class="compose"><div class="box"><div class="ta">${spec.composeNote || "This is a recorded conversation. Type into the demos above."}</div></div></div>
+      <div class="compose" id="compose"><div class="box"><div class="ta">${spec.composeNote || "This is a recorded conversation. Type into the demos above."}</div></div></div>
     </div>
   </main>
 </div>
 
 ${demoJs}${understanding}${askScript}
-<script src="/nav.js" defer></script>
+<script type="module" src="/nav.js"></script>
 <!-- axp:shell -->${DESKTOP_CHROME}<!-- /axp:shell -->
 </body>
 </html>

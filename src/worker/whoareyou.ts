@@ -1,116 +1,47 @@
 // whoareyou.ts — /whoareyou (System Properties), its values island, and the
 // /whoareyou.json feed the tray and the release canary read. Bundled by wrangler.
-import { BOT_UA } from "./lib/botauth.ts";
 import { BUILD_INFO } from "./lib/build-info.ts";
-import { deadline } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { html, unsafeHtml } from "./lib/html.ts";
 import { PENDING, isPending, island, islandResponse, islandScript } from "./lib/island.ts";
-import { asList, asNumber, asRecord, asText } from "./lib/parse.ts";
 import { WHOAREYOU_VALUES_URL } from "./routes.ts";
 
-/** How long Cloudflare keeps an RDAP answer, keyed by the IP in its URL. /privacy prints it. */
-export const RDAP_CACHE_TTL_S = 86400;
-
-const RDAP_BUDGET_MS = 250;
-
 // /whoareyou shows the visitor what their HTTP request revealed. It stores
-// nothing and logs nothing beyond the one line dispatch.ts writes for every
-// request (/privacy says what that line holds). One server-side outbound call
-// to ARIN's RDAP service enriches the IP with its registration metadata
-// (network name, owner, CIDR), so the visitor's browser never speaks to a third
-// party. RDAP results are CF-edge-cached by URL for 24h, so visitors from the
-// same IP block don't re-hit ARIN.
+// nothing, logs nothing beyond the one line dispatch.ts writes for every
+// request (/privacy says what that line holds), and calls no third party.
+// The network owner is the edge's cf.asOrganization. Until 2026-12-18 the Worker
+// also asked rdap.arin.net for the block's registrant and CIDR, but ARIN, RIPE
+// and LACNIC refused a TLS 1.3 handshake offering only X25519MLKEM768 (probed
+// that day), which Cloudflare requires of Worker subrequests from 2027-02-02.
+// The visitor's browser asks instead (the Registry record, src/client/whoareyou.ts).
 
-// RDAP returns the registered owner of the IP block — often more
-// specific than the ASN's operator (e.g. "Columbia University" rather
-// than the upstream ISP). ARIN's endpoint handles IANA-bootstrap
-// redirects to whichever RIR is authoritative for the queried IP, so
-// one URL works for all five RIRs as long as we follow redirects.
-export async function fetchRdap(ip) {
-  if (!ip || ip === "—") return null;
-  // basic shape check to avoid sending garbage to ARIN
-  if (!/^[0-9a-fA-F:.]+$/.test(ip)) return null;
-  try {
-    const res = await fetch(`https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`, {
-      headers: {
-        "user-agent": BOT_UA,
-        "accept": "application/rdap+json",
-      },
-      redirect: "follow",
-      // cap the enrichment: a slow/unreachable RIR must not block the page.
-      // on abort the catch below returns null and the page renders without the
-      // optional owner/CIDR/registration lines (they refill once the 24h edge
-      // cache warms). RDAP is non-essential enrichment, so 2s is deliberate.
-      signal: AbortSignal.timeout(2000),
-      cf: { cacheTtl: RDAP_CACHE_TTL_S, cacheEverything: true }, // CF edge cache, keyed by URL
-    });
-    if (!res.ok) return null;
-    const data = asRecord(await res.json());
-    if (!data) return null;
+// What cf.tlsClientKeyExchangeGroup says about this connection. /garage/pqc reads
+// `kind` from /whoareyou.json, so this is the only place a group name is judged.
+// Cloudflare documents X25519MLKEM768, X25519, P-256, NONE (no named group, for
+// example TLS 1.2 with RSA), UNK (TLS with no group reported, which doesn't prove
+// the exchange was classical), and no property at all when it has no client TLS
+// metadata. A name outside that list reads as unknown until someone adds it here.
+// https://developers.cloudflare.com/changelog/post/2026-12-15-tls-client-key-exchange-group/
+const KEY_EXCHANGE_KINDS = {
+  X25519MLKEM768: "post-quantum",
+  X25519: "classical",
+  "P-256": "classical",
+  NONE: "classical",
+};
+const KEY_EXCHANGE_NOTES = {
+  "post-quantum": "hybrid post-quantum",
+  classical: "classical",
+  unknown: "can't tell whether it was post-quantum",
+};
 
-    // network name — short identifier for the allocated block (e.g.
-    // "COMCAST-1", "COLUMBIA-UNIV"). `handle` falls back to ARIN's
-    // internal NET- handle if `name` isn't populated.
-    const networkName = asText(data.name) || asText(data.handle) || null;
-
-    // CIDR — prefer the structured cidr0_cidrs[0]; otherwise compose
-    // from startAddress/endAddress (less precise but always present).
-    let cidr: string | null = null;
-    const c = asRecord(Array.isArray(data.cidr0_cidrs) ? data.cidr0_cidrs[0] : null);
-    if (c) {
-      const prefix = asText(c.v4prefix) || asText(c.v6prefix);
-      const length = asNumber(c.length);
-      if (prefix && length !== null) cidr = `${prefix}/${length}`;
-    }
-    const startAddress = asText(data.startAddress);
-    const endAddress = asText(data.endAddress);
-    if (!cidr && startAddress && endAddress) {
-      cidr = `${startAddress} – ${endAddress}`;
-    }
-
-    // registered owner — pulled from the entity with role "registrant".
-    // RDAP encodes entity contact info as a vCard 4.0 jCard structure;
-    // the "fn" (formatted name) property is the human-readable owner.
-    let owner: string | null = null;
-    const entities = asList(data.entities).flatMap((raw) => {
-      const entity = asRecord(raw);
-      return entity ? [entity] : [];
-    });
-    const registrant = entities.find((entity) => Array.isArray(entity.roles) && entity.roles.includes("registrant"));
-    const vcard = registrant?.vcardArray;
-    if (Array.isArray(vcard) && Array.isArray(vcard[1])) {
-      const fn = vcard[1].find((v) => Array.isArray(v) && v[0] === "fn");
-      if (fn && asText(fn[3]) !== null) owner = asText(fn[3]);
-    }
-
-    const events = asList(data.events).flatMap((raw) => {
-      const event = asRecord(raw);
-      return event ? [event] : [];
-    });
-    const regEvent = events.find((event) => event.eventAction === "registration");
-    const lastChanged = events.find((event) => event.eventAction === "last changed");
-
-    // allocation type — "DIRECT ASSIGNMENT", "REASSIGNED", "ALLOCATED PORTABLE", etc.
-    const allocType = asText(data.type);
-
-    return {
-      networkName,
-      owner,
-      cidr,
-      allocType,
-      registered: asText(regEvent?.eventDate),
-      lastChanged: asText(lastChanged?.eventDate),
-    };
-  } catch (_e) {
-    return null;
-  }
+export function readKeyExchange(group) {
+  return { group: group || null, kind: KEY_EXCHANGE_KINDS[group] ?? "unknown" };
 }
 
 // gather everything one HTTP request revealed: the cf.* edge signals, the
-// request headers, a parsed UA, and the (optional, cached) RDAP enrichment.
-// shared by the /whoareyou page and the /whoareyou.json popout feed.
-export async function gatherWhoareyou(request, ctx, url = new URL(request.url)) {
+// request headers, and a parsed UA. shared by the /whoareyou page and the
+// /whoareyou.json popout feed.
+export function gatherWhoareyou(request, url = new URL(request.url)) {
   const cf = request.cf || {};
   const h = request.headers;
 
@@ -148,6 +79,7 @@ export async function gatherWhoareyou(request, ctx, url = new URL(request.url)) 
     httpProtocol: cf.httpProtocol || "—",
     tlsVersion: cf.tlsVersion || "—",
     tlsCipher: cf.tlsCipher || "—",
+    keyExchange: readKeyExchange(cf.tlsClientKeyExchangeGroup),
     tlsExtensions: cf.tlsClientExtensionsSha1 || null,
     acceptEncoding: h.get("accept-encoding") || "—",
     userAgent: h.get("user-agent") || "—",
@@ -164,44 +96,17 @@ export async function gatherWhoareyou(request, ctx, url = new URL(request.url)) 
     when: new Date().toISOString(),
   };
 
-  const ua = parseUA(data.userAgent);
-
-  // RDAP enrichment is optional. Give a warm edge-cached response a short place
-  // on the critical path, then render without it while the same read finishes in
-  // the background and warms the colo. fetchRdap's own 2s abort remains the
-  // outer bound; a cold or unreachable RIR no longer makes the page pay it.
-  let rdapTimedOut = false;
-  const rdapRead = fetchRdap(data.ip);
-  const rdap = await deadline(rdapRead, RDAP_BUDGET_MS, null, () => {
-    rdapTimedOut = true;
-  });
-  if (rdapTimedOut) {
-    if (ctx) ctx.waitUntil(rdapRead);
-    else void rdapRead;
-  }
-
-  return { data, ua, rdap };
+  return { data, ua: parseUA(data.userAgent) };
 }
 
 // the fields-only model behind the System Properties views. values are plain
-// strings; extra detail that is itself DATA (continent, allocation type,
-// last-changed date, QUIC) rides inline. pure explanation (what a field means,
-// why it matters) is omitted — the popout shows fields, the page carries prose.
-export function buildWhoareyouGroups(data, ua, rdap, version, build = BUILD_INFO) {
+// strings; extra detail that is itself DATA (continent, QUIC) rides inline.
+// pure explanation (what a field means, why it matters) is omitted — the
+// popout shows fields, the page carries prose.
+export function buildWhoareyouGroups(data, ua, version, build = BUILD_INFO) {
   const net = [
     { k: "IP address", v: data.ip },
     { k: "ISP / ASN", v: `${data.asOrg} (AS${data.asn})` },
-    rdap && rdap.owner ? { k: "Registered to", v: rdap.owner } : null,
-    rdap && rdap.networkName ? { k: "Network name", v: rdap.networkName + (rdap.allocType ? ` (${rdap.allocType.toLowerCase()})` : "") } : null,
-    rdap && rdap.cidr ? { k: "Allocated range", v: rdap.cidr } : null,
-    rdap && rdap.registered
-      ? {
-          k: "Block registered",
-          v:
-            rdap.registered.slice(0, 10) +
-            (rdap.lastChanged && rdap.lastChanged.slice(0, 10) !== rdap.registered.slice(0, 10) ? ` (changed ${rdap.lastChanged.slice(0, 10)})` : ""),
-        }
-      : null,
     { k: "Country", v: data.country + (data.continent !== "—" ? ` (${data.continent}${data.isEU ? ", EU" : ""})` : "") },
     { k: "Region", v: data.region },
     { k: "City", v: data.city + (data.postalCode !== "—" ? ` (${data.postalCode})` : "") },
@@ -217,6 +122,7 @@ export function buildWhoareyouGroups(data, ua, rdap, version, build = BUILD_INFO
     { k: "HTTP version", v: data.httpProtocol + (data.httpProtocol === "HTTP/3" ? " (over QUIC)" : "") },
     { k: "TLS version", v: data.tlsVersion },
     { k: "TLS cipher", v: data.tlsCipher },
+    data.keyExchange.group ? { k: "TLS key exchange", v: data.keyExchange.group } : null,
     { k: "Accept-Encoding", v: data.acceptEncoding },
     data.requestPriority ? { k: "Stream priority", v: data.requestPriority } : null,
     data.ja3Hash ? { k: "JA3", v: data.ja3Hash } : null,
@@ -238,7 +144,7 @@ export function buildWhoareyouGroups(data, ua, rdap, version, build = BUILD_INFO
     data.corporateProxy ? { k: "Corporate proxy", v: "detected" } : null,
     { k: "Cloudflare ray", v: data.ray },
   ];
-  // NOTE: the edge-trace fields (sni/warp/gateway/rbi/kex/sliver) are absent
+  // NOTE: the edge-trace fields (sni/warp/gateway/rbi/sliver) are absent
   // here on purpose. They exist only in Cloudflare's /cdn-cgi/trace response
   // and are not exposed on request.cf, so the worker genuinely cannot know
   // them. The page fills them in the browser; this JSON feed is server-rendered
@@ -250,7 +156,7 @@ export function buildWhoareyouGroups(data, ua, rdap, version, build = BUILD_INFO
   // the outside: `no-store` below means every poll re-runs the worker and reports
   // the version that actually handled it. That is why the canary sampler in
   // tools/deploy-promote.ts reads THIS route rather than /updates.json, which
-  // reports the D1 changelog both versions share and so cannot tell them apart.
+  // names its version too but carries no commit.
   //
   // Omitted entirely when unbound (local dev, the contract tests) rather than
   // filled with a placeholder, same nullable discipline as the photo pipeline.
@@ -275,7 +181,7 @@ export function buildWhoareyouGroups(data, ua, rdap, version, build = BUILD_INFO
 }
 
 export async function handleWhoareyouJson(request, env, ctx, url = new URL(request.url)) {
-  const { data, ua, rdap } = await gatherWhoareyou(request, ctx, url);
+  const { data, ua } = gatherWhoareyou(request, url);
   const version = env?.CF_VERSION_METADATA?.id;
   // `build` is the same facts as the Server group, for a reader that wants them
   // without walking the groups. Null when there is neither a version binding nor
@@ -284,7 +190,7 @@ export async function handleWhoareyouJson(request, env, ctx, url = new URL(reque
     version || BUILD_INFO
       ? { version: version ?? null, commit: BUILD_INFO?.commit ?? null, branch: BUILD_INFO?.branch ?? null, build: BUILD_INFO?.build ?? null }
       : null;
-  const body = JSON.stringify({ groups: buildWhoareyouGroups(data, ua, rdap, version), build });
+  const body = JSON.stringify({ groups: buildWhoareyouGroups(data, ua, version), keyExchange: data.keyExchange, build });
   return new Response(body, {
     headers: {
       "content-type": "application/json; charset=utf-8",
@@ -319,7 +225,7 @@ const DOTS = "…";
 // fields a browser visitor normally has (coords, a round-trip, delivery rate,
 // stream priority, the TLS extensions hash) are DOTS rather than null, so
 // their rows are already standing when the values land. Fields most visitors
-// never carry (RDAP until the colo is warm, JA3/JA4, a bot score) stay null.
+// never carry (JA3/JA4, a bot score) stay null.
 const PLACEHOLDER_DATA = {
   host: "aadhar.sh",
   scheme: "https",
@@ -344,6 +250,7 @@ const PLACEHOLDER_DATA = {
   httpProtocol: DOTS,
   tlsVersion: DOTS,
   tlsCipher: DOTS,
+  keyExchange: { group: DOTS, kind: "unknown" },
   tlsExtensions: DOTS,
   acceptEncoding: DOTS,
   userAgent: DOTS,
@@ -363,7 +270,7 @@ const PLACEHOLDER_UA = { browser: DOTS, os: DOTS, device: "" };
 
 const unit = (v, u) => (v === DOTS ? v : `${v} ${u}`);
 
-export function renderWhoareyouValues(read, liveUa, rdap) {
+export function renderWhoareyouValues(read, liveUa) {
   const pending = isPending(read);
   const data = pending ? PLACEHOLDER_DATA : read;
   const ua = pending ? PLACEHOLDER_UA : liveUa;
@@ -387,10 +294,6 @@ export function renderWhoareyouValues(read, liveUa, rdap) {
     <dl class="field-grid">
       <dt>IP address</dt>           <dd>${data.ip}</dd>
       <dt>ISP / ASN</dt>            <dd>${data.asOrg} (AS${data.asn})</dd>
-      ${rdap?.owner ? html`<dt>Registered to</dt>       <dd>${rdap.owner}${dim("per RDAP, usually more specific than the ASN operator")}</dd>` : ""}
-      ${rdap?.networkName ? html`<dt>Network name</dt>        <dd>${rdap.networkName}${rdap.allocType ? dim(rdap.allocType.toLowerCase()) : ""}</dd>` : ""}
-      ${rdap?.cidr ? html`<dt>Allocated range</dt>     <dd>${rdap.cidr}</dd>` : ""}
-      ${rdap?.registered ? html`<dt>Block registered</dt>    <dd>${rdap.registered.slice(0, 10)}${rdap.lastChanged && rdap.lastChanged.slice(0, 10) !== rdap.registered.slice(0, 10) ? dim(`last changed ${rdap.lastChanged.slice(0, 10)}`) : ""}</dd>` : ""}
       <dt>Country</dt>              <dd>${data.country}${data.continent !== "—" ? dim(`${data.continent}${data.isEU ? ", EU" : ""}`) : ""}</dd>
       <dt>Region</dt>               <dd>${data.region}</dd>
       <dt>City</dt>                 <dd>${data.city} ${data.postalCode !== "—" ? `(${data.postalCode})` : ""}</dd>
@@ -408,6 +311,7 @@ export function renderWhoareyouValues(read, liveUa, rdap) {
       <dt>HTTP version</dt>         <dd>${data.httpProtocol} ${data.httpProtocol === "HTTP/3" ? html`<span class="pill">over QUIC</span>` : ""}</dd>
       <dt>TLS version</dt>          <dd>${data.tlsVersion}</dd>
       <dt>TLS cipher</dt>           <dd>${data.tlsCipher}</dd>
+      <dt>TLS key exchange</dt>     <dd>${data.keyExchange.group ?? "not reported"}${pending ? "" : dim(KEY_EXCHANGE_NOTES[data.keyExchange.kind])}</dd>
       <dt>Accept-Encoding</dt>      <dd>${data.acceptEncoding}</dd>
       ${data.requestPriority ? html`<dt>Stream priority</dt><dd class="muted">${data.requestPriority}</dd>` : ""}
       ${data.ja3Hash ? html`<dt>JA3 fingerprint</dt><dd>${data.ja3Hash}${dim("TLS ClientHello hash")}</dd>` : ""}
@@ -439,8 +343,8 @@ export function renderWhoareyouValues(read, liveUa, rdap) {
 
 // The island. Everything in it is this one request's, so it is never cached.
 export async function handleWhoareyouValues(request, env, ctx, url = new URL(request.url)) {
-  const { data, ua, rdap } = await gatherWhoareyou(request, ctx, url);
-  return islandResponse(renderWhoareyouValues(data, ua, rdap), {
+  const { data, ua } = gatherWhoareyou(request, url);
+  return islandResponse(renderWhoareyouValues(data, ua), {
     "referrer-policy": "strict-origin-when-cross-origin",
   });
 }
@@ -449,7 +353,7 @@ export function renderWhoareyouPage() {
   const { head, mount } = island({
     id: "wy-values",
     url: VALUES_URL,
-    placeholder: renderWhoareyouValues(PENDING, null, null),
+    placeholder: renderWhoareyouValues(PENDING, null),
     fallback: { says: "These values arrive", shows: "them for your request", json: "/whoareyou.json" },
   });
   return lunaPage({
@@ -607,16 +511,15 @@ footer .signature small { color: var(--ink-faint); }
     <p class="wy-fail">These values didn't load. <a href="${VALUES_URL}">${VALUES_URL}</a> has them for your request.</p>
 
     <h2>Edge Trace</h2>
-    <p class="lede">Seven things Cloudflare's edge knows about this connection that
+    <p class="lede">Six things Cloudflare's edge knows about this connection that
     it never tells the worker. <code>request.cf</code> carries geography, TLS
-    version and protocol, but not whether your SNI was encrypted, nor whether you
+    version, key exchange and protocol, but not whether your SNI was encrypted, nor whether you
     arrived through WARP. Those live only in
     <a href="/cdn-cgi/trace"><code>/cdn-cgi/trace</code></a>, so your browser
     fetches this section for itself, from this same origin, after the page has
     loaded.</p>
     <dl class="field-grid" id="trace-grid">
       <dt>Encrypted SNI</dt>        <dd data-trace="sni">…</dd>
-      <dt>Key exchange</dt>         <dd data-trace="kex">…</dd>
       <dt>HTTP version seen</dt>    <dd data-trace="http">…</dd>
       <dt>Through WARP</dt>         <dd data-trace="warp">…</dd>
       <dt>Through Zero Trust</dt>   <dd data-trace="gateway">…</dd>
@@ -624,6 +527,22 @@ footer .signature small { color: var(--ink-faint); }
       <dt>Edge sliver</dt>          <dd data-trace="sliver">…</dd>
     </dl>
     <p class="dim" id="trace-note">Fetching…</p>
+
+    <h2>Registry record</h2>
+    <p class="lede">Who your IP's address block is registered to, which is often
+    narrower than the network above (a university rather than its upstream ISP).
+    The Worker can't ask: the registries don't speak the post-quantum TLS that
+    Cloudflare requires of it. So your browser asks
+    <code>rdap.arin.net</code> itself, using the address from the Edge Trace, and
+    follows its redirect to RIPE, APNIC, LACNIC or AFRINIC when one of them holds
+    the block. The registry gets your IP and no cookies or referrer.</p>
+    <dl class="field-grid" id="rdap-grid">
+      <dt>Registered to</dt>        <dd data-rdap="owner">…</dd>
+      <dt>Network name</dt>         <dd data-rdap="network">…</dd>
+      <dt>Allocated range</dt>      <dd data-rdap="range">…</dd>
+      <dt>Block registered</dt>     <dd data-rdap="registered">…</dd>
+    </dl>
+    <p class="dim" id="rdap-note">Waiting for the Edge Trace…</p>
 
     <hr>
 
@@ -656,13 +575,15 @@ footer .signature small { color: var(--ink-faint); }
       referrer is this page, so your browser fills that row in from what it sent
       with the page.
       <br><br>
-      Your browser never speaks to a third party. Two requests leave this page
-      after it loads, both to this same origin: the values, and the Edge Trace
-      section's read of <code>/cdn-cgi/trace</code>, because those seven fields
-      are the ones the worker is never told. One call leaves the server: an RDAP
-      lookup to your IP's registry, which the edge caches for 24h so visitors
-      from the same block don't re-hit ARIN. The data above lives for as long as
-      it takes to render, then nothing writes it to storage. View-source if you
+      Three requests leave this page after it loads. Two go to this same
+      origin: the values, and the Edge Trace section's read of
+      <code>/cdn-cgi/trace</code>, because those six fields are the ones the
+      worker is never told. The third goes from your browser to your IP's
+      registry for the Registry record, without cookies or a referrer. Nothing
+      leaves the server: the network owner is the name Cloudflare's edge
+      attaches to your ASN. The data
+      above lives for as long as it takes to render, then nothing writes it to
+      storage. View-source if you
       want, since it's a single JavaScript file you can read end-to-end.
       <br><br>
       <strong>Every script on this page is mine, and that is newer than it
@@ -700,13 +621,12 @@ footer .signature small { color: var(--ink-faint); }
     </footer>
 
 `,
-    // Two scripts. The first fills the Edge Trace section from /cdn-cgi/trace,
-    // the only source for those fields (request.cf never carries them), and the
-    // referrer row from document.referrer, both now and after every island swap.
-    // Failure is reported rather than hidden, because a page whose whole subject
-    // is what a request reveals should not quietly show blanks where it could not
-    // look. The second is lib/island.ts's shared loader, byte-identical on every
-    // page that uses it. build.ts hashes both into script-src (step 7c).
+    // Three scripts. The first fills the referrer row from document.referrer, now
+    // and after every island swap. The second runs src/client/whoareyou.ts, which
+    // fills the Edge Trace from /cdn-cgi/trace (request.cf never carries those
+    // fields) and then the Registry record from the trace's ip=. The third is
+    // lib/island.ts's shared loader, byte-identical on every page that uses it.
+    // build.ts hashes all three into script-src (step 7c).
     scripts: html`${unsafeHtml(`<script>
 (function () {
   // The referrer row. The values request's own Referer is this page, so the
@@ -718,33 +638,9 @@ footer .signature small { color: var(--ink-faint); }
   }
   ref();
   document.addEventListener("island", ref);
-  var grid = document.getElementById("trace-grid");
-  var note = document.getElementById("trace-note");
-  if (!grid || !note || !window.fetch) return;
-  var PRETTY = { plaintext: "no, sent in the clear", encrypted: "yes (ECH)", off: "no", on: "yes", none: "none" };
-  fetch("/cdn-cgi/trace", { cache: "no-store" })
-    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-    .then(function (text) {
-      var kv = {};
-      text.trim().split("\\n").forEach(function (line) {
-        var i = line.indexOf("=");
-        if (i > 0) kv[line.slice(0, i)] = line.slice(i + 1);
-      });
-      var missing = 0;
-      grid.querySelectorAll("[data-trace]").forEach(function (cell) {
-        var raw = kv[cell.getAttribute("data-trace")];
-        if (raw === undefined) { cell.textContent = "not reported"; cell.className = "dim"; missing++; return; }
-        cell.textContent = PRETTY[raw] || raw;
-      });
-      note.textContent = "Read from /cdn-cgi/trace by your browser at " + new Date().toISOString() +
-        (missing ? " (" + missing + " field(s) absent from the response)" : "") + ".";
-    })
-    .catch(function (e) {
-      grid.querySelectorAll("[data-trace]").forEach(function (cell) { cell.textContent = "unavailable"; cell.className = "dim"; });
-      note.textContent = "Could not reach /cdn-cgi/trace (" + e.message + ").";
-    });
 })();
-</script>`)}${islandScript()}`,
+</script>
+<script type="module">import { init } from "/whoareyou.js"; init();</script>`)}${islandScript()}`,
     headers: {
       "x-robots-tag": "noindex",
       "referrer-policy": "strict-origin-when-cross-origin",

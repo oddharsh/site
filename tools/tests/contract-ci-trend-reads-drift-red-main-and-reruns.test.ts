@@ -1,6 +1,7 @@
 // ── ci:trend: a job that got slower, a main that stays red, a job that reruns green ──
-import { assert, test } from "./contract-shared.ts";
-import { FLOOR_S, MIN_RUNS, brokenMain, regressions, rerunFlakes, type Run } from "../ci-trend.ts";
+import { assert, readFileSync, test } from "./contract-shared.ts";
+import { FLOOR_S, MIN_RUNS, brokenMain, regressions, rerunFlakes } from "../ci-trend.ts";
+import type { Run } from "../ci-trend.ts";
 
 // tools/ci-trend.ts judges the Actions API's runs and jobs. These fixtures are
 // that shape, trimmed: a main push every 4 hours, so a 3-day stretch holds 18.
@@ -123,6 +124,17 @@ test("ci:trend: two red main runs in a row name the first one and the last green
     },
   ]);
   assert.deepEqual(brokenMain([mainRun(1, "CI", "failure", 2), mainRun(2, "CI", "success", 1), mainRun(3, "CI", "failure", 3)]), [], "green at the head");
+});
+
+test("ci:trend: its own red streak is no signal, and the workflow still has the name it skips", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/ci-trend.yml", import.meta.url), "utf8");
+  const name = workflow.match(/^name: (.+)$/m)?.[1] ?? "";
+  const streak = (of: string) => [mainRun(1, of, "failure", 2), mainRun(2, of, "failure", 1)];
+  assert.deepEqual(brokenMain(streak(name)), []);
+  assert.deepEqual(
+    brokenMain([...streak(name), ...streak("CI")]).map((b) => b.workflow),
+    ["CI"],
+  );
 });
 
 const rerun = (id: number, conclusion: string, firstFailed: string[]): Run => ({

@@ -31,11 +31,13 @@
 //
 // ── what it does NOT do ───────────────────────────────────────────────────
 // It doesn't gate CI. It needs a Chrome with WebMCP and a reachable origin, the
-// same reasons check-agent.ts and csp-sweep.ts run by hand. Registration
+// same reasons check-agent.ts runs by hand. Registration
 // happens on idle (nav.js loads webmcp.js then), so each page is polled until
 // its catalog stops growing rather than read once.
-import { chromium, type Page } from "playwright-core";
+import { chromium } from "playwright-core";
+import type { Page } from "playwright-core";
 import { readFileSync } from "node:fs";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { diffCatalog, expectedCatalog, lensPageToolNames } from "./lib/webmcp-catalog.ts";
 
@@ -58,7 +60,11 @@ async function siteTools(): Promise<string[]> {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
   });
   const payload = await response.json();
-  return ((payload?.result?.tools ?? []) as Array<{ name: string }>).map((t) => t.name);
+  return asList(asRecord(asRecord(payload)?.result)?.tools).map((tool, i) => {
+    const name = asText(asRecord(tool)?.name);
+    if (name === null) throw new Error(`${ORIGIN}/mcp tools/list: result.tools[${i}].name must be a non-empty string, got ${JSON.stringify(tool)}`);
+    return name;
+  });
 }
 
 async function liveCatalog(page: Page): Promise<string[]> {
@@ -95,7 +101,7 @@ if (controlFailure) {
   process.exit(2);
 }
 
-const site = await siteTools().catch((error) => {
+const site = await siteTools().catch((error: unknown) => {
   console.error(`webmcp:check: ${ORIGIN}/mcp tools/list failed: ${String(error).split("\n")[0]}`);
   process.exit(2);
 });

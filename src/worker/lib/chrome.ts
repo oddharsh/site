@@ -3,7 +3,8 @@
 
 import { DESKTOP_CHROME, DESKTOP_TOP, SECTION_FAVICONS } from "./desktop.ts";
 import { addressBar, taskPane } from "./explorer.ts";
-import { EMPTY, Html, html, unsafeHtml } from "./html.ts";
+import type { Html } from "./html.ts";
+import { EMPTY, html, unsafeHtml } from "./html.ts";
 import { inlineScriptPolicy } from "./inline-csp.ts";
 import { SHELL_PRELOAD_LINK } from "./shell-assets.ts";
 import { twinFor } from "./twins.ts";
@@ -138,6 +139,11 @@ export type LunaPageOptions = {
   /** A menu bar row under the caption, the way Explorer drew File, Edit, View.
    *  The caller supplies only menus it wires up; see renderPhotosPage. */
   menubar?: Html;
+  /** The element the first frame waits for (gotcha 136). A page that streams its
+   *  body names the last one it sends before the wait, and owes the reader a
+   *  layout the rest cannot move: see streamLensShell in lens.ts. The desktop
+   *  then comes before the window, or its taskbar would arrive with the rest. */
+  holdId?: string;
 };
 
 // lunaPage: the one place a worker-rendered page becomes a Luna window. Every
@@ -196,6 +202,7 @@ export function lunaPage({
   closeLabel = closeTitle,
   scripts = EMPTY,
   menubar = EMPTY,
+  holdId,
 }: LunaPageOptions = {}) {
   const documentTitle = title || path || "aadhar.sh";
   const windowTitle = path || title || "aadhar.sh";
@@ -206,7 +213,7 @@ export function lunaPage({
   // Only for a page that takes indexing at all: a canonical on a noindex page
   // asks a crawler to index the URL the robots tag just told it to drop.
   const linkCanonical = route && !/\bnoindex\b/.test(robots) ? html`\n<link rel="canonical" href="https://aadhar.sh${route}">` : EMPTY;
-  const scriptHtml = html`${scripts}\n<script src="/nav.js" defer></script>`;
+  const scriptHtml = html`${scripts}\n<script type="module" src="/nav.js"></script>`;
   // Back/Forward ship in the HTML so the caption has its final geometry at first
   // paint (tools/photos/gen-desktop-partial.ts, HISTNAV_HTML, says what
   // injecting it cost).
@@ -243,16 +250,17 @@ ${unsafeHtml(xpChromeCss())}
 ${unsafeHtml(css || "")}
 </style>
 <link rel="stylesheet" href="/luna.css">
+<link rel="expect" href="#${holdId ?? "axp-icons"}" blocking="render">
 </head>
 <body>
-${unsafeHtml(DESKTOP_TOP)}
+${unsafeHtml(DESKTOP_TOP + (holdId ? DESKTOP_CHROME : ""))}
 <div class="window${windowClass ? " " + windowClass : ""}"${windowAttrs === EMPTY ? EMPTY : html` ${windowAttrs}`}>
   ${titleBar({ caption: windowTitle, titleClass, histnav, closeHref, closeTitle, closeLabel })}${menubar}${addressHtml}
   ${paneHtml}<main id="main" class="content${contentClass ? " " + contentClass : ""}">
 ${body}
   </main>
 </div>
-${unsafeHtml(DESKTOP_CHROME)}
+${unsafeHtml(holdId ? "" : DESKTOP_CHROME)}
 ${scriptHtml}
 </body>
 </html>`;

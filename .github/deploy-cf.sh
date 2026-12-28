@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Every Worker's Workers Builds wrapper (wrangler's went on 2026-12-26). For the
+# site: stage the build (step 9 bundles the Worker), lay it out
+# as the Build Output tree, then run the PINNED cf on that tree with --prebuilt. The
+# arguments are cf's and stay in the dashboard string, which config/infra.json
+# records for tools/check-infra.ts:
+#
+#   bash .github/deploy-cf.sh workers versions create   # branch builds
+#   bash .github/deploy-cf.sh deploy --provision=false  # production
+#
+# Auxiliary Workers name their directory in WORKER_DIR. build-output.ts
+# bundles the Worker with the site's
+# bundler and writes its tree there, and cf publishes that with --prebuilt.
+#
+# The image cannot bootstrap a canary bun, so with SKIP_DEPENDENCY_INSTALL set this
+# installs the pinned one through the shared installer and lays out
+# node_modules itself.
+#
+# Nothing creates a Cloudflare resource on this path, though `cf workers
+# versions create` cannot be told so (gotcha 50): tools/lib/build-output.ts
+# refuses to write a tree that leaves cf anything to provision.
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+  echo "deploy-cf.sh: refusing to run cf with no arguments" >&2
+  exit 2
+fi
+
+# An auxiliary Worker's trigger only deploys, and `cf deploy` is the cf
+# command whose provisioning can be turned off (gotcha 50). So with WORKER_DIR
+# set, anything but `deploy ... --provision=false` fails here, before the install.
+if [ -n "${WORKER_DIR:-}" ] && { [ "$1" != deploy ] || [[ " $* " != *" --provision=false "* ]]; }; then
+  echo "deploy-cf.sh: WORKER_DIR=$WORKER_DIR runs only \`deploy --provision=false\`; got: $*" >&2
+  exit 2
+fi
+
+if [ -n "${SKIP_DEPENDENCY_INSTALL:-}" ]; then
+  bundir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/aadhar-sh-bun"
+  mkdir -p "$bundir"
+  bash .github/install-bun.sh "$bundir"
+  export PATH="$bundir:$PATH"
+  echo "deploy-cf.sh: SKIP_DEPENDENCY_INSTALL is set; bun install --frozen-lockfile under $(bun --version) ($(bun --revision))"
+  bun install --frozen-lockfile
+fi
+
+# The ENTRY FILE, never a registry fetcher (gotcha 29), so the one path that
+# publishes production runs the cf bun.lock pins. bun ignores its node shebang
+# (gotcha 38).
+entry=node_modules/cf/bin/cf
+if [ ! -f "$entry" ]; then
+  echo "deploy-cf.sh: $entry is missing; the install step did not complete" >&2
+  exit 1
+fi
+
+# An auxiliary Worker names its directory in WORKER_DIR, a
+# build variable on its own trigger. build-output.ts bundles it from source and
+# writes <dir>/.cloudflare/output/v1/, and cf runs from that directory, where it
+# reads the tree. None of the site's build below applies.
+if [ -n "${WORKER_DIR:-}" ]; then
+  if [ -n "${SKIP_DEPENDENCY_INSTALL:-}" ] && [ -f "$WORKER_DIR/bun.lock" ]; then
+    (cd "$WORKER_DIR" && bun install --frozen-lockfile)
+  fi
+  bun tools/lib/build-output.ts "$WORKER_DIR"
+  entry="$PWD/$entry"
+  cd "$WORKER_DIR"
+  echo "deploy-cf.sh: running $entry in $WORKER_DIR under bun $(bun --version)"
+  exec bun "$entry" "$@" --prebuilt
+fi
+
+# BUILD_COMMAND in tools/lib/site-config.ts; BUILD_CACHE=0 means anything this
+# publishes is built cold. contract-the-build-cache-returns-what-the-encoder-would checks the two match.
+BUILD_CACHE=0 bun tools/build.ts
+bun tools/lib/build-output.ts
+echo "deploy-cf.sh: running $entry under bun $(bun --version)"
+exec bun "$entry" "$@" --prebuilt

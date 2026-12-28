@@ -10,6 +10,7 @@
 //   bun run deploy:promote --rollback    # 100% back to the release before the serving one
 //   bun run deploy:promote --rollback --dry-run   # name that release, move nothing
 //   bun run deploy:promote --status      # what is serving right now, and nothing else
+//   bun run deploy:plan [any flags above]   # the same with --dry-run forced: what an agent may run
 //
 // WHERE IT SITS. Since 2026-09-28 (#1002) the production deploy_command is
 // `wrangler deploy`, which moves 100% of traffic at once (config/infra.json,
@@ -21,8 +22,8 @@
 //
 // WHAT IT ACTUALLY CHECKS BETWEEN STEPS. It polls /whoareyou.json, which reports
 // the serving version per request (src/worker/whoareyou.ts explains why that
-// route and not /updates.json: both versions read the same D1 changelog, so
-// the changelog cannot tell them apart). TWO PROBES run per step and they
+// route and not /updates.json: that one names its version but no
+// commit). TWO PROBES run per step and they
 // answer different questions, which is why neither replaces the other:
 //
 //   1. THE PINNED PROBE (probePinned). 12 requests carrying
@@ -354,7 +355,10 @@ function die(message: string): never {
   process.exit(1);
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms) =>
+  new Promise((r) => {
+    setTimeout(r, ms);
+  });
 
 const active = await currentDeployment();
 const activeIds = active.map((v) => `${v.id.slice(0, 8)} @ ${v.pct}%`).join(", ");

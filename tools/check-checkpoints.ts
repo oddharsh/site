@@ -67,9 +67,7 @@ try {
   live = await d1Rows(D1["aadhar-restore"], QUERY);
 } catch (e) {
   // An unreachable D1 is an availability problem, not drift. Say so and do not
-  // fail over someone else's outage or a missing local login. A first run can
-  // land here too: `bun x cf@<pin>` prints its install to stderr, and that is
-  // what this message then quotes.
+  // fail over someone else's outage or a missing local login.
   console.error(`checkpoints: could not read D1 (${String(e.message || e).slice(0, 120)})`);
   console.error("  this is an availability problem, not drift: not failing");
   process.exit(RECORD ? 1 : 0);
@@ -89,7 +87,7 @@ try {
   fail(`${PROJECTION} is missing or unparseable: run bun run checkpoints:sync`);
 }
 
-const byVnum = (rows): Map<number, any> => new Map(rows.map((r) => [r.vnum, r]));
+const byVnum = <R extends { vnum: number }>(rows: R[]) => new Map(rows.map((r) => [r.vnum, r] as const));
 const c = byVnum(committed),
   l = byVnum(live);
 const liveMax = live.length ? Math.max(...l.keys()) : 0;

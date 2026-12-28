@@ -4,32 +4,22 @@
 // The verdicts and why each rule exists are in lib/observe-signals.ts; the
 // planted-fault half and the cost of each link are in docs/OBSERVABILITY-DRILL.md.
 //
-// CREDENTIALS. Two logins, because neither reads everything (measured
-// 2026-10-30). The cf CLI's login (`bun run cf auth login`, lib/cf.ts) reads
-// the SQL API's logs.workersLogs, logs.traces and Analytics Engine datasets,
-// the Issues list and the Issues automations. The wrangler login answers 403
-// "Authorization error" on every logs.* dataset, since no wrangler OAuth scope
-// grants observability reads. cf has no GraphQL command, so invocations still
-// come from GraphQL with CLOUDFLARE_API_TOKEN, or the wrangler login when that
-// is unset. A refused read prints UNREADABLE with the reason rather than
+// CREDENTIALS. One login, the cf CLI's (`bun run cf auth login`, lib/cf.ts).
+// It reads the SQL API's logs.workersLogs, logs.traces and Analytics Engine
+// datasets, the Issues list and the Issues automations; the wrangler login
+// answered 403 on every logs.* dataset (measured 2026-10-30). cf has no GraphQL
+// command, so invocations come from a GraphQL fetch with apiToken(), which the
+// same login reads (36885 invocations either way over 3 days, 2026-12-18).
+// A refused read prints UNREADABLE with the reason rather than
 // SILENT, so a missing scope never reads as a quiet week. CI's site-ci-read
 // token carries no Analytics or observability read (config/infra.json), which
 // is why this is a workstation tool and not a validate step.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { CF_ACCOUNT, cf } from "./lib/cf.ts";
+import { analyticsRows, apiToken, CF_ACCOUNT, cf } from "./lib/cf.ts";
 import { redactCredentials } from "./lib/redact.ts";
-import { wranglerCommand } from "./lib/wrangler-bin.ts";
-import {
-  CADENCE_FRESH_HOURS,
-  LEDGER_FRESH_HOURS,
-  verdicts,
-  type Automation,
-  type Policy,
-  type Reading,
-  type Route,
-  type Webhook,
-} from "./lib/observe-signals.ts";
+import { CADENCE_FRESH_HOURS, LEDGER_FRESH_HOURS, verdicts } from "./lib/observe-signals.ts";
+import type { Automation, Ingest, Policy, Reading, Route, Starts, Webhook } from "./lib/observe-signals.ts";
 
 const exec = promisify(execFile);
 const SCRIPT = "aadhar-sh";
@@ -47,12 +37,6 @@ if (!Number.isInteger(days) || days < 1 || days > 30) {
 }
 const now = new Date();
 const since = new Date(now.getTime() - days * 86400_000);
-
-async function token(): Promise<string> {
-  if (process.env.CLOUDFLARE_API_TOKEN) return process.env.CLOUDFLARE_API_TOKEN;
-  const { stdout } = await exec(...wranglerCommand(["auth", "token", "--json"]));
-  return JSON.parse(stdout).token;
-}
 
 const unreadable = (e: unknown): Reading => ({ kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) });
 
@@ -76,14 +60,57 @@ async function post(bearer: string, path: string, body: unknown) {
 async function sqlCount(from: string, time: string, where: string, recentHours?: number): Promise<Reading> {
   const count = async (interval: string) => {
     const query = `SELECT COUNT(*) AS n FROM ${from} WHERE ${time} >= NOW() - INTERVAL ${interval}${where ? ` AND ${where}` : ""}`;
-    const { data } = await cf(["analytics", "sql", "post", "--scope-account-tag", CF_ACCOUNT, "--query", query]);
-    return Number(data?.[0]?.n ?? 0);
+    const rows = await analyticsRows(query);
+    return Number(rows[0]?.n ?? 0);
   };
   try {
     const [n, recent] = await Promise.all([count(`'${days}' DAY`), recentHours === undefined ? undefined : count(`'${recentHours}' HOUR`)]);
     return { kind: "read", count: n, last: null, recent };
   } catch (e) {
     return unreadable(e);
+  }
+}
+
+// The busiest day's ingestion in bytes, across the whole account, because the
+// Free allowance is per account. Both datasets carry `eventSizeBytes`, and SUM
+// is already sample-weighted like COUNT: multiplying by the rows'
+// `sampleInterval` (10 on every row read 2026-11-28) counts the weight twice
+// and reads 10x high. Checked that day against GraphQL: 14,044 invocations
+// against 24,320 log lines, where the doubled sum implied 243,200. Issues adds
+// nothing here: logs.issues reported `eventSizeBytes` 0 on all 279 of its rows.
+async function ingest(): Promise<Ingest> {
+  const perDay = async (from: string, time: string) => {
+    const query = `SELECT toDate(${time}) AS d, SUM(eventSizeBytes) AS bytes FROM ${from} WHERE ${time} >= NOW() - INTERVAL '${days}' DAY GROUP BY d ORDER BY d LIMIT 100`;
+    const rows: { d: string; bytes: number }[] = await analyticsRows(query);
+    return rows;
+  };
+  try {
+    const [logRows, spanRows] = await Promise.all([perDay("logs.workersLogs", "timestamp"), perDay("logs.traces", "startTime")]);
+    const byDay = new Map<string, number>();
+    for (const row of [...logRows, ...spanRows]) byDay.set(row.d, (byDay.get(row.d) ?? 0) + Number(row.bytes));
+    let peak = { peakBytes: 0, peakDay: "none" };
+    for (const [day, bytes] of byDay) if (bytes > peak.peakBytes) peak = { peakBytes: bytes, peakDay: day };
+    return { kind: "read", ...peak };
+  } catch (e) {
+    return { kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+// Cold starts and GC in one read of the fetches (crons and RPC are left out, so
+// the share is of visitors' requests). `startupCpuTimeUs` is 0 on a warm
+// isolate, so the median weights those 0. The dialect refuses `quantile` and
+// `APPROX_QUANTILE`. The window stops at 14 days because a longer one is not
+// repeatable: on 2026-12-26 this query over 30 days answered 231,833 fetches
+// and then 343,830, the short answer missing everything before 12-07. Over 14
+// days, 7 variants of it agreed within 4 fetches of 144,846.
+async function starts(): Promise<Starts> {
+  const window = Math.min(days, 14);
+  const query = `SELECT COUNT(*) AS requests, countIf(startupCpuTimeUs > 0) AS cold, quantileExactWeighted(0.5)(startupCpuTimeUs, CASE WHEN startupCpuTimeUs > 0 THEN sampleInterval ELSE 0 END) AS p50, AVG(gcTimeUs) AS gc FROM events.workersInvocations WHERE scriptName = '${SCRIPT}' AND invocationType = 'fetch' AND timestamp >= NOW() - INTERVAL '${window}' DAY`;
+  try {
+    const [row] = await analyticsRows(query);
+    return { kind: "read", days: window, requests: Number(row.requests), cold: Number(row.cold), medianStartupUs: Number(row.p50), meanGcUs: Number(row.gc) };
+  } catch (e) {
+    return { kind: "unreadable", reason: redactCredentials(e instanceof Error ? e.message : String(e)) };
   }
 }
 
@@ -94,7 +121,7 @@ async function sqlCount(from: string, time: string, where: string, recentHours?:
 // lifetime, so this counts issues, and `last` is the newest occurrence.
 async function exceptionIssues(): Promise<Reading> {
   try {
-    const list: { lastObserved: number }[] = await cf(["observability", "issues", "list", "--service", SCRIPT, "--type", "exception", "--per-page", "100"]);
+    const list: { lastObserved: number }[] = await cf(["o11y", "issues", "list", "--service", SCRIPT, "--type", "exception", "--per-page", "100"]);
     const seen = list.filter((i) => i.lastObserved >= since.getTime());
     const newest = Math.max(...seen.map((i) => i.lastObserved));
     return { kind: "read", count: seen.length, last: seen.length ? new Date(newest).toISOString() : null };
@@ -111,7 +138,7 @@ async function exceptionIssues(): Promise<Reading> {
 async function route(): Promise<Route> {
   try {
     const [{ automations }, policies, webhooks]: [{ automations: Automation[] }, Policy[], Webhook[]] = await Promise.all([
-      cf(["observability", "issues", "automations", "list"]),
+      cf(["o11y", "issues", "automations", "list"]),
       cf(["alerting", "policies", "list"]),
       cf(["alerting", "destinations", "webhooks", "list"]),
     ]);
@@ -175,8 +202,8 @@ async function github(): Promise<Reading> {
   }
 }
 
-const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh] = await Promise.all([
-  token().then(invocations, (e) => ({ invocations: unreadable(e), exceptions: unreadable(e) })),
+const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh, ingested, started] = await Promise.all([
+  apiToken().then(invocations, (e: unknown) => ({ invocations: unreadable(e), exceptions: unreadable(e) })),
   sqlCount("logs.workersLogs", "timestamp", `scriptName = '${SCRIPT}'`),
   exceptionIssues(),
   route(),
@@ -184,9 +211,11 @@ const [inv, logs, issues, routes, spans, perfProbe, botLedger, gh] = await Promi
   sqlCount("events.analyticsEngine.aadhar_perf_probe", "timestamp", "", CADENCE_FRESH_HOURS),
   sqlCount("events.analyticsEngine.aadhar_bot_ledger", "timestamp", "", LEDGER_FRESH_HOURS),
   github(),
+  ingest(),
+  starts(),
 ]);
 
-const rows = verdicts({ days, ...inv, logs, issues, route: routes, github: gh, spans, perfProbe, botLedger });
+const rows = verdicts({ days, ...inv, logs, issues, route: routes, github: gh, spans, perfProbe, botLedger, ingest: ingested, starts: started });
 const width = Math.max(...rows.map((r) => r.signal.length));
 console.log(`observe:check, last ${days} days to ${now.toISOString()}`);
 for (const r of rows) console.log(`  ${r.verdict.padEnd(10)} ${r.signal.padEnd(width)}  ${r.detail}`);

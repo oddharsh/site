@@ -167,11 +167,13 @@ export function variesOnAccept(vary) {
 // freshness. Read as tokens for the same reason Vary is: "private" inside a
 // quoted no-cache field list is not the directive.
 export function sharedStorable(cacheControl) {
-  const directives = String(cacheControl || "")
-    .toLowerCase()
-    .split(",")
-    .map((d) => d.trim().split("=")[0].trim());
-  return !directives.includes("no-store") && !directives.includes("private");
+  const directives = new Set(
+    String(cacheControl || "")
+      .toLowerCase()
+      .split(",")
+      .map((d) => d.trim().split("=")[0].trim()),
+  );
+  return !directives.has("no-store") && !directives.has("private");
 }
 
 // Vary is a claim every variant has to make, and the public checklist reads it
@@ -185,7 +187,7 @@ export function sharedStorable(cacheControl) {
 // Only 2xx responses count, since those are the representations a cache keeps,
 // and only ones a shared cache may store, since a no-store copy with a bare Vary
 // is never anybody else's answer. One representation in total owes Vary nothing.
-type ProbeRow = [string, { ok: boolean; status?: number; contentType?: string; vary?: string; cacheControl?: string; error?: string }];
+export type ProbeRow = [string, { ok: boolean; status?: number; contentType?: string; vary?: string; cacheControl?: string; error?: string }];
 export function varyEveryVariant(rows: ProbeRow[]): Check {
   const variants = rows.filter(([, r]) => r?.ok && (r.status ?? 0) >= 200 && (r.status ?? 0) < 300);
   const types = new Set<string>(variants.map(([, r]) => mediaType(r.contentType)));
@@ -225,9 +227,9 @@ export function markdownAlternate(linkHeader, html) {
   const fromHeader = String(linkHeader || "")
     .split(/,(?=\s*<)/)
     .map((part) => {
-      const url = part.match(/<([^>]*)>/);
+      const url = part.match(/^[^<]*<([^>]*)>/);
       if (!url) return null;
-      if (!/rel\s*=\s*"?[^";]*\balternate\b/i.test(part)) return null;
+      if (!/rel\s*=(?:\s*")?[^";]*\balternate\b/i.test(part)) return null;
       if (!/type\s*=\s*"?text\/(x-)?markdown/i.test(part)) return null;
       return url[1];
     })
@@ -236,7 +238,7 @@ export function markdownAlternate(linkHeader, html) {
 
   const tag = String(html || "").match(/<link\b[^>]*>/gi) || [];
   for (const t of tag) {
-    if (!/rel\s*=\s*["']?[^"';>]*\balternate\b/i.test(t)) continue;
+    if (!/rel\s*=(?:\s*["'])?[^"';>]*\balternate\b/i.test(t)) continue;
     if (!/type\s*=\s*["']?text\/(x-)?markdown/i.test(t)) continue;
     const href = t.match(/href\s*=\s*["']([^"']+)["']/i) || t.match(/href\s*=\s*([^\s>]+)/i);
     if (href) return { href: href[1], where: "<link> element" };
@@ -280,8 +282,9 @@ async function readCounting(res, keepBytes, maxBytes) {
   return { bytes, head: head.slice(0, keepBytes), truncated };
 }
 
-async function probeOnce(targetUrl, env, accept) {
-  const deadline = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+async function probeOnce(targetUrl, env, accept, parentSignal?: AbortSignal) {
+  if (parentSignal?.aborted) return { ok: false, accept, error: "aborted" };
+  const deadline = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) : AbortSignal.timeout(PROBE_TIMEOUT_MS);
   try {
     const res = await lensFetch(targetUrl, env, deadline, accept, FAN_OUT);
     const body = await readCounting(res, BODY_SAMPLE, MAX_BODY_BYTES);
@@ -311,7 +314,7 @@ const LENS_MARKDOWN = defineLens({
   budget: "markdown",
   targets: (params: URLSearchParams) => params.get("url") || "",
   cache: { prefix: "lens:md:", ttl: MARKDOWN_CACHE_SECONDS },
-  run: async ({ target, env, span: s }) => {
+  run: async ({ target, env, request, span: s }) => {
     const host = new URL(target).hostname;
 
     const { probes, agentProbe } = probePlan();
@@ -319,7 +322,7 @@ const LENS_MARKDOWN = defineLens({
     // This is the same ceiling the representation vault uses for comparing one
     // origin: enough overlap to remove idle network time, still small enough that
     // a refusal is evidence about negotiation rather than our own load pattern.
-    const results = await mapWithConcurrency(probes, 2, (p) => probeOnce(target, env, p.accept));
+    const results = await mapWithConcurrency(probes, 2, (p) => probeOnce(target, env, p.accept, request?.signal));
     const byId = new Map();
     for (let i = 0; i < probes.length; i++) byId.set(probes[i].id, results[i]);
 

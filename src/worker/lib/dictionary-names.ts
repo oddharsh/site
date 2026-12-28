@@ -13,13 +13,14 @@
 //
 //   /a/<base>.<hash8>.<ext>             a content-hashed shell asset
 //   /a/page-family.<hash8>.dict         the site-page family dictionary
-//   /ad/<base>.<hash8>.<tag16>.dcz      a shell asset's delta against one dictionary
-//   /pd/<slug>.<tag16>.dcz              a page's delta against one dictionary
+//   /ad/<base>.<hash8>.<tag64>.dcz      a shell asset's delta against one dictionary
+//   /ad/page-family.<hash8>.<tag64>.dcz the family dictionary's delta against an older one
+//   /pd/<slug>.<tag64>.dcz              a page's delta against one dictionary
 //   <slug>.<tag16>.html.br              a committed page snapshot (src/dict/p-dict)
 //
-// hash8 is the first 8 hex of a SHA-256 over the asset's own bytes. tag16 is
-// the first 16 hex of a SHA-256 over the DICTIONARY's bytes, which is what a
-// browser sends back in Available-Dictionary. slug is the page's asset path
+// hash8 is the first 8 hex of a SHA-256 over the asset's own bytes. Delta names
+// use the full dictionary SHA-256 sent in Available-Dictionary. Committed page
+// snapshots retain their historical 16-hex names. slug is the page's asset path
 // with `.html` dropped and every `/` folded to `__`, so it stays one filename
 // segment.
 //
@@ -27,7 +28,7 @@
 // build and the contract suite all load the same file (docs/GOTCHAS.md gotcha 16).
 // The zstd ENCODER needs node:zlib and lives in tools/lib/dcz.ts.
 
-export const TAG_HEX = 16;
+export const TAG_HEX = 64;
 
 const hexOf = (bytes: Uint8Array, count: number): string => {
   let out = "";
@@ -84,7 +85,7 @@ export function parseFamilyDictionary(name: string): string | null {
   return name.match(FAMILY_DICTIONARY)?.[1] ?? null;
 }
 
-const SHELL_DELTA = /^(.+)\.([0-9a-f]{8})\.([0-9a-f]{16})\.dcz$/;
+const SHELL_DELTA = /^(.+)\.([0-9a-f]{8})\.([0-9a-f]{64})\.dcz$/;
 
 // The file under /ad/ holding `asset` encoded against the dictionary `tag` names.
 // The extension is deliberately absent: a base never ships under two types.
@@ -103,12 +104,23 @@ export function shellDeltaPath(pathname: string, tag: string): string | null {
   return asset ? `/ad/${shellDeltaName(asset, tag)}` : null;
 }
 
+// The family dictionary's delta against an older family dictionary a browser holds:
+// the shell grammar with `page-family` as the base, so /ad/ keeps one name shape.
+export const familyDeltaName = (hash8: string, tag: string): string => shellDeltaName({ base: "page-family", hash8 }, tag);
+
+// The reader's half: /a/page-family.<hash8>.dict -> /ad/page-family.<hash8>.<tag>.dcz.
+export function familyDeltaPath(pathname: string, tag: string): string | null {
+  if (!pathname.startsWith("/a/")) return null;
+  const hash8 = parseFamilyDictionary(pathname.slice("/a/".length));
+  return hash8 ? `/ad/${familyDeltaName(hash8, tag)}` : null;
+}
+
 // slug: the asset path with separators folded, so it survives as one filename
 // segment. `garage/index.html` -> `garage__index`; an extensionless stem
 // (`garage/index`) gives the same answer, which is what lets the Worker call it.
 export const pageSlug = (assetPath: string): string => assetPath.replace(/\.html$/, "").replace(/\//g, "__");
 
-const PAGE_DELTA = /^(.+)\.([0-9a-f]{16})\.dcz$/;
+const PAGE_DELTA = /^(.+)\.([0-9a-f]{64})\.dcz$/;
 const PAGE_SNAPSHOT = /^(.+)\.([0-9a-f]{16})\.html\.br$/;
 
 export const pageDeltaName = (slug: string, tag: string): string => `${slug}.${tag}.dcz`;
@@ -120,7 +132,7 @@ export function parsePageDelta(name: string): { slug: string; tag: string } | nu
 
 // A page snapshot in src/dict/p-dict: the bytes production served, brotli'd,
 // named by the tag a browser holding them would send.
-export const pageSnapshotName = (slug: string, tag: string): string => `${slug}.${tag}.html.br`;
+export const pageSnapshotName = (slug: string, tag: string): string => `${slug}.${tag.slice(0, 16)}.html.br`;
 
 export function parsePageSnapshot(name: string): { slug: string; tag: string; name: string } | null {
   const m = name.match(PAGE_SNAPSHOT);
@@ -135,7 +147,7 @@ export function parsePageSnapshot(name: string): { slug: string; tag: string; na
 //
 // Direct name first, so a sub-page still costs one lookup and only an index
 // pays for the second. `rel` is the request path with its slashes trimmed
-// (`garage`, `garage/pretext`), and `index` for the root.
+// (`garage`, `garage/resample`), and `index` for the root.
 export function pageDeltaPaths(rel: string, tag: string): string[] {
   return [rel, `${rel}/index`].map((stem) => `/pd/${pageDeltaName(pageSlug(stem), tag)}`);
 }
@@ -163,12 +175,12 @@ export function dczHeader(digest: Uint8Array): Uint8Array {
   return header;
 }
 
-export function parseDcz<T extends Uint8Array>(bytes: T): { digest: T; frame: T } | null {
+export function parseDcz(bytes: Uint8Array): { digest: Uint8Array; frame: Uint8Array } | null {
   if (bytes.length < DCZ_HEADER_BYTES) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(0, true) !== DCZ_MAGIC || view.getUint32(4, true) !== DCZ_DIGEST_BYTES) return null;
   return {
-    digest: bytes.subarray(8, DCZ_HEADER_BYTES) as T,
-    frame: bytes.subarray(DCZ_HEADER_BYTES) as T,
+    digest: bytes.subarray(8, DCZ_HEADER_BYTES),
+    frame: bytes.subarray(DCZ_HEADER_BYTES),
   };
 }

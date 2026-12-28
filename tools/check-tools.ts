@@ -51,12 +51,11 @@ if (tools.length === 0) {
 
 const byBin = new Map(tools.map((t) => [t.bin, t]));
 const declaredBins = new Set(byBin.keys());
-const declaredInstalls = new Set(tools.map((t) => t.install).filter(Boolean)) as Set<string>;
+const declaredInstalls = new Set(tools.map((t) => t.install).filter(Boolean));
 
-// These prerequisites already have canonical repository pins and checks:
-// .node-version (contract-the-node-pin-is-declared-once) and package.json
-// (check-wrangler.ts). Do not duplicate them in the system-tool declaration.
-const REPO_PINNED = new Set(["node", "wrangler"]);
+// node already has a canonical pin and check: .node-version
+// (contract-the-node-pin-is-declared-once). Don't declare it again here.
+const REPO_PINNED = new Set(["node"]);
 
 // ── the shell corpus ─────────────────────────────────────────────────────────
 // Git owns the census at every depth, including the nested AVIF builder but
@@ -95,12 +94,14 @@ for (const tool of tools) {
 // cannot see these, because the name only exists as a loop word. That blind spot
 // is gotcha 29's, in a different costume.
 let guardLists = 0;
-const guardPattern = /^[ \t]*for[ \t]+(\w+)[ \t]+in[ \t]+([^;\n]+);?[ \t]*(?:do)?[ \t]*$/gm;
+const guardPattern = /^[ \t]*for[ \t]+(\w+)[ \t]+in[ \t]+([^;\n \t][^;\n]*|[ \t])(?:;[ \t]*(?:do[ \t]*)?)?$/gm;
 for (const [rel, text] of source) {
   for (const match of text.matchAll(guardPattern)) {
     const [, variable, wordsRaw] = match;
     // Only a loop whose body probes the loop variable is a precondition guard.
-    const after = text.slice(match.index, match.index + 400);
+    // `substring`, because unicorn/prefer-set-has reads `.slice()` as an array
+    // and its autofix turned this string into a Set of characters (2026-11-20).
+    const after = text.substring(match.index, match.index + 400);
     if (!after.includes(`command -v "$${variable}"`) && !after.includes(`-x "$${variable}"`)) continue;
     guardLists += 1;
     for (const word of wordsRaw.trim().split(/\s+/)) {
@@ -163,11 +164,11 @@ if (brewHints < FLOOR_BREW_HINTS) {
 //
 // The whole reason this file exists is that a prerequisite can be real and
 // undocumented. Asserting the docs mention it is what keeps that from recurring.
-const DOCS = ["CLAUDE.md", "docs/MAINTENANCE.md"];
+const DOCS = ["docs/MAINTENANCE.md"];
 const docText = (await Promise.all(DOCS.map((d) => readFile(path.join(ROOT, d), "utf8")))).join("\n");
 for (const tool of tools) {
   if (!docText.includes(tool.bin)) {
-    errors.push(`neither ${DOCS.join(" nor ")} mentions \`${tool.bin}\`; an undocumented prerequisite is the bug this check exists for`);
+    errors.push(`${DOCS.join(" and ")} never mentions \`${tool.bin}\`; an undocumented prerequisite is the bug this check exists for`);
   }
 }
 
@@ -232,7 +233,9 @@ async function present(tool: Tool): Promise<string | null> {
     try {
       await access(candidate, fsConstants.X_OK);
       return candidate;
-    } catch {}
+    } catch {
+      // Not executable at this path; try the next candidate.
+    }
   }
   return null;
 }

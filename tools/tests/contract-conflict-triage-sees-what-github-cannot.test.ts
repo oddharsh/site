@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT, assert, test } from "./contract-shared.ts";
-import { HEAVY_HUNK, gradeHunk, parseHunks, renderHtml } from "../conflict-triage.ts";
+import { HEAVY_HUNK, gradeHunk, parseHunks, parsePrMeta, renderHtml } from "../conflict-triage.ts";
+import type { Report } from "../conflict-triage.ts";
 
 // tools/conflict-triage.ts answers "can this conflict go through GitHub's web
 // editor". The fixture carries one conflict of each kind that matters, merged
@@ -245,7 +246,7 @@ test("the three-way view escapes every side and every note", () => {
   // Hunk text is file content and notes are model-written, so neither may
   // reach the page as markup.
 
-  const report: import("../conflict-triage.ts").Report = {
+  const report: Report = {
     label: "fixture",
     base: "main",
     head: "f".repeat(40),
@@ -288,4 +289,31 @@ test("the three-way view escapes every side and every note", () => {
   assert.ok(!page.includes("<i>keep"), "note escaped");
   assert.ok(page.includes("<code>&lt;script&gt;</code>"), "backticks still render as code");
   assert.ok(page.includes('href="https://github.com/o/r/pull/12"'), "the PR is linked");
+});
+
+// PRs are read over REST because cloud sessions refuse GraphQL (`gh pr view`
+// exited 2 there on 2026-12-26). REST nests the refs and spells `mergeable` as
+// true/false/null, and the rest of the tool compares GraphQL's names.
+test("a REST pull request parses into the fields triage compares", () => {
+  const rest = (mergeable) => ({
+    number: 2379,
+    title: "settings: narrow a rule",
+    html_url: "https://github.com/o/r/pull/2379",
+    head: { ref: "claude/x", sha: "7a4755f26b0118304f35b384458a58cd94ae4a97" },
+    base: { ref: "main", sha: "06260b1040efa7de8ad0bf3a1729a4111bd77922" },
+    mergeable,
+  });
+  assert.deepEqual(parsePrMeta(rest(true), "pulls/2379"), {
+    number: 2379,
+    title: "settings: narrow a rule",
+    url: "https://github.com/o/r/pull/2379",
+    headRefName: "claude/x",
+    headRefOid: "7a4755f26b0118304f35b384458a58cd94ae4a97",
+    baseRefName: "main",
+    mergeable: "MERGEABLE",
+  });
+  assert.equal(parsePrMeta(rest(false), "pulls/2379").mergeable, "CONFLICTING");
+  assert.equal(parsePrMeta(rest(null), "pulls/2379").mergeable, "UNKNOWN");
+  assert.throws(() => parsePrMeta(rest(undefined), "pulls/2379"), /pulls\/2379\.mergeable must be true, false or null/);
+  assert.throws(() => parsePrMeta({ ...rest(true), head: { ref: "claude/x" } }, "pulls/2379"), /pulls\/2379\.head\.sha must be a non-empty string/);
 });

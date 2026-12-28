@@ -1,7 +1,7 @@
 // What a person does, read from their Luma bio by Clef.
 //
 // The roster ranks people by ROLE_TIERS (serendipity.ts), a seniority regex
-// that tools/serendipity-role-baseline.ts measured on 2026-09-23 at 64% recall
+// that the role baseline (`git show e7b9e2fb:tools/serendipity-role-baseline.ts`) measured on 2026-09-23 at 64% recall
 // and about 90% precision on a held-out hand-labelled sample. Of its 15
 // held-out misses, 9 were job functions no tier names (growth, BD, sales, GTM).
 // A regex grows one phrasing at a time; a decision model reads "Growth @ Corgi"
@@ -22,8 +22,9 @@
 // cron's role pass (classifyRoles in serendipity.ts) uses env.AI through
 // askRole and stores one answer per bio, which attendeeScore ranks by.
 
-import { readChoice } from "./event-tags.ts";
-import { runClef, type ClefEnv, type ClefModel } from "../src/worker/lib/clef.ts";
+import { labelsOf, readChoice } from "./event-tags.ts";
+import { runClef } from "../src/worker/lib/clef.ts";
+import type { ClefEnv, ClefModel } from "../src/worker/lib/clef.ts";
 
 // "clef" for the reason event-tags.ts gives: classification quality over
 // latency, and this runs on a cron. A bio is short enough that flash's speed
@@ -52,7 +53,7 @@ export const ROLE_CRITERIA = Object.freeze({
 });
 
 export type RoleLabel = keyof typeof ROLE_CRITERIA;
-export const ROLE_LABELS = Object.freeze(Object.keys(ROLE_CRITERIA)) as readonly RoleLabel[];
+export const ROLE_LABELS = labelsOf(ROLE_CRITERIA);
 
 // bio_short is short by name, but nothing enforces it. The cap is the event
 // tagger's argument (distraction, not room) at a bio's scale.
@@ -107,3 +108,5 @@ export async function askRole(request: ReturnType<typeof buildRoleRequest>, env:
 // 2026-10-31 the best one was none.
 export const ATTENDEE_ROLES_DDL =
   "CREATE TABLE IF NOT EXISTS attendee_roles (attendee_id TEXT PRIMARY KEY REFERENCES attendees(id), role TEXT NOT NULL, confidence REAL NOT NULL, probabilities TEXT, model TEXT NOT NULL, input_hash TEXT NOT NULL, classified_at TEXT NOT NULL DEFAULT (datetime('now')))";
+// The bio pass reads its oldest answers first (askOwedBios). Migration 0006.
+export const ATTENDEE_ROLES_STAMP_DDL = "CREATE INDEX IF NOT EXISTS idx_attendee_roles_stamp ON attendee_roles(classified_at)";

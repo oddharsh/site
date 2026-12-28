@@ -16,20 +16,43 @@
 #luq .luq-lead{font-weight:normal;font-size:var(--text-sm);color:#3a4255}
 #luq .luq-opts{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
 #luq label.luq-opt{display:flex;gap:8px;align-items:baseline;font-size:var(--text-sm);color:#2a3346;cursor:pointer;padding:4px 7px;border:1px solid transparent;border-radius:3px}
-@media (hover: hover) and (pointer: fine) {#luq label.luq-opt:hover{background:var(--mist-96);border-color:#c8d6ec}}
-#luq .luq-done label.luq-opt{cursor:default}
-@media (hover: hover) and (pointer: fine) {#luq .luq-done label.luq-opt:hover{background:none;border-color:transparent}}
+@media (hover: hover) and (pointer: fine) {#luq .luq-step:enabled label.luq-opt:hover{background:var(--mist-96);border-color:#c8d6ec}}
 #luq .luq-opt input{margin:0;flex:0 0 auto;position:relative;top:1px}
-#luq .luq-opt.hit{background:#eaf6ec;border-color:#7fbb8a}#luq .luq-opt.miss{background:#fbeeee;border-color:#d89a9a}
 #luq .luq-why{font-size:var(--text-xs);line-height:1.5;margin:0 0 10px;padding:7px 10px;border-radius:3px;border:1px solid}
 #luq .luq-why.hit{color:#215c2b;background:#eaf6ec;border-color:#9ccba5}#luq .luq-why.miss{color:#7a2c2c;background:#fbeeee;border-color:#dcaaaa}
 #luq .luq-why b{display:block;margin-bottom:2px}
 #luq .luq-row{display:flex;align-items:center;gap:8px}
 #luq .luq-score{font-size:var(--text-ui);color:var(--slate-26);margin:0 0 7px}#luq .luq-score b{font-size:var(--text-lg);color:#1d3a8a}
-#luq .luq-list{margin:0 0 10px;padding-left:18px;font-size:var(--text-xs);color:#3a4255}#luq .luq-list li{margin:3px 0}
-#luq .luq-list .ok{color:var(--green-51)}#luq .luq-list .no{color:var(--red-55)}
 #luq .luq-credit{font-size:var(--text-2xs);color:#8a93a5;border-top:1px solid #e2e8f3;margin-top:11px;padding-top:7px;line-height:1.5}
 #luq .luq-credit a{color:#1a4fc4}
+
+/* garage, rendered at build (tools/lib/quiz-html.ts): the same GroupBox run by
+   selectors. quiz.js holds one fact, that a pick is final, by disabling the
+   question's fieldset on Check; every rule here keys off .luq-step:disabled.
+   A checked question shows its explanation and marks the right option, and
+   opens the next; the last one opens the score, which a counter adds up from
+   the right options picked. Retake is type=reset. The explanation rules go to
+   6 options, CSS_QUIZ_OPTIONS_MAX in quiz-html.ts. */
+#luq .luq-css{margin:0;counter-reset:luq}
+#luq .luq-step{border:0;margin:0 0 12px;padding:0;min-width:0}
+#luq .luq-step legend{padding:0}
+#luq .luq-step ~ .luq-step,#luq .luq-end,#luq .luq-fb .luq-why,#luq .luq-nearly,#luq .luq-step:disabled .luq-row{display:none}
+#luq .luq-step:not(:has(:checked)) .luq-check{visibility:hidden}
+#luq .luq-step:disabled label.luq-opt{cursor:default}
+#luq .luq-step:disabled + .luq-step{display:block}
+#luq .luq-bd:has(.luq-step:last-of-type:disabled) .luq-end{display:block}
+#luq .luq-step:disabled .luq-opt.luq-ok{background:#eaf6ec;border-color:#7fbb8a}
+#luq .luq-step:disabled .luq-opt:not(.luq-ok):has(:checked){background:#fbeeee;border-color:#d89a9a}
+#luq .luq-step:disabled .luq-opt.luq-ok:has(:checked){counter-increment:luq}
+#luq .luq-score b::before{content:counter(luq)}
+#luq .luq-css:has(.luq-opt:not(.luq-ok) :checked) .luq-clean,#luq .luq-css:not(:has(.luq-opt:not(.luq-ok) :checked)) .luq-misses,#luq .luq-css[data-misses="1"] .luq-misses{display:none}
+#luq .luq-css[data-misses="1"] .luq-nearly{display:inline}
+#luq .luq-step:disabled:has(.luq-opt:nth-child(1) :checked) .luq-why:nth-child(1),
+#luq .luq-step:disabled:has(.luq-opt:nth-child(2) :checked) .luq-why:nth-child(2),
+#luq .luq-step:disabled:has(.luq-opt:nth-child(3) :checked) .luq-why:nth-child(3),
+#luq .luq-step:disabled:has(.luq-opt:nth-child(4) :checked) .luq-why:nth-child(4),
+#luq .luq-step:disabled:has(.luq-opt:nth-child(5) :checked) .luq-why:nth-child(5),
+#luq .luq-step:disabled:has(.luq-opt:nth-child(6) :checked) .luq-why:nth-child(6){display:block}
 
 /* lwe: the quiz continues the MSN conversation inside .log. Scoped to .log
    because both skins share this sheet, so these button rules cannot reach the

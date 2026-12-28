@@ -17,7 +17,6 @@
 // colors, 1px bevels, squared corners, instant motion. honesty: every entry resolves
 // to a real destination; nothing decorative pretends to be interactive.
 (() => {
-  "use strict";
   var W = window as Window & typeof globalThis & { __axpNav?: boolean; webkitAudioContext?: typeof AudioContext };
   if (W.__axpNav) return;
   W.__axpNav = true;
@@ -28,29 +27,47 @@
   // shapes. A prerendered document becoming the page fires prerenderingchange,
   // so that case is registered here, before anything that waits on paint,
   // since a prerender is not painted until activated. And a navigation served
-  // from a prefetch says so in its timing entry: in a headful Chrome run on
-  // 2026-09-29 the shell's moderate PRERENDER rule was satisfied as a prefetch
-  // (deliveryType "navigational-prefetch", activationStart 0), which the
-  // prerender event alone would never have seen.
-  var activated = () => {
+  // from a prefetch says so in its timing entry (deliveryType
+  // "navigational-prefetch", activationStart 0), which the prerender event
+  // alone would never see. A 2026-09-29 run read the shell's PRERENDER rule as
+  // satisfied by a prefetch; Chrome 157 answers PrerenderingDisabledByDevTools
+  // whenever a CDP session is attached to the page, which probably explains it.
+  //
+  // `s` says how far the speculation got before the click, which decides
+  // whether starting it earlier could help. nav.js is deferred, so on a
+  // prerender it runs once parsing ends, and activation reads readyState
+  // "complete" (load fired) or "interactive" (subresources still loading). A
+  // click that beat nav.js finds prerendering already false; a nonzero
+  // activationStart is then the only sign, and it is checked before
+  // deliveryType because a prerendered page reports "navigational-prefetch"
+  // too. Measured 2026-11-13 in Chrome 157 with nav.js held 500 ms: 100 and
+  // 300 ms of lead read "early", 700 and 2000 ms read "complete".
+  var activated = (state: string) => {
     try {
-      fetch("/ledger/prefetch?via=client&p=" + encodeURIComponent(location.pathname), { method: "HEAD", keepalive: true, credentials: "omit" }).catch(() => {});
+      fetch("/ledger/prefetch?via=client&s=" + state + "&p=" + encodeURIComponent(location.pathname), {
+        method: "HEAD",
+        keepalive: true,
+        credentials: "omit",
+      }).catch(() => {});
     } catch {
       /* a metric must never break a page */
     }
   };
   if ((D as Document & { prerendering?: boolean }).prerendering) {
-    D.addEventListener("prerenderingchange", activated, { once: true });
+    D.addEventListener("prerenderingchange", () => activated(D.readyState), { once: true });
   } else {
-    var navEntry = performance.getEntriesByType("navigation")[0] as (PerformanceNavigationTiming & { deliveryType?: string }) | undefined;
-    if (navEntry && navEntry.deliveryType === "navigational-prefetch") activated();
+    var navEntry = performance.getEntriesByType("navigation")[0];
+    if (navEntry && "activationStart" in navEntry && navEntry.activationStart) activated("early");
+    else if (navEntry && "deliveryType" in navEntry && navEntry.deliveryType === "navigational-prefetch") activated("prefetch");
   }
   // platform-aware shortcut label shown on the Start orb + Run dialog. The
   // keydown handler binds BOTH ⌘K and Ctrl-K; this is only what we DISPLAY, so
-  // Mac users see ⌘K and everyone else sees Ctrl K.
+  // Mac users see Cmd K and everyone else sees Ctrl K. ASCII on purpose: no
+  // font in the Luna stack has ⌘, and the fallback search for it cost the
+  // first layout ~15 ms at 4x CPU (measured 2026-12-17).
   var uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
   var IS_MAC = /Mac|iPhone|iPad|iPod/i.test((uaData && uaData.platform) || navigator.platform || navigator.userAgent || "");
-  var KBD = IS_MAC ? "⌘K" : "Ctrl K";
+  var KBD = IS_MAC ? "Cmd K" : "Ctrl K";
 
   // Run destinations and profiles live in /nav-run.js, transferred only when
   // someone opens the palette. Section artwork lives only in shell-data.ts;
@@ -137,10 +154,10 @@
 
   // ── interaction islands + shared state ───────────────────────────────────────
   var runPromise = null as Promise<any> | null,
-    runApi = null as any;
+    runApi: any = null;
   // Shared readers back both the lazy tray island and the lazy infotips.
-  var sysData = null as any,
-    updData = null as any;
+  var sysData: any = null,
+    updData: any = null;
   var trayPromise = null as Promise<any> | null,
     accZ = 40;
 
@@ -152,90 +169,47 @@
     return node;
   }
 
-  // ── XP-flavored sound: synthesized via Web Audio (no copyrighted audio, no asset
-  // bytes), gated by the tray mute toggle. Default OFF so there is never surprise
-  // audio; the choice persists in localStorage. Navigation sounds are skipped on
-  // purpose (page unload cuts them) — only in-page shell actions play.
+  // ── XP-flavored sound: synthesized via Web Audio in /nav-sound.js, loaded
+  // lazily only once sound is enabled and a chime actually plays. Default OFF
+  // so there is never surprise audio; the choice persists in localStorage.
   var AXP_SND = (() => {
-    var ctx: any = null,
-      on = false;
+    var on = false,
+      mod: { play: (name: string) => void } | null = null,
+      loading: Promise<{ play: (name: string) => void } | null> | null = null;
     try {
       on = localStorage.getItem("axp-sound") === "on";
-    } catch (e) {}
-    function ac() {
-      if (!ctx) {
-        try {
-          var Audio = W.AudioContext || W.webkitAudioContext;
-          if (!Audio) return null;
-          ctx = new Audio();
-        } catch (e) {
-          return null;
-        }
+    } catch (e) {
+      // Storage throws in private mode and when blocked; sound stays off.
+    }
+    function load() {
+      if (!loading) {
+        loading = import("/nav-sound.js").then(
+          (m) => (mod = m),
+          () => {
+            loading = null;
+            return null;
+          },
+        );
       }
-      if (ctx.state === "suspended" && ctx.resume) ctx.resume();
-      return ctx;
+      return loading;
     }
-    // one decaying partial: fast attack, exponential tail (a struck note, not a beep).
-    function partial(c, freq, t0, dur, peak, type) {
-      var o = c.createOscillator(),
-        g = c.createGain();
-      o.type = type || "sine";
-      o.frequency.value = freq;
-      o.connect(g);
-      g.connect(c.destination);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(peak || 0.1, t0 + 0.004);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      o.start(t0);
-      o.stop(t0 + dur + 0.02);
-    }
-    // struck-bell timbre: fundamental + inharmonic overtones, the glassy chime
-    // character XP's notification sounds have (a flat sine beep does not).
-    function bell(c, base, t0, dur, peak) {
-      partial(c, base, t0, dur, peak, "sine");
-      partial(c, base * 2.01, t0, dur * 0.7, peak * 0.5, "sine");
-      partial(c, base * 2.76, t0, dur * 0.5, peak * 0.3, "sine");
-      partial(c, base * 5.18, t0, dur * 0.28, peak * 0.12, "triangle");
-    }
-    var voices = {
-      // notification ding: a quick bright chime up a fourth
-      open: (c, t) => {
-        bell(c, 784, t, 0.45, 0.07);
-        bell(c, 1047, t + 0.045, 0.6, 0.085);
-      },
-      // dismissal: a softer chime down
-      close: (c, t) => {
-        bell(c, 659, t, 0.4, 0.06);
-        bell(c, 494, t + 0.05, 0.5, 0.05);
-      },
-      // critical-stop: a low dissonant pair with a little grit
-      error: (c, t) => {
-        partial(c, 196, t, 0.3, 0.075, "sine");
-        partial(c, 207, t, 0.32, 0.05, "triangle");
-        partial(c, 98, t, 0.34, 0.05, "sine");
-      },
-      // task-complete fanfare: a rising major arpeggio landing on a held octave
-      tada: (c, t) => {
-        [523, 659, 784].forEach((f, i) => {
-          bell(c, f, t + i * 0.09, 0.32, 0.07);
-        });
-        bell(c, 1047, t + 0.27, 0.85, 0.09);
-      },
-    };
     return {
-      on: () => {
-        return on;
-      },
+      on: () => on,
       set: (v) => {
         on = !!v;
         try {
           localStorage.setItem("axp-sound", on ? "on" : "off");
-        } catch (e) {}
+        } catch (e) {
+          // Storage throws in private mode and when full; the choice then lasts this visit only.
+        }
       },
       play: (name) => {
         if (!on) return;
-        var c = ac();
-        if (c && voices[name]) voices[name](c, c.currentTime);
+        if (mod) mod.play(name);
+        else
+          void load().then((m) => {
+            if (m && on) m.play(name);
+          });
       },
     };
   })();
@@ -326,8 +300,8 @@
     var start = D.getElementById("axp-start");
     if (start instanceof HTMLAnchorElement) {
       var startHref = start.href;
-      // platform-correct shortcut hint + title (the static partial ships ⌘K;
-      // non-Mac visitors get it rewritten here before they can notice)
+      // platform-correct shortcut hint + title (the static partial ships Ctrl K;
+      // Mac visitors get it rewritten here before they can notice)
       start.title = "Run — navigate the site (" + KBD + ")";
       [].forEach.call(start.querySelectorAll(".axp-kbd"), (k) => {
         k.textContent = KBD;
@@ -372,20 +346,18 @@
       if (cur) p.setAttribute("aria-current", "page");
       else p.removeAttribute("aria-current");
     });
-    var sndBtn = D.getElementById("axp-sound") as HTMLElement;
+    var sndBtn = D.getElementById("axp-sound");
+    var sndImg = sndBtn && sndBtn.querySelector("img");
+    var sndBase = sndImg ? (sndImg.getAttribute("src") || "").replace(/#.*$/, "") : "";
     if (sndBtn) sndBtn.hidden = false; // the partial ships it hidden: sounds need JS
     function paintSnd() {
+      if (!sndBtn) return;
       var on = AXP_SND.on();
       sndBtn.className = on ? "" : "muted";
       sndBtn.title = on ? "Sounds on (click to mute)" : "Sounds off (click to unmute)";
       sndBtn.setAttribute("aria-label", sndBtn.title);
       sndBtn.setAttribute("aria-pressed", String(!on));
-      sndBtn.innerHTML =
-        '<svg viewBox="0 0 24 24">' +
-        (on
-          ? '<defs><filter id="sdSh" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="0" dy=".5" stdDeviation=".5" flood-color="#000" flood-opacity=".25"></feDropShadow></filter><linearGradient id="sdC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbfbfb"></stop><stop offset=".5" stop-color="#cfcfcf"></stop><stop offset="1" stop-color="#9c9c9c"></stop></linearGradient></defs><g filter="url(#sdSh)"><rect x="2" y="8.6" width="2.6" height="6.8" rx=".6" fill="#8c8c8c"></rect><path d="M3.4 9 H6.4 L11 4.6 V17.4 L6.4 13 H3.4 Z" fill="url(#sdC)" stroke="#5f5f5f" stroke-width=".6" stroke-linejoin="round"></path><path d="M3.9 9.4 H6.1 L9.6 6 V8.6 Z" fill="#ffffff" opacity=".4"></path><g fill="none" stroke="#2e8fd6" stroke-linecap="round"><path d="M13.4 8 Q15.4 11 13.4 14" stroke-width="1.6"></path><path d="M15.7 6 Q19.2 11 15.7 16" stroke-width="1.5" opacity=".82"></path><path d="M18 4.3 Q22.4 11 18 17.7" stroke-width="1.4" opacity=".62"></path></g></g>'
-          : '<defs><filter id="muSh" x="-20%" y="-20%" width="150%" height="150%"><feDropShadow dx="0" dy=".5" stdDeviation=".5" flood-color="#000" flood-opacity=".25"></feDropShadow></filter><linearGradient id="muC" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ededed"></stop><stop offset=".5" stop-color="#c2c2c2"></stop><stop offset="1" stop-color="#969696"></stop></linearGradient><radialGradient id="muR" cx=".4" cy=".34" r=".75"><stop offset="0" stop-color="#f47f72"></stop><stop offset="1" stop-color="#c2271c"></stop></radialGradient></defs><g filter="url(#muSh)"><rect x="2" y="8.6" width="2.6" height="6.8" rx=".6" fill="#8c8c8c"></rect><path d="M3.4 9 H6.4 L11 4.6 V17.4 L6.4 13 H3.4 Z" fill="url(#muC)" stroke="#5f5f5f" stroke-width=".6" stroke-linejoin="round"></path><circle cx="16.6" cy="10.8" r="5.1" fill="url(#muR)" stroke="#8c1a10" stroke-width=".7"></circle><path d="M13.3 7.5 L19.9 14.1" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"></path><ellipse cx="14.9" cy="8.4" rx="2.5" ry="1.2" fill="#ffffff" opacity=".28"></ellipse></g>') +
-        "</svg>";
+      if (sndImg && sndBase) sndImg.setAttribute("src", sndBase + (on ? "#tray-sound-on" : "#tray-sound-off"));
     }
     if (sndBtn) {
       sndBtn.addEventListener("click", () => {
@@ -442,13 +414,16 @@
   // is inert, it just wastes a slot in someone's localStorage.
   try {
     localStorage.removeItem("axp-icons-pos");
-  } catch (_) {}
+  } catch (_) {
+    // Storage throws in private mode and when blocked; and there's no old key to remove there.
+  }
 
   // drag desktop icons around the wallpaper (transform-free: left/top).
   // a movement threshold distinguishes a drag from a click so links still open.
   function initIconDrag() {
     var icons = D.getElementById("axp-icons");
     if (!icons) return;
+    var layer = icons;
     // ProMotion discipline: the gesture writes TRANSFORM only (pure compositor
     // move, promoted by .axp-dragging's will-change), and the final left/top is
     // committed once, on release. Writing left/top per pointermove forced a
@@ -492,12 +467,14 @@
       sx = e.clientX;
       sy = e.clientY;
       // the layer's height, not innerHeight: it starts below the HyperCam band
-      maxY = (e.currentTarget as HTMLElement).clientHeight - taskbarH() - 72;
+      maxY = layer.clientHeight - taskbarH() - 72;
       ox = parseFloat(a.style.left) || 0;
       oy = parseFloat(a.style.top) || 0;
       try {
         a.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        // Capture throws if the pointer lifted before this ran; the drag works without it.
+      }
       D.addEventListener("pointermove", mv);
       D.addEventListener("pointerup", up, { once: true });
       D.addEventListener("pointercancel", up, { once: true });
@@ -659,7 +636,7 @@
     if (saverOn) return;
     saverOn = true;
     if (!saverPromise)
-      saverPromise = import("/nav-pipes.js").catch((e) => {
+      saverPromise = import("/nav-pipes.js").catch((e: unknown) => {
         saverPromise = null;
         throw e;
       });
@@ -706,7 +683,7 @@
         .then((loaded) => {
           return loaded[1].createTips({ key: TIPS_KEY, kbd: KBD, sound: AXP_SND });
         })
-        .catch((e) => {
+        .catch((e: unknown) => {
           tipsPromise = null;
           throw e;
         });
@@ -833,7 +810,9 @@
       sy = e.clientY;
       try {
         b.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        // Capture throws if the pointer lifted before this ran; the drag works without it.
+      }
       e.preventDefault();
       D.addEventListener("pointermove", move);
       D.addEventListener("pointerup", up, { once: true });
@@ -873,10 +852,12 @@
     var save = () => {
       try {
         sessionStorage.setItem(key, String(sc.scrollTop));
-      } catch (e) {}
+      } catch (e) {
+        // Storage throws in private mode and when blocked; the page then reopens at the top.
+      }
     };
-    var nav = performance.getEntriesByType && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined);
-    if (nav && nav.type === "reload") {
+    var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+    if (nav && "type" in nav && nav.type === "reload") {
       var y = parseInt(sessionStorage.getItem(key), 10);
       if (y > 0) {
         var done = false;
@@ -906,17 +887,13 @@
 
   // ── resizable windows (bottom-right grip) ─────────────────────────────────────
   function initResize() {
-    // CSS `resize: both` does the actual resizing now (phase C follow-up; the
-    // pointer math lived here). What remains: the decorative XP dotted grip
-    // (pointer-events:none, so the native resizer under it gets the drag) and
-    // one real job the platform can't do — pages clamp windows with their
-    // design max-width/height, which native resize cannot exceed, so a
-    // gesture starting in the corner lifts the clamps first.
+    // CSS `resize: both` does the actual resizing and luna.css draws the dotted
+    // grip via ::after. What remains is the one job the platform can't do:
+    // pages clamp windows with their design max-width/height, which native
+    // resize cannot exceed, so a gesture starting in the corner lifts the
+    // clamps first.
     [].forEach.call(D.querySelectorAll(".window,.np-window"), (f) => {
       if (f.classList.contains("np-folder")) return; // folder hugs its content — not resizable
-      if (f.querySelector(":scope > .axp-resize")) return;
-      if (getComputedStyle(f).position === "static") f.style.position = "relative";
-      f.appendChild(el('<div class="axp-resize" aria-hidden="true"></div>'));
       f.addEventListener("pointerdown", (e) => {
         if (f.classList.contains("axp-max")) return;
         var r = f.getBoundingClientRect();
@@ -1055,7 +1032,7 @@
       // uses, so a partial implementation degrades to the history fallback
       // rather than crashing past it.
       // Same: feature detection on the Navigation API, which older engines omit.
-      // oxlint-disable-next-line anti-slop/no-runtime-typeof
+      // oxlint-disable-next-line no-restricted-syntax
       var navApi = window.navigation && typeof navigation.canGoBack === "boolean" ? navigation : null;
       var realBack = () => {
         return navApi ? navApi.canGoBack : history.length > 1;
@@ -1078,7 +1055,7 @@
       sync();
       // Capability probe on a live browser object, not a wire value: there is no
       // boundary to parse, only an API the engine either implements or does not.
-      // oxlint-disable-next-line anti-slop/no-runtime-typeof
+      // oxlint-disable-next-line no-restricted-syntax
       if (navApi && typeof navApi.addEventListener === "function") navApi.addEventListener("currententrychange", sync);
       addEventListener("pageshow", sync); // re-sync after a bfcache restore
     }
@@ -1144,7 +1121,7 @@
   var INFOTIP_SKIP = ".lx-term,.photos a,.np-list li,.np-artist-link,.car-link,.ev[data-cover],iframe";
   function initInfotips() {
     if (!window.matchMedia || matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches) return;
-    var mod = null as any,
+    var mod: any = null,
       pending = null as Promise<any> | null;
     // ONE implementation of "what was hovered", handed to the module rather than
     // restated there. Two copies of a rule this shape is how a loader and its
@@ -1205,7 +1182,9 @@
       if (!t) return;
       try {
         if (!t.matches(":focus-visible")) return;
-      } catch (_) {}
+      } catch (_) {
+        // Engines without :focus-visible throw here, and their focus still gets the tip.
+      }
       pending = { target: t, focus: true };
       load();
     }
@@ -1231,8 +1210,8 @@
     var swap = (root) => {
       var list = root.querySelectorAll ? root.querySelectorAll("data[value]") : [];
       for (var i = 0; i < list.length; i++) {
-        var d = list[i] as HTMLDataElement;
-        if (d.dataset.shown == null && d.value) {
+        var d = list[i];
+        if (d instanceof HTMLDataElement && d.dataset.shown == null && d.value) {
           d.dataset.shown = d.textContent || "";
           d.textContent = d.value;
           showed = true;
@@ -1260,9 +1239,9 @@
         mo.disconnect();
         mo = null;
       }
-      var list = D.querySelectorAll("data[data-shown]");
+      var list = D.querySelectorAll<HTMLElement>("data[data-shown]");
       for (var i = 0; i < list.length; i++) {
-        var d = list[i] as HTMLElement;
+        var d = list[i];
         d.textContent = d.dataset.shown || "";
         delete d.dataset.shown;
       }
@@ -1281,6 +1260,54 @@
     });
     // Alt-Tab away and the keyup lands in another window.
     addEventListener("blur", () => set(false));
+  }
+
+  // ── islands that load as the reader nears them ──────────────────────────────
+  // A page declares a script first paint doesn't need as
+  //   <script type="island" src="/quiz.js" data-near="#luq"></script>
+  // A script element with a non-JavaScript type is a data block, so the parser
+  // never fetches it, and the build's src= rewrite still points it at /a/.
+  // Here it loads once its data-near element comes within a screen and a half
+  // of the scroller's view, or at once on a hover or focus inside that element.
+  // quiz.js and lwe/ask.js were plain defer scripts until 2026-12-02: 6.0 KiB
+  // gzip fetched on every LWE page load for widgets at the bottom of the page.
+  //
+  // Kept outside boot() because an island belongs to the page, not to the
+  // desktop shell. The scroller is luna.css's, found by selector for the reason
+  // quiz.ts gives beside its own observer (WebKit runs deferred scripts before
+  // a non-blocking sheet applies, so computed overflow reads visible).
+  function initIslands() {
+    var tags = D.querySelectorAll<HTMLScriptElement>('script[type="island"][src]');
+    for (var i = 0; i < tags.length; i++) armIsland(tags[i]);
+  }
+  function armIsland(tag: HTMLScriptElement) {
+    var near = tag.dataset.near ? D.querySelector(tag.dataset.near) : null;
+    var io: IntersectionObserver | null = null;
+    var loaded = false;
+    var load = () => {
+      if (loaded) return;
+      loaded = true;
+      if (io) io.disconnect();
+      if (near) {
+        near.removeEventListener("pointerover", load);
+        near.removeEventListener("focusin", load);
+      }
+      var script = D.createElement("script");
+      script.type = "module";
+      script.src = tag.getAttribute("src") || "";
+      tag.after(script);
+    };
+    // A page whose marker is missing still gets its island, just not lazily.
+    if (!near || !("IntersectionObserver" in window)) return load();
+    near.addEventListener("pointerover", load, { passive: true });
+    near.addEventListener("focusin", load);
+    io = new IntersectionObserver(
+      (entries) => {
+        for (var i = 0; i < entries.length; i++) if (entries[i].isIntersecting) return load();
+      },
+      { root: near.closest(".window > .content") || D.body, rootMargin: "150% 0px" },
+    );
+    io.observe(near);
   }
 
   function boot() {
@@ -1380,4 +1407,6 @@
 
   if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", bootAfterStaticPaint);
   else bootAfterStaticPaint();
+  if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", initIslands);
+  else initIslands();
 })();

@@ -1,4 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOT, assert, test } from "./contract-shared.ts";
 
@@ -18,8 +21,12 @@ const workflow = JSON.parse(
 );
 
 // The suite step: `bun run test`, narrowed on a pull request to the files its
-// diff can reach (tools/test-inputs.ts), and whole everywhere else.
-const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json";
+// diff can reach (tools/test-inputs.ts) plus 1 in 5 of the rest, and whole
+// everywhere else.
+const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json --sample 5";
+
+// lens-reader has its own install, so no root step typechecks or tests it.
+const READER = "bun install --frozen-lockfile && bun run typecheck && bun run test";
 
 test("only a pull request restores the map that narrows the suite, so main runs all of it", () => {
   const { steps } = workflow.jobs.validate;
@@ -46,8 +53,14 @@ test("CI is one required job named validate that cannot be skipped or softened",
   // `browser-check` (2026-11-10) opens every page in Chrome and reads sideways
   // scroll, layout shift, early Intl and uncaught errors (gotchas 92, 97, 98).
   // A page that fails one is a bug to fix, and it reports on the same terms.
-  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "attest"]);
-  for (const name of ["cpu-sweep", "controls", "browser-check"]) {
+  // `act-check` (2026-11-20) operates every control on every page once and
+  // reads what each press caused (gotcha 108). A dead button is a bug to fix
+  // too, and it reports the same way.
+  // `routes-remote` (2026-12-05) probes the route oracle's remote rows on the
+  // pull request's preview URL. Production content moving under a row is a
+  // finding, so it reports the same way too.
+  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "attest"]);
+  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote"]) {
     const job = workflow.jobs[name];
     assert.equal(job["continue-on-error"], true, `${name} may fail its job, never the run promote-production waits on`);
     assert.equal(job.needs, undefined, `nothing waits on ${name}, and it waits on nothing`);
@@ -75,12 +88,48 @@ test("CI is one required job named validate that cannot be skipped or softened",
   }
 });
 
+test("a dictionary roll skips the four advisory jobs only while validate holds it to src/dict", () => {
+  const TITLE = "chore(dcz): roll the dictionaries onto what production serves";
+  const BRANCH = "chore/dictionary-roll";
+  const roll = readFileSync(new URL(".github/workflows/dictionary-roll.yml", ROOT), "utf8");
+  assert.ok(roll.includes(`BRANCH: ${BRANCH}\n`), "the workflow that opens the roll still uses this branch");
+  assert.ok(roll.includes(`git commit -m "${TITLE}\n`), "and this commit title");
+  assert.ok(roll.includes(`--title "${TITLE}"`), "and this PR title, which the squash merge keeps");
+
+  const skip = `github.head_ref != '${BRANCH}' && !startsWith(github.event.head_commit.message, '${TITLE}')`;
+  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check"]) assert.equal(workflow.jobs[name].if, skip, name);
+  const { steps } = workflow.jobs.validate;
+  const hold = steps.findIndex((step) => step.name === "Hold a dictionary roll to src/dict");
+  assert.equal(steps[hold].if, `github.head_ref == '${BRANCH}' || startsWith(github.event.head_commit.message, '${TITLE}')`);
+  assert.equal(steps[hold - 1].with["fetch-depth"], 2, "the step reads HEAD^1");
+
+  const dir = mkdtempSync(join(tmpdir(), "dictionary-roll-"));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
+  const commit = (file: string) => {
+    mkdirSync(join(dir, file, ".."), { recursive: true });
+    writeFileSync(join(dir, file), file);
+    git("add", "-A");
+    git("commit", "-q", "-m", file);
+  };
+  const held = () => spawnSync("bash", ["-c", steps[hold].run], { cwd: dir, encoding: "utf8" });
+  try {
+    git("init", "-q");
+    commit("README.md");
+    commit("src/dict/a-dict/one.js");
+    assert.equal(held().status, 0, held().stderr);
+    commit("src/dictation.ts");
+    assert.equal(held().status, 1);
+    assert.match(held().stdout, /Outside src\/dict: src\/dictation\.ts$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("validate still runs the checks that protect what ships", () => {
   const runs = workflow.jobs.validate.steps.map((step) => step.run ?? "").join("\n");
   // pages:check is here because #1001 dropped it from validate and nothing
   // noticed for 16 days (gotcha 32).
   for (const command of [
-    "bun run check-wrangler",
     "bun run lint",
     "bun run typecheck",
     "bun run perf-budget",
@@ -123,15 +172,18 @@ test("background steps keep the three ordering edges and all join before the job
   for (const step of steps.filter((s) => s.background)) assert.ok(step.id, `${step.name} runs in the background without an id`);
 
   // The suite reads .build/, and two of its tests skip without one. The build
-  // stays in the foreground so everything after it sees a finished tree.
+  // may run in the background, but every step that reads .build/ starts after
+  // it has finished.
   const build = at("bun run perf-budget");
-  assert.notEqual(steps[build].background, true, "the build must finish before the manifest cut and the suite read .build/");
-  assert.ok(at(SUITE) > build, "the suite must start after the build it reads");
-  assert.ok(at("bun run routes:check --prebuilt .build/.perfbudget") > build, "the route oracle loads the build's bundle");
+  const built = (i) => i > build && (!steps[build].background || waited(steps[build].id, i));
+  const cut = steps.findIndex((step) => String(step.run ?? "").startsWith("bun run served:manifest"));
+  assert.ok(cut >= 0 && built(cut), "the manifest is cut from a finished build");
+  assert.ok(built(at(SUITE)), "the suite must start after the build it reads");
+  assert.ok(built(at("bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle")), "the route oracle loads the build's bundle");
 
-  // lint and typecheck both open with the generator; it finishes, once, first.
+  // lint and both typechecks open with the generator; it finishes, once, first.
   const gen = at("bun tools/gen-runtime-types.ts");
-  for (const run of ["bun run lint", "bun run typecheck"]) {
+  for (const run of ["bun run lint", "bun run typecheck", READER]) {
     const i = at(run);
     assert.ok(gen < i && (!steps[gen].background || waited(steps[gen].id, i)), `generate the runtime types before \`${run}\` races to`);
   }

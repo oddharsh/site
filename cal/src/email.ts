@@ -47,7 +47,7 @@ export async function sendApprovalRequest(env, booking, approveUrl, declineUrl, 
     ${
       locationUrl
         ? `<p style="font-size:13px">
-      <a href="${locationUrl}">set the spot</a> — works before or after you approve,
+      <a href="${locationUrl}">set the spot</a>. It works before or after you approve,
       and after approval it mails the guest a calendar update in place.
     </p>`
         : ""
@@ -59,7 +59,7 @@ export async function sendApprovalRequest(env, booking, approveUrl, declineUrl, 
     // "coffee request" rather than a bare emoji + name: the emoji is scannable
     // in a list and is not a search term, so the request mail was the one piece
     // of this flow `subject:coffee` could never find.
-    subject: `☕ coffee request: ${name} — ${shortWhen(start, env.HOST_TIMEZONE)}`,
+    subject: `☕ coffee request: ${name}, ${shortWhen(start, env.HOST_TIMEZONE)}`,
     html,
     reply_to: email, // hitting Reply goes to the requester directly
     headers: { "List-Id": LIST_ID, "X-Coffee-Booking": booking.id },
@@ -67,7 +67,8 @@ export async function sendApprovalRequest(env, booking, approveUrl, declineUrl, 
 }
 
 // What happened to a confirmed booking, which decides both mails.
-export type BookingChange = "confirmed" | "updated" | "cancelled";
+// `updated` is a new spot at the same time; `moved` is a new time.
+export type BookingChange = "confirmed" | "updated" | "moved" | "cancelled";
 
 const firstName = (name: string) => name.split(" ")[0] || name;
 
@@ -96,7 +97,7 @@ export async function guestMail(env, booking, change: BookingChange) {
   const html =
     change === "confirmed"
       ? `
-    <p>hi ${esc(first)} —</p>
+    <p>hi ${esc(first)},</p>
     <p>confirmed for <strong>${esc(when)}</strong>${booking.location ? `, at <strong>${esc(booking.location)}</strong>` : ""}.</p>
     <p>${
       booking.location
@@ -105,17 +106,17 @@ export async function guestMail(env, booking, change: BookingChange) {
     }</p>
     <p>see you soon.<br>${esc(env.HOST_NAME)}</p>
   `
-      : change === "updated"
+      : change === "updated" || change === "moved"
         ? `
-    <p>hi ${esc(first)} —</p>
-    <p>small update: <strong>${esc(when)}</strong> is unchanged, and the spot is
+    <p>hi ${esc(first)},</p>
+    <p>small update: ${change === "moved" ? `the coffee moved to <strong>${esc(when)}</strong>` : `<strong>${esc(when)}</strong> is unchanged`}, and the spot is
        <strong>${esc(booking.location || "still to come")}</strong>.</p>
     <p>your calendar entry should update itself from the attachment. no need to
        re-accept.</p>
     <p>see you there.<br>${esc(env.HOST_NAME)}</p>
   `
         : `
-    <p>hi ${esc(first)} —</p>
+    <p>hi ${esc(first)},</p>
     <p>i have to cancel <strong>${esc(when)}</strong>. sorry for the
        churn.</p>
     <p>your calendar entry should clear itself from the attachment. if you still
@@ -128,7 +129,7 @@ export async function guestMail(env, booking, change: BookingChange) {
     from: `${env.HOST_NAME} <${env.HOST_EMAIL}>`,
     to: [email],
     cc: [env.HOST_EMAIL],
-    subject: `${change}: ${env.EVENT_TITLE} — ${shortWhen(start, env.HOST_TIMEZONE)}`,
+    subject: `${change}: ${env.EVENT_TITLE}, ${shortWhen(start, env.HOST_TIMEZONE)}`,
     html,
     attachments: [
       {
@@ -176,7 +177,7 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
       above does not.
     </p>`;
   const html = `
-    <p><strong>${esc(name)}</strong> &lt;${esc(email)}&gt;${change === "updated" ? ", updated" : ""}.</p>
+    <p><strong>${esc(name)}</strong> &lt;${esc(email)}&gt;${change === "updated" || change === "moved" ? `, ${change}` : ""}.</p>
     <p><strong>when:</strong> ${esc(when)}<br>
        <strong>where:</strong> ${esc(location || "still to set")}</p>
     <blockquote style="border-left:3px solid #888;padding-left:.8em;margin-left:0;color:#333">
@@ -193,14 +194,14 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
         : `<p>the attached .ics adds this to your calendar as <em>your</em> event:
            you can move it, rename it or invite someone else, and none of that
            touches what ${esc(first)} is holding.
-           ${change === "updated" ? "adding it again updates the entry in place." : ""}</p>`
+           ${change === "updated" || change === "moved" ? "adding it again updates the entry in place." : ""}</p>`
     }
     ${manage}
   `;
   return resendSend(env, {
     from: `cal.aadhar.sh <noreply@aadhar.sh>`,
     to: [env.HOST_EMAIL],
-    subject: `${change === "confirmed" ? "your copy" : change}: ${name} — ${shortWhen(start, env.HOST_TIMEZONE)}`,
+    subject: `${change === "confirmed" ? "your copy" : change}: ${name}, ${shortWhen(start, env.HOST_TIMEZONE)}`,
     html,
     attachments: [
       {
@@ -216,7 +217,7 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
 export async function sendDecline(env, booking) {
   const { name, email } = booking;
   const html = `
-    <p>hi ${esc(firstName(name))} —</p>
+    <p>hi ${esc(firstName(name))},</p>
     <p>thanks for reaching out about coffee. not going to be a fit
        right now, but i appreciate you writing. if context changes
        on either side, don't hesitate to reach out again.</p>

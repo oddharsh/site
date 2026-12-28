@@ -8,8 +8,8 @@
 // fake timers, which were unreliable under the workers runtime and are not
 // worth reintroducing on the host.
 import { describe, it, expect, mock, afterEach, setSystemTime } from "bun:test";
-import { fetchBusySWR, generateSlots, CAL_FRESH_MS, TZ_HELPERS_FOR_TEST } from "../src/availability.ts";
-import { stubFetch } from "./harness.ts";
+import { bookingKeys, fetchBusySWR, generateSlots, CAL_FRESH_MS, TZ_HELPERS_FOR_TEST } from "../src/availability.ts";
+import { routeFetch } from "../../tools/lib/fetch-routes.ts";
 
 const TZ = "America/New_York";
 const baseEnv = {
@@ -50,8 +50,8 @@ const localParts = (ms) => {
   };
 };
 
-let restoreFetch = () => {};
-afterEach(() => restoreFetch());
+let fetchRoutes: ReturnType<typeof routeFetch> | undefined;
+afterEach(() => fetchRoutes?.[Symbol.dispose]());
 
 describe("fetchBusySWR — stale GET behavior", () => {
   it("serves a stale snapshot immediately and refreshes in the background when allowed", async () => {
@@ -64,8 +64,10 @@ describe("fetchBusySWR — stale GET behavior", () => {
       ICAL_URL: "https://calendar.test/availability.ics",
     };
     const ctx = { waitUntil: mock((task) => undefined) };
-    restoreFetch = stubFetch(async () => {
-      throw new Error("calendar unavailable");
+    fetchRoutes = routeFetch({
+      [env.ICAL_URL]: () => {
+        throw new Error("calendar unavailable");
+      },
     });
 
     const result = await fetchBusySWR(env, ctx, { allowStale: true });
@@ -85,13 +87,13 @@ describe("fetchBusySWR — stale GET behavior", () => {
       },
       ICAL_URL: "https://calendar.test/availability.ics",
     };
-    restoreFetch = stubFetch(
-      async () =>
+    fetchRoutes = routeFetch({
+      [env.ICAL_URL]: () =>
         new Response("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", {
           status: 200,
           headers: { "content-type": "text/calendar" },
         }),
-    );
+    });
 
     const result = await fetchBusySWR(env, null);
 
@@ -112,7 +114,7 @@ describe("fetchBusySWR — stale GET behavior", () => {
       ICAL_URL: "https://calendar.test/availability.ics",
     };
     const ctx = { waitUntil: mock((task) => undefined) };
-    restoreFetch = stubFetch(async () => new Response("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", { status: 200 }));
+    fetchRoutes = routeFetch({ [env.ICAL_URL]: () => new Response("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", { status: 200 }) });
 
     const result = await fetchBusySWR(env, ctx);
 
@@ -223,10 +225,10 @@ describe("generateSlots — invariants", () => {
   });
 });
 
-// The timezone helpers read one cached Intl.DateTimeFormat per zone instead of
-// building a formatter on every call (2026-10-07: /coffee/availability.json cost
-// 16 ms of CPU cold, the worst route on the site). These pin them against known
-// values, so a change to how they read the wall clock cannot quietly move a
+// The timezone helpers read the wall clock through Temporal (before 2026-12-19,
+// one cached Intl.DateTimeFormat per zone; 2026-10-07: /coffee/availability.json
+// cost 16 ms of CPU cold, the worst route on the site). These pin them against
+// known values, so a change to how they read the wall clock cannot quietly move a
 // slot by an hour at a DST change or put a booking on the wrong day.
 describe("timezone helpers — known offsets and day boundaries", () => {
   const { ymd, dayOfWeek, startOfDay, localDayAfter, atLocalHour, tzOffsetMinutes, icsZoneOffsetMinutes } = TZ_HELPERS_FOR_TEST;
@@ -282,5 +284,87 @@ describe("timezone helpers — known offsets and day boundaries", () => {
     expect(icsZoneOffsetMinutes(at("2026-07-01T12:00:00Z"), "Eastern Standard Time")).toBeNaN();
     expect(icsZoneOffsetMinutes(at("2026-07-01T12:00:00Z"), "")).toBeNaN();
     expect(icsZoneOffsetMinutes(at("2026-07-01T12:00:00Z"), TZ)).toBe(240);
+  });
+});
+
+it("walks unsorted, overlapping and adjacent conflicts without mutating the calendars", () => {
+  const slots = generateSlots(baseEnv, []);
+  const busy = [
+    { start: slots[11].start, end: slots[14].end },
+    { start: slots[1].end, end: slots[3].start },
+    { start: slots[12].start, end: slots[13].end },
+    { start: slots[4].start, end: slots[6].start },
+  ];
+  const bookings = [slots[8], slots[7]];
+  const original = structuredClone({ busy, bookings });
+  const expected = slots.filter((slot) => ![...busy, ...bookings].some((other) => slot.start < other.end && slot.end > other.start));
+  expect(generateSlots(baseEnv, busy, bookings)).toEqual(expected);
+  expect({ busy, bookings }).toEqual(original);
+});
+
+it("uses the ledger's date and week keys across year and daylight-saving boundaries", () => {
+  const { ymd, yw } = TZ_HELPERS_FOR_TEST;
+  for (const tz of [TZ, "UTC", "Asia/Kathmandu"]) {
+    for (const stamp of ["2026-01-01T00:10:00Z", "2026-03-08T07:00:00Z", "2026-11-01T06:00:00Z", "2026-12-31T23:59:59Z"]) {
+      const ms = Date.parse(stamp);
+      expect(bookingKeys(ms, tz)).toEqual({ day: ymd(ms, tz), week: yw(ms, tz) });
+    }
+  }
+});
+
+// The helpers read the wall clock through Temporal. Intl.DateTimeFormat, which
+// they read before 2026-12-19, is the oracle: the 2026-12-19 differential
+// (312,206 inputs, nine outputs each, bun and node, TZ=UTC and
+// TZ=America/Los_Angeles) found one disagreement, a fractional ms, pinned below.
+describe("timezone helpers agree with Intl.DateTimeFormat", () => {
+  const { ymd, tzOffsetMinutes } = TZ_HELPERS_FOR_TEST;
+  const intlWall = (ms: number, tz: string) => {
+    const p = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 };
+    const f = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    });
+    for (const { type, value } of f.formatToParts(ms)) if (type in p) p[type] = +value;
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  };
+
+  it("a fractional ms truncates toward zero, as Date does, at a local midnight", () => {
+    expect(bookingKeys(Date.parse("2026-01-01T04:59:59.999Z") + 0.5, TZ)).toEqual({ day: "2025-12-31", week: "2025-W53" });
+    expect(bookingKeys(Date.parse("2026-01-01T05:00:00.000Z"), TZ)).toEqual({ day: "2026-01-01", week: "2026-W1" });
+    expect(bookingKeys(-0.5, TZ)).toEqual({ day: "1969-12-31", week: "1969-W53" });
+  });
+
+  it("seeded instants from 1970 to 2100 in nine zones", () => {
+    const zones = [
+      TZ,
+      "America/Los_Angeles",
+      "UTC",
+      "Europe/London",
+      "Asia/Kolkata",
+      "Asia/Kathmandu",
+      "America/St_Johns",
+      "Australia/Lord_Howe",
+      "Pacific/Chatham",
+    ];
+    let seed = 0x20261219;
+    const next = () => ((seed = (Math.imul(seed ^ (seed >>> 15), 1 | seed) + 0x6d2b79f5) | 0), (seed >>> 0) / 2 ** 32);
+    let checked = 0;
+    for (const tz of zones) {
+      for (let i = 0; i < 500; i++) {
+        const ms = Math.floor(next() * 4102444800000);
+        const wall = new Date(intlWall(ms, tz));
+        const day = wall.toISOString().slice(0, 10);
+        expect(ymd(ms, tz)).toBe(day);
+        expect(tzOffsetMinutes(new Date(ms), tz)).toBe((intlWall(ms, "UTC") - wall.getTime()) / 60000);
+        checked++;
+      }
+    }
+    expect(checked).toBe(4500);
   });
 });

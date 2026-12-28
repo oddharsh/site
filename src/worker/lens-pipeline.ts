@@ -33,8 +33,10 @@
 // thing. The guarded read lives HERE rather than in an adapter, so a fake KV
 // that throws or returns garbage exercises the guard itself.
 import { sha256Hex, validateLensTarget } from "./lib/public-fetch.ts";
-import { overBudget, rateLimitedHeaders, rateLimitPolicy, type NamedBudget } from "./lib/ratelimit.ts";
+import { overBudget, rateLimitedHeaders, rateLimitPolicy } from "./lib/ratelimit.ts";
+import type { NamedBudget } from "./lib/ratelimit.ts";
 import { jsonResponse } from "./lib/http.ts";
+import { noteFailure } from "./lib/failure-note.ts";
 import { span } from "./lib/trace.ts";
 import { asRecord, asText, isCallable } from "./lib/parse.ts";
 import { hasRenderEngine } from "./lens-render.ts";
@@ -57,7 +59,7 @@ type LensBudgetDecl = NamedBudget & {
 // account's minute and the next visitor got a failure that read like a bug.
 //
 // Every 429 the lens doors send is DERIVED from this table by budgetMessage().
-// tools/tests/contract-lens-per-ip-crawl-budgets.test.ts fails on a literal "N/min"
+// src/worker/tests/contract-lens-per-ip-crawl-budgets.test.ts fails on a literal "N/min"
 // in a lens door, so the ceiling is never typed twice.
 export const LENS_BUDGETS = {
   inspect: { name: "inspect", binding: "LENS_RL_INSPECT", max: 30, label: "Lens lookups", shares: "/lens/fetch, /mcp and the terminal tools" },
@@ -158,7 +160,7 @@ export type LensRan<V> =
 
 export type LensOutcome<V> =
   | { kind: "ok"; value: V; fromCache?: boolean; budgets?: LensBudget[] }
-  | { kind: "failed"; status: number; payload: Record<string, unknown> }
+  | { kind: "failed"; status: number; payload: Record<string, unknown>; reason: LensFailure | "threw" }
   | {
       kind: "refused";
       status: 400 | 429 | 503;
@@ -288,6 +290,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
     if (!pair) {
       const v = validateLensTarget(raw || "");
       if (!v.ok) return refused(400, "bad_target", String(v.error));
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- targets() returned a string here (not a record), so T is a string type, and the validated URL stands in for it
       target = v.url as T;
       first = v.url;
     } else {
@@ -297,6 +300,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
         if (!v.ok) return refused(400, "bad_target", `${label}: ${v.error}`);
         out[label] = v.url;
       }
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- targets() returned a record of labels here, and out holds the same labels, each validated
       target = out as T;
       first = Object.values(out)[0] ?? "";
     }
@@ -304,6 +308,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
     // 2. Arguments derived after the target is valid. Before the precondition
     //    on purpose, so a typo'd recipe answers the same 400 on a deployment
     //    with no Browser Run as on one with it.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- A defaults to undefined and a spec with no args() leaves it there; the spec's type pairs them, which this body can't see
     let args = undefined as A;
     if (spec.args) {
       const a = spec.args(input, target);
@@ -340,6 +345,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
           s.setAttribute("lens.target_host", host);
           s.setAttribute("lens.cache", "hit");
           if (body === "png") s.setAttribute("lens.png_bytes", hit.byteLength);
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- usable() above is the spec's own check that a cache entry is a V; the generic can't carry that proof
           return { kind: "ok", value: hit as V, fromCache: true, budgets };
         });
       }
@@ -365,18 +371,18 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
         s.setAttribute("lens.outcome", "threw");
         s.setAttribute("lens.error", lensErrorText(e));
         const t = spec.onThrow ? spec.onThrow(e) : { status: 502, payload: { ok: false, error: "The lens failed: " + lensErrorText(e) } };
-        return { kind: "failed", status: t.status, payload: t.payload };
+        return { kind: "failed", status: t.status, payload: t.payload, reason: "threw" };
       }
       if (!ran.ok) {
         s.setAttribute("lens.outcome", ran.outcome);
-        return { kind: "failed", status: ran.status, payload: ran.payload };
+        return { kind: "failed", status: ran.status, payload: ran.payload, reason: ran.outcome };
       }
       s.setAttribute("lens.outcome", ran.outcome || "ok");
       if (key && env && env.RN_KV) {
         const stored = ran.store === undefined ? ran.value : ran.store;
         if (usable(stored)) {
           const bytes = body === "png" ? stored : JSON.stringify(stored);
-          const size = body === "png" ? (stored as ArrayBuffer).byteLength : (bytes as string).length;
+          const size = bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes) ? bytes.byteLength : asText(bytes, "").length;
           if (size > LENS_KV_MAX) {
             s.setAttribute("lens.cache_skipped", size);
           } else {
@@ -395,7 +401,12 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
   return {
     run,
     async handle(request, env, ctx?, url = new URL(request.url)) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- handle() is the entry for lenses whose input is the query string; In is URLSearchParams for every lens that calls it
       const outcome = await run(url.searchParams as In, request, env, ctx);
+      // The outcome code names a 5xx in the dispatcher's log line, so a 502 from
+      // here reads `not_an_image` without a trace lookup (lib/failure-note.ts).
+      if (outcome.kind !== "ok") noteFailure(request, outcome.reason);
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a png lens's V is the screenshot's ArrayBuffer, and its default usable() checks exactly that before a hit is served
       return body === "png" ? lensPng(outcome as LensOutcome<ArrayBuffer>) : lensJson(outcome);
     },
   };

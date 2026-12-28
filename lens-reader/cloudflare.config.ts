@@ -4,22 +4,15 @@
 // 2026-09-28, then edited the way lwe-ask/cloudflare.config.ts was: the toml's
 // comments carried over at their keys, the import pointed at
 // `@cloudflare/config/public` rather than `cf/config` (cf-garage's config says
-// why), and the generator's "Migration incomplete" guard removed. The tooling
-// half, minify and source maps, lives in wrangler.config.ts beside this file.
+// why), and the generator's "Migration incomplete" guard removed.
 //
-// Every wrangler command that reads this passes `--x-new-config` and runs from
-// this directory. The upload is byte-identical to the toml's (index.js and the
-// source map mappings), measured with `deploy --dry-run --outdir`.
-//
-// The `cf` CLI does NOT run here, and that is a consequence of this project
-// sitting outside the workspace rather than of the config. cf finds a dev server
-// by reading THIS directory's package.json, and naming wrangler in it would
-// install a second wrangler into lens-reader/node_modules, which check-wrangler
-// refuses by design. The format works; wrangler drives it.
+// Development reads this config from the Reader directory. The deploy
+// wrapper builds from the root and invokes cf here with --prebuilt, which
+// minifies the bundle and uploads its source map.
 import { bindings, defineConfig, triggers } from "@cloudflare/config/public";
 
 export default defineConfig({
-  // Pinned because this deploys from its OWN directory, so wrangler resolves the
+  // Pinned because this deploys from its OWN directory, so the CLI resolves the
   // account from this file rather than from the root cloudflare.config.ts. It
   // auto-selects only while the login sees exactly one account, and a second
   // appeared on 2026-08-07. Until the pin existed the answer came from
@@ -29,10 +22,10 @@ export default defineConfig({
   accountId: "1c99acdb6141579023fb97d24261ea58",
   worker: {
     name: "lens-reader",
-    compatibilityDate: "2026-07-02",
-    // `new_module_registry` is not date-gated; the argument is at the same key
-    // in the root cloudflare.config.ts, and every Worker here carries it.
-    compatibilityFlags: ["nodejs_compat", "new_module_registry"],
+    // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
+    // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
+    compatibilityDate: "2026-12-17",
+    compatibilityFlags: [],
     entrypoint: "src/index.ts",
 
     // Workers Logs, the same free tier the site Worker runs on.

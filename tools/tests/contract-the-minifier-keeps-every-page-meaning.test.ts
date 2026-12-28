@@ -2,12 +2,12 @@
 // tools/lib/html-minify.ts replaced minify-html on 2026-10-07, and its whole-site
 // proof was a one-time byte diff. Its rules were learned by probing, so a page
 // built in a shape nobody probed could lose a space, an attribute or a nesting
-// level and nothing would say so. This minifies the readable source of every
-// built page (its .src.html twin), reads both as trees with a parser written apart
-// from the minifier (tools/lib/html-to-md.ts), and requires the same tree: same
-// elements, nesting, attributes and text. It minifies the twin itself rather
-// than reading the served page, because other steps (asset hashing) also sit
-// between the two, and this is the minifier's check.
+// level and nothing would say so. This minifies the pre-minification copy of
+// every built page (build step 7b leaves it under .build/minify-input), reads both
+// as trees with a parser written apart from the minifier (tools/lib/html-to-md.ts),
+// and requires the same tree: same elements, nesting, attributes and text. It
+// minifies that copy itself rather than reading the served page, because other
+// steps (asset hashing) also sit between the two, and this is the minifier's check.
 //
 // Idea and controls from the build-off's bespoke entry (buildoff/bespoke,
 // test/html-parity.js), which compared against minify-html; this compares each
@@ -29,7 +29,7 @@ import { minifyHtml } from "../lib/html-minify.ts";
 import { decodeEntities, parseHtml } from "../lib/html-to-md.ts";
 import { assert, ROOT, test } from "./contract-shared.ts";
 
-const BUILT = fileURLToPath(new URL(".build/public/", ROOT));
+const BUILT = fileURLToPath(new URL(".build/minify-input/", ROOT));
 const needsBuild = !existsSync(BUILT) && "needs a built tree: bun run build";
 
 const LAYOUT = new Set([
@@ -191,7 +191,7 @@ function pages() {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = join(dir, e.name);
       if (e.isDirectory()) visit(p);
-      else if (e.name.endsWith(".src.html")) found.push(relative(BUILT, p));
+      else if (e.name.endsWith(".html")) found.push(relative(BUILT, p));
     }
   };
   visit(BUILT);
@@ -208,7 +208,7 @@ function firstDifference(a, b) {
 
 test("every built page means what its readable source means", { skip: needsBuild }, () => {
   const list = pages();
-  assert.ok(list.length >= 50, `only ${list.length} .src.html twins: the check would pass on almost nothing`);
+  assert.ok(list.length >= 50, `only ${list.length} pre-minification pages: the check would pass on almost nothing`);
   const failures: any[] = [];
   for (const src of list) {
     const html = readFileSync(join(BUILT, src), "utf8");
@@ -221,7 +221,7 @@ test("every built page means what its readable source means", { skip: needsBuild
 // Each planted change is one the minifier could make by mistake, and the check
 // must see it, or a clean pass above means nothing.
 test("the check sees a glued word, a changed attribute and a lost end tag", { skip: needsBuild }, () => {
-  const served = minifyHtml(readFileSync(join(BUILT, "garage/horizon.src.html"), "utf8"));
+  const served = minifyHtml(readFileSync(join(BUILT, "garage/horizon.html"), "utf8"));
   const base = meaning(served);
   const plant = (re, to, what) => {
     assert.match(served, re, `the planted ${what} found nothing to change`);

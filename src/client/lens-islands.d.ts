@@ -1,14 +1,53 @@
-// lens-islands.d.ts — the /lens machine tabs, as the shell sees them.
+// lens-islands.d.ts — the /lens machine tabs and lazy view modules, as the shell sees them.
 //
-// Each tab ships as its own island (lens-browser.js, lens-reader.js,
-// lens-wire.js, lens-tools.js, lens-nlweb.js, lens-markdown.js) and registers itself on `window`
-// when its script loads, because the shell loads them LAZILY: a visitor who
-// never opens the Wire tab never fetches lens-wire.js. That is why every member
-// here is optional, and why lens.js guards each one before calling it.
-//
-// Declared rather than cast at each use: when the browser program's include
-// became a glob, these island names surfaced as findings at every use, and a
-// cast per site would have said nothing about what an island actually is.
+// All ten lazy /lens islands are ES modules loaded on demand with import():
+// six feature tabs (lens-browser.js, lens-reader.js, lens-wire.js,
+// lens-tools.js, lens-nlweb.js, lens-markdown.js) that import their helpers
+// from lens-kit.js, and four view modules (lens-panels.js, lens-readiness.js,
+// lens-delta.js, lens-vs.js) that share the shell's formatting and glossary
+// helpers through LensUiKit.
+
+interface LensUiKit {
+  esc: (s: unknown) => string;
+  bytes: (n: number | null | undefined) => string;
+  fmtTok: (n: number) => string;
+  fmtUsd: (x: number) => string;
+  has: (o: unknown) => boolean;
+  httpText: (s: number) => string;
+  section: (title: string, badge: { text: string; kind?: string } | null, caption: string, inner: string) => string;
+  kvTable: (obj: Record<string, any>, order?: string[]) => string;
+  tags: (arr: string[] | null | undefined) => string;
+  pre: (text: string, light?: boolean) => string;
+  badge: (text: string, kind?: string, title?: string) => string;
+  briefTable: (rows: Array<[string, string, string, string]>) => string;
+  glossify: (escaped: string, only?: string[]) => string;
+  term: (key: string, text: string) => string;
+}
+
+interface LensPanelsMod {
+  lensFocus: (ctx: any) => string;
+  agentTrace: (ctx: any) => string;
+  machineBrief: (ctx: any) => string;
+  webmcpSection: (ctx: any) => string;
+  lensStructured: (ctx: any) => string;
+  lensAI: (ctx: any) => string;
+  lensTerms: (ctx: any) => string;
+  lensDiscovery: (ctx: any) => string;
+}
+
+interface LensReadinessMod {
+  lensReadinessBody: (ctx: any) => string;
+  bindReadinessActions: (machineBody: HTMLElement, data: any) => void;
+  readinessCopy: (itemOrKey: any) => { label: string; fix: string };
+}
+
+interface LensDeltaMod {
+  deltaViewBody: (ctx: any) => string;
+}
+
+interface LensVsMod {
+  renderVsHtml: (payload: any, ctx: any) => string;
+}
 
 interface LensIsland {
   /** Draw the tab's chrome into its pane. */
@@ -34,12 +73,8 @@ interface LensWebMcpBridge {
   readonly switches: readonly string[];
 }
 
+type LensIslandName = "LensBrowser" | "LensReader" | "LensWire" | "LensTools" | "LensNlweb" | "LensMarkdown";
+
 interface Window {
-  LensBrowser?: LensIsland;
-  LensReader?: LensIsland;
-  LensWire?: LensIsland;
-  LensTools?: LensIsland;
-  LensNlweb?: LensIsland;
-  LensMarkdown?: LensIsland;
   LensWebMcp?: LensWebMcpBridge;
 }

@@ -1,0 +1,21 @@
+name: Release eligibility
+
+# Retargeting a PR is an edit. Recheck the base without restarting the full suite.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  base:
+    name: Release base
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the PR base before merging
+        run: |
+          if [[ "$GITHUB_BASE_REF" != main ]]; then
+            echo "::error::Stacked PR. After the parent merges, retarget this PR to main and verify the remaining diff before merging. Production requires a merged PR into main. See docs/MAINTENANCE.md."
+            exit 1
+          fi

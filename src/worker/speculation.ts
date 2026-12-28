@@ -1,9 +1,9 @@
 // speculation.ts — did the hand-tuned speculation rules actually pay off?
 //
-// The shell ships one speculation rule (SPECULATION in tools/photos/
-// shell-data.ts, which also says why the eager prefetch rule was removed):
-// prerender almost everything at `eagerness: moderate` (roughly "the pointer
-// rested on this link"). It was written by REASONING about which link a
+// The shell ships one speculation target (SPECULATION in tools/photos/
+// shell-data.ts, which also says when its prefetch twin gets reverted):
+// prerender, and for Safari prefetch, almost everything at `eagerness:
+// moderate` (roughly "the pointer rested on this link"). The prerender rule was written by REASONING about which link a
 // visitor takes next, and the only evidence it helped was that pages felt
 // fast when I clicked them, which is not evidence: I wrote the rule, so I
 // already know where I am going.
@@ -82,6 +82,29 @@ function versionBlob(env) {
   return env.CF_VERSION_METADATA?.id?.slice(0, 8) || "dev";
 }
 
+// The browser engine, as blob5 on both writes. Safari 27.3 (2026-12-14) speculates
+// with prefetch only, so a prefetch rule next to the shell's prerender rule
+// would be the only speculation Safari visitors get. Neither automated Safari nor
+// Playwright Chrome could measure that locally (2026-12-19), so the production
+// ledger has to: without this field a Safari prefetch and a Chrome prefetch land
+// in the same row. Engines, not browsers, because the engine decides what a
+// ruleset does: every iOS browser is WebKit whatever its UA calls itself, and
+// Edge and Opera are Chromium. Rows written before this field read "".
+export const ENGINES = ["chromium", "webkit", "gecko", "ladybird", "other"] as const;
+export type Engine = (typeof ENGINES)[number];
+
+export function engineOf(userAgent: string): Engine {
+  const { browser, os } = parseUA(userAgent);
+  if (os === "iOS") return "webkit";
+  if (browser === "Chrome" || browser === "Edge" || browser === "Opera") return "chromium";
+  if (browser === "Safari") return "webkit";
+  if (browser === "Firefox") return "gecko";
+  if (browser === "Ladybird") return "ladybird";
+  return "other";
+}
+
+const engineBlob = (request) => engineOf(request.headers.get("user-agent") || "");
+
 // The endpoint the browser is told to HEAD. Relative per the explainer, with
 // the speculated path carried in the query because the beacon is credentialless
 // (no cookies, and no Referer worth trusting), so the request itself is the only
@@ -109,8 +132,10 @@ export function countSpeculativeLoad(env, request, response, pathname) {
     // header says both (`prefetch;prerender`) it counts as a prerender.
     const kind = /prerender/i.test(purpose) ? "prerender" : "prefetch";
     env.SPECULATION.writeDataPoint({
-      // blob3 is the serving version (see the note on versionBlob).
-      blobs: [kind, pathname.slice(0, 96), versionBlob(env)],
+      // blob3 is the serving version (see the note on versionBlob). blob4 is
+      // the activation's reached state, which a speculation has none of, and
+      // blob5 is the engine (see engineOf).
+      blobs: [kind, pathname.slice(0, 96), versionBlob(env), "", engineBlob(request)],
       doubles: [1],
       indexes: [kind],
     });
@@ -123,16 +148,18 @@ export function countSpeculativeLoad(env, request, response, pathname) {
 export function handlePrefetchActivation(request, env) {
   // GET is accepted alongside HEAD purely so this is curl-able while the
   // origin trial is pending; the browser itself only ever sends HEAD.
-  const refused = methodGuard(request, ["GET"]);
-  if (refused) return refused;
   try {
     if (env.SPECULATION) {
       const params = new URL(request.url).searchParams;
       const p = params.get("p") || "(unknown)";
       // nav.js's prerenderingchange listener says so; see THE CLIENT HALF above
       const kind = params.get("via") === "client" ? "activated-client" : "activated";
+      // blob4 is how far the speculation got before the click (nav.ts sends
+      // it); anything else, the header beacon included, records as "".
+      const s = params.get("s") || "";
+      const reached = (REACHED as readonly string[]).includes(s) ? s : "";
       env.SPECULATION.writeDataPoint({
-        blobs: [kind, p.slice(0, 96), versionBlob(env)],
+        blobs: [kind, p.slice(0, 96), versionBlob(env), reached, engineBlob(request)],
         doubles: [1],
         indexes: [kind],
       });
@@ -157,15 +184,27 @@ export function handlePrefetchActivation(request, env) {
 // `rate` is activations over speculations. It is NOT a conversion rate in the
 // strict sense: an activation beacon fires when a speculated document is used,
 // while the denominator counts speculations that reached the origin, and a
-// prefetch that later upgraded to a prerender counts twice there. Read it as an
-// ordering, which is what tools/speculation-report.ts does with it. The report
+// prefetch that later upgraded to a prerender counts twice there. A speculation
+// that Workers Cache answers never reaches the counter at all, so a cacheable
+// page's rate reads high (gotcha 106). Read it as an ordering, which is what tools/speculation-report.ts does with it. The report
 // is also where any promotion to a more eager rule is decided; this route only
 // answers.
-import { analyticsReadError, analyticsSql, text, type AnalyticsRow } from "./ledger.ts";
-import { jsonResponse, methodGuard } from "./lib/http.ts";
+import { analyticsReadError, analyticsSql, text } from "./ledger.ts";
+import type { AnalyticsRow } from "./ledger.ts";
+import { jsonResponse } from "./lib/http.ts";
+import { compareCodepoints } from "./lib/text.ts";
+import { parseUA } from "./whoareyou.ts";
 
 export const SPECULATION_DATASET = "aadhar_speculation";
 export const SPECULATION_WINDOW_DAYS = 30;
+
+// How far a client-counted activation's speculation got before the click.
+// "complete" and "interactive" are the prerender's readyState at activation;
+// "early" means the click beat the prerender's deferred nav.js; "prefetch" is
+// a prefetch-served navigation, whose timing nav.ts does not read. Only
+// "early" and "interactive" leave room for an earlier start to help.
+export const REACHED = ["complete", "interactive", "early", "prefetch"] as const;
+export type Reached = Record<(typeof REACHED)[number] | "unrecorded", number>;
 
 export type SpeculationRow = {
   path: string;
@@ -174,7 +213,10 @@ export type SpeculationRow = {
   activated: number;
   speculated: number;
   rate: number | null;
+  reached: Reached;
 };
+
+const noneReached = (): Reached => ({ complete: 0, interactive: 0, early: 0, prefetch: 0, unrecorded: 0 });
 
 const HEADER = "activated",
   CLIENT = "activated-client";
@@ -190,10 +232,14 @@ export function summarizeSpeculation(rows: AnalyticsRow[]): SpeculationRow[] {
     const path = text(r.path, "(unknown)");
     const n = Math.round(Number(r.n) || 0);
     if (n <= 0) continue;
-    const row = byPath.getOrInsertComputed(path, () => ({ path, prefetch: 0, prerender: 0, activated: 0, speculated: 0, rate: null }));
+    const row = byPath.getOrInsertComputed(path, () => ({ path, prefetch: 0, prerender: 0, activated: 0, speculated: 0, rate: null, reached: noneReached() }));
     if (kind === HEADER || kind === CLIENT) {
       const src = sources.getOrInsertComputed(path, () => ({ header: 0, client: 0 }));
       src[kind === HEADER ? "header" : "client"] += n;
+      if (kind === CLIENT) {
+        const state = text(r.state, "");
+        row.reached[REACHED.find((reached) => reached === state) ?? "unrecorded"] += n;
+      }
     } else row[kind] += n;
   }
   const out = [...byPath.values()];
@@ -205,25 +251,49 @@ export function summarizeSpeculation(rows: AnalyticsRow[]): SpeculationRow[] {
     row.speculated = row.prefetch + row.prerender;
     row.rate = row.speculated ? Math.min(1, row.activated / row.speculated) : null;
   }
-  return out.sort((a, b) => b.speculated - a.speculated || a.path.localeCompare(b.path));
+  return out.sort((a, b) => b.speculated - a.speculated || compareCodepoints(a.path, b.path));
+}
+
+export type EngineTotals = Pick<SpeculationRow, "prefetch" | "prerender" | "speculated" | "activated"> & { engine: Engine | "unrecorded" };
+
+// The same arithmetic per engine, summed over paths, so a Safari prefetch rule
+// reads as its own speculated and activated counts. "unrecorded" holds rows
+// written before blob5 existed, and any value this build does not know.
+export function summarizeEngines(rows: AnalyticsRow[]): EngineTotals[] {
+  const byEngine = new Map<EngineTotals["engine"], AnalyticsRow[]>();
+  for (const r of rows) {
+    const engine = ENGINES.find((known) => known === text(r.engine, "")) ?? "unrecorded";
+    byEngine.getOrInsertComputed(engine, () => []).push(r);
+  }
+  const out: EngineTotals[] = [];
+  for (const [engine, group] of byEngine) {
+    const totals: EngineTotals = { engine, prefetch: 0, prerender: 0, speculated: 0, activated: 0 };
+    for (const row of summarizeSpeculation(group)) {
+      totals.prefetch += row.prefetch;
+      totals.prerender += row.prerender;
+      totals.speculated += row.speculated;
+      totals.activated += row.activated;
+    }
+    out.push(totals);
+  }
+  return out.sort((a, b) => b.speculated - a.speculated || compareCodepoints(a.engine, b.engine));
 }
 
 export async function handleSpeculationJson(request, env) {
-  const refused = methodGuard(request, ["GET"]);
-  if (refused) return refused;
   const read = await analyticsSql(
     env,
     SPECULATION_DATASET,
     (from, sum) =>
-      `SELECT blob1 AS kind, blob2 AS path, ${sum("double1")} AS n ` +
+      `SELECT blob1 AS kind, blob2 AS path, blob4 AS state, blob5 AS engine, ${sum("double1")} AS n ` +
       `FROM ${from} WHERE timestamp > NOW() - INTERVAL '${SPECULATION_WINDOW_DAYS}' DAY ` +
-      `GROUP BY kind, path`,
+      `GROUP BY kind, path, state, engine`,
   );
   if (!read.ok) {
     const { status, error, code } = analyticsReadError(read.reason);
     return jsonResponse({ ok: false, error, code, reason: read.reason, binding_fallback: read.binding_fallback, window_days: SPECULATION_WINDOW_DAYS }, status);
   }
   const rows = summarizeSpeculation(read.data);
+  const engines = summarizeEngines(read.data);
   return jsonResponse(
     {
       ok: true,
@@ -231,7 +301,8 @@ export async function handleSpeculationJson(request, env) {
       binding_fallback: read.binding_fallback,
       window_days: SPECULATION_WINDOW_DAYS,
       dataset: SPECULATION_DATASET,
-      note: "speculations are Sec-Purpose prefetch/prerender DOCUMENT requests that reached the origin (sub-resources excluded since 2026-09-29); activations are the larger of the on-prefetch-activation beacon and nav.js's prerenderingchange beacon (recorded since 2026-09-29; before that the numerator had no working instrument); rate orders paths and is not a strict conversion rate",
+      note: "speculations are Sec-Purpose prefetch/prerender DOCUMENT requests that reached the origin (sub-resources excluded since 2026-09-29); activations are the larger of the on-prefetch-activation beacon and nav.js's prerenderingchange beacon (recorded since 2026-09-29; before that the numerator had no working instrument); rate orders paths and is not a strict conversion rate, and on a page Workers Cache serves it reads high, since a cache hit never reaches the counter; reached splits client activations by how far the speculation got before the click (recorded since 2026-11-13, earlier ones read unrecorded); engines splits the same totals by browser engine from the User-Agent, with every iOS browser counted as webkit (recorded since 2026-12-19, earlier rows read unrecorded)",
+      engines,
       rows,
     },
     200,
