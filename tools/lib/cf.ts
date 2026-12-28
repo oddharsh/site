@@ -41,9 +41,9 @@ const needsNode = (args: string[]) =>
     .join(" ") === "workers check";
 
 /** [command, argv] for the tree's pinned cf: under bun, or node for a measurement. */
-export function installedCfCommand(args: string[] = []): [cmd: string, argv: string[]] {
+export function installedCfCommand(args: string[] = [], opts: { runtime?: "bun" | "node" } = {}): [cmd: string, argv: string[]] {
   const running = process.versions.bun ? "bun" : "node";
-  const wanted = needsNode(args) ? "node" : "bun";
+  const wanted = opts.runtime ?? (needsNode(args) ? "node" : "bun");
   return [wanted === running ? process.execPath : wanted, [CF_ENTRY, ...args]];
 }
 
