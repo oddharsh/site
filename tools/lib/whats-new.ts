@@ -65,7 +65,8 @@ function cratePins(lock: string): Pin[] {
 }
 
 /** Every pin one file declares. A path `isPinFile` rejects declares none. */
-export function parsePins(path: string, text: string): Pin[] {
+export function parsePins(path: string, text: string | null): Pin[] {
+  if (text === null) return [];
   const compat = COMPAT_CONFIGS.find((config) => config.path === path);
   if (compat) return [{ kind: "compat", name: "compatibility date", version: readCompatDate(text, compat.format, path) }];
   if (path === "config/bun-pin.json") {
