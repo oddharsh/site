@@ -126,7 +126,10 @@ test("the nightly row's gzip figure is the CLI dry-run's, never the runtime's zl
 // CPU per request against workerd's budget, and workerd runs V8. So does node;
 // bun runs JavaScriptCore, whose JIT tiers, regex engine and ICU setup are the
 // very costs the report would otherwise be reading off a different engine. It
-// also stubs `cloudflare:workers` through node's module.registerHooks.
+// also stubs `cloudflare:workers` through node's module.registerHooks. On
+// 2026-12-27 CI's `cpu-sweep` job moved to bare workerd (`tools/cpu-sweep-workerd.ts`
+// under bun), leaving zero workflow or shell `node` spawns while keeping the
+// local `cpu:sweep` script in package.json.
 //
 // THE SIXTH, taken 2026-11-10: `browser:check` (tools/check-browser.ts), and
 // THE SEVENTH, taken 2026-11-20: `act:check` (tools/check-interactions.ts),
@@ -175,14 +178,7 @@ test("script-level node commands stay declared alongside the module-level harnes
       .join("\n");
     for (const m of code.matchAll(/(?:^|[ "(;&|])node (?:tools|\.perf|"\$|\S*\.(?:m?js|ts))/gm)) spawns.push(`${rel}: ${m[0].trim()}`);
   }
-  assert.deepEqual(
-    spawns,
-    [
-      // the CPU sweep (the fifth, above)
-      ".github/workflows/ci.yml: node tools",
-    ],
-    `node spawns outside the allowlist: ${JSON.stringify(spawns)}`,
-  );
+  assert.deepEqual(spawns, [], `node spawns outside the allowlist: ${JSON.stringify(spawns)}`);
 });
 
 test("a ramp step hands the remainder to the LARGEST incumbent", () => {

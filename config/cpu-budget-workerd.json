@@ -1,0 +1,121 @@
+{
+  "$comment": "tools/cpu-sweep-workerd.ts reads this. Fit on 2026-12-27 from 120 main CI runs of cpu-sweep-workerd (114 conclusive within ±15% reference drift and <=1.0 ms scaled control IQR; 6 off-model runs excluded). `machines` scales each CPU model to the AMD EPYC 7763 (factor 1) by the median ratio across all 17 routes (>=5 ms on 7763). Each route ceiling is `highestMs * 1.2` rounded up to the next 0.5 ms (gotcha 81). Same calibration and drift model as config/cpu-budget.json, measured directly on bare workerd via kernel PID CPU (tools/lib/pid-cpu.ts).",
+  "machines": {
+    "AMD EPYC 7763 64-Core Processor": { "factor": 1, "runs": 29 },
+    "AMD EPYC 9V74 80-Core Processor": { "factor": 1.154, "runs": 27 },
+    "INTEL(R) XEON(R) PLATINUM 8573C": { "factor": 0.967, "runs": 20 },
+    "Intel(R) Xeon(R) 6975P-C": { "factor": 1.282, "runs": 18 },
+    "AMD EPYC 9V45 96-Core Processor": { "factor": 1.324, "runs": 15 },
+    "Intel(R) Xeon(R) 6973P-C": { "factor": 1.171, "runs": 8 },
+    "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz": { "factor": 1.011, "runs": 3 }
+  },
+  "reference": {
+    "drift": 0.15,
+    "routes": {
+      "/ask?query=dictionary": 19.27,
+      "/photos/query.json?q=classic+chrome+bridge&limit=100": 17.16,
+      "/coffee/slots.html": 16.35,
+      "/search.json?q=what+does+he+think+about+agents": 16.23,
+      "/photos/query.json?q=red+car": 16.18,
+      "/search?q=brotli": 15.93,
+      "/search.json?q=brotli": 15.23,
+      "/photos/query.json": 13.14,
+      "/reading/list.html": 10.53,
+      "/finger": 9.34,
+      "/this-page-does-not-exist": 8.68,
+      "/": 6.98,
+      "/dict": 6.35,
+      "/radar": 6.23,
+      "/cache": 6.21,
+      "/encode": 6.17,
+      "POST /mcp search_site": 6.17
+    }
+  },
+  "routes": {
+    "/ask?query=dictionary": {
+      "ceilingMs": 28.5,
+      "why": "cold search index prepare plus the 1.47 MB passages.pack read and passage ranking",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 19.27, "p99Ms": 22.5, "highestMs": 23.53 }
+    },
+    "/photos/query.json?q=classic+chrome+bridge&limit=100": {
+      "ceilingMs": 26,
+      "why": "cold parse of the photo JSON indexes, photo-search.bin ranking, and 100-result serialization",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 17.16, "p99Ms": 19.87, "highestMs": 21.59 }
+    },
+    "/coffee/slots.html": {
+      "ceilingMs": 33,
+      "why": "cold cal slot rendering backed by the local workerd Durable Object",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 16.35, "p99Ms": 23.55, "highestMs": 27.33 }
+    },
+    "/search.json?q=what+does+he+think+about+agents": {
+      "ceilingMs": 24.5,
+      "why": "cold search-index prepare plus multi-term stopword filtering and ranking",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 16.23, "p99Ms": 19.6, "highestMs": 20.37 }
+    },
+    "/photos/query.json?q=red+car": {
+      "ceilingMs": 23,
+      "why": "cold photo index parse, ranking, and 25-result serialization",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 16.18, "p99Ms": 18.46, "highestMs": 19.12 }
+    },
+    "/search?q=brotli": {
+      "ceilingMs": 25,
+      "why": "cold search-index prepare plus Luna HTML rendering",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 15.93, "p99Ms": 18.98, "highestMs": 20.83 }
+    },
+    "/search.json?q=brotli": {
+      "ceilingMs": 23,
+      "why": "cold search-index prepare and JSON result serialization",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 15.23, "p99Ms": 17.94, "highestMs": 18.9 }
+    },
+    "/photos/query.json": {
+      "ceilingMs": 19.5,
+      "why": "cold parse of the photo JSON indexes even with no query to rank",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 13.14, "p99Ms": 15.65, "highestMs": 16.23 }
+    },
+    "/reading/list.html": {
+      "ceilingMs": 17,
+      "why": "cold island fragment render in bare workerd (unseeded KV fallback)",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 10.53, "p99Ms": 12.07, "highestMs": 13.77 }
+    },
+    "/finger": {
+      "ceilingMs": 16,
+      "why": "per-request terminal frame render",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 9.34, "p99Ms": 12.8, "highestMs": 12.95 }
+    },
+    "/this-page-does-not-exist": {
+      "ceilingMs": 13,
+      "why": "per-request 404 recovery and suggestion match",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 8.68, "p99Ms": 10.09, "highestMs": 10.62 }
+    },
+    "/": {
+      "ceilingMs": 10.5,
+      "why": "cold homepage dispatch, precompressed asset serve, and grid-data warm",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 6.98, "p99Ms": 8.02, "highestMs": 8.54 }
+    },
+    "/dict": {
+      "ceilingMs": 9.5,
+      "why": "per-request dict terminal frame render",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 6.35, "p99Ms": 7.24, "highestMs": 7.86 }
+    },
+    "/radar": {
+      "ceilingMs": 10,
+      "why": "per-request radar terminal frame render",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 6.23, "p99Ms": 7.18, "highestMs": 8.02 }
+    },
+    "/cache": {
+      "ceilingMs": 9.5,
+      "why": "per-request cache terminal frame render",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 6.21, "p99Ms": 7.18, "highestMs": 7.58 }
+    },
+    "/encode": {
+      "ceilingMs": 9,
+      "why": "per-request encode terminal frame render",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 6.17, "p99Ms": 7.12, "highestMs": 7.45 }
+    },
+    "POST /mcp search_site": {
+      "ceilingMs": 10,
+      "why": "cold MCP JSON-RPC dispatch in bare workerd",
+      "measured": { "on": "2026-12-27", "runs": 114, "p50Ms": 6.17, "p99Ms": 7.12, "highestMs": 8.27 }
+    }
+  }
+}

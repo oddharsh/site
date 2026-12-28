@@ -355,30 +355,13 @@ jobs:
       - name: Wait for every background check
         wait-all:
 
-  # Gated, from 2026-10-09: CPU per request on a fresh isolate, route by route,
-  # scaled by the runner's CPU model to an EPYC 7763 and read against each
-  # route's ceiling in config/cpu-budget.json (tools/cpu-sweep.ts). A route over
-  # its ceiling fails this JOB, with an annotation naming it, and
-  # continue-on-error keeps the RUN green: promote-production releases only a
-  # run whose conclusion is success, and a CPU regression must never hold up a
-  # release. It isn't a required check either; that would be a ruleset change
-  # (config/infra.json, then infra:apply). On a CPU model the budget has no
-  # factor for, or a run too noisy to read, it judges nothing and leaves a
-  # warning. It writes only .build/cpu-sweep.json and appends its table to the
-  # job summary. Its OWN job because a CPU report inside validate held the
-  # required check up: validate ran 50 to 63 s before one, 116 s with
-  # tools/route-cpu.ts as a background step (2026-10-08), and 83 to 86 s with
-  # this sweep there (2026-10-09). It builds its own bundle through
-  # perf-budget, the same dry-run validate measures.
-  #
-  # A dictionary roll skips this job, controls, browser-check and act-check, all
-  # on one condition: they skip together or not at all. It changes only
-  # src/dict/, the past versions deltas are built against, and validate fails a
-  # roll that touches any other path. In 30 roll PR runs to 2026-12-26 the four
-  # found nothing a roll caused: 4 CPU failures, all on search routes that
-  # other merges failed the same week. Rolls were 31 of that fortnight's 157 merges,
-  # and a sampled push run spent 1,675 to 2,737 runner-seconds, 82 to 100 of
-  # them in validate.
+  # Gated on bare workerd since 2026-12-27 (was V8-in-node tools/cpu-sweep.ts):
+  # cold-isolate CPU per request on real workerd, scaled by CPU model to an
+  # EPYC 7763 against config/cpu-budget-workerd.json (fit from 114 conclusive
+  # main runs). A route over its ceiling fails this JOB, with an annotation
+  # naming it, and continue-on-error keeps the RUN green so promote-production
+  # is never blocked by a CPU regression. Needs no Node setup or perf-budget
+  # dry-run — just `bun run build` and bare workerd.
   cpu-sweep:
     name: CPU per route
     if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
@@ -389,40 +372,26 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
       - name: Set up bun
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build the dry-run bundle
-        run: bun run perf-budget
+      - name: Build the Worker bundle
+        run: bun run build
 
-      # Collecting, from 2026-12-18: the same bundle timed in bare workerd, the
-      # runtime production bills, so its readings can replace the V8-in-node
-      # factors and ceilings above once 20 calibrated runs exist (the plan in
-      # tools/cpu-sweep-workerd.ts). It gates nothing yet, so a crash here
-      # leaves the gate below to run. 5.3 s on an M3 Max, 2026-12-18.
-      - name: Time CPU per route in workerd
-        continue-on-error: true
-        shell: bash
-        run: bun tools/cpu-sweep-workerd.ts --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check CPU per route in workerd
+        run: bun tools/cpu-sweep-workerd.ts --gate --markdown
 
       - name: Upload the workerd CPU readings
+        if: always()
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cpu-sweep-workerd
           path: .build/cpu-sweep-workerd.json
           if-no-files-found: warn
-
-      - name: Check CPU per route
-        run: node tools/cpu-sweep.ts --gate --markdown
 
   # Plants the defect each guard exists to catch (tools/lib/controls.ts) and
   # fails if a guard passes anyway. validate proves the guards pass on a good

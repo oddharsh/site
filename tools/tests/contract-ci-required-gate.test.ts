@@ -73,9 +73,10 @@ test("CI is one required job named validate that cannot be skipped or softened",
   }
   const report = workflow.jobs["cpu-sweep"];
   assert.ok(
-    report.steps.some((step) => /cpu-sweep\.ts --gate/.test(step.run ?? "")),
-    "the CPU job gates",
+    report.steps.some((step) => /cpu-sweep-workerd\.ts --gate/.test(step.run ?? "")),
+    "the CPU job gates on bare workerd",
   );
+  assert.ok(!report.steps.some((step) => String(step.uses ?? "").startsWith("actions/setup-node@")), "the workerd CPU job needs no Node setup");
   assert.ok(!workflow.jobs.validate.steps.some((step) => /cpu-sweep/.test(step.run ?? "")), "the sweep stays out of validate, which it slows");
   const { validate } = workflow.jobs;
   // The `main` ruleset requires a check with exactly this name.
