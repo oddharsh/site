@@ -22,7 +22,7 @@ const BASE = `function bump(count) {
 bump(1);
 `;
 
-const versions = { oxc: "1", bun: "1", swc: "1", terser: "1" };
+const versions = { oxc: "1", bun: "1", swc: "1", terser: "1", shave: "1" };
 const pick: Pick = { pipeline: "oxc", code_sha256: codeDigest(BASE), engines: { oxc: "1" }, renames: [], module: false, brotli_oxc: 0, brotli_pick: 0 };
 const kindOf = (source: string) => freshness(pick, source, versions, false).kind;
 

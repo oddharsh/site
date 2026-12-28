@@ -136,7 +136,7 @@ test("the rename still passes the dangling-reference invariant", () => {
 test("step 5c plans with the registry's shell tier, which is every hashed file minus the page-scoped ones", () => {
   const build = readFileSync(new URL("../build.ts", import.meta.url), "utf8");
   const transforms = readFileSync(new URL("../build/transforms.ts", import.meta.url), "utf8");
-  assert.ok(transforms.includes("planNames(before, shellRanked)"), "5c must plan with the shell part of the content-hashed set");
+  assert.ok(transforms.includes("renameCustomProperties(staged0, shellRanked,"), "5c must plan with the shell part of the content-hashed set");
   assert.ok(build.includes("const SHELL_RANKED = shellRankedFiles();"), "and that set must come from the registry step 6 hashes from");
   assert.ok(build.includes("mangleCustomProperties(OUT, SHELL_RANKED, io)"), "step 5c receives SHELL_RANKED from build.ts");
   assert.ok(transforms.includes("await hashClientAssets(out,"), "step 6 must hash from the same registry");

@@ -44,7 +44,7 @@ import type { RenameMap } from "spokeshave/rename";
 
 export const PICKS_PATH = "config/minify-picks.json";
 
-export const SITE_PIPELINES: readonly Pipeline[] = [["oxc"], ["swc"], ["terser"], ["oxc", "terser"], ["swc", "oxc"]];
+export const SITE_PIPELINES: readonly Pipeline[] = [["oxc"], ["swc"], ["terser"], ["shave"], ["oxc", "terser"], ["swc", "oxc"]];
 
 export type Pick = {
   pipeline: string;
@@ -166,7 +166,7 @@ export const codeDigest = (source: string): string => {
 };
 
 // Every engine spokeshave names, so a new one fails typecheck here before a pick can name it.
-const ENGINE_NAMES: Record<EngineName, true> = { oxc: true, bun: true, swc: true, terser: true };
+const ENGINE_NAMES: Record<EngineName, true> = { oxc: true, bun: true, swc: true, terser: true, shave: true };
 const isEngineName = (name: string): name is EngineName => Object.hasOwn(ENGINE_NAMES, name);
 
 /** Reads a pipeline written as engine names joined by ">", the way picks store it. */
