@@ -219,39 +219,30 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
   return out.list;
 }
 
-// The two provisioning flags every publishing command must pin. Both default
-// to TRUE and both let a publish create real KV/R2/D1 for any id-less binding,
-// which is the one thing no deploy path here may do. One list, read by the
-// tree tier (the declared string) and the API tier (the live dashboard value).
-export const PROVISIONING_PINS = ["--x-provision=false", "--x-auto-create=false"];
-
-// A command that publishes a Worker, through wrangler or cf, bare or through
-// its Workers Builds wrapper. The [^&|;] run keeps a match inside one command
-// of a chain.
-export const PUBLISHES_WRANGLER = /\bwrangler(?:\.js)?\s(?:[^&|;]*\s)?(?:deploy|versions\s+upload)\b/;
+// A command that publishes a Worker, bare or through its Workers Builds
+// wrapper. The [^&|;] run keeps a match inside one command of a chain.
 export const PUBLISHES_CF = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?(?:deploy|workers\s+versions\s+create)\b/;
 const CF_DEPLOYS = /\b(?:cf|deploy-cf\.sh)\s(?:[^&|;]*\s)?deploy\b/;
 
-// What a publishing command must carry so it creates no Cloudflare resource.
+// What a publishing command must carry so it creates no Cloudflare resource, or
+// null for a command this doesn't know, which every caller treats as a failure:
+// a publisher nobody wrote a rule for may create KV, R2 or D1.
 // One rule, read by the tree tier, the API tier and the contract suite.
-//   wrangler: both hidden flags above. The repo dropped wrangler on 2026-12-26,
-//     so this catches a command typed into the dashboard.
-//   cf deploy: --provision=false, which gates the same provisioning step
-//     wrangler's --x-provision did (cf 1.0.0-rc.7 bundles that deploy code and
-//     sets resourcesProvision from the flag; read in its dist, 2026-12-07).
+//   cf deploy: --provision=false (cf 1.0.0-rc.7 sets resourcesProvision from
+//     the flag; read in its dist, 2026-12-07).
 //   cf workers versions create: no flag exists (gotcha 50), so the command
 //     must upload a tree tools/lib/build-output.ts wrote, whose guard refuses
 //     to leave cf anything to create. deploy-cf.sh writes that tree on every
 //     run.
-export function provisioningPinsFor(cmd: string): string[] {
-  if (!PUBLISHES_CF.test(cmd)) return PROVISIONING_PINS;
+export function provisioningPinsFor(cmd: string): string[] | null {
+  if (!PUBLISHES_CF.test(cmd)) return null;
   if (CF_DEPLOYS.test(cmd)) return ["--provision=false"];
   return /\bdeploy-cf\.sh\b/.test(cmd) ? [] : ["tools/lib/build-output.ts", "--prebuilt"];
 }
 
 // A branch build may only upload a version; a deploy would hand a feature
 // branch production traffic.
-const UPLOADS_ONLY = /\b(?:versions\s+upload|workers\s+versions\s+create)\b/;
+const UPLOADS_ONLY = /\bworkers\s+versions\s+create\b/;
 
 // The release block against the site config. This is the TREE tier's half of
 // the Workers Builds check: it reads the intent recorded in infra.json and
@@ -287,7 +278,14 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     ...(previewCmd ? [["non_production_deploy_command", previewCmd]] : []),
   ];
   for (const [field, cmd] of publishCommands) {
-    for (const flag of provisioningPinsFor(cmd)) {
+    const pins = provisioningPinsFor(cmd);
+    if (!pins) {
+      out.fail(
+        `infra.json's release.${field} is not a publishing command this check knows (\`cf deploy\` or \`cf workers versions create\`), so nothing shows it creates no resources; got ${JSON.stringify(cmd)}`,
+      );
+      continue;
+    }
+    for (const flag of pins) {
       if (!cmd.includes(flag)) {
         out.fail(`infra.json's release.${field} must pin ${flag} (it defaults to TRUE and would let a publish create resources); got ${JSON.stringify(cmd)}`);
       }
@@ -298,12 +296,12 @@ export function compareReleaseDeclaration(release, wrangler): Finding[] {
     // so a `deploy` there would hand a feature branch production traffic.
     if (field === "non_production_deploy_command" && !UPLOADS_ONLY.test(cmd)) {
       out.fail(
-        `infra.json's release.${field} must upload only (\`versions upload\` or \`workers versions create\`) so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`,
+        `infra.json's release.${field} must upload only (\`workers versions create\`) so a branch build never takes production traffic; got ${JSON.stringify(cmd)}`,
       );
     }
     if (field === "deploy_command" && !/\bdeploy-cf\.sh deploy\b/.test(cmd)) {
       out.fail(
-        `infra.json's release.${field} should run \`deploy-cf.sh deploy\`: nothing ramps an uploaded version any more, so a \`versions upload\` here ships nothing; got ${JSON.stringify(cmd)}`,
+        `infra.json's release.${field} should run \`deploy-cf.sh deploy\`: nothing ramps an uploaded version any more, so an upload here ships nothing; got ${JSON.stringify(cmd)}`,
       );
     }
   }
@@ -913,10 +911,9 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
     }
 
     // The non-production trigger, held to the SAME standard as the production
-    // one: compare the whole string. A command can pass a `versions upload`
-    // match and still publish with --x-provision and --x-auto-create at their
-    // default TRUE, which is exactly what this trigger did until 2026-08-04, so
-    // a dropped flag must read as drift like any other.
+    // one: compare the whole string. A command can upload only and still publish
+    // with provisioning at its default ON, which is what this trigger did until
+    // 2026-08-04, so a dropped flag must read as drift like any other.
     const preview = triggers.find((t) => t !== prod);
     const expectedPreview = String(release.non_production_deploy_command || "");
     if (expectedPreview && !preview) {
@@ -934,12 +931,15 @@ export function compareWorkersBuilds(release, builds: Read<WorkersBuildsObservat
         // Name the CONSEQUENCE of this particular difference. "the strings
         // differ" sends whoever reads it back to diffing two long commands by
         // eye, and the two differences that matter have very different stakes.
-        const missing = provisioningPinsFor(live).filter((f) => !live.includes(f));
-        const why = missing.length
-          ? `it is missing ${missing.join(" and ")}, so a push to ANY branch publishes with resource creation ON`
-          : !UPLOADS_ONLY.test(live)
-            ? `it is not a \`versions upload\` or \`workers versions create\`, so a branch build would take production traffic on push`
-            : `the commands differ in some other way, and the dashboard is what actually runs`;
+        const pins = provisioningPinsFor(live);
+        const missing = (pins ?? []).filter((f) => !live.includes(f));
+        const why = !pins
+          ? `it is not a publishing command this check knows, so a push to ANY branch may publish with resource creation ON`
+          : missing.length
+            ? `it is missing ${missing.join(" and ")}, so a push to ANY branch publishes with resource creation ON`
+            : !UPLOADS_ONLY.test(live)
+              ? `it is not a \`workers versions create\`, so a branch build would take production traffic on push`
+              : `the commands differ in some other way, and the dashboard is what actually runs`;
         out.fail(
           `Workers Builds non_production_deploy_command is ${JSON.stringify(live)} but infra.json declares ${JSON.stringify(expectedPreview)} — ${why}. The dashboard is the live value, so fix it there`,
         );

@@ -32,14 +32,10 @@ state directory. `bun run dev -- lwe-ask` boots Ask without Workers AI or
 Vectorize, which workerd can't simulate, so it serves the captcha and not the
 answers.
 
-There is no remote-bindings dev mode. `bun run dev:remote` ran `wrangler dev`
-with KV, R2 and Browser remote until 2026-12-07, and `routes:check:remote`
-covers the rows that need production data. Bare workerd can run the client half of a remote
-binding (Miniflare's `remote-proxy-client.worker.js`, a plain Worker fed a
-connection string), but the connection string comes from a proxy Worker that
-wrangler's `startRemoteProxySession` uploads to the account as a preview.
-A workerd version means uploading that proxy ourselves over the REST
-API and wiring one client service per remote binding into the capnp config.
+There is no remote-bindings dev mode. `routes:check:remote` covers the rows
+that need production data. Bare workerd can run the client half of a remote
+binding, but its connection string comes from a proxy Worker that would have to
+be uploaded to the account over the REST API first.
 
 A merge passes through CI, branch promotion, version upload, and a traffic ramp.
 Follow the [release path](#cicd-release-path) below; an uploaded version alone
@@ -418,8 +414,7 @@ is a workstation run, the same standing as `repository.code_scanning`.
 **They work since 2026-09-29.** Every branch push uploads a version, and each
 one answers at `<version-prefix>-aadhar-sh.aadharsh2010.workers.dev` and at
 `<branch-alias>-aadhar-sh.aadharsh2010.workers.dev`; the Workers Builds
-comment on the PR links it. Wrangler prints a `Version Preview URL:` line on
-upload.
+comment on the PR links it.
 
 For eight weeks before that they served nothing: `aadhar-sh` exported the
 `Counter` Durable Object, Cloudflare generates no version URLs for a Worker
@@ -733,8 +728,8 @@ becomes invisible rather than removed. To delete a record, keep the entry, set
 exact set where `infra.json` knows the whole desired value, so it is the only set
 recreatable from this file without inventing something. The plan lists what it
 will not fix, and who owns it instead: Resend owns the DKIM key, Cloudflare
-creates the proxied apex with the Worker custom domain, wrangler creates KV/R2/D1,
-and Workers Builds deploys the Worker. Creates and updates happen by default;
+creates the proxied apex with the Worker custom domain, `bun run cf` creates
+KV, R2 and D1 by hand, and Workers Builds deploys the Worker. Creates and updates happen by default;
 deleting needs `--prune`, because an undeclared record is more often a
 third-party verification TXT than junk.
 
@@ -1163,8 +1158,7 @@ A watch can also retire WITHOUT landing, when the need it stood for arrives
 through another door. `wrangler-types-accepts-x-new-config` went that way on
 2026-09-26: `types --x-new-config` still exited 1 on that pin, and
 `wrangler build --x-new-config --x-cf-build-output` then wrote cf-garage's
-generated Env and runtime types, which `bun run typecheck` requires. Gotcha 41
-has the measurement.
+generated Env and runtime types, which `bun run typecheck` requires.
 
 **The nightly pin PRs say what they adopt.** `bun run timbrado digest --repo
 <owner/name> --from <sha> --to <sha>` renders the upstream commit range as
