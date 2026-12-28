@@ -41,6 +41,7 @@ import { sign, verify } from "./lib/sign.ts";
 import { resendSend } from "../../cal/src/email.ts";
 import { WEBMENTION_PATHS, WEBMENTION_SECTIONS } from "./lib/site-manifest.ts";
 import type { Read } from "./lib/island.ts";
+import { dropRegions } from "./lib/text.ts";
 import { span } from "./lib/trace.ts";
 import { sortLine, sortMention, sortSubjectTag } from "./webmention-sort.ts";
 
@@ -359,6 +360,11 @@ function canonicalForCompare(url) {
   return `${url.protocol}//${url.hostname.toLowerCase()}${url.pathname.replace(/\/$/, "")}`;
 }
 
+// An <a with no href matches too, with an empty group, and takes the rest of its
+// tag. Any later "<a" before the same ">" could match only what this one could,
+// and trying each took 817 ms on 64 KB of "<a " in Node 26 (2026-12-26).
+const ANCHOR_HREF = /<a\b(?:[^>]*\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)|[^>]*)/gi;
+
 // Does the source actually link to the target? Compare on href values so a bare
 // mention of the URL in prose doesn't count as a link — the spec wants a real
 // <a href>, and that distinction is the entire anti-forgery property.
@@ -373,8 +379,8 @@ export function linksTo(html, target, sourceUrl) {
   } catch {
     return false;
   }
-  for (const m of documentContent(html).matchAll(/<a\b[^>]*\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi)) {
-    const raw = m[1].replace(/^["']|["']$/g, "").trim();
+  for (const m of documentContent(html).matchAll(ANCHOR_HREF)) {
+    const raw = (m[1] ?? "").replace(/^["']|["']$/g, "").trim();
     if (!raw) continue;
     try {
       // `sourceUrl` is the base a browser would use. Without it a protocol-
@@ -570,21 +576,41 @@ function mentionKind(html, target) {
   return "mention";
 }
 
+// <svg> matters as much as <script> here: an inline icon carries a d="M9.64a1.998
+// 2 0 0 0 2.83 0l1.25-1.25…" path, and a page like a GitHub gist is full of them.
+// Left in, that geometry is what lands in the excerpt and makes a real mention
+// read like spam.
+const UNREAD_REGIONS = [
+  ...["script", "style", "svg", "noscript"].map(
+    (name) => new RegExp(`<${name}(?=[\\t\\n\\f\\r />])[\\s\\S]*?(?:</${name}(?=[\\t\\n\\f\\r />])[^>]*(>|$)|$)`, "gi"),
+  ),
+  /<!--[\s\S]*?(?:(-->|--!>)|$)/g,
+];
+
+// The capture of /class="[^"]*\be-content\b[^"]*"[^>]*>([\s\S]{0,1200})</i, in
+// linear time. Every class before the same ">" shares what follows it, so each
+// ">" and "<" is looked for once.
+function entryContent(html: string) {
+  let gt = 0;
+  let lt = 0;
+  for (const m of html.matchAll(/class="(?=([^"]*)")/gi)) {
+    if (!/\be-content\b/i.test(m[1])) continue;
+    const quote = m.index + m[0].length + m[1].length;
+    if (gt <= quote) gt = html.indexOf(">", quote + 1);
+    if (gt === -1) break;
+    if (lt <= gt) lt = html.indexOf("<", gt + 1);
+    if (lt === -1) break;
+    const window = html.slice(gt + 1, gt + 1202);
+    if (lt <= gt + 1201) return window.slice(0, window.lastIndexOf("<"));
+  }
+  return "";
+}
+
 // The sentence around the link, which is the part that actually says something
 // about my page — far more useful than the post's opening line.
 export function excerptAround(html, target) {
-  const stripped = String(html)
-    .replace(/<script(?=[\t\n\f\r />])[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    .replace(/<style(?=[\t\n\f\r />])[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    // <svg> matters as much as <script> here: an inline icon carries a d="M9.64a1.998
-    // 2 0 0 0 2.83 0l1.25-1.25…" path, and a page like a GitHub gist is full of them.
-    // Left in, that geometry is what lands in the excerpt and makes a real mention
-    // read like spam.
-    .replace(/<svg(?=[\t\n\f\r />])[\s\S]*?<\/svg(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    .replace(/<noscript(?=[\t\n\f\r />])[\s\S]*?<\/noscript(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    .replace(/<!--[\s\S]*?(?:-->|--!>)/g, " ");
-  const e = firstMatch(stripped, /class="[^"]*\be-content\b[^"]*"[^>]*>([\s\S]{0,1200})</i);
-  const hay = e || stripped;
+  const stripped = UNREAD_REGIONS.reduce(dropRegions, String(html));
+  const hay = entryContent(stripped) || stripped;
   const idx = hay.indexOf(target);
   const start = idx === -1 ? 0 : Math.max(0, idx - 400);
   let slice = idx === -1 ? hay.slice(0, 1200) : hay.slice(start, idx + 400);
@@ -605,9 +631,6 @@ export function excerptAround(html, target) {
   return textOnly.slice(0, EXCERPT_MAX);
 }
 
-function firstMatch(s, re) {
-  return (String(s).match(re) || [])[1] || "";
-}
 function clean(s) {
   return String(s || "")
     .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (m) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " })[m] || " ")

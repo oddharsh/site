@@ -36,6 +36,15 @@ export function stripTags(html: string, replacement: string): string {
   return html.slice(0, end).replace(/<[^>]+>/g, replacement) + html.slice(end);
 }
 
+// html.replace(region, " ") for a comment or an element, in linear time. A regex
+// that fails at an opener with no close rescans to the end from every later one,
+// and 64 KB of "<script " took 127 ms in Node 26 (2026-12-26). So `region` also
+// accepts the end of input, its one group captures the close, and a region that
+// reached the end without one goes back unchanged.
+export function dropRegions(html: string, region: RegExp): string {
+  return html.replace(region, (whole, close) => (close ? " " : whole));
+}
+
 // The next match of a global regex at or after `from`, for a scan whose `from`
 // only grows. A match found past where the caller looked is kept for the next
 // call, so a run of tags that fail never rescans the text up to that match.
