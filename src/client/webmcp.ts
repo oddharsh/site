@@ -192,8 +192,17 @@ function safetyNote(a: Record<string, unknown>, writes: boolean): string {
 // "capture a representation of <someone else's URL>" may not be.
 
 let dialog: HTMLDialogElement | null = null;
+let lastAnswer: Promise<unknown> = Promise.resolve();
 
+// One dialog element holds one question, so calls wait their turn for it. A
+// second call used to overwrite the first one's question and share its answer.
 function gate(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
+  const answer = lastAnswer.then(() => ask(name, args, signal));
+  lastAnswer = answer.catch(() => {});
+  return answer;
+}
+
+function ask(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
   if (!globalThis.document || !document.body || signal?.aborted) return Promise.resolve(false);
   if (!dialog) {
     dialog = document.createElement("dialog");
