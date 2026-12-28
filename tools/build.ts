@@ -36,7 +36,7 @@ import { buildCache, buildCacheEnabled, seedBuildCache } from "./lib/build-cache
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
 import { browserJavaScripts, eraserIdentity } from "./lib/browser-source.ts";
 import { clientScriptProblems, minifiedScripts, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
-import { parseCss } from "./lib/css-parse.ts";
+import { minifyCss } from "./lib/css-parse.ts";
 import { freshness, readPicks } from "./lib/minify-picks.ts";
 import { replayBatch } from "./build/replay.ts";
 import type { Replay } from "./build/replay.ts";
@@ -88,7 +88,6 @@ if (buildCacheEnabled()) {
 const cache = buildCache({ enabled: buildCacheEnabled() });
 const RUNTIME = `bun@${Bun.revision}`;
 const { brotliQ11, twinHeadStart, zstdBatch } = createEncoders(cache, RUNTIME);
-const minifyCss = (filename: string, sourceText: string): string => parseCss(filename, sourceText, { minify: true });
 
 // ── invariants ───────────────────────────────────────────────────────────────
 phase("invariants");

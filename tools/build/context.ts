@@ -6,15 +6,14 @@ import { readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { promisify } from "node:util";
 import { brotliCompress, brotliDecompressSync, constants as zlibConstants, zstdDecompressSync } from "node:zlib";
+import { minifyHtml as shaveHtml, minifyJs as shaveJs, shaveVersion } from "spokeshave/shave";
 import { transport } from "spokeshave/transport";
 import { DCZ_ZSTD_LEVEL } from "../../src/worker/lib/dictionary-names.ts";
 import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { sourceDigest } from "../lib/build-cache.ts";
 import type { buildCache } from "../lib/build-cache.ts";
 import { readDocument } from "../lib/html-to-md.ts";
-import { minifyHtml } from "../lib/html-minify.ts";
 import { isJsonScriptType, minifyJsonScript } from "../lib/json-script.ts";
-import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "../lib/oxc-minify-options.ts";
 import { AUTHORED_ROOTS } from "../lib/served-tree.ts";
 import { siteConfig } from "../lib/site-config.ts";
 import { inTestsDir } from "../lib/test-roots.ts";
@@ -194,9 +193,10 @@ export function isJavaScriptScript(openTag: string): boolean {
 
 /** Creates the memoized inline CSS/JS/JSON and HTML transforms plus html-to-md memo. */
 export function createHtmlTransforms(cache: BuildCache, minifyCss: CssMinifier) {
-  const INLINE_CSS = `${toolVersion("lightningcss")} css-parse ${digestFile("tools/lib/css-parse.ts")} custom-media ${digestFile("src/styles/custom-media.css")} ${minifyCss.toString()}`;
-  const INLINE_JS = `${toolVersion("oxc-minify")} ${JSON.stringify(OXC_MINIFY_OPTIONS)} ${minifyJavaScript.toString()}`;
-  const DOCUMENT = `html-minify ${digestFile("tools/lib/html-minify.ts")}`;
+  const SHAVE = `shave@${shaveVersion()}`;
+  const INLINE_CSS = `${SHAVE} css-parse ${digestFile("tools/lib/css-parse.ts")} custom-media ${digestFile("src/styles/custom-media.css")} ${minifyCss.toString()}`;
+  const INLINE_JS = `${SHAVE} inline-js`;
+  const DOCUMENT = `${SHAVE} html`;
   const HTML_TO_MD = `html-to-md ${sourceDigest("tools/lib/html-to-md.ts")}`;
 
   const readDocumentMemo: typeof readDocument = (html, options) =>
@@ -239,8 +239,14 @@ export function createHtmlTransforms(cache: BuildCache, minifyCss: CssMinifier) 
       if (tag === "style") {
         out += cache.memo(INLINE_CSS, [body], () => minifyCss(`${label} inline <style>`, body));
       } else if (tag === "script" && isJavaScriptScript(token)) {
-        const options = { ...OXC_MINIFY_OPTIONS, module: scriptType(token) === "module" };
-        out += cache.memo(INLINE_JS, [JSON.stringify(options), body], () => minifyJavaScript(`${label} inline <script>`, body, options));
+        const isModule = scriptType(token) === "module";
+        out += cache.memo(INLINE_JS, [String(isModule), body], () => {
+          try {
+            return shaveJs(body, { module: isModule });
+          } catch (error) {
+            throw new Error(`${label} inline <script>: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+          }
+        });
       } else if (tag === "script" && isJsonScriptType(scriptType(token)) && !body.trim() && /\sdata-src=/i.test(token)) {
         out += body;
       } else if (tag === "script" && isJsonScriptType(scriptType(token))) {
@@ -260,7 +266,7 @@ export function createHtmlTransforms(cache: BuildCache, minifyCss: CssMinifier) 
     const twinRel = rel.replace(/\.html$/, ".src.html");
     const banner = `<!-- minified at deploy; readable source: /${twinRel} -->\n`;
     const body = transformInlineHtmlBlocks(staged, `public/${rel}`);
-    return banner + cache.memo(DOCUMENT, [body], () => minifyHtml(body));
+    return banner + cache.memo(DOCUMENT, [body], () => shaveHtml(body));
   };
 
   const inlineProbe = transformInlineHtmlBlocks(
