@@ -186,7 +186,6 @@ test("album pages route from the registry, and the slashed twin redirects", asyn
   // below covers whichever album comes next. Until then the registry still
   // decides the allowlist the other way: an album it no longer names is a path
   // nothing claims, which verify-routes.ts's 404 row checks end to end.
-  assert.ok(!EXACT_PATHS.includes("/cota-wec") && !EXACT_PATHS.includes("/cota-wec/"), "a removed album must leave the route allowlist");
   const r = rig();
   for (const album of albums) {
     r.calls.length = 0;

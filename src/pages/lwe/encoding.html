@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#2D78BD">
 <link rel="preload" as="style" href="/luna.css">
 <title>aadhar.sh/lwe/encoding · thumbnail encoding</title>
-<meta name="description" content="Why one photo gives three file sizes, at MSN-chat pace: AVIF against JPEG and its tuned encoders, with a demo that fetches the real files live.">
+<meta name="description" content="Why one photo gives three file sizes, at MSN-chat pace: AVIF against JPEG and its tuned encoders, with the real files' sizes side by side.">
 <link rel="canonical" href="https://aadhar.sh/lwe/encoding">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%235f7da3'/%3E%3Ctext%20x='16'%20y='23'%20font-size='20'%20font-family='Trebuchet%20MS,sans-serif'%20fill='%23fff'%20text-anchor='middle'%3E▦%3C/text%3E%3C/svg%3E">
 <meta property="og:type" content="article">
@@ -43,7 +43,7 @@
         <div class="pets">Learning&nbsp;With&nbsp;Errors<br>bytes &amp; pixels</div>
       </div>
 
-      <p class="disclosure"><b>Starter draft.</b> This grew out of the <a href="/garage/encoding" rel="external">garage encoding study</a>, where one photo runs through every encoder and the bytes get counted. The conversation is a first pass; the demo fetches the study's real output files and measures their actual sizes.</p>
+      <p class="disclosure"><b>Starter draft.</b> This grew out of the <a href="/garage/encoding" rel="external">garage encoding study</a>, where one photo runs through every encoder and the bytes get counted. The conversation is a first pass; the demos use the study's real output files, and every size printed here is the file's own.</p>
 
       <div class="log">
 
@@ -63,8 +63,8 @@
         <div class="bubble"><p>ok, stop describing it. show me the bytes on one photo.</p></div></div></div>
 
       <div class="demo" id="demo-bpp">
-        <div class="bar">bytes-per-pixel, measured live</div>
-        <div class="pad"><p class="lead">The same 400&times;266 photo (106,400 pixels), run through every encoder. These sizes are <b>fetched live</b> from the files the garage study actually produced, so the bytes are real. The last column is size against the lossless PNG.</p><div class="bpp-wrap"><img src="/garage/enc/c-zc84.jpg?v=3" width="196" height="130" alt="sample photo, zenjpeg q84" class="bpp-img" loading="lazy" decoding="async"><table class="bpp-tbl"><thead><tr><th>encoder</th><th>size</th><th>b/px</th><th>vs PNG</th></tr></thead><tbody id="bpp-body"><tr><td colspan="4" class="dim">measuring real files…</td></tr></tbody></table></div></div>
+        <div class="bar">bytes-per-pixel, real files</div>
+        <div class="pad"><p class="lead">The same 400&times;266 photo (106,400 pixels), run through every encoder. These are the <b>exact sizes</b> of the files the garage study actually produced, so the bytes are real. The last column is size against the lossless PNG.</p><div class="bpp-wrap"><img src="/garage/enc/c-zc84.jpg?v=3" width="196" height="130" alt="sample photo, zenjpeg q84" class="bpp-img" loading="lazy" decoding="async"><table class="bpp-tbl"><thead><tr><th>encoder</th><th>size</th><th>b/px</th><th>vs PNG</th></tr></thead><tbody><tr><td><b>PNG</b> <span class="dim">lossless</span></td><td class="mono"><data value="183,013 bytes">178.7 KB</data></td><td class="mono">1.72</td><td class="mono">100%</td></tr><tr><td><b>JPEG</b> <span class="dim">baseline q82</span></td><td class="mono"><data value="32,473 bytes">31.7 KB</data></td><td class="mono">0.31</td><td class="mono">18%</td></tr><tr><td><b>jpegli</b> <span class="dim">q82</span></td><td class="mono"><data value="17,234 bytes">16.8 KB</data></td><td class="mono">0.16</td><td class="mono">9%</td></tr><tr><td><b>zenjpeg</b> <span class="dim">q84 · shipped</span></td><td class="mono"><data value="16,234 bytes">15.9 KB</data></td><td class="mono">0.15</td><td class="mono">9%</td></tr><tr><td><b>WebP</b> <span class="dim">q80</span></td><td class="mono"><data value="12,082 bytes">11.8 KB</data></td><td class="mono">0.11</td><td class="mono">7%</td></tr><tr class="win"><td><b>AVIF</b> <span class="dim">q63</span></td><td class="mono"><data value="10,649 bytes">10.4 KB</data></td><td class="mono">0.10</td><td class="mono">6%</td></tr></tbody></table></div></div>
       </div>
 
       <div class="msg you"><div class="pic"></div><div><div class="who"><b>aadharsh</b><time>23:04</time></div>
@@ -112,9 +112,9 @@
         <div class="bar">format × quality · one zoomed crop</div>
         <div class="pad"><p class="lead">One 96-pixel slice of the front wheel (spokes, bolts, a red caliper), run through three formats at three quality tiers and shown pixel-zoomed. Read across a row to compare formats at one quality; read down to watch a format fall apart as quality drops.</p>
 <div class="zgrid fmt"><span class="zh"></span><span class="zh">high</span><span class="zh">mid</span><span class="zh">low</span>
-<span class="zlabel">zenjpeg</span><figure class="zcell"><img src="/garage/enc/z-zc90.jpg?v=2" loading="lazy" decoding="async" alt="q90"><figcaption>q90<br><span data-zsize="/garage/enc/z-zc90.jpg?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-zc50.jpg?v=2" loading="lazy" decoding="async" alt="q50"><figcaption>q50<br><span data-zsize="/garage/enc/z-zc50.jpg?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-zc22.jpg?v=2" loading="lazy" decoding="async" alt="q22"><figcaption>q22<br><span data-zsize="/garage/enc/z-zc22.jpg?v=2">…</span></figcaption></figure>
-<span class="zlabel">WebP</span><figure class="zcell"><img src="/garage/enc/z-wp90.webp?v=2" loading="lazy" decoding="async" alt="q90"><figcaption>q90<br><span data-zsize="/garage/enc/z-wp90.webp?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-wp50.webp?v=2" loading="lazy" decoding="async" alt="q50"><figcaption>q50<br><span data-zsize="/garage/enc/z-wp50.webp?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-wp22.webp?v=2" loading="lazy" decoding="async" alt="q22"><figcaption>q22<br><span data-zsize="/garage/enc/z-wp22.webp?v=2">…</span></figcaption></figure>
-<span class="zlabel">AVIF</span><figure class="zcell"><img src="/garage/enc/z-av78.avif?v=2" loading="lazy" decoding="async" alt="q78"><figcaption>q78<br><span data-zsize="/garage/enc/z-av78.avif?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-av42.avif?v=2" loading="lazy" decoding="async" alt="q42"><figcaption>q42<br><span data-zsize="/garage/enc/z-av42.avif?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-av18.avif?v=2" loading="lazy" decoding="async" alt="q18"><figcaption>q18<br><span data-zsize="/garage/enc/z-av18.avif?v=2">…</span></figcaption></figure></div>
+<span class="zlabel">zenjpeg</span><figure class="zcell"><img src="/garage/enc/z-zc90.jpg?v=2" loading="lazy" decoding="async" alt="q90"><figcaption>q90<br><data value="3,486 bytes">3.4 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-zc50.jpg?v=2" loading="lazy" decoding="async" alt="q50"><figcaption>q50<br><data value="1,581 bytes">1.5 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-zc22.jpg?v=2" loading="lazy" decoding="async" alt="q22"><figcaption>q22<br><data value="1,164 bytes">1.1 KB</data></figcaption></figure>
+<span class="zlabel">WebP</span><figure class="zcell"><img src="/garage/enc/z-wp90.webp?v=2" loading="lazy" decoding="async" alt="q90"><figcaption>q90<br><data value="3,152 bytes">3.1 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-wp50.webp?v=2" loading="lazy" decoding="async" alt="q50"><figcaption>q50<br><data value="1,240 bytes">1.2 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-wp22.webp?v=2" loading="lazy" decoding="async" alt="q22"><figcaption>q22<br><data value="822 bytes">0.8 KB</data></figcaption></figure>
+<span class="zlabel">AVIF</span><figure class="zcell"><img src="/garage/enc/z-av78.avif?v=2" loading="lazy" decoding="async" alt="q78"><figcaption>q78<br><data value="2,580 bytes">2.5 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-av42.avif?v=2" loading="lazy" decoding="async" alt="q42"><figcaption>q42<br><data value="1,014 bytes">1.0 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-av18.avif?v=2" loading="lazy" decoding="async" alt="q18"><figcaption>q18<br><data value="627 bytes">0.6 KB</data></figcaption></figure></div>
 <p class="dac-cap">The slice has real detail in it, so the per-pixel efficiency shows even at 96 pixels: AVIF comes out smallest at all three tiers and JPEG largest, the same order the full-photo table above measures. What the zoom adds is the artifact style: JPEG breaks the spokes into 8x8 blocks, while WebP and AVIF smear and smudge them instead.</p></div>
       </div>
 
@@ -127,8 +127,8 @@
       <div class="demo" id="demo-encgrid">
         <div class="bar">four JPEG encoders · same quality</div>
         <div class="pad"><p class="lead">One crop of the body edge, one quality setting (q72), four JPEG encoders in the order the site adopted them. All four write the same JPEG format any decoder reads; the only difference is how cleverly each spends its bits. Watch the byte counts.</p>
-<div class="zgrid enc"><figure class="zcell"><img src="/garage/enc/z-enc-baseline.jpg?v=1" loading="lazy" decoding="async" alt="baseline"><figcaption>baseline<br><span data-zsize="/garage/enc/z-enc-baseline.jpg?v=1">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-enc-mozjpeg.jpg?v=1" loading="lazy" decoding="async" alt="mozjpeg"><figcaption>mozjpeg<br><span data-zsize="/garage/enc/z-enc-mozjpeg.jpg?v=1">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-enc-jpegli.jpg?v=1" loading="lazy" decoding="async" alt="jpegli"><figcaption>jpegli<br><span data-zsize="/garage/enc/z-enc-jpegli.jpg?v=1">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-enc-zenc.jpg?v=1" loading="lazy" decoding="async" alt="zenjpeg"><figcaption>zenjpeg<br><span data-zsize="/garage/enc/z-enc-zenc.jpg?v=1">…</span></figcaption></figure></div>
-<p class="dac-cap">Same quality knob, real bytes measured live, and each step buys its win a different way. mozjpeg trellis-quantizes inside the 1992 rules. jpegli throws those rules out and models your eye instead (XYB color, adaptive per-block quantization), which is the psychovisual win in one crop. zenjpeg pairs a hybrid trellis with a search across 64 candidate progressive scan scripts. jpegli is the encoder that proved a standard JPEG could be halved; zenjpeg is the one the site ships, because it landed a few percent under jpegli at matched quality.</p></div>
+<div class="zgrid enc"><figure class="zcell"><img src="/garage/enc/z-enc-baseline.jpg?v=1" loading="lazy" decoding="async" alt="baseline"><figcaption>baseline<br><data value="2,131 bytes">2.1 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-enc-mozjpeg.jpg?v=1" loading="lazy" decoding="async" alt="mozjpeg"><figcaption>mozjpeg<br><data value="1,371 bytes">1.3 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-enc-jpegli.jpg?v=1" loading="lazy" decoding="async" alt="jpegli"><figcaption>jpegli<br><data value="1,176 bytes">1.1 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-enc-zenc.jpg?v=1" loading="lazy" decoding="async" alt="zenjpeg"><figcaption>zenjpeg<br><data value="972 bytes">0.9 KB</data></figcaption></figure></div>
+<p class="dac-cap">Same quality knob, real bytes from real files, and each step buys its win a different way. mozjpeg trellis-quantizes inside the 1992 rules. jpegli throws those rules out and models your eye instead (XYB color, adaptive per-block quantization), which is the psychovisual win in one crop. zenjpeg pairs a hybrid trellis with a search across 64 candidate progressive scan scripts. jpegli is the encoder that proved a standard JPEG could be halved; zenjpeg is the one the site ships, because it landed a few percent under jpegli at matched quality.</p></div>
       </div>
 
       <div class="msg you"><div class="pic"></div><div><div class="who"><b>aadharsh</b><time>23:10</time></div>
@@ -140,8 +140,8 @@
       <div class="demo" id="demo-chromagrid">
         <div class="bar">chroma subsampling &middot; a real photo</div>
         <div class="pad"><p class="lead">Chroma subsampling on a real photo instead of stripes: 96 pixels of bare branches lit against red glass, saved as a JPEG at 4:4:4, 4:2:2, and 4:2:0 at one quality setting. The branch shapes hold at every setting, because their brightness lives in luma. What goes is their color: at 4:2:0 the thin orange twigs turn brown.</p>
-<div class="zgrid chroma"><figure class="zcell"><img src="/garage/enc/z-ch444.jpg?v=2" loading="lazy" decoding="async" alt="4:4:4"><figcaption>4:4:4<br><span data-zsize="/garage/enc/z-ch444.jpg?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-ch422.jpg?v=2" loading="lazy" decoding="async" alt="4:2:2"><figcaption>4:2:2<br><span data-zsize="/garage/enc/z-ch422.jpg?v=2">…</span></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-ch420.jpg?v=2" loading="lazy" decoding="async" alt="4:2:0"><figcaption>4:2:0<br><span data-zsize="/garage/enc/z-ch420.jpg?v=2">…</span></figcaption></figure></div>
-<p class="dac-cap">4:2:0 comes out 42% smaller than 4:4:4 here (the sizes under each cell are measured live). Nearly everything in this slice is color detail, and the bytes subsampling saves are exactly the detail it throws away.</p></div>
+<div class="zgrid chroma"><figure class="zcell"><img src="/garage/enc/z-ch444.jpg?v=2" loading="lazy" decoding="async" alt="4:4:4"><figcaption>4:4:4<br><data value="5,193 bytes">5.1 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-ch422.jpg?v=2" loading="lazy" decoding="async" alt="4:2:2"><figcaption>4:2:2<br><data value="3,712 bytes">3.6 KB</data></figcaption></figure><figure class="zcell"><img src="/garage/enc/z-ch420.jpg?v=2" loading="lazy" decoding="async" alt="4:2:0"><figcaption>4:2:0<br><data value="3,034 bytes">3.0 KB</data></figcaption></figure></div>
+<p class="dac-cap">4:2:0 comes out 42% smaller than 4:4:4 here (the size under each cell is that file's own). Nearly everything in this slice is color detail, and the bytes subsampling saves are exactly the detail it throws away.</p></div>
       </div>
 
       <div class="msg you"><div class="pic"></div><div><div class="who"><b>aadharsh</b><time>23:10</time></div>
@@ -216,7 +216,7 @@
       <div class="scrollnote">end of first pass</div>
 
       </div>
-      <div class="compose" id="compose"><div class="box"><div class="ta">This is a recorded conversation. The demo above measures real files.</div></div></div>
+      <div class="compose" id="compose"><div class="box"><div class="ta">This is a recorded conversation. The demos above use real files.</div></div></div>
     </div>
   </main>
 </div>
@@ -231,8 +231,6 @@ function initWhenNear(id, fn, margin      ) {
   }, { root: target.closest(".content"), rootMargin: (margin == null ? 300 : margin) + "px 0px" });
   observer.observe(target);
 }
-
-initWhenNear("demo-bpp", function(){var PX=400*266,body=document.getElementById('bpp-body');if(!body)return;var rows                                                            =[{k:'PNG',f:'lossless',u:'/garage/enc/c-png.png'},{k:'JPEG',f:'baseline q82',u:'/garage/enc/c-sips82.jpg'},{k:'jpegli',f:'q82',u:'/garage/enc/c-jl82.jpg'},{k:'zenjpeg',f:'q84 · shipped',u:'/garage/enc/c-zc84.jpg'},{k:'WebP',f:'q80',u:'/garage/enc/c-wp80.webp'},{k:'AVIF',f:'q63',u:'/garage/enc/c-av63.avif'}];void Promise.all(rows.map(function(r){return fetch(r.u+'?v=2').then(function(x){return x.blob()}).then(function(b){r.bytes=b.size;return r}).catch(function(){r.bytes=null;return r})})).then(function(rs){var png=(rs[0].bytes)||1;var lossy=rs.slice(1).map(function(r){return r.bytes}).filter(function(n){return n!=null});var min=lossy.length?Math.min.apply(null,lossy):0;body.innerHTML=rs.map(function(r){if(r.bytes==null)return'';var kb=(r.bytes/1024).toFixed(1),bpp=(r.bytes/PX).toFixed(2),pct=Math.round(r.bytes/png*100);var w=(r.bytes===min)?' class="win"':'';return'<tr'+w+'><td><b>'+r.k+'</b> <span class="dim">'+r.f+'</span></td><td class="mono">'+kb+' KB</td><td class="mono">'+bpp+'</td><td class="mono">'+pct+'%</td></tr>'}).join('')})}, 100);
 
 // ── Demo: chroma subsampling (4:4:4 vs 4:2:2 vs 4:2:0) ────────────────
 // The eye resolves brightness (luma) far better than color (chroma), so codecs
@@ -369,9 +367,6 @@ initWhenNear("crCanvas", function(){
   if (sel) sel.addEventListener("change", render);
   render();
 });
-
-// live byte sizes for the zoomed comparison grids
-['demo-fmtgrid','demo-encgrid','demo-chromagrid'].forEach(function(id){initWhenNear(id,function(){var root=document.getElementById(id),ns=root?root.querySelectorAll('[data-zsize]'):[];for(var i=0;i<ns.length;i++){(function(n){void fetch(n.getAttribute('data-zsize')).then(function(r){return r.blob();}).then(function(b){n.textContent=(b.size/1024).toFixed(1)+' KB';}).catch(function(){n.textContent='';});})(ns[i]);}})});
 
 // ── Demo: progressive JPEG, the same coefficients in a different order ──
 // Each pane holds a JPEG whose bytes are cut at the slider and closed with an
@@ -526,11 +521,11 @@ initWhenNear("demo-progressive", function () { progressiveDemo("pj-lwe"); });
         },
         {
           "t": "it scales the image down to fewer pixels and stretches it back up",
-          "why": "All three files keep every one of the 106,400 pixels; the live table divides real bytes by that same pixel count. The savings come from discarding invisible detail while the pixel grid stays put."
+          "why": "All three files keep every one of the 106,400 pixels; the table divides real bytes by that same pixel count. The savings come from discarding invisible detail while the pixel grid stays put."
         },
         {
           "t": "it just zips the bytes harder, like a better rar",
-          "why": "Lossless packing is what PNG does, and the live table shows it losing badly to every lossy format. The lossy three win because they are allowed to throw information away, and an eye model decides what."
+          "why": "Lossless packing is what PNG does, and the table shows it losing badly to every lossy format. The lossy three win because they are allowed to throw information away, and an eye model decides what."
         },
         {
           "t": "newer formats have better math, so files shrink automatically with age",
@@ -556,7 +551,7 @@ initWhenNear("demo-progressive", function () { progressiveDemo("pj-lwe"); });
         },
         {
           "t": "avif only wins on tiny crops, so full-size photos still need the jpeg",
-          "why": "AVIF wins at both sizes on this page: outright on the full photo in the live table, and at every tier on the 96-pixel wheel slice in the format grid. The JPEG earns its place on decode support, which the 23:04 message lays out."
+          "why": "AVIF wins at both sizes on this page: outright on the full photo in the table, and at every tier on the 96-pixel wheel slice in the format grid. The JPEG earns its place on decode support, which the 23:04 message lays out."
         }
       ]
     },

@@ -15,12 +15,7 @@
 //     two TODOs are resolved and removed; see the dependency instrumentation
 //     note at the bottom.
 //
-// EVERY WRANGLER COMMAND THAT READS THIS FILE PASSES `--x-new-config` and runs
-// from this directory, because the loader reads the working directory and
-// refuses `-c`. That retires the old `-c wrangler.toml` trap on its own: the
-// loader never walks up to the root cloudflare.config.ts. `cf build` and `cf dev`
-// work here too, since package.json names the root's wrangler (the `cf` CLI
-// reads a project's OWN manifest for its dev server). Deploys go through cf
+// Local dev is `bun run dev` here, bare workerd through tools/dev.ts. Deploys go through cf
 // since 2026-12-07: tools/lib/build-output.ts bundles this Worker in the repo,
 // and `cf deploy --prebuilt --provision=false` publishes the tree (gotcha 50 on
 // why that flag matters). Workers Builds runs .github/deploy-cf.sh with
@@ -78,7 +73,7 @@ export default defineConfig({
       AI: bindings.ai({}),
 
       // Vectorize: the passage index, created once by hand with:
-      //   bun run wrangler vectorize create lwe-passages --dimensions=768 --metric=cosine
+      //   bun run cf vectorize create --name lwe-passages --index-config-dimensions 768 --index-config-metric cosine
       // check-infra reads the index name off this binding with a regex that
       // wants `VECTORIZE: bindings.vectorize({` at the start of a line
       // (compareBindings in tools/lib/infra-compare.ts).

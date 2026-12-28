@@ -1,5 +1,5 @@
 // ── the bundled photo pool ──────────────────────────────────────────
-import { testGlobals, ROOT, assert, existsSync, readFile, readFileSync, readdir, test } from "../../../../tools/tests/contract-shared.ts";
+import { testGlobals, ROOT, assert, readFile, readFileSync, readdir, test } from "../../../../tools/tests/contract-shared.ts";
 import { configText } from "../../../../tools/tests/contract-config.ts";
 import { cachedRender, ifNoneMatchMatches, notModifiedIfFresh, withWeakEtag } from "../cache.ts";
 import { derivePhotoPool, handleImagesManifest } from "../../photos.ts";
@@ -427,66 +427,32 @@ test("robots.txt never forbids a path the site advertises to agents", async () =
   }
 });
 
-test("browser RUM and its ledger proxy stay fully removed", async () => {
-  const page = await readFile(new URL("src/pages/index.html", ROOT), "utf8");
-  const worker = await readFile(new URL("src/worker/index.ts", ROOT), "utf8");
-  // The authored site config (cloudflare.config.ts since 2026-09-28): a RUM
-  // marker would be written into the source, not the projection.
-  const wrangler = await readFile(new URL("cloudflare.config.ts", ROOT), "utf8");
-  // Local dev's overlay is authored source too, so it is scanned as text.
-  const wranglerDev = await readFile(new URL("config/dev/cloudflare.config.ts", ROOT), "utf8");
+test("the CSP loads nothing from another origin, and /whoareyou and /security say so", async () => {
   const headers = await readFile(new URL("public/_headers", ROOT), "utf8");
-  const whoareyou = await readFile(new URL("src/worker/whoareyou.ts", ROOT), "utf8");
-  const whoareyouMd = await readFile(new URL("src/content/md/whoareyou.md", ROOT), "utf8");
-  const securityPage = await readFile(new URL("src/worker/security.ts", ROOT), "utf8");
-
-  // The loader, both route legs, both asset allowlists, and the dedicated module
-  // are one feature. Leaving any one behind either recreates the reported 404 or
-  // keeps an unused third-party forwarder exposed.
-  for (const [name, source] of [
-    ["index.html", page],
-    ["_worker.js/index.js", worker],
-    ["cloudflare.config.ts", wrangler],
-    ["config/dev/", wranglerDev],
-  ]) {
-    assert.doesNotMatch(source, /\/ledger\/rum|data-cf-beacon|cloudflareinsights\.com/, `${name} must carry no browser RUM wiring`);
-  }
-  assert.equal(existsSync(new URL("src/worker/rum.js", ROOT)), false, "the retired RUM proxy module must not remain reachable for a future import");
-
-  // The CSP must not permit the retired collector. _headers is matched as TEXT
-  // (it is a literal header line). lib/security.ts is matched on the
-  // policy it ASSEMBLES, because the per-document script-src work split the string
-  // into pieces and a source scrape would now be checking punctuation instead of
-  // the thing that reaches the browser. `/unmapped` deliberately misses the hash
-  // map, so this is the fallback policy every live worker page still gets.
+  // _headers is matched as TEXT (it is a literal header line). lib/security.ts is
+  // matched on the policy it ASSEMBLES, the thing that reaches the browser.
+  // `/unmapped-probe` misses the script-hash map on purpose, so this is the
+  // fallback policy every live Worker page gets.
   const { cspHeadersFor } = await import("../security.ts");
-  const assembled = cspHeadersFor("/unmapped-probe")["content-security-policy"];
   for (const [name, text] of [
     ["_headers", headers],
-    ["lib/security.js", assembled],
+    ["lib/security.ts", cspHeadersFor("/unmapped-probe")["content-security-policy"]],
   ]) {
     const policy = (text.match(/default-src 'self';[^"\n]*upgrade-insecure-requests/) || [])[0];
     assert.ok(policy, `${name} must still declare a CSP`);
-    assert.doesNotMatch(policy, /cloudflareinsights\.com/, `${name}: keep the retired collector out of CSP`);
-    assert.match(policy, /connect-src 'self';/, `${name}: connect-src should be back to pure 'self'`);
+    assert.match(policy, /connect-src 'self';/, `${name}: connect-src should be pure 'self'`);
     assert.match(policy, /script-src 'self' 'unsafe-inline';/, `${name}: script-src should carry no external origin`);
-    // Same rule, one directive over: album art is re-hosted behind /rn/art/, so
-    // the two Spotify hosts that used to sit in img-src have nothing left to
-    // serve. rn.ts's artAttrs is what makes this safe (it emits no attribute for
-    // art it cannot re-host) and the rn test asserts that end.
+    // Album art is re-hosted behind /rn/art/. rn.ts's artAttrs makes this safe
+    // (it emits no attribute for art it cannot re-host) and the rn test asserts that end.
     assert.match(policy, /img-src 'self' data:;/, `${name}: img-src should be this origin only`);
-    assert.doesNotMatch(policy, /scdn\.co|spotifycdn\.com/, `${name}: album art is first-party now`);
   }
 
-  // Public disclosures must describe the new absence, not the former proxy.
-  for (const [name, source] of [
-    ["/whoareyou", whoareyou],
-    ["/whoareyou.md", whoareyouMd],
-  ]) {
-    assert.match(source, /No page loads a Web Analytics or RUM beacon/, `${name} must state that browser analytics is absent`);
-    assert.match(source, /Page-load\s+timings are not\s+sent to Cloudflare/, `${name} must state the data consequence`);
-    assert.doesNotMatch(source, /\/ledger\/rum|forwards those timings/, `${name} must not describe the retired proxy`);
+  for (const path of ["src/worker/whoareyou.ts", "src/content/md/whoareyou.md"]) {
+    const source = await readFile(new URL(path, ROOT), "utf8");
+    assert.match(source, /No page loads a Web Analytics or RUM beacon/, `${path} must state that browser analytics is absent`);
+    assert.match(source, /Page-load\s+timings are not\s+sent to Cloudflare/, `${path} must state the data consequence`);
   }
+  const securityPage = await readFile(new URL("src/worker/security.ts", ROOT), "utf8");
   assert.match(securityPage, /no external script or connect origin/, "/security must keep describing the browser-facing CSP accurately");
 });
 

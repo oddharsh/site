@@ -4,7 +4,7 @@ import { _resetSearchIndex, handleSearchJson, renderSearchPage, searchSite } fro
 import { fieldMatches } from "../lib/text.ts";
 import { buildPhotoSearchIndex, decodePhotoSearchIndex, encodePhotoSearchIndex, matchingRows, PHOTO_FIELD_WEIGHTS, photoFields } from "../lib/photo-search.ts";
 import { readFile } from "node:fs/promises";
-import { _resetPhotoCaches, handlePhotoQuery, photoCount, queryPhotos } from "../photos.ts";
+import { _resetPhotoCaches, handlePhotoQuery, photoCount, photoIndexProblem, queryPhotos } from "../photos.ts";
 import { getPublicAvailability } from "../../../cal/src/slots.ts";
 import { memoryCounterNamespace } from "../../../tools/lib/memory-counter.ts";
 import { handleCoffeeAvailability } from "../coffee.ts";
@@ -87,6 +87,18 @@ test("photoCount says what an unfiltered photo query reports as total, on the re
   };
   assert.equal(await photoCount(missing()), 0);
   assert.equal((await queryPhotos(missing(), { limit: 1 })).total, 0);
+});
+
+test("the build's metadata.json check names the one record of the wrong shape", async () => {
+  const problemWith = (b: unknown) => photoIndexProblem({ A: { camera: "X-T50", size: 2048 }, B: b });
+  assert.equal(problemWith({ size: null }), 'metadata.json: B has a size PhotoRecord doesn\'t allow, got {"size":null}; fix the photo pipeline that wrote it');
+  assert.equal(
+    problemWith({ recipe: { grain: ["weak"] } }),
+    'metadata.json: B has a recipe.grain PhotoRecord doesn\'t allow, got {"recipe":{"grain":["weak"]}}; fix the photo pipeline that wrote it',
+  );
+  assert.equal(problemWith("XT500001.jpg"), 'metadata.json: B is not an object, got "XT500001.jpg"');
+  assert.equal(problemWith({ camera: "Leica", size: 4096 }), null);
+  assert.equal(photoIndexProblem(JSON.parse(await readFile("public/images/metadata.json", "utf8"))), null);
 });
 
 // The archive the ranking tests run against. B exists to be a plausible WRONG

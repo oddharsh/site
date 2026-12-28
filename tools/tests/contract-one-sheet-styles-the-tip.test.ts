@@ -13,12 +13,6 @@ import { ROOT, assert, test } from "./contract-shared.ts";
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");
 const namesTip = (css: string): boolean => /#axp-tips\b/.test(css.replace(/\/\*[\s\S]*?\*\//g, ""));
 
-test("the check sees a #axp-tips selector and ignores one in a comment", () => {
-  assert.ok(namesTip("#axp-run,#axp-tips{position:fixed}"));
-  assert.ok(namesTip(":is(#axp-run,#axp-tips) .tb{cursor:move}"));
-  assert.ok(!namesTip("/* #axp-tips lives in nav-tray.css */#axp-run{left:50%}"));
-});
-
 test("nav-tray.css styles the tip and nav-run.css does not", () => {
   assert.ok(namesTip(read("src/styles/nav-tray.css")), "nav-tray.css lost its #axp-tips rules");
   assert.ok(

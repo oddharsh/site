@@ -977,12 +977,19 @@ footer{margin-top:22px;padding-top:9px;border-top:1px solid var(--shadow);font-s
         authority: flags.includes("authority"),
         junction: flags.includes("junction"),
       };
+      // Assign each extracted field by literal property name rather than n[key]:
+      // a computed write of DOM text collapses static taint onto every property of n
+      // (including numeric x and y, gotcha 145).
       for (const label of ["Costs:", "Bet:", "Passed over because:", "In the way:"]) {
         const cut = n.why.indexOf(label);
         if (cut < 0) continue;
-        const key = label === "Bet:" ? "bet" : label === "Costs:" ? "costs" : "blocker";
-        n[key] = n.why.slice(cut + label.length).trim();
-        if (key === "blocker") n.blockerLabel = label.slice(0, -1);
+        const val = n.why.slice(cut + label.length).trim();
+        if (label === "Bet:") n.bet = val;
+        else if (label === "Costs:") n.costs = val;
+        else {
+          n.blocker = val;
+          n.blockerLabel = label.slice(0, -1);
+        }
         n.why = n.why.slice(0, cut).trim();
       }
       if (n.status === "phantom") tr.classList.add("ph");

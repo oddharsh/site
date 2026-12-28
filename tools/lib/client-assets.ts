@@ -154,6 +154,17 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     load: [IMPORT, FROM],
     loadedBy: ["public/index.html", "public/nav.js", "public/nav-run.js", "public/tooltip.js", "public/infotip.js", "public/lens.js", "public/serendipity.js"],
   },
+  // The tool catalog webmcp.js registers from, written by tools/gen-mcp-cards.ts.
+  // An edit to it re-mints webmcp.js and nav.js too, because each names the next
+  // by hash; the four fields changed 7 times in the 90 days to 2026-12-26.
+  {
+    file: "webmcp-tools.json",
+    kind: "static",
+    scope: "shell",
+    budget: "unbudgeted",
+    load: [{ via: "fetch" }],
+    loadedBy: ["public/webmcp.js"],
+  },
   // First-party WebMCP registration, loaded on idle from nav.js on every page
   // and from lens-webmcp.js. Hashed since 2026-09-26; before that it shipped at
   // the edge's q4 with no twin (2,436 B against 2,098 at q11).

@@ -20,21 +20,31 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { asRecord, asText } from "../../src/worker/lib/parse.ts";
-import { wranglerErrorLines } from "./wrangler-error.ts";
+import { cliErrorLines } from "./cli-error.ts";
 
 export const CF_ACCOUNT = process.env.CLOUDFLARE_ACCOUNT_ID || "1c99acdb6141579023fb97d24261ea58";
 
 const exec = promisify(execFile);
 
-// Resolved from this file, under node: cf's bin is a node script that
-// declares `engines.node`, and wrangler-bin.ts records why "whatever runtime is
-// running" is the wrong default for a Cloudflare CLI.
+// Resolved from this file, so the caller's directory never picks the cf.
 const REPO = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 export const CF_ENTRY = join(REPO, "node_modules", "cf", "bin", "cf");
 
-/** [command, argv] for the tree's pinned cf under node. */
+// The two measurements stay on node (gotcha 38). `workers check` profiles an
+// idle Worker under bun and exits 0. A dry run prints the gzip size that
+// perf-history keeps, and bun's zlib reads about 1.8 KiB smaller.
+const needsNode = (args: string[]) =>
+  args.includes("--dry-run") ||
+  args
+    .filter((a) => !a.startsWith("-"))
+    .slice(0, 2)
+    .join(" ") === "workers check";
+
+/** [command, argv] for the tree's pinned cf: under bun, or node for a measurement. */
 export function installedCfCommand(args: string[] = []): [cmd: string, argv: string[]] {
-  return [process.versions.bun ? "node" : process.execPath, [CF_ENTRY, ...args]];
+  const running = process.versions.bun ? "bun" : "node";
+  const wanted = needsNode(args) ? "node" : "bun";
+  return [wanted === running ? process.execPath : wanted, [CF_ENTRY, ...args]];
 }
 
 export type CfCall = { path: string; flags: string[] };
@@ -64,9 +74,8 @@ export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) 
       maxBuffer,
     }));
   } catch (e: any) {
-    // The same reading wrangler's failures get: stderr's first real lines,
-    // colour codes off.
-    const said = wranglerErrorLines(e).join("\n    ");
+    // stderr's first real lines, colour codes off.
+    const said = cliErrorLines(e).join("\n    ");
     throw new Error(`cf ${args.slice(0, 3).join(" ")} failed:\n    ${said}`);
   }
   if (!stdout.trim()) return null;
@@ -99,9 +108,9 @@ export async function apiToken(): Promise<string> {
   return token;
 }
 
-/** SQL API rows from the selected account, in the JSON format shared by all datasets. */
+/** SQL API rows from CLOUDFLARE_ACCOUNT_ID's account, in the JSON format shared by all datasets. */
 export async function analyticsRows(query: string) {
-  const result = await cf(["sql", "query", `${query} FORMAT JSON`, "--scope-account", CF_ACCOUNT]);
+  const result = await cf(["sql", "query", `${query} FORMAT JSON`]);
   if (!Array.isArray(result?.data)) throw new Error("Cloudflare SQL: no rows array in the response");
   return result.data;
 }

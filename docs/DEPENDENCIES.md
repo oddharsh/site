@@ -56,7 +56,7 @@ The judgment goes in [WHATS-NEW.md](WHATS-NEW.md): why upstream made the change,
 what it unlocks here, and a verdict. The `whats-new` skill writes an entry. Look
 hardest at changes to:
 
-- Cloudflare Workers, Wrangler, R2/KV/D1, Browser Run, or Workers Builds APIs;
+- Cloudflare Workers, cf, R2/KV/D1, Browser Run, or Workers Builds APIs;
 - bundle size, runtime compatibility, browser support, or performance budgets;
 - local photo tooling, metadata extraction, the image encoders (zenjpeg through
   `zenc`, and the system binaries `config/tools.json` declares), or CI behavior.
@@ -179,19 +179,20 @@ it takes to read the question, and run the osv scan for the whole tree.
 
 `bun why <package>` answers the floor questions the toolchain notes discuss. The `undici` section in [TOOLCHAIN-DECISIONS.md](TOOLCHAIN-DECISIONS.md#undici) records on where undici comes from
 and why an `overrides` entry was retired; the command prints the chain, read
-here on 2026-10-05 and checked by nothing, so treat the versions as a snapshot:
+here on 2026-12-26 and checked by nothing, so treat the versions as a snapshot:
 
 ```
 $ bun why undici
-undici@7.29.1
-  └─ miniflare@https://pkg.pr.new/cloudflare/workers-sdk/miniflare@f025bbf (requires 7.29.1)
-     └─ wrangler@https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf (requires https://pkg.pr.new/cloudflare/workers-sdk/miniflare@f025bbf)
-        ├─ dev aadhar-sh (requires https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf)
-        ├─ dev cf-garage@workspace (requires https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf)
-        └─ dev lwe-ask@workspace (requires https://pkg.pr.new/cloudflare/workers-sdk/wrangler@f025bbf)
+undici@7.30.2
+  └─ miniflare@5.20261207.0 (requires 7.30.2)
+     ├─ @cloudflare/runtime-types@1.0.0 (requires 5.20261207.0)
+     │  └─ cf@1.4.0 (requires ^1.0.0)
+     │     └─ dev aadhar-sh (requires 1.4.0)
+     └─ cf@1.4.0 (requires ^5.20261207.0)
+        └─ dev aadhar-sh (requires 1.4.0)
 ```
 
-`bun test --parallel=4 --isolate --timeout=30000` runs the suite's files
+`bun test --parallel=4 --isolate --timeout=120000` runs the suite's files
 four at a time, each in a fresh global. On 2026-09-10 (92 files) isolation
 cost about 35% more CPU and the suite declined it: CI's `validate` test step
 read 15s isolated against 7-10s shared. Re-measured 2026-12-01 on bun 1.4.6
@@ -211,8 +212,7 @@ under node too, so a `Bun.` reference there fails `test:node` and passes every
 local run.** That is why 22 tools walk directories with `readdirSync` rather than
 `Bun.Glob`, why `check-tools.ts` walks `PATH` by hand rather than calling
 `Bun.which`, and why TOML is read by `tools/lib/toml.ts` rather than `Bun.TOML`:
-its two consumers (`tools/lib/dependency-docs.ts` and `tools/lib/retired.ts`)
-are each imported by a test. That module replaced `smol-toml` on 2026-10-08. One file is an audited exception today, run
+its consumer (`tools/lib/dependency-docs.ts`) is imported by a test. That module replaced `smol-toml` on 2026-10-08. One file is an audited exception today, run
 only by bun and spawned by nothing: `gen-runtime-types.ts` (`Bun.TOML`). No scanner enforces this. `bun run test:node` in CI is the
 enforcement, and it fails by name.
 
@@ -267,9 +267,8 @@ never moves a verdict, so the bun leg would have printed GREEN over eight
 unmeasured rows. The wrapper THROWS instead and `canary-bun.ts` turns that
 into exit 2 before it downloads a canary. `TIMBRADO_BIN` names a built engine
 elsewhere and skips the build. Three callers need the engine: `canary:bun`,
-`bun:pin`, and the contract suite, which RUNS every bun watch. The wrangler
-leg runs its two watches through its own probe Worker, and the reporter, the
-digest and the survey are still TypeScript.
+`bun:pin`, and the contract suite, which RUNS every bun watch. The
+reporter, the digest and the survey are still TypeScript.
 
 **The suite is the one that bit, and `bun:pin` is the one that paid.** A
 cold build takes about 5s on a laptop and longer on a runner, and it lands on
@@ -301,8 +300,8 @@ elsewhere. Three facts make the bun design wrong here:
   would still leave the Active LTS line prematurely.
 - **Node builds nothing here.** `node tools/build.ts` cannot run at all since
   `lib/link-integrity.ts` began parsing with HTMLRewriter. What node does is run
-  wrangler, on the path that publishes production, plus the route oracle and the
-  gzip measurements.
+  cf, on the path that publishes production, plus the CPU sweep and the twin
+  test suite.
 
 What is unowned is therefore the SUPPORT WINDOW. A major has published dates for
 entering maintenance and for end of life, nothing here read them, and an
@@ -440,35 +439,22 @@ does not make a failed write safe to ignore.
   one-shot tool loads it in 0.4 ms against 2.4 ms for smol-toml's 9-module
   ES build. The census retains Git and path dependencies without
   inventing semantic versions; each needs an explicit versionless policy.
-- Wrangler is pinned to a COMMIT of `cloudflare/workers-sdk` main since
-  2026-09-14, as a pkg.pr.new tarball URL naming the sha (the wrangler line
-  in `package.json`), so no release number is stated here on purpose: the
-  tarball's own version is whatever main carried that day and the nightly
-  `wrangler-pin.yml` advances it. `bun run check-wrangler` holds the URL, the
-  lockfile's sha512 and the installed version together. It is still the ONE
-  root pin shared by all Worker projects, and
-  from 2026-09-02 it was also cal's test harness: `cal/test` ran on bun:test
-  against `createTestHarness` until 2026-12-05, and boots the workerd this
-  pin resolves since, so the tree carried exactly one Wrangler, one
-  Miniflare and one Workerd by construction until 2026-12-06, when the `cf`
-  pin below added a second Miniflare and Workerd for publishing only (both
-  went again on 2026-12-07, below). Until 2026-09-02 `cal` declared
-  @cloudflare/vitest-pool-workers to reach the same stack, and keeping its
-  floor aligned with the root pin was measured on 2026-08-15 (five warm-store
-  clean installs) to cut median install time from 4.62 s to 3.03 s and
-  `node_modules` from 781 MiB to 562 MiB. The alignment is structural now
-  rather than maintained.
+- **Wrangler left the tree on 2026-12-26.** cf publishes and reads the account,
+  and bare workerd runs Worker code. `bun.lock` went from 187 package records
+  to 146. `config/retired.json` has the record, and
+  `contract-nothing-runs-wrangler` fails if a manifest, lockfile, script or
+  runbook names it again. cf brings the one Miniflare left.
 - workerd 1.20261223.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
   without naming it. The pin started at the version wrangler@83eeeca's
   Miniflare resolves, so nothing moved that day. It bumps through `deps:pin`
-  in the cloudflare-toolchain group, apart from the wrangler pin, and
+  in the cloudflare-toolchain group, and
   `contract-workerd-resolves-from-the-root-pin` fails if either resolver goes
   back through wrangler. Since 2026-12-07 an `overrides` entry
-  (`"workerd": "$workerd"`) puts every dependent on this pin too, so wrangler,
-  its Miniflare, and cf's @cloudflare/runtime-types run the same binary the
+  (`"workerd": "$workerd"`) puts every dependent on this pin too, so cf's
+  Miniflare and @cloudflare/runtime-types run the same binary the
   lane boots. That dropped two of three workerd copies (each a ~147 MB
   darwin-arm64 binary): three interleaved cold installs with an empty cache,
   same Mac, went from a median 8.0 s to 5.7 s, the store from 916 MiB to
@@ -487,8 +473,7 @@ does not make a failed write safe to ignore.
   config files keep importing this package rather than `cf/config`, because the
   `cf` pin carries its own @cloudflare/config (rc.5 at cf rc.7) for the CLI half. The generated types still name
   `cf/config`, so `config/tsconfig.cf-garage.json` maps that specifier to this
-  package. Bump it with the wrangler pin when a new wrangler commit's generated
-  types need a newer version; `cf`'s own dependency on it shows which.
+  package. `deps:pin` bumps it in the same group as `cf`.
 - Oxc Minify 0.164.0 and Lightning CSS 1.33.0 are exact root pins for the
   deploy-time JavaScript and CSS minifiers, and since 2026-12-06 Oxc also
   minifies the site Worker after Bun.build joins its modules (build step 9,
@@ -524,6 +509,13 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
+  `spokeshave/shave` ships `shave` (the Rust minifiers for JS, CSS, HTML,
+  JSON, SVG/XML, and `shave_names` custom-property renaming) as a single
+  `wasm32-unknown-unknown` binary (`src/shave.wasm`) for the same reason: the
+  deploy build runs `shave` synchronously for stylesheets, inline `<style>` and
+  `<script>` blocks, Worker `/*min*/` CSS literals, HTML pages, SVGs, JSON/XML
+  compaction, custom-property mangling, and as a candidate in the client JS
+  portfolio alongside `spokeshave/transport` (`config/shave.pack`).
 - amaro 2.0.1 (1.3.0 until 2026-12-19) is an exact root pin, since 2026-12-18, for the build's
   browser-island type stripping (`tools/lib/browser-source.ts`, Bun only;
   Node 26 strips with `node:module`). It is spokeshave's own amaro: the build
@@ -543,7 +535,7 @@ does not make a failed write safe to ignore.
   programs come to parse to the same tree.
 - @jridgewell/sourcemap-codec 1.6.0 is an exact root pin, since 2026-12-06,
   for the VLQ decode and encode behind `composeSourceMaps`, which folds Bun's
-  and Oxc's source maps for the Worker into the one wrangler uploads. It was
+  and Oxc's source maps for the Worker into the one cf uploads. It was
   already in the lockfile as terser's dependency and has none of its own. A
   bump that changed how it decodes would show in
   `contract-the-worker-bundle-composes-its-maps.test.ts`, which pins exact
@@ -589,7 +581,8 @@ does not make a failed write safe to ignore.
   status. Two behaviors differ: Bun's metafile marks a split dynamic import
   `external` (`importGraph` in `tools/lib/workerd-lane.ts` reads past it), and
   Bun leaves ``import(`../${name}.ts`)`` for runtime where esbuild expands it
-  to a glob. The lockfile keeps esbuild because Wrangler requires it.
+  to a glob. The last copy in the lockfile left with Wrangler on
+  2026-12-26.
 - **esbuild was not a direct dependency from 2026-08-14 to 2026-12-07.** It had left the
   minification path when Oxc took over and stayed pinned for ONE call:
   `tools/check-page-contracts.ts` parsed the garage scaffold's inline CSS with
@@ -606,10 +599,9 @@ does not make a failed write safe to ignore.
   owns the tolerated-warning family and re-proves the pass-through on every call.
   The staged tree is byte-identical across all 1476 files.
 
-  ONE esbuild copy remains in the tree and it is not ours to remove: Wrangler
-  hard-depends on it for Cloudflare's Worker bundler. A second, Vite 8's
-  optional peer through `cal`'s vitest chain, left with vitest on 2026-09-02,
-  and `bun why esbuild` reports one position now. Dropping the root pin had
+  Two copies outlasted the root pin. Vite 8's optional peer, through `cal`'s
+  vitest chain, left with vitest on 2026-09-02, and Wrangler's left with
+  Wrangler on 2026-12-26. Dropping the root pin had
   removed the root's path to it without shrinking the store; do not read that
   removal as the disk saving, the vitest removal is.
 - The deploy-time HTML pass over `index.html` and the staged pages has no
@@ -621,7 +613,7 @@ does not make a failed write safe to ignore.
   binary.
 - Bun supplies the no-emit checker for the programs in `config/` through
   `bun check`. The standalone TypeScript CLI dependency has been removed.
-  Node and Bun load authored TypeScript, and Wrangler erases types when
+  Node and Bun load authored TypeScript, and `Bun.build` erases types when
   bundling Workers.
   Client islands remain JavaScript with readable `.src.js` build twins.
 
@@ -664,11 +656,6 @@ does not make a failed write safe to ignore.
   `webcrypto_modern_algorithms` (AadharshBot's ML-DSA signature) and its
   runtime surface grew past theirs. The script still fails if the two
   auxiliaries ever diverge from each other.
-
-  Wrangler still declares the package as an optional peer; its own `cli.d.ts`
-  imports some names from it. Those resolve to `any` under `skipLibCheck` when
-  the peer is absent. The harness types used here are declared locally in that
-  file; keep this limitation in mind when adopting another Wrangler API.
 
   Review Bun checker upgrades for new checks on unchanged source. The
   type-aware lint ships in the same binary as the checker, so there is no
@@ -717,7 +704,7 @@ does not make a failed write safe to ignore.
   state.** Pillow baked the photo histograms until 2026-08-14 (`zenc
   histogram` took that), and then served one generator, `gen-pixel-peeper.py`,
   until that became `gen-pixel-peeper.ts` with its pixel work in `zenc frame`.
-  `config/retired.json` records both halves and bans the interpreter, the pip
+  `config/retired.json` records both halves, the pip
   lane is gone from `dependabot.yml`, and `check-dependency-docs` fails this
   file on any Pillow version it states, since that would be a claim about a
   file that does not exist.
@@ -729,10 +716,8 @@ does not make a failed write safe to ignore.
   2026-08-15 and the package went with it: pure-JS ML-DSA costs ~8.5ms per
   request against a 10ms CPU budget, which was taking down the playlist scrape
   and `/lens`. `/garage/pqc` carries the measurements and the retirement note.
-- The root workspace lockfile is authoritative. `bun run check-wrangler` rejects
-  local Wrangler declarations and separate installations in every tracked npm
-  project, including the standalone Reader. Each must resolve the root install;
-  unused package-store entries do not count as consumers.
+- The root workspace lockfile is authoritative for every workspace. The
+  standalone Reader has its own.
 
 ## Outside the root manifest
 
@@ -891,8 +876,7 @@ the reason, rather than written here with the caret quietly dropped.
   tiers of 52 photos, resize, encode, all byte-identical the first time).
 
 - **`cal/`** declares no package dependencies, since 2026-09-02. Its suite
-  runs on bun:test against bindings in the workerd the root's wrangler
-  resolves (bare `workerd serve` since 2026-12-05, see `cal/test/harness.ts`)
+  runs on bun:test against bindings in the root's pinned workerd (bare `workerd serve` since 2026-12-05, see `cal/test/harness.ts`)
   with the root's types, so it cannot carry a second
   Cloudflare toolchain. Until that day it carried `vitest` and
   `@cloudflare/vitest-pool-workers`, the chain that pulled Vite 8, Rolldown,
@@ -904,38 +888,18 @@ the reason, rather than written here with the caret quietly dropped.
   pulling a general-purpose CDP client into this separately deployed demo Worker
   made a 146.26 KiB gzip bundle where the native action produces 2.77 KiB gzip.
 
-  It declares ONE dev dependency since 2026-09-28: `wrangler`, as the root's
-  exact pkg.pr.new URL, and that line exists for the `cf` CLI. `lwe-ask/`
-  carries the same line for the same reason; `lens-reader/` cannot, being
-  outside the workspace with its own lockfile, so cf does not run there. cf finds a
-  project's dev server by reading that project's own manifest and never walks
-  up to the workspace root, so without it `cf build` refuses with "No
-  Cloudflare dev-server is installed in this project." Under bun's isolated
-  linker the same URL resolves to the same store entry, so this adds 3 lines to
-  `bun.lock` and zero packages. `catalog:` references the root pin, `check-wrangler` verifies the shared
-  installation, and `wrangler:pin` changes the catalog once.
-
   **`cf` 1.4.0 is the exact root pin**, with
   @cloudflare/build-output-utils 1.0.5 alongside it. The `cloudflare-toolchain` group
   updates these pins and `@cloudflare/config` as each clears the release-age gate.
   `tools/lib/build-output.ts` lays the step 9 bundle out as the Build Output tree,
   and `.github/deploy-cf.sh` and `deploy:direct` upload it with
   `cf ... --prebuilt`, so the path that ships production resolves cf from
-  `bun.lock` with its integrity hash. It costs a second Miniflare
-  (`5.20261127.1-beta`) and Workerd (`1.20261127.1`) beside wrangler's: 44
-  `bun.lock` lines, and 148 MiB for the darwin-arm64 workerd binary plus 12 MiB
-  for Miniflare, measured that day. That breaks the one-Miniflare,
-  one-Workerd property the Wrangler line above rests on, and the trade was
-  made knowingly to get publishing off wrangler. Two overrides restored the
-  property on 2026-12-07: `$workerd` puts cf on the root's Workerd, and
-  `"miniflare": "catalog:"` puts it on wrangler's Miniflare, pinned in the
-  catalog at the wrangler pin's commit and moved with it by `wrangler:pin`.
-  `cf workers types` and `cf workers check --prebuilt`, the two cf paths that
-  load Miniflare, both ran on it that day; `types:gen` stopped calling the first
-  on 2026-12-15. Nothing on that path boots the
-  second Workerd: `--prebuilt` uploads bytes, and the startup check
+  `bun.lock` with its integrity hash. cf brings its own Miniflare, and
+  the `$workerd` override puts that on the root's workerd. Nothing on that path
+  boots it: `--prebuilt` uploads bytes, and the startup check
   (`cf workers check`) is the one cf command that runs it. cf's bin is a node
-  script, so the wrapper runs it under node. Account tools also use the
+  script that declares `engines.node`, and the wrapper runs it under bun; gotcha 38
+  has the measurements and the two calls that stay on node. Account tools also use the
   lockfile-pinned CLI via `tools/lib/cf.ts`, including `sql query`,
   `o11y issues`, and `builds workers`.
 

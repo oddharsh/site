@@ -56,7 +56,7 @@ test("the sprite offers itself as an IMAGE dictionary with no cookie at all", as
 });
 
 test("a browser holding the previous sprite gets the dcz delta, with no cookie", async () => {
-  const { res, body } = await serve(SPRITE, { "available-dictionary": AVAILABLE });
+  const { res, body } = await serve(SPRITE, { "accept-encoding": "br, dcz", "available-dictionary": AVAILABLE });
   assert.equal(res.headers.get("content-encoding"), "dcz");
   assert.equal(body, "the delta");
   assert.equal(res.headers.get("content-type"), "image/svg+xml; charset=utf-8");
@@ -68,7 +68,7 @@ test("a browser holding the previous sprite gets the dcz delta, with no cookie",
 test("the old canary cookie changes nothing now", async () => {
   // Browsers that opted in during the canary still carry svg-dcz=1 for a year. Their
   // responses must be byte-for-byte the ones everybody else gets.
-  for (const headers of [{}, { "available-dictionary": AVAILABLE }]) {
+  for (const headers of [{}, { "accept-encoding": "br, dcz", "available-dictionary": AVAILABLE }]) {
     const plain = await serve(SPRITE, headers);
     const opted = await serve(SPRITE, { ...headers, cookie: "svg-dcz=1" });
     assert.equal(opted.body, plain.body);
@@ -80,7 +80,7 @@ test("the old canary cookie changes nothing now", async () => {
 
 test("an unknown dictionary falls through to the br twin rather than failing", async () => {
   const other = `:${createHash("sha256").update("some other sprite").digest("base64")}:`;
-  const { res, body } = await serve(SPRITE, { "available-dictionary": other });
+  const { res, body } = await serve(SPRITE, { "accept-encoding": "br, dcz", "available-dictionary": other });
   assert.equal(res.headers.get("content-encoding"), "br");
   assert.equal(body, "brotli sprite");
 });

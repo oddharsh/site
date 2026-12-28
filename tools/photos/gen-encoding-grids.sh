@@ -13,8 +13,8 @@
 #                           the centred crop of c-png.png, which it keeps because
 #                           its jpegli cell cannot be re-encoded (below)
 #
-# Outputs garage/enc/z-*.{jpg,webp,avif,png}. The demos fetch these live and
-# measure real byte sizes, displayed pixel-zoomed so the artifacts are visible.
+# Outputs garage/enc/z-*.{jpg,webp,avif,png}. The page shows these
+# pixel-zoomed so the artifacts are visible, and states each byte size in its HTML.
 #
 # ONE fixture this script CANNOT regenerate: z-enc-jpegli.jpg, the third cell of
 # the encoder grid. cjpegli left the toolchain when the pipeline moved to zenc in
@@ -48,9 +48,10 @@ fi
 # rather than just its label: /lwe/encoding walks four encoders "in the order the
 # site adopted them" and says each "squeezes a little harder than the last",
 # which stops being true when mozjpeg (940 B) lands under zenc (972 B committed
-# on 2026-10-16) on this crop. Sizes on that page are measured live from these files, so the images
-# and the copy disagree the moment you regenerate. Update the copy in the same
-# commit, or do not regenerate.
+# on 2026-10-16) on this crop. Sizes on that page are written into its HTML, so the images
+# and the copy disagree the moment you regenerate, and
+# contract-lwe-encoding-sizes-match-the-files fails. Update the sizes and the copy
+# in the same commit, or do not regenerate.
 MOZ_CJPEG="$(brew --prefix mozjpeg)/bin/cjpeg"
 if [ ! -x "$MOZ_CJPEG" ]; then
   echo "error: mozjpeg's cjpeg not found at $MOZ_CJPEG (brew install mozjpeg)" >&2

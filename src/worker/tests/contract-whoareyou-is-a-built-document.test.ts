@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { ISLAND_MARKER, island, islandPreload, islandResponse, islandScript } from "../lib/island.ts";
 import { html } from "../lib/html.ts";
 import { handleWhoareyouValues, parseUA, renderWhoareyouPage, renderWhoareyouValues, VALUES_URL } from "../whoareyou.ts";
+import { withConnectSrcFor } from "../lib/csp-policy.ts";
 import { withSecurityHeaders } from "../lib/security.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 
@@ -90,6 +91,7 @@ test("the placeholder and the live values share one renderer and one row set for
     httpProtocol: "HTTP/2",
     tlsVersion: "TLSv1.3",
     tlsCipher: "AEAD-AES128-GCM-SHA256",
+    keyExchange: { group: "X25519MLKEM768", kind: "post-quantum" },
     tlsExtensions: "abc",
     acceptEncoding: "gzip, br",
     userAgent: "<script>x</script>",
@@ -161,6 +163,16 @@ test("/whoareyou alone lets the browser connect to the 5 RDAP registries", () =>
     /connect-src 'self' https:\/\/rdap\.arin\.net https:\/\/rdap\.db\.ripe\.net https:\/\/rdap\.apnic\.net https:\/\/rdap\.lacnic\.net https:\/\/rdap\.afrinic\.net;/,
   );
   assert.match(page("/privacy"), /connect-src 'self';/);
+});
+
+test("widening /whoareyou's CSP twice gives the policy once-widened, and a CSP with no connect-src still throws", () => {
+  const html = () => new Response("<!doctype html>", { headers: { "content-type": "text/html; charset=utf-8" } });
+  const once = withSecurityHeaders(html(), "/whoareyou");
+  const twice = withSecurityHeaders(once, "/whoareyou");
+  assert.equal(twice.headers.get("content-security-policy"), once.headers.get("content-security-policy"));
+  assert.throws(() => withConnectSrcFor("/whoareyou", "default-src 'self'; script-src 'self';"), {
+    message: `no "connect-src 'self';" to widen in the CSP for /whoareyou: default-src 'self'; script-src 'self';`,
+  });
 });
 
 test("Ladybird is named before the Chrome token it carries for compatibility", () => {

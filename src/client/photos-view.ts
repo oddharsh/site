@@ -12,10 +12,11 @@
 // (nav-tray.js says why the order matters).
 //
 // The views fetch what they show on first use and never before: manifest.json
-// for each photo's 600px AVIF and its size, exif.json for the camera fields,
-// and /images/meta/<stem>.json for one photo's histogram. exif.json and the
-// meta files are immutable and keyed by the same ?mv= as tooltip.ts, so a
-// visitor who hovered photos on the homepage already has them cached.
+// for each photo's size, exif.json for the camera fields, and
+// /images/meta/<stem>.json for one photo's histogram. The one thing fetched
+// early is the photo either side of the filmstrip's frame (loadAhead). exif.json
+// and the meta files are immutable and keyed by the same ?mv= as tooltip.ts, so
+// a visitor who hovered photos on the homepage already has them cached.
 //
 // Switching views is not remembered across visits. Explorer kept each folder's
 // view, but restoring it here would swap the sheet for a table after first
@@ -43,7 +44,7 @@
 
   type Exif = { cm?: string; ln?: string; ap?: string; sp?: string; is?: number; fl?: string; dt?: string; w?: number; h?: number };
   type Hist = { l: number[]; r?: number[]; g?: number[]; b?: number[] };
-  type Photo = { stem: string; link: HTMLAnchorElement; tile: HTMLElement; alt: string; jpg: string };
+  type Photo = { stem: string; link: HTMLAnchorElement; tile: HTMLElement; alt: string; jpg: string; avif: string };
 
   var photos: Photo[] = [].slice.call(sheet.querySelectorAll(".ph")).map((tile: HTMLElement) => {
     var link = tile.querySelector<HTMLAnchorElement>(".ph-open");
@@ -55,6 +56,9 @@
       link: link,
       tile: tile,
       alt: img.alt,
+      // The tile's own 600px tier, so the frame needs no manifest.json to name it.
+      // The first tile's srcset stops at 400px, so photos.ts gives it an attribute.
+      avif: img.dataset.photoAvif || (/(\S+) 600w/.exec(img.srcset || img.dataset.srcset || "") || [])[1] || "",
       jpg: img.dataset.photoJpg || img.getAttribute("src") || img.dataset.src || "",
     };
   });
@@ -71,7 +75,7 @@
 
   // ── data, fetched once on the first switch away from Thumbnails ────────────
   var exif: Record<string, Exif> = {};
-  var tiers: Record<string, { avif?: string; size?: number }> = {};
+  var tiers: Record<string, { size?: number }> = {};
   // Each file fills its own columns, so one failing leaves the other's shown.
   // A failed file leaves its fields blank, and the next switch retries it.
   var manifest: Promise<void> | null = null;
@@ -81,7 +85,7 @@
       manifest ||
       getJson("/images/manifest.json")
         .then((m) => {
-          for (var p of m.photos || []) tiers[p.stem] = { avif: p.thumb_avif, size: p.size };
+          for (var p of m.photos || []) tiers[p.stem] = { size: p.size };
         })
         .catch(() => {
           manifest = null;
@@ -273,6 +277,44 @@
       "</svg>"
     );
   }
+  // One markup for the frame and for the neighbors loaded ahead of it, so the
+  // browser picks the same URL and format for both and downloads it once.
+  function pictureOf(p: Photo, priority: string) {
+    return (
+      "<picture>" +
+      (p.avif ? '<source type="image/avif" srcset="' + esc(p.avif) + '">' : "") +
+      "<img" +
+      priority +
+      ' src="' +
+      esc(p.jpg) +
+      '" alt="' +
+      esc(p.alt) +
+      '" width="600" height="600" decoding="async"></picture>'
+    );
+  }
+  // The photos either side, loading outside the document.
+  var ahead = D.createElement("div");
+  // Stops the ones the frame no longer needs, by taking their URLs. Left
+  // running, they held up a photo picked elsewhere in the strip by 132 ms on
+  // slow 4G, against 16 ms this way (medians of 12 pairs, Chrome, 2026-12-26).
+  // The frame's own photo stays: it joins the download already running.
+  function dropAhead() {
+    for (var picture of ahead.children) {
+      var img = picture.lastElementChild;
+      if (!img || img.getAttribute("src") === photos[current].jpg) continue;
+      for (var el of picture.children) el.removeAttribute(el === img ? "src" : "srcset");
+    }
+  }
+  // Runs when the frame's own photo has loaded, so the neighbors never compete
+  // with it.
+  function loadAhead() {
+    var connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (view !== "filmstrip" || (connection && connection.saveData)) return;
+    ahead.innerHTML = [photos[current + 1], photos[current - 1]]
+      .filter(Boolean)
+      .map((p) => pictureOf(p, ' fetchpriority="low"'))
+      .join("");
+  }
   function drawFrame() {
     var p = photos[current];
     var e = exif[p.stem] || {};
@@ -295,17 +337,11 @@
     var prev = film.querySelector<HTMLButtonElement>("[data-step='-1']");
     var next = film.querySelector<HTMLButtonElement>("[data-step='1']");
     if (!frame || !info || !prev || !next) throw new Error("photos-view: the filmstrip is missing its frame, info or step buttons");
-    var picture =
-      '<a href="' +
-      esc(p.link.getAttribute("href")) +
-      '"><picture>' +
-      (t.avif ? '<source type="image/avif" srcset="' + esc(t.avif) + '">' : "") +
-      '<img src="' +
-      esc(p.jpg) +
-      '" alt="' +
-      esc(p.alt) +
-      '" width="600" height="600" decoding="async"></picture></a>';
-    if (shown !== picture) frame.innerHTML = shown = picture;
+    var picture = '<a href="' + esc(p.link.getAttribute("href")) + '">' + pictureOf(p, "") + "</a>";
+    if (shown !== picture) {
+      frame.innerHTML = shown = picture;
+      dropAhead();
+    }
     info.innerHTML =
       "<h2>" +
       esc(p.stem) +
@@ -372,6 +408,8 @@
         var step = t instanceof Element ? t.closest<HTMLElement>("[data-step]") : null;
         if (step) select(current + Number(step.dataset.step));
       });
+      // A load event doesn't bubble, so the film catches the frame's on the way down.
+      film.addEventListener("load", loadAhead, true);
       sheet.before(film);
     }
     film.hidden = false;

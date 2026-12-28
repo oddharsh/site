@@ -121,6 +121,35 @@ export const PROVEN_BY_VALIDATE: ReadonlyMap<string, readonly string[]> = new Ma
   ["bun run typecheck", ["bun run typecheck"]],
 ]);
 
+/** The legs of ci.yml's browser-check matrix, as `viewport engine`. */
+export const BROWSER_LEGS = ["phone chromium", "desktop chromium", "phone webkit"];
+
+/**
+ * The ci.yml job that reads this check's page on the same commit when nothing
+ * narrows the run, or null. browser-check and act-check read every page on a
+ * push, and a control's check is one of those readings with `--only`, so its
+ * baseline is a second one. On main's run 51978016031 (2026-12-26) 11 of them
+ * took 432 s of the two shards' 573 s of serial baselines. Those jobs hold up
+ * no release, so a red one shows on the commit rather than blocking it. A pull
+ * request reads a sample of the pages, so nothing here holds there. Any flag
+ * this doesn't know reads as unproven.
+ */
+export function provenByPageJob(run: readonly string[]): "browser-check" | "act-check" | null {
+  const [bun, script, ...rest] = run;
+  if (bun !== "bun" || rest.length % 2) return null;
+  const flags = new Map(Array.from({ length: rest.length / 2 }, (_, i) => [rest[2 * i], rest[2 * i + 1]] as const));
+  if (!flags.delete("--only")) return null;
+  if (script === "tools/check-interactions.ts") {
+    flags.delete("--control");
+    return flags.size ? null : "act-check";
+  }
+  if (script !== "tools/check-browser.ts") return null;
+  const leg = `${flags.get("--viewport")} ${flags.get("--engine") ?? "chromium"}`;
+  flags.delete("--viewport");
+  flags.delete("--engine");
+  return flags.size === 0 && BROWSER_LEGS.includes(leg) ? "browser-check" : null;
+}
+
 /** What a control file gets handed, so it imports only types from this module:
  *  a runtime import back here would be a cycle through the top-level await below. */
 export interface ControlKit {
@@ -149,6 +178,24 @@ const filed = await Promise.all(
 // sat side by side in one array keep it in their first file; the others point there.
 export const CONTROLS: Control[] = filed;
 
+/** The tools that launch Playwright's own chromium-headless-shell (diffChannel in browser-channel.ts). */
+export const SHELL_TOOLS = ["tools/check-minify-diff.ts", "tools/paint-diff.ts", "tools/parity-diff.ts"];
+
+/**
+ * The Playwright browsers these controls launch, for ci.yml to install. Chrome
+ * is left out because the runner image ships it. WebKit's system packages are
+ * 27 s of a controls shard, and 1 control reads a page in it. A control that
+ * launches one some other way fails its baseline ("Executable doesn't exist"),
+ * or reads WRONG REASON where a push skips that baseline, so a gap is a red job.
+ */
+export function browsersFor(controls: readonly Control[]): string[] {
+  const runs = controls.map((c) => c.run.join(" "));
+  return [
+    ...(runs.some((run) => SHELL_TOOLS.some((tool) => run.includes(tool))) ? ["chromium-headless-shell"] : []),
+    ...(runs.some((run) => run.includes("--engine webkit")) ? ["webkit"] : []),
+  ];
+}
+
 /** The runner itself: a change here can move every verdict. */
 const RUNNER = ["tools/controls.ts", "tools/lib/controls.ts", "tools/lib/clone-tree.ts"];
 
@@ -172,50 +219,48 @@ export function reached(controls: readonly Control[], changed: readonly string[]
 // editing it. Seconds on a CI runner: the check's unplanted baseline, then the
 // planted run. A control gets an entry where estimate()'s default is off by 5 s
 // or more once the planted run is divided by the 4 that run at once. Medians of
-// the 6 main pushes before run 50548734955 (2026-12-19); on that run, held out
-// of the fit, the 2 shards differ by 4 s (408 s against 404 s).
+// the 6 main pushes before run 52033087302 (2026-12-27); on that run, held out
+// of the fit, the 4 shards differ by 24 s (118 s against 140 s against 116 s
+// against 134 s).
 export type Timings = Readonly<Record<string, readonly [baseline: number, mutation: number]>>;
 export const slowControls: Timings = {
-  "access-select-as-wide-as-its-option": [30, 47],
-  "act-check-a-button-that-throws-at-the-default": [39, 63],
-  "act-check-credits-the-window-raise": [32, 55],
-  "build-memo-key-forgets-an-input": [30, 123],
-  "chunks-drop-zone-takes-no-focus": [32, 63],
-  "coffee-availability-answers-503-with-slots": [0, 129],
-  "cut-grid-item-in-a-clipping-fold": [28, 46],
-  "guestbook-entry-text-unwrapped": [34, 57],
-  "hit-retries-a-lost-do-reply": [27, 5],
-  "inbox-mail-prints-the-author-unescaped": [0, 97],
-  "lwe-messages-paint-at-a-stand-in-size": [29, 52],
-  "minify-diff-reads-a-running-page-clock": [24, 50],
-  "minify-diff-walks-an-empty-event-pool": [54, 95],
-  "minify-pick-key-ignores-annotations": [5, 13],
-  "minify-pick-keys-on-raw-source": [5, 1],
-  "origin-trial-stamped-on-the-wrong-type": [0, 40],
-  "prose-pre-stops-scrolling-itself": [28, 47],
-  "round-trip-output-loses-its-reserved-height": [25, 44],
-  "run-error-echoes-the-command-unescaped": [0, 97],
-  "sanitizer-button-throws-when-pressed": [92, 116],
-  "sanitizer-demo-parses-on-load": [26, 40],
-  "served-shell-unminified": [0, 43],
-  "shift-reading-skips-recent-input": [28, 44],
-  "taste-scan-drops-the-shell-roots": [2, 23],
-  "workerd-serve-cross-script-unbound": [0, 38],
-  "workerd-serve-gap-undeclared": [0, 37],
+  "access-select-as-wide-as-its-option": [0, 35],
+  "act-check-a-button-that-throws-at-the-default": [0, 107],
+  "act-check-credits-the-window-raise": [0, 55],
+  "build-memo-key-forgets-an-input": [21, 32],
+  "chunks-drop-zone-takes-no-focus": [0, 63],
+  "coffee-availability-answers-503-with-slots": [0, 93],
+  "cut-grid-item-in-a-clipping-fold": [0, 46],
+  "guestbook-entry-text-unwrapped": [0, 55],
+  "hit-retries-a-lost-do-reply": [28, 4],
+  "inbox-mail-prints-the-author-unescaped": [0, 87],
+  "lwe-messages-paint-at-a-stand-in-size": [0, 54],
+  "minify-diff-reads-a-running-page-clock": [22, 38],
+  "minify-diff-walks-an-empty-event-pool": [52, 79],
+  "prose-pre-stops-scrolling-itself": [0, 57],
+  "round-trip-output-loses-its-reserved-height": [0, 44],
+  "run-error-echoes-the-command-unescaped": [0, 82],
+  "sanitizer-button-throws-when-pressed": [0, 65],
+  "sanitizer-demo-parses-on-load": [0, 43],
+  "served-shell-unminified": [0, 27],
+  "shift-reading-skips-recent-input": [0, 29],
+  "taste-scan-drops-the-shell-roots": [2, 22],
+  "workerd-serve-cross-script-unbound": [0, 24],
+  "workerd-serve-gap-undeclared": [0, 20],
 };
 
 export function estimate(c: Control, table: Timings = slowControls): readonly [number, number] {
   return table[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
 }
 
-/** What each check costs a shard: its baseline once, none when validate already
- *  ran it, plus each of its controls' planted runs divided by the 4 at once. */
+/** What each check costs a shard: its baseline once, none when another job
+ *  already ran it, plus each of its controls' planted runs divided by the 4 at once. */
 export function checkCosts(controls: readonly Control[], seconds: (c: Control) => readonly [number, number]): Map<string, number> {
   const cost = new Map<string, number>();
   for (const c of controls) {
     const check = c.run.join(" ");
     const [baseline, mutation] = seconds(c);
-    const serial = PROVEN_BY_VALIDATE.has(check) ? 0 : baseline;
+    const serial = PROVEN_BY_VALIDATE.has(check) || provenByPageJob(c.run) ? 0 : baseline;
     cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
   }
   return cost;

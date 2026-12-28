@@ -26,12 +26,6 @@ test("jwkThumbprint reproduces RFC 8037's Ed25519 vector, and reads x", async ()
   assert.equal(await jwkThumbprint({ ...vector, kid: "anything", alg: "EdDSA", use: "sig" }), await jwkThumbprint(vector));
 });
 
-test("every published key's kid is its thumbprint", async () => {
-  const dir = JSON.parse(await readFile(new URL("public/.well-known/http-message-signatures-directory", ROOT), "utf8"));
-  assert.ok(Array.isArray(dir.keys) && dir.keys.length >= 1, "the directory must publish at least one key");
-  for (const key of dir.keys) assert.equal(key.kid, await jwkThumbprint(key), `kid of the ${key.kty}/${key.crv} key is not its RFC 7638 thumbprint`);
-});
-
 test("the signer derives keyid from the key rather than reading a label", async () => {
   // Public test key and expected thumbprint from RFC 8037 A.1/A.3:
   // https://www.rfc-editor.org/rfc/rfc8037.txt

@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { constants as zlibConstants, zstdCompressSync } from "node:zlib";
 import { engineVersions } from "spokeshave";
 import site, { WORKER_SOURCE } from "../cloudflare.config.ts";
@@ -32,12 +32,14 @@ import {
   shellDeltaName,
 } from "../src/worker/lib/dictionary-names.ts";
 import { taskRow } from "../src/worker/lib/explorer.ts";
-import { buildCache, buildCacheEnabled } from "./lib/build-cache.ts";
+import { buildCache, buildCacheEnabled, seedBuildCache } from "./lib/build-cache.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
 import { browserJavaScripts, eraserIdentity } from "./lib/browser-source.ts";
 import { clientScriptProblems, minifiedScripts, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
-import { parseCss } from "./lib/css-parse.ts";
-import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
+import { minifyCss } from "./lib/css-parse.ts";
+import { freshness, readPicks } from "./lib/minify-picks.ts";
+import { replayBatch } from "./build/replay.ts";
+import type { Replay } from "./build/replay.ts";
 import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
 import { chooseFamilyDictionary, FAMILY_REPORT, hash8, readCommittedFamily, readPreviousFamily } from "./lib/page-family.ts";
 import { copyServedTree } from "./lib/served-tree.ts";
@@ -46,7 +48,7 @@ import { routeOf, twinLinkProblems } from "./lib/twin-links.ts";
 import { bundleWorker } from "./lib/worker-bundle.ts";
 import { compactStagedData, compressPagesAndDeltas, generateShellDeltas, precompressShellAssets, precompressTextTwins } from "./build/compress.ts";
 import { generateFeeds, generateLlmsFull, injectArticleLdAll, installExplorerChrome, stageMarkdownTwins } from "./build/content.ts";
-import { createEncoders, createHtmlTransforms } from "./build/context.ts";
+import { createEncoders, createHtmlTransforms, digestFile, resolveFromTools } from "./build/context.ts";
 import type { BuildIO } from "./build/context.ts";
 import { checkInvariants } from "./build/invariants.ts";
 import { bakeHomepageGrid, generatePhotoAndTrustPages, generatePhotoIndexes, generateUpdatesAndRestorePages } from "./build/photos.ts";
@@ -79,10 +81,13 @@ const io: BuildIO = {
   write: (path, data) => writeFile(path, data),
 };
 
+if (buildCacheEnabled()) {
+  const seededFrom = await seedBuildCache();
+  if (seededFrom !== null) console.log(`build cache: started from a clone of ${seededFrom}`);
+}
 const cache = buildCache({ enabled: buildCacheEnabled() });
 const RUNTIME = `bun@${Bun.revision}`;
 const { brotliQ11, twinHeadStart, zstdBatch } = createEncoders(cache, RUNTIME);
-const minifyCss = (filename: string, sourceText: string): string => parseCss(filename, sourceText, { minify: true });
 
 // ── invariants ───────────────────────────────────────────────────────────────
 phase("invariants");
@@ -138,6 +143,35 @@ const erase = async (sources: ReadonlyMap<string, string>): Promise<Map<string, 
 };
 
 await Promise.all([copyServedTree(servedPlan, `${OUT}/public`, { erase }), stageWorkerTrees(OUT)]);
+// Start replay as soon as the staged, type-erased sources are available.
+async function prepareScripts() {
+  const picks = process.env.MINIFY_PICKS === "off" ? null : readPicks();
+  const pickVersions = await engineVersions();
+
+  // Replaying 32 fresh picks was 3.0 s of a warm build's 8.3 s of CPU
+  // (2026-12-26). A replay depends on the engines, this repo's replay code and
+  // spokeshave's own source, whose package version is always 0.0.0.
+  const spokeshaveSource = dirname(resolveFromTools("spokeshave"));
+  const spokeshaveDigests = (await readdir(spokeshaveSource)).sort().map((file) => `${file} ${digestFile(join(spokeshaveSource, file))}`);
+  const REPLAY = `minify-pick replay ${digestFile("tools/build/replay.ts")} ${digestFile("tools/lib/minify-picks.ts")} spokeshave ${spokeshaveDigests.join(" ")} ${JSON.stringify(pickVersions)} ${RUNTIME}`;
+
+  const rows = await Promise.all(
+    minifiedScripts().map(async (row) => {
+      const src = await readFile(`${OUT}/public/${row.file}`, "utf8");
+      const state = picks === null ? null : freshness(picks[row.file], src, pickVersions, row.module);
+      return { ...row, src, state };
+    }),
+  );
+  const jobs: Replay[] = rows.flatMap(({ file, module, src, state }) => (state?.kind === "fresh" ? [{ filename: file, module, src, pick: state.pick }] : []));
+  const parts = jobs.map(({ filename, module, pick, src }) => [filename, String(module), JSON.stringify(pick), src]);
+  const outputs = await cache.memoBatch(REPLAY, parts, (missed) => replayBatch(missed.map((i) => jobs[i])));
+  const replayed = new Map(jobs.map(({ filename }, i) => [filename, outputs[i]]));
+  return new Map(rows.map(({ file, src, state }) => [file, { src, state, code: replayed.get(file) }]));
+}
+const scripts = prepareScripts().then(
+  (rows) => ({ rows }),
+  (error: unknown) => ({ error }),
+);
 await warmWasmTwins(OUT, twinHeadStart);
 await stripStagedSvgs(OUT, io);
 
@@ -266,22 +300,23 @@ await minifyHomepage(OUT, transformInlineHtmlBlocks, io);
 
 phase("3 shells");
 {
-  const picks = process.env.MINIFY_PICKS === "off" ? null : readPicks();
-  const pickVersions = await engineVersions();
+  const result = await scripts;
+  if ("error" in result) throw result.error;
   const stalePicks: string[] = [];
-
   const minified = minifiedScripts().map(async ({ file, twin: srcPath, marker, module }) => {
-    const src = await readFile(`${OUT}/public/${file}`, "utf8");
+    const prepared = result.rows.get(file);
+    if (!prepared) throw new Error(`${file}: missing script input`);
+    const { src, state } = prepared;
+    let { code } = prepared;
+    if ((await readFile(`${OUT}/public/${file}`, "utf8")) !== src) throw new Error(`${file}: source changed during script replay`);
     // The type-erased source, unserved: `bun run minify:pick` re-picks from exactly
     // these bytes. The readable twin is a redirect to src/client on GitHub.
     await mkdir(dirname(minifyInput(file)), { recursive: true });
     await writeFile(minifyInput(file), src);
 
-    const state = picks === null ? null : freshness(picks[file], src, pickVersions, module);
-    let code: string;
-    if (state?.kind === "fresh") {
-      code = await replayPick(state.pick, src, { filename: file, module });
-    } else {
+    if (state?.kind === "stale") stalePicks.push(`${file} (${state.reason})`);
+    if (code === undefined) {
+      if (state?.kind === "fresh") throw new Error(`${file}: missing script replay`);
       code = module
         ? minifyJavaScript(`src/client/${file}`, src, { ...OXC_MINIFY_OPTIONS, module: true, mangle: { toplevel: true } })
         : minifyJavaScript(`src/client/${file}`, src);
@@ -294,15 +329,9 @@ phase("3 shells");
     }
 
     await writeFile(`${OUT}/public/${file}`, min);
-    return {
-      stale: state?.kind === "stale" ? `${file} (${state.reason})` : null,
-      line: `${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`,
-    };
+    return `${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`;
   });
-  for (const { stale, line } of await Promise.all(minified)) {
-    if (stale !== null) stalePicks.push(stale);
-    console.log(line);
-  }
+  for (const line of await Promise.all(minified)) console.log(line);
 
   if (stalePicks.length) {
     console.log(

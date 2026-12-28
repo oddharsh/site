@@ -5,6 +5,7 @@
 //
 //   bun run webmention:eval              # 20 source pages, 3-way accuracy and spam calls
 //   bun run webmention:eval -- --swap    # the host-swap control below
+//   bun run webmention:eval --model clef-2    # the same pages, another model
 //
 // The production table held no mentions when this was written, so the corpus is
 // 20 source pages written to resemble the traffic the endpoint will see, by the
@@ -34,6 +35,7 @@ import { SORT_LABELS, SORT_MODEL, buildSortRequest } from "../src/worker/webment
 import type { SortLabel } from "../src/worker/webmention-sort.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { apiToken } from "./lib/cf.ts";
+import { clefCost, evalModel } from "./lib/clef-eval.ts";
 
 const T = (p: string) => `https://aadhar.sh${p}`;
 const page = (body: string, title = "") => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
@@ -252,19 +254,21 @@ const SWAP: Record<string, string> = {
 };
 
 if (import.meta.main) {
+  const model = evalModel(process.argv.slice(2), SORT_MODEL);
   const swap = process.argv.includes("--swap");
   for (const s of WEBMENTION_EVAL) {
     if (!linksTo(s.html, s.target, s.source)) throw new Error(`${s.id} does not link to ${s.target}, so it would never reach the sort`);
   }
   const token = await apiToken();
   const account = String((await siteConfig()).account_id);
-  const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${SORT_MODEL}`;
+  const url = `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/@cf/cloudflare/${model}`;
 
   let right = 0,
     caught = 0,
     spams = 0,
     falseSpam = 0,
-    failed = 0;
+    failed = 0,
+    tokens = 0;
   const ms: number[] = [];
   for (const s of WEBMENTION_EVAL) {
     if (swap && !SWAP[s.id]) continue;
@@ -274,7 +278,7 @@ if (import.meta.main) {
     const res = await fetch(url, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify(request),
+      body: JSON.stringify({ ...request, model }),
       signal: AbortSignal.timeout(60_000),
     }).catch(() => null);
     const body: any = res ? await res.json().catch(() => null) : null;
@@ -285,6 +289,7 @@ if (import.meta.main) {
       continue;
     }
     ms.push(performance.now() - t0);
+    tokens += Number(body.result.usage?.input_tokens) || 0;
     const verdict = SORT_LABELS.reduce((a, b) => (Number(p[b]) > Number(p[a]) ? b : a));
     if (verdict === s.label) right++;
     if (s.label === "spam") {
@@ -296,7 +301,8 @@ if (import.meta.main) {
   }
   const n = WEBMENTION_EVAL.filter((s) => !swap || SWAP[s.id]).length - failed;
   ms.sort((a, b) => a - b);
+  console.log(`\n${model}: ${clefCost(model, tokens)}`);
   console.log(
-    `\n${swap ? "host-swapped " : ""}3-way ${right}/${n}; spam at 0.5 caught ${caught}/${spams}, ${falseSpam} non-spam called spam; failed ${failed}; median ${ms.length ? Math.round(ms[ms.length >> 1]) : "-"} ms`,
+    `${swap ? "host-swapped " : ""}3-way ${right}/${n}; spam at 0.5 caught ${caught}/${spams}, ${falseSpam} non-spam called spam; failed ${failed}; median ${ms.length ? Math.round(ms[ms.length >> 1]) : "-"} ms`,
   );
 }

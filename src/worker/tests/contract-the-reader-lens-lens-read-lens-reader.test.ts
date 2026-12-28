@@ -1,6 +1,5 @@
 // ── the Reader lens (/lens/read, lens-reader/) ───────────────────────────────
 import { assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
-import { asRecord } from "../lib/parse.ts";
 import { hashOrder, minifiedScripts } from "../../../tools/lib/client-assets.ts";
 
 // ── the Reader lens (/lens/read, lens-reader/) ───────────────────────────────
@@ -22,13 +21,13 @@ import { hashOrder, minifiedScripts } from "../../../tools/lib/client-assets.ts"
 // The behavioural half lives in lens-reader/test/reader.test.ts, run with
 // `bun run test` inside lens-reader/, where those dependencies are installed.
 
-test("the reader's rate-limit message quotes the ceiling wrangler declares", async () => {
+test("the reader's rate-limit message quotes the ceiling its config declares", async () => {
   const src = readFileSync("./lens-reader/src/reader.ts", "utf8");
   const constant = src.match(/export const READER_LIMIT_PER_MIN = (\d+)/);
   assert.ok(constant, "reader.ts no longer exports READER_LIMIT_PER_MIN");
   const READER_LIMIT_PER_MIN = Number(constant[1]);
   // IMPORTED rather than matched, since lens-reader moved to cloudflare.config.ts
-  // (`cf migrate`, 2026-09-28): the value asserted is the value wrangler reads.
+  // (`cf migrate`, 2026-09-28): the value asserted is the value cf reads.
   const config = (await import("../../../lens-reader/cloudflare.config.ts")).default;
   const declared = config.worker.env.READER_RL;
   assert.equal(declared?.type, "rate-limit", "lens-reader/cloudflare.config.ts declares no READER_RL rate limit");
@@ -36,15 +35,6 @@ test("the reader's rate-limit message quotes the ceiling wrangler declares", asy
   // 429 message quotes, the config is what actually throttles, and a message that
   // outlives its limit is worse than no message at all.
   assert.equal(READER_LIMIT_PER_MIN, declared.simple.limit, "the reader's 429 message would quote a limit the binding does not enforce");
-});
-
-test("the reader minifies its dependency-heavy deploy without losing source locations", async () => {
-  // The TOOLING half of the new config: wrangler.config.ts, beside the Worker.
-  // asRecord because defineWranglerConfig types its return as a union with the
-  // function form; this file exports the object form.
-  const tooling = asRecord((await import("../../../lens-reader/wrangler.config.ts")).default) ?? {};
-  assert.equal(tooling.minify, true, "the Reader Worker should minify its dependency-heavy production bundle");
-  assert.equal(tooling.uploadSourceMaps, true, "Reader minification must retain original source locations in Workers Logs");
 });
 
 test("the reader Worker shares the site's SSRF guard rather than copying it", async () => {
@@ -74,9 +64,6 @@ test("the reader Worker shares the site's SSRF guard rather than copying it", as
 
 test("the reader owns one focused Markdown walk over Readability's node", async () => {
   const src = readFileSync("./lens-reader/src/reader.ts", "utf8");
-  const manifest = JSON.parse(readFileSync("./lens-reader/package.json", "utf8"));
-  assert.equal(manifest.dependencies.turndown, undefined, "a general HTML-to-Markdown dependency would restore a second traversal and tree clone");
-  assert.doesNotMatch(src, /from "turndown"|TurndownService/, "the Reader Worker must not carry the removed converter in its bundle");
   assert.match(src, /return tidyMarkdown\(markdownChildren\(root\)\)\.trim\(\)/, "toMarkdown must walk Readability's finished node directly");
   assert.match(src, /const MD_DROP = new Set\(\["script", "style"\]\)/, "only non-prose script and style bodies may be discarded by the serializer");
   assert.match(src, /default:\s*return inner\(\)/, "unknown semantic wrappers must retain their prose");
@@ -204,19 +191,4 @@ test("the reader never renders an unmeasurable phase as 0 ms", () => {
   assert.match(client, /return value > 0 \? value \+ " ms" : "not measurable/, "a zero-valued timing phase must render as unmeasurable, never as 0 ms");
   assert.match(client, /never during synchronous execution/, "the panel must explain WHY those phases read zero");
   assert.doesNotMatch(client, /ms\.extract \+/, "the headline total must not sum phases the clock cannot see");
-});
-
-test("the reader's 429 carries the site limiter's Retry-After and RateLimit fields", async () => {
-  // Source text, per this file's rule: the reader's dependencies are not
-  // installed at the root, so its Worker is never imported here. The runtime
-  // behavior of rateLimitedHeaders is driven by contract-lens-per-ip-crawl-budgets.
-  const index = readFileSync("lens-reader/src/index.ts", "utf8");
-  assert.match(index, /import \{[^}]*\brateLimitedHeaders\b[^}]*\} from "\.\.\/\.\.\/src\/worker\/lib\/ratelimit\.ts"/);
-  const refusal = index.slice(index.indexOf("overBudget(READER_BUDGET"), index.indexOf("try {", index.indexOf("overBudget(READER_BUDGET")));
-  assert.match(refusal, /429,\s*rateLimitedHeaders\("reader", READER_LIMIT_PER_MIN\),?\s*\)/, "the 429 names the reader policy and its real quota");
-  assert.match(
-    index,
-    /json\(await read\(target\.url\), 200, \{ "ratelimit-policy": rateLimitPolicy\("reader", READER_LIMIT_PER_MIN\) \}\)/,
-    "a served read names the policy too",
-  );
 });

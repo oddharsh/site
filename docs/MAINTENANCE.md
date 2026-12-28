@@ -27,14 +27,15 @@ read through the farm per request, so they need no rebuild. BROWSER, IMAGES,
 AI and the Analytics Engine datasets have no local simulation and stay
 unbound.
 
-There is no remote-bindings dev mode. `bun run dev:remote` ran `wrangler dev`
-with KV, R2 and Browser remote until 2026-12-07, and `routes:check:remote`
-covers the rows that need production data. Bare workerd can run the client half of a remote
-binding (Miniflare's `remote-proxy-client.worker.js`, a plain Worker fed a
-connection string), but the connection string comes from a proxy Worker that
-wrangler's `startRemoteProxySession` uploads to the account as a preview.
-A workerd version means uploading that proxy ourselves over the REST
-API and wiring one client service per remote binding into the capnp config.
+`bun run dev -- lens-reader` boots the Reader Worker the same way, on its own
+state directory. `bun run dev -- lwe-ask` boots Ask without Workers AI or
+Vectorize, which workerd can't simulate, so it serves the captcha and not the
+answers.
+
+There is no remote-bindings dev mode. `routes:check:remote` covers the rows
+that need production data. Bare workerd can run the client half of a remote
+binding, but its connection string comes from a proxy Worker that would have to
+be uploaded to the account over the REST API first.
 
 A merge passes through CI, branch promotion, version upload, and a traffic ramp.
 Follow the [release path](#cicd-release-path) below; an uploaded version alone
@@ -93,8 +94,8 @@ each numbered step of `tools/build.ts`. CPU above wall means the zlib pool or
 the zstd workers ran in parallel; CPU well below wall means a subprocess or the
 disk. Read it before optimizing anything.
 
-Local builds keep their brotli q11 twins, zstd frames and minified inline
-blocks and pages in `node_modules/.cache/aadhar-build/` (`tools/lib/build-cache.ts`). Each entry is
+Local builds keep their brotli q11 twins, zstd frames, replayed minify picks and
+minified inline blocks and pages in `node_modules/.cache/aadhar-build/` (`tools/lib/build-cache.ts`). Each entry is
 keyed on its input, the encoder's parameters and `Bun.revision`, and decoded
 against its input before use, so a cached build stages the same bytes as a cold
 one. Measured 2026-10-08: an unchanged rebuild drops from about 3.0 s to 1.6 s,
@@ -102,6 +103,30 @@ and a one-word page edit to 1.7 s. CI and Workers Builds never enable it
 (`CI`, `WORKERS_CI`), and `BUILD_COMMAND` sets `BUILD_CACHE=0`, so a
 hand-run `deploy:direct` or `deploy:version` builds cold too. To time a cold build locally, run
 `BUILD_CACHE=0 bun run build`; deleting the directory is always safe.
+
+Cold builds also read two reviewed inputs from `config/`. The Shave frame
+pack (`shave.pack`) supplies Brotli streams and raw Zstandard frames. Each
+lookup hashes the final bytes and, for a delta, the full decoded dictionary.
+The build decodes every hit against those inputs. A changed asset or dictionary
+automatically uses the usual encoder. Damage fails the build. The optional
+field moves in `shave-fields.json` apply only to exact photo records and the
+values of the photo index. Consumers must read those fields by name.
+
+To refresh both inputs, follow `node_modules/spokeshave/docs/transport.md`
+in a checkout of the pinned Spokeshave revision. Start with a disposable site
+worktree. For an untrained reference, generate an empty pack with
+`bun tasks/pack.ts "$empty" "$empty" "$site/config/shave.pack"` using an
+empty directory, and generate an empty field plan with
+`bun -e 'await Bun.write(process.argv[1], JSON.stringify({}) + "\n")' "$site/config/shave-fields.json"`.
+Build the reference cold, train, then copy both generated files into the
+candidate worktree and rebuild cold. Compare every decoded file, the full
+DCZ inventory and total bytes before committing. The pack stays out of the
+public tree. An ordinary content edit requires no refresh.
+
+A checkout with no cache directory starts from a copy-on-write clone of the one
+most recently written by another worktree of this repository (macOS only), and
+owns that copy from then on. So deleting one directory re-copies a sibling's
+entries; to rule the cache out, build with `BUILD_CACHE=0`.
 
 The previous `.build/` is renamed into `node_modules/.cache/aadhar-build-trash/`
 and deleted by a background `rm -rf` while the next build runs, which took the
@@ -129,15 +154,15 @@ The procedures moved to the [rotate-secret skill](../.claude/skills/rotate-secre
 
 1. [CI](../.github/workflows/ci.yml) runs one required job, `validate`: lint,
    typecheck, the build with its performance budget, `derive:check`, the local
-   route oracle, the bun contract suite, and Cal's tests. Cal and Serendipity
-   ship inside the site Worker. [Photos](../.github/workflows/photos.yml) runs
+   route oracle, the bun contract suite, Cal's tests, and the Reader Worker's
+   typecheck and tests. Cal and Serendipity ship inside the site Worker. [Photos](../.github/workflows/photos.yml) runs
    zenc's tests and the histogram reproduction only on PRs that touch photo
    code, tiers, `rust-toolchain.toml` or `.cargo/`. `infra:check`, `checkpoints:check`, the osv scan and the
    auxiliary Worker dry-runs are workstation commands now.
 2. [Promote production](../.github/workflows/promote-production.yml) advances
    `production` after successful CI on current `main` and a merged PR.
    Manual dispatch requires a full SHA with successful main push CI and a merged PR.
-3. Cloudflare Workers Builds deploys that commit at 100% (`wrangler deploy`).
+3. Cloudflare Workers Builds deploys that commit at 100% (`cf deploy`).
    Branch builds only upload a preview version and move no traffic.
 4. The promote workflow's `after-release` job waits for `/whoareyou.json` to
    report the promoted commit on one version across eight reads. A timeout
@@ -185,7 +210,7 @@ uses the same settings except the variable and the watch paths:
 
 | setting | value |
 |---|---|
-| Root directory | `.` (the install has to run at the root, where the pinned cf and wrangler are) |
+| Root directory | `.` (the install has to run at the root, where the pinned cf is) |
 | Production branch | `production`, so a Worker redeploys only after a merged, CI-green commit is promoted |
 | Non-production branch builds | off |
 | Build command | blank |
@@ -202,15 +227,12 @@ uses the same settings except the variable and the watch paths:
 Each auxiliary Worker can deploy through cf using the build in this repo.
 `tools/lib/build-output.ts <dir>` bundles the Worker with the site's bundler
 (`tools/lib/worker-bundle.ts`), writes `<dir>/.cloudflare/output/v1/`, and
-`deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`, so cf
-never hands the build to wrangler. With `WORKER_DIR` set, the wrapper refuses
+`deploy-cf.sh` publishes it with `cf deploy --prebuilt --provision=false`. With `WORKER_DIR` set, the wrapper refuses
 anything else. The counter's `unsafe.metadata.code_update_strategy` rides in
 `worker.config.json`, and cf sends it in the upload's metadata exactly as
 wrangler did (key order aside, 2026-12-07). The cf wrapper installs Lens
 Reader's separate frozen lockfile before bundling. All four live build
-configurations still used the Wrangler wrapper when checked on 2026-12-08.
-After the cf wrapper reaches the production branch, switch each Worker's
-Deploy command and directory variable in the dashboard together.
+configurations use the cf wrapper (Builds API, checked 2026-12-26).
 `aux-builds.ts` reports live deploy commands that differ from this table.
 
 The watch paths are each Worker's own directory plus everything outside it
@@ -218,7 +240,7 @@ that it imports. If a Worker gains an import from somewhere else, add that
 path here and in `tools/aux-builds.ts`, then run
 `bun tools/aux-builds.ts --apply`, which brings the live trigger's watch
 paths in line. Until then, a change there won't redeploy it.
-`bun.lock` is left out on purpose: the nightly wrangler bump would otherwise
+`bun.lock` is left out on purpose: a dependency bump would otherwise
 redeploy all four with unchanged code. The counter's deploy must stay
 `deploy` (never `versions upload`), because it owns a Durable Object.
 
@@ -244,7 +266,7 @@ bash .github/deploy-cf.sh workers versions create   # non-production branches
 
 The wrapper builds (`tools/build.ts`), lays out the Build Output tree
 (`tools/lib/build-output.ts`, which refuses a tree that leaves cf anything to
-create), and runs the pinned cf entrypoint under Node with `--prebuilt`. Keep the
+create), and runs the pinned cf entrypoint under Bun with `--prebuilt`. Keep the
 dashboard Build command empty to avoid building twice.
 For the auxiliary `cf-garage/` Worker, commands run from its directory with
 `--x-new-config`; its TypeScript config does not accept `-c`.
@@ -411,8 +433,7 @@ is a workstation run, the same standing as `repository.code_scanning`.
 **They work since 2026-09-29.** Every branch push uploads a version, and each
 one answers at `<version-prefix>-aadhar-sh.aadharsh2010.workers.dev` and at
 `<branch-alias>-aadhar-sh.aadharsh2010.workers.dev`; the Workers Builds
-comment on the PR links it. Wrangler prints a `Version Preview URL:` line on
-upload.
+comment on the PR links it.
 
 For eight weeks before that they served nothing: `aadhar-sh` exported the
 `Counter` Durable Object, Cloudflare generates no version URLs for a Worker
@@ -422,12 +443,10 @@ fixed it. The diagnosis and the move are in the CLAUDE.md sections "Preview
 URLs SERVE since 2026-09-29" and "Moving Counter out", cut in #1126 and still
 readable with `git show c3af691b^:CLAUDE.md`. **Keep this Worker free of Durable
 Objects**, or every preview URL goes back to a 404 that says nothing about why.
-The one-read check is the version's `has_preview`:
+The one-read check is each version's `urls`, empty when it has no preview:
 
 ```bash
-curl -s -H "Authorization: Bearer $(bun run wrangler auth token 2>/dev/null | tail -1)" \
-  "https://api.cloudflare.com/client/v4/accounts/<account>/workers/scripts/aadhar-sh/versions?per_page=5" \
-  | jq '[.result.items[].metadata.has_preview]'
+bun run --silent cf workers versions list --worker aadhar-sh --per-page 5 | jq '[.[] | {id, urls}]'
 ```
 
 `previewUrls: true` in `cloudflare.config.ts`, with `workersDev: false` kept.
@@ -543,13 +562,12 @@ happens whenever a check asserts against production state that a merge has not
 reached yet. Turning on this verification is exactly that shape, so the sequence
 matters:
 
-1. **Merge the change** that declares `versions upload` in `infra.json`, with the
+1. **Merge the change** that declares the command in `infra.json`, with the
    CI token still on its old scopes. The new section degrades to a note, nothing
    fails, and the merge deploys normally under the current dashboard command.
 2. **Flip the dashboard**: Workers Builds → the site Worker → Settings → Build →
-   Deploy command → `bash .github/deploy-wrangler.sh versions upload
-   --x-provision=false --x-auto-create=false`, the string declared in
-   `infra.json` and exact-matched by `check-infra.ts`. Leave Build command
+   Deploy command → `bash .github/deploy-cf.sh deploy --provision=false`, the
+   string declared in `infra.json` and exact-matched by `check-infra.ts`. Leave Build command
    blank and the non-production command alone (it already uploads).
 3. **Then** rotate `CLOUDFLARE_API_TOKEN` to add `Workers Builds Configuration:Read`.
 
@@ -729,8 +747,8 @@ becomes invisible rather than removed. To delete a record, keep the entry, set
 exact set where `infra.json` knows the whole desired value, so it is the only set
 recreatable from this file without inventing something. The plan lists what it
 will not fix, and who owns it instead: Resend owns the DKIM key, Cloudflare
-creates the proxied apex with the Worker custom domain, wrangler creates KV/R2/D1,
-and Workers Builds deploys the Worker. Creates and updates happen by default;
+creates the proxied apex with the Worker custom domain, `bun run cf` creates
+KV, R2 and D1 by hand, and Workers Builds deploys the Worker. Creates and updates happen by default;
 deleting needs `--prune`, because an undeclared record is more often a
 third-party verification TXT than junk.
 
@@ -738,8 +756,8 @@ third-party verification TXT than junk.
 
 1. Point the registrar at the nameservers in `infra.json` (`zone.nameservers`),
    then republish the DS record so `zone.dnssec.ds` matches again.
-2. Create the storage with wrangler (`kv namespace create`, `r2 bucket create`,
-   `d1 create`, `vectorize create`). Each mints a NEW id; paste them into
+2. Create the storage with `bun run cf` (`kv namespaces create`, `r2 buckets
+   create`, `d1 create`, `vectorize create`). Each mints a NEW id; paste them into
    `cloudflare.config.ts`, which stays the only place ids live.
 3. Ship the Worker through the normal path (merge to `main`, CI promotes to
    `production`, Workers Builds deploys). This is what creates the proxied
@@ -943,7 +961,7 @@ bun run perf:snapshot compare base.json head.json     # markdown to stdout
 `.github/workflows/perf-diff.yml` runs that on every PR touching served code: it
 builds the merge base and HEAD concurrently in separate worktrees, each with
 its own dependencies and output. Both use HEAD's measurement code, copied to
-`.perf-measure` at the same depth in each tree so Wrangler resolves correctly.
+`.perf-measure` at the same depth in each tree so cf resolves correctly.
 It waits for both measurements and rejects either failure before comparing,
 then posts the delta as a marker-updated PR comment. It is deliberately **not** part of `validate`: `validate` is the one
 required check on `main`, so anything living there is a merge gate, and a perf
@@ -1056,16 +1074,16 @@ Before merging the first revision that uses this path, change each Workers
 Build project's production branch from `main` to `production`. Otherwise the
 merge push can still trigger the old direct production build.
 
-## Production runs prerelease pins (bun canary, wrangler main)
+## Production runs prerelease pins (bun canary)
 
-Since 2026-09-14 the two toolchain pins on the release path follow prerelease
-channels, EXACTLY and IMMUTABLY, and a nightly job advances each one only
-after the canary tripwire's gates pass on the candidate. Nothing floats.
+Since 2026-09-14 the bun pin follows a prerelease channel, EXACTLY and
+IMMUTABLY, and a nightly job advances it only after the canary tripwire's
+gates pass on the candidate. Nothing floats. Wrangler was the second such pin
+until 2026-12-26.
 
 | pin | where | shape | advanced by |
 |---|---|---|---|
 | bun (the compiler) | `config/bun-pin.json` (NOT `packageManager`; there is none) | `1.4.2-canary.20260913.1+09bb546`: npm's dated canary plus its build sha | `bun-pin.yml`, which takes the newest dated canary in npm's version list that is already past `bunfig`'s 24 h window, because the pin's shape says canary. NOT the `canary` dist-tag: that names the newest daily publish, which the same window refuses by construction, and the pin sat still from 2026-09-15 to 09-21 while the job exited green every night |
-| wrangler (the publisher) | `devDependencies.wrangler` | `https://pkg.pr.new/cloudflare/workers-sdk/wrangler@b149147`: a commit of main | `wrangler-pin.yml`, which resolves main's sha from pkg.pr.new's own `x-commit-key` header |
 
 **WHY THE BUN PIN IS ITS OWN FILE, measured 2026-09-15.** Cloudflare's build
 image reads `package.json`'s `packageManager` and cannot resolve a canary in
@@ -1083,10 +1101,10 @@ string, and the only reader that could not handle the truth was the image.
 The declaration moved to a file only this repository's own tools read, and
 `package.json` carries no `packageManager` at all (a contract test keeps it
 out). `SKIP_DEPENDENCY_INSTALL=true` in the dashboard's build variables turns
-the image's own bootstrap and install off, and `.github/deploy-wrangler.sh`
+the image's own bootstrap and install off, and `.github/deploy-cf.sh`
 installs the pinned bun through the SAME `.github/install-bun.sh` the
 `setup-bun` action uses (npm tarball, registry sha512, manifest version, binary
-revision), runs the frozen install under it, and then runs wrangler. The
+revision), runs the frozen install under it, and then runs cf. The
 variable is recorded in `infra.json` under `release.build_variables` as
 intent, since the Builds API exposes no field check-infra can read it from;
 the behavioural proof is that a canary pin builds only while it is set.
@@ -1103,21 +1121,14 @@ the canary's platform packages, so the pin carries it and three things prove
 the install is the pin: the registry's sha512 on the tarball, the tarball's own
 `package.json` version, and the binary's revision. `setup-bun` checks all three.
 
-**Fall back to a release in one edit each**, and relock:
+**Fall back to a release in one edit**, and relock:
 
 ```bash
 # bun: any released version, in the pin file (never in packageManager)
 perl -pi -e 's/"bun": "[^"]+"/"bun": "1.4.2"/' config/bun-pin.json
-# wrangler: any released version
-bun add --dev wrangler@4.131.2
-bun run check-wrangler
 ```
 
-**What can go wrong, and how it reads.** pkg.pr.new states no retention
-policy, so a pinned tarball can in principle vanish; `bun install
---frozen-lockfile` then fails loudly on the next build (the lockfile carries
-the sha512, so nothing substitutes silently) and the fallback above is the
-repair. Advancing nightly keeps the pinned sha days old. The build image's
+**What can go wrong, and how it reads.** The build image's
 refusal of a canary `packageManager` is measured above; keep the field absent.
 
 ## Read the canary tripwire (`canary.yml`)
@@ -1130,19 +1141,13 @@ inside the container. Reporting stays on the host, where GitHub CLI is available
 Branch dispatches print results without editing the shared issues. An instrument
 failure still fails its job, even when issue reporting is disabled.
 
-Three nightly legs run moving targets through gates this repository already
-holds its pins to. Bun and browsers run in `.github/workflows/canary.yml`.
-Wrangler runs once in `wrangler-pin.yml`: `wrangler:pin --json canary.json`
-resolves one SHA, runs the canary, and supplies that same report to both the
-issue reporter and the pin decision. An unchanged pin still runs the watches.
-Manual canary dispatches retain all three read-only legs. A Wrangler pin
-workflow dispatched on a feature branch evaluates and reports to its log,
-without writing a pin, issue or PR. No cached test result is reused.
+Two nightly legs run moving targets through gates this repository already
+holds its pins to. Both run in `.github/workflows/canary.yml`.
+No cached test result is reused.
 
 | leg | target | gates | script |
 |---|---|---|---|
-| bun | the rolling `canary` release (oven-sh/bun) | zstd honours `dictionary`, lockfile read and format, byte-identical build against the pinned bun, contract suite, cal suite on wrangler's harness | `canary-bun.ts` |
-| wrangler | workers-sdk `main` from pkg.pr.new, installed into a detached worktree | `deploy --dry-run` bundles, bundle byte-identical to the pinned wrangler's (a DIFF, never a failure), route oracle on the candidate's own `createTestHarness`, cal suite | `canary-wrangler.ts` |
+| bun | the rolling `canary` release (oven-sh/bun) | zstd honours `dictionary`, lockfile read and format, byte-identical build against the pinned bun, contract suite, cal suite | `canary-bun.ts` |
 | browsers | `/garage/horizon`'s probes in bundled chromium, firefox and webkit, with Chrome Beta diffed against chromium and Edge Dev against Edge (the prerelease channels the pinned playwright can install on Linux), plus two live probes (a JXL data-URI decode, and the `Available-Dictionary` exchange with production) | every honest probe answers the same in stable and prerelease; every card marked shipped is true in two stable engines | `canary-browsers.ts` |
 
 **Every leg also runs the WATCHES, since 2026-09-15.** A watch is a gate
@@ -1159,8 +1164,6 @@ written, because a watch that reads true on its first run is watching nothing.
 | `bun-image-linear-light-resize` | oven-sh/bun#40510 (fix #40512) | `resize(w, h, { colorspace: "linear" })` changes the bytes |
 | `bun-image-keeps-16-bit-samples` | oven-sh/bun#30462 | a 16-bit PNG round-trips at depth 16 |
 | `fetch-honours-dispatcher` | oven-sh/bun#39247 (fix #39250) | `fetch(url, { dispatcher })` calls `dispatch()` |
-| `workerd-honours-zstd-dictionary` | cloudflare/workerd#7106 | `tools/workerd-zstd-probe.ts` compresses smaller with the right dictionary |
-| `workerd-exposes-temporal` | cloudflare/workerd#6907 | `tools/workerd-temporal-probe.ts` finds Temporal under production's compat settings, with a clock within a minute of `Date.now()` |
 
 Each leg reads every watch under the PIN and under the candidate. A row that
 differs is a `changed` verdict whose signature names the watch and the
@@ -1169,22 +1172,17 @@ has a version worth pinning; the row's `landed means` sentence is in the body.
 A row landed in BOTH is the cue to retire the watch, since the pin already
 carries the fix, and the reporter marks it. A probe that could not run reads
 `did not run` and moves nothing, because a watch is advisory by construction.
-`fetch-honours-dispatcher` is the one to read first when it moves: it is the
-harness hang under bun, and the issue that decides whether node can leave
-`engines`.
 
 A watch can also retire WITHOUT landing, when the need it stood for arrives
 through another door. `wrangler-types-accepts-x-new-config` went that way on
-2026-09-26: `types --x-new-config` still exits 1 on the pin, and
-`wrangler build --x-new-config --x-cf-build-output` now writes cf-garage's
-generated Env and runtime types, which `bun run typecheck` requires. Gotcha 41
-has the measurement.
+2026-09-26: `types --x-new-config` still exited 1 on that pin, and
+`wrangler build --x-new-config --x-cf-build-output` then wrote cf-garage's
+generated Env and runtime types, which `bun run typecheck` requires.
 
 **The nightly pin PRs say what they adopt.** `bun run timbrado digest --repo
 <owner/name> --from <sha> --to <sha>` renders the upstream commit range as
-Markdown, and both `bun-pin.yml` and `wrangler-pin.yml` put it in the PR body
-under the gate evidence. For workers-sdk that includes the `.changeset/*.md`
-files added in the range, which is the unreleased changelog; for bun it is
+Markdown, and `bun-pin.yml` puts it in the PR body
+under the gate evidence. It lists
 the commit subjects with the robobun count beside them. It is prose: if
 GitHub does not answer, the body carries a one-line note and a compare link,
 and the PR still opens.
@@ -1221,9 +1219,6 @@ The workstation forms print the same table and exit the same way:
 
 ```bash
 bun run canary:bun                                   # ~4 min: two builds plus both suites
-bun run canary:wrangler                              # ~25 s on a warm install cache
-bun run canary:wrangler -- --ref 15640               # a workers-sdk PR, before it merges
-bun run canary:wrangler -- --ref b149147             # a 7-char sha, for bisecting
 bun run canary:browsers -- --pairs chrome:chrome-canary   # needs no download on a Mac with Canary
 bun run canary:browsers -- --offline                       # skip the production visit
 ```
@@ -1252,18 +1247,14 @@ node node_modules/playwright-core/cli.js install --with-deps chromium chrome-bet
 
 **What to do with a finding.** A bun `red` on the byte-identical gate lists the
 differing staged files; file it upstream with the `--revision` string the
-report carries, since `--version` on a canary prints the plain triple. A
-wrangler `changed` means the next wrangler pin re-mints the bundle, and
-`perf-diff.yml` will say by how much when dependabot opens it. A browsers
+report carries, since `--version` on a canary prints the plain triple. A browsers
 `changed` line is a horizon card to re-read (the page's "cards that moved"
 rot direction, found by machine), and a probe that goes `true -> false` in a
 prerelease is a browser bug to file with the probe's one-liner as the repro.
 
 **The control is inside each leg.** The pinned bun builds first and is the
-baseline half of the byte comparison; the pinned wrangler bundles the same
-tree; the stable engine runs the same probes. A leg whose control fails exits
-2 before the reporter runs. `pkg.pr.new` is a stackblitz-run free service and
-the canary tag rolls daily, so neither may ever appear in `validate` or the
+baseline half of the byte comparison; the stable engine runs the same probes. A leg whose control fails exits
+2 before the reporter runs. The canary tag rolls daily, so it may never appear in `validate` or the
 release path; this workflow is advisory by construction and holds only a
 GITHUB token with `issues: write`.
 
@@ -1427,6 +1418,37 @@ bun run secret:version put <NAME>
 The versioned command avoids an immediate traffic change. The Cal rotation
 procedures above explain which outstanding links a rotation invalidates.
 
+### Back up the visitor counter
+
+The homepage count lives in one Durable Object, "homepage-visits" in
+aadhar-counter. Cloudflare can rewind it to any moment in the past 30 days. For
+anything older, or a lost namespace, keep a copy:
+
+```bash
+bun run counter:backup
+```
+
+It exports the object with cf into `~/Backups/aadhar.sh/counter`, and keeps
+the file only if its count is within 100 of the live site and no lower than the
+last backup. The count is in the file name. Run it monthly, and before any
+change to the `Counter` class or its namespace. It needs a workstation login
+(`bun run cf auth login`), because CI's token is read-only.
+
+It leaves out "coffee-ledger", the other object in that class, which holds
+guests' names and email addresses.
+
+**To restore**, put a floor under the count in `counter/src/counter.ts`, using
+the number from the newest file name:
+
+```ts
+let n = Math.max((await this.state.storage.get<number>("n")) || 0, 6669);
+```
+
+Merge and promote it. The first visit after the deploy stores the restored
+count, and then the floor can come out. cf has no import command, so this is
+the way back in. Rehearsed in workerd on 2026-12-27: an empty object and one
+damaged to 12 both continued at 6670, and one already at 7000 went to 7001.
+
 ### Files whose only consumer lives outside this repo
 
 Two files have zero inbound references in the tree, so a reference sweep reads
@@ -1536,8 +1558,7 @@ brew install jpeg-xl                          # cjxl/djxl for the JPEG XL origin
 # zenc --avif-version reports the library and codec actually linked at runtime
 # (the zenc-avif entry in config/tools.json).
 cargo build --release --locked --manifest-path tools/photos/zenc/Cargo.toml
-bun run wrangler login                                         # Cloudflare auth for deploys and the R2 photo upload
-bun run cf auth login                                          # Cloudflare auth for deploy:promote, D1 reads and KV seeding (tools/lib/cf.ts)
+bun run cf auth login                                          # Cloudflare auth for the R2 photo upload, deploy:promote, D1 reads and KV seeding (tools/lib/cf.ts)
 
 # the study pages, which are NOT needed to add a photo
 brew install webp                                     # cwebp for the encoding grids
@@ -1743,7 +1764,7 @@ not every sentence.
 
 ```bash
 bun run observe:check             # did each signal fire in the last 7 days?
-bun run observe:check --days 30   # widen the window (logs and traces keep 7)
+bun run observe:check --days 30   # widen the window (logs and traces keep 7, worker starts reads 14)
 ```
 
 It exits 1 on any BROKEN row. Logs, traces, Analytics Engine, Issues and the
@@ -1752,6 +1773,10 @@ Issues route (automations, Notifications policies and webhooks) read through
 same cf login when that's unset; GraphQL rate-limits after about a dozen
 reads, and the row then prints UNREADABLE. The wrangler login can't stand in
 for cf: every `logs.*` dataset answers it 403.
+The `worker starts` row is what a cold isolate costs: 28% of 65,691 fetches,
+a median 39.4 ms of startup CPU and 0.19 ms of GC a fetch over the 7 days to
+2026-12-26. It reads BROKEN at a 50 ms median; read it a week after a release
+that changes the Worker's size.
 [`OBSERVABILITY-DRILL.md`](OBSERVABILITY-DRILL.md) has what each row means,
 what it found on 2026-10-30, and the planted-fault half that is still waiting
 on the owner.

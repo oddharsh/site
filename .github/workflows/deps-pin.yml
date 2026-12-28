@@ -7,7 +7,7 @@ name: Dependency pins
 # carries the policy: the 24-hour release age from bunfig.toml,
 # prereleases included, no deprecated versions, and Dependabot's own groups.
 #
-# Same shape as wrangler-pin.yml and bun-pin.yml, for the same reasons: one
+# Same shape as bun-pin.yml, for the same reasons: one
 # long-lived branch per group, force-pushed; never a push to a protected ref;
 # a human merge, because `main` takes no bypass actors.
 #
@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      groups: ${{ steps.plan.outputs.groups }}
+      groups: ${{ steps.groups.outputs.groups }}
     steps:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,22 +65,46 @@ jobs:
         run: |
           set -euo pipefail
           bun run deps:pin -- --json plan.json | tee plan.log
-          echo "groups=$(bun -e 'process.stdout.write(JSON.stringify(require("./plan.json").groups.map((g) => g.name)))')" >> "$GITHUB_OUTPUT"
 
       # Security updates were the other thing Dependabot gave, and they went
       # quiet with the version updates. An advisory on an exact pin is fixed by
       # the next bump above; one on a transitive pin (sharp under miniflare,
-      # 2026-10-06) needs a person, so it is reported rather than failed on.
+      # 2026-10-06; domutils in lens-reader, 2026-12-24) is checked with
+      # `bun audit fix --dry-run --ignore-scripts` and added as the `audit`
+      # group when in-range lockfile upgrades exist. Audit every tracked
+      # bun.lock, since lens-reader sits outside the root workspace (gotcha 146).
       - name: Audit
+        id: audit
         run: |
           set +e
-          bun audit > audit.log 2>&1
-          status=$?
+          status=0
+          {
+            echo "=== . ==="
+            bun audit
+            r=$?; [ "$r" -ne 0 ] && status=$r
+            echo "=== lens-reader ==="
+            bun audit --cwd lens-reader
+            r=$?; [ "$r" -ne 0 ] && status=$r
+          } > audit.log 2>&1
+          fixable=0
+          if [ "$status" -ne 0 ]; then
+            bun tools/audit-fix.ts --check >> audit.log 2>&1
+            [ "$?" -eq 0 ] && fixable=1
+          fi
           set -e
           cat audit.log
+          echo "fixable=$fixable" >> "$GITHUB_OUTPUT"
           if [ "$status" -ne 0 ]; then
             echo "::warning title=bun audit::$(grep -c '^  \(low\|moderate\|high\|critical\):' audit.log) advisory(ies); see the job summary"
           fi
+
+      - name: Combine planned groups
+        id: groups
+        env:
+          AUDIT_FIXABLE: ${{ steps.audit.outputs.fixable }}
+        run: |
+          set -euo pipefail
+          echo "groups=$(bun -e 'const g = require("./plan.json").groups.map((x) => x.name); if (process.env.AUDIT_FIXABLE === "1") g.push("audit"); process.stdout.write(JSON.stringify(g))')" >> "$GITHUB_OUTPUT"
 
       - name: Summary
         if: always()
@@ -117,6 +141,7 @@ jobs:
       # chore/deps-* branches; main and production carry rulesets with zero
       # bypass actors.
       contents: read
+      checks: read # push-bot-branch.ts asks whether validate passed on the branch
     steps:
       - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,16 +159,26 @@ jobs:
           GROUP: ${{ matrix.group }}
         run: |
           set -euo pipefail
-          bun run deps:pin -- --group "$GROUP" --write --body body.md --json plan.json
-          bun -e '
-            const g = require("./plan.json").groups.find((x) => x.name === process.env.GROUP);
-            const fs = require("node:fs");
-            // A version can be pulled between the plan job and this one.
-            if (!g) { fs.appendFileSync(process.env.GITHUB_ENV, "SKIP=1\n"); process.exit(0); }
-            fs.appendFileSync(process.env.GITHUB_ENV, `BRANCH=${g.branch}\n`);
-            const list = g.bumps.map((b) => `${b.pkg} ${b.to}`).join(", ");
-            fs.appendFileSync(process.env.GITHUB_ENV, `TITLE=chore(deps): move ${list}\n`);
-          '
+          if [ "$GROUP" = "audit" ]; then
+            bun tools/audit-fix.ts --write --body body.md
+            if [ ! -s body.md ]; then
+              echo "SKIP=1" >> "$GITHUB_ENV"
+            else
+              echo "BRANCH=chore/deps-audit" >> "$GITHUB_ENV"
+              echo "TITLE=fix(deps): patch transitive advisories" >> "$GITHUB_ENV"
+            fi
+          else
+            bun run deps:pin -- --group "$GROUP" --write --body body.md --json plan.json
+            bun -e '
+              const g = require("./plan.json").groups.find((x) => x.name === process.env.GROUP);
+              const fs = require("node:fs");
+              // A version can be pulled between the plan job and this one.
+              if (!g) { fs.appendFileSync(process.env.GITHUB_ENV, "SKIP=1\n"); process.exit(0); }
+              fs.appendFileSync(process.env.GITHUB_ENV, `BRANCH=${g.branch}\n`);
+              const list = g.bumps.map((b) => `${b.pkg} ${b.to}`).join(", ");
+              fs.appendFileSync(process.env.GITHUB_ENV, `TITLE=chore(deps): move ${list}\n`);
+            '
+          fi
 
       - name: Mint the App token that opens the PR
         if: env.SKIP != '1'
@@ -157,6 +192,7 @@ jobs:
         if: env.SKIP != '1'
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
+          CHECKS_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git checkout -B "$BRANCH"
@@ -164,11 +200,11 @@ jobs:
           # may touch, so anything else in the tree stays out of the commit.
           git add -u -- package.json bun.lock '*/package.json' lens-reader/bun.lock docs/DEPENDENCIES.md config/browser-image.json
           git -c core.hooksPath=/dev/null commit -m "$TITLE" -m "Opened by .github/workflows/deps-pin.yml."
-          git -c core.hooksPath=/dev/null push --force origin "$BRANCH"
+          bun tools/push-bot-branch.ts "$BRANCH"
 
           if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
             gh pr edit "$BRANCH" --title "$TITLE" --body-file body.md
-            echo "PR already open for $BRANCH; the force-push updated it."
+            echo "PR already open for $BRANCH; its text now matches this run."
           else
             gh pr create --base main --head "$BRANCH" \
               --assignee oddharsh \

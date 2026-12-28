@@ -33,8 +33,8 @@
 // for 1.5 s to 4 s.
 //
 // Limits: uncommitted work in other worktrees is not read (scanning the 14
-// recently touched worktrees cost 2.2 s and found 1 dirty file), and gh lists
-// at most 100 files per PR.
+// recently touched worktrees cost 2.2 s and found 1 dirty file), and only the
+// first 100 files of each PR are read.
 
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -153,24 +153,32 @@ export const branchItems = (root: string, branches: Branch[]): Promise<Item[]> =
 
 export type PrRow = { number: number; title: string; headRefName: string; headRefOid: string; files: { path: string }[] };
 
-/** `gh pr list --json number,title,headRefName,headRefOid,files`, checked field by field. */
-function parsePrRows(json: unknown): PrRow[] {
-  if (!Array.isArray(json)) throw new Error("gh pr list did not print a JSON list");
-  return json.map((item, i) => {
+/**
+ * Open PRs as REST returns them: `pulls?state=open` for the list, and one
+ * `pulls/{n}/files` per PR, since the list carries no files. Checked field by
+ * field. REST, not `gh pr list`: that goes through GraphQL, which Claude Code
+ * cloud sessions refuse with a 403, so this hook saw no PRs there (2026-12-27).
+ */
+export function parsePrRows(list: unknown, filesOf: (n: number) => unknown): PrRow[] {
+  if (!Array.isArray(list)) throw new Error("pulls?state=open did not return a JSON list");
+  return list.map((item, i) => {
     const pr = asRecord(item);
-    const text = (key: string) => {
-      const value = asText(pr?.[key]) ?? (pr?.[key] === "" ? "" : null);
-      if (value === null) throw new Error(`gh pr list [${i}].${key} must be a string, got ${JSON.stringify(pr?.[key])}`);
+    const head = asRecord(pr?.head);
+    const text = (from: Record<string, unknown> | null, key: string, at: string) => {
+      const value = asText(from?.[key]) ?? (from?.[key] === "" ? "" : null);
+      if (value === null) throw new Error(`pulls [${i}].${at} must be a string, got ${JSON.stringify(from?.[key])}`);
       return value;
     };
     const number = asNumber(pr?.number);
-    if (number === null) throw new Error(`gh pr list [${i}].number must be a number, got ${JSON.stringify(pr?.number)}`);
-    const files = asList(pr?.files).map((file, j) => {
-      const path = asText(asRecord(file)?.path);
-      if (path === null) throw new Error(`gh pr list [${i}].files[${j}].path must be a non-empty string`);
+    if (number === null) throw new Error(`pulls [${i}].number must be a number, got ${JSON.stringify(pr?.number)}`);
+    const raw = filesOf(number);
+    if (!Array.isArray(raw)) throw new Error(`pulls/${number}/files did not return a JSON list`);
+    const files = raw.map((file, j) => {
+      const path = asText(asRecord(file)?.filename);
+      if (path === null) throw new Error(`pulls/${number}/files [${j}].filename must be a non-empty string`);
       return { path };
     });
-    return { number, title: text("title"), headRefName: text("headRefName"), headRefOid: text("headRefOid"), files };
+    return { number, title: text(pr, "title", "title"), headRefName: text(head, "ref", "head.ref"), headRefOid: text(head, "sha", "head.sha"), files };
   });
 }
 
@@ -275,11 +283,16 @@ export async function collisions(root: string, self: { label: string; files: str
 
 async function openPrs(root: string): Promise<{ ok: true; rows: PrRow[] } | { ok: false; why: string }> {
   try {
-    const { stdout } = await run("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,headRefName,headRefOid,files"], {
-      cwd: root,
-      timeout: GH_TIMEOUT_MS,
-    });
-    return { ok: true, rows: parsePrRows(JSON.parse(stdout)) };
+    // One budget for both rounds. 19 open PRs took 1.4 s in parallel (2026-12-27).
+    const deadline = Date.now() + GH_TIMEOUT_MS;
+    const api = async (path: string) =>
+      JSON.parse((await run("gh", ["api", path], { cwd: root, timeout: Math.max(1, deadline - Date.now()) })).stdout) as unknown;
+    const list = await api("repos/{owner}/{repo}/pulls?state=open&per_page=100");
+    const numbers = asList(list).map((pr) => asNumber(asRecord(pr)?.number));
+    const files = new Map(
+      await Promise.all(numbers.flatMap((n) => (n === null ? [] : [api(`repos/{owner}/{repo}/pulls/${n}/files?per_page=100`).then((f) => [n, f] as const)]))),
+    );
+    return { ok: true, rows: parsePrRows(list, (n) => files.get(n)) };
   } catch (error) {
     // execFile's message repeats the argv; gh's own first stderr line names the cause.
     const killed = error instanceof Object && "killed" in error && error.killed === true;

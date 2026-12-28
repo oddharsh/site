@@ -460,7 +460,6 @@ test("Lens shell states the past, present, and future argument before the instru
   assert.match(html, /The semantic web asked publishers to mark meaning/);
   assert.match(html, /today's models scrape the human page/);
   assert.match(html, /the next web must decide how machines act/);
-  assert.doesNotMatch(html, /6-minute tour|Demo path/);
 });
 
 test("Lens state facts link to the evidence, not publication homepages", async () => {

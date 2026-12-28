@@ -1,7 +1,7 @@
 // whats-new.ts: which pins moved between two commits, what upstream said about
 // each, and the report that puts both beside what the package ships.
 //
-// Six jobs move this repo's versions (deps-pin, Dependabot, wrangler-pin,
+// Five jobs move this repo's versions (deps-pin, Dependabot,
 // bun-pin, compat-pin, and people), and each writes its own PR body. This reads
 // the commits instead of the job, so one report covers all of them.
 //

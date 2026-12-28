@@ -415,8 +415,12 @@ const PHOTO_PUBLIC_FIELDS = [
 // immutable for a Worker version, and queryPhotos used to fetch and parse both
 // on every request. Memoised per isolate like _altMap, with one difference: only a
 // successful read is kept, so a transient ASSETS failure costs one request its
-// answer instead of pinning an empty archive to the isolate. A read that parses
-// to the wrong shape counts as a failure too.
+// answer instead of pinning an empty archive to the isolate. A metadata.json
+// that parses to the wrong shape is a build bug, not a failed read: the build
+// refuses to ship one (photoIndexProblem), so the read below trusts the file.
+// Checking all 165 records again on each isolate's first read, as #2346 did,
+// took /photos/query.json?q=red+car from about 14.3 to 16.6 ms on CI's CPU gate
+// (medians of main's runs, 2026-12-26).
 type PhotoSemantics = Record<string, { terms?: unknown }>;
 let _photoMetadata: PhotoIndexMap | undefined;
 let _photoSemantics: PhotoSemantics | undefined;
@@ -433,29 +437,38 @@ async function readStaticPhotoJson(env, path: string): Promise<unknown> {
 const isNullableText = (v: unknown) => v === undefined || v === null || v === "" || asText(v) !== null;
 const isNullableScalar = (v: unknown) => isNullableText(v) || asNumber(v) !== null;
 
-/** Is this a metadata.json record? Checks each field PhotoRecord declares. */
-function isPhotoRecord(value: unknown): value is PhotoRecord {
+/** The first field of a metadata.json record that PhotoRecord doesn't allow ("" for a record that isn't an object), or null if it fits. */
+function photoRecordProblem(value: unknown): string | null {
   const r = asRecord(value);
-  if (r === null) return false;
+  if (r === null) return "";
+  if (r.full !== undefined && !isNullableText(r.full)) return "full";
+  if (r.size !== undefined && asNumber(r.size) === null) return "size";
+  for (const field of ["uploaded", "album", "heif"]) if (!isNullableText(r[field])) return field;
+  for (const field of ["camera", "lens", "film", "date"]) if (!isNullableScalar(r[field])) return field;
   const recipe = r.recipe === undefined ? {} : asRecord(r.recipe);
-  return (
-    (r.full === undefined || isNullableText(r.full)) &&
-    (r.size === undefined || asNumber(r.size) !== null) &&
-    isNullableText(r.uploaded) &&
-    isNullableText(r.album) &&
-    isNullableText(r.heif) &&
-    isNullableScalar(r.camera) &&
-    isNullableScalar(r.lens) &&
-    isNullableScalar(r.film) &&
-    isNullableScalar(r.date) &&
-    recipe !== null &&
-    Object.values(recipe).every((v) => v !== undefined && (isNullableScalar(v) || v === true || v === false))
-  );
+  if (recipe === null) return "recipe";
+  for (const key in recipe) {
+    const v = recipe[key];
+    if (v === undefined || !(isNullableScalar(v) || v === true || v === false)) return `recipe.${key}`;
+  }
+  return null;
 }
 
-function isPhotoIndex(value: unknown): value is PhotoIndexMap {
+/**
+ * Why this isn't a metadata.json index, naming the photo and field, or null if it is one.
+ * Only the build calls this (tools/build/photos.ts), on the file it is about to ship.
+ */
+export function photoIndexProblem(value: unknown): string | null {
   const r = asRecord(value);
-  return r !== null && Object.values(r).every(isPhotoRecord);
+  if (r === null) return "metadata.json is not an object of records";
+  for (const stem in r) {
+    const record = r[stem];
+    const field = photoRecordProblem(record);
+    if (field === "") return `metadata.json: ${stem} is not an object, got ${JSON.stringify(record)}`;
+    if (field !== null)
+      return `metadata.json: ${stem} has a ${field} PhotoRecord doesn't allow, got ${JSON.stringify(record)}; fix the photo pipeline that wrote it`;
+  }
+  return null;
 }
 
 function isPhotoSemantics(value: unknown): value is PhotoSemantics {
@@ -466,8 +479,9 @@ function isPhotoSemantics(value: unknown): value is PhotoSemantics {
 async function readPhotoMetadata(env): Promise<PhotoIndexMap> {
   if (_photoMetadata) return _photoMetadata;
   const value = await readStaticPhotoJson(env, "images/metadata.json");
-  if (!isPhotoIndex(value)) return {};
-  return (_photoMetadata = value);
+  if (value === undefined) return {};
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the build ran photoIndexProblem on this same file and ships none that fails it
+  return (_photoMetadata = value as PhotoIndexMap);
 }
 
 async function readPhotoSemantics(env): Promise<PhotoSemantics | null> {
@@ -812,7 +826,7 @@ function renderTile(p, altMap, i: number, extra: Html = EMPTY): Html {
   const priority = i === 0 ? html` fetchpriority="high"` : i < 6 ? EMPTY : html` fetchpriority="low"`;
   const image =
     i < INITIAL_TILES
-      ? html`<img data-gallery src="${p.thumb_small}" srcset="${i === 0 ? `${p.thumb_small} 400w` : candidates}" sizes="${i === 0 ? "400px" : "auto, 400px"}" data-photo-jpg="${p.thumb_jpg}" alt="${alt}" width="400" height="400" loading="${i === 0 ? "eager" : "lazy"}"${priority} decoding="async">`
+      ? html`<img data-gallery src="${p.thumb_small}" srcset="${i === 0 ? `${p.thumb_small} 400w` : candidates}" sizes="${i === 0 ? "400px" : "auto, 400px"}" data-photo-jpg="${p.thumb_jpg}"${i === 0 ? html` data-photo-avif="${p.thumb_avif}"` : EMPTY} alt="${alt}" width="400" height="400" loading="${i === 0 ? "eager" : "lazy"}"${priority} decoding="async">`
       : html`<img data-gallery data-defer data-src="${p.thumb_small}" data-srcset="${candidates}" sizes="auto, 400px" data-photo-jpg="${p.thumb_jpg}" alt="${alt}" width="400" height="400" loading="lazy"${priority} decoding="async">`;
   const noScript = html`<noscript><picture>
 <source type="image/avif" srcset="${p.thumb_small}">

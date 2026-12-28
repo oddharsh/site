@@ -178,12 +178,26 @@ const DROPPED = new Set(["html", "head", "body", "frameset"]);
 // region as running to the end of the page. Raw-text elements and <template>
 // can't be open there, since nothing opens inside raw text and the caller
 // skips a template whole.
-function opensBefore(s: string, regionStart: number) {
-  let names: Set<string> | undefined;
-  return (tag: string) => {
-    if (tag === "script" || tag === "template" || tag === "plaintext" || RAW_TEXT.has(tag)) return false;
-    names ??= new Set([...s.slice(0, regionStart).matchAll(/<([a-zA-Z][^\t\n\f\r />]*)/g)].map((m) => m[1].toLowerCase()));
-    return names.has(tag);
+//
+// One reader serves the whole page and its regions come in page order, so the
+// scan carries on from the region before: starting over at each one took 1.1 s
+// on 64 KB of "<svg></q></svg>" in Node 26 (2026-12-26). A name can hold a "<",
+// so in <a<svg> the region cuts the name <a<svg to <a, for that region alone.
+export function openersBefore(s: string) {
+  const names = new Set<string>();
+  const scan = /<([a-zA-Z][^\t\n\f\r />]*)/g;
+  let next: RegExpExecArray | null | undefined;
+  return (regionStart: number) => {
+    let cut: string | undefined;
+    return (tag: string) => {
+      if (tag === "script" || tag === "template" || tag === "plaintext" || RAW_TEXT.has(tag)) return false;
+      if (cut === undefined) {
+        if (next === undefined) next = scan.exec(s);
+        for (; next && next.index + next[0].length <= regionStart; next = scan.exec(s)) names.add(next[1].toLowerCase());
+        cut = next && next.index < regionStart ? s.slice(next.index + 1, regionStart).toLowerCase() : "";
+      }
+      return names.has(tag) || tag === cut;
+    };
   };
 }
 
@@ -217,29 +231,68 @@ function startsAsHtml(top: Open, tag: string) {
 const breaksOut = (tag: string, attrs: Attribute[]) =>
   BREAKOUT.has(tag) || (tag === "font" && attrs.some((a) => a.name === "color" || a.name === "face" || a.name === "size"));
 
+const stopsEndTag = (node: Open) => (node.ns === "html" ? SPECIAL.has(node.name) : node.integration !== "none" || node.name === "annotation-xml");
+
+// The stack of open elements. Each entry holds the position of the nearest HTML
+// element and the nearest one that stops an end tag's walk, itself included, and
+// `last` holds each name's nearest position, so an end tag finds its element
+// without walking: <svg>, 32 KB of <g> and 32 KB of </x> took 398 ms in Node 26
+// (2026-12-26) when it walked. No name holds a "/", so the "/" keys are the svg
+// and math names.
+class OpenElements {
+  #entries: (Open & { key: string; shadowed: number; html: number; stop: number })[] = [];
+  #last = new Map<string, number>();
+  get length() {
+    return this.#entries.length;
+  }
+  top() {
+    return this.#entries.at(-1);
+  }
+  push(node: Open) {
+    const at = this.#entries.length;
+    const below = this.top();
+    const key = node.ns === "html" ? node.name : `/${node.name}`;
+    this.#entries.push({
+      ...node,
+      key,
+      shadowed: this.#last.get(key) ?? -1,
+      html: node.ns === "html" ? at : (below?.html ?? -1),
+      stop: stopsEndTag(node) ? at : (below?.stop ?? -1),
+    });
+    this.#last.set(key, at);
+  }
+  truncate(length: number) {
+    while (this.#entries.length > length) {
+      const node = this.#entries.pop();
+      if (node) this.#last.set(node.key, node.shadowed);
+    }
+  }
+  lastHtml(name: string) {
+    return this.#last.get(name) ?? -1;
+  }
+  lastForeign(name: string) {
+    return this.#last.get(`/${name}`) ?? -1;
+  }
+}
+
 // Pop to the nearest HTML element or integration point, the way foreign
 // content hands a breakout tag back to the HTML rules.
-function popForeign(stack: Open[]) {
-  for (let top = stack.at(-1); top && top.ns !== "html" && top.integration === "none"; top = stack.at(-1)) stack.pop();
+function popForeign(stack: OpenElements) {
+  for (let top = stack.top(); top && top.ns !== "html" && top.integration === "none"; top = stack.top()) stack.truncate(stack.length - 1);
 }
 
 // The in-body end tag rules, approximated (see above). True when `tag` closed
 // the region's own root.
-function htmlEndTag(stack: Open[], tag: string) {
-  for (let k = stack.length - 1; k >= 0; k--) {
-    const node = stack[k];
-    if (node.ns === "html" && node.name === tag) {
-      stack.length = k;
-      return k === 0;
-    }
-    if (node.ns === "html" ? SPECIAL.has(node.name) : node.integration !== "none" || node.name === "annotation-xml") return false;
-  }
-  return false;
+function htmlEndTag(stack: OpenElements, tag: string) {
+  const k = stack.lastHtml(tag);
+  if (k === -1 || k < (stack.top()?.stop ?? -1)) return false;
+  stack.truncate(k);
+  return k === 0;
 }
 
-function markupEnd(s: string, from: number, root: Open, regionStart: number) {
-  const stack: Open[] = [root];
-  const outer = opensBefore(s, regionStart);
+function markupEnd(s: string, from: number, root: Open, outer: (tag: string) => boolean) {
+  const stack = new OpenElements();
+  stack.push(root);
   // Each `<` is read at most twice (once more after a breakout pops to HTML),
   // so a page of n characters takes fewer than 2n + 2 steps. Past that the
   // loop has stopped advancing, which on a stranger's page would spin the
@@ -247,7 +300,7 @@ function markupEnd(s: string, from: number, root: Open, regionStart: number) {
   const steps = 2 * s.length + 2;
   for (let i = from, step = 0; i < s.length; step++) {
     if (step > steps) throw new Error(`inert-html: no progress at ${i} after ${step} steps`);
-    const top = stack.at(-1);
+    const top = stack.top();
     // Every path that empties the stack returns, so the root is still open here.
     if (!top) throw new Error("inert-html: region stack emptied without returning");
     const lt = s.indexOf("<", i);
@@ -282,19 +335,13 @@ function markupEnd(s: string, from: number, root: Open, regionStart: number) {
         // Foreign content's "any other end tag": close the nearest element of
         // that name, unless an HTML element comes first, which hands the tag to
         // the HTML rules.
-        let k = stack.length - 1;
-        for (; k >= 0; k--) {
-          if (stack[k].ns === "html") {
-            if (htmlEndTag(stack, tag)) return t.end;
-            break;
-          }
-          if (stack[k].name === tag) {
-            stack.length = k;
-            if (k === 0) return t.end;
-            break;
-          }
-        }
-        if (k < 0 && outer(tag)) return -1;
+        const k = stack.lastForeign(tag);
+        if (top.html > k) {
+          if (htmlEndTag(stack, tag)) return t.end;
+        } else if (k !== -1) {
+          stack.truncate(k);
+          if (k === 0) return t.end;
+        } else if (outer(tag)) return -1;
       }
     } else if (isLetter(next)) {
       const tag = nameAt(s, lt + 1).toLowerCase();
@@ -328,15 +375,16 @@ function markupEnd(s: string, from: number, root: Open, regionStart: number) {
 
 /** Where the element whose `<name` ends at `from` closes, or -1 when nothing in
  *  the page closes it. An svg or math region can also end before a tag that
- *  breaks out of it, at that tag's `<`. `name` is lowercase. */
-export function inertElementEnd(s: string, from: number, name: string) {
+ *  breaks out of it, at that tag's `<`. `name` is lowercase, and `openers` is
+ *  the page's openersBefore(s), shared by its regions in page order. */
+export function inertElementEnd(s: string, from: number, name: string, openers: ReturnType<typeof openersBefore>) {
   const open = tagEnd(s, from);
   if (!open) return -1;
   if ((name === "svg" || name === "math") && open.selfClosing) return open.end; // foreign content honours `<svg/>`
   if (name === "script") return scriptEnd(s, open.end);
   if (name === "plaintext") return -1; // no end tag ends it; the document does
-  const regionStart = from - name.length - 1;
-  if (name === "template") return markupEnd(s, open.end, { name, ns: "html", integration: "none" }, regionStart);
-  if (name === "svg" || name === "math") return markupEnd(s, open.end, { name, ns: name, integration: "none" }, regionStart);
+  const outer = openers(from - name.length - 1);
+  if (name === "template") return markupEnd(s, open.end, { name, ns: "html", integration: "none" }, outer);
+  if (name === "svg" || name === "math") return markupEnd(s, open.end, { name, ns: name, integration: "none" }, outer);
   return rawTextEnd(s, open.end, name);
 }

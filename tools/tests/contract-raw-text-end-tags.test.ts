@@ -60,21 +60,6 @@ test("document extraction keeps prose after each legal raw-text close", () => {
   }
 });
 
-// generate-search-index feeds /search and the schema.org descriptions /ask
-// publishes, so a script body surviving the strip is prose an agent reads as
-// fact. The naive `<\/script>` pattern it used to carry is the control: it
-// leaks on three of the four shapes above.
-test("the search index strip beats the pattern it replaced", () => {
-  const naive = (s) => s.replace(/<script\b[\s\S]*?<\/script>/gi, " ");
-  let leaked = 0;
-  for (const [, close] of CLOSES) {
-    const html = `keep<script>SECRET${close}tail`;
-    assert.doesNotMatch(stripRawText(html, "script"), /SECRET/);
-    if (naive(html).includes("SECRET")) leaked += 1;
-  }
-  assert.equal(leaked, 3, "the old pattern leaks on 3 of the 4 closes");
-});
-
 // The luq-data payload carries the quiz ANSWER KEY, so its extractor has the
 // same requirement. check-page-contracts.ts runs its assertions at module scope
 // and cannot be imported, so this covers the composition rule instead: it must

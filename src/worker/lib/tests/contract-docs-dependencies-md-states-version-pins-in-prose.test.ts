@@ -18,7 +18,7 @@ import { serveMarkdown } from "../../home.ts";
 const staticPageAt = (request: Request, env, opts?) => serveStaticPage(request, env, new URL(request.url), opts);
 
 // docs/DEPENDENCIES.md states version pins in prose, and the nightly pin bumpers
-// (deps-pin.yml, wrangler-pin.yml, bun-pin.yml, plus Dependabot for cargo)
+// (deps-pin.yml, bun-pin.yml, plus Dependabot for cargo)
 // rewrite those pins, so the file goes stale on a cadence rather than by
 // accident: twice in two days before this landed. These assert
 // the doc against the manifests, and then assert the CHECK itself has teeth,
@@ -484,7 +484,7 @@ test("static page negotiation prefers 304, then DCZ with the current validator",
   const currentDcz = 'W/"page-dcz"';
   const unchanged = await staticPageAt(
     new Request("https://aadhar.sh/lwe/drivers", {
-      headers: { "if-none-match": currentBr, "available-dictionary": available },
+      headers: { "if-none-match": currentBr, "accept-encoding": "br, dcz", "available-dictionary": available },
     }),
     env,
   );
@@ -493,7 +493,7 @@ test("static page negotiation prefers 304, then DCZ with the current validator",
 
   const changed = await staticPageAt(
     new Request("https://aadhar.sh/lwe/drivers", {
-      headers: { "if-none-match": '"old"', "available-dictionary": available },
+      headers: { "if-none-match": '"old"', "accept-encoding": "br, dcz", "available-dictionary": available },
     }),
     env,
   );
@@ -506,7 +506,7 @@ test("static page negotiation prefers 304, then DCZ with the current validator",
 
   const dczUnchanged = await staticPageAt(
     new Request("https://aadhar.sh/lwe/drivers", {
-      headers: { "if-none-match": currentDcz, "available-dictionary": available },
+      headers: { "if-none-match": currentDcz, "accept-encoding": "br, dcz", "available-dictionary": available },
     }),
     env,
   );
@@ -530,7 +530,7 @@ test("static page negotiation prefers 304, then DCZ with the current validator",
   ]) {
     const res = await staticPageAt(
       new Request("https://aadhar.sh/lwe/drivers", {
-        headers: { "available-dictionary": available },
+        headers: { "accept-encoding": "br, dcz", "available-dictionary": available },
       }),
       makeEnv(cc),
     );
@@ -544,7 +544,7 @@ test("static page negotiation prefers 304, then DCZ with the current validator",
   for (const cc of ["public, max-age=600", "public, max-age=0, stale-while-revalidate=604800", "max-age=3600, must-revalidate"]) {
     const res = await staticPageAt(
       new Request("https://aadhar.sh/lwe/drivers", {
-        headers: { "available-dictionary": available },
+        headers: { "accept-encoding": "br, dcz", "available-dictionary": available },
       }),
       makeEnv(cc),
     );
@@ -558,7 +558,7 @@ test("static page negotiation prefers 304, then DCZ with the current validator",
   const { PAGE_CACHE_CONTROL } = await import("../const.ts");
   const shipped = await staticPageAt(
     new Request("https://aadhar.sh/lwe/drivers", {
-      headers: { "available-dictionary": available },
+      headers: { "accept-encoding": "br, dcz", "available-dictionary": available },
     }),
     makeEnv(PAGE_CACHE_CONTROL),
   );

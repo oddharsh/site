@@ -192,8 +192,17 @@ function safetyNote(a: Record<string, unknown>, writes: boolean): string {
 // "capture a representation of <someone else's URL>" may not be.
 
 let dialog: HTMLDialogElement | null = null;
+let lastAnswer: Promise<unknown> = Promise.resolve();
 
+// One dialog element holds one question, so calls wait their turn for it. A
+// second call used to overwrite the first one's question and share its answer.
 function gate(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
+  const answer = lastAnswer.then(() => ask(name, args, signal));
+  lastAnswer = answer.catch(() => {});
+  return answer;
+}
+
+function ask(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
   if (!globalThis.document || !document.body || signal?.aborted) return Promise.resolve(false);
   if (!dialog) {
     dialog = document.createElement("dialog");
@@ -412,6 +421,27 @@ async function callSiteTool(name: string, args: Record<string, unknown>, signal?
   return payload ? payload.result : { content: [], isError: true };
 }
 
+// The four fields registration reads, as a hashed immutable file, so only the
+// first page of a visit downloads them. tools/gen-mcp-cards.ts projects it from
+// the server's own registry. A tools/list answer is a POST reply, which no
+// browser reuses: 15.6 KB of brotli on every document (measured 2026-12-26). It
+// stays as the one fallback, for a page whose file the last deploy replaced.
+async function siteCatalog() {
+  try {
+    const response = await fetch("/webmcp-tools.json");
+    if (response.ok) return await response.json();
+  } catch (error) {
+    /* a dropped or cut-off file asks the server, below */
+  }
+  const response = await fetch("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "Mcp-Method": "tools/list" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method: "tools/list", params: { _meta: META } }),
+  });
+  const payload = await response.json();
+  return (payload && payload.result && payload.result.tools) || [];
+}
+
 /**
  * Register every tool `/mcp` advertises, carrying the annotations the browser
  * would otherwise drop. Returns a per-outcome tally.
@@ -421,13 +451,7 @@ export async function registerSiteTools(): Promise<{ registered: string[]; taken
   if (!MC) return out;
   let tools: any[] = [];
   try {
-    const response = await fetch("/mcp", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "Mcp-Method": "tools/list" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method: "tools/list", params: { _meta: META } }),
-    });
-    const payload = await response.json();
-    tools = (payload && payload.result && payload.result.tools) || [];
+    tools = await siteCatalog();
   } catch (error) {
     return out;
   }

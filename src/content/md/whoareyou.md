@@ -21,9 +21,9 @@ the browser fills that row in from what it sent with the page.
 
 - **Network adapter**: the IP that connected, its ASN and network operator, and
   the coarse geo the edge resolves it to.
-- **Transport and security**: HTTP version, TLS version and cipher, and whether
-  the connection was reused.
-- **Edge Trace**: seven fields Cloudflare's edge knows about the connection that
+- **Transport and security**: HTTP version, TLS version, cipher and key
+  exchange group, and whether that group is post-quantum.
+- **Edge Trace**: six fields Cloudflare's edge knows about the connection that
   the Worker itself is never told. Your browser fetches these from
   `/cdn-cgi/trace` on this same origin.
 - **Registry record**: who your IP's address block is registered to, its range

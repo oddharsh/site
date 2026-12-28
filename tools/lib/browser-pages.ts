@@ -237,6 +237,28 @@ export function sampled(o: { every: string[]; pages: string[]; n: number; turn: 
   return o.every.filter((p) => !o.pages.includes(p)).filter((_, i) => i % o.n === o.turn);
 }
 
+/** Each page's cost to act:check: opening it, plus the controls its document serves. */
+export function pageWeight(html: string, perPage: number): number {
+  const served = html.match(/<(?:button|input|select|textarea|summary)\b|\brole="?button\b/g)?.length ?? 0;
+  return 3 + Math.min(served, perPage);
+}
+
+/**
+ * Shard `of` of `count` of the weighed pages, heaviest page first to the
+ * lightest shard, and heaviest first within one. Every shard computes the same
+ * split from the same commit, so the shards cover each page once.
+ */
+export function shardPages(weights: ReadonlyMap<string, number>, of: number, count: number): string[] {
+  const loads = new Array<number>(count).fill(0);
+  const mine: string[] = [];
+  for (const [path, weight] of [...weights].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
+    const i = loads.indexOf(Math.min(...loads));
+    loads[i] += weight;
+    if (i + 1 === of) mine.push(path);
+  }
+  return mine;
+}
+
 /**
  * The pages whose served document differs between `ref` and this checkout
  * (lib/changed-pages.ts), or why that can't be told. `ref` is built in a

@@ -19,11 +19,29 @@ test("every D1 id the cf helper names is the one cloudflare.config.ts binds", as
   }
 });
 
-test("cf runs the root's exact, lockfile-pinned CLI under node", async () => {
+// Gotcha 38: `workers check` exits 0 under bun having profiled an idle Worker,
+// and a dry run's gzip size feeds perf-history, so those two stay on node.
+test("cf runs the root's exact, lockfile-pinned CLI under bun, and its two measurements under node", async () => {
   const manifest = JSON.parse(await readFile(new URL("package.json", ROOT), "utf8"));
   assert.match(manifest.devDependencies.cf, /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/);
   const [cmd, argv] = installedCfCommand(["schema", "builds", "workers", "get"]);
-  assert.equal(cmd, process.versions.bun ? "node" : process.execPath);
+  const bun = process.versions.bun ? process.execPath : "bun";
+  const node = process.versions.bun ? "node" : process.execPath;
+  assert.equal(cmd, bun);
+  for (const args of [
+    ["deploy", "--prebuilt", "--provision=false"],
+    ["workers", "versions", "create", "--prebuilt"],
+    ["workers", "versions", "check"],
+  ]) {
+    assert.equal(installedCfCommand(args)[0], bun, args.join(" "));
+  }
+  for (const args of [
+    ["workers", "check", "--prebuilt"],
+    ["--quiet", "workers", "check"],
+    ["workers", "versions", "create", "--prebuilt", "--dry-run"],
+  ]) {
+    assert.equal(installedCfCommand(args)[0], node, args.join(" "));
+  }
   assert.equal(CF_ENTRY, new URL("node_modules/cf/bin/cf", ROOT).pathname);
   assert.deepEqual(argv, [CF_ENTRY, "schema", "builds", "workers", "get"]);
 });

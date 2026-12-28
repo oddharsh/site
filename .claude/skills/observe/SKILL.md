@@ -91,7 +91,7 @@ synchronous execution, so they cannot measure CPU. Verified in production on a
 752KB page where the parse span read 0 right after emitting 81KB of markdown.
 Those two spans are kept for their attributes. When you actually want CPU:
 ```bash
-bun run wrangler:site tail aadhar-sh --format json | grep -o '"cpuTime":[0-9]*'
+bun run cf observability tail --worker aadhar-sh | grep -oE '"cpuTimeMs": ?[0-9.]+'
 ```
 
 The site entrypoint [`src/worker/index.ts`](../../../src/worker/index.ts) injects the

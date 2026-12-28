@@ -167,9 +167,8 @@ test("the channel is the pin's own shape, and the npm tarball names the platform
   return Promise.all([
     readFile(new URL(".github/install-bun.sh", ROOT), "utf8"),
     readFile(new URL(".github/actions/setup-bun/action.yml", ROOT), "utf8"),
-    readFile(new URL(".github/deploy-wrangler.sh", ROOT), "utf8"),
     readFile(new URL(".github/deploy-cf.sh", ROOT), "utf8"),
-  ]).then(([installer, action, wrapper, cfWrapper]) => {
+  ]).then(([installer, action, wrapper]) => {
     assert.match(installer, /config\/bun-pin\.json/, "the installer must read the pin from config/bun-pin.json");
     assert.doesNotMatch(
       installer.replace(/^\s*#.*$/gm, ""),
@@ -182,19 +181,16 @@ test("the channel is the pin's own shape, and the npm tarball names the platform
     assert.match(installer, /--revision/, "the installer must check the binary's revision against the pin's sha");
     for (const [name, body] of [
       ["setup-bun", action],
-      ["deploy-wrangler.sh", wrapper],
-      ["deploy-cf.sh", cfWrapper],
+      ["deploy-cf.sh", wrapper],
     ]) {
       assert.match(body, /bash \.github\/install-bun\.sh /, `${name} must install through the shared installer`);
       assert.doesNotMatch(body, /registry\.npmjs\.org|releases\/download/, `${name} must not carry its own download path`);
     }
-    for (const body of [wrapper, cfWrapper]) {
-      assert.match(
-        body,
-        /bun install --frozen-lockfile/,
-        "the wrapper must lay out node_modules itself, since SKIP_DEPENDENCY_INSTALL turns the image's install off",
-      );
-    }
+    assert.match(
+      wrapper,
+      /bun install --frozen-lockfile/,
+      "the wrapper must lay out node_modules itself, since SKIP_DEPENDENCY_INSTALL turns the image's install off",
+    );
   });
 });
 
@@ -410,7 +406,7 @@ test('suite gates read bun\'s summary rows, never a test name that happens to sa
   }
 
   // One reader, so the next gate cannot bring the unanchored copy back.
-  for (const file of ["tools/lib/bun-gates.ts", "tools/canary-bun.ts", "tools/canary-wrangler.ts", "tools/bump-bun-pin.ts"]) {
+  for (const file of ["tools/lib/bun-gates.ts", "tools/canary-bun.ts", "tools/bump-bun-pin.ts"]) {
     const src = (await readFile(new URL(file, ROOT), "utf8")).replace(/^\s*(\*|\/\/).*$/gm, "");
     const own = file === "tools/lib/bun-gates.ts" ? src.replace(/export function suiteCounts[\s\S]*?\n}\n/, "") : src;
     const stray = own.match(/.*\(\\d\+\) (pass|fail).*/)?.[0]?.trim() ?? null;

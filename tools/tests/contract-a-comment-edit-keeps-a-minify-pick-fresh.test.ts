@@ -5,7 +5,7 @@
 // comment line in an empty catch and a rewrapped expression don't; a changed
 // token, a line break that moves a semicolon, and a comment an engine reads
 // do. The differential below checks the claim behind the key on the build's
-// own twins: an edit that keeps the digest keeps every site pipeline's bytes.
+// own twins: an edit that keeps the digest keeps a site pipeline's bytes.
 import { existsSync, readFileSync } from "node:fs";
 import { tokenizer } from "acorn";
 import { assert, test } from "./contract-shared.ts";
@@ -22,7 +22,7 @@ const BASE = `function bump(count) {
 bump(1);
 `;
 
-const versions = { oxc: "1", bun: "1", swc: "1", terser: "1" };
+const versions = { oxc: "1", bun: "1", swc: "1", terser: "1", shave: "1" };
 const pick: Pick = { pipeline: "oxc", code_sha256: codeDigest(BASE), engines: { oxc: "1" }, renames: [], module: false, brotli_oxc: 0, brotli_pick: 0 };
 const kindOf = (source: string) => freshness(pick, source, versions, false).kind;
 
@@ -57,7 +57,7 @@ test("a pick made as a script is stale once its row becomes a module, and the re
 
 const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(minifyInput("nav.js")) && "needs a build";
 
-test("on every built twin, a seeded comment edit keeps the digest and every pipeline's bytes", { skip: needs }, async () => {
+test("on every built twin, a seeded comment edit keeps the digest and its pipeline's bytes", { skip: needs }, async () => {
   const { runPipeline } = await import("spokeshave");
   // Template parts and the gaps beside them are string bytes, not gaps between tokens.
   const TEMPLATE = new Set(["template", "`", "${", "invalidTemplate"]);
@@ -89,13 +89,14 @@ test("on every built twin, a seeded comment edit keeps the digest and every pipe
     const { at } = eligible[next(eligible.length)];
     const edited = source.slice(0, at) + comment + source.slice(at);
     assert.equal(codeDigest(edited), codeDigest(source), `${row.file}: a comment at ${at} changed the digest`);
-    for (const pipeline of SITE_PIPELINES) {
-      assert.equal(
-        await runPipeline(pipeline, edited, options),
-        await runPipeline(pipeline, source, options),
-        `${row.file}: ${pipeline.join(">")} output moved on a comment at ${at}`,
-      );
-    }
+    // One pipeline a twin, in turn. The claim is about each engine, so every
+    // engine meets several twins; all five on each took 11.8 s of CI CPU.
+    const pipeline = SITE_PIPELINES[edits % SITE_PIPELINES.length];
+    assert.equal(
+      await runPipeline(pipeline, edited, options),
+      await runPipeline(pipeline, source, options),
+      `${row.file}: ${pipeline.join(">")} output moved on a comment at ${at}`,
+    );
     edits++;
   }
   // Count what ran, so a tokenizer that refuses every twin can't pass on nothing.

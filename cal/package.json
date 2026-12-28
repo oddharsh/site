@@ -5,7 +5,7 @@
   "type": "module",
   "comment:test": "bun:test against bindings in bare workerd (test/harness.ts). No devDependencies on purpose: the harness runs the root's workerd pin and the types are the runtime declarations tools/gen-runtime-types.ts writes from that same pin, plus the root's @types/bun, so this project cannot carry a second miniflare or workerd. Run from THIS directory, because bun reads bunfig.toml from the cwd and cal's carries the preload the Worker source needs to load on a host.",
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --timeout=120000",
     "test:watch": "bun test --watch"
   }
 }

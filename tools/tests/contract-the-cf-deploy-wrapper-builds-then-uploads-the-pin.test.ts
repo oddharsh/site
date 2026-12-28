@@ -1,7 +1,7 @@
 // ── .github/deploy-cf.sh builds, bundles, then runs the pinned cf ───────────
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -18,8 +18,8 @@ function fixture(withEntry: boolean) {
   symlinkSync(execFileSync("bash", ["-c", "command -v bash"], { encoding: "utf8" }).trim(), join(stub, "bash"));
   const log = join(root, "calls.log");
   for (const name of ["node", "bun", "npx", "bunx"]) {
-    // node also records where it ran, which is how an auxiliary Worker's cd shows.
-    const where = name === "node" ? `pwd > "${join(root, "node.pwd")}"\n` : "";
+    // bun also records where its last call ran, which is how an auxiliary Worker's cd shows.
+    const where = name === "bun" ? `pwd > "${join(root, "bun.pwd")}"\n` : "";
     writeFileSync(join(stub, name), `#!/bin/sh\necho "${name} $*" >> "${log}"\n${where}`);
     chmodSync(join(stub, name), 0o755);
   }
@@ -32,8 +32,8 @@ function fixture(withEntry: boolean) {
   const run = (args: string[], env: Record<string, string> = {}) =>
     spawnSync("bash", [SCRIPT, ...args], { cwd: root, encoding: "utf8", env: { PATH: stub, HOME: root, RUNNER_TEMP: root, ...env } });
   const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
-  const nodeRanIn = () => readFileSync(join(root, "node.pwd"), "utf8").trim();
-  return { root, run, calls, nodeRanIn, stub };
+  const cfRanIn = () => readFileSync(join(root, "bun.pwd"), "utf8").trim();
+  return { root, run, calls, cfRanIn, stub };
 }
 
 test("a branch build stages, bundles, then uploads with the pinned cf and --prebuilt", () => {
@@ -43,28 +43,28 @@ test("a branch build stages, bundles, then uploads with the pinned cf and --preb
   assert.deepEqual(calls(), [
     "bun tools/build.ts",
     "bun tools/lib/build-output.ts",
-    "node --version",
-    "node node_modules/cf/bin/cf workers versions create --prebuilt",
+    "bun --version",
+    "bun node_modules/cf/bin/cf workers versions create --prebuilt",
   ]);
 });
 
 test("production passes its own arguments through, provisioning off included", () => {
   const { run, calls } = fixture(true);
   assert.equal(run(["deploy", "--provision=false"]).status, 0);
-  assert.equal(calls().at(-1), "node node_modules/cf/bin/cf deploy --provision=false --prebuilt");
+  assert.equal(calls().at(-1), "bun node_modules/cf/bin/cf deploy --provision=false --prebuilt");
 });
 
 test("an auxiliary Worker is bundled in the repo, then deployed --prebuilt from its own directory with the root's cf", () => {
-  const { root, run, calls, nodeRanIn } = fixture(true);
+  const { root, run, calls, cfRanIn } = fixture(true);
   mkdirSync(join(root, "lwe-ask"));
   const result = run(["deploy", "--provision=false"], { WORKER_DIR: "lwe-ask" });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(calls(), [
     "bun tools/lib/build-output.ts lwe-ask",
-    "node --version",
-    `node ${root}/node_modules/cf/bin/cf deploy --provision=false --prebuilt`,
+    "bun --version",
+    `bun ${root}/node_modules/cf/bin/cf deploy --provision=false --prebuilt`,
   ]);
-  assert.equal(nodeRanIn(), join(root, "lwe-ask"));
+  assert.equal(cfRanIn(), join(root, "lwe-ask"));
 });
 
 test("an auxiliary Worker refuses anything but deploy --provision=false, before installing or running anything", () => {
@@ -79,7 +79,7 @@ test("an auxiliary Worker refuses anything but deploy --provision=false, before 
 });
 
 test("Workers Builds installs Lens Reader's separate lockfile before bundling", () => {
-  const { root, run, calls, nodeRanIn } = fixture(true);
+  const { root, run, calls, cfRanIn } = fixture(true);
   const lens = join(root, "lens-reader");
   mkdirSync(lens);
   writeFileSync(join(lens, "bun.lock"), "");
@@ -90,10 +90,10 @@ test("Workers Builds installs Lens Reader's separate lockfile before bundling", 
     "bun install --frozen-lockfile",
     "bun install --frozen-lockfile",
     "bun tools/lib/build-output.ts lens-reader",
-    "node --version",
-    `node ${root}/node_modules/cf/bin/cf deploy --provision=false --dry-run --prebuilt`,
+    "bun --version",
+    `bun ${root}/node_modules/cf/bin/cf deploy --provision=false --dry-run --prebuilt`,
   ]);
-  assert.equal(nodeRanIn(), lens);
+  assert.equal(cfRanIn(), lens);
 });
 
 test("a tree without the pinned cf fails before building, and no arguments fails before anything", () => {
@@ -108,13 +108,21 @@ test("a tree without the pinned cf fails before building, and no arguments fails
   assert.equal(none.stderr, "deploy-cf.sh: refusing to run cf with no arguments\n");
 });
 
+test("publishing needs no node on PATH", () => {
+  const { run, calls, stub } = fixture(true);
+  rmSync(join(stub, "node"));
+  const result = run(["deploy", "--provision=false"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(calls().at(-1), "bun node_modules/cf/bin/cf deploy --provision=false --prebuilt");
+});
+
 test("the wrapper never reaches for a registry fetcher", () => {
   const code = readFileSync(SCRIPT, "utf8").replace(/^\s*#.*$/gm, "");
   for (const fetcher of ["npx", "bunx", "dlx", "bun x"]) assert.ok(!code.includes(` ${fetcher} `), `deploy-cf.sh must not reach for ${fetcher}`);
 });
 
 test("Reader's manual deploy forwards dry runs to the prebuilt cf path with provisioning off", () => {
-  const { root, calls, nodeRanIn, stub } = fixture(true);
+  const { root, calls, cfRanIn, stub } = fixture(true);
   const cwd = join(root, "lens-reader");
   mkdirSync(cwd);
   symlinkSync(SCRIPT, join(root, ".github/deploy-cf.sh"));
@@ -123,8 +131,8 @@ test("Reader's manual deploy forwards dry runs to the prebuilt cf path with prov
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(calls(), [
     "bun tools/lib/build-output.ts lens-reader",
-    "node --version",
-    `node ${root}/node_modules/cf/bin/cf deploy --provision=false --dry-run --prebuilt`,
+    "bun --version",
+    `bun ${root}/node_modules/cf/bin/cf deploy --provision=false --dry-run --prebuilt`,
   ]);
-  assert.equal(nodeRanIn(), cwd);
+  assert.equal(cfRanIn(), cwd);
 });
