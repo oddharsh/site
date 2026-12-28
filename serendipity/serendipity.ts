@@ -229,6 +229,16 @@ function shellCss() {
   .alist{border:1px solid oklch(80% 0.035 250);border-radius:0;background:#fff}
   .att{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--slate-92)}
   .att:first-child{border-top:0}
+  /* Rows past the 24th skip layout and paint until they near the screen. The first
+     24 fill a 1440px-tall window at 47px each and draw at their real height in the
+     first frame (gotcha 103). The stand-ins are the two usual content heights: the
+     30px avatar alone, or 18px of name over 16.5px of role.
+     Chromium only, which is what the -webkit-app-region test selects. Measured
+     2026-12-26: WebKit 27.2 and Firefox 159 drop a skipped row's text from the
+     accessibility tree, so a screen reader loses the guest's name, and WebKit
+     anchors nothing to skipped content, so a name that wraps slides the list
+     (webkit.org/b/335846). Chrome 159 keeps the text and holds the reader's place. */
+  @supports (-webkit-app-region:drag){.att:nth-child(n+25){content-visibility:auto;contain-intrinsic-size:auto 30px}.att:nth-child(n+25):has(.sub){contain-intrinsic-size:auto 34.5px}}
   .ava{display:inline-flex;align-items:center;justify-content:center;border-radius:0;background:var(--ab);color:#fff;font-weight:bold;flex:0 0 auto;text-shadow:0 1px 1px rgba(0,0,0,.3)}
   /* contrast-color() (Safari 26 + Firefox) auto-picks black/white per hue — fixes
      low-contrast white initials on light hues (yellow/green ~90-150). Chrome lacks
@@ -498,17 +508,16 @@ async function handleDashboardEvents(env, d, ctx, cacheKey) {
   return hit;
 }
 
-function attendeeRow(a) {
+export function attendeeRow(a) {
   const sub = [a.role, a.company].filter(Boolean).join(" · ") || a.bio_short || (a.location ? `📍 ${a.location}` : "");
   const soc: string[] = [];
   if (a.twitter_handle) soc.push(`<a href="https://x.com/${esc(a.twitter_handle.replace(/^@/, ""))}" rel="noopener external">𝕏</a>`);
   if (a.linkedin_url) soc.push(`<a href="${esc(a.linkedin_url)}" rel="noopener external">in</a>`);
   else if (a.linkedin_handle) soc.push(`<a href="https://linkedin.com/in/${esc(a.linkedin_handle)}" rel="noopener external">in</a>`);
   if (a.website) soc.push(`<a href="${esc(a.website)}" rel="noopener external">web</a>`);
-  return `<div class="att">${avatar(a.name)}
-    <div class="who"><div class="n">${esc(a.name)}${a.times_seen > 1 ? ` <span class="count" title="seen at ${a.times_seen} events">×${a.times_seen}</span>` : ""}</div>
-      ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
-    ${soc.length ? `<div class="soc">${soc.join("")}</div>` : ""}</div>`;
+  // No whitespace between the tags: Chrome gives a skipped row one blank text per gap in
+  // the accessibility tree, 5,706 on the largest live event (2026-12-26).
+  return `<div class="att">${avatar(a.name)}<div class="who"><div class="n">${esc(a.name)}${a.times_seen > 1 ? ` <span class="count" title="seen at ${a.times_seen} events">×${a.times_seen}</span>` : ""}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${soc.length ? `<div class="soc">${soc.join("")}</div>` : ""}</div>`;
 }
 
 async function renderEvent(d, id, path) {
