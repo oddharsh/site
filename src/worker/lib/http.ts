@@ -295,3 +295,33 @@ export function isOwnerBust(request: Request, env: { RN_BUST_SECRET?: string }):
 export function esc(s) {
   return escape(String(s ?? ""));
 }
+
+/** A URL a machine sent, rather than a string a person typed: it carries an
+ *  http(s) scheme and a host of its own, and nothing is inferred.
+ *
+ *  The SHAPE is checked before the parse, and that order is the whole point.
+ *  WHATWG parsing is forgiving about the slashes after a scheme, so
+ *  `new URL("https:///some/path")` does not come back host-less the way it
+ *  reads: it comes back with host `some` and path `/path`. So a parse-only
+ *  check accepts it, and what it accepts is an instruction to fetch a hostname
+ *  the sender never wrote. Found by the suite's network tripwire, which caught
+ *  a test firing at `https://no-host/`. */
+export function absoluteHttpUrl(raw) {
+  const s = String(raw ?? "");
+  // scheme, exactly two slashes, then something that is already the host
+  if (!/^https?:\/\/[^/\\?#]/i.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname;
+  } catch {
+    return false;
+  }
+}
+
+/** The value itself when it is an absolute http(s) URL, else "". Anything
+ *  stored as a URL is a stranger's string, and only these two schemes may be
+ *  rendered as a link later. */
+export function httpUrl(raw) {
+  const s = String(raw || "").trim();
+  return absoluteHttpUrl(s) ? s.slice(0, 500) : "";
+}

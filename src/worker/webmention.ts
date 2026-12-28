@@ -33,7 +33,7 @@
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
 import { commentEnd, inertElementEnd, openersBefore } from "./lib/inert-html.ts";
-import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
+import { absoluteHttpUrl, cappedRequestBody, esc, extractMeta, extractTitle, httpUrl } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
 import { readPosts } from "./writing.ts";
 import { overBudget, rateLimitedHeaders } from "./lib/ratelimit.ts";
@@ -552,14 +552,6 @@ function sameUrl(raw) {
   }
 }
 
-/** The value itself when it is an absolute http(s) URL, else "". Anything
- *  stored as a URL is a stranger's string, and only these two schemes may be
- *  rendered as a link later. */
-function httpUrl(raw) {
-  const s = String(raw || "").trim();
-  return absoluteHttpUrl(s) ? s.slice(0, 500) : "";
-}
-
 // The microformats2 class on the link that points at me decides how this reads
 // in the inbox: a reply is a message, a like is a read receipt, a repost is a
 // forward. Everything else is a plain mention.
@@ -753,28 +745,6 @@ export async function acceptsWebmention(path, env) {
   const slug = path.slice("/writing/".length);
   if (!slug || slug.includes("/") || slug.includes(".")) return false;
   return (await readPosts(env)).some((p) => p.slug === slug);
-}
-
-/** A URL a machine sent, rather than a string a person typed: it carries an
- *  http(s) scheme and a host of its own, and nothing is inferred.
- *
- *  The SHAPE is checked before the parse, and that order is the whole point.
- *  WHATWG parsing is forgiving about the slashes after a scheme, so
- *  `new URL("https:///some/path")` does not come back host-less the way it
- *  reads: it comes back with host `some` and path `/path`. So a parse-only
- *  check accepts it, and what it accepts is an instruction to fetch a hostname
- *  the sender never wrote. Found by the suite's network tripwire, which caught
- *  a test firing at `https://no-host/`. */
-export function absoluteHttpUrl(raw) {
-  const s = String(raw ?? "");
-  // scheme, exactly two slashes, then something that is already the host
-  if (!/^https?:\/\/[^/\\?#]/i.test(s)) return false;
-  try {
-    const u = new URL(s);
-    return (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname;
-  } catch {
-    return false;
-  }
 }
 
 function sameOriginPath(raw, origin) {

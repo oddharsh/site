@@ -12,7 +12,7 @@ import { DESKTOP_CHROME, DESKTOP_HOLD, DESKTOP_TOP } from "../src/worker/lib/des
 import { fetchFollowingPublicRedirects, privateHostBlocked } from "../src/worker/lib/public-fetch.ts";
 import { BOT_UA } from "../src/worker/lib/botauth.ts";
 import { asText } from "../src/worker/lib/parse.ts";
-import { cappedRequestBody, esc, methodGuard } from "../src/worker/lib/http.ts";
+import { cappedRequestBody, esc, httpUrl, methodGuard } from "../src/worker/lib/http.ts";
 import { shareMeta } from "../src/worker/lib/chrome.ts";
 import { sign, verify } from "../src/worker/lib/sign.ts";
 import { twinFor } from "../src/worker/lib/twins.ts";
@@ -512,9 +512,11 @@ export function attendeeRow(a) {
   const sub = [a.role, a.company].filter(Boolean).join(" · ") || a.bio_short || (a.location ? `📍 ${a.location}` : "");
   const soc: string[] = [];
   if (a.twitter_handle) soc.push(`<a href="https://x.com/${esc(a.twitter_handle.replace(/^@/, ""))}" rel="noopener external">𝕏</a>`);
-  if (a.linkedin_url) soc.push(`<a href="${esc(a.linkedin_url)}" rel="noopener external">in</a>`);
+  const linkedin = httpUrl(a.linkedin_url);
+  if (linkedin) soc.push(`<a href="${esc(linkedin)}" rel="noopener external">in</a>`);
   else if (a.linkedin_handle) soc.push(`<a href="https://linkedin.com/in/${esc(a.linkedin_handle)}" rel="noopener external">in</a>`);
-  if (a.website) soc.push(`<a href="${esc(a.website)}" rel="noopener external">web</a>`);
+  const website = httpUrl(a.website);
+  if (website) soc.push(`<a href="${esc(website)}" rel="noopener external">web</a>`);
   // No whitespace between the tags: Chrome gives a skipped row one blank text per gap in
   // the accessibility tree, 5,706 on the largest live event (2026-12-26).
   return `<div class="att">${avatar(a.name)}<div class="who"><div class="n">${esc(a.name)}${a.times_seen > 1 ? ` <span class="count" title="seen at ${a.times_seen} events">×${a.times_seen}</span>` : ""}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${soc.length ? `<div class="soc">${soc.join("")}</div>` : ""}</div>`;

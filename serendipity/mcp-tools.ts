@@ -1,4 +1,5 @@
 import type { CompanySource } from "./queries.ts";
+import { httpUrl } from "../src/worker/lib/http.ts";
 import { mcpTool } from "../src/worker/lib/mcp-tools.ts";
 import { EVENT_FORMATS, EVENT_TOPICS, TAG_MIN_CONFIDENCE } from "./event-tags.ts";
 import { attendeeScore } from "./attendees.ts";
@@ -58,10 +59,12 @@ type McpAttendee = {
 function mcpAttendee(a): McpAttendee {
   const socials: Record<string, string> = {};
   if (a.twitter_handle) socials.x = "https://x.com/" + String(a.twitter_handle).replace(/^@/, "");
-  if (a.linkedin_url) socials.linkedin = a.linkedin_url;
+  const linkedin = httpUrl(a.linkedin_url);
+  if (linkedin) socials.linkedin = linkedin;
   else if (a.linkedin_handle) socials.linkedin = "https://linkedin.com/in/" + a.linkedin_handle;
   if (a.instagram_handle) socials.instagram = "https://www.instagram.com/" + String(a.instagram_handle).replace(/^@/, "");
-  if (a.website) socials.website = a.website;
+  const website = httpUrl(a.website);
+  if (website) socials.website = website;
   const o: McpAttendee = {
     name: a.name,
     role: a.role || null,
