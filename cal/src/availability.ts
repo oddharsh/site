@@ -6,8 +6,8 @@
 // standing weekly meeting as ONE VEVENT carrying its RRULE, so reading only the
 // first occurrence leaves every later week's slot bookable over a real meeting.
 // FREQ=DAILY|WEEKLY|MONTHLY|YEARLY expand with INTERVAL, COUNT, UNTIL, BYDAY
-// (weekly) and EXDATE, out to RRULE_HORIZON_DAYS and capped at
-// RRULE_MAX_INSTANCES per rule.
+// (weekly, and monthly with BYSETPOS) and EXDATE, out to RRULE_HORIZON_DAYS
+// and capped at RRULE_MAX_INSTANCES per rule.
 //
 // Known deviations: occurrences step in UTC, so a recurrence across a DST
 // boundary can land an hour off; unsupported RRULE shapes keep only the base
@@ -229,6 +229,26 @@ function addYearsUTC(ms, n) {
   return d.getTime();
 }
 
+// Every start a monthly BYDAY rule holds in the month `monthStart` opens, in
+// order: "2TU" is the 2nd Tuesday, "-1FR" the last Friday, a bare "MO" every
+// Monday. BYSETPOS then keeps the numbered ones, from the end when negative.
+type WeekdayPick = { nth: number; dow: number };
+function monthlyStarts(monthStart: number, picks: WeekdayPick[], setpos: number[]): number[] {
+  const first = new Date(monthStart);
+  const length = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const days = new Set<number>();
+  for (const { nth, dow } of picks) {
+    const matches: number[] = [];
+    for (let day = (dow - first.getUTCDay() + 7) % 7; day < length; day += 7) matches.push(day);
+    // A month with only 4 Fridays holds no 5th one.
+    const picked = nth ? [matches.at(nth > 0 ? nth - 1 : nth)] : matches;
+    for (const day of picked) if (day !== undefined) days.add(day);
+  }
+  const sorted = [...days].sort((a, b) => a - b).map((day) => monthStart + day * DAY_MS);
+  if (!setpos.length) return sorted;
+  return sorted.filter((_, i) => setpos.includes(i + 1) || setpos.includes(i - sorted.length));
+}
+
 // Expand one VEVENT into busy intervals. A non-recurring event yields its single
 // interval; a recurring one yields every occurrence whose START falls within
 // [windowStart, windowEnd], each keeping the base DURATION, minus EXDATEs. An RRULE
@@ -311,6 +331,29 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzi
       }
     }
     return out;
+  }
+
+  if (freq === "MONTHLY" && R.BYDAY) {
+    const picks = R.BYDAY.split(",").flatMap((s): WeekdayPick[] => {
+      const m = /^([+-]?[1-5])?(SU|MO|TU|WE|TH|FR|SA)$/i.exec(s.trim());
+      return m ? [{ nth: +(m[1] || 0), dow: DOW[m[2].toUpperCase()] }] : [];
+    });
+    if (picks.length !== R.BYDAY.split(",").length || R.BYMONTHDAY || R.BYMONTH) return [iv(dtstart)];
+    const setpos = R.BYSETPOS ? R.BYSETPOS.split(",").map(Number) : [];
+    const begun = new Date(startWall);
+    const timeOfDay = startWall - Date.UTC(begun.getUTCFullYear(), begun.getUTCMonth(), begun.getUTCDate());
+    for (let month = 0; ; month += interval) {
+      const monthStart = Date.UTC(begun.getUTCFullYear(), begun.getUTCMonth() + month, 1) + timeOfDay;
+      // A rule can hold no day in any month (a 9th BYSETPOS), so the window ends the walk too.
+      if (toInstant(monthStart) > windowEnd) return out;
+      for (const occ of monthlyStarts(monthStart, picks, setpos)) {
+        if (occ < startWall) continue;
+        // Before the window an occurrence only counts toward COUNT, so an old
+        // series can't spend RRULE_MAX_INSTANCES before it reaches today.
+        if (occ < windowStartWall - DAY_MS && (count == null || n < count)) n++;
+        else if (!visit(occ)) return out;
+      }
+    }
   }
 
   const stepMs = freq === "DAILY" ? interval * DAY_MS : freq === "WEEKLY" ? interval * 7 * DAY_MS : 0;
