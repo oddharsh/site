@@ -6,7 +6,7 @@ import { privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { lensParseRobots, lensPathMatch, lensRobotsVerdict } from "./lib/robots.ts";
 import { lunaPage } from "./lib/chrome.ts";
-import { esc, jsonResponse } from "./lib/http.ts";
+import { esc, forMethod, jsonResponse } from "./lib/http.ts";
 import { span } from "./lib/trace.ts";
 import { documentTally, runBrowserAction } from "./lens-render.ts";
 import { LensArgsRefusal, defineLens, lensErrorText, lensSha256Hex, lensStatusPayload, policyHeaders } from "./lens-pipeline.ts";
@@ -20,7 +20,7 @@ import { subrequestLimitIn } from "./lib/budget.ts";
 import { classifyWalls } from "./lens-walls.ts";
 import { lensNeed } from "./lens-need.ts";
 import { LENS_GLOSSARY, LENS_SPELLINGS } from "./lens-glossary.ts";
-import { LENS_DONE_CSS, LENS_SHELL_CSS, LENS_WAIT_CSS } from "./lens-css.ts";
+import { LENS_DONE_CSS, LENS_SHELL_CSS, LENS_VS_DONE_CSS, LENS_WAIT_CSS } from "./lens-css.ts";
 import {
   lensAboutPanel,
   lensBrowserFragment,
@@ -236,23 +236,28 @@ export async function handleLens(request, env, ctx, url = new URL(request.url)) 
   const target = url.searchParams.get("url");
   const vs = url.searchParams.get("vs");
   if (target && vs) {
-    // Head-to-head: ?url=A&vs=B renders both sites through one rubric, SSR'd
-    // for the same reason single scans are — a shared compare link should show
-    // its result without JavaScript. Same budget as /lens/compare (they are
-    // the same two full inspections).
-    const result = await compareLensRequest(request, env, ctx, target, vs);
-    const response = renderLensShell(null, lensState(url), target, { vsValue: vs, payload: result.payload });
+    // Head-to-head: ?url=A&vs=B streams the shell before either site is crawled,
+    // using the same hold/wait/done sequence as single scans so both targets'
+    // I/O stays off TTFB while keeping the no-JS SSR comparison intact.
+    const response = await streamLensShell(
+      target,
+      lensState(url),
+      async (signal) => (await compareLensRequest(request, env, ctx, target, vs, signal)).payload,
+      { vsValue: vs, signal: request.signal },
+    );
     response.headers.set("cache-control", "no-store, must-revalidate");
     response.headers.set("x-content-type-options", "nosniff");
     response.headers.set("x-robots-tag", "noindex");
-    return response;
+    return forMethod(request, response);
   }
   if (target) {
-    const response = await streamLensShell(target, lensState(url), async () => (await inspectLensRequest(request, env, ctx, url)).payload);
+    const response = await streamLensShell(target, lensState(url), async (signal) => (await inspectLensRequest(request, env, ctx, url, signal)).payload, {
+      signal: request.signal,
+    });
     response.headers.set("cache-control", "no-store, must-revalidate");
     response.headers.set("x-content-type-options", "nosniff");
     response.headers.set("x-robots-tag", "noindex");
-    return response;
+    return forMethod(request, response);
   }
   // Keep a route-local shell key: the production runtime may not expose
   // CF_VERSION_METADATA, so a deploy can otherwise leave an older shell in
@@ -346,16 +351,17 @@ export function lensVsFragment(payload) {
 // bill one budget through one spec, so no door can be the cheaper way in.
 export const LENS_INSPECT = defineLens({
   budget: "inspect",
-  targets: (input: { url?: string | null; phases?: string[]; skipBotViews?: boolean }) => input.url || "",
+  targets: (input: { url?: string | null; phases?: string[]; skipBotViews?: boolean; signal?: AbortSignal }) => input.url || "",
   // Only the options a door asked for reach lensInspect, so /lens/fetch with no
   // ?phases calls it with {} exactly as it always did.
   args: (input) => {
-    const opts: { phases?: string[]; skipBotViews?: boolean } = {};
+    const opts: { phases?: string[]; skipBotViews?: boolean; signal?: AbortSignal } = {};
     if (input.phases) opts.phases = input.phases;
     if (input.skipBotViews) opts.skipBotViews = true;
+    if (input.signal) opts.signal = input.signal;
     return opts;
   },
-  run: async ({ target, args, env, request }) => ({ ok: true, value: await lensInspect(target, env, { ...args, signal: request?.signal }) }),
+  run: async ({ target, args, env, request }) => ({ ok: true, value: await lensInspect(target, env, { ...args, signal: args.signal ?? request?.signal }) }),
   onThrow: (e) => ({
     status: 502,
     payload: {
@@ -365,13 +371,13 @@ export const LENS_INSPECT = defineLens({
   }),
 });
 
-async function inspectLensRequest(request, env, ctx, url = new URL(request.url)) {
+async function inspectLensRequest(request, env, ctx, url = new URL(request.url), signal?: AbortSignal) {
   const params = url.searchParams;
   // ?phases=page returns only what derives from the page's own bytes: one
   // subrequest instead of twenty-eight. The UI asks for this first so readiness
   // paints at ~29ms rather than behind a 656ms fan-out, then asks for the rest.
   const phases = params.get("phases") === "page" ? ["page"] : undefined;
-  return lensStatusPayload(await LENS_INSPECT.run({ url: params.get("url"), phases }, request, env, ctx));
+  return lensStatusPayload(await LENS_INSPECT.run({ url: params.get("url"), phases, signal }, request, env, ctx));
 }
 
 // A dated, source-linked exhibit of where the machine web actually stands, so a
@@ -385,10 +391,20 @@ async function inspectLensRequest(request, env, ctx, url = new URL(request.url))
 // the rail stays one line. Deriving both from the same array is the point: the
 // headline number and the sourced claim cannot drift apart.
 
-// The three places in the shell a finished scan writes to. Everything around
-// them depends on the URL alone, which is what lets streamLensShell send it
-// before the scan has an answer.
-type LensFill = { panes: string; status: string; script: string };
+// The places in the shell a finished scan writes to. Everything around them
+// depends on the URL alone, which is what lets streamLensShell send it before
+// the scan (or ?url=A&vs=B comparison) has an answer.
+type LensFill = { vs?: string; panes: string; status: string; script: string };
+
+function lensVsStatusFragment(value: string, vsValue: string, payload) {
+  return payload && payload.ok
+    ? "<span><b>Head-to-head</b></span><span>" +
+        esc(lensVsHost(value)) +
+        " vs " +
+        esc(lensVsHost(vsValue)) +
+        '</span><span style="margin-left:auto">both fetched server-side as AadharshBot</span>'
+    : '<span class="err">Comparison failed:</span> <span>' + esc((payload && payload.error) || "unknown error") + "</span>";
+}
 
 function lensFill(initial, state): LensFill {
   const seeded = initial && initial.ok;
@@ -450,36 +466,89 @@ function lensFill(initial, state): LensFill {
 const LENS_HOLE = "<!--lens-hole-->";
 const LENS_WAIT_ID = "lx-wait";
 
-// The shell for one ?url= scan, sent before the scan runs. The page fetch and
-// the probes held the first byte 945 to 2,178 ms in production Chrome on 4
-// sites, against 97 to 501 ms for the idle shell (2026-12-26). The status was
-// always 200 here, a refused or failed scan included, so sending the headers
-// first decides nothing the scan could have changed.
+// The shell for one ?url= scan (or ?url=A&vs=B comparison), sent before the
+// scan runs. The page fetch and the probes held the first byte 945 to 2,178 ms
+// in production Chrome on 4 sites, against 97 to 501 ms for the idle shell
+// (2026-12-26). The status was always 200 here, a refused or failed scan
+// included, so sending the headers first decides nothing the scan could have
+// changed.
 //
-// `scan` starts in pull(), so a body cancelled before its first read costs no crawl.
-export async function streamLensShell(target: string, state, scan: () => Promise<unknown>): Promise<Response> {
-  const wait = `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Fetching ${esc(target)} as AadharshBot, then checking its agent surfaces&hellip;<span class="lx-late">Still waiting. A scan ends within 35 seconds, so past that the connection was cut. <a href="">Try again</a></span></p>`;
-  const shell = renderLensShell(null, state, target, null, { panes: wait + LENS_HOLE, status: LENS_HOLE, script: LENS_HOLE });
-  const [head, afterPanes, afterStatus, afterScript] = (await shell.text()).split(LENS_HOLE);
+// `scan` starts in pull(), so a body cancelled before its first read costs no
+// crawl; cancelling mid-scan aborts the signal handed to `scan`.
+export async function streamLensShell(
+  target: string,
+  state,
+  scan: (signal: AbortSignal) => Promise<unknown>,
+  opts?: { vsValue?: string; signal?: AbortSignal },
+): Promise<Response> {
+  const vsValue = opts?.vsValue || "";
+  const wait = vsValue
+    ? `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Comparing ${esc(target)} and ${esc(vsValue)} as AadharshBot&hellip;<span class="lx-late">Still waiting. A comparison ends within 35 seconds, so past that the connection was cut. <a href="">Try again</a></span></p>`
+    : `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Fetching ${esc(target)} as AadharshBot, then checking its agent surfaces&hellip;<span class="lx-late">Still waiting. A scan ends within 35 seconds, so past that the connection was cut. <a href="">Try again</a></span></p>`;
+  const shell = vsValue
+    ? renderLensShell(
+        null,
+        state,
+        target,
+        { vsValue, payload: null },
+        { vs: wait + LENS_HOLE, panes: lensFill(null, state).panes, status: LENS_HOLE, script: "" },
+      )
+    : renderLensShell(null, state, target, null, { panes: wait + LENS_HOLE, status: LENS_HOLE, script: LENS_HOLE });
+  const parts = (await shell.text()).split(LENS_HOLE);
   const encoder = new TextEncoder();
+  const abort = new AbortController();
+  const parentSignal = opts?.signal;
+  const onParentAbort = () => abort.abort(parentSignal?.reason ?? new DOMException("client aborted", "AbortError"));
+  if (parentSignal) {
+    if (parentSignal.aborted) onParentAbort();
+    else parentSignal.addEventListener("abort", onParentAbort, { once: true });
+  }
+  let cancelled = false;
+  const cleanup = () => {
+    if (parentSignal) parentSignal.removeEventListener("abort", onParentAbort);
+  };
   const body = new ReadableStream({
     start(controller) {
-      controller.enqueue(encoder.encode(head));
+      controller.enqueue(encoder.encode(parts[0]));
     },
     async pull(controller) {
-      let fill: LensFill;
       try {
-        fill = lensFill(await scan(), state);
-      } catch (error) {
-        // Only a bug in this Worker lands here: LENS_INSPECT turns whatever a site
-        // does into a payload, and the budget and cache reads swallow their own
-        // failures. The headers are gone, so it can't be the dispatcher's 500, and
-        // logging it as an error keeps Workers Issues counting it.
-        console.error("lens shell: the scan threw after its headers were sent", error);
-        fill = lensFill({ ok: false, error: "The lens failed: " + lensErrorText(error) }, state);
+        let payload: unknown;
+        try {
+          payload = await scan(abort.signal);
+        } catch (error) {
+          if (cancelled || abort.signal.aborted) return;
+          // Only a bug in this Worker lands here: LENS_INSPECT / LENS_COMPARE turn
+          // whatever a site does into a payload, and the budget and cache reads
+          // swallow their own failures. The headers are gone, so it can't be the
+          // dispatcher's 500, and logging it as an error keeps Workers Issues counting it.
+          console.error("lens shell: the scan threw after its headers were sent", error);
+          payload = { ok: false, error: "The lens failed: " + lensErrorText(error) };
+        }
+        if (cancelled) return;
+        if (vsValue) {
+          const [, afterVs, afterStatus] = parts;
+          controller.enqueue(
+            encoder.encode(
+              lensVsFragment(payload) + `<style>${LENS_VS_DONE_CSS}</style>` + afterVs + lensVsStatusFragment(target, vsValue, payload) + afterStatus,
+            ),
+          );
+        } else {
+          const [, afterPanes, afterStatus, afterScript] = parts;
+          const fill = lensFill(payload, state);
+          controller.enqueue(
+            encoder.encode(fill.panes + `<style>${LENS_DONE_CSS}</style>` + afterPanes + fill.status + afterStatus + fill.script + afterScript),
+          );
+        }
+        controller.close();
+      } finally {
+        cleanup();
       }
-      controller.enqueue(encoder.encode(fill.panes + `<style>${LENS_DONE_CSS}</style>` + afterPanes + fill.status + afterStatus + fill.script + afterScript));
-      controller.close();
+    },
+    cancel() {
+      cancelled = true;
+      cleanup();
+      abort.abort(new DOMException("stream cancelled", "AbortError"));
     },
   });
   return new Response(body, { status: shell.status, headers: shell.headers });
@@ -618,23 +687,13 @@ export function renderLensShell(initial?, state?, inputValue?, compare?, holes?:
     </div>
     <div class="lx-mode-note${vsActive ? " lx-off" : ""}" id="lx-mode-note">${modeNote}</div>
 
-    <div class="lx-vs${vsActive ? "" : " lx-off"}" id="lx-vs">${vsActive ? lensVsFragment(compare.payload) : ""}</div>
+    <div class="lx-vs${vsActive ? "" : " lx-off"}" id="lx-vs">${holes?.vs ?? (vsActive ? lensVsFragment(compare.payload) : "")}</div>
 
     <div class="lx-panes is-${state.view}${vsActive ? " lx-off" : ""}" id="lx-panes">
       ${fill.panes}
     </div>
 
-    <div class="lx-status" id="lx-status" role="status">${
-      vsActive
-        ? compare.payload && compare.payload.ok
-          ? "<span><b>Head-to-head</b></span><span>" +
-            esc(lensVsHost(value)) +
-            " vs " +
-            esc(lensVsHost(vsValue)) +
-            '</span><span style="margin-left:auto">both fetched server-side as AadharshBot</span>'
-          : '<span class="err">Comparison failed:</span> <span>' + esc((compare.payload && compare.payload.error) || "unknown error") + "</span>"
-        : fill.status
-    }</div>
+    <div class="lx-status" id="lx-status" role="status">${holes ? fill.status : vsActive ? lensVsStatusFragment(value, vsValue, compare.payload) : fill.status}</div>
     <footer>&larr; <a href="/">aadhar.sh</a> &middot; <button type="button" class="lx-sow-open" commandfor="lx-abt-dialog" command="show-modal" data-abt-open>a research toy about how machines read the web</button> &middot; <button type="button" class="lx-sow-open" commandfor="lx-sow-dialog" command="show-modal" data-sow-open>the state of the machine web</button> &middot; fetched by <a href="/bot">AadharshBot</a></footer>
     ${lensStateOfWebPanel(glossify)}
     ${lensAboutPanel(LENS_TAB_LABELS, glossify)}
@@ -1262,13 +1321,17 @@ export async function compareLensTargets(leftUrl, rightUrl, env, opts: { skipBot
 // to prevent. A bad target answers with its label, left before right.
 export const LENS_COMPARE = defineLens({
   budget: "compare",
-  targets: (input: { left?: string | null; right?: string | null }) => ({ left: input.left || "", right: input.right || "" }),
-  run: async ({ target, env, request }) => ({ ok: true, value: await compareLensTargets(target.left, target.right, env, { signal: request?.signal }) }),
+  targets: (input: { left?: string | null; right?: string | null; signal?: AbortSignal }) => ({ left: input.left || "", right: input.right || "" }),
+  args: (input) => (input.signal ? { signal: input.signal } : {}),
+  run: async ({ target, args, env, request }) => ({
+    ok: true,
+    value: await compareLensTargets(target.left, target.right, env, { signal: args.signal ?? request?.signal }),
+  }),
   onThrow: (e) => ({ status: 502, payload: { ok: false, error: "Lens comparison failed.", detail: lensErrorText(e).slice(0, 240) } }),
 });
 
-async function compareLensRequest(request, env, ctx, leftRaw, rightRaw) {
-  const o = await LENS_COMPARE.run({ left: leftRaw, right: rightRaw }, request, env, ctx);
+async function compareLensRequest(request, env, ctx, leftRaw, rightRaw, signal?: AbortSignal) {
+  const o = await LENS_COMPARE.run({ left: leftRaw, right: rightRaw, signal }, request, env, ctx);
   return o.kind === "ok"
     ? { status: 200, payload: { ok: true, comparedAt: new Date().toISOString(), ...o.value }, headers: policyHeaders(o.budgets) }
     : lensStatusPayload(o);
