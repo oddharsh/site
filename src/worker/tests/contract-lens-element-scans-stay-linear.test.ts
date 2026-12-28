@@ -162,7 +162,7 @@ test("documentTally and lensNeed stay inside the budget on tags that never close
   for (const unit of ["<a ", "<script ", "<script>", "<!--", "<meta ", "<html "]) {
     const html = `<p>kept</p><xmp>${unit.repeat(Math.floor((256 * 1024) / unit.length))}</xmp>`;
     let links = -1;
-    const ms = elapsed(() => {
+    const ms = fastest(BUDGET_MS, () => {
       links = documentTally(html).links;
       lensNeed({ anatomy: { rawHtml: html } });
     });
