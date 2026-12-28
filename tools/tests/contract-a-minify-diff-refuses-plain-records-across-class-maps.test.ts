@@ -83,7 +83,7 @@ function runDiff(metas: { A: RecordMeta; B: RecordMeta }) {
       const page = { path: "/", steps: [{ step: "load", dom: "<p>same</p>" }], console: [], errors: [], requests: [] };
       writeFileSync(join(scratch, dir, "%2F.json"), JSON.stringify(page));
     }
-    return spawnSync("node", ["tools/check-minify-diff.ts", "diff", join(scratch, "A"), join(scratch, "B")], { encoding: "utf8" });
+    return spawnSync(process.execPath, ["tools/check-minify-diff.ts", "diff", join(scratch, "A"), join(scratch, "B")], { encoding: "utf8" });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

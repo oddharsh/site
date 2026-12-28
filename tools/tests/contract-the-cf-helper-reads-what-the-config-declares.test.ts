@@ -42,6 +42,7 @@ test("cf runs the root's exact, lockfile-pinned CLI under bun, and its two measu
   ]) {
     assert.equal(installedCfCommand(args)[0], node, args.join(" "));
   }
+  assert.equal(installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"], { runtime: "bun" })[0], bun);
   assert.equal(CF_ENTRY, new URL("node_modules/cf/bin/cf", ROOT).pathname);
   assert.deepEqual(argv, [CF_ENTRY, "schema", "builds", "workers", "get"]);
 });

@@ -197,3 +197,14 @@ test("background steps keep the three ordering edges and all join before the job
   // Nothing ends the job unjoined: the last step waits for every background one.
   assert.ok(Object.hasOwn(steps.at(-1), "wait-all"), "validate must end with a wait-all, so a failed background check fails by name");
 });
+
+test("PR validate skips Node setup and runs perf-budget's dry-run under bun", () => {
+  const { steps } = workflow.jobs.validate;
+  const setupNode = steps.find((step) => step.name === "Set up Node.js");
+  const build = steps.find((step) => step.run === "bun run perf-budget");
+  assert.equal(setupNode?.if, "github.event_name != 'pull_request'");
+  assert.ok(!setupNode.background, "conditional Node setup must finish before the build");
+  assert.ok(steps.indexOf(setupNode) < steps.indexOf(build));
+  assert.ok(!steps.some((step) => step.wait === "node"));
+  assert.equal(build?.env?.PERF_BUDGET_BUN_ONLY, "${{ github.event_name == 'pull_request' && '1' || '' }}");
+});

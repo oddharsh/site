@@ -53,7 +53,7 @@ function runDiff(b: Page, again: Page | null) {
     }
     const dirs = ["A1", "B1", "A2", "A3"].map((d) => join(scratch, d));
     const argv = ["tools/check-minify-diff.ts", "diff", ...dirs, ...(again ? ["--again", join(scratch, "B2")] : [])];
-    return spawnSync("node", argv, { encoding: "utf8" });
+    return spawnSync(process.execPath, argv, { encoding: "utf8" });
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
