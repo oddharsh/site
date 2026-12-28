@@ -113,21 +113,14 @@ jobs:
 
       # cf's two measurements run under node on main pushes (gotcha 38); pull
       # requests skip setup-node and run perf-budget's dry-run under bun instead.
-      # When it runs, it overlaps bun's install and lands at the wait below.
       - name: Set up Node.js
-        id: node
         if: github.event_name != 'pull_request'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        background: true
         with:
           node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
-
-      - name: Wait for Node.js
-        if: github.event_name != 'pull_request'
-        wait: node
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

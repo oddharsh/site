@@ -509,6 +509,13 @@ does not make a failed write safe to ignore.
   SWC is the WebAssembly build on purpose: the native @swc/core binding
   failed to load in Workers Builds on 2026-11-21 while it loaded on GitHub's
   runner, and @swc/wasm wrote byte-identical output on all 27 scripts.
+  `spokeshave/shave` ships `shave` (the Rust minifiers for JS, CSS, HTML,
+  JSON, SVG/XML, and `shave_names` custom-property renaming) as a single
+  `wasm32-unknown-unknown` binary (`src/shave.wasm`) for the same reason: the
+  deploy build runs `shave` synchronously for stylesheets, inline `<style>` and
+  `<script>` blocks, Worker `/*min*/` CSS literals, HTML pages, SVGs, JSON/XML
+  compaction, custom-property mangling, and as a candidate in the client JS
+  portfolio alongside `spokeshave/transport` (`config/shave.pack`).
 - amaro 2.0.1 (1.3.0 until 2026-12-19) is an exact root pin, since 2026-12-18, for the build's
   browser-island type stripping (`tools/lib/browser-source.ts`, Bun only;
   Node 26 strips with `node:module`). It is spokeshave's own amaro: the build

@@ -122,7 +122,7 @@ export function decodeEntities(s: string): string {
 // (2026-11-18), and the input cap is 1 MB. A tag cut off by the end of input
 // is dropped, as a browser drops it.
 const TOKEN =
-  /<!--[\s\S]*?(?:-->|$)|<![^>]*>?|<\?[^>]*>?|<\/(?<close>[a-zA-Z][^\s/>]*)[^>]*(?<closeEnd>>|$)|<(?<open>[a-zA-Z][^\s/>]*)(?<attrs>(?:[^>"']|"[^"]*(?:"|$)|'[^']*(?:'|$))*)(?<openEnd>>|$)/g;
+  /<!--[\s\S]*?(?:--!?>|$)|<![^>]*>?|<\?[^>]*>?|<\/(?<close>[a-zA-Z][^\s/>]*)[^>]*(?<closeEnd>>|$)|<(?<open>[a-zA-Z][^\s/>]*)(?<attrs>(?:[^>"']|"[^"]*(?:"|$)|'[^']*(?:'|$))*)(?<openEnd>>|$)/g;
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g;
 
 function parseAttrs(raw: string): Record<string, string> {
