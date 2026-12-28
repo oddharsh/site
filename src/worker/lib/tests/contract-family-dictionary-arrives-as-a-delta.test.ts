@@ -38,7 +38,7 @@ async function serve(headers: Record<string, string> = {}) {
 }
 
 test("a browser holding the previous family dictionary gets the new one as dcz", async () => {
-  const { res, body } = await serve({ "available-dictionary": AVAILABLE });
+  const { res, body } = await serve({ "accept-encoding": "br, dcz", "available-dictionary": AVAILABLE });
   assert.equal(res.headers.get("content-encoding"), "dcz");
   assert.equal(body, "the family delta");
   assert.equal(res.headers.get("content-type"), "application/octet-stream");
@@ -58,7 +58,7 @@ test("a browser with no family dictionary gets the br twin, still offering it fo
 
 test("an unknown dictionary falls through to the br twin and keeps shared caches out", async () => {
   const other = `:${createHash("sha256").update("some other dictionary").digest("base64")}:`;
-  const { res, body } = await serve({ "available-dictionary": other });
+  const { res, body } = await serve({ "accept-encoding": "br, dcz", "available-dictionary": other });
   assert.equal(res.headers.get("content-encoding"), "br");
   assert.equal(body, "brotli family");
   assert.match(res.headers.get("vary") ?? "", /available-dictionary/);

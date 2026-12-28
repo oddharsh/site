@@ -69,7 +69,7 @@ function excerptByRegex(html: string) {
   const text = slice.replace(/<[^>]*$/, "").replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, " ");
   return text.replace(/\s+/g, " ").trim().slice(0, 320);
 }
-const endpointTagsByRegex = (html: string) => html.replace(/<!--[\s\S]*?-->/g, " ").match(/<(?:link|a)\b[^>]*>/gi) ?? [];
+const endpointTagsByRegex = (html: string) => html.replace(/<!--[\s\S]*?(?:-->|--!>)/g, " ").match(/<(?:link|a)\b[^>]*>/gi) ?? [];
 
 test("each scan answers what the regex it replaced answered", () => {
   const found = { linked: 0, unlinked: 0, excerpt: 0, endpoint: 0 };

@@ -9,13 +9,12 @@
 // to an outer var, and in the browser the hoisted function overwrote that var:
 // /lwe/fuse's "flash this build" threw `e.appendChild is not a function`
 // (gotcha 121).
-import vm from "node:vm";
 import { readFileSync } from "node:fs";
+import { minifyJs } from "spokeshave/shave";
 import { assert, test } from "./contract-shared.ts";
-import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "../lib/oxc-minify-options.ts";
 
 // /lwe/fuse's two demos, cut down: `bank` is read later by a closure from the first
-// block, and the second block declares a function the mangler may name after it.
+// block, and the second block declares a function inside a block (Annex B).
 const FUSE_DEMOS = `(function () {
   var log = [];
   var bank = { kind: "bank" };
@@ -33,37 +32,27 @@ const FUSE_DEMOS = `(function () {
   result = log.join(", ");
 })();`;
 
-const runClassic = (code: string) => {
-  const context: { result?: string } = {};
-  vm.runInNewContext(code, context);
-  return context.result;
-};
-
-test("a block function keeps its own name once minified under the build's inline label", () => {
-  assert.equal(runClassic(FUSE_DEMOS), "set imgs, draw bank", "control: the source itself");
-  const minified = minifyJavaScript("public/lwe/fuse.html inline <script>", FUSE_DEMOS);
-  assert.equal(runClassic(minified), "set imgs, draw bank", minified);
+test("a block function in a classic inline script is refused by shave rather than mis-mangled", () => {
+  assert.throws(() => minifyJs(FUSE_DEMOS, { module: false }), /block function in a script/);
 });
 
-test("a top-level var under the inline label stays a global, and module: true still makes it private", () => {
+test("a top-level var stays a global in a classic inline script, and module: true still makes it private", () => {
   // In a classic script a top-level var is a property of window that a later
-  // script can read, so `unused` must keep it. In a module it is private and
-  // unread, and dropping it is right: the same source tells the two parses apart.
-  assert.equal(minifyJavaScript("public/x.html inline <script>", "var shared = 1;"), "var shared=1;");
-  assert.equal(minifyJavaScript("src/client/x.js", "var shared = 1;", { ...OXC_MINIFY_OPTIONS, module: true }), "");
+  // script can read, so it must stay. In a module it is private and unread,
+  // and dropping it is right: the same source tells the two parses apart.
+  assert.equal(minifyJs("var shared = 1;", { module: false }), "var shared=1;");
+  assert.equal(minifyJs("var shared = 1;", { module: true }), "");
 });
 
-test("an inline type=module script still parses as a module under the inline label", () => {
-  // The label gains .js, which must not override module: true. A module's
-  // top-level var is private, so an unread one goes; the classic case above keeps it.
-  const options = { ...OXC_MINIFY_OPTIONS, module: true };
-  assert.equal(minifyJavaScript("public/dotfiles/index.html inline <script>", "var shared = 1;", options), "");
+test("an inline type=module script parses as a module and handles static imports", () => {
+  const out = minifyJs('import { init } from "/dotfiles.js"; init();', { module: true });
+  assert.match(out, /^import\{init(?: as (\w+))?\}from"\/dotfiles\.js";\w+\(\);?$/);
 });
 
-test("build.ts minifies inline scripts through this wrapper, parsed as the tag's type says", () => {
+test("build.ts minifies inline scripts through shave, parsed as the tag's type says", () => {
   const build = readFileSync(new URL("../build/context.ts", import.meta.url), "utf8");
-  assert.match(build, /import \{ minifyJavaScript, OXC_MINIFY_OPTIONS \} from "\.\.\/lib\/oxc-minify-options\.ts"/);
-  assert.match(build, /const options = \{ \.\.\.OXC_MINIFY_OPTIONS, module: scriptType\(token\) === "module" \};/);
-  assert.match(build, /cache\.memo\(INLINE_JS, \[JSON\.stringify\(options\), body\]/);
-  assert.match(build, /minifyJavaScript\(`\$\{label\} inline <script>`, body, options\)/);
+  assert.match(build, /import \{ minifyHtml as shaveHtml, minifyJs as shaveJs, shaveVersion \} from "spokeshave\/shave"/);
+  assert.match(build, /const isModule = scriptType\(token\) === "module";/);
+  assert.match(build, /cache\.memo\(INLINE_JS, \[String\(isModule\), body\]/);
+  assert.match(build, /shaveJs\(body, \{ module: isModule \}\)/);
 });

@@ -16,7 +16,7 @@
         "lightningcss": "1.33.0",
         "oxc-minify": "0.164.0",
         "playwright-core": "1.66.1",
-        "spokeshave": "github:oddharsh/spokeshave#9b528640aad94a0d11b7370ea57d34f0522dc57e",
+        "spokeshave": "github:oddharsh/spokeshave#583fbc270791ebf104c14443d25f2409a5c22b3f",
         "timbrado": "github:oddharsh/timbrado#ec6c6b19dd97b922ce86f49d60711abfe5924670",
         "workerd": "1.20261223.1",
       },
@@ -257,7 +257,7 @@
 
     "playwright-core": ["playwright-core@1.66.1", "", { "bin": { "playwright-core": "cli.js" } }, "sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg=="],
 
-    "semver": ["semver@7.8.5", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="],
+    "semver": ["semver@7.8.6", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="],
 
     "serendipity-worker": ["serendipity-worker@workspace:serendipity"],
 
@@ -267,7 +267,7 @@
 
     "source-map-support": ["source-map-support@0.5.21", "", { "dependencies": { "buffer-from": "^1.0.0", "source-map": "^0.6.0" } }, "sha512-uBHU3L3czsIyYXKX88fdrGovxdSCoTGDRZ6SYXtSRxLZUzHg5P/66Ht6uoUlHu9EZod+inXhKo3qQgwXUT/y1w=="],
 
-    "spokeshave": ["spokeshave@github:oddharsh/spokeshave#9b52864", { "dependencies": { "@swc/wasm": "1.16.22", "amaro": "2.0.1", "oxc-minify": "0.159.0", "terser": "5.51.3", "yuku": "0.30.0" } }, "oddharsh-spokeshave-9b52864", "sha512-JiIlWFrnr1oRKu5U6ThPIUlDOGsfEaaWBRU/YwOaf/W4Rxndm4DusGOkEvStOexlGAc1NuXAeMdxMJGdzfVWxw=="],
+    "spokeshave": ["spokeshave@github:oddharsh/spokeshave#583fbc2", { "dependencies": { "@swc/wasm": "1.16.22", "amaro": "2.0.1", "oxc-minify": "0.159.0", "terser": "5.51.3", "yuku": "0.30.0" } }, "oddharsh-spokeshave-583fbc2", "sha512-OxMqT5Z7/ytyKmNkLJ+l7VsOvX2sgjjkcCoyXp8z77CSoHj0uha3d2DaQkA6u0fQ2wXLNc0yf4Gw01poAsHLUg=="],
 
     "supports-color": ["supports-color@10.2.2", "", {}, "sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g=="],
 

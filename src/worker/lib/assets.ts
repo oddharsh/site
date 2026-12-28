@@ -305,7 +305,7 @@ const variantEtag = (etag, suffix) => {
   return `W/"${base}-${suffix}"`;
 };
 
-// A WORKER CANNOT NEGOTIATE COMPRESSION. Measured in wrangler dev 2026-07-26: the
+// The rewritten header cannot negotiate compression. Measured in wrangler dev 2026-07-26: the
 // runtime rewrites the request's Accept-Encoding to a constant before the worker sees
 // it. Four probes sending `identity`, `br`, `gzip`, and `br;q=0, gzip` ALL arrived as
 // "br, gzip". That value describes what the EDGE can handle, never what the client
@@ -335,7 +335,18 @@ const variantEtag = (etag, suffix) => {
 // The tag build.ts put in each .dcz filename for the dictionary this client says it
 // holds, or null. The parse (and why it is strict) is lib/dictionary-names.ts, the
 // module the build names those files with.
-const dictionaryTag = (request) => tagFromAvailableDictionary(request.headers.get("available-dictionary"));
+// Available-Dictionary names bytes, not a decoder. Cloudflare preserves
+// the original offer on cf when it normalizes the origin header (gotcha 114).
+function dictionaryTag(request) {
+  const tag = tagFromAvailableDictionary(request.headers.get("available-dictionary"));
+  if (!tag) return null;
+  const offer = request.cf?.clientAcceptEncoding ?? request.headers.get("accept-encoding");
+  for (const item of offer?.split(",") ?? []) {
+    const match = /^dcz(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(item.trim());
+    if (match && Number(match[1] ?? 1) > 0) return tag;
+  }
+  return null;
+}
 
 // A miss must vary just like a hit, but caching one Brotli copy for each
 // unrecognized hash lets arbitrary hashes fill the edge cache. Keep the browser
