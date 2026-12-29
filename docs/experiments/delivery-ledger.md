@@ -17,7 +17,7 @@ Compare requests with activated views within a source group, destination group, 
 
 Compare network navigations advertising both codings without weights and carrying the current family. Match build, destination, engine, device class and decoded size band (under 16 KiB, under 64 KiB, larger). Inspect sample counts, raw sizes, response download p75 and first contentful paint together. Paint samples can be missing. Timings are rounded milliseconds. They cannot resolve microsecond decoder costs.
 
-This branch does not assign codecs. Main can show only DCZ until both encoders ship. A smallest-body policy also selects different documents for each codec. For causal evidence, a subsequent controlled trial must vary the coding for the same eligible documents and compare like traffic. Retain native benchmarks for CPU costs.
+The codecs table is observational. The 32 KiB branch adds a [randomized comparison](codec-trial.md) in separate assignments and trial tables. Retain native benchmarks for CPU costs.
 
 ## Collection limits
 

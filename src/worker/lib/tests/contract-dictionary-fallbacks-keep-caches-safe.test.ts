@@ -117,3 +117,59 @@ test("a page revalidation preserves the unknown-hash cache policy on its 304", a
   assert.equal(response.headers.get("cdn-cache-control"), "no-store");
   assert.match(response.headers.get("vary") || "", /available-dictionary/i);
 });
+
+for (const path of [shell, page]) {
+  test(`${path} negotiates the best available dictionary coding and keeps validators distinct`, async () => {
+    const requestDelta = async (offer: string, etag = "", broken = false) => {
+      const env = environment();
+      const original = env.ASSETS.fetch.bind(env.ASSETS);
+      env.ASSETS.fetch = async (request: Request) => {
+        const name = new URL(request.url).pathname;
+        if (name.endsWith(`.${tag}.dcb`)) return new Response(broken ? null : "brotli delta");
+        return original(request);
+      };
+      const request = new Request("https://aadhar.sh" + path, {
+        headers: { "available-dictionary": available(known), "accept-encoding": offer, "if-none-match": etag },
+      });
+      const handler = path === shell ? servePrecompressedShell : serveStaticPage;
+      return handler(request, env, new URL(request.url));
+    };
+    for (const offer of ["br, dcb", "DCZ, dcb", "dcb, dcz;q=0.5", "dcz;q=0, dcb"]) {
+      const response = await requestDelta(offer);
+      assert.equal(response.headers.get("content-encoding"), "dcb");
+      assert.equal(response.headers.get("vary"), "accept-encoding, available-dictionary");
+      assert.equal(await response.text(), "brotli delta");
+    }
+    for (const offer of ["dcb;q=0.5, dcz", "dcb;q=0, dcz", "dcb;q=1.5, dcz"]) {
+      assert.equal((await requestDelta(offer)).headers.get("content-encoding"), "dcz");
+    }
+    assert.equal((await requestDelta("br, dcb, dcz", "", true)).headers.get("content-encoding"), "dcz");
+    assert.equal((await requestDelta("br, dcb", "", true)).headers.get("content-encoding"), "br");
+    if (path === page) {
+      const changed = await requestDelta("dcb", 'W/"asset-dcz"');
+      assert.equal(changed.status, 200);
+      assert.equal(changed.headers.get("etag"), 'W/"asset-dcb"');
+      assert.equal((await requestDelta("dcb", 'W/"asset-dcb"')).status, 304);
+    }
+  });
+}
+
+test("trial preference changes only a tie and falls back when the assigned file is absent", async () => {
+  const env = { ...environment(), CODEC_ARM: "dcz" };
+  const original = env.ASSETS.fetch.bind(env.ASSETS);
+  let missing = false;
+  env.ASSETS.fetch = async (r) => {
+    if (r.url.endsWith(".dcb")) return new Response("brotli delta");
+    if (missing && r.url.endsWith(".dcz")) return new Response(null, { status: 404 });
+    return original(r);
+  };
+  const run = async (offer: string) => {
+    const request = new Request("https://aadhar.sh" + page, { headers: { "accept-encoding": offer, "available-dictionary": available(known) } });
+    const response = await serveStaticPage(request, env, new URL(request.url));
+    return [response.headers.get("content-encoding"), await response.text()];
+  };
+  assert.deepEqual(await run("dcb, dcz"), ["dcz", "page delta"]);
+  assert.deepEqual(await run("dcb, dcz;q=0.5"), ["dcb", "brotli delta"]);
+  missing = true;
+  assert.deepEqual(await run("dcb, dcz"), ["dcb", "brotli delta"]);
+});

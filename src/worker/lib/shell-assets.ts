@@ -31,6 +31,10 @@ export const SHELL_ASSETS = { luna: "/luna.css", nav: "/nav.js" }; // build:shel
 // lib/security.ts. Declaring it `string` says what the build does.
 export const PAGE_DICTIONARY: string = ""; // build:page-dictionary
 
+// The same compression pass writes the current full digest and only
+// the document routes where both family representations were emitted.
+export const CODEC_PAIRS: { tag: string; paths: string[] } = { tag: "", paths: [] }; // build:codec-pairs
+
 // The speculation ruleset, as a content-hashed /a/speculation.<hash8>.json that
 // every HTML response names in a `Speculation-Rules` header (lib/security.ts).
 // It rode in each document as an inline <script type="speculationrules"> until

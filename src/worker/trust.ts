@@ -338,6 +338,13 @@ export function renderPrivacyPage() {
       skips requests with Global Privacy Control or Do Not Track enabled.
     </p>
 
+    <p>
+      When your browser can use either dictionary format for a page, the site
+      may randomly choose Brotli or Zstandard for that request. The delivery
+      counters record the choice and the format served to compare loading times.
+      The choice is independent for each request.
+    </p>
+
     <h2>The guestbook</h2>
     <p>
       <a href="/guestbook">/guestbook</a> is the one place the site stores an IP address, and it

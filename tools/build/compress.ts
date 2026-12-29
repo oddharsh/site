@@ -1,5 +1,5 @@
-// compress.ts — shell asset brotli q11 + dcz deltas (7), page brotli q11 + family &
-// per-page dcz deltas (8), JSON/XML compaction, and static text asset q11 twins.
+// compress.ts — shell asset brotli q11 + dictionary deltas (7), page brotli q11 + family &
+// per-page dictionary deltas (8), JSON/XML compaction, and static text asset q11 twins.
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { brotliDecompressSync } from "node:zlib";
@@ -8,16 +8,26 @@ import { moveField } from "spokeshave/transport";
 import type { Move } from "spokeshave/transport";
 import photoFields from "../../config/shave-fields.json";
 import type { ShellAsset } from "../../src/worker/lib/dictionary-names.ts";
+import { dcbHeader, deltaVariant } from "../../src/worker/lib/dictionary-names.ts";
 
 type PageSnapshot = { slug: string; tag: string; name: string };
 import { dictionaryTag, frameDcz } from "../lib/dcz.ts";
 import { FAMILY_DICT_DIR, FAMILY_DICT_SIZE, FAMILY_FRESH, FAMILY_REPORT, hash8 } from "../lib/page-family.ts";
 import type { FamilyChoice, FamilyReport } from "../lib/page-family.ts";
 import { trainFamilyDictionary } from "../lib/family-trainer.ts";
-import type { BuildIO, ZstdJob } from "./context.ts";
+import type { BuildIO, DictionaryJob } from "./context.ts";
 
 export type BrotliQ11 = (bytes: Buffer) => Promise<Buffer>;
-export type ZstdBatch = (jobs: ZstdJob[]) => Promise<Buffer[]>;
+export type DictionaryBatch = (jobs: DictionaryJob[]) => Promise<Buffer[]>;
+
+// A DCZ-only client still needs its own variant. When both are offered
+// equally the Worker tries DCB first, so only stage it if it wins on wire.
+async function writeDcb(io: BuildIO, path: string, frame: Buffer, digest: Buffer, limit: number) {
+  const header = dcbHeader(digest);
+  if (header.length + frame.length >= limit) return false;
+  await io.write(deltaVariant(path, "dcb"), Buffer.concat([header, frame]));
+  return true;
+}
 
 /** Step 7a: precompresses /a/ shell assets at brotli q11 and returns asset filenames + twin sizes. */
 export async function precompressShellAssets(out: string, brotliQ11: BrotliQ11, io: BuildIO): Promise<{ files: string[]; twinSizes: Map<string, number> }> {
@@ -58,12 +68,13 @@ export async function precompressShellAssets(out: string, brotliQ11: BrotliQ11, 
   return { files, twinSizes };
 }
 
-/** Step 7b: generates /ad/ dcz shell deltas against committed dictionaries in src/dict/a-dict. */
+/** Step 7b: generates /ad/ DCB and DCZ shell deltas against committed dictionaries in src/dict/a-dict. */
 export async function generateShellDeltas(
   out: string,
   files: readonly string[],
   twinSizes: ReadonlyMap<string, number>,
-  zstdBatch: ZstdBatch,
+  zstdBatch: DictionaryBatch,
+  dcbBatch: DictionaryBatch,
   io: BuildIO,
   naming: {
     parseShellAsset: (name: string) => ShellAsset | null;
@@ -93,15 +104,17 @@ export async function generateShellDeltas(
     }
   }
 
-  const frames = await zstdBatch(pairs);
+  const [frames, brotli] = await Promise.all([zstdBatch(pairs), dcbBatch(pairs)]);
   const results = await Promise.all(
     pairs.map(async ({ asset, d, dictionary: dictBytes }, i) => {
-      const { out: dczBytes, tag } = frameDcz(frames[i], dictBytes);
-      const plainTwin = twinSizes.get(asset.name) ?? Infinity;
+      const { out: dczBytes, tag, digest } = frameDcz(frames[i], dictBytes);
+      const plainTwin = twinSizes.get(asset.name) ?? pairs[i].bytes.length;
+      const deltaName = naming.shellDeltaName(asset, tag);
+      await writeDcb(io, `${out}/public/ad/${deltaName}`, brotli[i], digest, Math.min(plainTwin, dczBytes.length));
       if (dczBytes.length >= plainTwin) {
         return { skipped: `delta: SKIPPED ${asset.name} vs ${d.hash8} (dcz ${dczBytes.length} >= br ${plainTwin})`, length: 0 };
       }
-      const deltaName = naming.shellDeltaName(asset, tag);
+
       await io.write(`${out}/public/ad/${deltaName}`, dczBytes);
       return {
         skipped: null,
@@ -131,14 +144,15 @@ export async function generateShellDeltas(
 
 type PageDeltaJob =
   | { kind: "page"; slug: string; tag: string; bytes: Buffer; dictBytes: Buffer; br: Buffer }
-  | { kind: "family"; slug: string; bytes: Buffer; dictBytes: Buffer; br: Buffer; frame: Buffer };
+  | { kind: "family"; page: string; slug: string; bytes: Buffer; dictBytes: Buffer; br: Buffer; frame: Buffer };
 
 /** Step 8: precompresses every HTML page at brotli q11, selects the family dictionary, and writes /pd/ deltas. */
 export async function compressPagesAndDeltas(
   out: string,
   dictDir: string,
   brotliQ11: BrotliQ11,
-  zstdBatch: ZstdBatch,
+  zstdBatch: DictionaryBatch,
+  dcbBatch: DictionaryBatch,
   io: BuildIO,
   ops: {
     parsePageSnapshot: (name: string) => PageSnapshot | null;
@@ -147,7 +161,7 @@ export async function compressPagesAndDeltas(
     readCommittedFamily: () => Promise<{ name: string; hash8: string; bytes: Buffer } | null>;
     readPreviousFamily: () => Promise<{ name: string; hash8: string; bytes: Buffer } | null>;
     familyDeltaName: (hash8: string, tag: string) => string;
-    chooseFamilyDictionary: (input: { fresh: Buffer; committed: Buffer | null; pages: Buffer[]; encode: ZstdBatch }) => Promise<FamilyChoice>;
+    chooseFamilyDictionary: (input: { fresh: Buffer; committed: Buffer | null; pages: Buffer[]; encode: DictionaryBatch }) => Promise<FamilyChoice>;
     familyNameFor: (dictionary: Buffer) => string;
     familyReportPath: string;
   },
@@ -194,27 +208,21 @@ export async function compressPagesAndDeltas(
     const held = [committedFamily, previousFamily].filter(
       (d, i, all): d is NonNullable<typeof d> => d !== null && !d.bytes.equals(dictionary) && all.findIndex((o) => o?.hash8 === d.hash8) === i,
     );
-    const frames = await zstdBatch(held.map((d) => ({ bytes: dictionary, dictionary: d.bytes })));
+    const updates = held.map((d) => ({ bytes: dictionary, dictionary: d.bytes }));
+    const [frames, brotli] = await Promise.all([zstdBatch(updates), dcbBatch(updates)]);
     if (held.length) await mkdir(`${out}/public/ad`, { recursive: true });
     for (const [i, d] of held.entries()) {
-      const { out: dczBytes, tag } = frameDcz(frames[i], d.bytes);
+      const { out: dczBytes, tag, digest } = frameDcz(frames[i], d.bytes);
+      const deltaName = ops.familyDeltaName(hash8(dictionary), tag);
+      await writeDcb(io, `${out}/public/ad/${deltaName}`, brotli[i], digest, Math.min(familyBr.length, dczBytes.length));
       if (dczBytes.length >= familyBr.length) {
         console.log(`family-delta: SKIPPED ${familyName} vs ${d.hash8} (dcz ${dczBytes.length} >= br ${familyBr.length})`);
         continue;
       }
-      const deltaName = ops.familyDeltaName(hash8(dictionary), tag);
+
       await io.write(`${out}/public/ad/${deltaName}`, dczBytes);
       console.log(`family-delta: /ad/${deltaName} ${dczBytes.length} bytes vs ${d.hash8} (plain br ${familyBr.length})`);
     }
-  }
-
-  {
-    const p = `${out}/src/worker/lib/shell-assets.ts`;
-    const src = await readFile(p, "utf8");
-    const dictionaryLine = `export const PAGE_DICTIONARY: string = ${JSON.stringify(`/a/${familyName}`)}; // build:page-dictionary`;
-    const patched = src.replace(/^export const PAGE_DICTIONARY(: string)? = .*\/\/ build:page-dictionary$/m, dictionaryLine);
-    if (patched === src) throw new Error("shell-assets.js: the `// build:page-dictionary` marker line was not found");
-    await io.write(p, patched);
   }
 
   await io.write(FAMILY_FRESH, freshFamily);
@@ -277,7 +285,7 @@ export async function compressPagesAndDeltas(
           if (dictBytes.equals(bytes)) continue;
           jobs.push({ kind: "page", slug, tag: candidate.tag, bytes, dictBytes, br });
         }
-        jobs.push({ kind: "family", slug, bytes, dictBytes: familyBytes, br, frame: family.frames[index] });
+        jobs.push({ kind: "family", page, slug, bytes, dictBytes: familyBytes, br, frame: family.frames[index] });
         return jobs;
       }),
     )
@@ -289,17 +297,37 @@ export async function compressPagesAndDeltas(
   let encodedIndex = 0;
   const deltas = deltaJobs.map((job) => (job.kind === "family" ? frameDcz(job.frame, job.dictBytes) : encoded[encodedIndex++]));
 
+  const brotli = await dcbBatch(deltaJobs.map(({ bytes, dictBytes }) => ({ bytes, dictionary: dictBytes })));
+  const paired: string[] = [];
   const deltaWrites = await Promise.all(
     deltaJobs.map(async (job, i) => {
-      const { out: dczBytes, tag } = deltas[i];
+      const { out: dczBytes, tag, digest } = deltas[i];
+      const path = `${out}/public/pd/${ops.pageDeltaName(job.slug, tag)}`;
+      const hasDcb = await writeDcb(io, path, brotli[i], digest, Math.min(job.br.length, dczBytes.length));
       if (dczBytes.length >= job.br.length) {
         const label = job.kind === "page" ? `per-page ${job.tag.slice(0, 8)}` : "site-page";
         return { job, out: dczBytes, skipped: `page-delta: SKIPPED ${job.slug} vs ${label} (dcz ${dczBytes.length} >= br ${job.br.length})` };
       }
-      await io.write(`${out}/public/pd/${ops.pageDeltaName(job.slug, tag)}`, dczBytes);
+      await io.write(path, dczBytes);
+      if (hasDcb && job.kind === "family") paired.push("/" + job.page.replace(/(^|\/)index\.html$/, "").replace(/\.html$/, ""));
       return { job, out: dczBytes, skipped: null };
     }),
   );
+
+  {
+    const p = `${out}/src/worker/lib/shell-assets.ts`;
+    const src = await readFile(p, "utf8");
+    const dictionaryLine = `export const PAGE_DICTIONARY: string = ${JSON.stringify(`/a/${familyName}`)}; // build:page-dictionary`;
+    const patched = src.replace(/^export const PAGE_DICTIONARY(: string)? = .*\/\/ build:page-dictionary$/m, dictionaryLine);
+    if (patched === src) throw new Error("shell-assets.js: the `// build:page-dictionary` marker line was not found");
+    const manifest = { tag: familyTag, paths: paired.sort() };
+    const ready = patched.replace(
+      /^export const CODEC_PAIRS: .*\/\/ build:codec-pairs$/m,
+      "export const CODEC_PAIRS = " + JSON.stringify(manifest) + "; // build:codec-pairs",
+    );
+    if (ready === patched) throw new Error("Missing codec pairs marker");
+    await io.write(p, ready);
+  }
 
   let dCount = 0;
   let dBytes = 0;

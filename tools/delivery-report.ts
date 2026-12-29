@@ -40,6 +40,19 @@ export function deliveryQueries(days: number) {
       [sum(2) + " AS bytes", sum(3) + " AS measured", sum(8) + " AS visibleBytesKnown"],
       "blob1='proposal' OR (blob1='view' AND blob11 IN ('prefetch','prerender') AND blob4!='direct')",
     ),
+    assignments: query(["blob2 AS dest", "blob3 AS build", "blob4 AS engine", "blob5 AS arm", "blob6 AS served"], [], "blob1='codec-arm'"),
+    trial: query(
+      ["blob3 AS dest", "blob8 AS build", "blob9 AS engine", "blob12 AS device", "blob17 AS arm"],
+      [
+        sum(2) + " AS bytes",
+        sum(4) + " AS download",
+        sum(5) + " AS headers",
+        sum(6) + " AS paint",
+        sum(7) + " AS paints",
+        "SUM((double4+double5)*(double4+double5)*_sample_interval) AS squares",
+      ],
+      network + " AND blob17 IN ('dcb','dcz') AND blob15='both' AND blob5='family' AND blob4='direct'",
+    ),
     codecs: query(
       ["blob3 AS dest", "blob8 AS build", "blob9 AS engine", "blob12 AS device", "blob16 AS sizeclass", "blob7 AS coding"],
       [
@@ -149,6 +162,61 @@ export function codecCosts(rows: Row[]) {
     };
   });
 }
+// Intention to treat. Compare the assigned preference even if its file
+// missed and a different representation went over the wire.
+export function compareArms(rows: Row[]) {
+  const groups = new Map<string, Partial<Record<"dcb" | "dcz", Row>>>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.dest, row.build, row.engine, row.device]);
+    const pair = groups.getOrInsertComputed(key, () => ({}));
+    if (row.arm !== "dcz" && row.arm !== "dcb") throw new Error("Unknown trial arm");
+    if (pair[row.arm]) throw new Error("Duplicate trial arm");
+    pair[row.arm] = row;
+  }
+  return [...groups.values()].map(({ dcb, dcz }) => {
+    const first = dcb ?? dcz;
+    const group = {
+      dest: first?.dest,
+      build: first?.build,
+      engine: first?.engine,
+      device: first?.device,
+      dcbN: dcb ? number(dcb, "samples") : 0,
+      dczN: dcz ? number(dcz, "samples") : 0,
+    };
+    if (!dcb || !dcz) return { ...group, status: "unpaired" };
+    function stats(r: Row) {
+      const n = number(r, "n");
+      if (!n) throw new Error("Empty trial arm");
+      const ms = (number(r, "headers") + number(r, "download")) / n;
+      const variance = n > 1 ? Math.max(0, number(r, "squares") - n * ms * ms) / (n - 1) : 0;
+      return {
+        ms,
+        bytes: number(r, "bytes") / n,
+        paint: mean(number(r, "paint"), number(r, "paints")),
+        se2: variance / n,
+        sampled: n !== number(r, "samples"),
+      };
+    }
+    const b = stats(dcb),
+      z = stats(dcz);
+    const round = (v: number) => Math.round(100 * v) / 100;
+    const delta = b.ms - z.ms;
+    const status = b.sampled || z.sampled ? "sampled" : Math.min(group.dcbN, group.dczN) < 30 ? "sparse" : "descriptive";
+    const margin = status === "descriptive" ? 1.96 * Math.sqrt(b.se2 + z.se2) : null;
+    return {
+      ...group,
+      status,
+      dcbMs: round(b.ms),
+      dczMs: round(z.ms),
+      deltaMs: round(delta),
+      loMs: margin === null ? null : round(delta - margin),
+      hiMs: margin === null ? null : round(delta + margin),
+      deltaBytes: round(b.bytes - z.bytes),
+      deltaPaintMs: b.paint === null || z.paint === null ? null : round(b.paint - z.paint),
+    };
+  });
+}
+
 if (import.meta.main) {
   const { values } = parseArgs({ options: { days: { type: "string", default: "30" } } });
   for (const [name, sql] of Object.entries(deliveryQueries(Number(values.days)))) {
@@ -162,6 +230,11 @@ if (import.meta.main) {
     console.log(name);
     if (!rows.length) {
       console.log("No observations yet.");
+      continue;
+    }
+    if (name === "trial") {
+      console.log("DCB minus DCZ. Negative values favor DCB. Approximate 95% intervals assume independent requests.");
+      console.table(compareArms(rows));
       continue;
     }
     console.table(name === "readiness" ? readiness(rows) : name === "speculation" ? speculationCosts(rows) : name === "codecs" ? codecCosts(rows) : rows);

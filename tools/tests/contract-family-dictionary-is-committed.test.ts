@@ -133,3 +133,22 @@ test("the roll reads the build's fresh hash, and refuses a report without one", 
   assert.throws(() => parseFamilyReport(JSON.stringify({ ...report, fresh: 7 })), /no fresh hash8; rebuild/);
   assert.throws(() => parseFamilyReport("[]"), /no fresh hash8; rebuild/);
 });
+
+test("a 64 KiB dictionary can seed an update but cannot replace the 32 KiB active family", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "family-migration-"));
+  try {
+    const old = Buffer.alloc(65536, "old markup");
+    const fresh = Buffer.alloc(32768, "new markup");
+    await writeFile(join(dir, familyFileName(old)), brotliCompressSync(old));
+    await assert.rejects(readCommittedFamily(dir), /expected 32768/);
+    await writeCommittedFamily(fresh, dir);
+    assert.deepEqual((await readPreviousFamily(dir))?.bytes, old);
+    assert.deepEqual((await readCommittedFamily(dir))?.bytes, fresh);
+    await assert.rejects(writeCommittedFamily(old, dir), /refusing/);
+    assert.deepEqual((await readPreviousFamily(dir))?.bytes, old);
+    const choice = await chooseFamilyDictionary({ fresh, committed: old, pages: [old] });
+    assert.equal(choice.source, "fresh");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

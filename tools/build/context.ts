@@ -25,21 +25,23 @@ export type BuildIO = {
 };
 
 export type BuildCache = ReturnType<typeof buildCache>;
-export type ZstdJob = { bytes: Uint8Array; dictionary: Uint8Array };
+export type DictionaryJob = { bytes: Uint8Array; dictionary: Uint8Array };
 export type CssMinifier = (filename: string, sourceText: string) => string;
 
 const brotliCompressAsync = promisify(brotliCompress);
 const requireFromTools = createRequire(new URL("../build.ts", import.meta.url));
 
 /** Asynchronous brotli q11 encoder over the libuv pool (window 24, RFC 7932 §4). */
-export function compressQ11(bytes: Buffer): Promise<Buffer> {
-  return brotliCompressAsync(bytes, {
+export function compressQ11(bytes: Uint8Array, dictionary?: Uint8Array): Promise<Buffer> {
+  const options = {
+    dictionary,
     params: {
       [zlibConstants.BROTLI_PARAM_QUALITY]: 11,
       [zlibConstants.BROTLI_PARAM_LGWIN]: 24,
       [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
     },
-  });
+  };
+  return brotliCompressAsync(bytes, options);
 }
 
 export function digestFile(path: string): string {
@@ -84,9 +86,9 @@ export function createEncoders(cache: BuildCache, runtime: string) {
 
   const ZSTD = {
     name: `zstd ${frames.version} level${DCZ_ZSTD_LEVEL} raw-dictionary ${runtime}`,
-    keyOf: ({ bytes, dictionary }: ZstdJob) => [digestOf(dictionary), bytes],
-    verify: ({ bytes, dictionary }: ZstdJob, out: Buffer) => zstdDecompressSync(out, { dictionary }).equals(bytes),
-    encode: async (jobs: ZstdJob[]) => {
+    keyOf: ({ bytes, dictionary }: DictionaryJob) => [digestOf(dictionary), bytes],
+    verify: ({ bytes, dictionary }: DictionaryJob, out: Buffer) => zstdDecompressSync(out, { dictionary }).equals(bytes),
+    encode: async (jobs: DictionaryJob[]) => {
       const hits = jobs.map((job) => frames.delta(job));
       const missing = jobs.filter((_, i) => !hits[i]);
       const encoded = await zstdCompressDictionaryBatch(missing);
@@ -95,9 +97,19 @@ export function createEncoders(cache: BuildCache, runtime: string) {
     },
   };
 
-  const zstdBatch = (jobs: ZstdJob[]): Promise<Buffer[]> => cache.many(jobs, ZSTD);
+  const zstdBatch = (jobs: DictionaryJob[]): Promise<Buffer[]> => cache.many(jobs, ZSTD);
 
-  return { brotliQ11, twinHeadStart, zstdBatch };
+  const dcbBatch = (jobs: DictionaryJob[]) =>
+    cache.many(jobs, {
+      name: `dcb raw dictionary ${Q11.name}`,
+      keyOf: ZSTD.keyOf,
+      verify: ({ bytes, dictionary }, out) => {
+        const options = { dictionary, maxOutputLength: bytes.length };
+        return brotliDecompressSync(out, options).equals(bytes);
+      },
+      encode: (missing) => Promise.all(missing.map(({ bytes, dictionary }) => compressQ11(bytes, dictionary))),
+    });
+  return { brotliQ11, twinHeadStart, zstdBatch, dcbBatch };
 }
 
 // ── client edge helpers ──────────────────────────────────────────────────────
