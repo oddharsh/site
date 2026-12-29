@@ -2,6 +2,8 @@
 
 The branch stages DCB only when the full response beats both DCZ and the ordinary twin. It retains DCZ for clients that only support that coding. The Worker honors the relative quality of the two dictionary codings, preferring DCB on a tie. A missing or unusable variant falls through to the next accepted coding and then the ordinary response.
 
+See the [paired Chrome measurements](browser-codecs.md) for the bandwidth crossover with browser scheduling and streaming.
+
 ## Integrated 32 KiB build
 
 Run `node docs/experiments/staged-encodings.ts --family` after the build to isolate the current family from older snapshots. On the 74 paired pages the complete DCB bodies totaled 470,676 bytes against 511,706 for DCZ. Three more pages had only a DCB delta. The update from the previous 64 KiB dictionary cost 54 bytes with DCB or 65 with DCZ. Local Chrome 159 registered the dictionary and decoded the homepage byte for byte.

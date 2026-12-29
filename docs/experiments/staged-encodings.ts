@@ -32,6 +32,7 @@ try {
   execFileSync("clang", ["-O2", "-o", dir + "/bench", "tools/bench/dict-decode.c", ...flags]);
   for (const kind of familyOnly ? ["pd"] : ["pd", "ad"]) {
     const ids: string[] = [];
+    const pairs: { path: string; saved: number }[] = [];
     let dcb = 0,
       dcz = 0,
       brTime = 0,
@@ -63,6 +64,7 @@ try {
       const compressed = actual.subarray(36);
       const id = String(ids.length);
       ids.push(id);
+      pairs.push({ path, saved: frame.length - actual.length });
       for (const [ext, body] of Object.entries({ raw, dict: dictionary, dcb: compressed, dcz: frame.subarray(header.length) }))
         writeFileSync(dir + "/" + id + "." + ext, body);
       dcz += frame.length;
@@ -86,7 +88,11 @@ try {
       .split("\n");
     assert.equal(rows.length, ids.length);
     for (const row of rows) {
-      const [, , b, zstd] = row.split("\t").map(Number);
+      const [id, , b, zstd] = row.split("\t").map(Number);
+      if (process.argv.includes("--detail")) {
+        const { path, saved } = pairs[id];
+        console.log(JSON.stringify({ path, saved, dcbUs: b, dczUs: zstd, serialMbps: b > zstd ? (8 * saved) / (b - zstd) : null }));
+      }
       brTime += b;
       zTime += zstd;
     }
