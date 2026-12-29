@@ -60,6 +60,66 @@
     if (navEntry && "activationStart" in navEntry && navEntry.activationStart) activated("early");
     else if (navEntry && "deliveryType" in navEntry && navEntry.deliveryType === "navigational-prefetch") activated("prefetch");
   }
+  // Delivery ledger. Defer all tab state until a prerender actually activates.
+  function deliveryView() {
+    try {
+      const entry = performance.getEntriesByType("navigation")[0];
+      if (!(entry instanceof PerformanceNavigationTiming)) return;
+      const nav: PerformanceNavigationTiming & { activationStart?: number; contentEncoding?: string } = entry;
+      const context = nav.serverTiming?.find((t) => t.name === "delivery")?.description;
+      if (!context) return;
+      const activation = nav.activationStart || 0;
+      const mode = activation ? "prerender" : nav.deliveryType === "navigational-prefetch" ? "prefetch" : nav.transferSize ? "network" : "cached";
+      let depth = 0,
+        previous = "unknown";
+      try {
+        const key = "delivery-depth",
+          now = Date.now();
+        const [last, count, offer] = (sessionStorage.getItem(key) || "").split("|").map(Number);
+        const next = nav.type === "navigate";
+        const continued = count > 0 && now >= last && now - last < 1800000 && (!next || D.referrer.startsWith(location.origin + "/"));
+        depth = continued ? Math.min(8, count + Number(next)) : 1;
+        if (continued && next) previous = offer === 2 ? "held" : offer ? "yes" : "no";
+        sessionStorage.setItem(key, [now, depth, mode === "cached" ? 0 : context.includes("|family|") ? 2 : Number(context.includes("|offer|"))].join("|"));
+      } catch {
+        depth = 0;
+        previous = "unknown";
+      }
+      let sent = false;
+      const report = () => {
+        if (sent) return;
+        sent = true;
+        try {
+          const mobile = (navigator as Navigator & { userAgentData?: { mobile: boolean } }).userAgentData?.mobile;
+          const device = mobile === undefined ? "unknown" : mobile ? "mobile" : "desktop";
+          const paint = performance.getEntriesByName("first-contentful-paint", "paint")[0];
+          const values = [
+            depth,
+            nav.encodedBodySize,
+            nav.decodedBodySize,
+            nav.responseEnd - nav.responseStart,
+            nav.responseStart,
+            paint ? Math.max(0, paint.startTime - activation) : -1,
+          ].map(Math.round);
+          fetch("/ledger/delivery", {
+            method: "POST",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            keepalive: true,
+            body: JSON.stringify({ context, view: [nav.type, mode, device, previous].join("|"), values, coding: nav.contentEncoding }),
+          }).catch(() => {});
+        } catch {
+          /* The report is optional. */
+        }
+      };
+      W.addEventListener("pagehide", report, { once: true });
+      setTimeout(report, 1500);
+    } catch {
+      /* Navigation Timing and storage can be unavailable. */
+    }
+  }
+  if ((D as Document & { prerendering?: boolean }).prerendering) D.addEventListener("prerenderingchange", deliveryView, { once: true });
+  else deliveryView();
   // platform-aware shortcut label shown on the Start orb + Run dialog. The
   // keydown handler binds BOTH ⌘K and Ctrl-K; this is only what we DISPLAY, so
   // Mac users see Cmd K and everyone else sees Ctrl K. ASCII on purpose: no

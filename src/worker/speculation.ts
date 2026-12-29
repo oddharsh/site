@@ -78,7 +78,7 @@ const SPECULATIVE = /prefetch|prerender/i;
 // version cannot show it. Appended rather than inserted, so the existing blob1
 // (kind) and blob2 (path) SQL keeps reading the same columns. "dev" locally,
 // where the binding exists but CF_VERSION_METADATA does not.
-function versionBlob(env) {
+export function versionBlob(env) {
   return env.CF_VERSION_METADATA?.id?.slice(0, 8) || "dev";
 }
 
@@ -285,7 +285,7 @@ export async function handleSpeculationJson(request, env) {
     SPECULATION_DATASET,
     (from, sum) =>
       `SELECT blob1 AS kind, blob2 AS path, blob4 AS state, blob5 AS engine, ${sum("double1")} AS n ` +
-      `FROM ${from} WHERE timestamp > NOW() - INTERVAL '${SPECULATION_WINDOW_DAYS}' DAY ` +
+      `FROM ${from} WHERE timestamp > NOW() - INTERVAL '${SPECULATION_WINDOW_DAYS}' DAY AND blob1 IN ('prefetch','prerender','activated','activated-client') ` +
       `GROUP BY kind, path, state, engine`,
   );
   if (!read.ok) {

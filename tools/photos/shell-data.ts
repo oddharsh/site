@@ -44,6 +44,7 @@
 // nothing, twice, in a headful probe (`git show 8c013511:tools/speculation-probe.ts`),
 // and the homepage dropped its own copy on 2026-07-30 for the same nothing,
 // which is why this one is judged by the origin and not by reasoning.
+const hoverEagerness = "moderate";
 const HOVERED_SAME_ORIGIN_LINK = {
   where: {
     and: [
@@ -51,7 +52,8 @@ const HOVERED_SAME_ORIGIN_LINK = {
       ...["/whoareyou*", "/run", "/rn*", "/lens*", "/images*", "/index.md", "/llms.txt"].map((href_matches) => ({ not: { href_matches } })),
     ],
   },
-  eagerness: "moderate",
+  eagerness: hoverEagerness,
+  tag: hoverEagerness,
 };
 
 export const SPECULATION = { prerender: [HOVERED_SAME_ORIGIN_LINK], prefetch: [HOVERED_SAME_ORIGIN_LINK] };

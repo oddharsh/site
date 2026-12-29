@@ -285,7 +285,7 @@ export function renderContactPage() {
 // bookings), webmention.ts, ask-rank.ts and lwe-ask (AI Gateway),
 // lens.ts (isitagentready, KV caches), representation.ts,
 // pixel-peeper-crowd.ts.
-export const PRIVACY_REVIEWED = "2026-10-15";
+export const PRIVACY_REVIEWED = "2026-12-28";
 
 export function renderPrivacyPage() {
   return page({
@@ -296,7 +296,7 @@ export function renderPrivacyPage() {
     <h1>Privacy</h1>
     <p class="lede">
       What a visit to this site leaves behind, read from its code on ${PRIVACY_REVIEWED}.
-      There are no ads, no analytics scripts and no third-party trackers, and nothing
+      There are no ads, no third-party analytics or trackers, and nothing
       here is sold or shared for marketing.
     </p>
 
@@ -325,6 +325,17 @@ export function renderPrivacyPage() {
       <code>browser</code> or <code>http-tool</code>), and browser prefetches of a page
       (the path). <a href="/ledger">/ledger</a> publishes the first one. The homepage visit
       counter stores a single number.
+    </p>
+
+    <p>
+      To measure page delivery, this site's own script reports coarse page groups,
+      browser engine, mobile or desktop class when available, compression, dictionary
+      availability, speculative loading, document sizes and timings. A tab keeps a
+      page count, last visit time and dictionary offer flag in session storage.
+      It reports the count up to eight and whether the previous page offered a
+      dictionary. The time stays in the tab and the count resets after 30 minutes
+      between pages. These measurements use no visitor ID. The delivery report
+      skips requests with Global Privacy Control or Do Not Track enabled.
     </p>
 
     <h2>The guestbook</h2>

@@ -243,6 +243,7 @@ test("a route with no handler fails at isolate init rather than serving static",
 // itself here, because a route that declares nothing refuses every write.
 const API_READ = "GET, HEAD, OPTIONS";
 const ANSWERS: Record<string, string> = {
+  "/ledger/delivery": "POST",
   "/ledger/vitals": "POST",
   "/pixel-peeper/runs": "POST",
   // radar is the one terminal program whose input this server can't produce
