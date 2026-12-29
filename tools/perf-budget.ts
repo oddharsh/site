@@ -35,15 +35,16 @@
 // it), and the diff is the signal (what moved, by how much, in this PR). A slow
 // 500-bytes-per-PR drift is invisible to everything here and obvious there.
 
+import assert from "node:assert/strict";
 import { FAMILY_DICT_SIZE } from "./lib/page-family.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir } from "node:fs/promises";
-import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
+import { brotliDecompressSync, zstdDecompressSync, brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
 import { transform as transformCss } from "lightningcss";
 import { HTML_MARKERS } from "./lib/html-markers.ts";
 import { dictionaryTag, zstdDictionaryFrame } from "./lib/dcz.ts";
-import { DCZ_HEADER_BYTES, pageDeltaName, pageSlug, parseFamilyDictionary } from "../src/worker/lib/dictionary-names.ts";
+import { dczHeader, dcbHeader, deltaVariant, DCZ_HEADER_BYTES, pageDeltaName, pageSlug, parseFamilyDictionary } from "../src/worker/lib/dictionary-names.ts";
 import { asNumber, asRecord } from "../src/worker/lib/parse.ts";
 import { installedCfCommand } from "./lib/cf.ts";
 import { writeBuildOutput } from "./lib/build-output.ts";
@@ -435,6 +436,32 @@ try {
   if (!familyName) throw new Error("page-family dictionary is missing");
   const family = await readFile(`.build/public/a/${familyName}`);
   const familyTag = dictionaryTag(family);
+  // This gate runs against the actual build under Bun, where native
+  // dictionary decoders and the staged shell manifest are both available.
+  const { CODEC_PAIRS, PAGE_DICTIONARY } = await import(new URL("../.build/src/worker/lib/shell-assets.ts", import.meta.url).href);
+  assert.equal(PAGE_DICTIONARY, "/a/" + familyName);
+  assert.equal(CODEC_PAIRS.tag, familyTag);
+  const digest = Buffer.from(familyTag, "hex");
+  const paths: string[] = [];
+  for (const file of pages) {
+    const z = pageDeltaName(pageSlug(file), familyTag);
+    const b = deltaVariant(z, "dcb");
+    if (!deltas.includes(z) || !deltas.includes(b)) continue;
+    const input = await readFile(".build/public/" + file);
+    const options = { dictionary: family, maxOutputLength: input.length };
+    const zFrame = await readFile(".build/public/pd/" + z);
+    const bFrame = await readFile(".build/public/pd/" + b);
+    const zHead = dczHeader(digest),
+      bHead = dcbHeader(digest);
+    assert.ok(zFrame.subarray(0, zHead.length).equals(zHead), z);
+    assert.ok(bFrame.subarray(0, bHead.length).equals(bHead), b);
+    assert.ok(zstdDecompressSync(zFrame.subarray(zHead.length), options).equals(input), z);
+    assert.ok(brotliDecompressSync(bFrame.subarray(bHead.length), options).equals(input), b);
+    paths.push(file === "index.html" ? "/" : "/" + file.replace(/(\/index)?\.html$/, ""));
+  }
+  assert.ok(paths.length);
+  assert.deepEqual(CODEC_PAIRS.paths, paths.sort());
+  ok("codec trial: " + paths.length + " paired documents match their dictionary and decoded HTML");
   const absent = pages.filter((path) => !deltas.includes(pageDeltaName(pageSlug(path), familyTag)));
 
   // build.ts step 8 SKIPS a family delta that is not smaller than the page's q11
@@ -465,7 +492,7 @@ try {
       `preferred site-page dictionary: ${pages.length - absent.length} of ${pages.length} static/deterministic pages have family DCZ variants${notUseful.length ? `; no variant where it loses to q11: ${notUseful.join(", ")}` : ""}`,
     );
 } catch (e) {
-  bad(`site-page dictionary: generated DCZ set unreadable (${e.message})`);
+  bad(`site-page dictionary: generated variants or trial manifest invalid (${e.message})`);
 }
 
 for (const path of [

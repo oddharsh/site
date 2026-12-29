@@ -335,15 +335,15 @@ const variantEtag = (etag, suffix) => {
 
 // An available hash identifies bytes, not a decoder. Cloudflare preserves
 // the original offer on cf when it normalizes the header (gotcha 114).
-function dictionaryCodings(request): DeltaCoding[] {
+function dictionaryCodings(request, arm?: DeltaCoding): DeltaCoding[] {
   const offer = request.cf?.clientAcceptEncoding ?? request.headers.get("accept-encoding");
   const quality = { dcb: 0, dcz: 0 };
   for (const item of offer?.split(",") ?? []) {
     const match = /^(dcb|dcz)(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(item.trim());
     if (match) quality[match[1].toLowerCase()] = Number(match[2] ?? 1);
   }
-  // DCB is staged only when smaller. Prefer it on equal quality.
-  const order: DeltaCoding[] = ["dcb", "dcz"];
+  // DCB is staged only when smaller. The trial may reverse a tie for a paired document.
+  const order: DeltaCoding[] = arm === "dcz" ? ["dcz", "dcb"] : ["dcb", "dcz"];
   return order.filter((c) => quality[c] > 0).sort((a, b) => quality[b] - quality[a]);
 }
 
@@ -366,11 +366,11 @@ const usableDictionaryDelta = (response: Response) =>
 
 // Share the same negotiation and failure policy for pages, assets and
 // dictionary updates. The build can omit either coding when it loses.
-async function findDictionaryDelta(request, env, origin: string, paths: (tag: string) => (string | null)[]) {
+async function findDictionaryDelta(request, env, origin: string, paths: (tag: string) => (string | null)[], arm?: DeltaCoding) {
   const tag = tagFromAvailableDictionary(request.headers.get("available-dictionary"));
   if (!tag) return null;
   const candidates = paths(tag);
-  for (const coding of dictionaryCodings(request)) {
+  for (const coding of dictionaryCodings(request, arm)) {
     for (const path of candidates) {
       if (!path) continue;
       try {
@@ -760,7 +760,7 @@ export async function serveStaticPage(request, env, url: URL, opts: AssetOptions
   const bases = [rel, `${rel}/index`];
 
   const findDelta = async () => {
-    const delta = await findDictionaryDelta(request, env, url.origin, (tag) => pageDeltaPaths(rel, tag));
+    const delta = await findDictionaryDelta(request, env, url.origin, (tag) => pageDeltaPaths(rel, tag), env.CODEC_ARM);
     if (!delta) return null;
     const h = new Headers(delta.res.headers);
     h.set("content-type", "text/html; charset=utf-8");

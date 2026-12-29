@@ -153,3 +153,23 @@ for (const path of [shell, page]) {
     }
   });
 }
+
+test("trial preference changes only a tie and falls back when the assigned file is absent", async () => {
+  const env = { ...environment(), CODEC_ARM: "dcz" };
+  const original = env.ASSETS.fetch.bind(env.ASSETS);
+  let missing = false;
+  env.ASSETS.fetch = async (r) => {
+    if (r.url.endsWith(".dcb")) return new Response("brotli delta");
+    if (missing && r.url.endsWith(".dcz")) return new Response(null, { status: 404 });
+    return original(r);
+  };
+  const run = async (offer: string) => {
+    const request = new Request("https://aadhar.sh" + page, { headers: { "accept-encoding": offer, "available-dictionary": available(known) } });
+    const response = await serveStaticPage(request, env, new URL(request.url));
+    return [response.headers.get("content-encoding"), await response.text()];
+  };
+  assert.deepEqual(await run("dcb, dcz"), ["dcz", "page delta"]);
+  assert.deepEqual(await run("dcb, dcz;q=0.5"), ["dcb", "brotli delta"]);
+  missing = true;
+  assert.deepEqual(await run("dcb, dcz"), ["dcb", "brotli delta"]);
+});

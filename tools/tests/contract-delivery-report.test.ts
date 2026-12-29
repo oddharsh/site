@@ -1,5 +1,5 @@
 import { assert, test } from "./contract-shared.ts";
-import { codecCosts, deliveryQueries, readiness, speculationCosts } from "../delivery-report.ts";
+import { compareArms, codecCosts, deliveryQueries, readiness, speculationCosts } from "../delivery-report.ts";
 test("delivery reports use sampled weights, preserve unknown paint, and restrict codec comparisons to like traffic", () => {
   const q = deliveryQueries(7);
   assert.match(q.codecs, /blob15='both'/);
@@ -27,4 +27,39 @@ test("only comparable speculative transfers with complete sizes have an unused b
   for (const rows of [[{ ...proposal, measured: 3 }, view], [proposal, { ...view, n: 5 }], [proposal, { ...view, visibleBytesKnown: 1 }], [view]]) {
     assert.equal(speculationCosts(rows)[0].estimatedUnusedBytes, null);
   }
+});
+
+test("trial compares assignment within each page, release, engine and device and keeps fallbacks", () => {
+  const q = deliveryQueries(7);
+  assert.match(q.trial, /blob17 AS arm/);
+  assert.doesNotMatch(q.trial, /blob7/);
+  const dcb = {
+    dest: "/",
+    build: "a",
+    engine: "chromium",
+    device: "mobile",
+    arm: "dcb",
+    samples: 40,
+    n: 40,
+    download: 80,
+    headers: 400,
+    squares: 5800,
+    bytes: 8000,
+    paint: 0,
+    paints: 0,
+  };
+  const dcz = { ...dcb, arm: "dcz", download: 40, squares: 4880, bytes: 12000 };
+  const [result] = compareArms([dcb, dcz]);
+  assert.equal(result.status, "descriptive");
+  assert.ok("deltaMs" in result);
+  assert.equal(result.deltaMs, 1);
+  assert.equal(result.deltaBytes, -100);
+  assert.equal(result.deltaPaintMs, null);
+  for (const key of ["dest", "device", "build", "engine"])
+    assert.deepEqual(
+      compareArms([dcb, { ...dcz, [key]: "other" }]).map((r) => r.status),
+      ["unpaired", "unpaired"],
+    );
+  assert.equal(compareArms([dcb, { ...dcz, samples: 20 }])[0].status, "sampled");
+  assert.equal(compareArms([dcb, { ...dcz, samples: 10, n: 10 }])[0].status, "sparse");
 });

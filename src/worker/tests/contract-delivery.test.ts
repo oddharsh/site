@@ -1,5 +1,5 @@
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
-import { handleDelivery, observeDocument } from "../delivery.ts";
+import { codecArm, handleDelivery, observeDocument } from "../delivery.ts";
 
 function sink() {
   const points: any[] = [];
@@ -130,4 +130,71 @@ test("only the actual family dictionary request contributes acquisition bytes", 
   observeDocument(req, target, res, env, "/a/page-family.11111111.dict");
   assert.equal(points.length, 2);
   assert.deepEqual(points[1].doubles, [1, 8351, 1]);
+});
+
+test("randomize only unconditioned direct navigations with both formats and the full current family digest", () => {
+  const target = new URL("https://aadhar.sh/garage");
+  const pairs = { paths: ["/garage"], tag: "01".repeat(32) };
+  const request = (extra: Record<string, string> = {}) =>
+    new Request(target, {
+      headers: {
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-dest": "document",
+        "accept-encoding": "br, dcb, dcz",
+        "available-dictionary": headers["available-dictionary"],
+        ...extra,
+      },
+    });
+  assert.equal(
+    codecArm(request(), target, pairs, () => 0.499),
+    "dcz",
+  );
+  assert.equal(
+    codecArm(request(), target, pairs, () => 0.5),
+    "dcb",
+  );
+  const never = () => {
+    throw Error("ineligible request consumed a draw");
+  };
+  const exclusions: Record<string, string>[] = [
+    { "sec-purpose": "prefetch;prerender" },
+    { "if-none-match": '"v"' },
+    { range: "bytes=0-4" },
+    { "sec-gpc": "1" },
+    { dnt: "1" },
+    { "accept-encoding": "dcz" },
+    { "accept-encoding": "dcz;q=0, dcb" },
+    { "accept-encoding": "dcz, dcb, dcz;q=0" },
+    { "sec-fetch-dest": "script" },
+    { accept: "text/markdown" },
+  ];
+  for (const extra of exclusions) assert.equal(codecArm(request(extra), target, pairs, never), null);
+  for (const candidate of [url, new URL("https://test.workers.dev/garage"), new URL("https://aadhar.sh/about")])
+    assert.equal(codecArm(request(), candidate, pairs, never), null);
+  assert.equal(codecArm(request(), target, { ...pairs, tag: pairs.tag.slice(0, 62) + "02" }, never), null);
+  const normalized = request();
+  Object.defineProperty(normalized, "cf", { value: { clientAcceptEncoding: "dcz" } });
+  assert.equal(codecArm(normalized, target, pairs, never), null);
+});
+
+test("a fallback stays in its randomized arm in both server counts and browser views", async () => {
+  const { env, points } = sink();
+  const target = new URL("https://aadhar.sh/garage");
+  const req = new Request(target, {
+    headers: {
+      "sec-fetch-dest": "document",
+      "sec-fetch-mode": "navigate",
+      "accept-encoding": "dcb, dcz",
+      "available-dictionary": headers["available-dictionary"],
+    },
+  });
+  const response = html();
+  response.headers.set("content-encoding", "dcb");
+  const out = observeDocument(req, target, response, env, "/a/page-family.01010101.dict", "dcz");
+  assert.equal(out.headers.get("cdn-cache-control"), "no-store");
+  assert.deepEqual(points[0].blobs.slice(4), ["dcz", "dcb"]);
+  const context = out.headers.get("server-timing")?.split('"')[1];
+  await handleDelivery(post(JSON.stringify({ ...payload, context, view: "navigate|network|desktop|yes", coding: "dcb" })), env);
+  assert.equal(points[1].blobs[6], "dcb");
+  assert.equal(points[1].blobs[16], "dcz");
 });

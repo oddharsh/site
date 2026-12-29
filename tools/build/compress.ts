@@ -24,7 +24,9 @@ export type DictionaryBatch = (jobs: DictionaryJob[]) => Promise<Buffer[]>;
 // equally the Worker tries DCB first, so only stage it if it wins on wire.
 async function writeDcb(io: BuildIO, path: string, frame: Buffer, digest: Buffer, limit: number) {
   const header = dcbHeader(digest);
-  if (header.length + frame.length < limit) await io.write(deltaVariant(path, "dcb"), Buffer.concat([header, frame]));
+  if (header.length + frame.length >= limit) return false;
+  await io.write(deltaVariant(path, "dcb"), Buffer.concat([header, frame]));
+  return true;
 }
 
 /** Step 7a: precompresses /a/ shell assets at brotli q11 and returns asset filenames + twin sizes. */
@@ -142,7 +144,7 @@ export async function generateShellDeltas(
 
 type PageDeltaJob =
   | { kind: "page"; slug: string; tag: string; bytes: Buffer; dictBytes: Buffer; br: Buffer }
-  | { kind: "family"; slug: string; bytes: Buffer; dictBytes: Buffer; br: Buffer; frame: Buffer };
+  | { kind: "family"; page: string; slug: string; bytes: Buffer; dictBytes: Buffer; br: Buffer; frame: Buffer };
 
 /** Step 8: precompresses every HTML page at brotli q11, selects the family dictionary, and writes /pd/ deltas. */
 export async function compressPagesAndDeltas(
@@ -223,15 +225,6 @@ export async function compressPagesAndDeltas(
     }
   }
 
-  {
-    const p = `${out}/src/worker/lib/shell-assets.ts`;
-    const src = await readFile(p, "utf8");
-    const dictionaryLine = `export const PAGE_DICTIONARY: string = ${JSON.stringify(`/a/${familyName}`)}; // build:page-dictionary`;
-    const patched = src.replace(/^export const PAGE_DICTIONARY(: string)? = .*\/\/ build:page-dictionary$/m, dictionaryLine);
-    if (patched === src) throw new Error("shell-assets.js: the `// build:page-dictionary` marker line was not found");
-    await io.write(p, patched);
-  }
-
   await io.write(FAMILY_FRESH, freshFamily);
   await io.write(
     ops.familyReportPath || FAMILY_REPORT,
@@ -292,7 +285,7 @@ export async function compressPagesAndDeltas(
           if (dictBytes.equals(bytes)) continue;
           jobs.push({ kind: "page", slug, tag: candidate.tag, bytes, dictBytes, br });
         }
-        jobs.push({ kind: "family", slug, bytes, dictBytes: familyBytes, br, frame: family.frames[index] });
+        jobs.push({ kind: "family", page, slug, bytes, dictBytes: familyBytes, br, frame: family.frames[index] });
         return jobs;
       }),
     )
@@ -305,19 +298,36 @@ export async function compressPagesAndDeltas(
   const deltas = deltaJobs.map((job) => (job.kind === "family" ? frameDcz(job.frame, job.dictBytes) : encoded[encodedIndex++]));
 
   const brotli = await dcbBatch(deltaJobs.map(({ bytes, dictBytes }) => ({ bytes, dictionary: dictBytes })));
+  const paired: string[] = [];
   const deltaWrites = await Promise.all(
     deltaJobs.map(async (job, i) => {
       const { out: dczBytes, tag, digest } = deltas[i];
       const path = `${out}/public/pd/${ops.pageDeltaName(job.slug, tag)}`;
-      await writeDcb(io, path, brotli[i], digest, Math.min(job.br.length, dczBytes.length));
+      const hasDcb = await writeDcb(io, path, brotli[i], digest, Math.min(job.br.length, dczBytes.length));
       if (dczBytes.length >= job.br.length) {
         const label = job.kind === "page" ? `per-page ${job.tag.slice(0, 8)}` : "site-page";
         return { job, out: dczBytes, skipped: `page-delta: SKIPPED ${job.slug} vs ${label} (dcz ${dczBytes.length} >= br ${job.br.length})` };
       }
       await io.write(path, dczBytes);
+      if (hasDcb && job.kind === "family") paired.push("/" + job.page.replace(/(^|\/)index\.html$/, "").replace(/\.html$/, ""));
       return { job, out: dczBytes, skipped: null };
     }),
   );
+
+  {
+    const p = `${out}/src/worker/lib/shell-assets.ts`;
+    const src = await readFile(p, "utf8");
+    const dictionaryLine = `export const PAGE_DICTIONARY: string = ${JSON.stringify(`/a/${familyName}`)}; // build:page-dictionary`;
+    const patched = src.replace(/^export const PAGE_DICTIONARY(: string)? = .*\/\/ build:page-dictionary$/m, dictionaryLine);
+    if (patched === src) throw new Error("shell-assets.js: the `// build:page-dictionary` marker line was not found");
+    const manifest = { tag: familyTag, paths: paired.sort() };
+    const ready = patched.replace(
+      /^export const CODEC_PAIRS: .*\/\/ build:codec-pairs$/m,
+      "export const CODEC_PAIRS = " + JSON.stringify(manifest) + "; // build:codec-pairs",
+    );
+    if (ready === patched) throw new Error("Missing codec pairs marker");
+    await io.write(p, ready);
+  }
 
   let dCount = 0;
   let dBytes = 0;

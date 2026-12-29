@@ -15,7 +15,7 @@ import { handleWebmention, handleWebmentionDecision } from "./webmention.ts";
 import { handlePixelPeeperCrowd, handlePixelPeeperRun } from "./pixel-peeper-crowd.ts";
 import { cronSendWebmentions } from "./webmention-send.ts";
 import { handleLedgerJson, handleLedgerLines, renderLedgerPage } from "./ledger.ts";
-import { handleDelivery, observeDocument } from "./delivery.ts";
+import { codecArm, handleDelivery, observeDocument } from "./delivery.ts";
 import { handlePrefetchActivation, handleSpeculationJson } from "./speculation.ts";
 import { handleVitals } from "./vitals.ts";
 import { handleLens, handleLensBrowser, handleLensCompare, handleLensFetch, handleLensShot } from "./lens.ts";
@@ -105,11 +105,12 @@ export class CachedPages extends WorkerEntrypoint<Env> {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const arm = env.SPECULATION ? codecArm(request, url) : null;
     const response =
-      isEdgeCacheable(request, url) && ctx.exports?.CachedPages
+      !arm && isEdgeCacheable(request, url) && ctx.exports?.CachedPages
         ? withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request))
-        : await serveWorkerRequest(request, env, ctx, url);
-    return observeDocument(request, url, response, env);
+        : await serveWorkerRequest(request, arm ? { ...env, CODEC_ARM: arm } : env, ctx, url);
+    return observeDocument(request, url, response, env, undefined, arm);
   },
 
   async scheduled(event, env, ctx) {

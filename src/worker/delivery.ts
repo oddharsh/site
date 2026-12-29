@@ -3,8 +3,9 @@
 import type { Env } from "./lib/env.ts";
 import { CANONICAL_HOST } from "./lib/const.ts";
 import { parseFamilyDictionary, tagFromAvailableDictionary } from "./lib/dictionary-names.ts";
-import { PAGE_DICTIONARY } from "./lib/shell-assets.ts";
-import { cappedRequestBody } from "./lib/http.ts";
+import type { DeltaCoding } from "./lib/dictionary-names.ts";
+import { CODEC_PAIRS, PAGE_DICTIONARY } from "./lib/shell-assets.ts";
+import { cappedRequestBody, wantsMarkdown } from "./lib/http.ts";
 import { asRecord, asText } from "./lib/parse.ts";
 import { engineOf, versionBlob } from "./speculation.ts";
 
@@ -29,6 +30,39 @@ function eligible(request: Request, url: URL) {
   return url.hostname === CANONICAL_HOST && request.headers.get("sec-gpc") !== "1" && request.headers.get("dnt") !== "1";
 }
 
+function dualOffer(request: Request) {
+  const cf = "cf" in request ? asRecord(request.cf) : null;
+  const offers = (asText(cf?.clientAcceptEncoding) ?? request.headers.get("accept-encoding") ?? "")
+    .toLowerCase()
+    .split(",")
+    .map((s) => s.trim());
+  const accepted = new Set(offers);
+  return accepted.has("dcz") && accepted.has("dcb") && offers.filter((s) => /^dc[bz]\b/.test(s)).length === 2;
+}
+
+// One independent draw per unconditioned document request. Keep the
+// destination exact in the ledger, with no arbitrary paths or identifiers.
+export function codecArm(request: Request, url: URL, pairs = CODEC_PAIRS, draw = Math.random): DeltaCoding | null {
+  const h = request.headers;
+  if (
+    !h.has("available-dictionary") ||
+    request.method !== "GET" ||
+    !eligible(request, url) ||
+    wantsMarkdown(request) ||
+    url.search ||
+    h.get("sec-fetch-dest") !== "document" ||
+    h.get("sec-fetch-mode") !== "navigate" ||
+    ["range", "if-none-match", "if-modified-since", "if-match", "if-unmodified-since", "purpose", "sec-purpose"].some((name) => h.has(name)) ||
+    !pages.includes(url.pathname) ||
+    !pairs.paths.includes(url.pathname) ||
+    !pairs.tag ||
+    tagFromAvailableDictionary(h.get("available-dictionary")) !== pairs.tag ||
+    !dualOffer(request)
+  )
+    return null;
+  return draw() < 0.5 ? "dcz" : "dcb";
+}
+
 function transferSize(response: Response) {
   const bytes = Number(response.headers.get("content-length"));
   return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= 10000000 ? [1, bytes, 1] : [1, 0, 0];
@@ -36,7 +70,14 @@ function transferSize(response: Response) {
 
 // Outside CachedPages, after the dictionary offer is stamped. Only bounded
 // classes cross the header. The browser never receives a reflected referrer.
-export function observeDocument(request: Request, url: URL, response: Response, env: Sink, dictionary = PAGE_DICTIONARY): Response {
+export function observeDocument(
+  request: Request,
+  url: URL,
+  response: Response,
+  env: Sink,
+  dictionary = PAGE_DICTIONARY,
+  arm: DeltaCoding | null = null,
+): Response {
   try {
     if (!env.SPECULATION || request.method !== "GET" || response.status !== 200) return response;
     const dest = request.headers.get("sec-fetch-dest");
@@ -80,15 +121,12 @@ export function observeDocument(request: Request, url: URL, response: Response, 
     ];
     const version = versionBlob(env);
     // Restrict codec comparisons to unqualified offers of BOTH codings.
-    const cf = "cf" in request ? asRecord(request.cf) : null;
-    const accepted = new Set(
-      (asText(cf?.clientAcceptEncoding) ?? request.headers.get("accept-encoding") ?? "")
-        .toLowerCase()
-        .split(",")
-        .map((s) => s.trim()),
-    );
-    const choice = accepted.has("dcz") && accepted.has("dcb") ? "both" : "other";
+    const choice = arm ? "trial-" + arm : dualOffer(request) ? "both" : "other";
     const out = new Response(response.body, response);
+    if (arm) {
+      out.headers.set("cdn-cache-control", "no-store");
+      env.SPECULATION.writeDataPoint({ indexes: ["codec-arm"], blobs: ["codec-arm", dims[1], version, engine(request), arm, dims[5]], doubles: [1] });
+    }
     out.headers.append("server-timing", 'delivery;desc="' + [...dims, version, choice].join("|") + '"');
     if (trigger !== "direct") {
       env.SPECULATION.writeDataPoint({
@@ -112,11 +150,14 @@ const classes = [
 export function deliveryPoint(body: string, request: Request) {
   const data = asRecord(JSON.parse(body));
   const dims = asText(data?.context)?.split("|");
-  const choice = dims?.pop();
+  const token = dims?.pop();
+  const arm = token === "trial-dcb" ? "dcb" : token === "trial-dcz" ? "dcz" : "";
+  const choice = arm ? "both" : token;
   if (choice !== "both" && choice !== "other") return null;
   const version = dims?.pop();
   if (!dims || dims.length !== fields.length || !version || !/^([a-f0-9]{8}|dev)$/.test(version) || !fields.every((choices, i) => choices.includes(dims[i])))
     return null;
+  if (arm && (!pages.includes(dims[1]) || dims[2] !== "direct" || dims[3] !== "family")) return null;
   const extra = asText(data?.view)?.split("|");
   if (!extra || extra.length !== classes.length || !classes.every((choices, i) => choices.includes(extra[i]))) return null;
   const actual = asText(data?.coding);
@@ -135,7 +176,17 @@ export function deliveryPoint(body: string, request: Request) {
   const [depth, bytes, raw, download, headers, paint] = nums;
   return {
     indexes: ["view"],
-    blobs: ["view", ...dims, version, engine(request), ...extra, String(depth), choice, raw < 16384 ? "small" : raw < 65536 ? "medium" : "large"],
+    blobs: [
+      "view",
+      ...dims,
+      version,
+      engine(request),
+      ...extra,
+      String(depth),
+      choice,
+      raw < 16384 ? "small" : raw < 65536 ? "medium" : "large",
+      ...(arm ? [arm] : []),
+    ],
     doubles: [1, bytes, raw, download, headers, Math.max(0, paint), paint >= 0 ? 1 : 0, bytes > 0 ? 1 : 0],
   };
 }
