@@ -292,7 +292,7 @@ const ROUTES = [
   { path: "/lens", status: 200, ct: "text/html", marker: "The Other Web", fullPage: true },
   { path: "/lens/", status: 301, location: "/lens" }, // slashless canonical: the slashed-path rule 301s to /lens
   { path: "/lens-boot.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "requestSubmit" },
-  { path: "/lens-webmcp.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "LensWebMcp" },
+  { path: "/lens-webmcp.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "lens_read_screen" },
   { path: "/lens.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "replaceState" },
   { path: "/lens-browser.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "LensBrowser" },
   // `readable` is the minification tripwire (see MINIFIED_MAX_RATIO): 43,643 B

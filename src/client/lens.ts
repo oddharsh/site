@@ -7,10 +7,12 @@
 // load lazily via ES dynamic import; the five opt-in action tabs (Reader, Wire,
 // Tools, NLWeb, Markdown) load their islands on first click.
 import type * as LensDelta from "./lens-delta.js";
+import { asRecord, asText } from "./lens-kit.js";
 import type { LensUiKit } from "./lens-kit.js";
 import type * as LensPanels from "./lens-panels.js";
 import type * as LensReadiness from "./lens-readiness.js";
 import type * as LensVs from "./lens-vs.js";
+import type { LensWebMcpBridge } from "./lens-webmcp.js";
 
 type LensPanelsMod = typeof LensPanels;
 type LensReadinessMod = typeof LensReadiness;
@@ -32,21 +34,14 @@ interface LensIsland {
   [testHandle: `_${string}`]: any;
 }
 
-(() => {
-  "use strict";
+let connectWebMcpImpl: ((wmBridge: LensWebMcpBridge) => void) | null = null;
 
-  // The local parse layer. Client scripts cannot import _worker.js/lib/parse.js,
-  // so the shell declares the two coercions it uses. The islands take theirs
-  // from lens-kit.js.
-  /* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
-     of typeof; keeping the checks here rather than at each use is the point. */
-  function asRecord(v) {
-    return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
-  }
-  function asText(v) {
-    return typeof v === "string" && v !== "" ? v : null;
-  }
-  /* oxlint-enable no-restricted-syntax */
+/** Wire the lazy WebMCP registrar to this window's live handlers. */
+export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
+  connectWebMcpImpl?.(wmBridge);
+}
+
+(() => {
   var form = document.getElementById("lx-form");
   if (!form) return; // not the /lens page
 
@@ -881,7 +876,6 @@ interface LensIsland {
       runLoaded();
       return;
     }
-    warmKit();
     import("/lens-browser.js").then(
       (m) => {
         loadedIslands.LensBrowser = m.LensBrowser;
@@ -1344,14 +1338,6 @@ interface LensIsland {
     );
   }
 
-  // Every feature island imports lens-kit.js, which the browser would only
-  // discover after parsing the island: a second round trip in series before the
-  // tab can start its own request. Asking for both at once makes them parallel,
-  // and the island's import then finds the module already fetched.
-  function warmKit() {
-    import("/lens-kit.js").catch(() => {});
-  }
-
   // The five lazy tabs (Reader, Wire, Tools, NLWeb, Markdown) share one shape:
   // mark the tab busy, load its island once, run it for the scan on screen, and
   // drop any reply that lands after the next scan, so site A's result never
@@ -1412,7 +1398,6 @@ interface LensIsland {
       );
     }
     if (loadedIslands[t.island]) return loaded();
-    warmKit();
     t.load().then(
       (m) => {
         loadedIslands[t.island] = m[t.island];
@@ -2100,8 +2085,7 @@ interface LensIsland {
   // alone: Chrome caches a failed import() for the page (horizon import-retry),
   // so a dropped prefetch must not stand in for the on-demand import. Each URL
   // stays a literal fetch("/x.js") because the build rewrites that exact shape
-  // to the hashed /a/ name (fetch loader, tools/lib/client-assets.ts). It sits
-  // above the WebMCP early return, so browsers without WebMCP run it too.
+  // to the hashed /a/ name (fetch loader, tools/lib/client-assets.ts).
   function prefetchViewModules() {
     var connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
     if (connection && connection.saveData) return;
@@ -2113,16 +2097,12 @@ interface LensIsland {
   // ---- WebMCP: the handlers that need THIS WINDOW -----------------------
   //
   // lens-webmcp.js publishes the six definitions before interaction, without
-  // hydrating this 80+ KiB client. A tool call then loads this file and crosses
-  // one explicit boundary into these handlers. The registrar owns discovery,
-  // schemas and safety; this closure owns `data`, `view`, `lens`, `vsData` and
-  // the counterfactual switches. /mcp remains the private, server-side path.
+  // hydrating this 80+ KiB client. lens-boot.js hands the registrar module to
+  // connectWebMcp() once this module loads, keeping non-WebMCP browsers from
+  // fetching lens-webmcp.js at all. The registrar owns discovery, schemas and
+  // safety; this closure owns `data`, `view`, `lens`, `vsData` and the
+  // counterfactual switches. /mcp remains the private, server-side path.
 
-  var wmBridge = window.LensWebMcp;
-  if (!wmBridge) return;
-  var WM_VIEWS = wmBridge.views;
-  var WM_OPT_IN_NAMES = wmBridge.optIn;
-  var WM_SWITCHES = wmBridge.switches;
   var WM_OPT_IN = { reader: runReader, wire: runWire, tools: runTools, nlweb: runNlweb, markdown: runMarkdown };
 
   function wmOk(obj) {
@@ -2175,104 +2155,109 @@ interface LensIsland {
     };
   }
 
-  wmBridge.installHandlers({
-    lens_scan: (args) => {
-      var url = String((args && args.url) || "").trim();
-      if (!url) return wmErr("A url is required.");
-      if (activeScan || comparison) return wmErr("The Lens window is already fetching. Call lens_read_screen to see what it is doing.");
-      const scan = run(url);
-      if (!scan) return wmErr("Lens refused that URL. It has to be an absolute http(s) address.");
-      return wmSettle(() => {
-        return activeScan === scan;
-      }, 60000).then(() => {
-        if (scan.controller.signal.aborted || !data) {
-          return wmErr("The scan did not complete. Lens reported: " + (statusBar.textContent || "no reason given").replace(/\s+/g, " ").trim());
-        }
+  connectWebMcpImpl = (wmBridge) => {
+    var WM_VIEWS = wmBridge.views;
+    var WM_OPT_IN_NAMES = wmBridge.optIn;
+    var WM_SWITCHES = wmBridge.switches;
+    wmBridge.installHandlers({
+      lens_scan: (args) => {
+        var url = String((args && args.url) || "").trim();
+        if (!url) return wmErr("A url is required.");
+        if (activeScan || comparison) return wmErr("The Lens window is already fetching. Call lens_read_screen to see what it is doing.");
+        const scan = run(url);
+        if (!scan) return wmErr("Lens refused that URL. It has to be an absolute http(s) address.");
+        return wmSettle(() => {
+          return activeScan === scan;
+        }, 60000).then(() => {
+          if (scan.controller.signal.aborted || !data) {
+            return wmErr("The scan did not complete. Lens reported: " + (statusBar.textContent || "no reason given").replace(/\s+/g, " ").trim());
+          }
+          return wmOk(wmScreen());
+        });
+      },
+      lens_compare_onscreen: (args) => {
+        var left = String((args && args.left) || "").trim();
+        var right = String((args && args.right) || "").trim();
+        if (!left || !right) return wmErr("Both left and right are required.");
+        if (activeScan || comparison) return wmErr("The Lens window is already fetching.");
+        const pending = runVs(left, right);
+        if (!pending) return wmErr("Lens refused that pair. Both have to be absolute http(s) addresses.");
+        return wmSettle(() => {
+          return comparison === pending;
+        }, 60000).then(() => {
+          if (pending.signal.aborted || !vsData || !vsData.ok) {
+            return wmErr(
+              "The comparison did not complete. Lens reported: " +
+                ((vsData && vsData.error) || statusBar.textContent || "no reason given").replace(/\s+/g, " ").trim(),
+            );
+          }
+          return wmOk({ screen: wmScreen(), comparison: vsData });
+        });
+      },
+      lens_show: (args) => {
+        var pane = args && args.pane ? String(args.pane) : "";
+        var tab = args && args.tab ? String(args.tab) : "";
+        if (!pane && !tab) return wmErr("Give a pane, a tab, or both.");
+        if (pane && WM_VIEWS.indexOf(pane) < 0) return wmErr("Unknown pane " + pane + ". Try one of: " + WM_VIEWS.join(", ") + ".");
+        if (tab && lenses.indexOf(tab) < 0) return wmErr("Unknown tab " + tab + ". Try one of: " + lenses.join(", ") + ".");
+        selectPane(pane || (view === "delta" ? "both" : view), tab || lens);
         return wmOk(wmScreen());
-      });
-    },
-    lens_compare_onscreen: (args) => {
-      var left = String((args && args.left) || "").trim();
-      var right = String((args && args.right) || "").trim();
-      if (!left || !right) return wmErr("Both left and right are required.");
-      if (activeScan || comparison) return wmErr("The Lens window is already fetching.");
-      const pending = runVs(left, right);
-      if (!pending) return wmErr("Lens refused that pair. Both have to be absolute http(s) addresses.");
-      return wmSettle(() => {
-        return comparison === pending;
-      }, 60000).then(() => {
-        if (pending.signal.aborted || !vsData || !vsData.ok) {
-          return wmErr(
-            "The comparison did not complete. Lens reported: " +
-              ((vsData && vsData.error) || statusBar.textContent || "no reason given").replace(/\s+/g, " ").trim(),
-          );
+      },
+      lens_run_tab: (args) => {
+        var tab = String((args && args.tab) || "");
+        var starter = Object.prototype.hasOwnProperty.call(WM_OPT_IN, tab) ? WM_OPT_IN[tab] : null;
+        if (!starter || WM_OPT_IN_NAMES.indexOf(tab) < 0) return wmErr("Unknown tab " + tab + ". Try one of: " + WM_OPT_IN_NAMES.join(", ") + ".");
+        if (!data) return wmErr("Nothing is on screen yet. Call lens_scan first.");
+        if (tab === "nlweb" && args && args.query) {
+          // runNlweb re-reads the visible box and lets it win, so setting the
+          // closure variable alone would be silently overwritten by whatever
+          // the person last typed. Write both, and let the box win if it holds
+          // something a human put there.
+          nlwebQuery = String(args.query).slice(0, 200);
+          var box = machineBody.querySelector<HTMLInputElement>("#lx-nlweb-q");
+          if (box) box.value = nlwebQuery;
         }
-        return wmOk({ screen: wmScreen(), comparison: vsData });
-      });
-    },
-    lens_show: (args) => {
-      var pane = args && args.pane ? String(args.pane) : "";
-      var tab = args && args.tab ? String(args.tab) : "";
-      if (!pane && !tab) return wmErr("Give a pane, a tab, or both.");
-      if (pane && WM_VIEWS.indexOf(pane) < 0) return wmErr("Unknown pane " + pane + ". Try one of: " + WM_VIEWS.join(", ") + ".");
-      if (tab && lenses.indexOf(tab) < 0) return wmErr("Unknown tab " + tab + ". Try one of: " + lenses.join(", ") + ".");
-      selectPane(pane || (view === "delta" ? "both" : view), tab || lens);
-      return wmOk(wmScreen());
-    },
-    lens_run_tab: (args) => {
-      var tab = String((args && args.tab) || "");
-      var starter = Object.prototype.hasOwnProperty.call(WM_OPT_IN, tab) ? WM_OPT_IN[tab] : null;
-      if (!starter || WM_OPT_IN_NAMES.indexOf(tab) < 0) return wmErr("Unknown tab " + tab + ". Try one of: " + WM_OPT_IN_NAMES.join(", ") + ".");
-      if (!data) return wmErr("Nothing is on screen yet. Call lens_scan first.");
-      if (tab === "nlweb" && args && args.query) {
-        // runNlweb re-reads the visible box and lets it win, so setting the
-        // closure variable alone would be silently overwritten by whatever
-        // the person last typed. Write both, and let the box win if it holds
-        // something a human put there.
-        nlwebQuery = String(args.query).slice(0, 200);
-        var box = machineBody.querySelector<HTMLInputElement>("#lx-nlweb-q");
-        if (box) box.value = nlwebQuery;
-      }
-      selectPane(view, tab);
-      starter();
-      var pending = {
-        reader: () => {
-          return readerBusy;
-        },
-        wire: () => {
-          return wireBusy;
-        },
-        tools: () => {
-          return toolsBusy;
-        },
-        nlweb: () => {
-          return nlwebBusy;
-        },
-        markdown: () => {
-          return markdownBusy;
-        },
-      }[tab];
-      return wmSettle(pending, 90000).then(() => {
-        var got = { reader: readerData, wire: wireData, tools: toolsData, nlweb: nlwebData, markdown: markdownData }[tab];
-        if (!got)
-          return wmErr("The " + tab + " pane came back empty. Lens reported: " + (statusBar.textContent || "no reason given").replace(/\s+/g, " ").trim());
-        return wmOk({ screen: wmScreen(), tab: tab, result: got });
-      });
-    },
-    lens_read_screen: () => {
-      return wmOk(wmScreen());
-    },
-    lens_delta: (args) => {
-      var key = String((args && args["switch"]) || "");
-      if (WM_SWITCHES.indexOf(key) < 0 || !Object.prototype.hasOwnProperty.call(counterfactuals, key)) {
-        return wmErr("Unknown switch " + key + ". Try one of: " + WM_SWITCHES.join(", ") + ".");
-      }
-      if (!data) return wmErr("Nothing is on screen yet. Call lens_scan first.");
-      var on = args ? args.on : undefined;
-      counterfactuals[key] = on === true || on === false ? on : !counterfactuals[key];
-      syncUrl(true);
-      renderMachine();
-      return wmOk(wmScreen());
-    },
-  });
+        selectPane(view, tab);
+        starter();
+        var pending = {
+          reader: () => {
+            return readerBusy;
+          },
+          wire: () => {
+            return wireBusy;
+          },
+          tools: () => {
+            return toolsBusy;
+          },
+          nlweb: () => {
+            return nlwebBusy;
+          },
+          markdown: () => {
+            return markdownBusy;
+          },
+        }[tab];
+        return wmSettle(pending, 90000).then(() => {
+          var got = { reader: readerData, wire: wireData, tools: toolsData, nlweb: nlwebData, markdown: markdownData }[tab];
+          if (!got)
+            return wmErr("The " + tab + " pane came back empty. Lens reported: " + (statusBar.textContent || "no reason given").replace(/\s+/g, " ").trim());
+          return wmOk({ screen: wmScreen(), tab: tab, result: got });
+        });
+      },
+      lens_read_screen: () => {
+        return wmOk(wmScreen());
+      },
+      lens_delta: (args) => {
+        var key = String((args && args["switch"]) || "");
+        if (WM_SWITCHES.indexOf(key) < 0 || !Object.prototype.hasOwnProperty.call(counterfactuals, key)) {
+          return wmErr("Unknown switch " + key + ". Try one of: " + WM_SWITCHES.join(", ") + ".");
+        }
+        if (!data) return wmErr("Nothing is on screen yet. Call lens_scan first.");
+        var on = args ? args.on : undefined;
+        counterfactuals[key] = on === true || on === false ? on : !counterfactuals[key];
+        syncUrl(true);
+        renderMachine();
+        return wmOk(wmScreen());
+      },
+    });
+  };
 })();

@@ -50,10 +50,10 @@ test("every extracted ES module island is registered as a module and hashed befo
   }
 });
 
-test("lens.js prefetches every island in the shape the build rewrites, above the WebMCP return", () => {
+test("lens.js prefetches every island in the shape the build rewrites, outside WebMCP wiring", () => {
   const client = readFileSync("./src/client/lens.ts", "utf8");
-  const bail = client.indexOf("if (!wmBridge) return;");
-  assert.ok(bail > 0, "the WebMCP early return is where this test reads it");
+  const webmcp = client.indexOf("connectWebMcpImpl =");
+  assert.ok(webmcp > 0, "the WebMCP wiring boundary is where this test reads it");
   for (const file of ["lens-panels.js", "lens-readiness.js", "lens-delta.js", "lens-vs.js"]) {
     const asset = CLIENT_ASSETS.find((a) => a.file === file);
     assert.ok(asset, `${file} is registered`);
@@ -62,7 +62,7 @@ test("lens.js prefetches every island in the shape the build rewrites, above the
     const [[pattern]] = loaderRewrites(asset, fetchLoader, `/a/${file}`);
     const at = client.search(pattern);
     assert.ok(at > 0, `lens.ts prefetches ${file} with a literal the build rewrites`);
-    assert.ok(at < bail, `the ${file} prefetch runs before the WebMCP early return`);
+    assert.ok(at < webmcp, `the ${file} prefetch runs before the WebMCP wiring`);
   }
 });
 

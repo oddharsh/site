@@ -167,9 +167,9 @@ test("a cold Lens document loads its page tools when WebMCP is available", () =>
 
 test("the early definitions and lazy Lens handlers stay one-to-one", () => {
   const start = LENS.indexOf("wmBridge.installHandlers({");
-  const end = LENS.indexOf("\n  });", start);
+  const end = LENS.indexOf("\n    });", start);
   assert.ok(start > 0 && end > start, "could not find the Lens page-handler boundary");
-  const handlers = [...LENS.slice(start, end).matchAll(/^\s{4}([a-z0-9_]+): (?:function|\([a-z, ]*\) =>)/gm)].map((m) => m[1]);
+  const handlers = [...LENS.slice(start, end).matchAll(/^\s{6}([a-z0-9_]+): (?:function|\([a-z, ]*\) =>)/gm)].map((m) => m[1]);
   assert.deepEqual(handlers, pageToolNames(), "every early page-tool definition needs exactly one closure-backed handler, in the same order");
 });
 
@@ -499,24 +499,15 @@ const BUDGET = { name: 30, description: 500, parameter: 150 };
 type Registered = { name: string; description: string; inputSchema?: { properties?: Record<string, { description?: string }> } };
 
 async function lensPageTools() {
-  // lens-webmcp.ts publishes its handoff on window at module load.
-  const had = Object.prototype.hasOwnProperty.call(globalThis, "window");
-  const previous = (globalThis as any).window;
-  (globalThis as any).window = {};
-  try {
-    const lens = await import(new URL("../../client/lens-webmcp.ts", import.meta.url).href);
-    // /lens renders one tab per LENS_TAB_LABELS key, and lens_show lists them
-    // all in its description, so the full set is the longest it gets.
-    const src = readFileSync("./src/worker/lens.ts", "utf8");
-    const start = src.indexOf("const LENS_TAB_LABELS = {");
-    const body = src.slice(start, src.indexOf("\n};", start));
-    const tabs = [...body.matchAll(/^  ([a-z]+): "/gm)].map((m) => m[1]);
-    assert.ok(tabs.length >= 10, `expected at least 10 Lens tabs in LENS_TAB_LABELS, found ${tabs.length}`);
-    return lens.pageTools(tabs);
-  } finally {
-    if (had) (globalThis as any).window = previous;
-    else delete (globalThis as any).window;
-  }
+  const lens = await import(new URL("../../client/lens-webmcp.ts", import.meta.url).href);
+  // /lens renders one tab per LENS_TAB_LABELS key, and lens_show lists them
+  // all in its description, so the full set is the longest it gets.
+  const src = readFileSync("./src/worker/lens.ts", "utf8");
+  const start = src.indexOf("const LENS_TAB_LABELS = {");
+  const body = src.slice(start, src.indexOf("\n};", start));
+  const tabs = [...body.matchAll(/^  ([a-z]+): "/gm)].map((m) => m[1]);
+  assert.ok(tabs.length >= 10, `expected at least 10 Lens tabs in LENS_TAB_LABELS, found ${tabs.length}`);
+  return lens.pageTools(tabs);
 }
 
 function overBudget(tools: Registered[]): string[] {
