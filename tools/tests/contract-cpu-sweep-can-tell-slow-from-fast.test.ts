@@ -58,9 +58,19 @@ const row = (report, route) => report.rows.find((r) => r.route === route);
 // The one live sweep the budget verdicts share, at this model's factor of 1 with
 // no allowlist, so /spin is re-sampled and the rest are not.
 let live;
-const recording = () => (live ??= sweep("/spin,/still,/digest,/copy", atFactor(1)));
-const replay = (budget, ...flags) => sweep({ replay: recording().report }, budget, ...flags);
-const replayIn = (env, budget, ...flags) => sweepIn(env, { replay: recording().report }, budget, ...flags);
+const recording = () => (live ??= sweep("/spin,/still,/copy", atFactor(1)));
+// Budget-verdict replays pin the control samples to a quiet floor so parallel
+// test workers contending on CI's 4 cores can't push the recorded /robots.txt
+// IQR over FLOOR_MAX_MS and flip unrelated --gate tests to inconclusive. The
+// verbatim replay test below still replays recording().report untouched, and
+// the noisy-runner test exercises the high-IQR branch explicitly.
+const withControl = (samples: number[]) => {
+  const report = recording().report;
+  return { ...report, control: { ...report.control, samples } };
+};
+const quiet = () => withControl(Array.from({ length: recording().report.control.samples.length }, () => recording().report.control.median));
+const replay = (budget, ...flags) => sweep({ replay: quiet() }, budget, ...flags);
+const replayIn = (env, budget, ...flags) => sweepIn(env, { replay: quiet() }, budget, ...flags);
 
 test("a 12 ms route reads over the gate, and report mode still passes", () => {
   const { code, report } = recording();
@@ -77,10 +87,11 @@ test("a 12 ms route reads over the gate, and report mode still passes", () => {
 // fewer re-samples than this budget asks for, would make every test after this
 // one prove the replay rather than the gate.
 test("a replay against the run's own budget reproduces its report, and refuses a budget that wants samples it never took", () => {
-  const again = replay(atFactor(1));
+  const raw = recording().report;
+  const again = sweep({ replay: raw }, atFactor(1));
   assert.equal(again.code, 0);
-  assert.deepEqual(again.report, recording().report);
-  const short = replay(atFactor(1, { "/still": { ceilingMs: 0.01, why: "a ceiling /still is near" } }));
+  assert.deepEqual(again.report, raw);
+  const short = sweep({ replay: raw }, atFactor(1, { "/still": { ceilingMs: 0.01, why: "a ceiling /still is near" } }));
   assert.equal(short.code, 2, "/still was screened once, and this ceiling would re-sample it");
   assert.match(short.stderr, /re-samples \/still, which .* took once/);
 });
@@ -113,7 +124,7 @@ test("this CPU model's factor scales every reading, and an unknown allowlist ent
 test("--gate fails on a budgeted route that answers 5xx, and doesn't call its entry stale", () => {
   const budget = atFactor(1, { "/still": { ceilingMs: 100, why: "the fixture's still" }, "/spin": { ceilingMs: 1000, why: "the fixture's spin" } });
   const answering = (status: number) => {
-    const { report } = recording();
+    const report = quiet();
     const rows = report.rows.map((r) => (r.route === "/still" ? { ...r, status } : r));
     return sweepIn({ GITHUB_ACTIONS: "true" }, { replay: { ...report, rows } }, budget, "--gate");
   };
@@ -132,6 +143,19 @@ test("--gate judges nothing on a CPU model with no factor, and says so", () => {
   assert.ok(row(report, "/spin").ms > report.gateMs, "the raw reading is still over 8 ms");
   assert.equal(code, 0, "a reading in an unknown model's milliseconds can't fail the gate");
   assert.match(stdout, /^::warning title=CPU per route::--gate judged nothing: config\/cpu-budget\.json has no factor for /m);
+});
+
+test("--gate judges nothing on a noisy runner whose control spread exceeds the floor, and says so", () => {
+  // IQR over FLOOR_MAX_MS (1 ms): 9 samples with Q3 - Q1 = 2.5 - 0.5 = 2.0 ms.
+  const noisy = sweepIn({ GITHUB_ACTIONS: "true" }, { replay: withControl([0.5, 0.5, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5]) }, atFactor(1), "--gate");
+  assert.equal(noisy.report.inconclusive, true);
+  assert.ok(noisy.report.control.iqr > 1, `control IQR read ${noisy.report.control.iqr} ms`);
+  assert.ok(row(noisy.report, "/spin").ms > noisy.report.gateMs, "the slow reading is still over 8 ms");
+  assert.equal(noisy.code, 0, "a noisy runner can't fail the gate");
+  assert.match(
+    noisy.stdout,
+    /^::warning title=CPU per route::--gate judged nothing, because the run was inconclusive: the control's spread was [\d.]+ ms \(over 1\)$/m,
+  );
 });
 
 // A factor fits a model's usual runner. One runner, slow all over, failed six
@@ -212,9 +236,12 @@ test("a route's first date format is cheap in a warm process, and --cold-icu sho
 // warmed run, still reads over the gate. A ratio, since CI reads about 2.5x a
 // laptop's raw ms: on an M3 Max cold read 2.27 to 3.91 ms and warm 0.29 to 0.67
 // (2026-11-20), and without the warm-up the two are the same reading.
+// Give both sweeps a tight ceiling so a single noisy sample between 1.5 and 6 ms
+// is confirmed with a 5-sample median instead of failing the 2x ratio (same root
+// cause as /icu in #2483).
 test("a route's first SHA-256 is cheap after the platform warm-up, and --cold-platform shows the cold one", () => {
-  const warm = row(recording().report, "/digest"),
-    cold = row(sweep("/digest", UNCALIBRATED, "--cold-platform").report, "/digest");
+  const warm = row(sweep("/digest", atFactor(1, { "/digest": { ceilingMs: 2, why: "platform is already warm" } })).report, "/digest"),
+    cold = row(sweep("/digest", atFactor(1, { "/digest": { ceilingMs: 2, why: "confirm cold platform cost" } }), "--cold-platform").report, "/digest");
   assert.ok(cold.ms > 2 * warm.ms, `/digest read ${cold.ms} ms cold and ${warm.ms} ms warmed, so the warm-up proves nothing`);
   assert.ok(row(recording().report, "/spin").ms > recording().report.gateMs, "the warm-up hid a slow route");
 });
