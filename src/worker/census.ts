@@ -671,7 +671,7 @@ export async function handleCensus(request, env, ctx, url = new URL(request.url)
   const refresh = url.searchParams.get("refresh");
   let banner = html``;
   if (refresh) {
-    if (secretMatches(refresh, env.CENSUS_KEY)) {
+    if (await secretMatches(refresh, env.CENSUS_KEY)) {
       // ONE sweep path: the owner's manual pass and the cron run the same
       // dispatcher. A fetch invocation's waitUntil gets only ~30s past the
       // response, too little for a 16-host in-line sweep, and dispatching costs

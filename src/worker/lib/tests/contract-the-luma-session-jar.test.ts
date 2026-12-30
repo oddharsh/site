@@ -242,17 +242,17 @@ test("the cron batches upcoming and past roster selection into one D1 call", asy
 // cronSerendipity dispatches enrichment on its own tick (dispatchEnrich).
 // These pin that automatic tier.
 
-test("the admin gate takes the secret from a header as well as the query string", () => {
+test("the admin gate takes the secret from a header as well as the query string", async () => {
   const env = { SYNC_SECRET: "s3cret" };
   const req = (url, headers?: any) => new Request(url, { headers: headers || {} });
-  assert.equal(adminRefusal(req("https://x/serendipity/enrich?key=s3cret"), env), null, "query form still works");
-  assert.equal(adminRefusal(req("https://x/serendipity/enrich", { "x-sync-key": "s3cret" }), env), null, "header form works");
-  assert.equal(adminRefusal(req("https://x/serendipity/enrich?key=nope"), env)?.status, 403);
-  assert.equal(adminRefusal(req("https://x/serendipity/enrich", { "x-sync-key": "nope" }), env)?.status, 403);
-  assert.equal(adminRefusal(req("https://x/serendipity/enrich"), env)?.status, 403, "no secret at all is refused");
+  assert.equal(await adminRefusal(req("https://x/serendipity/enrich?key=s3cret"), env), null, "query form still works");
+  assert.equal(await adminRefusal(req("https://x/serendipity/enrich", { "x-sync-key": "s3cret" }), env), null, "header form works");
+  assert.equal((await adminRefusal(req("https://x/serendipity/enrich?key=nope"), env))?.status, 403);
+  assert.equal((await adminRefusal(req("https://x/serendipity/enrich", { "x-sync-key": "nope" }), env))?.status, 403);
+  assert.equal((await adminRefusal(req("https://x/serendipity/enrich"), env))?.status, 403, "no secret at all is refused");
   // an unset SYNC_SECRET must never make the gate permissive
-  assert.equal(adminRefusal(req("https://x/serendipity/enrich?key=undefined"), {})?.status, 403);
-  assert.equal(adminRefusal(req("https://x/serendipity/enrich"), {})?.status, 403);
+  assert.equal((await adminRefusal(req("https://x/serendipity/enrich?key=undefined"), {}))?.status, 403);
+  assert.equal((await adminRefusal(req("https://x/serendipity/enrich"), {}))?.status, 403);
 });
 
 test("the enrich batch limit clamps, defaults, and refuses garbage", () => {

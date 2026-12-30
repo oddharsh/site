@@ -554,7 +554,7 @@ async function loadRnTracksInner(request, env, ctx, s) {
   const cacheKey = `tracks:${playlistId}`;
 
   // optional bust: drop the value, whose metadata carries the freshness stamp.
-  if (isOwnerBust(request, env)) {
+  if (await isOwnerBust(request, env)) {
     s.setAttribute("rn.busted", true);
     await span("rn.tracks.bust", () => deleteSWRKV(env, cacheKey));
   }
@@ -1323,7 +1323,7 @@ export async function scrapeSpotifyEmbed(kindAndId, env) {
 export async function handleRnAdmin(request, env, _ctx?, url = new URL(request.url)) {
   const secret = url.searchParams.get("secret") || "";
 
-  if (!secretMatches(secret, env.RN_BUST_SECRET)) {
+  if (!(await secretMatches(secret, env.RN_BUST_SECRET))) {
     return setPage(403, "denied", "wrong secret. check the bookmark.");
   }
 
@@ -1367,7 +1367,7 @@ export async function handleRnSet(request, env, _ctx?, url = new URL(request.url
   const secret = params.get("secret") || "";
   const target = params.get("url") || "";
 
-  if (!secretMatches(secret, env.RN_BUST_SECRET)) {
+  if (!(await secretMatches(secret, env.RN_BUST_SECRET))) {
     return setPage(403, "denied", "wrong secret. check the bookmark.");
   }
 

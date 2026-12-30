@@ -269,12 +269,21 @@ export function forMethod(request: Request, res: Response): Response {
   return new Response(null, { status: res.status, headers: new Headers(res.headers) });
 }
 
-// constant-time string compare so we don't leak the secret via timing.
-export function timingSafeEqual(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+const ENCODER = new TextEncoder();
+
+// Constant-time string compare via an ephemeral per-isolate HMAC-SHA-256 key.
+// Using standard WebCrypto sign + verify runs native BoringSSL/OpenSSL
+// constant-time comparison across workerd, Bun, and Node with zero node:*
+// imports, hides secret length by always comparing 32-byte MACs, and caches
+// only the resolved CryptoKey (never an in-flight Promise across requests).
+let timingKey: CryptoKey | undefined;
+export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
+  const key = (timingKey ??= await crypto.subtle.importKey("raw", crypto.getRandomValues(new Uint8Array(32)), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+    "verify",
+  ]));
+  const sig = await crypto.subtle.sign("HMAC", key, ENCODER.encode(b));
+  return crypto.subtle.verify("HMAC", key, sig, ENCODER.encode(a));
 }
 
 // The one gate for an owner secret arriving in a request: a query parameter, a
@@ -282,7 +291,7 @@ export function timingSafeEqual(a: string, b: string) {
 // missing binding can never match a missing parameter, and it compares in
 // constant time. Every owner gate calls this one function, so the rule lives
 // in code; when it lived in a comment, 6 of 10 owner checks compared with `===`.
-export function secretMatches(supplied: string | null | undefined, secret: string | undefined): boolean {
+export async function secretMatches(supplied: string | null | undefined, secret: string | undefined): Promise<boolean> {
   if (!secret || supplied == null) return false;
   return timingSafeEqual(supplied, secret);
 }
@@ -290,7 +299,7 @@ export function secretMatches(supplied: string | null | undefined, secret: strin
 // The owner's refresh: `?bust=<RN_BUST_SECRET>` on /rn, /around and /reading
 // makes that request drop its cache and fetch fresh. One spelling of the
 // parameter and the secret it is checked against, for every page that takes it.
-export function isOwnerBust(request: Request, env: { RN_BUST_SECRET?: string }): boolean {
+export function isOwnerBust(request: Request, env: { RN_BUST_SECRET?: string }): Promise<boolean> {
   return secretMatches(new URL(request.url).searchParams.get("bust"), env.RN_BUST_SECRET);
 }
 
