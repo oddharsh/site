@@ -453,10 +453,10 @@ describe("book → approve / decline lifecycle", () => {
   // The venue is a SECOND axis from the status, and these pin both directions
   // of that: set it before approval and it rides the invite silently, set it
   // after and it rewrites the entry the guest already holds.
-  // atob alone hands back latin-1 bytes, so an accented venue ("Devoción")
-  // reads as mojibake and an assertion about it fails on the TEST rather than
-  // on the code. email.test.js keeps the same helper for the same reason.
-  const icsOf = (call) => new TextDecoder().decode(Uint8Array.from(atob(call.body.attachments[0].content), (c) => c.charCodeAt(0)));
+  // Decode as UTF-8 bytes directly so an accented venue ("Devoción") never
+  // round-trips through latin-1 mojibake. email.test.ts keeps the same helper.
+  const utf8 = new TextDecoder();
+  const icsOf = (call) => utf8.decode(Uint8Array.fromBase64(call.body.attachments[0].content));
   const locSig = (id) => sign(`${id}|location`, SECRET);
   const postLoc = async (id, sig, location) =>
     dispatch("/location", {
