@@ -22,7 +22,7 @@
 // Pure and node-safe: fetch is injected, nothing reads repo globals, so it can
 // leave this repository the way timbrado and halflight did.
 
-import { createHash } from "node:crypto";
+import { createHash, hash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 
@@ -101,7 +101,7 @@ export function canonicalUrl(rel: string): string {
 
 // ── making one ───────────────────────────────────────────────────────────────
 
-export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+export const sha256 = (bytes: Uint8Array): string => hash("sha256", bytes, "hex");
 
 function walk(root: string, dir = root, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

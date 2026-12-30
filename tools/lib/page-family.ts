@@ -34,7 +34,7 @@
 
 import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { brotliCompressSync, brotliDecompressSync, constants as zc } from "node:zlib";
 import { zstdCompressDictionaryBatch } from "./zstd-batch.ts";
 import { familyDictionaryName, parseFamilyDictionary } from "../../src/worker/lib/dictionary-names.ts";
@@ -54,7 +54,7 @@ export const FAMILY_DRIFT = 0.1;
 // A zstd --train artifact opens with this magic; RFC 9842 needs RAW bytes.
 const ZSTD_DICT_MAGIC = 0xec30a437;
 
-export const hash8 = (buf: Uint8Array) => createHash("sha256").update(buf).digest("hex").slice(0, 8);
+export const hash8 = (buf: Uint8Array) => hash("sha256", buf, "hex").slice(0, 8);
 // Committed brotli'd, so its name is the served dictionary's name plus `.br`.
 export const familyFileName = (bytes: Uint8Array) => `${familyDictionaryName(hash8(bytes))}.br`;
 const committedHash8 = (name: string) => (name.endsWith(".br") ? parseFamilyDictionary(name.slice(0, -3)) : null);

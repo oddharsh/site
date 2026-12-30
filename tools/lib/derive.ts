@@ -58,7 +58,7 @@
 // declaration file is data. This is meant to be liftable into any repository that
 // commits derived artifacts, which is most of them.
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -148,7 +148,7 @@ export type Lock = Record<string, string>;
 
 const HASH = "sha256";
 
-export const hashBytes = (bytes: Buffer | string): string => createHash(HASH).update(bytes).digest("hex");
+export const hashBytes = (bytes: Buffer | string): string => hash(HASH, bytes, "hex");
 
 export const keeps = (spec: InputSpec, rel: string): boolean => {
   if (spec.include?.length && !spec.include.some((ext) => rel.endsWith(ext))) return false;

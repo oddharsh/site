@@ -21,7 +21,7 @@
 //
 // Pure apart from readTree, which reads the files it is pointed at.
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { matchCrawler, text } from "../../src/worker/ledger.ts";
@@ -236,7 +236,7 @@ export type Tree = {
 };
 
 const sizeOf = (path: string): number | null => (existsSync(path) ? statSync(path).size : null);
-const sha256 = (bytes: Uint8Array): string => tagOfDigest(new Uint8Array(createHash("sha256").update(bytes).digest()));
+const sha256 = (bytes: Uint8Array): string => tagOfDigest(new Uint8Array(hash("sha256", bytes, "buffer")));
 
 /** The route's static file, with the same two candidates serveStaticPage
  *  tries (lib/dictionary-names.ts, pageDeltaPaths). null for a route the

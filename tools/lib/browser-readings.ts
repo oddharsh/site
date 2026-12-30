@@ -1,6 +1,6 @@
 // browser-readings.ts: readings both browser checks take from a live page.
 import type { Page } from "playwright-core";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 
 /** Every scroller wider than its box, with the leaf elements that stick out. */
 export const overflows = (page: Page) =>
@@ -95,8 +95,8 @@ export function inlineScriptsAgainstPolicy(policy: string, html: string): string
   for (const [, attrs, body] of html.matchAll(/<script(?![^>]*\ssrc=)([^>]*)>([\s\S]*?)<\/script>/gi)) {
     const type = /\stype=["']?([^"'\s>]+)/i.exec(attrs)?.[1].toLowerCase();
     if (type && /json/.test(type)) continue;
-    const hash = `sha256-${createHash("sha256").update(body).digest("base64")}`;
-    found.push(`${hash} ${listed.has(hash) ? "listed" : "MISSING"}`);
+    const digest = `sha256-${hash("sha256", body, "base64")}`;
+    found.push(`${digest} ${listed.has(digest) ? "listed" : "MISSING"}`);
   }
   return found;
 }

@@ -94,11 +94,13 @@ async function ensureTable(db) {
   ensured.add(db);
 }
 
+const ENCODER = new TextEncoder();
+
 // A mention is identified by (source, target), so a re-send updates the existing
 // row instead of minting a duplicate. Deterministic id keeps the signed
 // approve/decline links stable across re-sends of the same pair.
 async function mentionId(source, target) {
-  const data = new TextEncoder().encode(`${source}|${target}`);
+  const data = ENCODER.encode(`${source}|${target}`);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return new Uint8Array(digest).subarray(0, 12).toHex();
 }

@@ -1,6 +1,6 @@
 // context.ts — shared build I/O, compression caches, HTML inline transforms,
 // client-edge helpers, and authored/config scanners for tools/build.ts.
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -43,7 +43,7 @@ export function compressQ11(bytes: Buffer): Promise<Buffer> {
 }
 
 export function digestFile(path: string): string {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
+  return hash("sha256", readFileSync(path), "hex");
 }
 
 export function toolVersion(pkg: string): string {
@@ -63,7 +63,7 @@ export function createEncoders(cache: BuildCache, runtime: string) {
   // build cache. Every hit decodes against the final staged bytes.
   const frames = transport(readFileSync(new URL("../../config/shave.pack", import.meta.url)));
   const Q11 = {
-    name: `brotli ${frames.version} ${createHash("sha256").update(compressQ11.toString()).digest("hex")} ${runtime}`,
+    name: `brotli ${frames.version} ${hash("sha256", compressQ11.toString(), "hex")} ${runtime}`,
     keyOf: (bytes: Buffer) => [bytes],
     verify: (bytes: Buffer, out: Buffer) => brotliDecompressSync(out).equals(bytes),
     encode: async ([bytes]: Buffer[]) => [frames.twin(bytes) ?? (await compressQ11(bytes))],
@@ -78,7 +78,7 @@ export function createEncoders(cache: BuildCache, runtime: string) {
   const digests = new WeakMap<Uint8Array, string>();
   const digestOf = (bytes: Uint8Array): string => {
     let d = digests.get(bytes);
-    if (!d) digests.set(bytes, (d = createHash("sha256").update(bytes).digest("hex")));
+    if (!d) digests.set(bytes, (d = hash("sha256", bytes, "hex")));
     return d;
   };
 

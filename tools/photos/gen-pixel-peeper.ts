@@ -64,7 +64,7 @@
 // script's output, not the Python's: crop selection depends on the scorer's
 // exact arithmetic, and reproducing Pillow's bytes was never the goal.
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1500,7 +1500,7 @@ function stageTiles(trials: Trial[]): Map<string, Buffer> {
   for (const t of trials) {
     for (const o of t.options) {
       const data = fs.readFileSync(o.path);
-      const name = `${createHash("sha256").update(data).digest("hex").slice(0, 12)}${path.extname(o.path)}`;
+      const name = `${hash("sha256", data, "hex").slice(0, 12)}${path.extname(o.path)}`;
       staged.set(name, data);
       o.src = `/pixel-peeper/tiles/${name}`;
       delete (o as Partial<Option>).path;

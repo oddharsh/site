@@ -1,6 +1,6 @@
 // compress.ts — shell asset brotli q11 + dcz deltas (7), page brotli q11 + family &
 // per-page dcz deltas (8), JSON/XML compaction, and static text asset q11 twins.
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { brotliDecompressSync } from "node:zlib";
 import { minifyJson, minifyXml } from "spokeshave/shave";
@@ -355,7 +355,7 @@ export async function compactStagedData(out: string, io: BuildIO): Promise<void>
         const collection = rel === "images/metadata.json";
         if (collection || /^images\/meta\/[^/]+\.json$/.test(rel)) {
           const plans: Record<string, Move> = photoFields;
-          const move = plans[createHash("sha256").update(compact).digest("hex")];
+          const move = plans[hash("sha256", compact, "hex")];
           if (move && move.collection === collection) {
             compact = moveField(compact, move);
             reordered = true;

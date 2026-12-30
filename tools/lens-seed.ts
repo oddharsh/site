@@ -38,7 +38,7 @@
 // day and not a week: a stale local capture outliving the outage it covered is
 // the failure mode to avoid.
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -83,7 +83,7 @@ const KV_MAX = 20_000_000; // LENS_KV_MAX, src/worker/lens-pipeline.ts
 // runs to tens of thousands, which serves nobody inside a <pre>.
 const AX_NODE_MAX = 4_000;
 
-const sha256 = (s) => createHash("sha256").update(s, "utf8").digest("hex");
+const sha256 = (s) => hash("sha256", s, "hex");
 const short = (u) => u.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`);
 

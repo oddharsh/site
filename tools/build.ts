@@ -14,7 +14,7 @@
 // THIS BUILD REQUIRES BUN: lib/link-integrity.ts and lib/csp-scan.ts parse with
 // HTMLRewriter (available in Bun and workerd, not Node).
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
@@ -127,7 +127,7 @@ await Promise.all([
   mkdir(`${OUT}/serendipity`, { recursive: true }),
 ]);
 
-const eraserSource = createHash("sha256").update(readFileSync("tools/lib/browser-source.ts")).digest("hex");
+const eraserSource = hash("sha256", readFileSync("tools/lib/browser-source.ts"), "hex");
 const ERASE = `browser-source ${eraserSource} ${eraserIdentity()}`;
 const erase = async (sources: ReadonlyMap<string, string>): Promise<Map<string, string>> => {
   const islands = [...sources];

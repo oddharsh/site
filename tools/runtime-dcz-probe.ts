@@ -25,7 +25,7 @@
 // body has to arrive undecoded, and fetch decodes what it recognises.
 
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DCZ_HEADER_BYTES } from "../src/worker/lib/dictionary-names.ts";
 import { SITE_MANIFEST, parseSurfaces } from "./lib/site-surfaces.ts";
@@ -82,7 +82,7 @@ const home = spawnSync("curl", ["-sI", ORIGIN + "/"]).stdout.toString();
 const dictPath = home.match(/<(\/a\/page-family\.[0-9a-f]+\.dict)>; rel="compression-dictionary"/)?.[1];
 if (!dictPath) throw new Error("the homepage names no family dictionary");
 const dict = curl(dictPath, []).body;
-const available = `Available-Dictionary: :${createHash("sha256").update(dict).digest("base64")}:`;
+const available = `Available-Dictionary: :${hash("sha256", dict, "base64")}:`;
 const asDocument = ["Sec-Fetch-Dest: document", "Accept: text/html"];
 
 const delta: string[] = [];

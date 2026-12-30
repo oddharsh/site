@@ -19,7 +19,7 @@
 // does anything published from a workstation: BUILD_COMMAND
 // (tools/lib/site-config.ts) sets BUILD_CACHE=0. No published byte comes from an entry.
 
-import { createHash } from "node:crypto";
+import { createHash, hash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
@@ -222,7 +222,7 @@ export function buildCache({ dir = BUILD_CACHE_DIR, enabled }: { dir?: string; e
         const file = readFileSync(path, "utf8");
         const cut = file.indexOf("\n");
         const text = file.slice(cut + 1);
-        if (cut === 64 && file.slice(0, 64) === createHash("sha256").update(text).digest("hex")) {
+        if (cut === 64 && file.slice(0, 64) === hash("sha256", text, "hex")) {
           hits++;
           memos.set(key, text);
           used.add(key);
@@ -241,7 +241,7 @@ export function buildCache({ dir = BUILD_CACHE_DIR, enabled }: { dir?: string; e
       mkdirSync(dir, { recursive: true });
       used.add(key);
       const tmp = `${dir}/${key}.${process.pid}.${writes++}.tmp`;
-      writeFileSync(tmp, `${createHash("sha256").update(text).digest("hex")}\n${text}`);
+      writeFileSync(tmp, `${hash("sha256", text, "hex")}\n${text}`);
       renameSync(tmp, `${dir}/${key}`);
     }
   }

@@ -3,7 +3,7 @@
 // 5e mints class names from the shipped scripts, so two builds with different
 // picks serve different class names on every page. Only a `--classes` record
 // reads those names back to the authored ones; without it, every page differs.
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 
 /** Written beside a record's page files. Not `.json`, since `diff` reads every `.json` there as a page. */
 export const RECORD_META = "record.meta";
@@ -12,7 +12,7 @@ export type RecordMeta = { classes: boolean; classMap: string | null };
 
 /** `classMapText` is .build/class-names.json as the record read it, or null when the build had none. */
 export function recordMeta(classes: boolean, classMapText: string | null): RecordMeta {
-  const classMap = classMapText === null ? null : createHash("sha256").update(classMapText).digest("hex").slice(0, 16);
+  const classMap = classMapText === null ? null : hash("sha256", classMapText, "hex").slice(0, 16);
   return { classes, classMap };
 }
 

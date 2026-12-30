@@ -35,7 +35,7 @@
 // cannot read the labels. Use it by default when posting anywhere but localhost.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { asRecord } from "../../src/worker/lib/parse.ts";
 
 const run = promisify(execFile);
@@ -47,7 +47,7 @@ const valueOf = (flag, fallback) => {
 };
 
 const ANON = has("--anonymize");
-const label = (name) => (ANON ? `#${createHash("sha256").update(name).digest("hex").slice(0, 6)}` : name);
+const label = (name) => (ANON ? `#${hash("sha256", name, "hex").slice(0, 6)}` : name);
 
 const dbm = (text) => {
   const m = /(-?\d+)\s*dBm/.exec(String(text || ""));

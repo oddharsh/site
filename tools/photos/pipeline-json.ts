@@ -243,7 +243,7 @@ const hashedName = (stem: string, [, suffix, ext]: (typeof TIERS)[number], h: st
  *  the lines the heredoc printed, in its order. See hash-thumbnails.sh for why
  *  each half exists; this is the mechanism, kept statement for statement. */
 export function hashTiers(srcDir: string, outDir: string, mapPath: string): string[] {
-  const h8 = (file: string) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 8);
+  const h8 = (file: string) => crypto.hash("sha256", fs.readFileSync(file), "hex").slice(0, 8);
   const stems = [
     ...new Set(
       fs

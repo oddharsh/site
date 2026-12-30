@@ -13,14 +13,14 @@
 //   SSR     blocked: workerd's zstd ignores `dictionary`; revisit via scratchpad spike
 import { readdir, readFile } from "node:fs/promises";
 import { brotliDecompressSync } from "node:zlib";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { PAGE_FAMILY_MATCH } from "../src/worker/lib/assets.ts";
 import { FAMILY_DICT_DIR, readCommittedFamily } from "./lib/page-family.ts";
 import type { CommittedFamily } from "./lib/page-family.ts";
 import { SHELL_DISCOVERY_ROOTS, shellAssetRefs } from "./lib/shell-roots.ts";
 import { parseFamilyDictionary, parseShellAsset } from "../src/worker/lib/dictionary-names.ts";
 
-const b64 = (buf) => `:${createHash("sha256").update(buf).digest("base64")}:`;
+const b64 = (buf) => `:${hash("sha256", buf, "base64")}:`;
 const get = (url, dict?, extra: Record<string, string> = {}) => {
   // The header is ABSENT on the control arm rather than empty: an empty
   // `available-dictionary` is a different request from one that never offered a
@@ -445,7 +445,7 @@ const report = (name, ok, detail) => {
     // whole point here. Hash rather than compare lengths: two different deltas could
     // coincide in size, and a collapsed cache key would be an EXACT byte match.
     if (r.headers.get("content-encoding") === "dcz") {
-      deltas.push({ name, sha: createHash("sha256").update(body).digest("hex").slice(0, 12), bytes: body.length });
+      deltas.push({ name, sha: hash("sha256", body, "hex").slice(0, 12), bytes: body.length });
     }
   }
 

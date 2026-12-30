@@ -21,7 +21,7 @@
 // old enough to fail the build ran through it.
 
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
@@ -69,7 +69,7 @@ async function fetchVerified(url: string, integrity?: string): Promise<Buffer> {
   if (!res.ok) throw new Error(`could not download ${url}: HTTP ${res.status}`);
   const bytes = Buffer.from(await res.arrayBuffer());
   if (integrity) {
-    const got = `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
+    const got = `sha512-${hash("sha512", bytes, "base64")}`;
     if (got !== integrity) throw new Error(`${url} does not match the registry's integrity: got ${got}, registry says ${integrity}`);
   }
   return bytes;
@@ -167,7 +167,7 @@ export function hashTree(dir: string) {
     for (const entry of readdirSync(abs, { withFileTypes: true })) {
       const next = join(abs, entry.name);
       if (entry.isDirectory()) walk(next);
-      else if (entry.isFile()) files.set(relative(dir, next), createHash("sha256").update(readFileSync(next)).digest("hex"));
+      else if (entry.isFile()) files.set(relative(dir, next), hash("sha256", readFileSync(next), "hex"));
     }
   };
   walk(dir);
