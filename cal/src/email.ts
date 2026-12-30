@@ -237,6 +237,7 @@ export async function sendDecline(env, booking) {
 export async function resendSend(env, payload) {
   const r = await fetch(RESEND_API, {
     method: "POST",
+    redirect: "error",
     headers: {
       "authorization": `Bearer ${env.RESEND_API_KEY}`,
       "content-type": "application/json",

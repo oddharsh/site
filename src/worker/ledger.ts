@@ -154,6 +154,7 @@ async function viaToken(env: Env, dataset: string, build: AnalyticsQuery): Promi
     const deadline = AbortSignal.timeout(DEADLINE_MS);
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/analytics_engine/sql`, {
       method: "POST",
+      redirect: "error",
       headers: { authorization: "Bearer " + env.ANALYTICS_READ_TOKEN },
       body: sql,
       signal: deadline,
@@ -228,6 +229,7 @@ async function queryBillableUsage(env: Env): Promise<BillableRead> {
   try {
     const deadline = AbortSignal.timeout(8000);
     const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${env.CF_ACCOUNT_ID}/billable-usage` + `?from=${ymd(start)}&to=${ymd(end)}`, {
+      redirect: "error",
       headers: { authorization: "Bearer " + env.BILLING_READ_TOKEN },
       signal: deadline,
     });

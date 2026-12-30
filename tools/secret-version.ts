@@ -31,6 +31,7 @@ export async function patchSecret(
   const url = `${API}/accounts/${CF_ACCOUNT}/workers/workers/${SCRIPT}/versions/latest`;
   const res = await fetch(url, {
     method: "PATCH",
+    redirect: "error",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/merge-patch+json" },
     body: JSON.stringify({
       env: { [change.name]: change.value === null ? null : { type: "secret_text", text: change.value } },

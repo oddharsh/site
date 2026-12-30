@@ -43,7 +43,7 @@ export async function runVision(body: string, { timeoutMs = 90_000 } = {}): Prom
   // Omitted rather than sent empty: an empty `cf-aig-gateway-id` is not the same
   // request as one that names no gateway.
   if (GATEWAY) headers["cf-aig-gateway-id"] = GATEWAY;
-  const response = await fetch(AI_RUN, { method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) });
+  const response = await fetch(AI_RUN, { redirect: "error", method: "POST", headers, body, signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) throw new WorkersAiHttpError(response.status, response.statusText, (await response.text()).slice(0, 160));
   const payload = await response.json();
   return payload?.result?.description || payload?.result?.response || "";

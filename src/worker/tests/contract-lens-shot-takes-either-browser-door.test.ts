@@ -15,7 +15,7 @@ test("a REST-only deployment takes a snapshot, through Chromium", async () => {
   {
     using _fetch = routeFetch({
       "https://api.cloudflare.com/client/v4/accounts/acct/browser-run/screenshot": async (request) => {
-        calls.push({ url: request.url, authorization: request.headers.get("authorization"), body: await request.json() });
+        calls.push({ url: request.url, redirect: request.redirect, authorization: request.headers.get("authorization"), body: await request.json() });
         return new Response(PNG, { headers: { "content-type": "image/png" } });
       },
     });
@@ -25,6 +25,7 @@ test("a REST-only deployment takes a snapshot, through Chromium", async () => {
   }
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /\/acct\/browser-run\/screenshot$/, "the REST screenshot action, with no engine selector");
+  assert.equal(calls[0].redirect, "error");
   assert.equal(calls[0].authorization, "Bearer token");
   assert.equal(calls[0].body.url, "https://example.com/");
 });

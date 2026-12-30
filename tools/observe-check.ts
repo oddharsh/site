@@ -43,6 +43,7 @@ const unreadable = (e: unknown): Reading => ({ kind: "unreadable", reason: redac
 async function post(bearer: string, path: string, body: unknown) {
   const res = await fetch(`${API}${path}`, {
     method: "POST",
+    redirect: "error",
     headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
