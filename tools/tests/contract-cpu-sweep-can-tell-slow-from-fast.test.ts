@@ -8,7 +8,7 @@
 // runner whose routes read off its model it judges nothing either. A ceiling
 // re-fitted from CI runs has to clear the highest of them (gotcha 81).
 //
-// Two live sweeps, and every verdict about a budget is a --replay of the first.
+// Every verdict about a budget is a --replay of the shared live sweep.
 // Ten live sweeps took this file to 43 s of CI's 44 s contract suite
 // (2026-10-19), because each spawns a node process per sample; the verdicts
 // below need the readings, not fresh ones. The first test proves a replay
@@ -58,7 +58,7 @@ const row = (report, route) => report.rows.find((r) => r.route === route);
 // The one live sweep the budget verdicts share, at this model's factor of 1 with
 // no allowlist, so /spin is re-sampled and the rest are not.
 let live;
-const recording = () => (live ??= sweep("/spin,/still,/icu,/digest,/copy", atFactor(1)));
+const recording = () => (live ??= sweep("/spin,/still,/digest,/copy", atFactor(1)));
 const replay = (budget, ...flags) => sweep({ replay: recording().report }, budget, ...flags);
 const replayIn = (env, budget, ...flags) => sweepIn(env, { replay: recording().report }, budget, ...flags);
 
@@ -194,11 +194,14 @@ test("a re-fitted ceiling stays 20% over the highest CI run it was fit on", () =
 });
 
 // The warm-up has to be what makes /icu cheap, so --cold-icu, which skips it,
-// must read it heavy again. Raw milliseconds: this model's factor is 1.
+// must read it heavy again. Give the warm sweep the limit we assert so it
+// confirms near misses with its usual median. The shared 8 ms budget would
+// judge a single reading anywhere between 2 and 6 ms (#2483).
 test("a route's first date format is cheap in a warm process, and --cold-icu shows the cold one", () => {
-  const warm = row(recording().report, "/icu"),
+  const ceilingMs = 2;
+  const warm = row(sweep("/icu", atFactor(1, { "/icu": { ceilingMs, why: "ICU is already warm" } })).report, "/icu"),
     cold = row(sweep("/icu", UNCALIBRATED, "--cold-icu").report, "/icu");
-  assert.ok(warm.ms < 2, `warm process: /icu read ${warm.ms} ms`);
+  assert.ok(warm.ms < ceilingMs, `warm process: /icu read ${warm.ms} ms`);
   assert.ok(cold.ms > 5, `cold process: /icu read ${cold.ms} ms, so the warm-up proves nothing`);
 });
 
