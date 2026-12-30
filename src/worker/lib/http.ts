@@ -208,7 +208,7 @@ export function extractTitle(html) {
 // after the first NAME attribute whose value is nonempty and closed by a quote,
 // and that value may run past the ">".
 export function extractMeta(html, name) {
-  const attr = forwardSearch(new RegExp(`(?:name|property)=["']${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`, "gi"), html);
+  const attr = forwardSearch(new RegExp(`(?:name|property)=["']${RegExp.escape(name)}["']`, "gi"), html);
   const content = forwardSearch(/content=["']/gi, html);
   const lastQuote = Math.max(html.lastIndexOf('"'), html.lastIndexOf("'"));
   const open = /<meta/gi;

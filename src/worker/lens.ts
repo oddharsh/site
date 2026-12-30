@@ -120,7 +120,7 @@ function glossPass(only: readonly string[] | undefined, seen: ReadonlySet<string
     if (seen.has(key) || (only && only.indexOf(key) === -1) || keyOf.has(spelling)) continue;
     keyOf.set(spelling, key);
   }
-  const alternatives = [...keyOf.keys()].map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const alternatives = [...keyOf.keys()].map((s) => RegExp.escape(s));
   pass = alternatives.length ? { re: new RegExp("(^|[^\\w.-])(" + alternatives.join("|") + ")(?!\\w)(?!\\.\\w)"), keyOf } : null;
   GLOSS_PASSES.set(id, pass);
   return pass;

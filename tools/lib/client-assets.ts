@@ -674,7 +674,6 @@ export function hashOrder(assets: readonly ClientAsset[] = CLIENT_ASSETS): Clien
   return order;
 }
 
-const esc = (s: string): string => s.replace(/[\\/.*+?^${}()|[\]]/g, "\\$&");
 const QUOTE = "([\"'`])";
 
 // The literals at least one of which every loaderRewrites() pattern for this
@@ -696,20 +695,20 @@ export function loaderRewrites(a: ClientAsset, loader: Loader, to: string): Arra
       // unquoted form.
       const frag = loader.fragment ? "(#[\\w-]+)" : "";
       return [
-        [new RegExp(`\\b${loader.attr}=(\\\\?")${esc(path)}${frag}\\1`, "g"), `${loader.attr}=$1${to}${loader.fragment ? "$2" : ""}$1`],
-        [new RegExp(`\\b${loader.attr}=${esc(path)}${frag}(?=[\\s/>])`, "g"), `${loader.attr}=${to}${loader.fragment ? "$1" : ""}`],
+        [new RegExp(`\\b${loader.attr}=(\\\\?")${RegExp.escape(path)}${frag}\\1`, "g"), `${loader.attr}=$1${to}${loader.fragment ? "$2" : ""}$1`],
+        [new RegExp(`\\b${loader.attr}=${RegExp.escape(path)}${frag}(?=[\\s/>])`, "g"), `${loader.attr}=${to}${loader.fragment ? "$1" : ""}`],
       ];
     }
     case "import": {
-      const spec = loader.also?.length ? `(?:${[path, ...loader.also].map(esc).join("|")})` : esc(path);
-      return [[new RegExp(`import\\(${QUOTE}${spec}${esc(loader.query ?? "")}\\1\\)`, "g"), `import($1${to}$1)`]];
+      const spec = loader.also?.length ? `(?:${[path, ...loader.also].map(RegExp.escape).join("|")})` : RegExp.escape(path);
+      return [[new RegExp(`import\\(${QUOTE}${spec}${RegExp.escape(loader.query ?? "")}\\1\\)`, "g"), `import($1${to}$1)`]];
     }
     case "string":
-      return [[new RegExp(`${QUOTE}${esc(path)}${esc(loader.query)}\\1`, "g"), `$1${to}$1`]];
+      return [[new RegExp(`${QUOTE}${RegExp.escape(path)}${RegExp.escape(loader.query)}\\1`, "g"), `$1${to}$1`]];
     case "fetch":
-      return [[new RegExp(`fetch\\(${QUOTE}${esc(path)}\\1\\)`, "g"), `fetch($1${to}$1)`]];
+      return [[new RegExp(`fetch\\(${QUOTE}${RegExp.escape(path)}\\1\\)`, "g"), `fetch($1${to}$1)`]];
     case "after": {
-      const spec = loader.also?.length ? `(?:${[path, ...loader.also].map(esc).join("|")})` : esc(path);
+      const spec = loader.also?.length ? `(?:${[path, ...loader.also].map(RegExp.escape).join("|")})` : RegExp.escape(path);
       return [[new RegExp(`(${loader.prefix})${QUOTE}${spec}\\2`, "g"), `$1$2${to}$2`]];
     }
   }

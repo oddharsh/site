@@ -184,7 +184,7 @@ const firstLine = (e: unknown) => {
   return `${lines[0].slice(0, 120)}${blocker ? ` (${blocker.slice(0, 160)})` : ""}`;
 };
 /** Matches a control's whole text as CONTROLS collapsed it. */
-const exactText = (text: string) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll(" ", "\\s+")}\\s*$`);
+const exactText = (text: string) => new RegExp(`^\\s*${text.split(" ").map(RegExp.escape).join("\\s+")}\\s*$`);
 
 async function open(browser: Browser, url: string, path: string, plant?: Plant) {
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, reducedMotion: "reduce", serviceWorkers: "block" });

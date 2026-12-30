@@ -363,7 +363,7 @@ async function main() {
 
     const a = new Set(Object.keys(stable.probes));
     const b = new Set(Object.keys(pre.probes));
-    if (a.size !== b.size || [...a].some((k) => !b.has(k))) {
+    if (a.size !== b.size || !a.isSubsetOf(b)) {
       console.error(`${stable.name} and ${pre.name} disagree on WHICH probes exist, which a page cannot do; the instrument is wrong`);
       emit("instrument", snaps, flips, [], "probe sets differ within a pair");
       process.exit(2);

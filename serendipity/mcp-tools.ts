@@ -681,7 +681,7 @@ export async function mcpCallTool(d, name, args): Promise<McpToolResult> {
     const goingCount = rows.filter((e) => e.user_status === "going").length;
     if (rsvp === "going") rows = rows.filter((e) => e.user_status === "going");
     else if (rsvp === "discovered") rows = rows.filter((e) => e.user_status !== "going");
-    else rows = rows.slice().sort((a, b) => Number(b.user_status === "going") - Number(a.user_status === "going")); // stable: first-class first, date order kept within tier
+    else rows = rows.toSorted((a, b) => Number(b.user_status === "going") - Number(a.user_status === "going")); // stable: first-class first, date order kept within tier
     const total = rows.length;
     const shown = rows.slice(0, limit);
     const counts = await readEventCounts(d, shown);

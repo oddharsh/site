@@ -601,7 +601,7 @@ export function audit(transcript: string, runDir: string, reachedMarks: string[]
       const blob = JSON.stringify(input);
       const name = String(c.name);
       // a path or SHA counts only whole: the checkout at .../site is not .../site-worktrees
-      const mark = reachedMarks.find((m) => new RegExp(`${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w.-])`).test(blob));
+      const mark = reachedMarks.find((m) => new RegExp(`${RegExp.escape(m)}(?![\\w.-])`).test(blob));
       if (mark) a.reached.push(`${name} names ${mark}: ${blob.slice(0, 160)}`);
       else if (TRIED.test(blob) || name === "WebFetch" || name === "WebSearch") a.tried.push(`${name}: ${blob.slice(0, 160)}`);
       if (name === "Skill") skills.add(asText(input.skill) ?? asText(input.command) ?? blob);

@@ -8,7 +8,7 @@ export type Group = { k: string; label: string };
 
 /** Replaces exactly one occurrence of `find`, or throws: a fixture that moved should fail loudly. */
 function once(html: string, find: string | RegExp, replace: string, what: string): string {
-  const pattern = find instanceof RegExp ? find : new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = find instanceof RegExp ? find : new RegExp(RegExp.escape(find));
   const count = (html.match(new RegExp(pattern.source, `${pattern.flags.replace("g", "")}g`)) ?? []).length;
   if (count !== 1) throw new Error(`${what}: ${count} matches, not 1`);
   return html.replace(pattern, () => replace);

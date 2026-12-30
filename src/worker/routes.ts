@@ -520,7 +520,7 @@ export const PER_TOOL_WRITES: ReadonlySet<string> = new Set((EXACT_ROUTES as rea
 // The allowlist's glob as wrangler and build.ts read it: `*` spans slashes, and
 // a row without one matches only itself. Negated rows (`!/x`) are dropped, as
 // every reader here always has: none of them can make a path Worker-first.
-const globRe = (glob: string) => new RegExp("^" + glob.replace(/[\\.+?^${}()|[\]]/g, "\\$&").replace(/\*/g, ".*") + "$");
+const globRe = (glob: string) => new RegExp("^" + glob.split("*").map(RegExp.escape).join(".*") + "$");
 
 /** Does the Worker see `path` first? The one reader of the allowlist's globs:
  *  build.ts, link-integrity and the twin and /coffee tests all ask it here. */

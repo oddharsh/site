@@ -250,7 +250,7 @@ async function clefRanked(env, params, request, lexical): Promise<ClefRanking> {
   const lexAt = (url: string) => lexRank.get(url) ?? Infinity;
   let corpus = await searchCorpusFor(env, params.searched);
   // Past the 255-option ceiling, the lexical matches go first so they survive the cut.
-  if (corpus.length > MAX_OPTIONS) corpus = [...corpus].sort((a, b) => lexAt(a.url) - lexAt(b.url)).slice(0, MAX_OPTIONS);
+  if (corpus.length > MAX_OPTIONS) corpus = corpus.toSorted((a, b) => lexAt(a.url) - lexAt(b.url)).slice(0, MAX_OPTIONS);
   const ranked = await clefRank(env, params.searched, corpus);
   if ("error" in ranked) return { fallback: ranked.error };
   const p = (url: string) => ranked.probabilities.get(url) ?? 0;

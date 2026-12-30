@@ -240,8 +240,8 @@ export function planBumps({
  * behind would force the old version back underneath the bump.
  */
 export function rewriteManifest(text: string, pkg: string, from: string, to: string): string {
-  const key = JSON.stringify(pkg).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-  const val = JSON.stringify(from).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  const key = RegExp.escape(JSON.stringify(pkg));
+  const val = RegExp.escape(JSON.stringify(from));
   return text.replace(new RegExp(`(${key}\\s*:\\s*)${val}`, "g"), `$1${JSON.stringify(to)}`);
 }
 

@@ -132,15 +132,13 @@ export const SUB_MANIFEST_POLICY = [
   },
 ];
 
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 // A claim is an alias followed by a THREE-component version. Two components is
 // prose about a major line ("TypeScript 7.0 ships no stable API"), not a claim.
 // The optional backtick matters: this doc writes package names as `code` far
 // more often than bare, so requiring `name 1.2.3` would silently match nothing
 // for every entry written in the file's own house style. Found the moment the
 // sub-manifest entries were added, where every name is backticked.
-const claimPattern = (prose) => new RegExp(`(?<![\\w-])${escape(prose)}\`?\\s+v?(\\d+\\.\\d+\\.\\d+[\\w.-]*)`, "gi");
+const claimPattern = (prose: string) => new RegExp(`(?<![\\w-])${RegExp.escape(prose)}\`?\\s+v?(\\d+\\.\\d+\\.\\d+[\\w.-]*)`, "gi");
 
 export function findClaims(doc: string, aliases: DocAlias[] = DOC_ALIASES): DocClaim[] {
   const claims: DocClaim[] = [];
@@ -468,5 +466,5 @@ export function planDocPinRewrites({
   for (const e of edits) {
     updated = updated.slice(0, e.start) + e.to + updated.slice(e.start + e.from.length);
   }
-  return { updated, edits: edits.slice().reverse() };
+  return { updated, edits: edits.toReversed() };
 }
