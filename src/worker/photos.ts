@@ -251,7 +251,7 @@ export function derivePhotoPool(index: PhotoIndexMap, hashes: ThumbHashMap) {
   return Object.entries(index || {})
     .flatMap(([stem, p]) => {
       const h = hashes?.[stem];
-      if (!h || !h.a || !h.j || !h.s) {
+      if (!p.full || !h || !h.a || !h.j || !h.s) {
         console.log(`photo pool: skipping ${stem} (no content-hash in hashes.json)`);
         return [];
       }

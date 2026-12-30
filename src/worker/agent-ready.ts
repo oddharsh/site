@@ -1,4 +1,5 @@
 import { COLS, blank, fit, kv, rows, rule, s, table, wrap } from "./lib/tui.ts";
+import type { SpanStyle } from "./lib/tui.ts";
 import { readDoors } from "./lib/doors.ts";
 
 const INNER = COLS - 4;
@@ -75,7 +76,7 @@ export async function agentReadyFrame(target, env, { self = false } = {}) {
 
   // The return is a TUPLE because it is spread into s(text, style); an array
   // type would make the spread a rest-argument error.
-  const mark = (probe): [string, string] => (probe.ok ? ["  open ", "ok"] : probe.unreadable ? ["unread ", "warn"] : ["  shut ", "dim"]);
+  const mark = (probe): [string, SpanStyle] => (probe.ok ? ["  open ", "ok"] : probe.unreadable ? ["unread ", "warn"] : ["  shut ", "dim"]);
   const doorRows = score.checks.map(([label, probe]) => [
     s(...mark(probe)),
     ...fit([s(label)], 22),

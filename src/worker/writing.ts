@@ -246,7 +246,7 @@ export async function renderWritingPost(slug, env) {
   const post = posts.find(function (p) {
     return p.slug === safe;
   });
-  let text = null;
+  let text: string | null = null;
   if (post) {
     try {
       const r = await env.ASSETS.fetch("https://a/writing/" + safe + ".txt");
@@ -355,7 +355,10 @@ export async function renderWritingIndex(env) {
         // annotated rather than inferred — concat() types against the first
         // array, which would otherwise make the glyph mandatory.
         tasks: ([{ href: "/writing/posts.json", label: "Open the post registry", glyph: "{" }] as { href: string; label: string; glyph?: string }[]).concat(
-          twinFor("/writing") ? [{ href: twinFor("/writing"), label: "Read this as Markdown" }] : [],
+          (() => {
+            const twin = twinFor("/writing");
+            return twin ? [{ href: twin, label: "Read this as Markdown" }] : [];
+          })(),
         ),
         details: [{ term: "Contains", value: posts.length + (posts.length === 1 ? " document" : " documents") }],
       }),
