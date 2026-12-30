@@ -6,6 +6,32 @@
 // and an opt-in Browser Run render. Secondary tabs, Readiness, Delta, and Vs
 // load lazily via ES dynamic import; the five opt-in action tabs (Reader, Wire,
 // Tools, NLWeb, Markdown) load their islands on first click.
+import type * as LensDelta from "./lens-delta.js";
+import type { LensUiKit } from "./lens-kit.js";
+import type * as LensPanels from "./lens-panels.js";
+import type * as LensReadiness from "./lens-readiness.js";
+import type * as LensVs from "./lens-vs.js";
+
+type LensPanelsMod = typeof LensPanels;
+type LensReadinessMod = typeof LensReadiness;
+type LensDeltaMod = typeof LensDelta;
+type LensVsMod = typeof LensVs;
+type LensIslandName = "LensBrowser" | "LensReader" | "LensWire" | "LensTools" | "LensNlweb" | "LensMarkdown";
+
+interface LensIsland {
+  /** Draw the tab's chrome into its pane. */
+  mount?: (...args: any[]) => any;
+  /** Fetch and render for one target URL. */
+  run?: (...args: any[]) => any;
+  /** lens-tools only: draw a parsed tool catalogue. */
+  render?: (...args: any[]) => any;
+  /** lens-tools only: wire the rendered form's controls. */
+  bind?: (...args: any[]) => any;
+  // TEST HANDLES. Each island exports its internals under a leading underscore
+  // for the contract tests (_question, _plan, _validate, _frame).
+  [testHandle: `_${string}`]: any;
+}
+
 (() => {
   "use strict";
 

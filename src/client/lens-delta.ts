@@ -1,6 +1,8 @@
 // lens-delta.js — the counterfactual Delta view for /lens, loaded lazily
 // by lens.js when the visitor switches to the Delta segment.
 
+import type { LensUiKit } from "./lens-kit.js";
+
 export interface LensDeltaContext {
   data: any;
   counterfactuals: Record<string, boolean>;

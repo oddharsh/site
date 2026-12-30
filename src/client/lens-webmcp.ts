@@ -6,6 +6,19 @@
 // explicit LensWebMcp handoff below, hydrates lens.js, and only then reaches the
 // handler that owns the live pane state.
 
+export interface LensWebMcpBridge {
+  installHandlers(handlers: Record<string, (args: any) => unknown>): void;
+  readonly views: readonly string[];
+  readonly optIn: readonly string[];
+  readonly switches: readonly string[];
+}
+
+declare global {
+  interface Window {
+    LensWebMcp?: LensWebMcpBridge;
+  }
+}
+
 const VIEWS = Object.freeze(["both", "human", "machine", "browser", "delta"]);
 const OPT_IN = Object.freeze(["reader", "wire", "tools", "nlweb", "markdown"]);
 const SWITCHES = Object.freeze(["markdown", "semantic", "contract", "authority", "receipt", "dictionary", "ech"]);

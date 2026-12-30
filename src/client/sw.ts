@@ -8,16 +8,19 @@
 // the moment it activates. The deploy log lives on at /updates.
 // `void`: skipWaiting() returns a promise nobody needs, and a listener that
 // RETURNS it hands a promise to a void slot (no-misused-promises, real).
-self.addEventListener("install", () => {
-  void self.skipWaiting();
-});
-self.addEventListener("activate", (event: ExtendableEvent) => {
-  event.waitUntil(
-    (async () => {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k)));
-      await self.clients.claim();
-      await self.registration.unregister();
-    })(),
-  );
-});
+if (self instanceof ServiceWorkerGlobalScope) {
+  const sw = self;
+  sw.addEventListener("install", () => {
+    void sw.skipWaiting();
+  });
+  sw.addEventListener("activate", (event: ExtendableEvent) => {
+    event.waitUntil(
+      (async () => {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+        await sw.clients.claim();
+        await sw.registration.unregister();
+      })(),
+    );
+  });
+}
