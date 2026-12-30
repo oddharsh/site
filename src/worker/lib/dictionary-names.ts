@@ -30,15 +30,9 @@
 
 export const TAG_HEX = 64;
 
-const hexOf = (bytes: Uint8Array, count: number): string => {
-  let out = "";
-  for (let i = 0; i < count; i++) out += bytes[i].toString(16).padStart(2, "0");
-  return out;
-};
-
 export function tagOfDigest(digest: Uint8Array): string {
   if (digest.length !== 32) throw new Error(`dictionary tag: expected a 32-byte SHA-256 digest, got ${digest.length} bytes`);
-  return hexOf(digest, TAG_HEX / 2);
+  return digest.toHex();
 }
 
 // Available-Dictionary is a Structured Field Byte Sequence: `:<base64 sha256>:`.
