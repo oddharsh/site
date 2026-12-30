@@ -448,22 +448,22 @@ test("Change Radar remains a stable public JSON surface without D1", async () =>
   assert.equal((await response.json()).available, false);
 });
 
-test("Lens shell is a complete document, not a fragment", () => {
-  const response = renderLensShell();
+test("Lens shell is a complete document, not a fragment", async () => {
+  const response = await renderLensShell();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") || "", /^text\/html/);
-  return response.text().then(assertFullDocument);
+  assertFullDocument(await response.text());
 });
 
 test("Lens shell states the past, present, and future argument before the instrument", async () => {
-  const html = await renderLensShell().text();
+  const html = await (await renderLensShell()).text();
   assert.match(html, /The semantic web asked publishers to mark meaning/);
   assert.match(html, /today's models scrape the human page/);
   assert.match(html, /the next web must decide how machines act/);
 });
 
 test("Lens state facts link to the evidence, not publication homepages", async () => {
-  const html = await renderLensShell().text();
+  const html = await (await renderLensShell()).text();
   const links = [...html.matchAll(/<div class="lx-sow-src"><a href="([^"]+)"/g)].map((match) => new URL(match[1].replaceAll("&amp;", "&")));
 
   assert.equal(links.length, 6, "every state-of-the-web card must carry one source");
@@ -478,7 +478,7 @@ test("Lens state facts link to the evidence, not publication homepages", async (
 });
 
 test("Lens dialogs leave layout and hit testing when closed", async () => {
-  const html = await renderLensShell().text();
+  const html = await (await renderLensShell()).text();
   assert.match(html, /\.lx-sow-dialog\s*\{[^}]*display:none[^}]*\}/);
   assert.match(html, /\.lx-sow-dialog\[open\]\s*\{[^}]*display:flex[^}]*\}/);
   assert.doesNotMatch(html, /<dialog[^>]*\sopen(?:\s|=|>)/i);

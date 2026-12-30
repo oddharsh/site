@@ -24,7 +24,8 @@
 // before; a missed script would break the page, and that direction is the one
 // the test hunts.
 import { cspHashed } from "./csp-policy.ts";
-import { sha256Base64 } from "./sha256.ts";
+
+const ENCODER = new TextEncoder();
 
 // Mirrors tools/lib/csp-scan.ts: the JavaScript types plus speculationrules are
 // executed and CSP-checked; data blocks (application/json, ld+json) are not.
@@ -51,26 +52,26 @@ const UNHASHABLE = [
 /** The sha256 of every inline script the browser would execute, in document
  *  order and de-duplicated; or null when the page carries something a hash
  *  cannot cover. */
-export function inlineScriptHashes(doc: string): string[] | null {
+export async function inlineScriptHashes(doc: string): Promise<string[] | null> {
   // The markup alone: script and style BODIES are raw text, where `i<n` followed
   // by `el.onload =` reads exactly like an event-handler attribute and is not one.
   const markup = doc.replace(RAW_TEXT, "<$1></$1>");
   if (UNHASHABLE.some((re) => re.test(markup))) return null;
-  const hashes: string[] = [];
+  const scripts: string[] = [];
   for (const m of doc.matchAll(SCRIPT)) {
     const attrs = m[1];
     if (SRC_ATTR.test(attrs)) continue; // external: 'self' covers it
     const t = attrs.match(TYPE_ATTR);
     const type = t ? (t[1] ?? t[2] ?? t[3] ?? "").trim().toLowerCase() : "";
     if (!EXECUTABLE.has(type)) continue;
-    const h = sha256Base64(m[2]);
-    if (!hashes.includes(h)) hashes.push(h);
+    if (!scripts.includes(m[2])) scripts.push(m[2]);
   }
-  return hashes;
+  if (scripts.length === 0) return [];
+  return Promise.all(scripts.map(async (s) => new Uint8Array(await crypto.subtle.digest("SHA-256", ENCODER.encode(s))).toBase64()));
 }
 
 /** The whole Content-Security-Policy for `doc`, or null to keep the default. */
-export function inlineScriptPolicy(doc: string): string | null {
-  const hashes = inlineScriptHashes(doc);
+export async function inlineScriptPolicy(doc: string): Promise<string | null> {
+  const hashes = await inlineScriptHashes(doc);
   return hashes ? cspHashed(hashes) : null;
 }

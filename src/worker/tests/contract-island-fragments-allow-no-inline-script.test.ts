@@ -80,6 +80,6 @@ test("real fragments hold nothing the policy would block", async () => {
     const body = typeof fragment === "string" ? fragment : fragment.html;
     assert.ok(body.length > 0, `${name} rendered something`);
     // [] means no inline script; null would mean a handler or javascript: URL
-    assert.deepEqual(inlineScriptHashes(body), [], `${name} carries script the policy would block`);
+    assert.deepEqual(await inlineScriptHashes(body), [], `${name} carries script the policy would block`);
   }
 });

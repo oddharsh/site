@@ -17,7 +17,7 @@ const pool = async () =>
   );
 
 test("/photos ships the View menu between caption and address bar, with Thumbnails checked", async () => {
-  const page = await renderPhotosPage(await pool(), {}).text();
+  const page = await (await renderPhotosPage(await pool(), {})).text();
   assert.equal(page.split('role="menubar"').length - 1, 1, "one menu bar");
   const views = [...page.matchAll(/role="menuitemradio" tabindex="-1" aria-checked="(true|false)" data-view="(\w+)">(\w+)</g)].map((m) => [m[2], m[1], m[3]]);
   assert.deepEqual(views, [
@@ -39,7 +39,7 @@ test("an album page carries no View menu, since nothing would wire it", async ()
   const fixture = { slug: "fixture-album", title: "Fixture Album", lede: ["a line"], description: "a test album" };
   const photos = (await pool()).map((p, i) => (i < 3 ? { ...p, album: fixture.slug } : p));
   for (const album of [...Object.values(ALBUMS), fixture]) {
-    const page = await renderAlbumPage(album, photos, {}).text();
+    const page = await (await renderAlbumPage(album, photos, {})).text();
     assert.ok(page.includes('class="sheet"'), `${album.slug}: renders its sheet`);
     assert.ok(!page.includes("ph-menubar") && !page.includes("photos-view.js"), `${album.slug}: no menu bar and no script`);
   }

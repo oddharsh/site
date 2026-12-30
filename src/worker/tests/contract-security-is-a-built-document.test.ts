@@ -14,8 +14,8 @@ import { handleSecurityJson, renderSecurityCenter } from "../security.ts";
 const PLACEHOLDERS = ["colo", "httpProtocol", "tlsVersion"];
 
 test("renderSecurityCenter is deterministic and carries one placeholder per live value", async () => {
-  const a = await renderSecurityCenter().text();
-  const b = await renderSecurityCenter().text();
+  const a = await (await renderSecurityCenter()).text();
+  const b = await (await renderSecurityCenter()).text();
   assert.equal(a, b, "two renders differ, so the build would bake whichever it got");
   for (const key of PLACEHOLDERS) {
     const hits = a.split(`data-sc="${key}"`).length - 1;

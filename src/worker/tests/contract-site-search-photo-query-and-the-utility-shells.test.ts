@@ -33,12 +33,12 @@ test("site search and JSON contract share the generated corpus", async () => {
 });
 
 test("the buildable utility shells preserve their no-JS forms", async () => {
-  const run = await renderRun().text();
+  const run = await (await renderRun()).text();
   assert.match(run, /<form action="\/run" method="get">/);
   assert.match(run, /name="cmd"/);
   assert.match(run, /<meta name="robots" content="noindex">/);
 
-  const search = await renderSearchPage().text();
+  const search = await (await renderSearchPage()).text();
   assert.match(search, /<form method="get" action="\/search"/);
   assert.match(search, /name="q"/);
   assert.match(search, /Search the public pages/);

@@ -52,10 +52,10 @@ async function envWith(transport: Transport, more = {}) {
 const lens = (query: Record<string, string>, env: unknown) => handleLens(new Request("https://aadhar.sh/lens?" + new URLSearchParams(query)), env, {});
 
 /** The page the buffered render makes from the scan this one carries. */
-function buffered(html: string, target: string, state: unknown) {
+async function buffered(html: string, target: string, state: unknown) {
   const data = html.match(/<script type="application\/json" id="lx-initial-data">([\s\S]*?)<\/script>/);
   assert.ok(data, "the page carries no scan");
-  return renderLensShell(JSON.parse(data[1]), state, target).text();
+  return (await renderLensShell(JSON.parse(data[1]), state, target)).text();
 }
 
 /** A streamed page with what only it carries taken out, and its desktop back behind the window. */
@@ -133,7 +133,7 @@ test("a refused, failed or finished scan answers the status and headers it alway
     ["https://headers.example/", await envWith(async () => Promise.reject(new Error("reset"))), '<span class="err">Failed:</span>'],
   ] as const) {
     const response = await lens({ url }, env);
-    const shell = renderLensShell();
+    const shell = await renderLensShell();
     assert.equal(response.status, 200);
     assert.deepEqual(Object.fromEntries(response.headers), {
       ...Object.fromEntries(shell.headers),
@@ -305,7 +305,7 @@ test("GET /lens?url=A&vs=B streams the head-to-head shell before either site ans
   const badLeft = 'https://a.example/"><!--lens-hole-->$&';
   const badRight = 'https://b.example/"><!--lens-hole-->';
   const streamed = await (await streamLensShell(badLeft, STATE, async () => payload, { vsValue: badRight })).text();
-  const expected = await renderLensShell(null, STATE, badLeft, { vsValue: badRight, payload }).text();
+  const expected = await (await renderLensShell(null, STATE, badLeft, { vsValue: badRight, payload })).text();
   assert.equal(settled(streamed, LENS_VS_DONE_CSS), expected);
 });
 

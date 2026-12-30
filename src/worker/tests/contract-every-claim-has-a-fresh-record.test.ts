@@ -23,7 +23,7 @@ const tree = scanTree(ROOT, isGeneric);
 // module scope and this file also runs in test:workerd.
 let scanned: Promise<{ hits: typeof tree.hits; marks: typeof tree.marks }> | undefined;
 const scan = () =>
-  (scanned ??= Promise.all([renderBotPage().text(), renderNowPage().text()]).then(([botHtml, nowHtml]) => {
+  (scanned ??= Promise.all([renderBotPage().then((r) => r.text()), renderNowPage().then((r) => r.text())]).then(([botHtml, nowHtml]) => {
     const served = [scanHtml("src/worker/bot.ts (rendered /bot)", botHtml), scanHtml("src/worker/trust.ts (rendered /now)", nowHtml)];
     return { hits: [...tree.hits, ...served.flatMap((s) => s.hits)], marks: [...tree.marks, ...served.flatMap((s) => s.marks)] };
   }));

@@ -485,7 +485,7 @@ export async function streamLensShell(
   const wait = vsValue
     ? `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Comparing ${esc(target)} and ${esc(vsValue)} as AadharshBot&hellip;<span class="lx-late">Still waiting. A comparison ends within 35 seconds, so past that the connection was cut. <a href="">Try again</a></span></p>`
     : `<p class="lx-spin lx-wait" id="${LENS_WAIT_ID}" role="status">Fetching ${esc(target)} as AadharshBot, then checking its agent surfaces&hellip;<span class="lx-late">Still waiting. A scan ends within 35 seconds, so past that the connection was cut. <a href="">Try again</a></span></p>`;
-  const shell = vsValue
+  const shell = await (vsValue
     ? renderLensShell(
         null,
         state,
@@ -493,7 +493,7 @@ export async function streamLensShell(
         { vsValue, payload: null },
         { vs: wait + LENS_HOLE, panes: lensFill(null, state).panes, status: LENS_HOLE, script: "" },
       )
-    : renderLensShell(null, state, target, null, { panes: wait + LENS_HOLE, status: LENS_HOLE, script: LENS_HOLE });
+    : renderLensShell(null, state, target, null, { panes: wait + LENS_HOLE, status: LENS_HOLE, script: LENS_HOLE }));
   const parts = (await shell.text()).split(LENS_HOLE);
   const encoder = new TextEncoder();
   const abort = new AbortController();

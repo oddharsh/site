@@ -34,7 +34,7 @@ test("the dyno chart draws lines, not filled regions", async () => {
   ]);
   // The CSS lives in the built shell and the markup in the island, so each
   // half is read from where it ships.
-  const css = await renderDynoPage().text();
+  const css = await (await renderDynoPage()).text();
   const html = renderDynoPulls(rows).html;
 
   // The bug this pins: a bare `.s-worker { stroke; fill }` outranks
@@ -78,8 +78,8 @@ test("the dyno page distinguishes measured points from hand-entered ones", async
 test("the dyno shell is deterministic, carries its island, and bakes no series point", async () => {
   const { PULLS_URL, renderDynoPage } = await import("../dyno.ts");
   const { islandPreload, islandScript } = await import("../lib/island.ts");
-  const a = await renderDynoPage().text();
-  assert.equal(a, await renderDynoPage().text(), "two renders differ, so the build would bake whichever it got");
+  const a = await (await renderDynoPage()).text();
+  assert.equal(a, await (await renderDynoPage()).text(), "two renders differ, so the build would bake whichever it got");
   assert.ok(a.includes(`data-island="${PULLS_URL}"`));
   assert.ok(a.includes(islandPreload(PULLS_URL).html), "the fragment must be preloaded from <head>");
   assert.ok(a.includes(islandScript().html));
@@ -101,7 +101,7 @@ test("the dyno placeholder draws the live frame: same chart box, same row count"
     source: "nightly",
   }));
   const live = renderDynoPulls(mergeHistory(nightly)).html;
-  const shell = await renderDynoPage().text();
+  const shell = await (await renderDynoPage()).text();
   const mount = shell.slice(shell.indexOf("data-island="), shell.indexOf("<noscript>", shell.indexOf("data-island=")));
   const count = (s, re) => (s.match(re) || []).length;
   assert.equal(count(mount, /<tr>/g), count(live, /<tr>/g), "the swap would add or remove table rows, which is a layout shift");

@@ -57,7 +57,7 @@ test("the premise: a query re-evaluates an entry module and none of its imports,
 test("the check reads twins from what the build wrote, so an empty TWIN_PATHS fails it", async () => {
   // The committed lib/twins.ts is the empty list the stale bake saw.
   assert.deepEqual(TWIN_PATHS, []);
-  const stale = await lunaPage({ title: "t", route: "/whoareyou", body: unsafeHtml('<div class="content"><p>x</p></div>') }).text();
+  const stale = await (await lunaPage({ title: "t", route: "/whoareyou", body: unsafeHtml('<div class="content"><p>x</p></div>') })).text();
   const problems = twinLinkProblems([{ rel: "whoareyou.html", html: stale }], ["/whoareyou"]);
   assert.deepEqual(problems, [
     'whoareyou.html: no <link rel="alternate" type="text/markdown" href="/whoareyou.md">',

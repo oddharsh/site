@@ -88,7 +88,7 @@ test("the reader reports what it dropped, never only what it kept", async () => 
 
 test("every machine lens tab has a label, and the reader is one of them", async () => {
   const { LENS_TAB_ORDER, renderLensShell } = await import("../lens.ts");
-  const html = await renderLensShell().text();
+  const html = await (await renderLensShell()).text();
   const client = readFileSync("./src/client/lens.ts", "utf8");
   const tabs = [...html.matchAll(/<button class="lx-tab[^"]*" data-lens="([^"]+)"[^>]*>([^<]*)<\/button>/g)];
   assert.ok(LENS_TAB_ORDER.includes("reader"));

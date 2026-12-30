@@ -25,8 +25,8 @@ test("renderPhotosPage is pure over the committed pool", async () => {
   const pool = derivePhotoPool(index, hashes);
 
   // no env, no ctx, no bindings: the signature cannot smuggle in runtime state
-  const a = await renderPhotosPage(pool, alt).text();
-  const b = await renderPhotosPage(pool, alt).text();
+  const a = await (await renderPhotosPage(pool, alt)).text();
+  const b = await (await renderPhotosPage(pool, alt)).text();
   assert.equal(a, b, "same inputs must give byte-identical output");
   // One tile per CURATED photo: album members are listed at their own page and
   // named in the lede by count, never tiled here.
@@ -39,10 +39,10 @@ test("renderPhotosPage is pure over the committed pool", async () => {
   assert.ok(a.includes("<!DOCTYPE html>") || a.includes("<!doctype html>"), "must be a whole document");
 
   // an empty pool is a failed build, not a blank contact sheet
-  const empty = renderPhotosPage([], alt);
+  const empty = await renderPhotosPage([], alt);
   assert.equal(empty.status, 503, "an empty pool must refuse rather than ship bare frames");
   // and so is a pool holding ONLY album photos: /photos would be a page of links
-  const albumOnly = renderPhotosPage([{ ...pool[0], album: FIXTURE_ALBUM.slug }], alt);
+  const albumOnly = await renderPhotosPage([{ ...pool[0], album: FIXTURE_ALBUM.slug }], alt);
   assert.equal(albumOnly.status, 503, "a pool with no curated photo must refuse too");
 });
 
@@ -64,8 +64,8 @@ test("renderAlbumPage is pure over the committed pool and never invents a format
       members.length > 0,
       `${album.slug}: registered in albums.ts but no photo-index.json entry carries it; run add-photos.sh with ALBUM=${album.slug}`,
     );
-    const a = await renderAlbumPage(album, pool, alt).text();
-    const b = await renderAlbumPage(album, pool, alt).text();
+    const a = await (await renderAlbumPage(album, pool, alt)).text();
+    const b = await (await renderAlbumPage(album, pool, alt)).text();
     assert.equal(a, b, `${album.slug}: same inputs must give byte-identical output`);
     assert.equal(a.split('class="ph"').length - 1, members.length, `${album.slug}: one tile per member`);
     // An original is a JPEG or, once it moved, JPEG XL,
@@ -84,7 +84,7 @@ test("renderAlbumPage is pure over the committed pool and never invents a format
 
   // a fabricated album with no members refuses, and a pool of curated photos
   // contributes nothing to any album
-  const none = renderAlbumPage({ slug: "nope", title: "Nope", lede: [], description: "" }, pool, alt);
+  const none = await renderAlbumPage({ slug: "nope", title: "Nope", lede: [], description: "" }, pool, alt);
   assert.equal(none.status, 503, "an album nobody ran the pipeline for must refuse rather than ship an empty sheet");
   assert.equal(albumPool(curatedPool(pool), FIXTURE_ALBUM).length, 0, "curated and album pools are disjoint");
   // Control: the fixture really is an album the renderer sees, with one HEIF.
@@ -104,10 +104,10 @@ test("the contact sheets defer every tile past the first screen", async () => {
   const hashes = JSON.parse(await readFile(new URL("public/images/hashes.json", ROOT), "utf8"));
   const alt = JSON.parse(await readFile(new URL("public/images/alt.json", ROOT), "utf8"));
   const pool = derivePhotoPool(index, hashes);
-  const sheets = [["/photos", await renderPhotosPage(pool, alt).text()]];
+  const sheets = [["/photos", await (await renderPhotosPage(pool, alt)).text()]];
   const albumSheetPool = withFixtureAlbum(pool);
   for (const album of albumsUnderTest()) {
-    if (albumPool(albumSheetPool, album).length) sheets.push([albumPath(album), await renderAlbumPage(album, albumSheetPool, alt).text()]);
+    if (albumPool(albumSheetPool, album).length) sheets.push([albumPath(album), await (await renderAlbumPage(album, albumSheetPool, alt)).text()]);
   }
   const EAGER = 12;
   for (const [path, doc] of sheets) {
@@ -147,8 +147,8 @@ test("the contact sheets defer every tile past the first screen", async () => {
 test("renderBotPage takes no arguments and is deterministic", async () => {
   const { renderBotPage } = await import("../bot.ts");
   assert.equal(renderBotPage.length, 0, "any parameter is a door for runtime state");
-  const a = await renderBotPage().text();
-  const b = await renderBotPage().text();
+  const a = await (await renderBotPage()).text();
+  const b = await (await renderBotPage()).text();
   assert.equal(a, b);
   assert.ok(a.includes("AadharshBot"), "must name the crawler the page exists to explain");
 });

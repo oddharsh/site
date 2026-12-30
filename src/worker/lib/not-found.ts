@@ -266,7 +266,7 @@ export function missBody(path: string, near: { section: string | null; pages: st
  *  A plain-text 404 left a visitor with paths to retype and no taskbar to leave
  *  by, which the spec's error-page rule (a way forward, in plain language)
  *  fails. noindex and no canonical, since the URL names nothing. */
-export function missPage(path: string, near: { section: string | null; pages: string[] }): Response {
+export function missPage(path: string, near: { section: string | null; pages: string[] }): Promise<Response> {
   const link = (p: string) => html`<li><a href="${p}">${p}</a></li>`;
   const body = html`<h1>The page cannot be found</h1>
 <p><code>${path}</code> isn't a page on aadhar.sh. It may have moved, or the link has a typo.</p>${
@@ -371,7 +371,7 @@ export async function recoverNotFound(request: Request, env: AssetsEnv, response
       const json = wantsJson(request) || (API_CALL_PATH.test(url.pathname) && !namesHtml(request));
       const kind = wantsMarkdown(request) ? "md" : json ? "json" : namesHtml(request) ? "html" : "text";
       if (kind === "html") {
-        const page = missPage(url.pathname, near);
+        const page = await missPage(url.pathname, near);
         return {
           bucket,
           outcome: near.pages.length ? "404:suggested" : "404",

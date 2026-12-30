@@ -151,7 +151,7 @@ export type LunaPageOptions = {
 // hand-assemble: doctype, chrome CSS (xpChromeCss, once), title bar with the
 // path as its caption, caption controls, security posture, nav.js include.
 // When the window chrome changes, this function changes and every page follows.
-export function lunaPage({
+export async function lunaPage({
   title,
   path,
   width = 720,
@@ -279,7 +279,7 @@ ${scriptHtml}
     // replays these as a 103). a caller's own `link` in headers still wins.
     "link": SHELL_PRELOAD_LINK,
   };
-  const policy = inlineScriptPolicy(bytes);
+  const policy = await inlineScriptPolicy(bytes);
   if (policy) out["content-security-policy"] = policy;
   return new Response(bytes, { status, headers: { ...out, ...headers } });
 }

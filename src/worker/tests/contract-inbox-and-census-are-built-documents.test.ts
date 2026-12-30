@@ -24,8 +24,8 @@ for (const { name, render, url } of [
   { name: "/lens/census", render: renderCensusPage, url: TABLE_URL },
 ]) {
   test(`${name}'s shell is deterministic and carries its island`, async () => {
-    const a = await render().text();
-    assert.equal(a, await render().text(), "two renders differ, so the build would bake whichever it got");
+    const a = await (await render()).text();
+    assert.equal(a, await (await render()).text(), "two renders differ, so the build would bake whichever it got");
     assert.ok(a.includes(`data-island="${url}"`));
     assert.ok(a.includes(islandPreload(url).html), "the fragment must be preloaded from <head>");
     assert.ok(a.includes(islandScript().html));
@@ -34,7 +34,7 @@ for (const { name, render, url } of [
 }
 
 test("the inbox shell names no sender, advertises the endpoint, and ends at its island", async () => {
-  const page = renderInboxPage();
+  const page = await renderInboxPage();
   assert.match(page.headers.get("link") || "", /<\/webmention>; rel="webmention"/);
   const shell = await page.text();
   assert.doesNotMatch(shell, /id="m-\d|rel="noopener ugc external"/, "a real mention row in the bake would be one build's mail");
@@ -46,7 +46,7 @@ test("the inbox shell names no sender, advertises the endpoint, and ends at its 
 });
 
 test("the census placeholder is one unnamed row per roster host", async () => {
-  const mount = mountOf(await renderCensusPage().text());
+  const mount = mountOf(await (await renderCensusPage()).text());
   assert.equal(count(mount, /<tr aria-hidden="true">/g), CENSUS_ROSTER.length);
   assert.doesNotMatch(mount, /class="cx-site"><a /, "the placeholder links no site");
   const grouped = {

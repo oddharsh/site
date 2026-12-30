@@ -56,17 +56,17 @@ const run = await import(pathToFileURL(resolve(OUT, "src/worker/run.ts")).href);
 const search = await import(pathToFileURL(resolve(OUT, "src/worker/search.ts")).href);
 const writing = await import(pathToFileURL(resolve(OUT, "src/worker/writing.ts")).href);
 
-const lensResponse = lens.renderLensShell();
+const lensResponse = await lens.renderLensShell();
 if (lensResponse.status !== 200) throw new Error(`static /lens renderer returned ${lensResponse.status}`);
 await writeFile(`${PAGES}/lens.html`, await lensResponse.text());
 
-const runResponse = run.renderRun();
+const runResponse = await run.renderRun();
 if (runResponse.status !== 200) throw new Error(`static /run renderer returned ${runResponse.status}`);
 const runHtml = await runResponse.text();
 if (!runHtml.includes('form action="/run"')) throw new Error("static /run renderer lost its no-JS form");
 await writeFile(`${PAGES}/run.html`, runHtml);
 
-const searchResponse = search.renderSearchPage();
+const searchResponse = await search.renderSearchPage();
 if (searchResponse.status !== 200) throw new Error(`static /search renderer returned ${searchResponse.status}`);
 const searchHtml = await searchResponse.text();
 if (!searchHtml.includes('form method="get" action="/search"')) throw new Error("static /search renderer lost its blank search form");
@@ -76,7 +76,7 @@ await writeFile(`${PAGES}/search.html`, searchHtml);
 // both are asserted, because a render that lost either would ship a page
 // claiming a connection it never read.
 const security = await import(pathToFileURL(resolve(OUT, "src/worker/security.ts")).href);
-const securityResponse = security.renderSecurityCenter();
+const securityResponse = await security.renderSecurityCenter();
 if (securityResponse.status !== 200) throw new Error(`static /security renderer returned ${securityResponse.status}`);
 const securityHtml = await securityResponse.text();
 for (const key of ["colo", "httpProtocol", "tlsVersion"]) {
@@ -91,7 +91,7 @@ await writeFile(`${PAGES}/security.html`, securityHtml);
 // request, so a TLS version or an ISO timestamp in the bake could only be a
 // fixture leaking into every visitor's copy.
 const whoareyou = await import(pathToFileURL(resolve(OUT, "src/worker/whoareyou.ts")).href);
-const whoareyouResponse = whoareyou.renderWhoareyouPage();
+const whoareyouResponse = await whoareyou.renderWhoareyouPage();
 if (whoareyouResponse.status !== 200) throw new Error(`static /whoareyou renderer returned ${whoareyouResponse.status}`);
 const whoareyouHtml = await whoareyouResponse.text();
 const valuesUrl = whoareyou.VALUES_URL;
@@ -106,7 +106,7 @@ await writeFile(`${PAGES}/whoareyou.html`, whoareyouHtml);
 // cannot read perf-history and a baked chart would be one build's snapshot
 // served for a week: no <polyline>, and no sha cell.
 const dyno = await import(pathToFileURL(resolve(OUT, "src/worker/dyno.ts")).href);
-const dynoResponse = dyno.renderDynoPage();
+const dynoResponse = await dyno.renderDynoPage();
 if (dynoResponse.status !== 200) throw new Error(`static /garage/dyno renderer returned ${dynoResponse.status}`);
 const dynoHtml = await dynoResponse.text();
 const pullsUrl = dyno.PULLS_URL;
@@ -147,7 +147,7 @@ for (const page of [
   },
 ]) {
   const mod = await import(pathToFileURL(resolve(OUT, `src/worker/${page.module}.ts`)).href);
-  const res = mod[page.render]();
+  const res = await mod[page.render]();
   if (res.status !== 200) throw new Error(`static /${page.module} renderer returned ${res.status}`);
   const body = await res.text();
   const url = mod[page.url];

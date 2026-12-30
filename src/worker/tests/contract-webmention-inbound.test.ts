@@ -83,7 +83,7 @@ test("webmention verifies the source really links back, then moderates before pu
   assert.ok(!html.includes("Resto-mod web"), "a pending mention must not render");
   // The mail is an island since 2026-09-25; the built shell is what advertises
   // the endpoint, with a relative target so one bake is right on every host.
-  assert.match(renderInboxPage().headers.get("link") || "", /<\/webmention>; rel="webmention"/, "the inbox advertises the endpoint");
+  assert.match((await renderInboxPage()).headers.get("link") || "", /<\/webmention>; rel="webmention"/, "the inbox advertises the endpoint");
 
   // 4. a forged approval is refused; only the HMAC-signed one works.
   const id = db.rows[0].id;

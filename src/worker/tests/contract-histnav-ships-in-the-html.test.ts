@@ -87,11 +87,11 @@ test("bakeHistnav is idempotent, skips a comment, and honours data-no-histnav", 
 });
 
 test("lunaPage bakes the pair into its title bar, byte-equal to the generated one", async () => {
-  const page = await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") }).text();
+  const page = await (await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") })).text();
   assert.equal(count(page), 1, "chrome.ts's html literal drifted from DESKTOP_HISTNAV");
   assert.ok(page.includes(`<div class="title-bar">${DESKTOP_HISTNAV}`));
   assertAccessibleTitleBar(page, "lunaPage");
-  const optedOut = await lunaPage({ title: "t", windowAttrs: unsafeHtml("data-no-histnav") }).text();
+  const optedOut = await (await lunaPage({ title: "t", windowAttrs: unsafeHtml("data-no-histnav") })).text();
   assert.equal(count(optedOut), 0, "data-no-histnav must drop the pair, as nav.js would");
 });
 
