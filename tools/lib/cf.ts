@@ -76,7 +76,7 @@ export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) 
   } catch (e: any) {
     // stderr's first real lines, colour codes off.
     const said = cliErrorLines(e).join("\n    ");
-    throw new Error(`cf ${args.slice(0, 3).join(" ")} failed:\n    ${said}`);
+    throw new Error(`cf ${args.slice(0, 3).join(" ")} failed:\n    ${said}`, { cause: e });
   }
   if (!stdout.trim()) return null;
   let parsed: any;

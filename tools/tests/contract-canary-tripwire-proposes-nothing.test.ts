@@ -60,7 +60,7 @@ test("canary.yml holds no Cloudflare credential, writes only issues, and install
   assert.doesNotMatch(yml, /CLOUDFLARE|secrets\./, "a tripwire that can reach Cloudflare is a fifth deploy path");
   assert.doesNotMatch(yml, /pull-requests:\s*write|contents:\s*write/, "the tripwire opens no PR and pushes no branch");
   assert.match(yml, /issues:\s*write/, "it has to be able to file the one issue per leg");
-  const jobs = [...yml.matchAll(/^  (\w+):\n    name:/gm)].map((m) => m[1]);
+  const jobs = [...yml.matchAll(/^ {2}(\w+):\n {4}name:/gm)].map((m) => m[1]);
   assert.deepEqual(jobs, ["bun", "browsers"], "two legs, named for what they run");
   assert.equal((yml.match(/uses: \.\/\.github\/actions\/setup-bun/g) ?? []).length, 2, "each leg installs the PINNED bun through the shared action, once");
   assert.doesNotMatch(yml, /oven-sh\/setup-bun|bun-version:|releases\/download\/canary/, "the canary binary is fetched by the script, never by the workflow");

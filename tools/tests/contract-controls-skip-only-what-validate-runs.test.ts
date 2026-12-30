@@ -14,7 +14,7 @@ import { ROOT } from "./contract-shared.ts";
 function validateSteps(): { run: string; gated: boolean }[] {
   const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
   const job = ci.slice(ci.indexOf("\n  validate:\n"));
-  const end = job.slice(1).search(/\n  [a-z][\w-]*:\n/);
+  const end = job.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
   const body = end < 0 ? job : job.slice(0, end + 1);
   return body
     .split(/\n {6}- /)

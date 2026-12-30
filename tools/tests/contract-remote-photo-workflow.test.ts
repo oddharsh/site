@@ -13,9 +13,9 @@ function step(name) {
   const marker = `      - name: ${name}\n`;
   assert.equal(workflow.split(marker).length, 2, `one workflow step: ${name}`);
   const block = workflow.split(marker)[1].split("\n      - name:")[0];
-  const run = block.match(/^        run: \|\n((?:          .*\n|\n)*)/m);
+  const run = block.match(/^ {8}run: \|\n((?: {10}.*\n|\n)*)/m);
   assert.ok(run, `${name} has a literal shell block`);
-  return run[1].replace(/^          /gm, "");
+  return run[1].replace(/^ {10}/gm, "");
 }
 
 async function fixture(run) {

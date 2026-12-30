@@ -470,8 +470,7 @@ correctness = "error"
 "import/no-cycle" = "error"
 "import/export" = "error"
 # Skips `.ts` files by design, upstream and here: type-only re-exports are not
-# resolvable this way. It has teeth on the .js/.mjs half of the tree, including
-# the client islands and tools' .mjs tests.
+# resolvable this way. Kept on for any `.js`/`.mjs` fixture or vendored file.
 "import/named" = "error"
 "import/no-self-import" = "error"
 
@@ -490,50 +489,28 @@ correctness = "error"
 # JavaScript) and 31,686 findings, nearly all
 # no-unsafe-* warnings on `any`. They're off here so the move from
 # .oxlintrc.json changed no rule; adopting one is its own change, with its own
-# count. A Bun bump that adds a default shows up in a pin PR's lint run, as a
-# new correctness rule always has. The wildcards ("unicorn/*" = "off") can't do
-# this job, because they also switch off what `categories` turned on.
-"no-fallthrough" = "off"
-"no-dupe-args" = "off"
-"no-redeclare" = "off"
+# count. 24 of the original 44 were adopted on 2026-12-30 (21 at 0 findings,
+# plus no-fallthrough, preserve-caught-error, and no-regex-spaces). A Bun bump
+# that adds a default shows up in a pin PR's lint run, as a new correctness rule
+# always has. The wildcards ("unicorn/*" = "off") can't do this job, because
+# they also switch off what `categories` turned on.
 "no-undef" = "off"
-"no-case-declarations" = "off"
-"no-octal" = "off"
-"no-prototype-builtins" = "off"
-"no-regex-spaces" = "off"
-"no-unexpected-multiline" = "off"
 "no-useless-assignment" = "off"
-"preserve-caught-error" = "off"
 "no-var" = "off"
 "prefer-const" = "off"
-"prefer-rest-params" = "off"
 "prefer-spread" = "off"
-"@typescript-eslint/ban-ts-comment" = "off"
-"@typescript-eslint/no-array-constructor" = "off"
-"@typescript-eslint/no-empty-object-type" = "off"
 "@typescript-eslint/no-explicit-any" = "off"
-"@typescript-eslint/no-namespace" = "off"
-"@typescript-eslint/no-unnecessary-type-constraint" = "off"
 "@typescript-eslint/no-unsafe-argument" = "off"
 "@typescript-eslint/no-unsafe-assignment" = "off"
 "@typescript-eslint/no-unsafe-call" = "off"
 "@typescript-eslint/no-unsafe-enum-comparison" = "off"
-"@typescript-eslint/no-unsafe-function-type" = "off"
 "@typescript-eslint/no-unsafe-member-access" = "off"
 "@typescript-eslint/no-unsafe-return" = "off"
 "@typescript-eslint/prefer-promise-reject-errors" = "off"
 "@typescript-eslint/require-await" = "off"
 "@typescript-eslint/restrict-plus-operands" = "off"
-"bun:test/no-disabled-tests" = "off"
-"bun:test/no-export" = "off"
-"bun:test/no-focused-tests" = "off"
-"bun:test/valid-describe-callback" = "off"
-"bun:test/valid-expect" = "off"
-"bun:test/valid-expect-in-promise" = "off"
 "react/jsx-uses-react" = "off"
 "promise/no-callback-in-promise" = "off"
-"promise/no-new-statics" = "off"
-"promise/valid-params" = "off"
 
 # Bun's defaults also relax options on rules this config does want, where an
 # oxlint config kept oxlint's. Each is pinned back to what .oxlintrc.json ran,
