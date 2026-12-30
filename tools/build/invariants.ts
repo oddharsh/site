@@ -1,6 +1,6 @@
 // invariants.ts — deploy-time invariant tripwires run before staging begins.
 // Deterministic failures hard-block the build; taste calls warn only.
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { transform as transformCss } from "lightningcss";
 import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
@@ -161,11 +161,7 @@ export async function checkInvariants(checkTaskbarFloors: TaskbarFloorCheck): Pr
     });
     for (const s of skills) {
       const path = "public" + new URL(s.url).pathname;
-      const actual =
-        "sha256:" +
-        createHash("sha256")
-          .update(await readFile(path))
-          .digest("hex");
+      const actual = "sha256:" + hash("sha256", await readFile(path), "hex");
       if (s.digest !== actual)
         hard.push(
           `agent-skills: ${s.name} digest is stale — index.json says ${s.digest.slice(0, 20)}…, ${path} hashes to ${actual.slice(0, 20)}… (regenerate index.json)`,

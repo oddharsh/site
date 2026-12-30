@@ -333,19 +333,20 @@ function buildICS(env, booking, { audience = "guest", cancel = false } = {}) {
   // for our short events this isn't usually triggered, but fold defensively.
   return lines.flatMap(foldLine).join("\r\n");
 }
+const ENCODER = new TextEncoder();
+
 // fold to ≤75 OCTETS (not chars), and never split a code point — a topic with
 // an emoji (☕) or accented name shouldn't be cut mid-character, which would
 // corrupt it once the whole ICS is UTF-8 encoded for the attachment.
 function foldLine(line) {
-  const enc = new TextEncoder();
-  if (enc.encode(line).length <= 75) return [line];
+  if (ENCODER.encode(line).length <= 75) return [line];
   const out: string[] = [];
   let cur = "",
     curBytes = 0,
     first = true;
   for (const ch of line) {
     // iterate by code point, not UTF-16 unit
-    const chBytes = enc.encode(ch).length;
+    const chBytes = ENCODER.encode(ch).length;
     const limit = first ? 75 : 74; // continuation lines lead with a space (1 octet)
     if (curBytes + chBytes > limit) {
       out.push(first ? cur : " " + cur);
@@ -365,7 +366,7 @@ function foldLine(line) {
 // guestMail throw — and since it runs in ctx.waitUntil, the confirmation email
 // would silently never send.
 function utf8ToBase64(str) {
-  return new TextEncoder().encode(str).toBase64();
+  return ENCODER.encode(str).toBase64();
 }
 function escICS(s) {
   return String(s)

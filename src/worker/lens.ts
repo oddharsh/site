@@ -33,6 +33,8 @@ import {
   lensVsHost,
   renderLensVsFragment,
 } from "./lens-fragments.ts";
+
+const ENCODER = new TextEncoder();
 import { lensCost, lensTdmrep, lensTerms } from "./lens-terms.ts";
 import {
   FAN_OUT,
@@ -495,7 +497,6 @@ export async function streamLensShell(
       )
     : renderLensShell(null, state, target, null, { panes: wait + LENS_HOLE, status: LENS_HOLE, script: LENS_HOLE }));
   const parts = (await shell.text()).split(LENS_HOLE);
-  const encoder = new TextEncoder();
   const abort = new AbortController();
   const parentSignal = opts?.signal;
   const onParentAbort = () => abort.abort(parentSignal?.reason ?? new DOMException("client aborted", "AbortError"));
@@ -509,7 +510,7 @@ export async function streamLensShell(
   };
   const body = new ReadableStream({
     start(controller) {
-      controller.enqueue(encoder.encode(parts[0]));
+      controller.enqueue(ENCODER.encode(parts[0]));
     },
     async pull(controller) {
       try {
@@ -529,7 +530,7 @@ export async function streamLensShell(
         if (vsValue) {
           const [, afterVs, afterStatus] = parts;
           controller.enqueue(
-            encoder.encode(
+            ENCODER.encode(
               lensVsFragment(payload) + `<style>${LENS_VS_DONE_CSS}</style>` + afterVs + lensVsStatusFragment(target, vsValue, payload) + afterStatus,
             ),
           );
@@ -537,7 +538,7 @@ export async function streamLensShell(
           const [, afterPanes, afterStatus, afterScript] = parts;
           const fill = lensFill(payload, state);
           controller.enqueue(
-            encoder.encode(fill.panes + `<style>${LENS_DONE_CSS}</style>` + afterPanes + fill.status + afterStatus + fill.script + afterScript),
+            ENCODER.encode(fill.panes + `<style>${LENS_DONE_CSS}</style>` + afterPanes + fill.status + afterStatus + fill.script + afterScript),
           );
         }
         controller.close();

@@ -119,11 +119,12 @@ function eventDate(s): Date | null {
 // both shapes name their own fields and so take no defaults (cal's slotLabels
 // rests on the same reasoning). Built on first use, so a request that renders
 // no event never pays for them.
-let eventFormats: { day: Intl.DateTimeFormat; clock: Intl.DateTimeFormat } | undefined;
+let eventFormats: { day: Intl.DateTimeFormat; clock: Intl.DateTimeFormat; description: Intl.DateTimeFormat } | undefined;
 const eventFormat = () =>
   (eventFormats ??= {
     day: new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }),
     clock: new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" }),
+    description: new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }),
   });
 
 function eventTime(d: Date | null): string {
@@ -139,7 +140,7 @@ function eventTime(d: Date | null): string {
 // returns markup, and the date carries its year because a search result has no
 // calendar around it.
 function eventDescription(ev, d: Date | null, going: number): string {
-  const when = d ? d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "date TBD";
+  const when = d ? eventFormat().description.format(d) : "date TBD";
   const name = ev.name.length > 80 ? ev.name.slice(0, 79).trimEnd() + "…" : ev.name;
   const where = ev.location ? ` at ${ev.location}` : "";
   const who = going ? ` ${going} ${going === 1 ? "person is" : "people are"} going.` : "";

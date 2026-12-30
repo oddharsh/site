@@ -21,8 +21,10 @@
 // every module, and `workerd test` runs the entrypoints. Until 2026-12-04 this
 // booted Miniflare and called dispatchFetch, which held it on node (gotcha 38).
 // Production's compatibility date and flags apply, plus nodejs_compat, because
-// the tests themselves import node:assert and node:fs. Production runs without
-// it, so a difference that only nodejs_compat explains is the lane's, not the site's.
+// the tests themselves import node:assert and node:fs. Production's
+// compatibility date already implies nodejs_compat, though shipped Worker code
+// keeps zero node:* imports, so a difference that only nodejs_compat explains
+// is the lane's, not the site's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { builtinModules } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";

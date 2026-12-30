@@ -8,7 +8,7 @@
 // 2026-10-02; the code below is build.ts's, moved with its level named and its
 // output byte-identical (every .dcz in .build/public, measured on the move).
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { constants as zlibConstants, zstdCompressSync } from "node:zlib";
 import { DCZ_ZSTD_LEVEL, dczHeader, tagOfDigest } from "../../src/worker/lib/dictionary-names.ts";
 import { zstdCompressDictionaryBatch } from "./zstd-batch.ts";
@@ -30,7 +30,7 @@ export function zstdDictionaryFrame(bytes: Uint8Array, dictBytes: Uint8Array): B
 // the browser is the decoder: a byte wrong in either copy is a delta no client can
 // apply, and only on the surface whose copy drifted. Consolidated 2026-07-28.
 export function frameDcz(frame: Uint8Array, dictBytes: Uint8Array): { out: Buffer; digest: Buffer; tag: string } {
-  const digest = createHash("sha256").update(dictBytes).digest();
+  const digest = hash("sha256", dictBytes, "buffer");
   return {
     out: Buffer.concat([dczHeader(digest), frame]),
     digest,
@@ -53,4 +53,4 @@ export async function dczEncodeBatch(jobs: Array<{ bytes: Uint8Array; dictBytes:
 }
 
 // The full SHA-256 tag for a dictionary's bytes.
-export const dictionaryTag = (dictBytes: Uint8Array): string => tagOfDigest(createHash("sha256").update(dictBytes).digest());
+export const dictionaryTag = (dictBytes: Uint8Array): string => tagOfDigest(hash("sha256", dictBytes, "buffer"));

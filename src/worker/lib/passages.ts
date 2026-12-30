@@ -79,9 +79,11 @@ export function splitPassages(text: string, max = PASSAGE_CHARS): Range[] {
   return out;
 }
 
+const ENCODER = new TextEncoder();
+const DECODER = new TextDecoder();
+
 /** /passages.pack for `sources`. Build time only. */
 export function buildPassagePack(sources: readonly PassageSource[]): Uint8Array {
-  const utf8 = new TextEncoder();
   const postings = new Map<string, Map<number, number>>();
   const bodies: Uint8Array[] = [];
   const pages = sources.map(({ url, text }) => ({
@@ -96,15 +98,15 @@ export function buildPassagePack(sources: readonly PassageSource[]): Uint8Array 
         if (!hits) postings.set(key, (hits = new Map()));
         hits.set(bodies.length, (hits.get(bodies.length) ?? 0) + 1);
       }
-      return bodies[bodies.push(utf8.encode(passage)) - 1].length;
+      return bodies[bodies.push(ENCODER.encode(passage)) - 1].length;
     }),
   }));
   // Words are percent-encoded so this part is ASCII, which V8 decodes fastest
   // and holds at a byte a character. A line is "word id,count,id,count".
   const lines = [...postings].sort(([a], [b]) => (a < b ? -1 : 1)).map(([word, hits]) => `${word} ${[...hits].flat().join(",")}\n`);
-  const words = utf8.encode(lines.join(""));
+  const words = ENCODER.encode(lines.join(""));
   const header: Header = { words: words.length, pages };
-  const parts = [utf8.encode(`${JSON.stringify(header)}\n`), words, ...bodies];
+  const parts = [ENCODER.encode(`${JSON.stringify(header)}\n`), words, ...bodies];
   const pack = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -129,7 +131,7 @@ const SPACE = 32;
 export function readPassagePack(bytes: Uint8Array): PassageIndex {
   const newline = bytes.indexOf(NEWLINE);
   if (newline < 0) throw new Error("passage pack: no header line");
-  const header: Header = JSON.parse(new TextDecoder().decode(bytes.subarray(0, newline)));
+  const header: Header = JSON.parse(DECODER.decode(bytes.subarray(0, newline)));
   const words = bytes.subarray(newline + 1, newline + 1 + header.words);
   const count = header.pages.reduce((sum, { lengths }) => sum + lengths.length, 0);
   const page = new Uint32Array(count);
@@ -170,7 +172,7 @@ function compareAt(words: Uint8Array, at: number, probe: Uint8Array): number {
 // about 15 probes, where a scan would read 515 KB for every word asked. One
 // JSON.parse reads the postings, which a cold isolate does faster than a loop.
 function postingsFor(words: Uint8Array, stem: string): number[] {
-  const probe = new TextEncoder().encode(encodeURIComponent(stem));
+  const probe = ENCODER.encode(encodeURIComponent(stem));
   // Both bounds are always the start of a line, or the end of `words`.
   let low = 0;
   let high = words.length;
@@ -181,11 +183,10 @@ function postingsFor(words: Uint8Array, stem: string): number[] {
     if (compareAt(words, line, probe) < 0) low = words.indexOf(NEWLINE, line) + 1;
     else high = line;
   }
-  const ascii = new TextDecoder();
   const found: string[] = [];
   while (low < words.length && compareAt(words, low, probe) === 0) {
     const end = words.indexOf(NEWLINE, low);
-    found.push(ascii.decode(words.subarray(words.indexOf(SPACE, low) + 1, end)));
+    found.push(DECODER.decode(words.subarray(words.indexOf(SPACE, low) + 1, end)));
     low = end + 1;
   }
   return JSON.parse(`[${found.join(",")}]`);
@@ -215,6 +216,5 @@ export function pickPassages(query: string, { urls, page, starts, words, bytes }
   }
   const best = scored.sort((a, b) => b.score - a.score).slice(0, PASSAGES_MAX);
 
-  const utf8 = new TextDecoder();
-  return best.map(({ id }) => ({ url: urls[page[id]], text: utf8.decode(bytes.subarray(starts[id], starts[id + 1])) }));
+  return best.map(({ id }) => ({ url: urls[page[id]], text: DECODER.decode(bytes.subarray(starts[id], starts[id + 1])) }));
 }

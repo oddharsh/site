@@ -358,12 +358,13 @@ function sseHeaders() {
   };
 }
 
+const ENCODER = new TextEncoder();
+
 /**
  * The two streaming dialects, written out rather than abstracted, because they
  * are two wire formats and the shared structure between them is a coincidence.
  */
 function streamAnswer(payload, structured) {
-  const encoder = new TextEncoder();
   const frames: string[] = [];
   const named = (event, data) => frames.push(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const plain = (data) => frames.push(`data: ${JSON.stringify(data)}\n\n`);
@@ -388,7 +389,7 @@ function streamAnswer(payload, structured) {
   return new Response(
     new ReadableStream({
       start(controller) {
-        for (const frame of frames) controller.enqueue(encoder.encode(frame));
+        for (const frame of frames) controller.enqueue(ENCODER.encode(frame));
         controller.close();
       },
     }),

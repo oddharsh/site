@@ -6,6 +6,8 @@ import { escape } from "./html.ts";
 import { readBytesCapped } from "./public-fetch.ts";
 import { forwardSearch } from "./text.ts";
 
+const DECODER = new TextDecoder("utf-8");
+
 // The one JSON response every route builds. Defaults to a private reply: never
 // cached, pretty-printed for a person reading it with curl. A route changes the
 // policy through extraHeaders (cache-control, CORS, x-robots-tag, ...), and a
@@ -28,7 +30,7 @@ export async function cappedRequestBody(request: Request, maxBytes = REQUEST_BOD
   if (Number(request.headers.get("content-length")) > maxBytes) return null;
   const read = await readBytesCapped(request, maxBytes);
   if (read?.truncated) return null;
-  const text = read ? new TextDecoder("utf-8").decode(read.bytes) : "";
+  const text = read ? DECODER.decode(read.bytes) : "";
   const type = request.headers.get("content-type");
   return new Response(text, type ? { headers: { "content-type": type } } : {});
 }

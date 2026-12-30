@@ -129,12 +129,14 @@ export function buildTagRequest(ev: TagInput) {
   };
 }
 
+const ENCODER = new TextEncoder();
+
 /** sha256 over the whole request, so the model, the taxonomy and the event text
  *  all invalidate a stored tag with no version number to remember to bump.
  *  JSON.stringify is stable here because buildTagRequest builds every object in
  *  one fixed key order. */
 export async function tagInputHash(request: object): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(request));
+  const bytes = ENCODER.encode(JSON.stringify(request));
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return new Uint8Array(digest).toHex();
 }

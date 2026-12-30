@@ -36,7 +36,7 @@
 // replays the map, re-checking equivalence as it does. On 2026-11-22 the
 // renames took another 511 B off the 26 own scripts.
 import { parse } from "acorn";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { EngineName, Pipeline } from "spokeshave";
@@ -110,7 +110,7 @@ export const picksJson = (picks: Picks): string => {
   return JSON.stringify(stored, null, 2) + "\n";
 };
 
-export const sourceDigest = (source: string): string => createHash("sha256").update(source).digest("hex");
+export const sourceDigest = (source: string): string => hash("sha256", source, "hex");
 
 // Comments an engine reads, kept in the digest: `#__PURE__`-style annotations
 // (oxc, SWC and terser drop or inline calls by them), and `/*!` or `@license`

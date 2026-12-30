@@ -8,7 +8,7 @@
 // Re-run after any AV2 file under public/garage/av2 changes.
 //
 // usage: bun tools/photos/av2-wasm/expect.ts [--build <av2-tone encoder build dir>]
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -37,7 +37,7 @@ try {
     expected[f] = {
       width: Number(/ W(\d+)/.exec(header)?.[1]),
       height: Number(/ H(\d+)/.exec(header)?.[1]),
-      sha256: createHash("sha256").update(px).digest("hex"),
+      sha256: hash("sha256", px, "hex"),
     };
   }
 } finally {
