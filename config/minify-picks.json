@@ -69,16 +69,16 @@
   },
   "lens-boot.js": {
     "pipeline": "shave",
-    "code_sha256": "c0fdeef9513e201763c9106c15b0537440990f55a95e2fa3afcc5af9f362e19d",
+    "code_sha256": "f4d7a0724a259ebfe87ecdd551aa13e5763b2ccdf405eeea2d16d90455ccdcfe",
     "module": true,
     "engines": {
       "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "e t n a - - - - e a - - - e a - - - e t a e n t e e e t",
+    "renames": "- - n a - c o - - a - - - - a - c - - - a - n a n n - - - a",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 661,
-    "brotli_pick": 637
+    "brotli_oxc": 672,
+    "brotli_pick": 648
   },
   "lens-browser.js": {
     "pipeline": "shave",
@@ -215,16 +215,16 @@
   },
   "lens-webmcp.js": {
     "pipeline": "swc",
-    "code_sha256": "66da2df644ea1d5456dbd234bedfcf3133a09ca8186916e645f8de4d8df0eb9e",
+    "code_sha256": "5dc1336aa3e007b6d4692067a4d6868a7f4bcd6800b4084e61da1ac057d621ca",
     "module": true,
     "engines": {
       "swc": "1.16.22",
       "terser": "5.51.3"
     },
-    "renames": "t i e n - t - t i t i e t i - t t n",
+    "renames": "n e n i i t i t - e i n n n n",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 1418,
-    "brotli_pick": 1399
+    "brotli_oxc": 1403,
+    "brotli_pick": 1384
   },
   "lens-wire.js": {
     "pipeline": "swc>oxc",
@@ -242,16 +242,16 @@
   },
   "lens.js": {
     "pipeline": "oxc>terser",
-    "code_sha256": "f3341323ff883f676b2ad1a58034654b594ba329968cf96991006e62eaa42abe",
+    "code_sha256": "b091292610994d4f97dfb6f69ca675b67226592d01aa6355a219fdb82b7c791c",
     "module": true,
     "engines": {
       "oxc": "0.159.0",
       "terser": "5.51.3"
     },
-    "renames": "t c t c e e - i - - - a M - - - - - - - U - - - b - - A B - t C - - He T R - - - - t c - x V - - X - - - - - - - n O t - t - t c r - - - t c e - t c e - i - - - a M - - - - - t - t - t - t c e - i - - t t - a M t c t t c e e - - t - - - t c e - t Fe t c t e i - - Lt - - t c _ - t - c - t c e - - e - - i - t t - - - t - t r - - - - t t - t c e i t t e t - t t - t c e - t t c - t c e - i t c i - - - r c t t c e - - c - t t c e - i - - a - t c e - i - - t c e c c - t c t c e t c - t t t t - - - - t - - t he - - - - - - - t c e t - t c e t - t c e t - t - t - t c - t i - t e t - - t - c t t c - - i - - - M t - - - - - - - - t c e - i - - e - c c t t c e - t t t c e - t - t t c e - t t t c e - i t t t c e - t c - t e t c e - i - t e c t c t c e - t c t c t t c c t c t t c t c e - t - t c e t - i - - - t t - - t c - t t - t c e t c e e t c e - - Mt - - t e - - - - - t c - r - - - t c e - t c e t c e - t t c - t t t c e - i ct",
+    "renames": "t g g r t g r e - - - u - - - G - - - - I - j - - - - - - H m - t - F - - - M - Q - - t g - E - - - n - - - - Z - - - He t o t - t g t g - - t g r - t g r e - - - u - - - G - - - t - t - t - t g r e - - - t t u - - t g t t g r r e - t - - - t g r e t je t g t r e - - t - - t g - - t - g - t g r e e r - - - - t t - - - t - t g - - - - t t - t g r e t t r t - t t - t g r - t t g - t g r e t t g - - u O t g t t g r e e g - t t g r e - - u - pe t g r e - - - t g r g g - t g t g r t t - t t t t Je - - - t - - t Ue - - - - - - - t g r t - t g r t - t g r t - t - t - t g r t - - t r t - - t - g t t g r - - - - - - t - - - - - - - - t g r e - - - r - g g t t g r e t t t g r e t - t t g r e t t t g r e - t t t g r e t t g t g t g r e - - t g t t g t g r e t g t g t t g t t g t t g t g r - t - t g r t e - - - u t t - - t g - t t - t g r t g r r t g r - - Et - - t r - - t - t - t g r e - - - r t g r - t g r t g r e t r e t g e - r t g r",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
     "brotli_oxc": 12650,
-    "brotli_pick": 12388
+    "brotli_pick": 12403
   },
   "lwe/ask.js": {
     "pipeline": "shave",
