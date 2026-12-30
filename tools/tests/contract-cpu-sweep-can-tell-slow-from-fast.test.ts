@@ -58,7 +58,7 @@ const row = (report, route) => report.rows.find((r) => r.route === route);
 // The one live sweep the budget verdicts share, at this model's factor of 1 with
 // no allowlist, so /spin is re-sampled and the rest are not.
 let live;
-const recording = () => (live ??= sweep("/spin,/still,/digest,/copy", atFactor(1)));
+const recording = () => (live ??= sweep("/spin,/still,/copy", atFactor(1)));
 // Budget-verdict replays pin the control samples to a quiet floor so parallel
 // test workers contending on CI's 4 cores can't push the recorded /robots.txt
 // IQR over FLOOR_MAX_MS and flip unrelated --gate tests to inconclusive. The
@@ -236,9 +236,12 @@ test("a route's first date format is cheap in a warm process, and --cold-icu sho
 // warmed run, still reads over the gate. A ratio, since CI reads about 2.5x a
 // laptop's raw ms: on an M3 Max cold read 2.27 to 3.91 ms and warm 0.29 to 0.67
 // (2026-11-20), and without the warm-up the two are the same reading.
+// Give both sweeps a tight ceiling so a single noisy sample between 1.5 and 6 ms
+// is confirmed with a 5-sample median instead of failing the 2x ratio (same root
+// cause as /icu in #2483).
 test("a route's first SHA-256 is cheap after the platform warm-up, and --cold-platform shows the cold one", () => {
-  const warm = row(recording().report, "/digest"),
-    cold = row(sweep("/digest", UNCALIBRATED, "--cold-platform").report, "/digest");
+  const warm = row(sweep("/digest", atFactor(1, { "/digest": { ceilingMs: 2, why: "platform is already warm" } })).report, "/digest"),
+    cold = row(sweep("/digest", atFactor(1, { "/digest": { ceilingMs: 2, why: "confirm cold platform cost" } }), "--cold-platform").report, "/digest");
   assert.ok(cold.ms > 2 * warm.ms, `/digest read ${cold.ms} ms cold and ${warm.ms} ms warmed, so the warm-up proves nothing`);
   assert.ok(row(recording().report, "/spin").ms > recording().report.gateMs, "the warm-up hid a slow route");
 });
