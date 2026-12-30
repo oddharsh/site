@@ -26,11 +26,9 @@ h1 { font-size:var(--text-lg); margin:0 0 2px; }
 .lx-tip b { display:block; margin-bottom:2px; font-family:var(--font-caption); font-size:11.5px; color:oklch(33% 0.10 263); }
 .lx-tip i { display:block; margin-top:4px; font-style:normal; color:var(--grey-42); }
 .lx-tip.anchored { position-anchor:--lx-tip; position-area:bottom span-right; top:auto; left:auto; transform:none; margin:6px 0 0; position-try-fallbacks:flip-block,flip-inline; }
-@supports selector(:popover-open){
-  .lx-tip:popover-open { display:block; }
-  .lx-tip.anchored:popover-open { transition:opacity var(--xp-transition-fade); }
-  @starting-style { .lx-tip.anchored:popover-open { opacity:0; } }
-}
+.lx-tip:popover-open { display:block; }
+.lx-tip.anchored:popover-open { transition:opacity var(--xp-transition-fade); }
+@starting-style { .lx-tip.anchored:popover-open { opacity:0; } }
 @media (prefers-reduced-motion:reduce){ .lx-tip.anchored:popover-open { transition:none; } }
 
 /* IE6 address bar */

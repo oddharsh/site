@@ -8,7 +8,7 @@ box-shadow:2px 2px 0 oklch(15% 0 0 / .15)}
 #axp-infotip.up{transform:translate(clamp(4px,calc(var(--x) + 14px),calc(100vw - 100% - 8px)),clamp(4px,calc(var(--y) - 100% - 14px),calc(100vh - 100% - 8px)))}
 #axp-infotip.anchored{position-anchor:--axp-infotip;position-area:bottom span-right;top:auto;left:auto;transform:none;margin:5px 0 0;position-try-fallbacks:flip-block,flip-inline}
 #axp-infotip.anchored.up{position-area:top span-right;margin:0 0 5px}
-@supports selector(:popover-open){#axp-infotip:popover-open{display:block}}
+#axp-infotip:popover-open{display:block}
 #axp-infotip .n{font-weight:bold;color:oklch(15% 0 0)}
 #axp-infotip .h{color:var(--ink-soft)}
 #axp-infotip .d{color:var(--ink);margin-top:1px}
