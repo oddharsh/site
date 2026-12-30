@@ -39,8 +39,8 @@ test("no manifest or lockfile names wrangler, and no package script runs it", as
   }
   for (const lock of ["bun.lock", "lens-reader/bun.lock"]) {
     const text = await readFile(new URL(lock, ROOT), "utf8");
-    assert.match(text, /^    "[^"]+": \["[^"]+@/m, `control: ${lock} lists packages`);
-    if (/^    "(?:[^"]+\/)?wrangler": \[/m.test(text)) found.push(`${lock} resolves it`);
+    assert.match(text, /^ {4}"[^"]+": \["[^"]+@/m, `control: ${lock} lists packages`);
+    if (/^ {4}"(?:[^"]+\/)?wrangler": \[/m.test(text)) found.push(`${lock} resolves it`);
   }
   assert.deepEqual(found, [], "use cf (tools/lib/cf.ts) or workerd (tools/lib/workerd-boot.ts)");
 });

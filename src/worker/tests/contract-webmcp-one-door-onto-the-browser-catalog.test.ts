@@ -505,7 +505,7 @@ async function lensPageTools() {
   const src = readFileSync("./src/worker/lens.ts", "utf8");
   const start = src.indexOf("const LENS_TAB_LABELS = {");
   const body = src.slice(start, src.indexOf("\n};", start));
-  const tabs = [...body.matchAll(/^  ([a-z]+): "/gm)].map((m) => m[1]);
+  const tabs = [...body.matchAll(/^ {2}([a-z]+): "/gm)].map((m) => m[1]);
   assert.ok(tabs.length >= 10, `expected at least 10 Lens tabs in LENS_TAB_LABELS, found ${tabs.length}`);
   return lens.pageTools(tabs);
 }

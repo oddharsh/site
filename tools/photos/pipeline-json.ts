@@ -272,6 +272,7 @@ export function hashTiers(srcDir: string, outDir: string, mapPath: string): stri
       throw new Error(
         `${mapPath} exists but is not valid JSON (${e instanceof Error ? e.message : String(e)}). ` +
           "Refusing to prune /i/ against an empty map; restore it (git checkout -- public/images/hashes.json) and re-run.",
+        { cause: e },
       );
     }
   }

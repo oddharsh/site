@@ -91,9 +91,9 @@ const isCensusRunOutcome = (o: string): o is CensusRunOutcome => Object.hasOwn(C
 /** Where a host stands after its latest record: scanned, still in flight, or stopped short. */
 function censusRunState(outcome: CensusRunOutcome): "done" | "unfinished" | "problem" {
   switch (outcome) {
+    // Written, or robots.txt said no and the row says so — either way nothing
+    // is left to retry or report.
     case "written":
-    // robots.txt said no, and the row says so. It is the site's answer, so
-    // nothing is left to retry or report.
     case "refused":
       return "done";
     // Dispatched and never heard from: the instance is still running, still

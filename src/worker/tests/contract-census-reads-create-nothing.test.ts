@@ -36,7 +36,7 @@ function d1({ before = async (_sql: string) => {} } = {}) {
     try {
       return run();
     } catch (e) {
-      throw new Error(`D1_ERROR: ${(e as Error).message}: SQLITE_ERROR`);
+      throw new Error(`D1_ERROR: ${(e as Error).message}: SQLITE_ERROR`, { cause: e });
     }
   };
   return {

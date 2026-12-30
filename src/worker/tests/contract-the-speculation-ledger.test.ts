@@ -392,7 +392,7 @@ test("the homepage's Link header carries the shell preloads, or it gets no Early
   // canRegisterAsDictionary never sees.
   const { PAGE_CACHE_CONTROL } = await import("../lib/const.ts");
   const headers = await readFile(new URL("public/_headers", ROOT), "utf8");
-  const rootRule = headers.match(/^\/\n((?:  .*\n)+)/m);
+  const rootRule = headers.match(/^\/\n((?: {2}.*\n)+)/m);
   assert.ok(rootRule, "_headers must still carry a rule for /");
   assert.match(
     rootRule[1],
