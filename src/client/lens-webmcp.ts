@@ -2,40 +2,30 @@
 //
 // Discovery must happen before a person touches the page, but discovery does
 // not need the 80+ KiB Lens application. This module registers the six stable
-// definitions while the server-rendered shell is idle. A call crosses the
-// explicit LensWebMcp handoff below, hydrates lens.js, and only then reaches the
-// handler that owns the live pane state.
+// definitions while the server-rendered shell is idle. When a tool runs (or a
+// visitor interacts), lens-boot.js hydrates lens.js and passes this module into
+// lens.connectWebMcp() so live closure-backed handlers are installed directly.
 
-export interface LensWebMcpBridge {
-  installHandlers(handlers: Record<string, (args: any) => unknown>): void;
+export const views = Object.freeze(["both", "human", "machine", "browser", "delta"]);
+export const optIn = Object.freeze(["reader", "wire", "tools", "nlweb", "markdown"]);
+export const switches = Object.freeze(["markdown", "semantic", "contract", "authority", "receipt", "dictionary", "ech"]);
+
+export type LensWebMcpHandlers = Record<string, (args: any) => unknown>;
+export type LensWebMcpBridge = {
+  installHandlers: (next: LensWebMcpHandlers) => void;
   readonly views: readonly string[];
   readonly optIn: readonly string[];
   readonly switches: readonly string[];
-}
-
-declare global {
-  interface Window {
-    LensWebMcp?: LensWebMcpBridge;
-  }
-}
-
-const VIEWS = Object.freeze(["both", "human", "machine", "browser", "delta"]);
-const OPT_IN = Object.freeze(["reader", "wire", "tools", "nlweb", "markdown"]);
-const SWITCHES = Object.freeze(["markdown", "semantic", "contract", "authority", "receipt", "dictionary", "ech"]);
+};
 
 let loadClient: null | (() => Promise<unknown>) = null;
 
-let handlers: null | Record<string, (args: any) => unknown> = null;
+let handlers: null | LensWebMcpHandlers = null;
 
 /** The full client installs its closure-backed handlers here after hydration. */
-export function installHandlers(next) {
+export function installHandlers(next: LensWebMcpHandlers) {
   handlers = next;
 }
-
-// The full client is deliberately still a classic IIFE. This is its one narrow
-// browser boundary, matching the lazy LensBrowser/LensReader islands: the
-// registrar owns definitions and safety; lens.js owns mutable screen state.
-window.LensWebMcp = Object.freeze({ installHandlers, views: VIEWS, optIn: OPT_IN, switches: SWITCHES });
 
 async function execute(name, args) {
   if (!loadClient) throw new Error("The Lens client loader is unavailable.");
@@ -91,11 +81,11 @@ export function pageTools(tabs) {
       name: "lens_show",
       description:
         "Change what the Lens window is displaying. `pane` picks the split (" +
-        VIEWS.join(", ") +
+        views.join(", ") +
         ") and `tab` picks which machine lens is open (" +
         tabs.join(", ") +
         "). This only moves the view. Five tabs hold nothing until somebody pays for the fetch, so follow it with lens_run_tab when the pane comes back empty.",
-      inputSchema: { type: "object", properties: { pane: { type: "string", enum: VIEWS }, tab: { type: "string", enum: tabs } } },
+      inputSchema: { type: "object", properties: { pane: { type: "string", enum: views }, tab: { type: "string", enum: tabs } } },
       annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false, untrustedContentHint: true },
       writes: false,
       execute: proxy("lens_show"),
@@ -107,7 +97,7 @@ export function pageTools(tabs) {
       inputSchema: {
         type: "object",
         properties: {
-          tab: { type: "string", enum: OPT_IN },
+          tab: { type: "string", enum: optIn },
           query: { type: "string", description: "nlweb only: the question to ask the origin" },
         },
         required: ["tab"],
@@ -129,12 +119,12 @@ export function pageTools(tabs) {
       name: "lens_delta",
       description:
         "Flip one of the Delta counterfactual switches and repaint. Each switch simulates a fix the scanned site has not made (" +
-        SWITCHES.join(", ") +
+        switches.join(", ") +
         ") and shows what it would have bought. Nothing is sent anywhere: the whole simulation is arithmetic on the scan already on screen.",
       inputSchema: {
         type: "object",
         properties: {
-          "switch": { type: "string", enum: SWITCHES },
+          "switch": { type: "string", enum: switches },
           on: { type: "boolean", description: "omit to toggle" },
         },
         required: ["switch"],

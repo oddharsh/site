@@ -42,7 +42,6 @@ export type Loader =
 
 const FROM: Loader = { via: "after", prefix: "\\bfrom\\s*" };
 const IMPORT: Loader = { via: "import" };
-const V1 = "?v=1";
 
 export type Envelope = { role: string; gzipKiB: number; brotliKiB: number };
 
@@ -226,8 +225,8 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   },
   // The helpers the six /lens feature modules share. Each imports it by a
   // relative specifier, so bun test and the type checker resolve the same file
-  // the browser does; that spelling is the `also`. lens.js import()s it beside
-  // each island so the two fetches overlap.
+  // the browser does; that spelling is the `also`. lens.js stays a 0-dependency
+  // leaf and import()s the kit beside each island so the two fetches overlap.
   {
     file: "lens-kit.js",
     kind: "module",
@@ -347,7 +346,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
   {
     file: "lens-webmcp.js",
     kind: "module",
-    marker: "LensWebMcp",
+    marker: "lens_read_screen",
     scope: "shell",
     budget: { role: "idle WebMCP registrar", gzipKiB: 5, brotliKiB: 4 },
     load: [IMPORT],
@@ -361,7 +360,7 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     marker: "replaceState",
     scope: "shell",
     budget: { role: "post-intent Lens application", gzipKiB: 24, brotliKiB: 21 },
-    load: [{ via: "import", query: V1 }],
+    load: [IMPORT],
     loadedBy: ["public/lens-boot.js"],
   },
   {
