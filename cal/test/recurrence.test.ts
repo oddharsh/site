@@ -21,23 +21,27 @@ afterEach(() => {
   setSystemTime();
 });
 
-type Event = { start: string; end: string; rule: string; tzid?: string; exdate?: string };
+type Event = { start: string; end: string; rule?: string; tzid?: string; exdate?: string };
 const vevent = ({ start, end, rule, tzid = TZ, exdate }: Event) =>
   [
     "BEGIN:VEVENT",
-    `DTSTART;TZID=${tzid}:${start}`,
-    `DTEND;TZID=${tzid}:${end}`,
-    `RRULE:${rule}`,
+    `DTSTART${tzid ? ";TZID=" + tzid : ""}:${start}`,
+    `DTEND${tzid ? ";TZID=" + tzid : ""}:${end}`,
+    ...(rule ? [`RRULE:${rule}`] : []),
     ...(exdate ? [`EXDATE;TZID=${tzid}:${exdate}`] : []),
     "END:VEVENT",
   ].join("\r\n");
 
-async function busyStarts(...events: Event[]): Promise<string[]> {
+async function busyIntervals(...events: Event[]) {
   const ics = ["BEGIN:VCALENDAR", ...events.map(vevent), "END:VCALENDAR", ""].join("\r\n");
   fetchRoutes = routeFetch({ [ICAL_URL]: () => new Response(ics, { status: 200 }) });
   const result = await fetchBusySWR({ ICAL_URL }, null);
   expect(result.ok).toBe(true);
-  return result.busy.map((b) => new Date(b.start).toISOString()).sort();
+  return result.busy;
+}
+
+async function busyStarts(...events: Event[]): Promise<string[]> {
+  return (await busyIntervals(...events)).map((b) => new Date(b.start).toISOString()).sort();
 }
 
 describe("a recurrence keeps blocking however long ago it began", () => {
@@ -69,6 +73,47 @@ describe("a recurrence keeps blocking however long ago it began", () => {
     const longer = await busyStarts({ start: "20261104T090000", end: "20261104T093000", rule: "FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=12" });
     // 11th and 12th: Nov 27 (outside the window's Nov 29 start) and Nov 30.
     expect(longer).toEqual(["2026-11-30T14:00:00.000Z"]);
+  });
+});
+
+describe("local calendar times on transition days", () => {
+  it("resolves local starts and takes the first repeated hour", async () => {
+    const starts = await busyStarts(
+      { start: "20270314T033000", end: "20270314T043000" },
+      { start: "20271107T033000", end: "20271107T043000" },
+      { start: "20271107T013000", end: "20271107T023000" },
+      { start: "20270328T023000", end: "20270328T030000", tzid: "Europe/London" },
+    );
+    expect(starts).toEqual(["2027-03-14T07:30:00.000Z", "2027-03-28T01:30:00.000Z", "2027-11-07T05:30:00.000Z", "2027-11-07T08:30:00.000Z"]);
+  });
+
+  it("resolves both ends across a gap and advances an explicit skipped time by the gap", async () => {
+    const intervals = await busyIntervals(
+      { start: "20270314T013000", end: "20270314T033000" },
+      { start: "20270314T021500", end: "20270314T034500" },
+      { start: "20271107T013000", end: "20271107T023000" },
+    );
+    expect(intervals).toEqual([
+      { start: Date.parse("2027-03-14T06:30Z"), end: Date.parse("2027-03-14T07:30Z") },
+      { start: Date.parse("2027-03-14T07:15Z"), end: Date.parse("2027-03-14T07:45Z") },
+      { start: Date.parse("2027-11-07T05:30Z"), end: Date.parse("2027-11-07T07:30Z") },
+    ]);
+  });
+
+  it("keeps the recurring clock time through spring and resolves EXDATE in the same zone", async () => {
+    const starts = await busyStarts(
+      { start: "20270313T033000", end: "20270313T040000", rule: "FREQ=DAILY;COUNT=3" },
+      { start: "20270313T043000", end: "20270313T050000", rule: "FREQ=DAILY;COUNT=2", exdate: "20270314T043000" },
+    );
+    expect(starts).toEqual(["2027-03-13T08:30:00.000Z", "2027-03-13T09:30:00.000Z", "2027-03-14T07:30:00.000Z", "2027-03-15T07:30:00.000Z"]);
+  });
+
+  it("keeps floating and unknown zones on the UTC fallback", async () => {
+    const starts = await busyStarts(
+      { start: "20270314T033000", end: "20270314T040000", tzid: "Eastern Standard Time", rule: "FREQ=DAILY;COUNT=2" },
+      { start: "20270314T043000", end: "20270314T050000", tzid: "" },
+    );
+    expect(starts).toEqual(["2027-03-14T03:30:00.000Z", "2027-03-14T04:30:00.000Z", "2027-03-15T03:30:00.000Z"]);
   });
 });
 
@@ -151,9 +196,13 @@ const wallParts = (ms: number) => {
   const p = Object.fromEntries(WALL.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
 };
-// A wall time read as UTC, to its instant: the offset at that reading, the same
-// rule parseICSDate applies to DTSTART.
-const instant = (wall: number) => wall + (wall - wallParts(wall));
+// New York during the years sampled here has two possible offsets. Try
+// the earlier instant first (including the repeated autumn hour). When
+// neither matches in the spring gap, the pre-transition offset applies.
+function instant(wall: number) {
+  const daylight = wall + 4 * 3600000;
+  return wallParts(daylight) === wall ? daylight : wall + 5 * 3600000;
+}
 
 function reference(startWall: number, rule: { freq: "DAILY" | "WEEKLY"; interval: number; byday?: number[]; count?: number }): string[] {
   const windowStart = NOW - 2 * DAY;
