@@ -64,6 +64,8 @@ test("lens.js prefetches every island in the shape the build rewrites, outside W
     assert.ok(at > 0, `lens.ts prefetches ${file} with a literal the build rewrites`);
     assert.ok(at < webmcp, `the ${file} prefetch runs before the WebMCP wiring`);
   }
+  const erased = browserJavaScript(client, "lens.ts");
+  assert.doesNotMatch(erased, /^\s*import\s+[^("']/m, "lens.js stays a 0-dependency leaf module so cold hydration is 1 RTT (no static import waterfall)");
 });
 
 test("lens-panels renders secondary tabs, machine briefing, and escapes hostile page strings", () => {

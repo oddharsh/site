@@ -223,16 +223,17 @@ export const CLIENT_ASSETS: readonly ClientAsset[] = [
     load: [IMPORT],
     loadedBy: ["public/nav.js"],
   },
-  // The helpers /lens and its six feature modules share. Each imports it by a
+  // The helpers the six /lens feature modules share. Each imports it by a
   // relative specifier, so bun test and the type checker resolve the same file
-  // the browser does; that spelling is the `also`.
+  // the browser does; that spelling is the `also`. lens.js stays a 0-dependency
+  // leaf and import()s the kit beside each island so the two fetches overlap.
   {
     file: "lens-kit.js",
     kind: "module",
     marker: "lx-sec",
     scope: "shell",
     budget: { role: "shared lens island helpers", gzipKiB: 1, brotliKiB: 1 },
-    load: [{ ...FROM, also: ["./lens-kit.js"] }],
+    load: [{ ...FROM, also: ["./lens-kit.js"] }, IMPORT],
     loadedBy: [
       "public/lens.js",
       "public/lens-browser.js",

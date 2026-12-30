@@ -7,7 +7,6 @@
 // load lazily via ES dynamic import; the five opt-in action tabs (Reader, Wire,
 // Tools, NLWeb, Markdown) load their islands on first click.
 import type * as LensDelta from "./lens-delta.js";
-import { asRecord, asText } from "./lens-kit.js";
 import type { LensUiKit } from "./lens-kit.js";
 import type * as LensPanels from "./lens-panels.js";
 import type * as LensReadiness from "./lens-readiness.js";
@@ -42,6 +41,19 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
 }
 
 (() => {
+  // The local parse layer. Keep lens.ts a 0-dependency leaf module: a static
+  // `import` of lens-kit.js would add a serial 2nd RTT and +480 B brotli to
+  // every cold /lens hydration, even when no feature island is opened.
+  /* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
+     of typeof; keeping the checks here rather than at each use is the point. */
+  function asRecord(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
+  }
+  function asText(v) {
+    return typeof v === "string" && v !== "" ? v : null;
+  }
+  /* oxlint-enable no-restricted-syntax */
+
   var form = document.getElementById("lx-form");
   if (!form) return; // not the /lens page
 
@@ -876,6 +888,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       runLoaded();
       return;
     }
+    warmKit();
     import("/lens-browser.js").then(
       (m) => {
         loadedIslands.LensBrowser = m.LensBrowser;
@@ -1338,6 +1351,14 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     );
   }
 
+  // Every feature island imports lens-kit.js, which the browser would only
+  // discover after parsing the island: a second round trip in series before the
+  // tab can start its own request. Asking for both at once makes them parallel,
+  // and the island's import then finds the module already fetched.
+  function warmKit() {
+    import("/lens-kit.js").catch(() => {});
+  }
+
   // The five lazy tabs (Reader, Wire, Tools, NLWeb, Markdown) share one shape:
   // mark the tab busy, load its island once, run it for the scan on screen, and
   // drop any reply that lands after the next scan, so site A's result never
@@ -1398,6 +1419,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       );
     }
     if (loadedIslands[t.island]) return loaded();
+    warmKit();
     t.load().then(
       (m) => {
         loadedIslands[t.island] = m[t.island];
