@@ -28,7 +28,8 @@ const booking = {
 };
 
 // decode a UTF-8 base64 string (the .ics attachment) back to text
-const b64ToUtf8 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+const DECODER = new TextDecoder();
+const b64ToUtf8 = (b64: string) => DECODER.decode(Uint8Array.fromBase64(b64));
 
 let calls;
 let fetchRoutes: ReturnType<typeof routeFetch>;
