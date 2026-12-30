@@ -51,7 +51,7 @@ test("the worker scaffolds hold theirs, and the standalone cal host has nothing 
   const shell = { HOST_NAME: "aadhar.sh", HOST_PUBLIC_URL: "https://aadhar.sh", BASE_PATH: "/coffee" };
   const env = { ASSETS: { fetch: async () => new Response(readFileSync("src/content/writing/posts.json", "utf8")) } };
   const pages: [string, string][] = [
-    ["lunaPage", await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") }).text()],
+    ["lunaPage", await (await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") })).text()],
     ["/serendipity", await renderSerendipityPage().text()],
     ["/writing", await (await renderWritingIndex(env)).text()],
     ["/coffee", bookingPage(shell)],

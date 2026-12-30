@@ -149,10 +149,10 @@ test("the read path never creates a table, and an empty database reads as no ent
 
 test("every surface that asks for a signature says the IP goes public", async () => {
   const { renderGuestbookPage } = await gb();
-  const page = await renderGuestbookPage().text();
+  const page = await (await renderGuestbookPage()).text();
   assert.match(page, /Signing publishes your IP address and user agent/);
   const twin = readFileSync(new URL("../../content/md/guestbook.md", import.meta.url), "utf8");
   assert.match(twin, /Signing publishes your IP address and user agent/);
   const { renderPrivacyPage } = await import("../trust.ts");
-  assert.match(await renderPrivacyPage().text(), /\/guestbook<\/a> is the one place the site stores an IP address/);
+  assert.match(await (await renderPrivacyPage()).text(), /\/guestbook<\/a> is the one place the site stores an IP address/);
 });

@@ -174,7 +174,7 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
   if (metadataProblem !== null) throw new Error(`photos page: ${metadataProblem}`);
   const altMap = JSON.parse(await readFile(`${out}/public/images/alt.json`, "utf8").catch(() => "{}"));
 
-  const photosHtml = await photos.renderPhotosPage(pool, altMap).text();
+  const photosHtml = await (await photos.renderPhotosPage(pool, altMap)).text();
   if (!photosHtml.includes('class="ph"')) throw new Error("photos page: rendered document has no tiles — did the markup move?");
   await io.write(`${out}/public/photos.html`, photosHtml);
   await io.write(`${out}/public/images/manifest.json`, photos.imagesManifestJson(pool));
@@ -182,7 +182,7 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
   const { ALBUMS, albumPath } = albums;
   const albumSizes: string[] = [];
   for (const album of Object.values(ALBUMS)) {
-    const response = photos.renderAlbumPage(album, pool, altMap);
+    const response = await photos.renderAlbumPage(album, pool, altMap);
     if (response.status !== 200)
       throw new Error(
         `album page ${albumPath(album)}: no photo in the pool carries album "${album.slug}" — run add-photos.sh with ALBUM=${album.slug}, or remove the registry entry`,
@@ -198,7 +198,7 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
   if (imageCount < 100) throw new Error(`sitemap-images.xml: only ${imageCount} images from a pool of ${pool.length}`);
   await io.write(`${out}/public/sitemap-images.xml`, imageSitemap);
 
-  const botHtml = await bot.renderBotPage().text();
+  const botHtml = await (await bot.renderBotPage()).text();
   if (!botHtml.includes("AadharshBot")) throw new Error("bot page: rendered document does not name the crawler — did the copy move?");
   await io.write(`${out}/public/bot.html`, botHtml);
 
@@ -214,7 +214,7 @@ export async function generatePhotoAndTrustPages(out: string, buildNonce: string
     ["privacy", trust.renderPrivacyPage, "serendipity-uid"],
     ["developers", trust.renderDevelopersPage, "/openapi.json"],
   ] as const) {
-    const pageHtml = await render().text();
+    const pageHtml = await (await render()).text();
     if (!pageHtml.includes(marker)) throw new Error(`${name} page: rendered document does not mention ${marker} — did the copy move?`);
     await io.write(`${out}/public/${name}.html`, pageHtml);
     trustSizes.push(`${name}.html ${pageHtml.length}B`);

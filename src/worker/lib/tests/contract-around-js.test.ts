@@ -134,7 +134,7 @@ test("around with no snapshot keeps the placeholder's unnamed rows and says none
   for (const n of NEIGHBORS) {
     assert.ok(!empty.includes(n.name), `${n.name} must not appear when there is no data`);
   }
-  const shell = await renderAroundPage().text();
+  const shell = await (await renderAroundPage()).text();
   assert.match(shell, /<meta name="robots" content="noindex">/, "the page is not indexable");
   // The built shell's placeholder names no firm either: it is a frame, not a guess.
   for (const n of NEIGHBORS) {

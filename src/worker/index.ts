@@ -889,7 +889,7 @@ function routeBot(request: SiteRequest, env: Env, ctx: ExecutionContext, url: UR
 
 // The trust pages (trust.ts) are fixed documents: build.ts bakes each one, and
 // the live render is the fallback for a tree that staged nothing.
-function routeTrustPage(render: () => Response): RouteHandler {
+function routeTrustPage(render: () => Promise<Response>): RouteHandler {
   return (request: SiteRequest, env: Env, _ctx: ExecutionContext, url: URL) =>
     serveBuiltPage(request, env, url, {
       headers: GENERATED_PAGE_HEADERS,

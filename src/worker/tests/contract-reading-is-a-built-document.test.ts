@@ -45,8 +45,8 @@ const ITEMS = [
 ];
 
 test("/reading's shell is deterministic and carries its island", async () => {
-  const a = await renderReadingPage().text();
-  assert.equal(a, await renderReadingPage().text(), "two renders differ, so the build would bake whichever it got");
+  const a = await (await renderReadingPage()).text();
+  assert.equal(a, await (await renderReadingPage()).text(), "two renders differ, so the build would bake whichever it got");
   assert.ok(a.includes(`data-island="${LIST_URL}"`));
   assert.ok(a.includes(islandPreload(LIST_URL).html), "the fragment must be preloaded from <head>");
   assert.ok(a.includes(islandScript().html));
@@ -54,7 +54,7 @@ test("/reading's shell is deterministic and carries its island", async () => {
 });
 
 test("the bake links no saved item and states no count or sync date", async () => {
-  const shell = await renderReadingPage().text();
+  const shell = await (await renderReadingPage()).text();
   assert.doesNotMatch(shell, /<a class="rd-title" href=/, "a linked title in the bake would be one build's list");
   assert.doesNotMatch(shell, /\d+ links? &middot;|last synced \d/);
   // The control: the same patterns do match a live list.
@@ -64,7 +64,7 @@ test("the bake links no saved item and states no count or sync date", async () =
 });
 
 test("the placeholder is the list's own markup, and nothing visible follows the island", async () => {
-  const shell = await renderReadingPage().text();
+  const shell = await (await renderReadingPage()).text();
   const mount = mountOf(shell);
   const live = renderReadingList({ items: ITEMS, fetchedAt: "2026-09-29T00:00:00Z" }).html;
   for (const cls of ["rd-bar", "rd-month", "rd-item", "rd-head", "rd-title", "rd-meta", "rd-dom"]) {

@@ -254,7 +254,7 @@ export function createDispatch(handlers: DispatchHandlers) {
       response = (onApiHost ? await apiPreflight(request, pathname, env) : null) ?? (await route(request, env, ctx, url));
     } catch (error) {
       noteFailure(request, "threw", error);
-      response = serverError(request);
+      response = await serverError(request);
     }
     // A 404 gets one more look before it leaves (lib/not-found.ts): a redirect
     // where one URL is unambiguously meant, otherwise a 404 that names the

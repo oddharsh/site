@@ -967,7 +967,7 @@ const VIEW_CSS = `/*min*/
 // `photos` is the WHOLE pool. The sheet lists the curated part and the lede
 // links each album with its count, so the two halves are derived from one input
 // and cannot disagree about which photo went where.
-export function renderPhotosPage(photos, altMap) {
+export async function renderPhotosPage(photos, altMap) {
   const curated = curatedPool(photos);
   if (!curated.length) {
     return new Response("photo manifest unavailable", {
@@ -1034,7 +1034,7 @@ ${tiles}
 // tooltip follows for EXIF: never fabricate a line. The lede is the owner's
 // copy verbatim (albums.ts); it carried counts and a how-to line for a day and
 // the owner cut both, so nothing here computes prose from the pool.
-export function renderAlbumPage(album: Album, photos, altMap) {
+export async function renderAlbumPage(album: Album, photos, altMap) {
   const members = albumPool(photos, album);
   if (!members.length) {
     return new Response("album unavailable", {

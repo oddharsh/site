@@ -9,7 +9,7 @@ test(
       JSON.parse(await readFile(new URL("src/worker/photo-index.json", ROOT), "utf8")),
       JSON.parse(await readFile(new URL("public/images/hashes.json", ROOT), "utf8")),
     );
-    const page = await renderPhotosPage(pool, {}).text();
+    const page = await (await renderPhotosPage(pool, {})).text();
     const images: Record<string, string | null>[] = [];
     await new HTMLRewriter()
       .on("img[data-gallery]", {

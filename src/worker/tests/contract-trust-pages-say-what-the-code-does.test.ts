@@ -19,7 +19,7 @@ import { LENS_BUDGETS } from "../lens-pipeline.ts";
 import { TTL_BOOKING_DAYS } from "../../../cal/src/ledger.ts";
 import { UID_COOKIE, UID_COOKIE_MAX_AGE_S } from "../../../serendipity/serendipity.ts";
 
-const PAGES: Array<[string, () => Response]> = [
+const PAGES: Array<[string, () => Promise<Response>]> = [
   ["/about", trust.renderAboutPage],
   ["/now", trust.renderNowPage],
   ["/contact", trust.renderContactPage],
@@ -45,8 +45,8 @@ const main = (html) => text(html.slice(html.indexOf("<h1"), html.indexOf("<foote
 for (const [route, render] of PAGES) {
   test(`${route} is a fixed, real page`, async () => {
     assert.equal(render.length, 0, "any parameter is a door for runtime state");
-    const a = await render().text();
-    assert.equal(a, await render().text(), "deterministic");
+    const a = await (await render()).text();
+    assert.equal(a, await (await render()).text(), "deterministic");
     const region = a.slice(a.indexOf("<h1"), a.indexOf("<footer"));
     assert.ok(!/<(script|style)\b/i.test(region), "the measured region is markup and text only");
     assert.ok(main(a).length >= 500, `${route} carries ${main(a).length} characters of text, under 500`);
@@ -56,7 +56,7 @@ for (const [route, render] of PAGES) {
 }
 
 test("/privacy prints the retention and lifetimes the code enforces", async () => {
-  const page = main(await trust.renderPrivacyPage().text());
+  const page = main(await (await trust.renderPrivacyPage()).text());
   assert.ok(page.includes(`stored for ${TTL_BOOKING_DAYS} days`), "booking retention is the ledger's TTL_BOOKING_DAYS");
   assert.ok(page.includes(`one cookie, ${UID_COOKIE}`), "the cookie is named by its constant");
   const years = UID_COOKIE_MAX_AGE_S / (365 * 86400);
@@ -64,7 +64,7 @@ test("/privacy prints the retention and lifetimes the code enforces", async () =
 });
 
 test("/developers lists every operation /openapi.json describes, with the code's limits and its real 404", async () => {
-  const html = await trust.renderDevelopersPage().text();
+  const html = await (await trust.renderDevelopersPage()).text();
   const page = main(html);
   for (const op of OPERATIONS) {
     assert.ok(html.includes(`href="${exampleUrl(op).replace(/&/g, "&amp;")}"`), `${op.operationId} is linked`);
@@ -89,7 +89,7 @@ test("/developers lists every operation /openapi.json describes, with the code's
 
 test("/now, its claims.json record and sitemap.xml agree on one date", async () => {
   const { day } = trust.nowPageRecord();
-  assert.ok((await trust.renderNowPage().text()).includes(`<time datetime="${day}">`), "the page prints the record's date");
+  assert.ok((await (await trust.renderNowPage()).text()).includes(`<time datetime="${day}">`), "the page prints the record's date");
   const entry = readFileSync("public/sitemap.xml", "utf8").split("<loc>https://aadhar.sh/now</loc>")[1];
   assert.equal(entry.match(/<lastmod>([^<]+)</)?.[1], day, "sitemap.xml's lastmod moves with the record");
 });
@@ -98,7 +98,7 @@ test("each twin is generated from its baked page, not written by hand", async ()
   const root = mkdtempSync(join(tmpdir(), "trust-twins-"));
   try {
     mkdirSync(join(root, "public"), { recursive: true });
-    for (const [route, render] of PAGES) writeFileSync(join(root, "public", `${route}.html`), await render().text());
+    for (const [route, render] of PAGES) writeFileSync(join(root, "public", `${route}.html`), await (await render()).text());
     const { files } = buildTwins(".", { generatedRoot: root });
     const generated = buildTwins(".", { generatedRoot: root }).generated;
     for (const [route] of PAGES) {
