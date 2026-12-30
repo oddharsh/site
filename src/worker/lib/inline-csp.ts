@@ -23,8 +23,8 @@
 // policy. A false alarm therefore costs nothing that shipped
 // before; a missed script would break the page, and that direction is the one
 // the test hunts.
+import { hash } from "node:crypto";
 import { cspHashed } from "./csp-policy.ts";
-import { sha256Base64 } from "./sha256.ts";
 
 // Mirrors tools/lib/csp-scan.ts: the JavaScript types plus speculationrules are
 // executed and CSP-checked; data blocks (application/json, ld+json) are not.
@@ -63,7 +63,7 @@ export function inlineScriptHashes(doc: string): string[] | null {
     const t = attrs.match(TYPE_ATTR);
     const type = t ? (t[1] ?? t[2] ?? t[3] ?? "").trim().toLowerCase() : "";
     if (!EXECUTABLE.has(type)) continue;
-    const h = sha256Base64(m[2]);
+    const h = hash("sha256", m[2], "base64");
     if (!hashes.includes(h)) hashes.push(h);
   }
   return hashes;

@@ -3,7 +3,7 @@
 // `script-src 'self' 'unsafe-inline'`, because build step 7c's hash map only
 // knows staged documents (gotcha 17's open follow-up). lunaPage now hashes the
 // inline scripts in the document it just assembled (lib/inline-csp.ts) with a
-// synchronous SHA-256 (lib/sha256.ts). What this pins:
+// synchronous SHA-256 (node:crypto). What this pins:
 //   - the hash is SHA-256, byte for byte, against node:crypto;
 //   - the small scanner agrees with the build's real parser (tools/lib/csp-scan.ts)
 //     on rendered pages and on markup built to trip it;
@@ -13,7 +13,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { sha256Base64 } from "../lib/sha256.ts";
 import { inlineScriptHashes, inlineScriptPolicy } from "../lib/inline-csp.ts";
 import { CSP_LOOSE } from "../lib/csp-policy.ts";
 import { lunaPage } from "../lib/chrome.ts";
@@ -24,10 +23,10 @@ import { renderWhoareyouPage } from "../whoareyou.ts";
 
 const node = (s) => createHash("sha256").update(s, "utf8").digest("base64");
 
-test("sha256Base64 is SHA-256, byte for byte", () => {
+test("inline scripts receive their exact UTF-8 SHA-256 in base64", () => {
   const cases = ["", "a", "abc", "é漢😀 & <x>", "\n\t\r", "x".repeat(55), "x".repeat(56), "x".repeat(64), "y".repeat(1000)];
   for (let i = 1; i < 120; i++) cases.push(Array.from({ length: i * 5 }, (_, j) => String.fromCharCode(32 + ((i * j * 31) % 1500))).join(""));
-  for (const c of cases) assert.equal(sha256Base64(c), node(c), `differs on a ${c.length}-char input`);
+  for (const c of cases) assert.deepEqual(inlineScriptHashes(`<script>${c}</script>`), [node(c)], `differs on a ${c.length}-char input`);
 });
 
 const ADVERSARIAL = [
@@ -73,7 +72,7 @@ test("the runtime scanner agrees with the build's parser", { skip: typeof HTMLRe
   }
   // Escaped text is text: the interpolated "<script>" above must not count.
   const escaped = await lunaPage({ title: "t", body: html`<p>${"<script>evil()</script>"}</p>` }).text();
-  assert.ok(!(inlineScriptHashes(escaped) ?? []).includes(sha256Base64("evil()")));
+  assert.ok(!(inlineScriptHashes(escaped) ?? []).includes(node("evil()")));
 });
 
 test("it fails OPEN to the loose policy on anything a hash cannot cover", () => {
