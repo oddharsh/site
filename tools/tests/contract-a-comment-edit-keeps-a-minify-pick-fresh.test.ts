@@ -35,11 +35,18 @@ test("a comment or whitespace edit keeps a pick fresh", () => {
   );
   assert.equal(kindOf(`/** Bumps the stored count. */\n${BASE}`), "fresh");
   assert.equal(kindOf(BASE.replace("return count + 1;", "return count +\n    1;")), "fresh");
+  // amaro 2.0 leaves `;` where a top-level `import type` or `export interface`
+  // was erased; an empty statement inside a statement list is a minifier no-op.
+  assert.equal(kindOf(`;\n${BASE}`), "fresh", "a top-level erased semicolon staled the pick");
+  assert.equal(kindOf(BASE.replace("return count + 1;", ";\n  return count + 1;")), "fresh", "a block-level erased semicolon staled the pick");
 });
 
 test("a code edit, a semicolon-moving line break, or a comment an engine reads stales it", () => {
   const stale = { kind: "stale", reason: "the code changed" };
   assert.deepEqual(freshness(pick, BASE.replace("count + 1", "count + 2"), versions, false), stale);
+  // Load-bearing empty bodies and directive-breaking semicolons still count as code.
+  assert.notEqual(codeDigest("if (a) {}"), codeDigest("if (a);"), "a load-bearing empty body must not collapse");
+  assert.notEqual(codeDigest('"use strict";\nbump(1);'), codeDigest(';\n"use strict";\nbump(1);'), "a semicolon before a directive changes strictness");
   // ASI: `return` followed by a line break returns undefined.
   assert.deepEqual(freshness(pick, BASE.replace("return count", "return\n    count"), versions, false), stale);
   // All 5 site pipelines drop this call once it is marked pure (checked 2026-12-01).
