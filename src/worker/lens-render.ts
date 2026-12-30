@@ -131,6 +131,7 @@ export async function runBrowserAction(action, payload, env, { engine = "kitesur
   const call = (withEngine) =>
     fetch(restUrl(env.CF_ACCOUNT_ID, action, withEngine ? "kitesurf" : ""), {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json", authorization: `Bearer ${env.BROWSER_RUN_TOKEN}` },
       body: JSON.stringify(payload),
     });

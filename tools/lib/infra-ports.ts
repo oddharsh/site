@@ -344,6 +344,7 @@ export type CloudflareGet = (path: string) => Promise<any>;
 export function cloudflareReader(token: string, fetchImpl: Fetch = globalFetch): CloudflareGet {
   return async (path) => {
     const res = await fetchImpl(`${CLOUDFLARE_API}${path}`, {
+      redirect: "error",
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       signal: AbortSignal.timeout(15000),
     });

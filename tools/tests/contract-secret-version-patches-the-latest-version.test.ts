@@ -12,6 +12,7 @@ const LATEST = `https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/work
 function recorder(response: { status: number; body: unknown }) {
   const calls: { url: string; method?: string; headers?: HeadersInit; body: unknown }[] = [];
   const fetch = async (url: string, init: RequestInit) => {
+    assert.equal(init.redirect, "error");
     calls.push({ url, method: init.method, headers: init.headers, body: await new Request(url, init).json() });
     return new Response(JSON.stringify(response.body), { status: response.status });
   };

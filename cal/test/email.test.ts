@@ -53,6 +53,7 @@ describe("sendApprovalRequest → Resend", () => {
     const { url, request, body } = calls[0];
     expect(url).toBe("https://api.resend.com/emails");
     expect(request.method).toBe("POST");
+    expect(request.redirect).toBe("error");
     expect(request.headers.get("authorization")).toBe("Bearer test-resend-key");
     expect(request.headers.get("content-type")).toBe("application/json");
     expect(body.to).toEqual(["coffee@aadhar.sh"]);

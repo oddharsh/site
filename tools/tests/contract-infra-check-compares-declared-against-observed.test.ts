@@ -434,7 +434,8 @@ test("apex TXT requires exactly the declared SPF policy alongside independent ve
 
 test("proxied aliases check the configured target and the first HTTPS response for each host", async () => {
   const aliases = infra.dns.filter((record) => record.match === "alias");
-  const cf = cloudflareReader("test-token", async (input) => {
+  const cf = cloudflareReader("test-token", async (input, init) => {
+    assert.equal(init?.redirect, "error");
     const url = new URL(input);
     if (url.pathname === "/client/v4/zones") {
       assert.equal(url.searchParams.get("name"), infra.zone.name);

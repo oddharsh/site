@@ -198,6 +198,7 @@ async function restAi() {
     run: async (model: string, input: unknown) => {
       const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
         method: "POST",
+        redirect: "error",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify(input),
       });

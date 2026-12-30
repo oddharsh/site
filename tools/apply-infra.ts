@@ -108,6 +108,7 @@ async function loadApiRecords(zoneId, token) {
   const map = new Map();
   for (let page = 1; ; page++) {
     const res = await fetch(`${API}/zones/${zoneId}/dns_records?per_page=100&page=${page}`, {
+      redirect: "error",
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       signal: AbortSignal.timeout(20000),
     });
@@ -204,6 +205,7 @@ const token = process.env[policy.token.env];
 async function cf(path, init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) {
   const res = await fetch(`${API}${path}`, {
     ...init,
+    redirect: "error",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...init.headers },
     signal: AbortSignal.timeout(20000),
   });

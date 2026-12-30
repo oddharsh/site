@@ -277,6 +277,7 @@ if (import.meta.main) {
     const t0 = performance.now();
     const res = await fetch(url, {
       method: "POST",
+      redirect: "error",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ ...request, model }),
       signal: AbortSignal.timeout(60_000),
