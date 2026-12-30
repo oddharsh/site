@@ -22,5 +22,5 @@
     "strictNullChecks": true,
     "strict": false
   },
-  "include": ["../src/client/sw.ts", "../src/client/sw-globals.d.ts"]
+  "include": ["../src/client/sw.ts"]
 }

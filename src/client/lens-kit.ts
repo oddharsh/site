@@ -14,6 +14,23 @@
 // not one of them.
 type Printable = string | number | boolean | null | undefined;
 
+export interface LensUiKit {
+  esc: (s: unknown) => string;
+  bytes: (n: number | null | undefined) => string;
+  fmtTok: (n: number) => string;
+  fmtUsd: (x: number) => string;
+  has: (o: unknown) => boolean;
+  httpText: (s: number) => string;
+  section: (title: string, badge: { text: string; kind?: string } | null, caption: string, inner: string) => string;
+  kvTable: (obj: Record<string, any>, order?: string[]) => string;
+  tags: (arr: string[] | null | undefined) => string;
+  pre: (text: string, light?: boolean) => string;
+  badge: (text: string, kind?: string, title?: string) => string;
+  briefTable: (rows: Array<[string, string, string, string]>) => string;
+  glossify: (escaped: string, only?: string[]) => string;
+  term: (key: string, text: string) => string;
+}
+
 /* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
      of typeof; keeping the checks here rather than at each use is the point. */
 export function asText(v: unknown): string | null {
