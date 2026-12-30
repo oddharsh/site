@@ -83,7 +83,8 @@ const LENS_NLWEB = defineLens({
     s.setAttribute("lens.nlweb_framing", probe.framing);
     s.setAttribute("lens.nlweb_dialect", probe.dialect);
     s.setAttribute("lens.nlweb_schemas", probe.coverage.schema_object);
-    return { ok: true, outcome: "read", value: { ok: true, origin, host, ...probe } };
+    const { ok: _ok, ...rest } = probe;
+    return { ok: true, outcome: "read", value: { ok: true, origin, host, ...rest } };
   },
 });
 

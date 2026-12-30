@@ -63,7 +63,8 @@ export function renderPhotoSlots(pick, altMap = {}, { deferred = true, histogram
       // forces quotes). Both forms are legal.
       const hist = !deferred && index < PRIORITISED_TILES ? histograms[p.stem] : null;
       const histAttr = hist ? html` data-hist="${hist}"` : EMPTY;
-      const sizeAttr = asNumber(p.size) > 0 ? html` data-size="${p.size}"` : EMPTY;
+      const size = asNumber(p.size);
+      const sizeAttr = size !== null && size > 0 ? html` data-size="${p.size}"` : EMPTY;
       const upAttr = p.uploaded ? html` data-uploaded="${p.uploaded}"` : EMPTY;
 
       // <noscript> is inert under scripting, so these URLs never reach the

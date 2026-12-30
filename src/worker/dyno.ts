@@ -57,7 +57,7 @@ async function fetchHistory() {
       return null;
     }
     const text = await res.text();
-    const rows = [];
+    const rows: any[] = [];
     let malformed = 0;
     for (const line of text.split("\n")) {
       const trimmed = line.trim();

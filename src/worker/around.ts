@@ -233,7 +233,15 @@ export async function readAroundChanges(env, requestedLimit: string | number | n
     const list = byTarget.getOrInsertComputed(row.target, () => []);
     if (list.length < 2) list.push(row);
   }
-  const changes = [];
+  const changes: {
+    target: unknown;
+    name: unknown;
+    observedAt: string;
+    previousObservedAt: string;
+    ageMs: number;
+    severity: string;
+    changes: ReturnType<typeof diffAroundRows>;
+  }[] = [];
   let latestObservedAt = 0;
   for (const [target, list] of byTarget) {
     if (list[0]) latestObservedAt = Math.max(latestObservedAt, Number(list[0].observed_at) || 0);

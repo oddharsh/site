@@ -429,7 +429,7 @@ async function serveDictionaryDelta(url, ext, request, env) {
 // bodies to match `content-encoding` on its own; without "manual" it would brotli
 // these already-brotli bytes and ship br-in-br, which every client fails to decode.
 export async function servePrecompressedShell(request, env, url: URL) {
-  const ext = url.pathname.split(".").pop().toLowerCase();
+  const ext = (url.pathname.split(".").pop() ?? "").toLowerCase();
 
   // Only the shell's own types (SHELL_TYPES), and only GET. Anything else
   // (a range request, a HEAD we'd have to length-match, an unexpected extension)
