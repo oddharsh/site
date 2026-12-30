@@ -28,8 +28,6 @@
 // build and the contract suite all load the same file (docs/GOTCHAS.md gotcha 16).
 // The zstd ENCODER needs node:zlib and lives in tools/lib/dcz.ts.
 
-export const TAG_HEX = 64;
-
 export function tagOfDigest(digest: Uint8Array): string {
   if (digest.length !== 32) throw new Error(`dictionary tag: expected a 32-byte SHA-256 digest, got ${digest.length} bytes`);
   return digest.toHex();
