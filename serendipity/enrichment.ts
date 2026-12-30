@@ -82,7 +82,7 @@ export async function tagEvents(d, env, limit) {
 // secret-gated: POST /serendipity/tag[?n=12], secret in x-sync-key. The cron
 // reaches it by self-dispatch so the tag pass gets its own subrequest ceiling.
 export async function handleTag(request, env, d) {
-  const refused = adminRefusal(request, env);
+  const refused = await adminRefusal(request, env);
   if (refused) return refused;
   const n = parseInt(new URL(request.url).searchParams.get("n") || "", 10);
   const limit = Math.min(TAG_MAX, Math.max(1, Number.isFinite(n) ? n : TAG_DEFAULT));
@@ -243,7 +243,7 @@ export async function classifyRoles(d, env, limit) {
 // secret in x-sync-key. Reached from the cron by self-dispatch, like /tag, so
 // each pass gets its own subrequest ceiling.
 export async function handleBioPass(request, env, d, run: (d, env, limit: number) => Promise<object>) {
-  const refused = adminRefusal(request, env);
+  const refused = await adminRefusal(request, env);
   if (refused) return refused;
   const n = parseInt(new URL(request.url).searchParams.get("n") || "", 10);
   const limit = Math.min(BIO_PASS_MAX, Math.max(1, Number.isFinite(n) ? n : BIO_PASS_DEFAULT));
@@ -565,7 +565,7 @@ export function enrichBatchLimit(raw, fallback = ENRICH_CRON_BATCH, max = ENRICH
 
 export async function handleEnrich(request, env, d) {
   const url = new URL(request.url);
-  const refused = adminRefusal(request, env);
+  const refused = await adminRefusal(request, env);
   if (refused) return refused;
   const jerr = (msg, code) => jsonResponse({ error: msg }, code);
   const provider = (url.searchParams.get("provider") || "exa").toLowerCase();

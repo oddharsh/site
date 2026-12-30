@@ -88,7 +88,7 @@ async function buildCuriusPayload(env) {
 }
 
 export async function getCuriusCached(request, env, ctx) {
-  if (isOwnerBust(request, env) && env.RN_KV) {
+  if ((await isOwnerBust(request, env)) && env.RN_KV) {
     // drop the value itself, since the persistent key is what a rebuild is gated on.
     await deleteSWRKV(env, CURIUS_CACHE_KEY);
   }
@@ -155,7 +155,7 @@ async function readReadingList(request, env, ctx): Promise<{ response: Response;
 // inline, and the fresh fragment OVERWRITES this colo's cached copy, awaited, so
 // the owner's own next load reads the new list. Anything else is null.
 export async function refreshReadingList(request, env, ctx, url = new URL(request.url)) {
-  if (!isOwnerBust(request, env)) return null;
+  if (!(await isOwnerBust(request, env))) return null;
   const { ok, response } = await readReadingList(request, env, ctx);
   if (ok) {
     try {

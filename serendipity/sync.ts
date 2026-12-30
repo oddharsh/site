@@ -13,7 +13,7 @@ import { adminRefusal } from "./admin.ts";
 // fills up to n (default 30, max 45) missing descriptions per call.
 export async function handleSyncDescriptions(request, env, d) {
   const url = new URL(request.url);
-  const refused = adminRefusal(request, env);
+  const refused = await adminRefusal(request, env);
   if (refused) return refused;
   const limit = Math.min(45, Math.max(1, parseInt(url.searchParams.get("n") || "30", 10) || 30));
   // any enabled cookie can read public event detail; use the first available.
@@ -26,7 +26,7 @@ export async function handleSyncDescriptions(request, env, d) {
 // secret-gated trigger: POST /serendipity/sync?key=SECRET[&event=<id>]
 export async function handleSync(request, env, d) {
   const url = new URL(request.url);
-  const refused = adminRefusal(request, env);
+  const refused = await adminRefusal(request, env);
   if (refused) return refused;
   const sets = await d.prepare("SELECT user_key, cookies_json, label FROM user_cookies WHERE enabled = 1").all();
   const eventId = url.searchParams.get("event");

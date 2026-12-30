@@ -55,7 +55,7 @@ export const NEIGHBORS = [
 // The page itself is a built file served by index.ts (routeAround); its crawl
 // half is renderAroundSnapshot below. The JSON twin keeps its own bust.
 export async function handleAroundJson(request, env, ctx, url = new URL(request.url)) {
-  const isBust = isOwnerBust(request, env);
+  const isBust = await isOwnerBust(request, env);
   const render = async () => {
     const report = await readAroundReport(request, env);
     if (!report) {
@@ -330,7 +330,7 @@ async function bustAround(env) {
 }
 
 async function readAroundReport(request, env) {
-  if (isOwnerBust(request, env)) return (await bustAround(env)).report;
+  if (await isOwnerBust(request, env)) return (await bustAround(env)).report;
   return readSnapshot(env);
 }
 
@@ -579,7 +579,7 @@ export function renderAroundSnapshot(read) {
 // renders the last good snapshot, leaves the edge alone, and says so in
 // x-around-bust. Anything else is null.
 export async function refreshAroundSnapshot(request, env, url = new URL(request.url)) {
-  if (!isOwnerBust(request, env)) return null;
+  if (!(await isOwnerBust(request, env))) return null;
   const { report, published } = await bustAround(env);
   const fresh = islandResponse(renderAroundSnapshot(report), { "cache-control": report ? SNAPSHOT_CACHE : "public, max-age=60" });
   if (published) {
