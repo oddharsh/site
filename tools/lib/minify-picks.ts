@@ -41,6 +41,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { EngineName, Pipeline } from "spokeshave";
 import type { RenameMap } from "spokeshave/rename";
+import { asRecord } from "../../src/worker/lib/parse.ts";
 
 export const PICKS_PATH = "config/minify-picks.json";
 
@@ -118,6 +119,9 @@ export const sourceDigest = (source: string): string => createHash("sha256").upd
 // output.
 const READ_COMMENT = /^!|[@#]/;
 const POSITION = new Set(["start", "end"]);
+const LIST_NODES = new Set(["Program", "BlockStatement", "StaticBlock"]);
+
+const isEmptyStatement = (node: unknown): boolean => asRecord(node)?.type === "EmptyStatement";
 
 const program = (source: string, sourceType: "module" | "script") => {
   const comments: [number, string][] = [];
@@ -128,8 +132,10 @@ const program = (source: string, sourceType: "module" | "script") => {
     allowHashBang: true,
     // An engine can keep `(function () {})()`'s parens as a parse hint.
     preserveParens: true,
-    onToken: () => {
-      tokens++;
+    // Skip `;` tokens so a semicolon amaro leaves for an erased type
+    // declaration never shifts a later @__PURE__ / /*! comment's index.
+    onToken: (token) => {
+      if (token.type.label !== ";") tokens++;
     },
     // Placed by token index, which is what an engine attaches it by.
     onComment: (block, text) => {
@@ -142,12 +148,17 @@ const program = (source: string, sourceType: "module" | "script") => {
 // sha256 of the program a source parses to: acorn's tree without positions,
 // with parens and each literal's raw text, plus the comments an engine reads.
 // Line breaks reach it only where they change the parse (ASI after `return`),
-// so wrapping a line or adding a comment line inside `catch {}` keeps it. Tried
-// hashing tokens plus a line-break flag first: 12 of the 13 scripts PR 1988
-// edits still changed it, because a comment line inside an empty catch put a break before
-// `}`. A seeded differential (2,413 comment, whitespace and one-token edits
-// across all 27 scripts, 2026-12-01) found no edit that kept this digest and
-// changed any of SITE_PIPELINES' output.
+// so wrapping a line or adding a comment line inside `catch {}` keeps it.
+// EmptyStatement nodes inside statement lists (the `;` amaro 2.0 leaves when
+// erasing a top-level `import type` or `export interface`) are dropped too,
+// while load-bearing empty bodies (`if (x);`, `while (x);`) stay because they
+// are direct properties rather than list entries, and a `;` before `"use
+// strict"` still changes the directive field. Tried hashing tokens plus a
+// line-break flag first: 12 of the 13 scripts PR 1988 edits still changed it,
+// because a comment line inside an empty catch put a break before `}`. A
+// seeded differential (2,413 comment, whitespace and one-token edits across
+// all 27 scripts, 2026-12-01) found no edit that kept this digest and changed
+// any of SITE_PIPELINES' output.
 export const codeDigest = (source: string): string => {
   let parsed: ReturnType<typeof program>;
   try {
@@ -159,8 +170,15 @@ export const codeDigest = (source: string): string => {
   }
   // A literal's value is derived from its `raw`, and a bigint's or regex's
   // value doesn't serialize, so the tree keeps only `raw`.
-  const tree = JSON.stringify(parsed, function (this: object, key: string, value: unknown) {
-    return POSITION.has(key) || (key === "value" && "raw" in this) ? undefined : value;
+  const tree = JSON.stringify(parsed, function (this: { type?: string }, key: string, value: unknown) {
+    if (POSITION.has(key) || (key === "value" && "raw" in this)) return undefined;
+    if (
+      Array.isArray(value) &&
+      ((key === "body" && this.type !== undefined && LIST_NODES.has(this.type)) || (key === "consequent" && this.type === "SwitchCase"))
+    ) {
+      return value.filter((item) => !isEmptyStatement(item));
+    }
+    return value;
   });
   return sourceDigest(tree);
 };

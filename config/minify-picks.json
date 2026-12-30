@@ -1,7 +1,7 @@
 {
   "dotfiles.js": {
     "pipeline": "swc>oxc",
-    "code_sha256": "3f422b479eaaa9275a21a94d2c3568ab0a42d704d86d4fced763ac9483e96c46",
+    "code_sha256": "7e6aa68f3579f8f290fa57f56c8816af4120793a0625600d59e29e234c4eca15",
     "module": true,
     "engines": {
       "swc": "1.16.22",
@@ -15,7 +15,7 @@
   },
   "garage/av2-decode.js": {
     "pipeline": "swc>oxc",
-    "code_sha256": "10926a6cfb1e8e8c5a3c3f7c0201171c80d70fccbc5c4b83167779f6a9faeb26",
+    "code_sha256": "621917cfe9b43e6e641363d2c9c6253c141f80ec9701c4f0f988057bec1ebc8b",
     "module": true,
     "engines": {
       "swc": "1.16.22",
@@ -43,7 +43,7 @@
   },
   "hoist.js": {
     "pipeline": "swc",
-    "code_sha256": "1abfc5c6a15baa562537bca81e7894baa2067d771a0eda1256318670fc570ea5",
+    "code_sha256": "7262287d60248d6686d971f0f13562dc1142a63cc29a2e3747fd28b929840b60",
     "module": true,
     "engines": {
       "swc": "1.16.22",
@@ -69,7 +69,7 @@
   },
   "lens-boot.js": {
     "pipeline": "shave",
-    "code_sha256": "3ed9de4b7e81be4e254cb4b81031202b1d435f5b63e605358826620b3c00d118",
+    "code_sha256": "c0fdeef9513e201763c9106c15b0537440990f55a95e2fa3afcc5af9f362e19d",
     "module": true,
     "engines": {
       "shave": "f1f57660da9d65b9",
@@ -95,7 +95,7 @@
   },
   "lens-delta.js": {
     "pipeline": "swc>oxc",
-    "code_sha256": "6f1425baf0bd29812f63296c4bfc140be5f1518249e2900ed82025104da90946",
+    "code_sha256": "cfc076c5f361419977510e2f54e67fc14704e34661fdd148b3ab978852fd6f58",
     "module": true,
     "engines": {
       "swc": "1.16.22",
@@ -109,7 +109,7 @@
   },
   "lens-kit.js": {
     "pipeline": "oxc",
-    "code_sha256": "81fd01c9427a06b1762d01557b81a736a3a8deeeb240a77bc47fd748f88e4c56",
+    "code_sha256": "0795c560d580768ba517e4c338ed6c2aceab7c1b8a5bae09ad5685c0200cb1d6",
     "module": true,
     "engines": {
       "oxc": "0.159.0",
@@ -149,7 +149,7 @@
   },
   "lens-panels.js": {
     "pipeline": "oxc>terser",
-    "code_sha256": "8ff0a3fef2f0336d2592de3cb592f2312b338faa62da8b9510033303d0dfe75c",
+    "code_sha256": "bcdd1599218b07f9532699ab83bd33f9f9ea936882645723eb5070c1207b3542",
     "module": true,
     "engines": {
       "oxc": "0.159.0",
@@ -175,7 +175,7 @@
   },
   "lens-readiness.js": {
     "pipeline": "swc>oxc",
-    "code_sha256": "26cfcd6244c9767a5d1eac7c4c9b6cd88ee32098194cd94483de831cad888a57",
+    "code_sha256": "75eeea9fa5cb7b1b2fb787bc2a4b17f809e9834ac1df205dbd5fb489b59d93d7",
     "module": true,
     "engines": {
       "swc": "1.16.22",
@@ -242,7 +242,7 @@
   },
   "lens.js": {
     "pipeline": "oxc>terser",
-    "code_sha256": "9e8aac8fe1d7608f4dfadec9e780429dfea6be508a6581e05ab5afdcca471c5a",
+    "code_sha256": "f3341323ff883f676b2ad1a58034654b594ba329968cf96991006e62eaa42abe",
     "module": true,
     "engines": {
       "oxc": "0.159.0",
@@ -281,7 +281,7 @@
   },
   "nav-run.js": {
     "pipeline": "swc",
-    "code_sha256": "b4f1dbc5aedd34b545ad8fd742fd6f64df29d908064f4868f33ff5a7cdf11ee7",
+    "code_sha256": "c1b6754536540f7397eaaa45b65ffc8045a61567513fbedd929db8f8e8c8acad",
     "module": true,
     "engines": {
       "swc": "1.16.22",
@@ -333,7 +333,7 @@
   },
   "nav.js": {
     "pipeline": "shave",
-    "code_sha256": "bc3d764e4cd9ab7059b65bf7f40da1b1dba45796fcb65b15f7261afe47a7cb04",
+    "code_sha256": "459af8a24e904ca9f26f1cfbe406319da840e64d66d55cf6f35262dad5298d85",
     "module": true,
     "engines": {
       "shave": "f1f57660da9d65b9",
@@ -346,7 +346,7 @@
   },
   "notepad.js": {
     "pipeline": "swc",
-    "code_sha256": "520aca891bca38524a723052463b655efdff457b6eeed1f3e0ee93a62254ea8b",
+    "code_sha256": "b23f63ab2b22a0439d2b2ffd7be81229bcc444700ff4995eaca3725db174db8a",
     "module": true,
     "engines": {
       "swc": "1.16.22",
@@ -359,7 +359,7 @@
   },
   "photos-view.js": {
     "pipeline": "oxc>terser",
-    "code_sha256": "5bd7cd63b274069c38333f6cb6377e720d7f5cab666a20194a6f08591593b86d",
+    "code_sha256": "7d623af19646b91ddc3593a5fa920ae82acf8e99271a8338e5c590912c64739c",
     "module": true,
     "engines": {
       "oxc": "0.159.0",
@@ -372,7 +372,7 @@
   },
   "quiz.js": {
     "pipeline": "terser",
-    "code_sha256": "11fa5e1d6d783d7dbbc25327f6a0aff648478d24005476ef6933de009134a30f",
+    "code_sha256": "346b881bc5c5b187edbf8518dc56003ae08b4e8dd5aabe06fbbd3ff7ff8de8fb",
     "module": true,
     "engines": {
       "terser": "5.51.3"
@@ -412,7 +412,7 @@
   },
   "webmcp.js": {
     "pipeline": "shave",
-    "code_sha256": "0efb44b7fa6e66a6d0f74f26af130216900d98b21bf1fcff3c5b5056009cc695",
+    "code_sha256": "faaff80f0d8d5f01f788dd33d04471c3d9399cfe06a5468e891ac3be73f3b19e",
     "module": true,
     "engines": {
       "shave": "f1f57660da9d65b9",
