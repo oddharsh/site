@@ -9,9 +9,8 @@
 // (weekly, and monthly with BYSETPOS) and EXDATE, out to RRULE_HORIZON_DAYS
 // and capped at RRULE_MAX_INSTANCES per rule.
 //
-// Known deviations: occurrences step in UTC, so a recurrence across a DST
-// boundary can land an hour off; unsupported RRULE shapes keep only the base
-// occurrence; VTIMEZONE blocks are not expanded (TZID resolves through Intl).
+// Unsupported RRULE shapes keep only the base occurrence. VTIMEZONE blocks
+// are not expanded. Temporal resolves named zones, and unknown ones use UTC.
 // These limits can miss busy intervals; freshness checks do not correct them.
 
 import { isCallable } from "../../src/worker/lib/parse.ts";
@@ -167,19 +166,19 @@ function parseICS(text) {
 
   const busy: Interval[] = [];
   let inEvent = false;
-  let dtstart, dtend, status, transp, rrule, exdates, tzid;
+  let dtstart, dtend, status, transp, rrule, exdates;
 
   for (const line of lines) {
     if (line === "BEGIN:VEVENT") {
       inEvent = true;
-      dtstart = dtend = status = transp = rrule = tzid = undefined;
+      dtstart = dtend = status = transp = rrule = undefined;
       exdates = new Set();
       continue;
     }
     if (line === "END:VEVENT") {
       // ignore cancelled events and events marked TRANSP:TRANSPARENT (free time)
-      if (inEvent && dtstart && dtend && status !== "CANCELLED" && transp !== "TRANSPARENT") {
-        for (const iv of expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzid)) busy.push(iv);
+      if (inEvent && dtstart?.instant && dtend && status !== "CANCELLED" && transp !== "TRANSPARENT") {
+        for (const iv of expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd)) busy.push(iv);
       }
       inEvent = false;
       continue;
@@ -191,18 +190,15 @@ function parseICS(text) {
     if (!m) continue;
     const [, key, params = "", value] = m;
 
-    if (key === "DTSTART") {
-      dtstart = parseICSDate(value, params);
-      tzid = (/;TZID=([^:;,]+)/.exec(params) || [])[1];
-    }
-    if (key === "DTEND") dtend = parseICSDate(value, params);
+    if (key === "DTSTART") dtstart = parseICSDate(value, params);
+    if (key === "DTEND") dtend = parseICSDate(value, params).instant;
     if (key === "STATUS") status = value;
     if (key === "TRANSP") transp = value;
     if (key === "RRULE") rrule = value;
     // EXDATE can carry several comma-separated values, and repeat across lines
     if (key === "EXDATE")
       for (const v of value.split(",")) {
-        const t = parseICSDate(v, params);
+        const t = parseICSDate(v, params).instant;
         if (Number.isFinite(t)) exdates.add(t);
       }
   }
@@ -256,12 +252,10 @@ function monthlyStarts(monthStart: number, picks: WeekdayPick[], setpos: number[
 //
 // A rule repeats in DTSTART's own zone (RFC 5545 §3.3.10): a 9:00 standup stays at
 // 9:00 local across a DST change, and BYDAY names the local weekday. So the series
-// is walked in wall time (`tzid`'s clock read as if it were UTC) and each
-// occurrence turned back into an instant by the same offset rule parseICSDate
-// applies to DTSTART. With no TZID (a UTC or floating DTSTART) wall time and
-// instant are the same thing. Until 2026-12 the walk stepped instants, so a rule
-// begun in summer blocked the wrong hour all winter.
-function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzid?: string) {
+// is walked in wall time (local fields encoded as UTC), preserving the original
+// clock even if the first occurrence falls in a spring gap.
+function expandEvent(first: CalendarTime, dtend, rrule, exdates, windowStart, windowEnd) {
+  const { instant: dtstart, wall: startWall, zone } = first;
   const dur = dtend > dtstart ? dtend - dtstart : 0;
   const iv = (start) => ({ start, end: start + dur });
   const ex = exdates || new Set();
@@ -277,14 +271,11 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzi
   const freq = (R.FREQ || "").toUpperCase();
   const interval = Math.max(1, parseInt(R.INTERVAL, 10) || 1);
   const count = R.COUNT ? parseInt(R.COUNT, 10) : null;
-  const until = R.UNTIL ? parseICSDate(R.UNTIL, "") : null;
+  const until = R.UNTIL ? parseICSDate(R.UNTIL).instant : null;
   if (["DAILY", "WEEKLY", "MONTHLY", "YEARLY"].indexOf(freq) === -1) return [iv(dtstart)]; // unknown FREQ → base only
 
-  const zone = tzid && Number.isFinite(icsZoneOffsetMinutes(dtstart, tzid)) ? tzid : null;
-  const toWall = (ms) => (zone ? wallAsUtc(ms, zone) : ms);
-  const toInstant = (wall) => (zone ? wall + icsZoneOffsetMinutes(wall, zone) * 60000 : wall);
-  const startWall = toWall(dtstart);
-  const windowStartWall = toWall(windowStart);
+  const toInstant = (wall: number) => (zone ? resolveWall(wall, zone) : wall);
+  const windowStartWall = zone ? wallAsUtc(windowStart, zone) : windowStart;
 
   const out: Interval[] = [];
   // n is the occurrence index from DTSTART, which COUNT is measured against, so
@@ -369,46 +360,33 @@ function expandEvent(dtstart, dtend, rrule, exdates, windowStart, windowEnd, tzi
   return out;
 }
 
-// parse "20260512T143000Z" or "20260512T143000" or "20260512" → unix-ms.
-// a DTSTART;TZID=America/New_York:...  local time is resolved through Intl to
-// the zone's offset at that instant (Google/iCloud "secret ICS" feeds emit
-// exactly this shape for timed events). a bare floating time with no TZID and
-// no Z is still treated as UTC — we can't know its zone, and that's the rare
-// case for personal calendars. Slot generation (atLocalHour/tzOffsetMinutes)
-// uses the same offset math, so a real 2:30pm event blocks the 2:30pm slot.
-function parseICSDate(value, params = "") {
-  // YYYYMMDD all-day events — treat as full UTC day
-  if (/^\d{8}$/.test(value)) {
-    const y = +value.slice(0, 4),
-      m = +value.slice(4, 6) - 1,
-      d = +value.slice(6, 8);
-    return Date.UTC(y, m, d);
-  }
-  // YYYYMMDDTHHMMSSZ or YYYYMMDDTHHMMSS
-  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/.exec(value);
-  if (!m) return NaN;
-  const [, Y, M, D, h, min, s, Z] = m;
-  const ms = Date.UTC(+Y, +M - 1, +D, +h, +min, +s);
-  if (Z) return ms; // explicit UTC — already correct
-  // local time: shift by the TZID zone's offset at this instant. the wall clock
-  // was read as if UTC, so adding the offset (positive = west of UTC) lands the
-  // real instant: 14:30 in a UTC-4 zone becomes 18:30Z. NaN (floating or an
-  // unknown TZID we can't resolve) falls back to reading the time as UTC.
-  const tzid = (/;TZID=([^:;,]+)/.exec(params) || [])[1];
-  const offMin = icsZoneOffsetMinutes(ms, tzid);
-  return Number.isFinite(offMin) ? ms + offMin * 60000 : ms;
+// The recurrence walker and working hours encode local fields as UTC
+// milliseconds. Resolve those fields in their actual zone, where the offset
+// may already have changed since the instant with the same UTC clock reading.
+// Temporal's compatible policy picks the earlier occurrence of a repeated
+// time and advances a skipped time by the gap (RFC 5545 §3.3.5).
+function resolveWall(wall: number, zone: string): number {
+  const local = Temporal.Instant.fromEpochMilliseconds(wall).toZonedDateTimeISO("UTC").toPlainDateTime();
+  return local.toZonedDateTime(zone, { disambiguation: "compatible" }).epochMilliseconds;
 }
 
-// offset (minutes, positive = west of UTC) of an IANA zone at a given instant.
-// mirrors tzOffsetMinutes but tolerates a missing/invalid TZID (Windows-style
-// zone names, junk) by returning NaN so the caller keeps the raw UTC value.
-function icsZoneOffsetMinutes(ms, tzid) {
-  if (!tzid) return NaN;
-  try {
-    return tzOffsetMinutes(new Date(ms), tzid);
-  } catch {
-    return NaN;
+type CalendarTime = { wall: number; instant: number; zone?: string };
+
+function parseICSDate(value: string, params = ""): CalendarTime {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(value);
+  if (!m) return { wall: NaN, instant: NaN };
+  const [, year, month, day, hour = "0", minute = "0", second = "0", utc] = m;
+  const wall = Date.UTC(+year, +month - 1, +day, +hour, +minute, +second);
+  const zone = !utc && m[4] ? /;TZID=([^:;,]+)/.exec(params)?.[1] : undefined;
+  if (zone) {
+    try {
+      return { wall, instant: resolveWall(wall, zone), zone };
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
   }
+  // Explicit UTC, all-day dates, floating times and unrecognized TZIDs.
+  return { wall, instant: wall };
 }
 
 // generate bookable slots from now+min_notice through max_lookahead.
@@ -474,7 +452,7 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
     if ((weekCounts[weekKey] || 0) >= weeklyLimit) continue;
 
     // local working hours on this day
-    const dayHourMs = (h) => atLocalHour(dayStart, tz, h);
+    const dayHourMs = (h) => atLocalHour(local.getTime(), tz, h);
     let t = dayHourMs(workStart);
     const endOfWork = dayHourMs(workEnd);
 
@@ -507,8 +485,7 @@ export function generateSlots(env, busy: Interval[], bookings: Interval[] = []) 
 // fields with no process zone in between: the old string-parsing code read an
 // offset an hour wrong around the process's own DST change.
 // The wall-clock fields of `ms` in `tz`: month is 1-based. Throws RangeError on
-// an unknown zone; callers that tolerate junk TZIDs (icsZoneOffsetMinutes)
-// catch it.
+// an unknown zone; the calendar parser handles unknown TZIDs before expansion.
 function wallParts(ms: number, tz: string) {
   // UTC needs no time-zone data. The UTC getters give whole seconds, as below.
   if (tz === "UTC") {
@@ -563,27 +540,16 @@ function weekOf(local: Date) {
 function dayOfWeek(ms, tz) {
   return new Date(wallAsUtc(ms, tz)).getUTCDay();
 }
-function startOfDay(ms, tz) {
-  // local midnight, expressed as unix-ms
-  return atLocalHour(Date.parse(ymd(ms, tz) + "T00:00:00Z"), tz, 0);
+function startOfDay(ms: number, tz: string) {
+  return Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(tz).startOfDay().epochMilliseconds;
 }
-// Local midnight `days` calendar days after the local midnight `dayStartMs`. A
-// fixed 24h step drifts an hour at each DST change: from 2026-10-24, nine steps
-// land on 2026-11-01 23:00 EST, so dayOfWeek reads the day before the one
-// atLocalHour (which takes the UTC date) builds slots on. A 14-day window hid
-// Monday 2026-11-02 and offered Saturday 2026-11-07. Noon of the target day
-// sits inside that day on either side of a change, so snap from there.
-function localDayAfter(dayStartMs, days, tz) {
-  return startOfDay(dayStartMs + days * 86400000 + 12 * 3600000, tz);
+function localDayAfter(dayStartMs: number, days: number, tz: string) {
+  return Temporal.Instant.fromEpochMilliseconds(dayStartMs).toZonedDateTimeISO(tz).add({ days }).startOfDay().epochMilliseconds;
 }
-function atLocalHour(dayStartMs, tz, hour) {
-  // return the unix-ms for `hour:00` local time on the day containing dayStartMs.
-  // does the rough thing by adding hour*3600000 to a UTC midnight, then
-  // correcting by the tz offset at that instant.
-  const utcMidnight = new Date(dayStartMs).setUTCHours(0, 0, 0, 0);
-  const wallTime = new Date(utcMidnight + hour * 3600000);
-  const offsetMin = tzOffsetMinutes(wallTime, tz);
-  return wallTime.getTime() + offsetMin * 60000;
+// The UTC date fields of wall carry the host's calendar date, including
+// east of UTC where local midnight falls on the previous UTC date.
+function atLocalHour(wall: number, tz: string, hour: number) {
+  return resolveWall(new Date(wall).setUTCHours(0, 0, 0, 0) + hour * 3600000, tz);
 }
 // Test seam, never called by the worker: the helpers above are module-private,
 // and the test pins them against known offsets and day boundaries.
@@ -595,7 +561,7 @@ export const TZ_HELPERS_FOR_TEST = {
   localDayAfter,
   atLocalHour,
   tzOffsetMinutes,
-  icsZoneOffsetMinutes,
+  parseICSDate,
 };
 
 function tzOffsetMinutes(date, tz) {

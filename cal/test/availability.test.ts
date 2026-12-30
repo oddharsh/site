@@ -167,6 +167,22 @@ describe("generateSlots — invariants", () => {
     });
   }
 
+  it("offers the correct local hours after a spring change and east of UTC", () => {
+    setSystemTime(new Date("2027-03-12T12:00:00Z"));
+    try {
+      const hours = { ...baseEnv, WORKING_DAYS: "0", WORKING_HOURS_START: "3", WORKING_HOURS_END: "4", MAX_LOOKAHEAD_DAYS: "3" };
+      for (const [zone, expected] of [
+        [TZ, "2027-03-14T07:00:00Z"],
+        ["Asia/Kathmandu", "2027-03-13T21:15:00Z"],
+      ]) {
+        const slots = generateSlots({ ...hours, HOST_TIMEZONE: zone }, []);
+        expect(slots.map((slot) => slot.start)).toEqual([Date.parse(expected)]);
+      }
+    } finally {
+      setSystemTime();
+    }
+  });
+
   it("slots never overlap each other", () => {
     const slots = generateSlots(baseEnv, []).sort((a, b) => a.start - b.start);
     for (let i = 1; i < slots.length; i++) {
@@ -231,7 +247,7 @@ describe("generateSlots — invariants", () => {
 // known values, so a change to how they read the wall clock cannot quietly move a
 // slot by an hour at a DST change or put a booking on the wrong day.
 describe("timezone helpers — known offsets and day boundaries", () => {
-  const { ymd, dayOfWeek, startOfDay, localDayAfter, atLocalHour, tzOffsetMinutes, icsZoneOffsetMinutes } = TZ_HELPERS_FOR_TEST;
+  const { ymd, dayOfWeek, startOfDay, localDayAfter, atLocalHour, tzOffsetMinutes, parseICSDate } = TZ_HELPERS_FOR_TEST;
   const at = (iso) => Date.parse(iso);
   const off = (iso, tz) => tzOffsetMinutes(new Date(at(iso)), tz);
 
@@ -280,10 +296,12 @@ describe("timezone helpers — known offsets and day boundaries", () => {
     expect(atLocalHour(at("2026-11-02T00:00:00Z"), TZ, 10)).toBe(at("2026-11-02T15:00:00Z")); // Mon, EST
   });
 
-  it("an ICS TZID the runtime does not know yields NaN, so the caller keeps the raw time", () => {
-    expect(icsZoneOffsetMinutes(at("2026-07-01T12:00:00Z"), "Eastern Standard Time")).toBeNaN();
-    expect(icsZoneOffsetMinutes(at("2026-07-01T12:00:00Z"), "")).toBeNaN();
-    expect(icsZoneOffsetMinutes(at("2026-07-01T12:00:00Z"), TZ)).toBe(240);
+  it("uses UTC for floating or unknown TZIDs and honors explicit UTC", () => {
+    const raw = at("2026-07-01T12:00:00Z");
+    expect(parseICSDate("20260701T120000", ";TZID=Eastern Standard Time").instant).toBe(raw);
+    expect(parseICSDate("20260701T120000").instant).toBe(raw);
+    expect(parseICSDate("20260701T120000Z", ";TZID=" + TZ).instant).toBe(raw);
+    expect(parseICSDate("20260701T120000", ";TZID=" + TZ).instant).toBe(raw + 240 * 60000);
   });
 });
 
