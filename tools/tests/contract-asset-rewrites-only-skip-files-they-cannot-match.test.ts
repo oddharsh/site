@@ -8,8 +8,6 @@
 import { assert, test } from "./contract-shared.ts";
 
 const { CLIENT_ASSETS, loaderNeedles, loaderRewrites } = await import("../lib/client-assets.ts");
-// the escaping a RegExp source carries for a literal, as client-assets.ts writes it
-const esc = (s) => s.replace(/[\\/.*+?^${}()|[\]]/g, "\\$&");
 
 test("every rewrite pattern contains one of its loader's needles", () => {
   let checked = 0;
@@ -18,7 +16,7 @@ test("every rewrite pattern contains one of its loader's needles", () => {
       const needles = loaderNeedles(a, loader);
       for (const [re] of loaderRewrites(a, loader, "/a/x.00000000.js")) {
         assert.ok(
-          needles.some((n) => re.source.includes(esc(n))),
+          needles.some((n) => re.source.includes(RegExp.escape(n))),
           `${a.file} via ${loader.via}: /${re.source}/ holds none of ${JSON.stringify(needles)}`,
         );
         checked++;

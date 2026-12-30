@@ -138,7 +138,7 @@ async function cronSendWebmentionsInner(env, origin, sSend) {
   // self-pair (source === target), which no real citation can ever be:
   // citationsIn drops same-origin links, so the two key spaces cannot collide.
   const pageRead = (p) => prior.get(`${p}|${p}`) ?? 0;
-  const queue = [...pages].sort((a, b) => pageRead(a) - pageRead(b));
+  const queue = pages.toSorted((a, b) => pageRead(a) - pageRead(b));
 
   let sent = 0,
     discovered = 0,

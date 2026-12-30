@@ -88,5 +88,5 @@ export function renderPhotoSlots(pick, altMap = {}, { deferred = true, histogram
 // Sorted by stem, so the baked twelve changes only when the photo pool does.
 // The dcz delta and the 304 both rest on that.
 export function deterministicTwelve(pool) {
-  return [...pool].sort((a, b) => (a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0)).slice(0, 12);
+  return pool.toSorted((a, b) => (a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0)).slice(0, 12);
 }

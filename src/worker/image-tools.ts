@@ -289,7 +289,7 @@ export async function imageCompare(args: ImageToolArgs, env) {
     operation: "compare",
     preset: args.preset || null,
     variants: variants.map(({ bytes, ...variant }) => variant),
-    recommendation: variants.slice().sort((a, b) => a.bytes.byteLength - b.bytes.byteLength)[0]?.format || null,
+    recommendation: variants.toSorted((a, b) => a.bytes.byteLength - b.bytes.byteLength)[0]?.format || null,
     note: "Size is measured exactly; visual quality is not scored by this tool.",
   };
   return mcpOutput(receipt, variants);
