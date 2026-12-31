@@ -526,12 +526,18 @@ export function createWorld(seed: number, root: string) {
   };
 
   // ── everything else answers empty ──────────────────────────────────────────
+  // A count with no GROUP BY answers 1 row over an empty table too: 0 for the
+  // COUNT, null for a SUM or MIN beside it. Any other query finds no row.
+  const emptyRow = (sql: string) =>
+    /^\s*SELECT COUNT\(/i.test(sql)
+      ? Object.fromEntries([...sql.matchAll(/(COUNT\(\*\))? AS (\w+)/gi)].map(([, count, column]) => [column, count ? 0 : null]))
+      : null;
   const d1 = (name: string) => {
     const statement = (sql: string) => {
       const s = {
         bind: () => s,
         all: () => op(`d1.${name} ${sql.slice(0, 32)}`, () => ({ results: [], success: true, meta: {} })),
-        first: () => op(`d1.${name} ${sql.slice(0, 32)}`, () => null),
+        first: () => op(`d1.${name} ${sql.slice(0, 32)}`, () => emptyRow(sql)),
         run: () => op(`d1.${name} ${sql.slice(0, 32)}`, () => ({ results: [], success: true, meta: { changes: 0 } })),
         raw: () => op(`d1.${name} ${sql.slice(0, 32)}`, () => []),
       };
