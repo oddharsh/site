@@ -54,11 +54,22 @@ jobs:
         if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
           main_sha="$(gh api "/repos/${GITHUB_REPOSITORY}/branches/main" --jq '.commit.sha')"
           if [[ "${main_sha}" != "${RELEASE_SHA}" ]]; then
             echo "::notice::Skipping stale CI completion: main is now ${main_sha}, not ${RELEASE_SHA}; the run for ${main_sha} promotes instead."
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # CI skips `validate` when main serves the bytes production already
+          # does (ci.yml's `served` job), and that run is green with nothing
+          # tested. Only validate uploads this artifact, so its absence means
+          # there is nothing new to ship.
+          manifests="$(gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${CI_RUN_ID}/artifacts?name=served-manifest" --jq '.total_count')"
+          if [[ "${manifests}" == 0 ]]; then
+            echo "::notice::${RELEASE_SHA} serves what production serves, so CI cut no manifest and there is nothing to promote."
             echo "stale=true" >> "$GITHUB_OUTPUT"
           fi
 
