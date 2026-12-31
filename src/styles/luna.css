@@ -1054,6 +1054,11 @@ body:has(.window),body:has(.np-window){padding-top:calc(var(--sa-t) + var(--hype
   .window, .np-window, .axp-acc { border: 1px solid CanvasText !important; }
   #axp-taskbar { border-top: 1px solid CanvasText; }
   .title-bar, .np-titlebar { border-bottom: 1px solid CanvasText; text-shadow: none !important; }
+  /* A cross is 2 backgrounds, and the engine repaints a background in the page's
+     own color: Chrome 159 showed an empty box for all 8 close buttons
+     (2026-12-27). The Run dialog, the balloons and Lens draw theirs in sheets of
+     their own, so !important reaches them from here. */
+  :is(.min, .close, .x, .lx-sow-x)::before, :is(.close, .x, .lx-sow-x)::after { background: ButtonText !important; }
 }
 
 /* ─────────────────────── Explorer chrome: address bar + task pane ───────────────────────
