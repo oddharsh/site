@@ -30,9 +30,9 @@
 // surface registry, and its paths carry the site's structure (/garage/*, /lwe/*,
 // /writing/*), which is what "closest" is measured within.
 //
-// Every redirect is a 301 with a one-day cache. One day rather than a year
-// because the target of a stale hash moves on the next release, and a cached
-// chain is cheap to re-resolve but wrong to pin. Nothing here is aliased to a
+// Every redirect is a 301. A browser may keep one to a fixed address for a day,
+// and never one from an old hashed name, because that name's target moves on the
+// next release (recoverNotFound says what went wrong). Nothing here is aliased to a
 // resource this site does not serve: ai-plugin.json and the rest stay 404,
 // because answering them would advertise a capability that is not here. /openapi.json is a real file
 // since 2026-10-13 (it describes the keyless JSON endpoints), so the usual
@@ -348,13 +348,15 @@ export async function recoverNotFound(request: Request, env: AssetsEnv, response
   try {
     const hit = await resolveMiss(url, env);
     if (hit) {
+      // Which file is current is a fact about this release. For the seconds a deploy
+      // takes to spread, a new page can ask the old release for its script and be sent
+      // to the old one. Chrome 159 and WebKit 27.2 kept running that until a cached
+      // redirect expired, with no further request (profiles on disk, 2026-12-27).
+      const caching = hit.rule.startsWith("stale-") ? "no-store" : "public, max-age=86400";
       return {
         bucket,
         outcome: `redirect:${hit.rule}`,
-        response: new Response(null, {
-          status: 301,
-          headers: { location: `${url.origin}${hit.location}${url.search}`, "cache-control": "public, max-age=86400" },
-        }),
+        response: new Response(null, { status: 301, headers: { location: `${url.origin}${hit.location}${url.search}`, "cache-control": caching } }),
       };
     }
     // Only a GENERIC 404 is rewritten: the asset layer's empty one, and the
