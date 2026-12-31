@@ -4,7 +4,10 @@
 // and R2 keeps only the .jxl. These pin the parts a visitor depends on: the
 // index's shape, the 301 that keeps every old .jpg link working, and the
 // route's content type.
+import { runInNewContext } from "node:vm";
 import { assert, readFile, ROOT, test } from "../../../tools/tests/contract-shared.ts";
+import { browserJavaScript } from "../../../tools/lib/browser-source.ts";
+import { renderPhotoSlots } from "../lib/photo-grid.ts";
 import { servePhotoFromR2 } from "../photos.ts";
 
 const index: Record<string, { full: string; jpeg?: string }> = JSON.parse(await readFile(new URL("src/worker/photo-index.json", ROOT), "utf8"));
@@ -165,4 +168,69 @@ test("x-photo-cache marks the inner tier only where Workers Cache won't store th
     g.caches = had;
     if (had === undefined) delete g.caches;
   }
+});
+
+test("the homepage photo tooltip names the original's real extension, not a hardcoded .jpg", async () => {
+  const source = browserJavaScript(await readFile(new URL("src/client/tooltip.ts", ROOT), "utf8"), "src/client/tooltip.ts");
+  // Strip the browser ESM import/export so the shipped module runs directly in
+  // vm against a minimal hoist/DOM fixture, with no mocked build logic.
+  const runnable = source.replace(/^\s*import\s+\{[^}]+\}\s+from\s+["']\/hoist\.js["'];?/m, "").replace(/\bexport\s+function\s+start\b/, "function start");
+  const captured: ((target: any) => string)[] = [];
+  const fetches: string[] = [];
+  const ctx: Record<string, any> = {
+    createHoist: (opts: { contentFor: (target: any) => string }) => {
+      captured.push(opts.contentFor);
+      return { active: () => null, show: () => {}, showAnchored: () => {} };
+    },
+    hoverCapable: () => true,
+    ANCHOR_OK: false,
+    document: {
+      readyState: "complete",
+      getElementById: (id: string) => (id === "xp-tooltip" ? {} : null),
+      querySelector: () => null,
+    },
+    window: {},
+    fetch: (url: string) => {
+      fetches.push(url);
+      return new Promise(() => {});
+    },
+    setTimeout: () => 0,
+    MutationObserver: class {
+      observe() {}
+    },
+  };
+  runInNewContext(`${runnable}\nstart();`, ctx, { filename: "tooltip.ts" });
+  const contentFor = captured[0];
+  assert.ok(contentFor, "tooltip.ts registers its contentFor builder with createHoist");
+
+  // Take a real rendered tile from photo-index.json so data-full and href match
+  // what renderPhotoSlots ships to the homepage.
+  const [stem, entry] = Object.entries(index)[0];
+  const tileHtml = renderPhotoSlots(
+    [{ stem, full: entry.full, thumb_small: `/i/${stem}-400.aaaaaaaa.avif`, thumb_avif: `/i/${stem}.aaaaaaaa.avif`, size: 1234, uploaded: null }],
+    {},
+    { deferred: false },
+  ).html;
+  const dataFull = /data-full="([^"]+)"/.exec(tileHtml)?.[1];
+  const href = /href="([^"]+)"/.exec(tileHtml)?.[1];
+  assert.ok(dataFull && href);
+  assert.equal(dataFull, entry.full);
+
+  const slot = (dataset: Record<string, string>, link = "") => ({
+    dataset,
+    href: link,
+    matches: (sel: string) => sel === ".photos a",
+  });
+
+  const jxlHeader = /<div class="header"><span>([^<]+)<\/span>/.exec(contentFor(slot({ full: dataFull }, `https://aadhar.sh${href}`)))?.[1];
+  assert.equal(jxlHeader, entry.full, "a .jxl tile's hover card names its .jxl filename");
+  assert.equal(fetches[0], `/images/meta/${encodeURIComponent(stem)}.json?mv=7`, "EXIF lookup still keys by the extensionless stem");
+
+  // A JPEG original (not yet migrated) still renders as .jpg, and an href-only
+  // tile falls back to the URL basename rather than hardcoding .jpg.
+  const jpgHeader = /<div class="header"><span>([^<]+)<\/span>/.exec(contentFor(slot({ full: "IMG_0001.jpg" })))?.[1];
+  assert.equal(jpgHeader, "IMG_0001.jpg");
+  const hrefHeader = /<div class="header"><span>([^<]+)<\/span>/.exec(contentFor(slot({}, "https://aadhar.sh/images/full/X2.jxl?v=1")))?.[1];
+  assert.equal(hrefHeader, "X2.jxl");
+  assert.equal(contentFor(slot({})), "", "an unhydrated placeholder tile without filename suppresses the tooltip");
 });
