@@ -196,13 +196,7 @@ async function pool<T, R>(items: T[], fn: (t: T, w: number) => Promise<R>, jobs 
   return out;
 }
 
-const tail = (s: string, n = 12) =>
-  s
-    .trimEnd()
-    .split("\n")
-    .slice(-n)
-    .map((l) => `      ${l}`)
-    .join("\n");
+const indent = (s: string) => s.trimEnd().replace(/^/gm, "      ");
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 const t0 = performance.now();
 
@@ -268,7 +262,9 @@ for (const { c, verdict, detail, r } of results) {
   if (verdict !== "CAUGHT") {
     failed++;
     console.log(`      plants: ${c.plants}`);
-    if (r && verdict === "WRONG REASON") console.log(tail(r.out));
+    // All of it: on GitHub, Bun follows an error with its stack and annotations, which
+    // pushed the message itself out of the last 12 lines (2026-12-31).
+    if (r && verdict === "WRONG REASON") console.log(indent(r.out));
   }
 }
 const caught = results.filter((x) => x.verdict === "CAUGHT").length;
