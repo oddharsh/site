@@ -11,7 +11,8 @@ export function createRun(options) {
   var loadPhotos = options.loadPhotos;
   var loadWriting = options.loadWriting;
   var front = options.front;
-  var inset = options.inset || (() => 0);
+  var insetTop = options.insetTop || (() => 0);
+  var taskbarH = options.taskbarH || (() => 30);
   var run, input, list, results: any[] = [], sel = -1, lastQuery: string | null = null, semantic: { q: string; items: any[] } = { q: "", items: [] }, searchTimer: ReturnType<typeof setTimeout> | undefined;
   var preview: HTMLElement | null = null, previewHoist: any = null, previewLoading = false;
   var PHOTOS = (null as any[] | null), WRITING = (null as any[] | null);
@@ -416,7 +417,7 @@ export function createRun(options) {
     var n = Object.keys(ACC_OPEN).length;
     var win = el('<div class="axp-acc"><div class="tb"><span class="ic" aria-hidden="true">' + a.icon + '</span><span class="t">' + a.label + '</span><button type="button" class="x" title="Close" aria-label="Close">✕</button></div><div class="bd"></div></div>');
     win.style.left = Math.max(8, Math.min(innerWidth - 200, 86 + n * 24)) + "px";
-    win.style.top = Math.max(8, 64 + inset("sa-t") + n * 24) + "px";
+    win.style.top = Math.max(8, 64 + insetTop() + n * 24) + "px";
     D.body.appendChild(win);
     var bdFound = win.querySelector<HTMLElement & { _iv?: ReturnType<typeof setTimeout> }>(".bd");
     if (!bdFound) throw new Error("Accessory window is missing its body");
@@ -464,7 +465,7 @@ export function createRun(options) {
       if (e.target instanceof Element && e.target.closest(".x")) return;
       accFront(win);
       var r = win.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = r.left, oy = r.top;
-      var nx = ox, ny = oy, top = inset("sa-t"), floor = innerHeight - 36 - inset("sa-b");
+      var nx = ox, ny = oy, top = insetTop(), floor = innerHeight - 6 - taskbarH();
       try { tb.setPointerCapture(e.pointerId); } catch (er) { /* Capture throws if the pointer lifted before this ran; the drag works without it. */ }
       win.classList.add("axp-dragging");   // earn-it: will-change on for the gesture, off on drop
       function mv(ev) {

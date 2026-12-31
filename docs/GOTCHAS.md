@@ -810,9 +810,12 @@ skips it.
     preview of `src/` cannot catch it. `/pixel-peeper`'s format ladder drew
     every curve colourless in its built page on 2026-10-23. Write each name
     out whole (a `{jxl:"var(--f-jxl)"}` map), which the rename rewrites like
-    any other reference. The guard used to look only for dynamic
-    `setProperty` calls. It now also refuses `--name${`, comments included,
-    since the staged text can't tell a comment from a script.
+    any other reference. A joined name breaks the same way. `nav.js` read
+    `"--" + "taskbar-h"` from 2026-10-16 to 2026-12-26 and got nothing in
+    every built page, so on a screen with a bottom inset a window could be
+    dragged behind the taskbar and stay there. The build refuses `--name${`
+    and `"--" +`, comments included, since the staged text can't tell a
+    comment from a script.
     Checked by: `tools/tests/contract-mangle-refuses-template-built-names.test.ts`.
 
 

@@ -217,15 +217,15 @@
   function front(win) {
     win.style.zIndex = ++accZ;
   }
-  // luna.css's SAFE AREAS insets in px: sa-t, sa-r, sa-b, sa-l, and taskbar-h (the bar
+  // luna.css's SAFE AREAS in px: the inset at the top, and the taskbar's height (the bar
   // plus the home-indicator strip under it). They're registered as <length>, so the
   // computed value is resolved pixels; unregistered or absent reads 0, and the taskbar 30.
-  function inset(name) {
-    var v = parseFloat(getComputedStyle(D.documentElement).getPropertyValue("--" + name));
-    return v > 0 ? v : 0;
+  // The build renames both, so each is spelled whole (gotcha 86).
+  function insetTop() {
+    return parseFloat(getComputedStyle(D.documentElement).getPropertyValue("--sa-t")) || 0;
   }
   function taskbarH() {
-    return inset("taskbar-h") || 30;
+    return parseFloat(getComputedStyle(D.documentElement).getPropertyValue("--taskbar-h")) || 30;
   }
   function initRaise() {
     D.addEventListener(
@@ -272,7 +272,8 @@
           loadPhotos: loadPhotos,
           loadWriting: loadWriting,
           front: front,
-          inset: inset,
+          insetTop: insetTop,
+          taskbarH: taskbarH,
           saver: runSaver,
           tips: () => {
             openTips(false).catch(() => {});
@@ -802,7 +803,7 @@
       topLayer = w.matches(":popover-open");
       // read the walls once per drag, not per pointermove: the top one clears the
       // status bar on a notched phone, the bottom one is the taskbar's real height.
-      ceil = 8 + inset("sa-t");
+      ceil = 8 + insetTop();
       bar = taskbarH();
       w.classList.add("axp-dragging");
       win = w;
