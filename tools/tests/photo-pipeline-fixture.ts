@@ -188,6 +188,7 @@ export async function uploadFixture(run) {
       `
 import { appendFileSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
+if (args.join(' ') === 'r2 buckets get aadhar-photos') process.exit(process.env.LOGGED_OUT ? 1 : 0);
 const flag = name => args[args.indexOf('--' + name) + 1];
 const key = flag('bucket-name') + '/' + args[3];
 const file = flag('file');

@@ -252,6 +252,14 @@ if [ ! -f "$PROJECT_DIR/node_modules/cf/bin/cf" ]; then
   echo "  run: bun install --frozen-lockfile" >&2
   exit 1
 fi
+# Phase 3 uploads each original after encoding it, about 9 minutes a HIF, and
+# throws the file away if the upload fails, so ask for the bucket first.
+# `cf auth whoami` can't stand in: it exits 0 logged out (1.4.0).
+if [ "${REMOTE_RENDER_ONLY:-0}" != "1" ] && ! bun "$CF" r2 buckets get aadhar-photos >/dev/null; then
+  echo "error: cf can't reach the aadhar-photos bucket (its reason is above), and every upload needs it" >&2
+  echo "  if the login ran out, run: bun run cf auth login" >&2
+  exit 1
+fi
 # cjxl and djxl make and check each original's JPEG XL upload in phase 3, and
 # for a HIF hif-archive.ts also scores it against djxl's decode of the bar.
 # Its two metrics come from tools/photos/photo-metrics, which it builds with
