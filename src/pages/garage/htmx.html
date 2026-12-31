@@ -143,8 +143,8 @@
 <p>On every htmx swap, the Worker renders HTML and spends server CPU. This site runs on the Workers free tier, where CPU limits already caused an August outage.</p>
 <p>A signature fan-out across 28 probes hit the 10 ms CPU clamp and took <a href="/lens">the lens</a> offline. Rendering on the client from an in-memory payload uses 0 Worker CPU.</p>
 <h3>Batch caching vs. per-hover fragments</h3>
-<p>Photo tooltips read <code>/images/exif.json</code>, which holds metadata for all 158 photographs in 55,674 raw bytes (<b>2,764 bytes Brotli</b>). The browser warms that file once while idle.</p>
-<p>Serving tooltips with htmx would split 1 cached file into up to 158 fragment requests, 1 per hover. Each hover would trigger a Worker invocation and a network <a class="term" data-t="round-trip-time" href="https://en.wikipedia.org/wiki/Round-trip_delay" title="One request travelling to a server plus its reply coming back; the time this takes is the round-trip time." rel="external">round trip</a>.</p>
+<p>Photo tooltips read <code>/images/exif.json</code>, which holds metadata for all 165 photographs in 54,137 raw bytes (<b>2,786 bytes Brotli</b>). The browser warms that file once while idle.</p>
+<p>Serving tooltips with htmx would split 1 cached file into up to 165 fragment requests, 1 per hover. Each hover would trigger a Worker invocation and a network <a class="term" data-t="round-trip-time" href="https://en.wikipedia.org/wiki/Round-trip_delay" title="One request travelling to a server plus its reply coming back; the time this takes is the round-trip time." rel="external">round trip</a>.</p>
 <h3>Prerendering and bfcache vs. hx-boost</h3>
 <p>Every document on this site sends a <code>Speculation-Rules</code> header with a <a class="term" data-t="speculation-rules" href="https://developer.mozilla.org/en-US/docs/Web/API/Speculation_Rules_API" title="A browser API where a page lists links the browser may fetch or fully render ahead of time, so the next page appears instantly on click." rel="external">speculation ruleset</a> at <code>moderate</code> eagerness. That prerenders the next page before you click, whereas <code>hx-boost</code> fetches only after the click.</p>
 <p>I removed cross-document <a class="term" data-t="view-transitions" href="https://developer.mozilla.org/en-US/docs/Web/API/View_Transition_API" title="A browser API that animates the change between two views or two pages by snapshotting the old one and morphing into the new." rel="external">View Transition</a> support in July for the same reason. htmx 4 also dropped its history cache and refetches on Back navigation. The browser's <a class="term" data-t="bfcache" href="https://developer.mozilla.org/en-US/docs/Glossary/bfcache" title="The back/forward cache: the browser keeps a page frozen in memory when you leave, so Back or Forward restores it instantly with its state intact." rel="external">bfcache</a> restores the frozen page with its state intact.</p>
@@ -288,16 +288,16 @@
       ]
     },
     {
-      "q": "The site loads metadata for all 158 photos in 1 idle-warmed 2,764-byte file. What does that show about per-item HTML fragments?",
+      "q": "The site loads metadata for all 165 photos in 1 idle-warmed 2,786-byte file. What does that show about per-item HTML fragments?",
       "options": [
         {
           "t": "A cached batch file beats per-item fragments when visitors inspect many items.",
           "ok": true,
-          "why": "Right. Preloading /images/exif.json spends 1 request upfront for all 158 tooltips a visitor might open. Per-hover fragments spend 1 Worker invocation and 1 round trip per hover, up to 158 times."
+          "why": "Right. Preloading /images/exif.json spends 1 request upfront for all 165 tooltips a visitor might open. Per-hover fragments spend 1 Worker invocation and 1 round trip per hover, up to 165 times."
         },
         {
           "t": "JSON always compresses better than HTML, so equivalent HTML fragments would use more bytes on the wire.",
-          "why": "The file compresses to 2,764 bytes because the same keys repeat across 158 records. Batching drives that ratio, so a batched HTML file would compress well too."
+          "why": "The file compresses to 2,786 bytes because the same keys repeat across 165 records. Batching drives that ratio, so a batched HTML file would compress well too."
         },
         {
           "t": "Photo tooltips would stop working because htmx can't swap server fragments into a hover tooltip.",

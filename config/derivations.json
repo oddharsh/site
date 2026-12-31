@@ -169,7 +169,7 @@
       "covers": "public/images/semantics.json",
       "regenerate": "bun tools/photos/gen-photo-semantics.ts   # add --vision for the model tier",
       "recorded": {
-        "inputs": "70af9b2bfc0bdfc85521b856d797b3f501252edc67f8bbae9a57a6231e550d13",
+        "inputs": "0a20fc89022ecc174d3b0694dfc7fd2987db1ecda6bb3852a90cca142bd207d3",
         "count": 167
       }
     },

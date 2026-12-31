@@ -63,7 +63,7 @@ export const EXIF_KEY_MAP: readonly (readonly [string, string])[] = [
   ["ct", "color_temp"],
   ["fs", "flash"],
   ["fm", "film"],
-  ["dr", "dr"],
+  ["dr", "dr_value"],
   ["cc", "chrome"],
   ["cb", "chrome_blue"],
   ["gr", "grain"],

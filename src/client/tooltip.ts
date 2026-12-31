@@ -10,13 +10,10 @@
 import { createHoist, hoverCapable, ANCHOR_OK } from "/hoist.js";
 
 // The local parse layer. Client scripts here have no shared module graph, so
-// they cannot import _worker.js/lib/parse.js; redeclaring a couple of
-// coercions is the same trade these files already make for esc().
+// they cannot import _worker.js/lib/parse.js; redeclaring this coercion is the
+// same trade these files already make for esc().
 /* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
    of typeof; keeping the checks here rather than at each use is the point. */
-function asNumber(v) {
-  return typeof v === "number" && isFinite(v) ? v : null;
-}
 function asRecord(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
 }
@@ -185,19 +182,19 @@ export function start(initial) {
   const histFor = (stem, slot) => histFromSlot(stem, slot) || (metaMap[stem] && metaMap[stem].hi) || null;
   // EXIF is NOT inlined on the uncacheable homepage. It arrives in two tiers.
   //
-  // TEXT: one shared /images/exif.json for all 158 photos, 2.6KB brotli,
+  // TEXT: one shared /images/exif.json for every photo, 2.8KB brotli,
   // immutable and busted by ?mv. This used to be 12 per-photo fetches warmed
   // for the current selection, on the reasoning that a repeat visit would
-  // replay them from cache. The homepage draws a fresh RANDOM 12 of 158 per
-  // request, so a given slot repeats about 7.6% of the time and that cache
+  // replay them from cache. The homepage draws a fresh RANDOM 12 of 165 per
+  // request, so a given slot repeats about 7.3% of the time and that cache
   // almost never hit: a cache-off capture showed ~8.9KB across 12 cold
   // requests, and the next visit paid it again. The whole-library index is
   // smaller than that on the FIRST visit (11 fewer sets of response headers,
-  // and 158 records compress against each other) and free on every visit
+  // and the records compress against each other) and free on every visit
   // after, whatever the draw.
   //
   // BARS: the four 64-bin channels stay OUT of that index, because they are
-  // 623 of a meta file's ~977 bytes and would take it from 2.6KB to 24KB for
+  // 623 of a meta file's ~977 bytes and would take it from 2.8KB to 24KB for
   // bars most visitors never see. They now ride on the TILE instead
   // (data-hist for the six topmost tiles), which is the same argument reaching
   // a different answer once the set is six rather than the whole library.
@@ -210,7 +207,7 @@ export function start(initial) {
   // file landed. The per-photo fetch below stays as the fallback.
   const metaMap = Object.create(null); // stem → exif object (may lack .hi) | absent
   const inFlight = new Set(); // stems with a per-photo fetch open
-  const META_V = "mv=7"; // bump when metadata is regenerated (7: empty lens is null, so `ln` is absent rather than "" on 11 frames)
+  const META_V = "mv=8"; // bump when metadata is regenerated (8: `dr` is 100, 200 or 400, and `ap` is absent when the lens reported none)
   const fetchMeta = (stem, priority?: any) => {
     const have = metaMap[stem];
     if (have && have.hi) return; // text + bars both in hand
@@ -272,10 +269,8 @@ export function start(initial) {
       });
   };
 
-  const photoStem = (slot) => {
-    const filename = slot.dataset.full || decodeURIComponent((slot.href || "").split("/").pop());
-    return filename.replace(/\.[^.]+$/, "");
-  };
+  // The original a click opens, whose size the tooltip prints beside this name.
+  const photoFile = (slot) => slot.dataset.full || decodeURIComponent((slot.href || "").split("/").pop());
   // One request instead of one per visible slot. The grid it is warming is a
   // random draw, so warming "just the current selection" was warming a set
   // nobody would see again; the index covers every draw and every later visit.
@@ -344,7 +339,8 @@ export function start(initial) {
   }
 
   function buildPhotoContent(slot) {
-    const stem = photoStem(slot);
+    const file = photoFile(slot);
+    const stem = file.replace(/\.[^.]+$/, "");
     // Fetch only what the tile cannot answer. data-hist carries the bars, so
     // the request is now for TEXT alone and is skipped entirely once the
     // shared EXIF index has landed. A tile with no baked histogram takes the
@@ -363,7 +359,8 @@ export function start(initial) {
     const w = exif.w,
       h = exif.h;
     const dims = w && h ? `${w} × ${h}` : "";
-    const evStr = asNumber(exif.ev) !== null && exif.ev !== 0 ? (exif.ev > 0 ? "+" : "") + exif.ev + " EV" : "";
+    const ev = Number(exif.ev); // the record writes a positive one as the string "+0.33"
+    const evStr = ev ? (ev > 0 ? "+" : "") + ev + " EV" : "";
     // The rounded size carries its byte count for hold-Alt (nav.js initExact).
     const bytes = Number(slot.dataset.size) || 0;
     const sizeHtml = bytes ? `<data value="${esc(bytes.toLocaleString("en-US"))} bytes">${esc(fmtBytes(bytes))}</data>` : "";
@@ -388,7 +385,9 @@ export function start(initial) {
       ["Body", exif.cm],
       ["Lens", [exif.ln, fmtFocal(exif.fl)].filter(Boolean).join(" · ")],
       ["Film", filmVal],
-      ["Dyn range", exif.dr],
+      // A browser that stored exif.json before it held numbers still has "Standard" here,
+      // and /images/* is kept for a year, so only a number is printed.
+      ["Dyn range", exif.dr > 0 ? "DR" + exif.dr : ""],
       ["White bal", exif.wb === "Kelvin" && exif.ct ? exif.ct + "K" : exif.wb],
       ["Chrome FX", chromeParts.join(" · ")],
       ["Grain", grainVal],
@@ -410,7 +409,7 @@ export function start(initial) {
 
     return (
       `<div class="cam">` +
-      `<div class="header"><span>${esc(stem)}.jpg</span>${flashBolt(exif.fs)}</div>` +
+      `<div class="header"><span>${esc(file)}</span>${flashBolt(exif.fs)}</div>` +
       `<div class="histogram-frame">${histSvg}</div>` +
       `<div class="body">` +
       (expo ? `<div class="exposure">${esc(expo)}</div>` : "") +
