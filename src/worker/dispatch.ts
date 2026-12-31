@@ -462,7 +462,7 @@ function dispatchTraced(template: string, kind: string, handle: RouteHandler, re
       "route.kind": kind,
       // the self-fetch marker: null SELF_FETCH means this dispatch IS the inner
       // one (route() nulls it one level down), so a nested span says which.
-      "route.self_fetch": env.SELF_FETCH ? undefined : true,
+      "route.self_fetch": env.SELF_FETCH === null ? true : undefined,
     },
   );
 }
