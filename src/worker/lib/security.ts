@@ -132,11 +132,11 @@ export const HOMEPAGE_DISCOVERY_LINK = HOMEPAGE_DISCOVERY_LINKS.join(", ");
 // on every hostname that is not the canonical site, Workers preview URLs among
 // them: those serve a byte-identical copy of the site from a *.workers.dev host
 // (lib/preview.ts explains why that must never be indexed).
-// The probe writes x-content-type-options to the value the stamp below would
-// leave anyway: the route's own, or SECURITY_HEADERS' nosniff.
+// Deleting a header that isn't there changes nothing, and still throws when the
+// headers carry the Fetch spec's "immutable" guard.
 function headersAreMutable(headers: Headers): boolean {
   try {
-    headers.set("x-content-type-options", headers.get("x-content-type-options") ?? SECURITY_HEADERS["x-content-type-options"]);
+    headers.delete("x-probe");
     return true;
   } catch (error) {
     if (error instanceof TypeError) return false;
@@ -194,112 +194,77 @@ export function withDictionaryOffer(response: Response, offer: boolean, dictiona
   return rebuilt;
 }
 
-export function withSecurityHeaders(response, pathname?, opts?) {
-  const noindex = !!(opts && opts.noindex);
-
-  // The two early returns below skip document headers, which is right for a
-  // redirect and an image but WRONG for noindex: a 301 chain and an R2 photo are
-  // both indexable on their own, so a preview that only marked its HTML would
-  // still leak a duplicate image corpus and a set of redirect targets. Handle it
-  // before the bails, and rebuild carrying encodeBody for the same reason the
-  // main path does (a dropped flag is a double-encoded body).
+export function withSecurityHeaders(response, pathname?, opts: { noindex?: boolean; offerDictionary?: boolean } = {}) {
+  const ct = response.headers.get("content-type") || "";
+  // Redirects and images don't need (and shouldn't carry) document-level headers.
+  const bare = (response.status >= 300 && response.status < 400) || ct.startsWith("image/");
+  // They do need noindex: a 301 chain and an R2 photo are both indexable on their
+  // own, so a preview that only marked its HTML would still leak a duplicate image
+  // corpus and a set of redirect targets.
   // A route's own directive survives only when it already forbids indexing:
   // routeCensus sends `index` for production, and a bare has() check let that
   // ship the preview copy of /lens/census indexable.
-  if (noindex && !/\b(?:noindex|none)\b/i.test(response.headers.get("x-robots-tag") ?? "")) {
-    const h = new Headers(response.headers);
-    h.set("x-robots-tag", PREVIEW_ROBOTS);
-    const init: ResponseInit = { status: response.status, statusText: response.statusText, headers: h };
-    if (response.headers.has("content-encoding")) init.encodeBody = "manual";
-    response = new Response(response.body, init);
-  }
-
-  // redirects don't need (and shouldn't carry) document-level headers
-  if (response.status >= 300 && response.status < 400) return response;
-  // R2 photo serves don't either — they're images, the policy doesn't apply
-  const ct = response.headers.get("content-type") || "";
-  if (ct.startsWith("image/")) return response;
+  const noindex = opts.noindex === true && !/\b(?:noindex|none)\b/i.test(response.headers.get("x-robots-tag") ?? "");
+  if (bare && !noindex) return response;
 
   // A Response this Worker built has mutable headers and is stamped in place,
   // which skips a Headers copy and a Response rebuild per page (0.3 + 0.8 us
-  // under bun, 1.6 + 2.9 us on node 22, measured 2026-11-03) and cannot drop
-  // encodeBody, since nothing is rebuilt. One from fetch() or the ASSETS binding
-  // carries the Fetch spec's "immutable" guard, so set() throws TypeError and it
-  // takes the copy-and-rebuild path below.
-  const inPlace = headersAreMutable(response.headers);
-  const headers = inPlace ? response.headers : new Headers(response.headers);
+  // under bun, 1.6 + 2.9 us on node 22, measured 2026-11-03). One from fetch() or
+  // the ASSETS binding is immutable, so it is rebuilt first, with itself as init
+  // because an init object would drop encodeBody (gotcha 13).
+  if (!headersAreMutable(response.headers)) response = new Response(response.body, response);
+  const { headers } = response;
+  if (noindex) headers.set("x-robots-tag", PREVIEW_ROBOTS);
+  if (bare) return response;
+
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(k)) headers.set(k, v);
   }
-  // Per-document script-src, for the staged documents the build could hash. Only
-  // HTML gets it: a CSP on a JSON or text response is inert, and spending header
-  // bytes there would be pure waste on a site that counts them.
-  if (ct.startsWith("text/html")) {
-    // A route that composed its OWN policy keeps it (lens.ts does, for the framed
-    // view; so does lunaPage). The generic stamp is not that. Every staged document
-    // arrives from the ASSETS binding with `_headers`' copy of CSP_LOOSE already on
-    // it, so a bare `.has()` bail treats the asset layer's default as a deliberate
-    // choice and skips the hashed policy for exactly the documents the hashes were
-    // built for. That is invisible: the loose policy still ships, the page still
-    // works, and nothing reports. Compare against the known stamp instead, which
-    // distinguishes "no opinion" from "an opinion".
-    const stamped = headers.get("content-security-policy");
-    const bespoke = stamped !== null && stamped !== CSP_LOOSE;
-    if (!bespoke) headers.set("content-security-policy", cspHeadersFor(pathname)["content-security-policy"]);
-    // After both paths, so a built page and lunaPage's live render widen alike.
-    const policy = headers.get("content-security-policy");
-    if (pathname && policy !== null) headers.set("content-security-policy", withConnectSrcFor(pathname, policy));
-  }
+  // Everything below means something only on a document, and this site counts the
+  // bytes a JSON or text response would spend on it.
+  if (!ct.startsWith("text/html")) return response;
+
+  // Per-document script-src, for the staged documents the build could hash.
+  // A route that composed its OWN policy keeps it (lens.ts does, for the framed
+  // view; so does lunaPage). The generic stamp is not that. Every staged document
+  // arrives from the ASSETS binding with `_headers`' copy of CSP_LOOSE already on
+  // it, so a bare `.has()` bail treats the asset layer's default as a deliberate
+  // choice and skips the hashed policy for exactly the documents the hashes were
+  // built for. That is invisible: the loose policy still ships, the page still
+  // works, and nothing reports. Compare against the known stamp instead, which
+  // distinguishes "no opinion" from "an opinion".
+  const stamped = headers.get("content-security-policy");
+  const policy = stamped === null || stamped === CSP_LOOSE ? cspHeadersFor(pathname)["content-security-policy"] : stamped;
+  // Widened last, so a built page and lunaPage's live render widen alike.
+  headers.set("content-security-policy", pathname ? withConnectSrcFor(pathname, policy) : policy);
   // Tell the browser where to report that a speculated copy of THIS document
   // was actually used for a navigation. See speculation.ts for why the server
   // has to be the one counting, and for the origin-trial caveat that keeps this
   // header inert (and harmless: an unknown response header is ignored) until
   // Chrome enables the feature for this origin.
-  if (pathname && ct.startsWith("text/html") && !headers.has("on-prefetch-activation")) {
-    headers.set("on-prefetch-activation", prefetchActivationHeader(pathname));
-  }
+  if (pathname && !headers.has("on-prefetch-activation")) headers.set("on-prefetch-activation", prefetchActivationHeader(pathname));
   // The speculation ruleset, by reference. Every HTML response names the one
   // content-hashed /a/speculation.<hash8>.json (lib/shell-assets.ts), and Chrome
   // fetches and applies it as if it were an inline block, in parallel with the
   // body rather than when the parser reaches the end of it. Same-origin, so
-  // script-src 'self' covers the fetch and no page needs a hash for it. Only on
-  // HTML: the header means nothing on any other response. Empty in readable dev.
-  if (SPECULATION_RULES && ct.startsWith("text/html") && !headers.has("speculation-rules")) {
-    headers.set("speculation-rules", `"${SPECULATION_RULES}"`);
-  }
-  if (ct.startsWith("text/html")) {
-    const served = (headers.get("origin-trial") ?? "")
-      .split(",")
-      .map((token) => token.trim())
-      .filter(Boolean);
-    const missing = ORIGIN_TRIALS.filter((token) => !served.includes(token));
-    if (missing.length > 0) headers.set("origin-trial", [...served, ...missing].join(", "));
-  }
+  // script-src 'self' covers the fetch and no page needs a hash for it. Empty in
+  // readable dev.
+  if (SPECULATION_RULES && !headers.has("speculation-rules")) headers.set("speculation-rules", `"${SPECULATION_RULES}"`);
+  const served = (headers.get("origin-trial") ?? "")
+    .split(",")
+    .map((token) => token.trim())
+    .filter(Boolean);
+  const missing = ORIGIN_TRIALS.filter((token) => !served.includes(token));
+  if (missing.length > 0) headers.set("origin-trial", [...served, ...missing].join(", "));
   // Every HTML surface—static, deterministically rendered, or live—teaches the
   // browser the same immutable page dictionary. Static/deterministic routes can
   // use it immediately on the next navigation; live pages still seed it for
   // their links without paying a blocking fetch (the relation is idle-loaded).
   // A request that only lands (offersDictionary) isn't taught it.
-  if (PAGE_DICTIONARY && ct.startsWith("text/html") && opts?.offerDictionary !== false) {
-    const dictionaryLink = `<${PAGE_DICTIONARY}>; rel="compression-dictionary"`;
-    const current = headers.get("link");
-    if (!current?.includes('rel="compression-dictionary"')) {
-      headers.set("link", current ? `${current}, ${dictionaryLink}` : dictionaryLink);
-    }
+  const link = headers.get("link");
+  if (PAGE_DICTIONARY && opts.offerDictionary !== false && !link?.includes('rel="compression-dictionary"')) {
+    const offer = `<${PAGE_DICTIONARY}>; rel="compression-dictionary"`;
+    headers.set("link", link ? `${link}, ${offer}` : offer);
   }
-  if (inPlace) return response;
-  const init: ResponseInit = { status: response.status, statusText: response.statusText, headers };
-  // `encodeBody` is write-only Response init, so rebuilding a response SILENTLY
-  // drops it, and the runtime then compresses the body a second time to match the
-  // content-encoding header it can still see. Because every worker response passes
-  // through here, that made `encodeBody: "manual"` a no-op site-wide, which is what
-  // produced brotli-in-brotli on both /a/ canaries AND on a worker-built body with
-  // no asset fetch at all (34 bytes for a 30-byte payload, control arm identical).
-  //
-  // A content-encoding header means the body is ALREADY encoded, so carrying the
-  // flag forward is the correct reading in every case: the alternative is a
-  // double-encoded body no client can read. Responses with no content-encoding are
-  // unaffected, which is nearly all of them.
-  if (response.headers.has("content-encoding")) init.encodeBody = "manual";
-  return new Response(response.body, init);
+  return response;
 }
