@@ -1,15 +1,14 @@
 // ── a webmention source is read in linear time, with the answers unchanged ──
 // Anyone can POST /webmention with a page of theirs, and up to 512 KB of it goes
-// through linksTo and parseSource. Until 2026-12-26 several of their scans went
+// through linkKind and parseSource. Until 2026-12-26 several of their scans went
 // back to the start or on to the end from every opener they couldn't match:
-// 128 KB of "<a " took linksTo 3.3 s in Node 26. The fuzz pins each scan to the
-// regex or the scan it replaced. linksTo decides whether a mention is real, so
-// it has to agree on every input.
+// 128 KB of "<a " took the link scan of the day 3.3 s in Node 26. The fuzz pins
+// each scan that's left to the regex or the scan it replaced.
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { rng } from "../../../tools/lib/sim-world.ts";
 import { parseMf2 } from "../lib/mf2.ts";
 import { findEndpointIn } from "../webmention-send.ts";
-import { documentContent, excerptAround, linksTo, parseSource } from "../webmention.ts";
+import { excerptAround, linkKind, parseSource } from "../webmention.ts";
 
 const target = "https://aadhar.sh/writing/in-flux";
 const source = "https://mari.example/notes/post";
@@ -45,14 +44,7 @@ function* pages(seed: number, count: number, tokens = TOKENS) {
   }
 }
 
-// Three of the scans as they were, so the fuzz has something to agree with.
-function linksToByRegex(html: string) {
-  for (const m of documentContent(html).matchAll(/<a\b[^>]*\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi)) {
-    const url = URL.parse(m[1].replace(/^["']|["']$/g, "").trim() || "mailto:x", source);
-    if (url && `${url.protocol}//${url.hostname}${url.pathname.replace(/\/$/, "")}` === target) return true;
-  }
-  return false;
-}
+// Two of the scans as they were, so the fuzz has something to agree with.
 function excerptByRegex(html: string) {
   const stripped = html
     .replace(/<script(?=[\t\n\f\r />])[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
@@ -72,13 +64,9 @@ function excerptByRegex(html: string) {
 const endpointTagsByRegex = (html: string) => html.replace(/<!--[\s\S]*?(?:-->|--!>)/g, " ").match(/<(?:link|a)\b[^>]*>/gi) ?? [];
 
 test("each scan answers what the regex it replaced answered", () => {
-  const found = { linked: 0, unlinked: 0, excerpt: 0, endpoint: 0 };
+  const found = { excerpt: 0, endpoint: 0 };
   for (const html of pages(0x1226, 6000)) {
     const page = JSON.stringify(html);
-    const linked = linksToByRegex(html);
-    found[linked ? "linked" : "unlinked"]++;
-    assert.equal(linksTo(html, target, source), linked, `linksTo of ${page}`);
-
     const excerpt = excerptByRegex(html);
     if (excerpt) found.excerpt++;
     assert.equal(excerptAround(html, target), excerpt, `excerpt of ${page}`);
@@ -166,12 +154,13 @@ const HOSTILE: [string, () => string][] = [
   ["one class naming e-content", () => `class="${fill("e-content ", 2 * SIZE)}`],
   ["commas, as a Link header", () => fill(",")],
   ["p-* classes on one element", () => `<div class="h-entry"><b class="${classes(SIZE / 2)}">${fill("<br>", SIZE / 2)}`],
+  ["svg regions with an unmatched end tag", () => fill("<svg></q></svg>")],
 ];
 for (const [label, page] of HOSTILE) {
-  test(`a hostile source of ${label} is read inside the budget`, () => {
+  test(`a hostile source of ${label} is read inside the budget`, async () => {
     const html = page();
     const start = process.cpuUsage();
-    assert.equal(linksTo(html, target, source), false);
+    assert.equal(await linkKind(html, target, source), null);
     parseSource(html, source, target);
     findEndpointIn(html, null, source);
     findEndpointIn("", html, source);

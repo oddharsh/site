@@ -32,7 +32,6 @@
 // A displayed mention should still be TRUE, the same reason /around re-crawls.
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
-import { commentEnd, inertElementEnd, openersBefore } from "./lib/inert-html.ts";
 import { absoluteHttpUrl, cappedRequestBody, esc, extractMeta, extractTitle, httpUrl } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
 import { readPosts } from "./writing.ts";
@@ -68,6 +67,9 @@ const TABLE = "webmentions";
 // page stopped linking here, and the row stays so a slower, older send of the
 // same pair can't write over it (received_at orders them; see processMention).
 type MentionStatus = "pending" | "approved" | "declined" | "retracted";
+// Declining a mention, or retracting it, deletes what it says about its sender
+// (/privacy promises that). The row keeps its 2 URLs, so a re-send still meets it.
+const FORGET = "author = NULL, author_url = NULL, title = NULL, excerpt = NULL";
 // Keyed by binding: one isolate holds one D1, but bun test runs every file in
 // one process, each with its own database (issue 2333).
 const ensured = new WeakSet();
@@ -206,12 +208,13 @@ async function processMention(source, target, seenAt, request, env) {
   // fetched.url, not `source`: relative and protocol-relative hrefs resolve
   // against where the document actually came FROM, which differs whenever the
   // source redirected.
-  if (!fetched.ok || !linksTo(fetched.html, target, fetched.url)) {
+  const kind = fetched.ok ? await linkKind(fetched.html, target, fetched.url) : null;
+  if (!kind) {
     await retract(env, source, target, seenAt, fetched.ok ? "source no longer links here" : `source unreachable (${fetched.status})`);
     return;
   }
 
-  const parsed = parseSource(fetched.html, fetched.url, target);
+  const parsed = { kind, ...parseSource(fetched.html, fetched.url, target) };
   const id = await mentionId(source, target);
   const db = env.SOCIAL_DB;
   if (!db) {
@@ -221,11 +224,12 @@ async function processMention(source, target, seenAt, request, env) {
   await ensureTable(db);
 
   // A re-send of an already-approved mention refreshes its content but keeps it
-  // approved — re-moderating an edit I already blessed would be busywork. A
-  // declined one keeps its decline too, so a spammer who re-sends mails nobody.
+  // approved — re-moderating an edit I already blessed would be busywork.
   // A retracted one is linked again, so it goes back to pending.
-  // The WHERE drops a send that arrived before the row's last write: its fetch
-  // may have finished late, but what it saw is older. No row comes back then.
+  // The WHERE drops a send of a declined mention, so a spammer who re-sends
+  // stores nothing and mails nobody. It also drops a send that arrived before the
+  // row's last write: its fetch may have finished late, but what it saw is older.
+  // No row comes back from either.
   const row: { status: MentionStatus } | null = await db
     .prepare(
       `INSERT INTO ${TABLE} (id, source, target, kind, author, author_url, title, excerpt, status, received_at)
@@ -234,7 +238,7 @@ async function processMention(source, target, seenAt, request, env) {
        kind = excluded.kind, author = excluded.author, author_url = excluded.author_url,
        title = excluded.title, excerpt = excluded.excerpt, received_at = excluded.received_at,
        status = CASE ${TABLE}.status WHEN 'retracted' THEN 'pending' ELSE ${TABLE}.status END
-     WHERE excluded.received_at >= ${TABLE}.received_at
+     WHERE ${TABLE}.status != 'declined' AND excluded.received_at >= ${TABLE}.received_at
      RETURNING status`,
     )
     .bind(id, source, target, parsed.kind, parsed.author, parsed.authorUrl, parsed.title, parsed.excerpt, seenAt)
@@ -258,7 +262,7 @@ async function retract(env, source, target, seenAt, why) {
   const res = await db
     .prepare(
       `INSERT INTO ${TABLE} (id, source, target, status, received_at) VALUES (?, ?, ?, 'retracted', ?)
-     ON CONFLICT(source, target) DO UPDATE SET status = 'retracted', approved_at = NULL, received_at = excluded.received_at
+     ON CONFLICT(source, target) DO UPDATE SET status = 'retracted', ${FORGET}, approved_at = NULL, received_at = excluded.received_at
      WHERE ${TABLE}.status != 'declined' AND excluded.received_at >= ${TABLE}.received_at`,
     )
     .bind(await mentionId(source, target), source, target, seenAt)
@@ -309,53 +313,6 @@ async function fetchSource(url) {
   }
 }
 
-// Regions whose text is NOT document content. An <a> written inside any of them
-// is not a link: a comment is markup the author removed, a script is code, a
-// template is inert until cloned, and a textarea's contents are the field's
-// value. Scanning the raw source credited all four, which is the anti-forgery
-// property failing in the direction that matters — anyone could claim a mention
-// with markup that never renders as a link. Measured 2026-08-07 against the
-// previous implementation: a link in a comment, in a <script>, and in a
-// <textarea> were all credited.
-//
-// Stripping is the SAFE direction for this check. Removing too much loses a link
-// and refuses a real mention; removing too little credits a fake one. So an
-// unterminated region swallows the rest of the document on purpose.
-//
-// Each element region ends where the tokenizer ends it; lib/inert-html.ts reads
-// that, and says which forgeries each of its rules closed. It also starts where
-// the tokenizer starts one: <xmp>, <iframe>, <noembed>, <noframes> and <title>
-// hold raw text too, <plaintext> runs to the end, and a name ends only at
-// whitespace, `/` or `>`, so <svg-icon> is an ordinary element (2026-12-04).
-// Any other `<!`, a `<?`, or a `</` without a letter after it opens a bogus
-// comment that runs to the next `>`, so `<![CDATA[<a href=…>` hides its anchor
-// outside foreign content (2026-12-04).
-const INERT_OPEN =
-  /<!--|<[!?]|<\/(?![a-zA-Z])|<(script|style|template|textarea|svg|math|noscript|xmp|iframe|noembed|noframes|title|plaintext)(?=[\t\n\f\r />])/gi;
-
-export function documentContent(html) {
-  const s = String(html ?? "");
-  let out = "";
-  let at = 0;
-  const openers = openersBefore(s);
-  INERT_OPEN.lastIndex = 0;
-  for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
-    out += s.slice(at, m.index) + " ";
-    const after = m.index + m[0].length;
-    let end;
-    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase(), openers);
-    else if (m[0] === "<!--") end = commentEnd(s, m.index);
-    else {
-      const close = s.indexOf(">", after);
-      end = close === -1 ? -1 : close + 1;
-    }
-    if (end === -1) return out;
-    at = end;
-    INERT_OPEN.lastIndex = end;
-  }
-  return out + s.slice(at);
-}
-
 /** Compare on the parts of a URL that identify a page: scheme, host (which is
  *  case-insensitive), and path (which is not). Query and fragment are dropped —
  *  a mention of ?utm_source=x is a mention of the page. */
@@ -363,37 +320,59 @@ function canonicalForCompare(url) {
   return `${url.protocol}//${url.hostname.toLowerCase()}${url.pathname.replace(/\/$/, "")}`;
 }
 
-// An <a with no href matches too, with an empty group, and takes the rest of its
-// tag. Any later "<a" before the same ">" could match only what this one could,
-// and trying each took 817 ms on 64 KB of "<a " in Node 26 (2026-12-26).
-const ANCHOR_HREF = /<a\b(?:[^>]*\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)|[^>]*)/gi;
+// What a link says it is, by the microformats2 class on it or on the h-cite around
+// it, strongest first. It decides how the mention reads in the inbox: a reply is
+// a message, a like is a read receipt, a repost is a forward.
+const KINDS = { reply: ".u-in-reply-to", like: ".u-like-of", repost: ".u-repost-of", bookmark: ".u-bookmark-of", mention: "" };
 
-// Does the source actually link to the target? Compare on href values so a bare
-// mention of the URL in prose doesn't count as a link — the spec wants a real
-// <a href>, and that distinction is the entire anti-forgery property.
-//
-// Hrefs are RESOLVED against the source URL rather than string-matched, so the
-// spellings a real page uses all count: protocol-relative (//aadhar.sh/x) and an
-// uppercase host were both refused before, and both are ordinary HTML.
-export function linksTo(html, target, sourceUrl) {
-  let wanted;
+/** The kind of link the page holds to `target`, or null when it holds none. The
+ *  spec wants a real <a href>, and that distinction is the entire anti-forgery
+ *  property: naming the URL in prose, a comment or a <script> doesn't count.
+ *
+ *  The runtime's HTML parser finds the links, as lens-document.ts does on
+ *  strangers' pages. On 6,090 pages of other people's docs it found all but 1 of
+ *  the 6,254 links to other sites that Chrome 159 did, the one with an &amp; in
+ *  its path (2026-12-27). It reports no tag inside a comment or raw text, so a
+ *  <template> is the one common place it finds an <a> that isn't in the page. A
+ *  sender can still forge a link with <a hidden>, or with markup built to confuse
+ *  the parser, so every mention waits for my approval.
+ *
+ *  workerd's parser throws on a <title> or <style> inside a <select>, and past
+ *  16,384 open elements. Bun's does neither. A link it read before that counts.
+ *  With none, the throw ends the job with an error in the log, and a mention
+ *  already stored stays as it was. */
+export async function linkKind(html, target, sourceUrl) {
+  const wanted = new URL(target);
+  // A call into a handler costs about 4 µs of the 10 ms of CPU that Workers Free
+  // allows, so only an href that names this host reaches one. An index page of
+  // 3,000 links took 14 ms without that, and takes 1.7 ms with it (2026-12-27).
+  const link = `a[href*="${wanted.hostname}" i]`;
+  // 64 KB of links to this site, inside all 4 classes, still took 57 ms. Giving up
+  // after 1,000 calls makes that 5 (local workerd, 2026-12-31).
+  let calls = 0;
+  const found = new Set<string>();
+  const page = new HTMLRewriter().on(`template ${link}`, {
+    element(el) {
+      el.removeAttribute("href"); // this handler runs first, so the ones below see none
+    },
+  });
+  for (const [kind, by] of Object.entries(KINDS)) {
+    page.on(`${link}${by}, ${by} ${link}`, {
+      element(el) {
+        if (++calls > 1000) throw new Error(`${sourceUrl}: gave up after 1,000 link checks`);
+        const href = el.getAttribute("href");
+        // Resolved, so a protocol-relative href and an uppercase host count.
+        const to = href && URL.parse(href, sourceUrl);
+        if (to && canonicalForCompare(to) === canonicalForCompare(wanted)) found.add(kind);
+      },
+    });
+  }
   try {
-    wanted = canonicalForCompare(new URL(target));
-  } catch {
-    return false;
+    await page.transform(new Response(html)).text();
+  } catch (error) {
+    if (found.size === 0) throw error;
   }
-  for (const m of documentContent(html).matchAll(ANCHOR_HREF)) {
-    const raw = (m[1] ?? "").replace(/^["']|["']$/g, "").trim();
-    if (!raw) continue;
-    try {
-      // `sourceUrl` is the base a browser would use. Without it a protocol-
-      // relative href cannot be resolved at all.
-      if (canonicalForCompare(new URL(raw, sourceUrl || undefined)) === wanted) return true;
-    } catch {
-      /* an unparseable href is not a link to anything */
-    }
-  }
-  return false;
+  return Object.keys(KINDS).find((kind) => found.has(kind)) ?? null;
 }
 
 // ── parsing ────────────────────────────────────────────────────────────────
@@ -411,7 +390,6 @@ export function parseSource(html, sourceUrl, target) {
   const name = squash(explicit(entry, "name")).slice(0, 200);
   const title = name || clean((extractTitle(html) || "").slice(0, 200)) || new URL(sourceUrl).hostname;
   return {
-    kind: mentionKind(html, target),
     author: author.name,
     authorUrl: author.url,
     authorPhoto: author.photo,
@@ -554,23 +532,6 @@ function sameUrl(raw) {
   }
 }
 
-// The microformats2 class on the link that points at me decides how this reads
-// in the inbox: a reply is a message, a like is a read receipt, a repost is a
-// forward. Everything else is a plain mention.
-function mentionKind(html, target) {
-  const window = 400;
-  // Same content-only view the link check uses: a commented-out u-in-reply-to
-  // should not relabel a plain mention as a reply.
-  const content = documentContent(html);
-  const idx = content.indexOf(target);
-  const near = idx === -1 ? content : content.slice(Math.max(0, idx - window), idx + window);
-  if (/\bu-in-reply-to\b/i.test(near)) return "reply";
-  if (/\bu-like-of\b/i.test(near)) return "like";
-  if (/\bu-repost-of\b/i.test(near)) return "repost";
-  if (/\bu-bookmark-of\b/i.test(near)) return "bookmark";
-  return "mention";
-}
-
 // <svg> matters as much as <script> here: an inline icon carries a d="M9.64a1.998
 // 2 0 0 0 2.83 0l1.25-1.25…" path, and a page like a GitHub gist is full of them.
 // Left in, that geometry is what lands in the excerpt and makes a real mention
@@ -701,7 +662,7 @@ export async function handleWebmentionDecision(request, env, ctx, url) {
   const res =
     decision === "approve"
       ? await db.prepare(`UPDATE ${TABLE} SET status = 'approved', approved_at = ? WHERE id = ? AND status = 'pending'`).bind(Date.now(), id).run()
-      : await db.prepare(`UPDATE ${TABLE} SET status = 'declined' WHERE id = ? AND status = 'pending'`).bind(id).run();
+      : await db.prepare(`UPDATE ${TABLE} SET status = 'declined', ${FORGET} WHERE id = ? AND status = 'pending'`).bind(id).run();
   if (res.meta.changes) {
     return decision === "approve" ? text("Approved. It's live at /inbox.", 200) : text("Declined. Nothing published, and a re-send stays declined.", 200);
   }

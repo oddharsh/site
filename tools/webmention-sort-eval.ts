@@ -11,7 +11,7 @@
 // 20 source pages written to resemble the traffic the endpoint will see, by the
 // person building the sort. Read a win as a strong signal rather than a
 // benchmark. What keeps it honest is that every page goes through the REAL
-// linksTo and parseSource, so Clef reads exactly the fields production hands it,
+// linkKind and parseSource, so Clef reads exactly the fields production hands it,
 // and a page that would fail verification refuses to run.
 //
 // Measured 2026-10-01: 3-way 19/20, spam at 0.5 caught 7 of 8 with 0 genuine
@@ -30,7 +30,7 @@
 // CLOUDFLARE_API_TOKEN when set and cf's own login otherwise. It writes
 // nothing.
 
-import { linksTo, parseSource } from "../src/worker/webmention.ts";
+import { linkKind, parseSource } from "../src/worker/webmention.ts";
 import { SORT_LABELS, SORT_MODEL, buildSortRequest } from "../src/worker/webmention-sort.ts";
 import type { SortLabel } from "../src/worker/webmention-sort.ts";
 import { siteConfig } from "./lib/site-config.ts";
@@ -257,7 +257,7 @@ if (import.meta.main) {
   const model = evalModel(process.argv.slice(2), SORT_MODEL);
   const swap = process.argv.includes("--swap");
   for (const s of WEBMENTION_EVAL) {
-    if (!linksTo(s.html, s.target, s.source)) throw new Error(`${s.id} does not link to ${s.target}, so it would never reach the sort`);
+    if (!(await linkKind(s.html, s.target, s.source))) throw new Error(`${s.id} does not link to ${s.target}, so it would never reach the sort`);
   }
   const token = await apiToken();
   const account = String((await siteConfig()).account_id);
@@ -272,8 +272,9 @@ if (import.meta.main) {
   const ms: number[] = [];
   for (const s of WEBMENTION_EVAL) {
     if (swap && !SWAP[s.id]) continue;
+    const kind = (await linkKind(s.html, s.target, s.source)) ?? undefined;
     const parsed = parseSource(s.html, s.source, s.target);
-    const request = buildSortRequest({ ...parsed, source: swap ? SWAP[s.id] : s.source });
+    const request = buildSortRequest({ kind, ...parsed, source: swap ? SWAP[s.id] : s.source });
     const t0 = performance.now();
     const res = await fetch(url, {
       method: "POST",

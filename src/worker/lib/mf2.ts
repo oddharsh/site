@@ -66,7 +66,7 @@ const MAX_HTML = 20000;
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 // Text inside these is one raw run. script/style/template content is dropped
 // outright: the spec removes script and style from text, and a template's
-// content is inert until cloned, the same rule linksTo applies.
+// content is inert until cloned, the same rule linkKind applies.
 const RAW_DROP = new Set(["script", "style", "template", "noscript"]);
 const RAW_TEXT = new Set(["textarea", "title", "xmp"]);
 const RAW_CLOSE = new Map([...RAW_DROP, ...RAW_TEXT].map((tag) => [tag, new RegExp(`</${tag}\\s*>`, "i")]));
