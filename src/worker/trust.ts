@@ -51,7 +51,7 @@ const CSS = `/*min*/
   .lede { color: var(--ink-soft); font-size: var(--text-body); margin: 0 0 12px; }
   dl.fields { display: grid; grid-template-columns: 11em 1fr; gap: 1px; margin: 4px 0 14px; background: oklch(85.04% 0.0283 248.16); border: 1px solid var(--frame); border-top-color: var(--blue-45); border-left-color: var(--blue-45); font-size: var(--text-ui); }
   dl.fields dt { background: var(--surface-desktop); color: var(--blue-40); font-weight: bold; padding: 4px 8px; }
-  dl.fields dd { background: var(--window); margin: 0; padding: 4px 8px; word-break: break-word; }
+  dl.fields dd { background: var(--window); margin: 0; padding: 4px 8px; overflow-wrap: anywhere; }
   footer { text-align: center; font-size: var(--text-xs); color: var(--ink-quiet); margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--rule); }
 `;
 

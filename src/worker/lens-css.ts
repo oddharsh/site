@@ -210,7 +210,7 @@ h1 { font-size:var(--text-lg); margin:0 0 2px; }
 .lx-tool-name { font-weight:bold; color:oklch(30% 0.09 262); }
 .lx-tool-body { padding:8px 9px 10px; background:oklch(99.5% 0.002 260); }
 .lx-tool-desc { margin:0 0 6px; font-size:var(--text-xs); line-height:1.45; }
-.lx-tool-frame, .lx-tool-curl { margin:0 0 6px; padding:7px 8px; background:oklch(24% 0.02 258); color:oklch(92% 0.03 150); font:var(--text-micro)/1.5 var(--font-mono); white-space:pre-wrap; word-break:break-word; overflow:auto; max-height:230px; }
+.lx-tool-frame, .lx-tool-curl { margin:0 0 6px; padding:7px 8px; background:oklch(24% 0.02 258); color:oklch(92% 0.03 150); font:var(--text-micro)/1.5 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:230px; }
 .lx-tool-curl { color:oklch(90% 0.04 90); max-height:150px; }
 .lx-tool-problems:empty { display:none; }
 /* the generated controls */
@@ -260,7 +260,7 @@ textarea.lx-tf-input { field-sizing:content; }
 .lx-nlweb-name { font-weight:bold; font-size:var(--text-xs); color:oklch(30% 0.07 262); }
 .lx-nlweb-url { font:var(--text-2xs) var(--font-mono); color:oklch(45% 0.09 250); word-break:break-all; margin-top:1px; }
 .lx-nlweb-desc { font-size:var(--text-micro); line-height:1.45; color:oklch(38% 0.015 260); margin-top:3px; }
-.lx-nlweb-schema pre { margin:4px 0 0; padding:6px 7px; background:oklch(24% 0.02 258); color:oklch(92% 0.03 150); font:var(--text-2xs)/1.45 var(--font-mono); white-space:pre-wrap; word-break:break-word; overflow:auto; max-height:170px; }
+.lx-nlweb-schema pre { margin:4px 0 0; padding:6px 7px; background:oklch(24% 0.02 258); color:oklch(92% 0.03 150); font:var(--text-2xs)/1.45 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:170px; }
 .lx-nlweb-missing { margin-top:4px; padding:4px 7px; font-size:var(--text-micro); color:oklch(46% 0.11 45); background:oklch(97% 0.02 60); border:1px solid oklch(82% 0.06 60); }
 .lx-md-run { margin-top:8px; }
 .lx-md-note { padding:6px 8px; border:1px solid var(--slate-80); background:var(--row-alt); color:oklch(40% 0.02 260); font-size:var(--text-xs); line-height:1.45; }
@@ -269,7 +269,7 @@ textarea.lx-tf-input { field-sizing:content; }
 .lx-md-agents th { text-align:left; font-weight:normal; color:oklch(48% 0.02 250); border-bottom:1px solid oklch(85% 0.01 250); padding:2px 6px 3px; }
 .lx-md-agents td { padding:4px 6px; border-bottom:1px solid var(--mist-92); vertical-align:top; }
 .lx-md-agents td:first-child { width:23%; }
-.lx-md-agents code { font:var(--text-2xs) var(--font-mono); color:oklch(30% 0.07 262); word-break:break-word; }
+.lx-md-agents code { font:var(--text-2xs) var(--font-mono); color:oklch(30% 0.07 262); overflow-wrap:anywhere; }
 .lx-md-vendor { font-size:var(--text-2xs); color:oklch(55% 0.02 250); margin-top:2px; }
 .lx-md-gets { width:22%; white-space:nowrap; }
 /* The row tint is the table's whole point: which clients get Markdown has to be
@@ -284,7 +284,7 @@ textarea.lx-tf-input { field-sizing:content; }
 .lx-md-check:last-child { border-bottom:0; }
 .lx-md-check code { font:var(--text-micro) var(--font-mono); color:oklch(30% 0.07 262); }
 .lx-md-detail { font-size:var(--text-micro); line-height:1.45; color:oklch(38% 0.015 260); margin-top:2px; }
-.lx-md-sample { margin:0; padding:6px 7px; background:oklch(24% 0.02 258); color:oklch(92% 0.03 150); font:var(--text-2xs)/1.45 var(--font-mono); white-space:pre-wrap; word-break:break-word; overflow:auto; max-height:220px; }
+.lx-md-sample { margin:0; padding:6px 7px; background:oklch(24% 0.02 258); color:oklch(92% 0.03 150); font:var(--text-2xs)/1.45 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:220px; }
 .lx-tf-multi-row { display:flex; align-items:center; gap:5px; padding:1px 0; font-size:var(--text-xs); }
 .lx-tf-row { display:flex; gap:6px; align-items:flex-start; padding:6px; margin-bottom:5px; background:oklch(96% 0.006 260); border:1px solid oklch(84% 0.015 260); }
 .lx-tf-row > *:first-child { flex:1; min-width:0; }
@@ -327,7 +327,7 @@ textarea.lx-tf-input { field-sizing:content; }
 .lx-h-text { font-size:var(--text-ui); line-height:1.55; color:var(--grey-28); white-space:pre-wrap; }
 .lx-h-outline { margin:0 0 12px; padding:8px 10px; background:oklch(98% 0.01 250); border:1px solid oklch(90% 0.02 250); border-radius:3px; font-size:var(--text-xs); }
 .lx-h-outline a { color:var(--link); text-decoration:none; }
-.lx-pre { font-family:var(--font-mono); font-size:var(--text-micro); line-height:1.45; white-space:pre-wrap; word-break:break-word; background:oklch(20% 0.02 255); color:oklch(92% 0.02 150); padding:9px 10px; border-radius:3px; overflow:auto; max-height:520px; }
+.lx-pre { font-family:var(--font-mono); font-size:var(--text-micro); line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; background:oklch(20% 0.02 255); color:oklch(92% 0.02 150); padding:9px 10px; border-radius:3px; overflow:auto; max-height:520px; }
 .lx-pre-light { background:oklch(98.5% 0.008 250); color:oklch(25% 0.02 255); border:1px solid oklch(90% 0.02 250); }
 .lx-sec { margin:0 0 15px; }
 .lx-sec-h { font-family:var(--font-caption); font-size:var(--text-ui); font-weight:bold; color:oklch(33% 0.09 263); margin:0 0 2px; display:flex; align-items:center; gap:7px; }
@@ -339,7 +339,7 @@ textarea.lx-tf-input { field-sizing:content; }
 .lx-kv { width:100%; border-collapse:collapse; font-size:var(--text-xs); }
 .lx-kv td { border-bottom:1px solid var(--surface-desktop); padding:3px 6px 3px 0; vertical-align:top; }
 .lx-kv td:first-child { font-family:var(--font-mono); color:oklch(42% 0.08 255); white-space:nowrap; width:1%; padding-right:12px; }
-.lx-kv td:last-child { color:var(--grey-28); word-break:break-word; }
+.lx-kv td:last-child { color:var(--grey-28); overflow-wrap:anywhere; }
 .lx-tags { display:flex; flex-wrap:wrap; gap:4px; margin:4px 0 0; }
 .lx-tag { font-family:var(--font-mono); font-size:var(--text-2xs); color:oklch(33% 0.06 255); background:oklch(95% 0.02 255); border:1px solid oklch(80% 0.03 255); border-radius:3px; padding:1px 6px; }
 .lx-none { font-size:var(--text-xs); color:var(--ink-faint); padding:2px 0; }
