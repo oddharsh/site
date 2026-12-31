@@ -278,7 +278,9 @@
       sndBtn.title = on ? "Sounds on (click to mute)" : "Sounds off (click to unmute)";
       sndBtn.setAttribute("aria-label", sndBtn.title);
       sndBtn.setAttribute("aria-pressed", String(!on));
-      if (sndImg && sndBase) sndImg.setAttribute("src", sndBase + (on ? "#tray-sound-on" : "#tray-sound-off"));
+      // "?on" gives the second picture its own address. Safari goes on drawing the
+      // old one when only an <img>'s #fragment changes (macOS 27.4 beta, 2026-12-26).
+      if (sndImg && sndBase) sndImg.setAttribute("src", sndBase + (on ? "?on#tray-sound-on" : "#tray-sound-off"));
     }
     if (sndBtn) {
       sndBtn.addEventListener("click", () => {
