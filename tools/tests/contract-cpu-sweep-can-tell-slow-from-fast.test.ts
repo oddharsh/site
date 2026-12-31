@@ -218,15 +218,17 @@ test("a re-fitted ceiling stays 20% over the highest CI run it was fit on", () =
 });
 
 // The warm-up has to be what makes /icu cheap, so --cold-icu, which skips it,
-// must read it heavy again. Give the warm sweep the limit we assert so it
-// confirms near misses with its usual median. The shared 8 ms budget would
-// judge a single reading anywhere between 2 and 6 ms (#2483).
+// must read it heavy again. A ratio, since a runner slow all over moves both
+// readings: a 2 ms limit on the warm one failed at 2.394 ms, a 5-sample median, on
+// a PR that changed no Worker byte (#2515, 2026-12-31). On an M3 Max cold read
+// 11.6 to 15.7 ms and warm 0.32 to 1.09, never under 11x apart, half of the 30
+// pairs beside 32 busy processes; without the warm-up the two are the same
+// reading. The tight ceiling confirms a noisy sample with a median (#2483).
 test("a route's first date format is cheap in a warm process, and --cold-icu shows the cold one", () => {
-  const ceilingMs = 2;
-  const warm = row(sweep("/icu", atFactor(1, { "/icu": { ceilingMs, why: "ICU is already warm" } })).report, "/icu"),
-    cold = row(sweep("/icu", UNCALIBRATED, "--cold-icu").report, "/icu");
-  assert.ok(warm.ms < ceilingMs, `warm process: /icu read ${warm.ms} ms`);
-  assert.ok(cold.ms > 5, `cold process: /icu read ${cold.ms} ms, so the warm-up proves nothing`);
+  const budget = atFactor(1, { "/icu": { ceilingMs: 2, why: "confirm a near miss" } });
+  const warm = row(sweep("/icu", budget).report, "/icu"),
+    cold = row(sweep("/icu", budget, "--cold-icu").report, "/icu");
+  assert.ok(cold.ms > 2 * warm.ms, `/icu read ${cold.ms} ms cold and ${warm.ms} ms warmed, so the warm-up proves nothing`);
 });
 
 // node loads crypto.subtle per isolate on first use, which workerd never pays,
