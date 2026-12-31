@@ -1307,7 +1307,11 @@
       },
       { root: near.closest(".window > .content") || D.body, rootMargin: "150% 0px" },
     );
-    io.observe(near);
+    // Watch the fold around the marker, as quiz.ts does. An empty #luq is 0 px
+    // tall at the fold's bottom edge, and WebKit clips it out of the fold there:
+    // it was never reported on 15 of the 26 quiz pages at 390 px (Playwright
+    // WebKit 27.2, 2026-12-27).
+    io.observe(near.closest(".fold") || near);
   }
 
   function boot() {
