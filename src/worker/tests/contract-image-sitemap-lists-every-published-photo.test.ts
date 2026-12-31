@@ -2,12 +2,12 @@
 // build.ts step 1e writes it from the bundled photo pool through
 // imageSitemapXml() in src/worker/photos.ts, and robots.txt advertises it. These
 // tests hold the three properties a crawler depends on without a build: every
-// published photo is listed exactly once, under the page that shows it, at the
-// full-size URL its tile opens; the XML is well formed enough to parse; and
+// published photo is listed exactly once, under the page that shows it, as a
+// format Google Images indexes; the XML is well formed enough to parse; and
 // robots.txt names the file.
 import { assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
 
-test("every published photo is listed once, under /photos or its album, at its full-size URL", async () => {
+test("every published photo is listed once, under /photos or its album, as a JPEG Google can index", async () => {
   const { imageSitemapXml, PHOTO_POOL, curatedPool, albumPool } = await import("../photos.ts");
   const { ALBUMS, albumPath } = await import("../albums.ts");
   const albums = Object.values(ALBUMS);
@@ -30,8 +30,13 @@ test("every published photo is listed once, under /photos or its album, at its f
   for (const { path, members } of expect) {
     const listed = pages.get(`https://aadhar.sh${path}`);
     assert.ok(listed, `${path} has no <url>`);
-    assert.equal(listed.length, members.filter((p) => p.full).length, `${path}: listed count`);
-    for (const loc of listed) assert.match(loc, /^https:\/\/aadhar\.sh\/images\/full\/[^\s"<>]+$/, `${path}: ${loc}`);
+    // The originals are JPEG XL, which Google Images doesn't take.
+    assert.deepEqual(
+      listed,
+      members.map((p) => `https://aadhar.sh${p.thumb_jpg}`),
+      `${path}: listed images`,
+    );
+    for (const loc of listed) assert.match(loc, /^https:\/\/aadhar\.sh\/i\/[^\s"<>]+\.[a-f0-9]{8}\.jpg$/, `${path}: ${loc}`);
   }
   const all = [...pages.values()].flat();
   assert.equal(new Set(all).size, all.length, "a photo is listed twice");
@@ -39,12 +44,10 @@ test("every published photo is listed once, under /photos or its album, at its f
   assert.ok(all.length >= 100, `only ${all.length} images`);
 });
 
-test("an ampersand in a key is escaped, so one odd filename cannot break the file", async () => {
+test("an ampersand in a name is escaped, so one odd filename cannot break the file", async () => {
   const { imageSitemapXml, PHOTO_POOL } = await import("../photos.ts");
-  const xml = imageSitemapXml([{ ...PHOTO_POOL[0], full: "R&D shoot/a.jpg" }], []);
-  // The URL is percent-encoded before it reaches the XML, so the ampersand
-  // arrives as %26 and the space as %20.
-  assert.ok(xml.includes("<image:loc>https://aadhar.sh/images/full/R%26D%20shoot/a.jpg</image:loc>"), xml);
+  const xml = imageSitemapXml([{ ...PHOTO_POOL[0], thumb_jpg: "/i/R&D.0a1b2c3d.jpg" }], []);
+  assert.ok(xml.includes("<image:loc>https://aadhar.sh/i/R&amp;D.0a1b2c3d.jpg</image:loc>"), xml);
   assert.ok(!/&(?!amp;)/.test(xml), xml);
 });
 
