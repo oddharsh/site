@@ -161,25 +161,6 @@ jobs:
             console.log(`stash resolves the pinned cf at ${CF_ENTRY}`);
           '
 
-      # Install with whatever the CHECKED-OUT commit asks for. This job builds
-      # two different commits, and across a package-manager migration those two
-      # want different installers. Written to a file the later steps SOURCE,
-      # rather than exported through BASH_ENV, because sourcing is visible at
-      # the point of use and does not depend on how Actions invokes bash.
-      - name: Define the installer
-        run: |
-          cat > "$RUNNER_TEMP/perf-installer.sh" <<'SH'
-          install_for_tree() {
-            if [ -f bun.lock ]; then
-              bun install --frozen-lockfile
-            elif [ -f pnpm-lock.yaml ]; then
-              corepack pnpm install --frozen-lockfile
-            else
-              echo "::warning title=no lockfile::no lockfile at $(git rev-parse --short HEAD), skipping install"
-            fi
-          }
-          SH
-
       - name: Record both revisions concurrently
         env:
           MERGE_BASE: ${{ steps.base.outputs.sha }}
@@ -202,13 +183,12 @@ jobs:
           trap 'exit 130' INT
           trap 'exit 143' TERM
           cp -R .perf-measure "$base_dir/.perf-measure"
-          source "$RUNNER_TEMP/perf-installer.sh"
 
           # Each revision owns its dependencies and .build. Sharing node_modules
           # would point workspace symlinks at HEAD while measuring the base.
           (
             cd "$base_dir"
-            install_for_tree
+            bun install --frozen-lockfile
             bun .perf-measure/perf-snapshot.ts record "$RUNNER_TEMP/base.json" --label "$MERGE_BASE"
             bun .perf-measure/head-snapshot.ts record "$RUNNER_TEMP/base-head-tags.json" --label "$MERGE_BASE"
           ) > "$RUNNER_TEMP/base.log" 2>&1 &
