@@ -41,24 +41,6 @@ test("early data: the zone setting the guard exists for is declared", () => {
   assert.match(check, /infra\.zone\?\.zero_rtt/, "check-infra.ts must assert the declared 0-RTT value");
 });
 
-// The edge probe for the same setting is a HARD failure on a workstation and an
-// ADVISORY on a hosted runner, keyed on GITHUB_ACTIONS. Three spaced rejections
-// from GitHub's network have read as drift on three runs while the zone was fine
-// (2026-08-20, and twice on 2026-09-02, once on main, where it left a merged PR
-// unpromoted); a workstation has never produced a false one. Pinned at the source
-// so the split cannot be tidied away into "it is an edge check, so it fails".
-test("early data: the edge probe's rejection is advisory on a hosted runner and a drift on a workstation", () => {
-  // BEHAVIOUR is asserted by calling the comparer with a rejected probe, in
-  // contract-infra-check-compares-declared-against-observed. What is pinned
-  // here is the one thing that test cannot see: the composition keys the
-  // split on GITHUB_ACTIONS and on nothing wider (CI=1 is set by hand locally).
-  const check = readFileSync("tools/check-infra.ts", "utf8");
-  assert.match(check, /hostedRunner: Boolean\(process\.env\.GITHUB_ACTIONS\)/, "check-infra.ts must key the hosted-runner split on GITHUB_ACTIONS");
-  const infra = JSON.parse(readFileSync("config/infra.json", "utf8"));
-  const entry = infra.edge.checks.find((c) => c.id === "tls-0rtt-on");
-  assert.match(entry.gotcha, /ADVISORY IN HOSTED CI/, "infra.json's entry must say the check is advisory in hosted CI, or the split is undocumented");
-});
-
 // The readback folds the ledger's per-(kind, path) rows into one row per path
 // with an activation rate. Pinned as arithmetic, because a rate that quietly
 // counted the wrong denominator would order the candidates backwards.

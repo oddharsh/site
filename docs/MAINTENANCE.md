@@ -302,8 +302,8 @@ If a code change must deploy to resolve that drift, validate locally, use the
 
 CodeQL's language matrix lives in [codeql.yml](../.github/workflows/codeql.yml)
 and `repository.code_scanning` in `config/infra.json`. Change both together.
-The check requires the declared languages, pinned actions, and CodeQL's default
-query suite and threat model. Rust and Python currently serve build tooling;
+`infra:check` requires the declared languages and CodeQL's default query suite
+and threat model. Rust and Python currently serve build tooling;
 revisit the scan coverage if either language starts serving requests.
 A push that changes only paths CodeQL never reads (lockfiles, the Bun pin,
 Markdown, photo tiers, `src/dict`) skips the scan. Before adding a path to
