@@ -4,7 +4,7 @@
 // in a pull request's title, may skip which jobs, that a gate with no answer skips nothing, and that a skipped push run
 // never promotes.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT, assert, test } from "./contract-shared.ts";
@@ -121,8 +121,12 @@ test("a push compares with production, never with a parent that may be red", () 
 test("promotion refuses a green run that cut no served manifest", () => {
   const step = yaml("promote-production.yml").jobs.promote.steps.find((s: { id?: string }) => s.id === "fresh");
   const sha = "a".repeat(40);
-  const stale = (manifests: string, main = sha) =>
-    spawnSync("bash", ["-c", `gh(){ case "$2" in *artifacts*) echo "$MANIFESTS";; *) echo "$MAIN";; esac; }\n${step.run}`], {
+  const temp = mkdtempSync(join(tmpdir(), "promote-"));
+  const stale = (manifests: string, main = sha) => {
+    // A file, as on a runner: Linux can't reopen /dev/stdout when it's a socket.
+    const output = join(temp, "output");
+    writeFileSync(output, "");
+    const run = spawnSync("bash", ["-c", `gh(){ case "$2" in *artifacts*) echo "$MANIFESTS";; *) echo "$MAIN";; esac; }\n${step.run}`], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH,
@@ -131,10 +135,17 @@ test("promotion refuses a green run that cut no served manifest", () => {
         MANIFESTS: manifests,
         CI_RUN_ID: "1",
         GITHUB_REPOSITORY: "o/r",
-        GITHUB_OUTPUT: "/dev/stdout",
+        GITHUB_OUTPUT: output,
       },
-    }).stdout.includes("stale=true");
-  assert.equal(stale("1"), false);
-  assert.equal(stale("0"), true);
-  assert.equal(stale("1", "b".repeat(40)), true);
+    });
+    assert.equal(run.status, 0, run.stderr);
+    return readFileSync(output, "utf8");
+  };
+  try {
+    assert.equal(stale("1"), "");
+    assert.equal(stale("0"), "stale=true\n");
+    assert.equal(stale("1", "b".repeat(40)), "stale=true\n");
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 });
