@@ -196,8 +196,11 @@ export function withDictionaryOffer(response: Response, offer: boolean, dictiona
 
 export function withSecurityHeaders(response, pathname?, opts: { noindex?: boolean; offerDictionary?: boolean } = {}) {
   const ct = response.headers.get("content-type") || "";
-  // Redirects and images don't need (and shouldn't carry) document-level headers.
-  const bare = (response.status >= 300 && response.status < 400) || ct.startsWith("image/");
+  // Redirects and images don't need (and shouldn't carry) document-level headers. A
+  // page's 304 does: a browser copies them onto the page it stored, where the asset
+  // layer's CSP_LOOSE would replace the hashed policy (Chrome 159, 2026-12-26).
+  const pageNotModified = response.status === 304 && ct.startsWith("text/html");
+  const bare = (response.status >= 300 && response.status < 400 && !pageNotModified) || ct.startsWith("image/");
   // They do need noindex: a 301 chain and an R2 photo are both indexable on their
   // own, so a preview that only marked its HTML would still leak a duplicate image
   // corpus and a set of redirect targets.

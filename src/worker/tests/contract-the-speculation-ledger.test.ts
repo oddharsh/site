@@ -520,6 +520,12 @@ test("the hashed policy REPLACES the asset layer's generic stamp, and never a be
     });
     const kept = await withSecurityHeaders(framed, "/probe");
     assert.equal(kept.headers.get("content-security-policy"), bespoke, "a route that set its own policy keeps it");
+
+    // A browser copies a 304 onto the page it stored, so a 304 has to name the
+    // hashes too. A redirect stays bare.
+    const answer = (status) => new Response(null, { status, headers: { "content-type": "text/html", "content-security-policy": LOOSE } });
+    assert.match(withSecurityHeaders(answer(304), "/probe").headers.get("content-security-policy"), /'sha256-AAAA'/, "a 304 must not loosen the stored page");
+    assert.equal(withSecurityHeaders(answer(301), "/probe").headers.get("content-security-policy"), LOOSE, "a redirect is left as it came");
   } finally {
     for (const k of Object.keys(mod.PAGE_SCRIPT_HASHES)) delete mod.PAGE_SCRIPT_HASHES[k];
     Object.assign(mod.PAGE_SCRIPT_HASHES, original);
