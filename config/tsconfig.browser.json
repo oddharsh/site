@@ -20,6 +20,7 @@
     // Type-only changes must preserve the minified asset bytes and hashes.
     // config/ts-baseline.json holds the remaining per-file diagnostic counts.
     "strictNullChecks": true,
+    "noImplicitAny": true,
     "strict": false
   },
   // Browser programs and injected page demos use DOM globals. The service

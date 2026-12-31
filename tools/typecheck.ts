@@ -2,13 +2,20 @@
 // typecheck.ts — run bun check on each program the root tsconfig.json references and
 // hold every file's error count to config/ts-baseline.json.
 //
-// The baseline exists because strictNullChecks went on with errors still owed.
-// A file's count may only fall: a new error fails, and so does a fix that isn't
+// The baseline exists because strictNullChecks went on with errors still owed,
+// and noImplicitAny after it (2026-12-31, 5,000 untyped spots). Those sit in
+// their own `implicitAny` section, so typing one parameter can't pay for a new
+// null error in the same file. In both, a file's count may only fall: a new error fails, and so does a fix that isn't
 // recorded. After fixing errors, run `bun run typecheck -- --update`.
 //
 // Some programs import code from another tree (tools import Worker source, for
 // instance). Only errors in a program's own tree count; the owning program
 // reports the rest.
+//
+// `--file=<path>` is format-hook.ts's mode: it runs only the programs that own
+// that file, prints the file's errors when it owes more than the baseline
+// allows, and exits 2 for that alone, so the hook can tell a type error from a
+// checker that couldn't run.
 //
 // With no arguments it checks every program except lens-reader's, which has its
 // own node_modules and runs from lens-reader/package.json with config paths as
@@ -43,6 +50,29 @@ const OWNS: Record<string, (string | RegExp)[]> = {
   "config/tsconfig.lens-reader-test.json": ["lens-reader/test/"],
 };
 const SEPARATE = ["config/tsconfig.lens-reader.json", "config/tsconfig.lens-reader-test.json"];
+
+/** Errors allowed per file: `files` is every other kind, `implicitAny` noImplicitAny's. */
+type Counts = Record<string, number>;
+const SECTIONS = ["files", "implicitAny"] as const;
+type Section = (typeof SECTIONS)[number];
+type Baseline = Record<Section, Counts>;
+
+// By message, because the TS7xxx codes also hold noImplicitReturns (TS7030) and
+// noFallthroughCasesInSwitch (TS7029), which are bugs and not missing types.
+const sectionOf = (line: string): Section => (/: error TS7\d{3}: .*\bimplicitly has\b/.test(line) ? "implicitAny" : "files");
+
+function readBaseline(): Baseline {
+  const raw = asRecord(JSON.parse(readFileSync(BASELINE, "utf8")));
+  const section = (name: Section): Counts =>
+    Object.fromEntries(
+      Object.entries(asRecord(raw?.[name]) ?? {}).map(([file, value]) => {
+        const count = asNumber(value);
+        if (count === null) throw new Error(`config/ts-baseline.json: ${name}["${file}"] must be a number`);
+        return [file, count];
+      }),
+    );
+  return { files: section("files"), implicitAny: section("implicitAny") };
+}
 
 type Run = { stdout: string; stderr: string; status: number | null; signal: NodeJS.Signals | null; error: Error | null };
 
@@ -108,14 +138,19 @@ export async function checkProgram(root: string, config: string, owns: readonly 
   // planted break in a shared export drew the same 6 errors. CI starts with no
   // tsbuildinfo, so validate is always a full check.
   const { files, diagnostics } = await check(root, config, ["--listFiles", "-i"], executable);
-  const counts: Record<string, number> = {};
+  const counts: Counts = {};
+  const implicitAny: Counts = {};
+  const errors: string[] = [];
   for (const line of diagnostics) {
     const at = /^(.+?)\(\d+,\d+\):/.exec(line);
     if (at === null) throw new Error(`a diagnostic line names no file(line,col): ${line}`);
     const file = at[1];
-    if (owned(file, owns)) counts[file] = (counts[file] ?? 0) + 1;
+    if (!owned(file, owns)) continue;
+    const into = sectionOf(line) === "implicitAny" ? implicitAny : counts;
+    into[file] = (into[file] ?? 0) + 1;
+    errors.push(line);
   }
-  return { files, counts };
+  return { files, counts, implicitAny, errors };
 }
 
 export function baselineProblems(actual: Record<string, number>, declared: Record<string, number>, inScope: (file: string) => boolean) {
@@ -130,6 +165,50 @@ export function baselineProblems(actual: Record<string, number>, declared: Recor
     if (inScope(file) && !(file in actual)) problems.push(`${file}: now clean; run \`bun run typecheck -- --update\``);
   }
   return problems;
+}
+
+type Checked = Awaited<ReturnType<typeof checkProgram>>;
+
+/** Each section's per-file counts, summed over the programs that own the file. */
+function tally(results: readonly Checked[]): Baseline {
+  const sum = (pick: (result: Checked) => Counts): Counts => {
+    const counts = new Map<string, number>();
+    for (const result of results) for (const [file, n] of Object.entries(pick(result))) counts.set(file, (counts.get(file) ?? 0) + n);
+    return Object.fromEntries([...counts].sort((a, b) => a[0].localeCompare(b[0])));
+  };
+  return { files: sum((r) => r.counts), implicitAny: sum((r) => r.implicitAny) };
+}
+
+const MAX_SHOWN = 20;
+
+/** The errors of every file over its baseline, since a count alone can't be fixed. */
+export function overBaseline(actual: Baseline, declared: Baseline, errors: readonly string[]): string[] {
+  const over = SECTIONS.flatMap((section) => {
+    const files = Object.keys(actual[section]).filter((file) => actual[section][file] > (declared[section][file] ?? 0));
+    return [...new Set(errors)].filter((line) => sectionOf(line) === section && files.some((file) => line.startsWith(`${file}(`)));
+  });
+  return over.length > MAX_SHOWN ? [...over.slice(0, MAX_SHOWN), `... and ${over.length - MAX_SHOWN} more`] : over;
+}
+
+/** format-hook.ts's mode: 2 when this file owes more than the baseline allows, else 0. */
+async function checkFile(file: string): Promise<number> {
+  const programs = defaultPrograms().filter((config) => owned(file, OWNS[config] ?? []));
+  const results = await Promise.all(programs.map((config) => checkProgram(REPO, config, OWNS[config])));
+  const only = (counts: Counts): Counts => (file in counts ? { [file]: counts[file] } : {});
+  const all = tally(results);
+  const actual: Baseline = { files: only(all.files), implicitAny: only(all.implicitAny) };
+  const declared = readBaseline();
+  const lines = overBaseline(
+    actual,
+    declared,
+    results.flatMap((r) => r.errors),
+  );
+  if (!lines.length) return 0;
+  const allowed = SECTIONS.map((s) => `${declared[s][file] ?? 0} ${s === "files" ? "type error(s)" : "implicit any"}`).join(" and ");
+  console.error(
+    `typecheck: ${file} has more type errors than config/ts-baseline.json allows (${allowed}). Type what you added; don't raise the baseline.\n  ${lines.join("\n  ")}`,
+  );
+  return 2;
 }
 
 export function coverageProblems(owned: string[], covered: Set<string>, named: Set<string>) {
@@ -154,6 +233,12 @@ export function defaultPrograms(root = REPO) {
   return referencedPrograms(root).filter((c) => !SEPARATE.includes(c));
 }
 
+const summary = (counts: Baseline) =>
+  SECTIONS.map((section) => {
+    const values = Object.values(counts[section]);
+    return `${values.reduce((a, b) => a + b, 0)} baselined ${section === "files" ? "error(s)" : "implicit any"} across ${values.length} file(s)`;
+  }).join(", ");
+
 async function main() {
   if (!process.versions.bun) throw new Error("run this checker with bun tools/typecheck.ts");
   const referenced = referencedPrograms();
@@ -161,6 +246,12 @@ async function main() {
   if (unknown.length) {
     console.error(`typecheck: tsconfig.json references ${unknown.join(", ")}, which tools/typecheck.ts has no owner for`);
     process.exit(1);
+  }
+
+  const edited = process.argv.find((a) => a.startsWith("--file="));
+  if (edited !== undefined) {
+    process.exitCode = await checkFile(edited.slice("--file=".length));
+    return;
   }
 
   const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -188,26 +279,25 @@ async function main() {
     Promise.all((coverage ? referenced : []).map((config) => programFiles(REPO, config, true))),
   ]);
 
-  const counts = new Map<string, number>();
-  const covered = new Set(separate.flat());
-  for (const result of results) {
-    for (const file of result.files) covered.add(file);
-    for (const [file, count] of Object.entries(result.counts)) counts.set(file, (counts.get(file) ?? 0) + count);
-  }
-
-  const actual = Object.fromEntries([...counts].sort((a, b) => a[0].localeCompare(b[0])));
-  const declared: Record<string, number> = JSON.parse(readFileSync(BASELINE, "utf8")).files;
+  const covered = new Set([...separate.flat(), ...results.flatMap((r) => r.files)]);
+  const actual = tally(results);
+  const declared = readBaseline();
   const inScope = (f: string) => programs.some((c) => owned(f, OWNS[c]));
 
   if (update) {
-    const kept = Object.fromEntries(Object.entries(declared).filter(([f]) => !inScope(f)));
-    const files = Object.fromEntries(Object.entries({ ...kept, ...actual }).sort((a, b) => a[0].localeCompare(b[0])));
-    writeFileSync(BASELINE, `${JSON.stringify({ files }, null, 2)}\n`);
-    console.log(`typecheck: baseline rewritten, ${counts.size} file(s) with errors in ${programs.length} program(s)`);
+    const merged = (section: Section): Counts => {
+      const kept = Object.entries(declared[section]).filter(([f]) => !inScope(f));
+      return Object.fromEntries([...kept, ...Object.entries(actual[section])].sort((a, b) => a[0].localeCompare(b[0])));
+    };
+    writeFileSync(BASELINE, `${JSON.stringify({ files: merged("files"), implicitAny: merged("implicitAny") }, null, 2)}\n`);
+    console.log(`typecheck: baseline rewritten from ${programs.length} program(s), ${summary(actual)}`);
     process.exit(0);
   }
 
-  const problems = baselineProblems(actual, declared, inScope);
+  const problems = [
+    ...baselineProblems(actual.files, declared.files, inScope),
+    ...baselineProblems(actual.implicitAny, declared.implicitAny, inScope).map((p) => `noImplicitAny, ${p}`),
+  ];
 
   if (full) {
     const NOT_SOURCE = ["src/dict/", "tools/fixtures/"];
@@ -217,10 +307,15 @@ async function main() {
     problems.push(...coverageProblems(owned, covered, new Set(selected.flat())));
   }
 
-  const total = [...counts.values()].reduce((a, b) => a + b, 0);
-  console.log(`typecheck: ${programs.length} program(s), ${total} baselined error(s) across ${counts.size} file(s)`);
+  console.log(`typecheck: ${programs.length} program(s), ${summary(actual)}`);
   if (problems.length) {
     console.error(`\ntypecheck: FAILED against config/ts-baseline.json\n  - ${problems.join("\n  - ")}`);
+    const lines = overBaseline(
+      actual,
+      declared,
+      results.flatMap((r) => r.errors),
+    );
+    if (lines.length) console.error(`\nevery error in the files that went up:\n  ${lines.join("\n  ")}`);
     process.exit(1);
   }
 }
