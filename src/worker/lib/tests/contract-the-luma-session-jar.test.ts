@@ -298,19 +298,23 @@ test("the cron self-dispatches skip without a loopback instead of fetching their
   // origin, which this zone lacks: production logged 522 for every tag POST
   // until the cron was handed ctx.exports.default. No loopback must mean no
   // request, so a caller that forgets it reads as a named skip, not a 522.
-  const { dispatchTag } = await import("../../../../serendipity/serendipity.ts");
+  const { dispatchAiPass } = await import("../../../../serendipity/serendipity.ts");
   const configured = { SYNC_SECRET: "s", EXA_API_KEY: "k", AI: {} };
   assert.deepEqual(await dispatchEnrich(configured, null), { skipped: "no loopback binding" });
-  assert.deepEqual(await dispatchTag(configured, null), { skipped: "no loopback binding" });
+  assert.deepEqual(await dispatchAiPass(configured, null, "tag"), { skipped: "no loopback binding" });
   // The callee can skip too, and that has to survive the trip back to the log line.
-  const skipped = await dispatchTag(configured, async () => ({ ok: true, json: async () => ({ ok: false, skipped: "no AI binding" }) }));
+  const skipped = await dispatchAiPass(configured, async () => ({ ok: true, json: async () => ({ ok: false, skipped: "no AI binding" }) }), "tag");
   assert.deepEqual(skipped, { skipped: "no AI binding" });
-  const result = await dispatchTag(configured, async (url, init) => {
-    assert.equal(url, "https://aadhar.sh/serendipity/tag");
-    assert.equal(init.method, "POST");
-    assert.equal(init.headers["x-sync-key"], configured.SYNC_SECRET);
-    return { ok: true, json: async () => ({ asked: 3, tagged: 2, named: 99, failed: { capacity: 1 }, remaining: 5 }) };
-  });
+  const result = await dispatchAiPass(
+    configured,
+    async (url, init) => {
+      assert.equal(url, "https://aadhar.sh/serendipity/tag");
+      assert.equal(init.method, "POST");
+      assert.equal(init.headers["x-sync-key"], configured.SYNC_SECRET);
+      return { ok: true, json: async () => ({ asked: 3, tagged: 2, named: 99, failed: { capacity: 1 }, remaining: 5 }) };
+    },
+    "tag",
+  );
   assert.deepEqual(result, { asked: 3, tagged: 2, failed: { capacity: 1 }, remaining: 5 });
 });
 
