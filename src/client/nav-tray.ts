@@ -206,13 +206,12 @@ export function createTray(options) {
     if (balloon) return balloon;
     var b = el(
       '<div id="axp-balloon" popover="auto" role="dialog" aria-label="notification">' +
-        '<div class="tb"><span class="ic" aria-hidden="true"></span><span class="t"></span><button class="x" type="button" title="Close" aria-label="Close">✕</button></div>' +
+        '<div class="tb"><span class="ic" aria-hidden="true"></span><span class="t"></span><button class="x" type="button" popovertarget="axp-balloon" popovertargetaction="hide" title="Close" aria-label="Close">✕</button></div>' +
         '<div class="bd"></div><div class="ft"></div>' +
         "</div>",
     );
     balloon = b;
     D.body.appendChild(b);
-    b.querySelector(".x").addEventListener("click", close);
     // Every open and close path (the ✕, Esc, an outside press, another auto
     // popover opening) lands here, so aria-expanded is written in one place.
     // open() sets balloonKind before showPopover, which fires this synchronously.
@@ -223,17 +222,6 @@ export function createTray(options) {
       if (opening) return;
       sound.play("close");
       balloonKind = null;
-    });
-    // Esc is taken before the platform's close request so that focus goes back
-    // to the icon BEFORE the popover hides. Left to the platform, the hide
-    // restores focus itself, the icon's focusin asks the infotip to
-    // showPopover in the middle of this popover's operation, and Chrome throws
-    // InvalidStateError (measured on Chrome 152). An outside press never
-    // needs this: it has already taken focus somewhere on purpose.
-    b.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      close();
     });
     [].forEach.call(D.querySelectorAll(".axp-trayico"), (ic) => {
       ic.addEventListener("pointerdown", () => {
@@ -268,6 +256,9 @@ export function createTray(options) {
     // No try: an engine without the Popover API throws here, which rejects
     // nav.js's toggleTray promise and falls back to navigating to the page.
     balloonKind = kind;
+    // Closing the balloon puts focus back where it was at this moment, and
+    // Safari doesn't focus a link on click.
+    if (ic) ic.focus();
     b.showPopover(ic ? { source: ic } : undefined);
     sound.play("open");
     if (ic) placeTail(b, ic);
@@ -287,23 +278,12 @@ export function createTray(options) {
     var ic = kind && D.querySelector('.axp-trayico[data-kind="' + kind + '"]');
     return ic instanceof HTMLElement ? ic : null;
   }
-  function close() {
-    if (!balloon || !isOpen()) return;
-    var ic = iconFor(balloonKind);
-    if (ic && balloon.contains(D.activeElement))
-      try {
-        ic.focus();
-      } catch (_) {
-        // focus throws on an icon that just left the page; the balloon still closes.
-      }
-    balloon.hidePopover();
-  }
   function toggle(kind, ic) {
     var pressed = pressedOpen;
     pressedOpen = null;
-    if (pressed === kind || (isOpen() && balloonKind === kind)) close();
-    else open(kind, ic);
+    if (isOpen() && balloonKind === kind) balloon?.hidePopover();
+    else if (pressed !== kind) open(kind, ic);
   }
 
-  return { toggle: toggle, close: close };
+  return { toggle: toggle };
 }
