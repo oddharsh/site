@@ -5,7 +5,7 @@
 // all of it: a byte changed under any SERVED path must change the hash, or a
 // Worker change reads as "nothing could move".
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -32,9 +32,21 @@ test("SERVED names the Worker bundle, its sources, its assets, its config, the C
     ".build/serendipity",
     "cloudflare.config.ts",
     "counter/cloudflare.config.ts",
+    "tools/lib/site-config.ts",
     "counter/src",
     "bun.lock",
   ]);
+});
+
+// The boot code comes from HEAD, but it imports some of each checkout's own tools.
+test("SERVED holds every file the boot imports from a checkout", () => {
+  const boot = readFileSync("tools/lib/workerd-boot.ts", "utf8");
+  const imported = [...boot.matchAll(/import\(join\(root, "([^"]+)"\)\)/g)].map((m) => m[1]);
+  assert.ok(imported.length > 0, "control: the boot imports something from the checkout");
+  assert.deepEqual(
+    imported.filter((path) => !SERVED.includes(path)),
+    [],
+  );
 });
 
 test("two checkouts with the same served bytes agree, whatever the build log says", () => {
