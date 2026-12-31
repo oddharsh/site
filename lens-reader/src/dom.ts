@@ -181,11 +181,6 @@ class Node {
     this.elementChildren = null;
   }
 
-  get parentElement() {
-    const p = this.parentNode;
-    return p && p.nodeType === ELEMENT_NODE ? p : null;
-  }
-
   get firstChild() {
     return this.childNodes[0] || null;
   }
@@ -202,10 +197,6 @@ class Node {
   get firstElementChild(): Element | null {
     return this.children[0] || null;
   }
-  get lastElementChild(): Element | null {
-    const c = this.children;
-    return c[c.length - 1] || null;
-  }
 
   #siblingAt(offset: number, elementsOnly: boolean): Node | null {
     const p = this.parentNode;
@@ -216,9 +207,6 @@ class Node {
   }
   get nextSibling() {
     return this.#siblingAt(1, false);
-  }
-  get previousSibling() {
-    return this.#siblingAt(-1, false);
   }
   get nextElementSibling(): Element | null {
     const n = this.#siblingAt(1, true);
@@ -504,18 +492,11 @@ class Element extends Node {
   querySelector(selector: string): Element | null {
     return querySelector(this, selector);
   }
-  matches(selector: string): boolean {
-    return matchesSelector(this, parseSelector(selector));
-  }
-  getElementById(id: string): Element | null {
-    return walk(this, (el) => el.getAttribute("id") === id);
-  }
 }
 
 class Document extends Node {
   documentURI: string | undefined;
   baseURI: string | null;
-  doctype: string | undefined;
 
   constructor(url?: string) {
     super(DOCUMENT_NODE, null);
@@ -529,7 +510,6 @@ class Document extends Node {
     // clothes. Change it deliberately or not at all.
     this.documentURI = url === undefined ? undefined : url;
     this.baseURI = url === undefined ? null : url;
-    this.doctype = undefined;
   }
   get nodeName() {
     return "#document";
@@ -551,8 +531,7 @@ class Document extends Node {
   //
   // documentElement is simply the FIRST element child, with no preference for
   // <html>. htmlparser2 synthesizes no scaffolding, so parsing the fragment
-  // `<div id="lens-root">` makes that div the documentElement, which is exactly
-  // what toMarkdown's string fallback relies on.
+  // `<div>` makes that div the documentElement.
   //
   // And reading `head` or `body` MUTATES the document: a missing head is
   // created and prepended, a missing body is created and inserted after it.
@@ -610,13 +589,6 @@ class Document extends Node {
   querySelector(selector: string): Element | null {
     const root = this.documentElement;
     return root ? querySelector(root, selector, true) : null;
-  }
-  /** INCLUSIVE of documentElement, which the element-level walk is not. The
-   *  fragment fallback asks for the id on the root element itself. */
-  getElementById(id: string): Element | null {
-    const root = this.documentElement;
-    if (!root) return null;
-    return root.getAttribute("id") === id ? root : root.getElementById(id);
   }
 }
 
@@ -785,16 +757,8 @@ function parseInto(html, root, ownerDocument) {
       oncomment(data) {
         current.appendChild(new Comment(data, ownerDocument));
       },
-      // <!DOCTYPE html> is recorded on the document rather than appended as a
-      // child, which is what linkedom does. It matters: Readability's constructor
-      // reads `doc.firstChild.__JSDOMParser__` with no null guard, so firstChild
-      // has to be the <html> element on both sides or the two disagree about what
-      // the first child even is.
-      onprocessinginstruction(name, data) {
-        if (String(name).toLowerCase() === "!doctype" && ownerDocument.doctype === undefined) {
-          ownerDocument.doctype = data.slice(String(name).length).trim();
-        }
-      },
+      // No onprocessinginstruction: <!DOCTYPE html> isn't a child of linkedom's
+      // document either.
     },
     PARSER_OPTIONS,
   );
@@ -818,5 +782,5 @@ export function parseHTML(html: string, url?: string) {
   // what the source contained and linkedom does the same, deferring every
   // repair to the head/body getters above. Building an <html>/<body> shell at
   // parse time would move documentElement and change what Readability sees.
-  return { document, window: undefined };
+  return { document };
 }

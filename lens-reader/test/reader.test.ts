@@ -88,8 +88,10 @@ test("the aligned parser reads a self-closing script the way a browser does", ()
   );
 });
 
+const markdownOf = (html: string) => toMarkdown(parseHTML(`<div>${html}</div>`).document.documentElement);
+
 test("the focused Markdown walk covers the article vocabulary", () => {
-  const md = toMarkdown("<h2>Title</h2><p>Body <strong>text</strong>.</p>");
+  const md = markdownOf("<h2>Title</h2><p>Body <strong>text</strong>.</p>");
   assert.match(md, /^## Title/m);
   assert.match(md, /\*\*text\*\*/);
 });
@@ -98,14 +100,14 @@ test("script and style bodies never reach the markdown", () => {
   // Same rule the Markdown twins enforce: a converter that walks into script
   // bodies publishes things that are not prose. Here it is a third party's
   // script rather than our own answer key, which is no better.
-  const md = toMarkdown('<p>Real prose.</p><script>alert("bad")</script><style>.x{color:red}</style>');
+  const md = markdownOf('<p>Real prose.</p><script>alert("bad")</script><style>.x{color:red}</style>');
   assert.match(md, /Real prose/);
   assert.doesNotMatch(md, /alert/);
   assert.doesNotMatch(md, /color:red/);
 });
 
 test("the focused walk preserves links, code, nested lists, and unknown wrappers", () => {
-  const md = toMarkdown(`<article data-new-wrapper><h2>Title</h2>
+  const md = markdownOf(`<article data-new-wrapper><h2>Title</h2>
     <p>Body <em>voice</em>, <a href="/notes" title="Notes">a link</a>, and <code>a\`b</code>.</p>
     <ul><li>One</li><li>Two<ol start="3"><li>Three</li></ol></li></ul>
     <blockquote><p>Quoted.</p></blockquote>
@@ -118,16 +120,6 @@ test("the focused walk preserves links, code, nested lists, and unknown wrappers
   assert.match(md, /```js\nconst answer = 42;\n```/);
   assert.match(md, /!\[Example\]\(\/x\.jpg\)/);
   assert.match(md, /Future prose\./, "an unknown semantic wrapper must keep its prose");
-});
-
-test("the extracted article node preserves the string path byte for byte", () => {
-  const html = `<article><h2>Title</h2><p>Body <strong>text</strong> and
-    <a href="/notes">a link</a>.</p><ul><li>One</li><li>Two</li></ul>
-    <pre><code>const answer = 42;</code></pre></article>`;
-  const { document } = parseHTML(html);
-  const node = document.querySelector("article");
-  assert.ok(node, "the fixture has no <article> to walk");
-  assert.equal(toMarkdown(node), toMarkdown(node.outerHTML));
 });
 
 test("read publishes Markdown from Readability's finished article node", async () => {
@@ -149,7 +141,7 @@ test("read publishes Markdown from Readability's finished article node", async (
   // assertion rather than the fixture.
   if (!baseline) throw new Error("Readability extracted nothing from the fixture");
   assert.equal(result.title, "Direct Article");
-  assert.equal(result.markdown, toMarkdown(baseline.content));
+  assert.equal(result.markdown, markdownOf(String(baseline.content)));
 });
 
 test("Reader validates redirect hops before fetching and preserves the final URL", async () => {

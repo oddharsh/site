@@ -70,7 +70,7 @@ function extract(parseHTML, html) {
     title: String(article.title || ""),
     byline: String(article.byline || ""),
     content: String(article.content || ""),
-    markdown: toMarkdown(node || String(article.content || "")),
+    markdown: node ? toMarkdown(node) : "",
     controls: controls === null ? null : [...controls].sort(),
   };
 }
@@ -148,20 +148,15 @@ test("fitted DOM parses real-world pages into an identical tree", () => {
   }
 });
 
-// toMarkdown's OTHER entry point. read() normally hands it Readability's live
-// article node, so this branch only runs when the serializer never fired, which
-// makes it exactly the path a corpus sweep would miss. It leans on three things
-// the article path never touches: a document with no <html>, getElementById
-// against the root element itself, and the innerHTML setter.
-test("fitted DOM supports toMarkdown's string fallback", () => {
+// A document with no <html>, and the innerHTML setter, which the corpus sweep
+// reaches only where a page makes Readability set it.
+test("fitted DOM parses a fragment set as innerHTML the way linkedom does", () => {
   const fragment =
     '<p>Hello <b>world</b> &amp; <a href="/x">link</a></p>' +
     "<ul><li>a</li><li>b</li></ul><pre><code>x &lt; y</code></pre>" +
     '<blockquote><p>q</p></blockquote><img src="/i.png" alt="alt">';
   const root = (parseHTML) => {
-    const { document } = parseHTML('<div id="lens-root"></div>');
-    const el = document.getElementById("lens-root");
-    assert.ok(el, "getElementById did not find the scratch root");
+    const el = parseHTML("<div></div>").document.documentElement;
     el.innerHTML = fragment;
     return el;
   };
@@ -169,7 +164,7 @@ test("fitted DOM supports toMarkdown's string fallback", () => {
     b = root(parseFitted);
   assert.equal(b.innerHTML, a.innerHTML, "innerHTML round-trip differs");
   assert.equal(toMarkdown(b), toMarkdown(a), "markdown differs");
-  assert.equal(toMarkdown(fragment).length > 0, true, "string fallback produced nothing");
+  assert.match(toMarkdown(b), /^Hello \*\*world\*\* & \[link\]\(\/x\)$/m);
 });
 
 test("the cached element-child view invalidates on every mutation path", () => {
