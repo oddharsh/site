@@ -335,10 +335,11 @@
     {
       "bin": "cwebp",
       "install": "brew install webp",
-      "why": "the WebP point on the /garage/encoding format grid",
+      "why": "the WebP point on the /garage/encoding format grid, and that page's lossless JPEG XL source crops",
       "required_by": [
         "tools/photos/gen-encoding-grids.sh",
-        "tools/photos/gen-encoding-samples.sh"
+        "tools/photos/gen-encoding-samples.sh",
+        "tools/photos/gen-jxl-source-crops.ts"
       ],
       "bytes_why": "Produces the WebP comparison samples in public/garage/enc. The photo grid has JPEG and AVIF tiers.",
       "version": {

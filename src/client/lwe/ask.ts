@@ -115,7 +115,7 @@
     setBar("loading photos…");
     fetch("/lwe/ask/challenge").then(function (r) { return r.json(); }).then(function (ch) {
       tilesEl.innerHTML = ch.stems.map(function (s, i) {
-        return '<label class="lwe-tile"><input type="checkbox" value="' + i + '"><img loading="lazy" decoding="async" src="/images/' + esc(s) + '.jpg" alt=""></label>';
+        return '<label class="lwe-tile"><input type="checkbox" value="' + i + '"><picture><source type="image/avif" srcset="/images/' + esc(s) + '-400.avif"><img loading="lazy" decoding="async" src="/images/' + esc(s) + '.jpg" alt=""></picture></label>';
       }).join("");
       setBar(""); setDlg("");
        pick(dlg, ".lwe-submit", HTMLButtonElement).onclick = function () {

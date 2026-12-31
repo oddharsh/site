@@ -1178,8 +1178,9 @@ window.__horizonCaps = (() => {
     "iter-2027": () => typeof Iterator !== "undefined" && typeof Iterator.zip === "function",
     "atomics-pause": () => typeof Atomics !== "undefined" && typeof Atomics.pause === "function",
     "focus-visible-opt": () => { let seen = false; document.createElement("button").focus({ get focusVisible() { seen = true; return false; } }); return seen; },
-    "paint-time": () => { const e = performance.getEntriesByType("paint")[0]; return !!(e && "paintTime" in e); },
-    "content-type-rt": () => { const e = performance.getEntriesByType("resource")[0]; return !!(e && "contentType" in e); },
+    // The prototype, because no entry exists yet while the head runs.
+    "paint-time": () => "paintTime" in PerformancePaintTiming.prototype,
+    "content-type-rt": () => "contentType" in PerformanceResourceTiming.prototype,
     "viewport-segments": () => !!(window.viewport && "segments" in window.viewport),
     "is-builtins": () => document.createElement("button", { is: "x-probe" }).outerHTML.includes("is="),
     "input-week": () => { const i = document.createElement("input"); i.type = "week"; return i.type === "week"; },

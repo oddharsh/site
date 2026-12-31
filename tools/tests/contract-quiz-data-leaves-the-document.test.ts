@@ -73,6 +73,19 @@ test("quiz.js fetches the payload lazily and still reads an inline one", () => {
   assert.match(src, /Promise\.all\(\[payload, styled\]\)/);
 });
 
+test("nav.js and quiz.js watch the fold around an empty quiz box", () => {
+  // An empty #luq is 0 px tall at its fold's bottom edge. WebKit clips it out of
+  // the fold there, so an observer on it alone never fires and the quiz never
+  // loads (Playwright WebKit 27.2, 2026-12-27). The fold itself keeps a box.
+  for (const [file, marker] of [
+    ["nav", "near"],
+    ["quiz", "sentinel"],
+  ]) {
+    const src = readFileSync(new URL(`../../src/client/${file}.ts`, import.meta.url), "utf8");
+    assert.ok(src.includes(`io.observe(${marker}.closest(".fold") || ${marker})`), `${file}.ts watches the marker alone, so Safari misses the quiz`);
+  }
+});
+
 test("the staged tree serves no inline answer key, and every reference resolves", { skip: !existsSync(".build/public/a") && "needs a build" }, () => {
   const pages = readdirSync(".build/public", { recursive: true })
     .map(String)
