@@ -19,7 +19,7 @@
 //
 // THE SURFACE, counted rather than guessed. Readability.js touches 39 distinct
 // DOM members (tagName 49 times, parentNode 32, getAttribute 26,
-// getElementsByTagName 25); reader.ts touches 11. Every selector Readability
+// getElementsByTagName 25); reader.ts touches 14. Every selector Readability
 // ever passes to querySelectorAll is a comma-separated list of TAG NAMES, built
 // by _getAllNodesWithTag. The one richer selector on this path is
 // collectControlLabels', which adds [attr=value]. That is the whole grammar
