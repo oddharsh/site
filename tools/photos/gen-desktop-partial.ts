@@ -393,6 +393,18 @@ export const sectionFavicons = () => Object.fromEntries(TASKBAR.map((item) => [i
 
 const navScript = /<script\b[^>]*\bsrc=["']\/nav\.js["'][^>]*><\/script>/i;
 
+// DESKTOP_HOLD (gotcha 136) keeps Chromium's first frame back until #axp-icons,
+// after the window, has parsed. So a body tag that stops the parser before it
+// holds first paint for its own download.
+const PARSER_BLOCKER = /<link\b(?=[^>]*\brel="stylesheet")(?![^>]*\bmedia="print")[^>]*>|<script\b(?=[^>]*\bsrc=)(?![^>]*\b(?:defer|async|type)\b)[^>]*>/;
+
+/** The first tag in the body that would hold the first frame for a download, or null. */
+export function parserBlocker(html: string): string | null {
+  const body = html.indexOf("<body");
+  const icons = html.indexOf(`<nav id="axp-icons"`);
+  return body < 0 || icons < 0 ? null : (PARSER_BLOCKER.exec(html.slice(body, icons))?.[0] ?? null);
+}
+
 export function patchStaticShell(source, artifacts, label = "page") {
   const hasShell = source.includes(TOP_OPEN) || source.includes(CHROME_OPEN);
   if (!hasShell && !navScript.test(source)) return null;

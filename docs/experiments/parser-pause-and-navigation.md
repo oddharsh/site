@@ -8,6 +8,10 @@ baseline; the retained code adds regression coverage and repairs the checks.
 
 ## Parser-pause guard prototype (rejected)
 
+Superseded on 2026-12-26. #1789 (2026-12-07) made Chromium wait for the whole
+window before its first frame, so the pause began to delay the paint it had
+released, and it was removed from every page (gotcha 118).
+
 In the prototype, the pause requires the canonical `luq-data` quiz marker. Both inline and
 extracted quiz data qualify. Garage, Access, Bot, Privacy and Developers no
 longer acquire an unused quiz stylesheet. Pages with quizzes retain their
