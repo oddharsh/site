@@ -16,26 +16,27 @@ import { AROUND_SNAPSHOT_URL } from "./routes.ts";
 // crawler at something interesting.
 //
 // each url is the POST-REDIRECT one: whatever `curl -L` settles on, apex or
-// www, is what goes here. a redirecting entry costs the cron an extra round
-// trip every crawl and an extra robots.txt origin to resolve, for a response
-// we already know is a 301. verify with:
+// www, is what goes here. a neighbor costs 2 of the crawl's 48 requests, and one
+// that redirects to another host costs 5, so 2 of those fit and a third drops a
+// fund from the page, as it did every night from 2026-12-04 to 2026-12-26.
+// verify with:
 //   curl -sIL -o /dev/null -w '%{num_redirects} %{url_effective}\n' <url>
-// last swept 2026-07-30 (standardcrypto.vc -> www.standardvc.com, the
-// "Standard Crypto" -> "Standard" rebrand; 1confirmation/thrivecap/ribbitcap
-// apex -> www; sequoiacap www -> apex).
+// last swept 2026-12-26 (a16zcrypto.com -> a16zfrontier.com, the "a16z crypto"
+// -> "a16z Frontier" rebrand; www.dragonfly.xyz -> dragonfly.com; pacecapital
+// apex -> www).
 export const NEIGHBORS = [
   { name: "Paradigm", url: "https://www.paradigm.xyz/" },
-  { name: "a16z crypto", url: "https://a16zcrypto.com/" },
+  { name: "a16z Frontier", url: "https://a16zfrontier.com/" },
   { name: "Polychain Capital", url: "https://polychain.capital/" },
   { name: "Multicoin Capital", url: "https://multicoin.capital/" },
   { name: "Variant Fund", url: "https://variant.fund/" },
-  { name: "Dragonfly", url: "https://www.dragonfly.xyz/" },
+  { name: "Dragonfly", url: "https://dragonfly.com/" },
   { name: "Electric Capital", url: "https://www.electriccapital.com/" },
   { name: "1confirmation", url: "https://www.1confirmation.com/" },
   { name: "Standard", url: "https://www.standardvc.com/" },
   { name: "Union Square Ventures", url: "https://www.usv.com/" },
   { name: "Archetype", url: "https://www.archetype.fund/" },
-  { name: "Pace Capital", url: "https://pacecapital.com/" },
+  { name: "Pace Capital", url: "https://www.pacecapital.com/" },
   { name: "Thrive Capital", url: "https://www.thrivecap.com/" },
   { name: "Sequoia Capital", url: "https://sequoiacap.com/" },
   { name: "Founders Fund", url: "https://foundersfund.com/" },
@@ -461,6 +462,11 @@ async function runAroundInner(env, sCrawl) {
         // short everywhere cannot overwrite the last-good snapshot.
         if (budget.fault(e) === "cap") {
           s.setAttribute("around.outcome", "budget_spent");
+          // An error line, because it opens a GitHub issue (docs/MAINTENANCE.md,
+          // "Route Workers Issues to GitHub") and the row alone went unread for 23
+          // nights. It names no fund: a different one is cut each night, and each
+          // new text could open an issue of its own.
+          console.error("around: the crawl ran out of requests before its last neighbor; look for NEIGHBORS that redirect");
           return { name, url, error: "subrequest budget spent, not crawled", elapsedMs: Date.now() - t0 };
         }
         // Redirect destinations have their own robots policy too.
