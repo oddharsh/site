@@ -38,6 +38,7 @@ import { siteConfig } from "./lib/site-config.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
 import { gapsRun, importGraph, inLane, lanePick, LOAD, namedImports, reachable, staleGaps, testKey, verdict } from "./lib/workerd-lane.ts";
 import type { Gap, Status, WorkerdResult } from "./lib/workerd-lane.ts";
+import { lockPackages } from "./test-inputs.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SHARED = "tools/tests/contract-shared.ts";
@@ -74,8 +75,9 @@ if (!existsSync(join(ROOT, ".build"))) {
 
 // ── 1. one bundle, one import graph ─────────────────────────────────────────
 const allTests = repoFiles(["tools/tests/*.test.ts", "src/**/tests/*.test.ts"]).sort();
+const diff = (...args: string[]) => execFileSync("git", ["diff", ...args], { cwd: ROOT, encoding: "utf8" });
 const moved = values.since
-  ? execFileSync("git", ["diff", "--name-only", values.since, "HEAD"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean)
+  ? [...diff("--name-only", values.since, "HEAD").split("\n").filter(Boolean), ...lockPackages(diff(values.since, "HEAD", "--", "bun.lock"))]
   : [];
 const { pick, why } = lanePick(values.pick ? readFileSync(values.pick, "utf8").split("\n").filter(Boolean) : null, moved);
 console.error(`lane: ${why}`);

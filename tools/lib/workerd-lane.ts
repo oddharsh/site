@@ -131,6 +131,7 @@ export function staleGaps(gaps: Map<string, Gap>, stillDiffering: Set<string>): 
 /**
  * The lane's own machinery: a change to any of these can move every lane
  * verdict, though no test reads it under bun, so test-inputs' map can't see it.
+ * `workerd` is the package, as bun.lock names it: its bump is what fixes a gap.
  */
 export const MACHINERY = [
   "tools/test-workerd.ts",
@@ -141,14 +142,16 @@ export const MACHINERY = [
   "tools/lib/no-network.ts",
   "config/workerd-gaps.json",
   "cloudflare.config.ts",
+  "workerd",
 ];
 
 /**
  * Which test files the lane may run. `picked` is the suite's own selection
  * (`test-inputs.ts select`) on a pull request, null on a push; `moved` is the
- * diff. A pick narrows the lane unless the diff moved its machinery. Added
- * 2026-12-07: the lane ran after the suite in validate, a median 21 s on the
- * critical path of every pull request, mostly on diffs it can't reach.
+ * diff's paths and the packages its bun.lock lines name. A pick narrows the lane
+ * unless the diff moved its machinery. Added 2026-12-07: the lane ran after the
+ * suite in validate, a median 21 s on the critical path of every pull request,
+ * mostly on diffs it can't reach.
  */
 export function lanePick(picked: readonly string[] | null, moved: readonly string[]): { pick: Set<string> | null; why: string } {
   if (picked === null) return { pick: null, why: "no pick, so every lane test runs" };
