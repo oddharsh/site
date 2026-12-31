@@ -189,6 +189,44 @@ test("a retracted mention linked again goes back to pending and mails again, and
   assert.equal(p.world.mails.length, 2);
 });
 
+// /privacy promises this. From 2026-11-06, when declining stopped deleting the
+// row, to 2026-12-27 a declined mention kept its sender's name, URL, title and words.
+test("a declined mention and a retracted one keep their 2 URLs and nothing else about the sender", async (t) => {
+  const stored = (source: string) =>
+    shared.then((db) =>
+      db!.prepare("SELECT status, source, target, author, author_url, title, excerpt FROM webmentions WHERE source = ?").bind(source).first(),
+    );
+  const forgotten = { target: TARGET, author: null, author_url: null, title: null, excerpt: null };
+
+  const declined = "https://mari.example/declined";
+  using d = await pair(declined, LINKING);
+  if (!d) return t.skip("no SQLite in this runtime");
+  const sent = await d.send(1_000);
+  d.world.fetches[0]();
+  await sent.settle();
+  const { author, title } = await stored(declined);
+  assert.deepEqual({ author, title }, { author: "mari.example", title: "Resto-mod web" }, "control: a pending mention holds the details the host decides on");
+  const { id } = await d.db.prepare("SELECT id FROM webmentions WHERE source = ?").bind(declined).first();
+  const link = new URL(`https://aadhar.sh/webmention/decline?t=${id}&sig=${await sign(`${id}|decline`, WM_SECRET)}`);
+  assert.equal((await handleWebmentionDecision(new Request(link), d.env, deferredContext(), link)).status, 200);
+  assert.deepEqual(await stored(declined), { status: "declined", source: declined, ...forgotten });
+  const again = await d.send(2_000);
+  d.world.fetches[1]();
+  await again.settle();
+  assert.deepEqual(await stored(declined), { status: "declined", source: declined, ...forgotten }, "a re-send stored the sender's details again");
+
+  const retracted = "https://mari.example/retracted";
+  using r = await pair(retracted, LINKING);
+  const linked = await r!.send(3_000);
+  r!.world.fetches[0]();
+  await linked.settle();
+  r!.world.page = UNLINKED;
+  const unlinked = await r!.send(4_000);
+  r!.world.fetches[1]();
+  await unlinked.settle();
+  assert.deepEqual(await stored(retracted), { status: "retracted", source: retracted, ...forgotten });
+});
+
 test("a retraction clears tombstones older than ten minutes and keeps newer ones", async (t) => {
   const old = "https://mari.example/gone-long-ago";
   const recent = "https://mari.example/gone-recently";
