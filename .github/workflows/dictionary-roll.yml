@@ -60,7 +60,7 @@ concurrency:
 
 jobs:
   roll:
-    name: Roll against production, open a PR if anything moved
+    name: Roll against production, open a PR if it adopted a file
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -124,7 +124,10 @@ jobs:
         id: diff
         run: |
           set -euo pipefail
-          if [ -z "$(git status --porcelain src/dict/a-dict src/dict/p-dict src/dict/f-dict)" ]; then
+          # Adopted files only. 25 of the 72 rolls merged in the 30 days to 2026-12-26
+          # only pruned, which gives no visitor a delta and still ran CI twice. The next
+          # roll that adopts something carries the prunes.
+          if [ -z "$(git ls-files --others --exclude-standard src/dict/a-dict src/dict/p-dict src/dict/f-dict)" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Dictionaries already cover what production is serving; nothing to do."
           else
@@ -201,6 +204,6 @@ jobs:
             if [ "${{ steps.diff.outputs.changed }}" = "true" ]; then
               echo "Rolled against production; PR on \`chore/dictionary-roll\`, auto-merge armed."
             else
-              echo "No change: the committed sets already cover what production is serving."
+              echo "No PR: the committed sets already cover what production is serving."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
