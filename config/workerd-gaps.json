@@ -127,5 +127,10 @@
     "test": "src/worker/tests/contract-webmention-a-stale-send-cannot-undo-a-retraction.test.ts :: a retraction clears tombstones older than ten minutes and keeps newer ones",
     "cause": "lane",
     "why": "the test fakes D1 with SQLite and skips when it can't open one; workerd's node:sqlite refuses new DatabaseSync"
+  },
+  {
+    "test": "src/worker/tests/contract-webmention-a-stale-send-cannot-undo-a-retraction.test.ts :: a declined mention and a retracted one keep their 2 URLs and nothing else about the sender",
+    "cause": "lane",
+    "why": "the test fakes D1 with SQLite and skips when it can't open one; workerd's node:sqlite refuses new DatabaseSync"
   }
 ]
