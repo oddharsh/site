@@ -83,15 +83,10 @@ export function avatar(name, size = 30) {
   return `<span class="ava" style="--ab:oklch(72% 0.13 ${h});width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px" aria-hidden="true">${esc(initials)}</span>`;
 }
 
-// relativeTime and eventDate are Date-only on purpose. They carried a Temporal
-// branch behind `typeof Temporal !== "undefined"`, which never ran in
-// production (workerd ships V8's Temporal switched off, with no compat flag to
-// turn it on) and would have run the day Cloudflare flipped it. That already
-// happened once: cloudflare/workerd#6907 exposed a Temporal whose clock read
-// epoch 0, which would have put every past event here at "today". A vendor
-// switch should not be able to change which code path renders a page, so a
-// watch reports the flip instead (`workerd-exposes-temporal`,
-// tools/lib/upstream-watches.ts).
+// relativeTime and eventDate use Date, with no Temporal branch behind a
+// `typeof` guard: that would let a vendor switch pick which code renders a page.
+// It nearly did once, when cloudflare/workerd#6907 exposed a Temporal whose clock
+// read epoch 0, which would have put every past event here at "today".
 function relativeTime(date) {
   const days = Math.floor((Date.now() - date.getTime()) / 86400000);
   if (days <= 0) return "today";

@@ -15,12 +15,6 @@
 // the fix, the upstream issue can be closed if it is still open, and the row
 // is noise from then on. The reporter says so in the table.
 //
-// ONE ENTRY WATCHES A PACKAGE RATHER THAN BUN. `oxc-minifier-reaches-swc-parity`
-// reads the pinned oxc-minify, which dependabot bumps, so it answers the same
-// under pin and canary and can only ever arrive as "landed in both" the first
-// night after a bump. For that row, "landed in both" is the finding rather than
-// the cue to retire, and its comment says which threads it waits on.
-//
 // THREE RULES for an entry, because a watch that cannot fail is decoration:
 //
 //   1. It was measured false on the pinned bun the day it was written, and
@@ -220,54 +214,11 @@ export const BUN_WATCHES: Watch[] = [
   // when #47025 consolidated the CSS parser PRs and left #41139 out as input
   // nobody writes. Re-read on 1.4.4-canary.1+5c6d4e2: `:TARGET-CURRENT`
   // still emitted verbatim beside `:target-within`.
-  {
-    // THIS ONE IS NOT A BUN FIX, and it moves through a different door. The
-    // probe reads oxc-minify, which is pinned in package.json and bumped by
-    // dependabot's minifiers group, so under the bun leg it answers the SAME
-    // under pin and canary every night and never reads `moved`. What it does
-    // is turn "did that oxc-minify bump reach SWC" into a row the first
-    // nightly after the merge answers: the day it reads `landed` in both
-    // columns is the day oxc's compressor caught up, and the note beside it
-    // says so. The comparison this waits on was measured 2026-09-15: oxc
-    // trails SWC 1.16.2 by 0.84% brotli across the 19 client assets, and the
-    // whole of it is three passes (guard-clause inversion into nested ifs,
-    // hoisting every `var` of a scope into one declaration, and inlining or
-    // reordering inner function declarations). The nearest open threads are
-    // oxc-project/oxc#14310 and #14311; no single issue asks for parity, so
-    // the thread named here is the repository.
-    //
-    // The fixtures are FROZEN copies of two client files (quiz.js and
-    // lens-wire.js as of #823), because a live file drifts and takes the
-    // constant with it. SWC's number is what `@swc/core` 1.16.2 produces on
-    // those exact bytes with `compress: { ecma: 2022, toplevel: false },
-    // mangle: { toplevel: false }`, brotli q11, and bun's and node's brotli
-    // agree on it to the byte. Re-derive it with the scratch bench recorded
-    // in the wire-byte sweep note before changing either fixture.
-    name: "oxc-minifier-reaches-swc-parity",
-    issue: "https://github.com/oxc-project/oxc",
-    landed:
-      "oxc-minify at the pin, run with the build's exact options over the two frozen fixtures, produces no more brotli q11 bytes than SWC 1.16.2 did on the same bytes (5,786 B)",
-    measured:
-      "2026-11-28, oxc-minify 0.160.0: 5,851 B against SWC's 5,786 B, +65 B, 8 B wider than 0.151.0 gave on 2026-10-05 (quiz.js 2,982 vs 2,932; lens-wire.js 2,869 vs 2,854)",
-    runtime: "bun",
-    script: `
-      const { minifySync } = require(${JSON.stringify(REPO + "node_modules/oxc-minify/index.js")});
-      const { brotliCompressSync, constants } = require("node:zlib");
-      const { readFileSync } = require("node:fs");
-      const OPTS = ${JSON.stringify(OXC_MINIFY_OPTIONS)};
-      const SWC = 5786;
-      const br = (s) => brotliCompressSync(Buffer.from(s), { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
-      let oxc = 0;
-      for (const f of ["quiz.js", "lens-wire.js"]) {
-        const path = ${JSON.stringify(REPO + "tools/fixtures/minify-parity/")} + f;
-        const r = minifySync(f, readFileSync(path, "utf8"), OPTS);
-        if (r.errors.length) throw new Error(f + ": " + r.errors[0].message);
-        oxc += br(r.code);
-      }
-      const gap = oxc - SWC;
-      ${out('{ landed: gap <= 0, detail: "oxc " + oxc + " B vs SWC " + SWC + " B brotli q11 on the frozen fixtures (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
-    `,
-  },
+  // RETIRED 2026-12-26: `oxc-minifier-reaches-swc-parity`. It asked whether
+  // oxc-minify alone could match SWC on two client files. Since 2026-11-22 each
+  // script ships whichever of five pipelines measured smallest, and an oxc bump
+  // re-picks every script whose pipeline runs it, so a better oxc shows up in
+  // config/minify-picks.json.
 ];
 
 // VERDICT WATCHES, since 2026-10-29: the same probe pointed at this
@@ -298,25 +249,28 @@ export type VerdictWatch = Watch & { memory: string };
 export const VERDICT_WATCHES: VerdictWatch[] = (
   [
     {
-      // Both sides minify the frozen parity fixtures in the same run, so
-      // neither number is a constant that can go stale; only bun moves
-      // between the pin and the canary, because oxc-minify is a package pin.
+      // Both sides minify the same two client scripts in the same run, types
+      // erased the way the build erases them, so an edit to a script moves both
+      // numbers. Between the pin and the canary only bun moves, because
+      // oxc-minify is a package pin.
       name: "verdict-bun-js-minify-trails-oxc",
       memory: "bun-minifier-not-a-swap.md",
       issue: "https://github.com/oven-sh/bun",
       landed:
-        "`Bun.build({ minify: true })` produces no more brotli q11 bytes than the pinned oxc-minify, with the build's options, on the two frozen parity fixtures",
+        "`Bun.build({ minify: true })` produces no more brotli q11 bytes than the pinned oxc-minify, with the build's options, on src/client/nav.ts and src/client/quiz.ts",
       measured:
-        "2026-10-29, bun 1.4.4-canary.20261028.1+11c3671 and oxc-minify 0.156.0: bun 5927 B against oxc 5843 B, +84 B (+1.4%); the memory's nav.js reading on bun 1.4.2 was +0.86%",
+        "2026-12-26, bun 1.5.0 and oxc-minify 0.164.0: bun 7078 B against oxc 6903 B, +175 B (+2.5%); on 2026-10-29, over two frozen files, bun 1.4.4-canary.20261028.1 was +84 B (+1.4%)",
       runtime: "bun",
       script: `
         const { minifySync } = require(${JSON.stringify(dependency("oxc-minify"))});
+        const { browserJavaScript } = require(${JSON.stringify(REPO + "tools/lib/browser-source.ts")});
         const { readFileSync, writeFileSync } = require("node:fs");
         const br = ${brotliQ11};
         const OPTS = ${JSON.stringify(OXC_MINIFY_OPTIONS)};
         let oxc = 0, bun = 0;
-        for (const f of ["quiz.js", "lens-wire.js"]) {
-          const src = readFileSync(${JSON.stringify(REPO + "tools/fixtures/minify-parity/")} + f, "utf8");
+        for (const f of ["nav.js", "quiz.js"]) {
+          const ts = f.replace(".js", ".ts");
+          const src = browserJavaScript(readFileSync(${JSON.stringify(REPO + "src/client/")} + ts, "utf8"), ts);
           const o = minifySync(f, src, OPTS);
           if (o.errors.length) throw new Error(f + ": " + o.errors[0].message);
           oxc += br(o.code);
@@ -326,7 +280,7 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
           bun += br(await r.outputs[0].text());
         }
         const gap = bun - oxc;
-        ${out('{ landed: gap <= 0, detail: "bun " + bun + " B vs oxc " + oxc + " B brotli q11 on the frozen fixtures (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
+        ${out('{ landed: gap <= 0, detail: "bun " + bun + " B vs oxc " + oxc + " B brotli q11 on two client scripts (" + (gap > 0 ? "+" : "") + gap + " B)" }')}
       `,
     },
     // RETIRED 2026-12-19: `verdict-bun-css-ignores-browser-targets`. It
@@ -363,32 +317,10 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
         ${out("{ landed: !named && substituted, detail: css.trim().slice(0, 120) }")}
       `,
     },
-    {
-      // Watches the empty chunk, the one part upstream plans to change:
-      // oven-sh/bun#51133 (Jarred Sumner, open 2026-12-19) stops a script-less
-      // page from getting a JS file and fixes #16920. Bun's docs scope minify
-      // to JS and CSS, so the kept comments are by design and ride in the
-      // detail. The decline in bun-minifier-not-a-swap.md holds either way:
-      // after #51133 the page comes out unchanged, which is still 0%.
-      name: "verdict-bun-html-minify-is-a-no-op",
-      memory: "bun-minifier-not-a-swap.md",
-      issue: "https://github.com/oven-sh/bun/pull/51133",
-      landed: "`Bun.build({ minify: true })` on an HTML entry with no script writes no JS file and injects no <script>",
-      measured:
-        "2026-12-19, bun 1.5.0+9749a871a: 192 B in, 261 B out, a 0 B chunk and its <script> injected, both comments kept; 2026-10-29 on 1.4.4-canary.20261028.1+11c3671 read the same",
-      runtime: "bun",
-      script: `
-        const page = "<!doctype html>\\n<html lang=\\"en\\">\\n  <head>\\n    <!-- one -->\\n    <title>watch</title>\\n  </head>\\n  <body>\\n    <main>\\n      <p>   one   two   </p>\\n      <!-- two -->\\n    </main>\\n  </body>\\n</html>\\n";
-        await Bun.write("w.html", page);
-        const r = await Bun.build({ entrypoints: ["./w.html"], minify: true, outdir: "out" });
-        if (!r.success) throw new Error(String(r.logs[0]));
-        const html = await Bun.file("out/w.html").text();
-        const kept = (html.match(/<!--/g) || []).length;
-        const chunks = r.outputs.filter((o) => o.path.endsWith(".js")).length;
-        const injected = html.includes("<script");
-        ${out('{ landed: chunks === 0 && !injected, detail: page.length + " B in, " + html.length + " B out, " + chunks + " JS file(s), <script> " + (injected ? "injected" : "absent") + ", " + kept + " of 2 comments kept" }')}
-      `,
-    },
+    // RETIRED 2026-12-26: `verdict-bun-html-minify-is-a-no-op`. It watched
+    // oven-sh/bun#51133 for the empty chunk Bun adds to a page with no script.
+    // Bun's docs scope `minify` to JS and CSS, so the page comes out unminified
+    // whether or not that lands, and bun-minifier-not-a-swap.md stands.
     // RETIRED 2026-12-19: `verdict-checker-lacks-es2026-types`. It read
     // whether `bun check`'s esnext lib types Math.sumPrecise, Iterator.concat
     // and JSON.rawJSON. bun 1.5.0 ships TypeScript 7.1 and types all three
@@ -400,10 +332,9 @@ export const VERDICT_WATCHES: VerdictWatch[] = (
   ] satisfies VerdictWatch[]
 ).map((w) => ({ ...w, landed: `${w.landed}; that breaks the premise of the declined verdict in memory ${w.memory}, so re-measure it` }));
 
-// THE WRANGLER LEG'S WATCHES left with it on 2026-12-26, each with an answer:
-//   - `workerd-exposes-temporal` (cloudflare/workerd#6907) landed. workerd
-//     1.20261223.1 at compatibility date 2026-12-17 has a Temporal within 9 ms
-//     of Date.now().
-//   - `workerd-honours-zstd-dictionary` (cloudflare/workerd#7106) has not: 73 B
-//     with no dictionary, the right one and the wrong one. compat:pin's PR body
-//     asks for tools/workerd-zstd-probe.ts, since a fix arrives in a workerd bump.
+// No watch here reads workerd. What it can't do yet is a list of contract tests
+// that fail in it, config/workerd-gaps.json, and `bun run test:workerd` fails on
+// a gap that has closed. The zstd `dictionary` option (cloudflare/workerd#6967)
+// is one. The use it waits for was declined on 2026-11-22: a runtime delta would
+// save 0.10 to 0.17 ms a page and cost 0.13 to 0.18 ms of CPU (memory
+// runtime-dcz-wasm-declined.md).

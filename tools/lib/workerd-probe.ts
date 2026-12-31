@@ -1,8 +1,9 @@
 // workerd-probe.ts — ask the workerd this tree pins one question, in bare workerd.
 //
-// tools/doctor.ts and workerd-zstd-probe.ts each boot a one-file Worker. This
-// writes a one-service capnp config and boots the binary workerdBin() resolves
-// for this checkout, the root's workerd pin. Nothing is written outside a temp directory removed in a finally.
+// This writes a one-service capnp config and boots the binary workerdBin()
+// resolves for this checkout, the root's workerd pin. `bun run doctor` asks it
+// whether workerd starts at all. Nothing is written outside a temp directory
+// removed in a finally.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
