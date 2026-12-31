@@ -991,10 +991,11 @@ export async function handleSerendipity(request, env, ctx, url = new URL(request
   const refused = allow && methodGuard(request, allow);
   if (refused) return refused;
 
-  // stable per-browser uid (keys a contributor's cookie set); mint if absent
+  // The key a contributor's Luma session is stored under. Only a contribution
+  // needs one, so reading the pages sets no cookie, and /privacy says so.
   let uid = readUid(request),
     setCookie: string | null = null;
-  if (!uid) {
+  if (!uid && request.method === "POST") {
     uid = mintUid();
     setCookie = uidCookie(uid);
   }

@@ -284,6 +284,7 @@ test("event detail pages ship the same UTC time markup and client as the dashboa
   const response = await handleSerendipity(new Request("https://aadhar.sh/serendipity/event/e1"), { SERENDIPITY_DB: db }, { waitUntil() {} });
   const body = await response.text();
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("set-cookie"), null, "reading an event sets no cookie");
   assert.match(body, /<time data-event-time datetime="2026-10-03T01:00:00.000Z">Sat, Oct 3 · 1:00 AM UTC<\/time>/);
   assert.match(body, /<script type="module" src="\/serendipity.js"><\/script>/);
   assert.match(await renderSerendipityPage().text(), /<script type="module" src="\/serendipity.js"><\/script>/);
@@ -317,6 +318,21 @@ test("a file in the links field does not become a Luma URL", async () => {
     const response = await handleSerendipity(request, { SERENDIPITY_DB: {} }, ctx);
     assert.equal(response.status, 303);
     assert.match(decodeURIComponent(response.headers.get("location") || ""), /Paste at least one Luma event/);
+  });
+});
+
+// Every page here but the dashboard set it for 2 years until 2026-12-27, though
+// only a contribution stores anything under it. /privacy says when it's set.
+test("the first contribution sets the contributor cookie, and the next one keeps it", async () => {
+  await withCache(async (_cache, ctx) => {
+    const contribute = (headers: Record<string, string>) => {
+      const body = new FormData();
+      body.append("links", "");
+      return handleSerendipity(new Request("https://aadhar.sh/serendipity/add-event", { method: "POST", body, headers }), { SERENDIPITY_DB: {} }, ctx);
+    };
+    const first = (await contribute({})).headers.get("set-cookie") ?? "";
+    assert.match(first, /^serendipity-uid=[0-9a-f]{48}; Path=\/serendipity; HttpOnly; Secure; SameSite=Lax; Max-Age=63072000$/);
+    assert.equal((await contribute({ cookie: first.split(";")[0] })).headers.get("set-cookie"), null);
   });
 });
 

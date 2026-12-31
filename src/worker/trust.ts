@@ -339,10 +339,10 @@ export function renderPrivacyPage() {
 
     <h2>Cookies and browser storage</h2>
     <p>
-      The site sets one cookie, <code>${UID_COOKIE}</code>, and only on
-      <a href="/serendipity">/serendipity</a> pages when you open an event or contribute
-      one. It is a random id, <code>HttpOnly</code>, scoped to <code>/serendipity</code>,
-      and lasts ${years(UID_COOKIE_MAX_AGE_S)}. Some pages keep your preferences in your browser's own storage
+      The site sets one cookie, <code>${UID_COOKIE}</code>, and only when you send a form
+      on <a href="/serendipity/contribute">/serendipity/contribute</a>. It is a random id,
+      <code>HttpOnly</code>, scoped to <code>/serendipity</code>, and lasts
+      ${years(UID_COOKIE_MAX_AGE_S)}. Some pages keep your preferences in your browser's own storage
       (sound on or off, tooltips, the Lens view, quiz scores, scroll position). That never
       leaves your device. Pages load scripts, styles, fonts and images from this site
       only, so your browser talks to no third party while you read.
