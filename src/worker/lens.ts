@@ -59,7 +59,7 @@ import {
   safeHost,
   svcbHasEch,
 } from "./lens-probes.ts";
-import type { DiscoveryBoard, DiscoveryOpts, DiscoveryPayload, OriginDiscovery } from "./lens-probes.ts";
+import type { DiscoveryBoard, DiscoveryOpts, OriginDiscovery } from "./lens-probes.ts";
 import {
   CLOUDFLARE_AGENT_READINESS_MCP,
   CLOUDFLARE_SCORE_BODY_CAP,
@@ -1594,7 +1594,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // the genuinely per-URL pair stays live: Markdown negotiation, which is a
     // property of the document rather than the site, and the bot-view sampling,
     // which refetches THIS url as ten identities (eight crawlers, two controls).
-    const disco = await originDiscovery(origin, new URL(finalUrl).hostname, env, { selfLens, board: opts.board, side: opts.side, signal: parentSignal });
+    const disco = await originDiscovery(origin, new URL(finalUrl).hostname, env, { board: opts.board, side: opts.side, signal: parentSignal });
     // Only a board can defer, and only compareLensTargets passes one. The page
     // phase is complete, so this returns exactly what a page-only scan returns,
     // with the reason on it: discovery was not measured in this invocation.
@@ -1603,35 +1603,6 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
       return out;
     }
     if (parentSignal?.aborted) return out;
-    const {
-      robots,
-      sitemap,
-      sitemapDeclared,
-      llms,
-      llmsFull,
-      aiTxt,
-      secTxt,
-      tdmrep,
-      agentCard,
-      openapi,
-      aiPlugin,
-      apiCatalog,
-      mcp,
-      nlweb,
-      webBotAuth,
-      openidConfig,
-      oauthServer,
-      oauthResource,
-      authMd,
-      mcpServerCard,
-      agentSkills,
-      ucp,
-      acp,
-      ap2,
-      agentsMd,
-      dnsAid,
-      ech,
-    } = disco;
 
     const [mdNego, botViews] = await span("lens.discovery.per_url", (s) => {
       s.setAttribute("lens.origin_host", safeHost(origin));
@@ -1679,35 +1650,35 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     );
     out.discovery = {
       origin,
-      robotsTxt: robots,
-      sitemapXml: sitemap,
-      sitemapDeclared,
-      llmsTxt: llms,
-      llmsFullTxt: llmsFull,
-      aiTxt,
-      securityTxt: secTxt,
+      robotsTxt: disco.robots,
+      sitemapXml: disco.sitemap,
+      sitemapDeclared: disco.sitemapDeclared,
+      llmsTxt: disco.llms,
+      llmsFullTxt: disco.llmsFull,
+      aiTxt: disco.aiTxt,
+      securityTxt: disco.secTxt,
       feeds,
-      dnsAid,
-      agentsMd,
-      webBotAuth,
-      oauthDiscovery: { openidConfiguration: openidConfig, oauthAuthorizationServer: oauthServer },
-      oauthProtectedResource: oauthResource,
-      authMd,
-      mcpServerCard,
-      agentSkills,
-      commerce: { ucp, acp, ap2 },
+      dnsAid: disco.dnsAid,
+      agentsMd: disco.agentsMd,
+      webBotAuth: disco.webBotAuth,
+      oauthDiscovery: { openidConfiguration: disco.openidConfig, oauthAuthorizationServer: disco.oauthServer },
+      oauthProtectedResource: disco.oauthResource,
+      authMd: disco.authMd,
+      mcpServerCard: disco.mcpServerCard,
+      agentSkills: disco.agentSkills,
+      commerce: { ucp: disco.ucp, acp: disco.acp, ap2: disco.ap2 },
     };
     // The transport-layer counterfactuals: what the wire carries (a shared
     // dictionary, so a repeat fetch is a delta) and what it hides (ECH, so the
     // destination name isn't in the clear). Both read off signals already gathered.
-    out.wire = { dictionary: lensDetectDictionary(headers), ech };
+    out.wire = { dictionary: lensDetectDictionary(headers), ech: disco.ech };
     out.ai = out.ai || {};
-    out.ai.llmsTxtPresent = llms.ok;
+    out.ai.llmsTxtPresent = disco.llms.ok;
     out.ai.directives = {
       metaRobots: out.structured?.meta?.robots || null,
       xRobotsTag: headers["x-robots-tag"] || null,
-      namesAiCrawlers: robots.ok
-        ? /GPTBot|ClaudeBot|Claude-Web|Google-Extended|CCBot|PerplexityBot|anthropic-ai|OAI-SearchBot|Bytespider|Amazonbot/i.test(robots.body || "")
+      namesAiCrawlers: disco.robots.ok
+        ? /GPTBot|ClaudeBot|Claude-Web|Google-Extended|CCBot|PerplexityBot|anthropic-ai|OAI-SearchBot|Bytespider|Amazonbot/i.test(disco.robots.body || "")
         : false,
     };
     out.terms = lensTerms({
@@ -1715,19 +1686,19 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
       status: res.status,
       headers,
       body,
-      robots,
-      tdmrep,
+      robots: disco.robots,
+      tdmrep: disco.tdmrep,
       metaRobots: out.structured?.meta?.robots || null,
     });
     out.agent = lensAgentDoors({
-      llmsTxt: llms,
+      llmsTxt: disco.llms,
       mdNego,
-      mcp,
-      nlweb,
-      agentCard,
-      openapi,
-      aiPlugin,
-      apiCatalog,
+      mcp: disco.mcp,
+      nlweb: disco.nlweb,
+      agentCard: disco.agentCard,
+      openapi: disco.openapi,
+      aiPlugin: disco.aiPlugin,
+      apiCatalog: disco.apiCatalog,
       webmcp: isHtml ? lensDetectWebmcp(body) : { found: false },
     });
     out.botViews = botViews;
@@ -1735,13 +1706,13 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // status and body, rather than from the page that prompted the fan-out.
     out.readiness = lensReadiness({
       headers,
-      robots,
-      sitemap,
-      sitemapDeclared,
+      robots: disco.robots,
+      sitemap: disco.sitemap,
+      sitemapDeclared: disco.sitemapDeclared,
       terms: out.terms,
       discovery: out.discovery,
       agent: out.agent,
-      openapi,
+      openapi: disco.openapi,
       botViews,
       // Always null on the initial scan, and that is the design rather than a
       // gap: this pass is 28 cheap HTTP probes, while execution evidence needs a
@@ -1773,7 +1744,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
       readiness: out.readiness,
       agent: out.agent,
       terms: out.terms,
-      openapi,
+      openapi: disco.openapi,
       botViews,
     });
   }
@@ -1798,65 +1769,56 @@ export async function originDiscovery(
   return runOriginDiscovery(origin, hostname, env, discoveryFanOut, opts);
 }
 
+type OriginProbe = (origin: string, hostname: string, env: any, signal?: AbortSignal) => Promise<any>;
+const file =
+  (path: string): OriginProbe =>
+  (origin, _hostname, env, signal) =>
+    lensProbe(origin + path, env, undefined, signal);
+
+// What one discovery pass asks an origin, by the name its answer is read under. A new
+// probe is one row, and at least one more of the 50 subrequests an invocation gets.
+// Past that cap whatever leaves last is refused. The DNS rows aren't signed, so they
+// leave first wherever they sit.
+const ORIGIN_PROBES = {
+  robots: file("/robots.txt"),
+  sitemap: file("/sitemap.xml"),
+  llms: file("/llms.txt"),
+  llmsFull: file("/llms-full.txt"),
+  aiTxt: file("/ai.txt"),
+  secTxt: file("/.well-known/security.txt"),
+  tdmrep: file("/.well-known/tdmrep.json"),
+  agentCard: file("/.well-known/agent-card.json"),
+  openapi: file("/openapi.json"),
+  aiPlugin: file("/.well-known/ai-plugin.json"),
+  apiCatalog: file("/.well-known/api-catalog"),
+  mcp: (origin, _hostname, env, signal) => lensProbeMcp(origin, env, signal),
+  nlweb: (origin, _hostname, env, signal) => lensProbeNlweb(origin, env, signal),
+  webBotAuth: file("/.well-known/http-message-signatures-directory"),
+  openidConfig: file("/.well-known/openid-configuration"),
+  oauthServer: file("/.well-known/oauth-authorization-server"),
+  oauthResource: file("/.well-known/oauth-protected-resource"),
+  authMd: file("/auth.md"),
+  mcpServerCard: file("/.well-known/mcp/server-card.json"),
+  agentSkills: file("/.well-known/agent-skills/index.json"),
+  ucp: file("/.well-known/ucp"),
+  acp: file("/.well-known/acp.json"),
+  ap2: file("/.well-known/ap2"),
+  agentsMd: (origin, _hostname, env, signal) => lensProbeAgentsMd(origin, env, signal),
+  dnsAid: (_origin, hostname, _env, signal) => lensProbeDnsAid(hostname, signal),
+  ech: (_origin, hostname, _env, signal) => lensProbeEch(hostname, signal),
+} satisfies Record<string, OriginProbe>;
+
+// Each probe answers in its own shape, so the values stay `any`.
+export type DiscoveryPayload = Record<keyof typeof ORIGIN_PROBES | "sitemapDeclared", any>;
+
 async function discoveryFanOut(origin, hostname, env, signal?: AbortSignal): Promise<DiscoveryPayload> {
   return span("lens.discovery", async (s) => {
     s.setAttribute("lens.origin_host", safeHost(origin));
     s.setAttribute("lens.discovery_cached", false);
-    const [
-      robots,
-      sitemap,
-      llms,
-      llmsFull,
-      aiTxt,
-      secTxt,
-      tdmrep,
-      agentCard,
-      openapi,
-      aiPlugin,
-      apiCatalog,
-      mcp,
-      nlweb,
-      webBotAuth,
-      openidConfig,
-      oauthServer,
-      oauthResource,
-      authMd,
-      mcpServerCard,
-      agentSkills,
-      ucp,
-      acp,
-      ap2,
-      agentsMd,
-      dnsAid,
-      ech,
-    ] = await Promise.all([
-      lensProbe(origin + "/robots.txt", env, undefined, signal),
-      lensProbe(origin + "/sitemap.xml", env, undefined, signal),
-      lensProbe(origin + "/llms.txt", env, undefined, signal),
-      lensProbe(origin + "/llms-full.txt", env, undefined, signal),
-      lensProbe(origin + "/ai.txt", env, undefined, signal),
-      lensProbe(origin + "/.well-known/security.txt", env, undefined, signal),
-      lensProbe(origin + "/.well-known/tdmrep.json", env, undefined, signal),
-      lensProbe(origin + "/.well-known/agent-card.json", env, undefined, signal),
-      lensProbe(origin + "/openapi.json", env, undefined, signal),
-      lensProbe(origin + "/.well-known/ai-plugin.json", env, undefined, signal),
-      lensProbe(origin + "/.well-known/api-catalog", env, undefined, signal),
-      lensProbeMcp(origin, env, signal),
-      lensProbeNlweb(origin, env, signal),
-      lensProbe(origin + "/.well-known/http-message-signatures-directory", env, undefined, signal),
-      lensProbe(origin + "/.well-known/openid-configuration", env, undefined, signal),
-      lensProbe(origin + "/.well-known/oauth-authorization-server", env, undefined, signal),
-      lensProbe(origin + "/.well-known/oauth-protected-resource", env, undefined, signal),
-      lensProbe(origin + "/auth.md", env, undefined, signal),
-      lensProbe(origin + "/.well-known/mcp/server-card.json", env, undefined, signal),
-      lensProbe(origin + "/.well-known/agent-skills/index.json", env, undefined, signal),
-      lensProbe(origin + "/.well-known/ucp", env, undefined, signal),
-      lensProbe(origin + "/.well-known/acp.json", env, undefined, signal),
-      lensProbe(origin + "/.well-known/ap2", env, undefined, signal),
-      lensProbeAgentsMd(origin, env, signal),
-      lensProbeDnsAid(hostname, signal),
-      lensProbeEch(hostname, signal),
-    ]);
+    const found: Record<keyof typeof ORIGIN_PROBES, any> = Object.fromEntries(
+      await Promise.all(Object.entries(ORIGIN_PROBES).map(async ([name, probe]) => [name, await probe(origin, hostname, env, signal)])),
+    );
+    const { robots, sitemap } = found;
     // ONE conditional follow-up, and only when the convention did not deliver:
     // robots.txt names where the sitemap actually is. Sequential because it
     // cannot be known until robots.txt has been read, and skipped entirely on
@@ -1880,35 +1842,7 @@ async function discoveryFanOut(origin, hostname, env, signal?: AbortSignal): Pro
         sitemapDeclared = probe;
       }
     }
-    return {
-      robots,
-      sitemap,
-      sitemapDeclared,
-      llms,
-      llmsFull,
-      aiTxt,
-      secTxt,
-      tdmrep,
-      agentCard,
-      openapi,
-      aiPlugin,
-      apiCatalog,
-      mcp,
-      nlweb,
-      webBotAuth,
-      openidConfig,
-      oauthServer,
-      oauthResource,
-      authMd,
-      mcpServerCard,
-      agentSkills,
-      ucp,
-      acp,
-      ap2,
-      agentsMd,
-      dnsAid,
-      ech,
-    };
+    return { ...found, sitemapDeclared };
   });
 }
 

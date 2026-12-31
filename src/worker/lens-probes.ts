@@ -8,6 +8,7 @@ import { readResponseCapped } from "./lib/crawl.ts";
 import { asRecord } from "./lib/parse.ts";
 import { subrequestLimitIn } from "./lib/budget.ts";
 import { VIEW_SAMPLE } from "./lens-walls.ts";
+import type { DiscoveryPayload } from "./lens.ts";
 
 // hostname only, never the full URL: a span attribute is the wrong place for a
 // third party's query string, which can carry their tokens and identifiers.
@@ -218,59 +219,6 @@ export function discoveryScope(origin, env) {
   return version ? { scope: version, cacheable: true } : { scope: null, cacheable: false };
 }
 
-// NB: selfLens is PASSED by the /lens scan path and read by nothing in here —
-// only opts.fresh is. Typing the bag is what surfaced it. Left in place rather
-// than deleted, because an ignored option is either a caller's leftover or a
-// scoping intent that was never wired, and those want different fixes.
-/**
- * The 27 doors one discovery pass knocks on, named once.
- *
- * This type exists because the two return paths below could not otherwise be
- * one type: the live path returns an object literal of these 27 fields, and the
- * cache path returns a spread of `hit.json()`. TypeScript unions those into a
- * shape carrying none of the fields, so the 27-way destructure in
- * lensInspect() read every door off a type that had no doors. That was
- * invisible while `span()` returned `any`; it is the same finding typing
- * queryBillableUsage's union produced in ledger.ts, one file over.
- *
- * PER-DOOR `any` IS DELIBERATE and adds no looseness that was not already
- * there. Each probe returns a genuinely different shape (a robots read carries
- * rules, a DNS-AID read carries SVCB records, a locked MCP door carries an auth
- * scheme), and pinning 27 of those is a much larger change than this one. What
- * the type buys today is the KEY SET, which is what the destructure needs and
- * what makes the door list greppable in one place instead of being spelled out
- * at three call sites that can drift apart.
- */
-export type DiscoveryPayload = {
-  robots: any;
-  sitemap: any;
-  sitemapDeclared: any;
-  llms: any;
-  llmsFull: any;
-  aiTxt: any;
-  secTxt: any;
-  tdmrep: any;
-  agentCard: any;
-  openapi: any;
-  aiPlugin: any;
-  apiCatalog: any;
-  mcp: any;
-  nlweb: any;
-  webBotAuth: any;
-  openidConfig: any;
-  oauthServer: any;
-  oauthResource: any;
-  authMd: any;
-  mcpServerCard: any;
-  agentSkills: any;
-  ucp: any;
-  acp: any;
-  ap2: any;
-  agentsMd: any;
-  dnsAid: any;
-  ech: any;
-};
-
 // ── one live discovery per invocation, when two scans share one ────────────
 // Workers Free allows 50 subrequests per invocation, and a cold discovery is 36
 // of them once its side's robots gate, page fetch, cache and Markdown probe are
@@ -297,11 +245,8 @@ export type DiscoveryBoard = ReturnType<typeof discoveryBoard>;
 
 export function discoveryBoard(sides: readonly string[]) {
   const reports = new Map<string, string | null>();
-  const runs = new Map<string, { promise: Promise<any>; resolve: (value: any) => void }>();
-  let decide: (modes: Map<string, DiscoveryMode>) => void = () => {};
-  const decided = new Promise<Map<string, DiscoveryMode>>((resolve) => {
-    decide = resolve;
-  });
+  const runs = new Map<string, PromiseWithResolvers<any>>();
+  const { promise: decided, resolve: decide } = Promise.withResolvers<Map<string, DiscoveryMode>>();
   const settle = () => {
     if (!sides.every((side) => reports.has(side))) return;
     const modes = new Map<string, DiscoveryMode>();
@@ -315,11 +260,7 @@ export function discoveryBoard(sides: readonly string[]) {
       if (liveKey === null) {
         liveKey = key;
         modes.set(side, "live");
-        let resolve: (value: any) => void = () => {};
-        const promise = new Promise((r) => {
-          resolve = r;
-        });
-        runs.set(key, { promise, resolve });
+        runs.set(key, Promise.withResolvers());
       } else {
         modes.set(side, key === liveKey ? "share" : "defer");
       }
@@ -352,7 +293,7 @@ export function discoveryBoard(sides: readonly string[]) {
 }
 
 export type OriginDiscovery = DiscoveryPayload & { cached: boolean; shared?: boolean; refused?: boolean };
-export type DiscoveryOpts = { fresh?: boolean; selfLens?: boolean; signal?: AbortSignal };
+export type DiscoveryOpts = { fresh?: boolean; signal?: AbortSignal };
 
 // Two signatures, because only a board can defer: every caller that passes no
 // board (doors.ts, the single scan) always gets a payload back, and the type
