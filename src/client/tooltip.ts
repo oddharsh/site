@@ -56,10 +56,9 @@ export function start(initial) {
     // Fuji EXIF format ("YYYY:MM:DD HH:MM:SS" from exiftool). output is the
     // site convention: MM-DD-YYYY, HH:MM.
     // EXIF capture time is a WALL CLOCK with no zone — `new Date()` would
-    // reinterpret it in the viewer's timezone and shift it. So we use
-    // Temporal.PlainDateTime (shows it exactly as recorded, everywhere), and
-    // even the no-Temporal fallback parses the parts directly rather than via
-    // Date. Upload timestamps ARE instants → shown in the viewer's local zone.
+    // reinterpret it in the viewer's timezone and shift it, so its parts print
+    // as recorded. Upload timestamps ARE instants → shown in the viewer's local
+    // zone, through Date for the reason nav.ts's clock gives.
     if (!raw) return "";
     const s = String(raw)
       .trim()
@@ -68,29 +67,9 @@ export function start(initial) {
     const p2 = (n) => String(n).padStart(2, "0");
     const isInstant = /[zZ]|[+-]\d{2}:?\d{2}$/.test(s);
     if (isInstant) {
-      try {
-        // Bare global, only typeof can ask.
-        // oxlint-disable-next-line no-restricted-syntax
-        if (typeof Temporal !== "undefined") {
-          const z = Temporal.Instant.from(s).toZonedDateTimeISO(Temporal.Now.timeZoneId());
-          return `${p2(z.month)}-${p2(z.day)}-${z.year}, ${p2(z.hour)}:${p2(z.minute)}`;
-        }
-      } catch (e) {
-        // A string Temporal rejects falls through to the Date parse below.
-      }
       const d = new Date(s);
       if (isNaN(d.getTime())) return "";
       return `${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()}, ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-    }
-    try {
-      // Bare global, only typeof can ask.
-      // oxlint-disable-next-line no-restricted-syntax
-      if (typeof Temporal !== "undefined") {
-        const t = Temporal.PlainDateTime.from(s);
-        return `${p2(t.month)}-${p2(t.day)}-${t.year}, ${p2(t.hour)}:${p2(t.minute)}`;
-      }
-    } catch (e) {
-      // A string Temporal rejects falls through to the Date parse below.
     }
     const m = s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     return m ? `${m[2]}-${m[3]}-${m[1]}, ${m[4]}:${m[5]}` : "";
