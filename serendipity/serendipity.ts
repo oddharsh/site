@@ -24,7 +24,7 @@ import { CACHE_EMPTY, CACHE_STATIC, mcpBatchRefusal, mcpCorsHeaders, mcpError, m
 import { previewToolRefusal } from "../src/worker/lib/preview.ts";
 import { attendeeScore } from "./attendees.ts";
 import { db, dashboardUpcoming, dashboardPast, dashboardCounts, queryEvent, queryEventAttendees, queryContributors, countContributors } from "./queries.ts";
-import { LIST_CAP, syncEvents, addEventsByLink } from "./luma.ts";
+import { LIST_CAP, cookieJar, syncEvents, addEventsByLink } from "./luma.ts";
 import { handleTag, extractCompanies, classifyRoles, handleBioPass, handleEnrich } from "./enrichment.ts";
 import { handleSyncDescriptions, handleSync, readSyncHealth, syncHealthLine } from "./sync.ts";
 import { MCP_TOOLS, mcpCallTool } from "./mcp-tools.ts";
@@ -674,7 +674,7 @@ async function handleCookies(form: FormData, d, uid) {
     ON CONFLICT(user_key) DO UPDATE SET cookies_json=excluded.cookies_json,luma_user_id=excluded.luma_user_id,label=COALESCE(?,user_cookies.label),updated_at=datetime('now')`,
     )
     .run(uid, parsed.cookiesJson, parsed.lumaUserId, label, label);
-  const r = await syncEvents(d, uid, parsed.cookiesJson);
+  const r = await syncEvents(d, uid, cookieJar(parsed.cookiesJson));
   if (r.error) return contributionRedirect("Saved, but the Luma sync failed: " + r.error);
   return contributionRedirect(`Synced ${r.synced} events. Thanks for contributing!`, true);
 }
