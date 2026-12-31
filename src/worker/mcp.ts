@@ -711,8 +711,11 @@ async function callTool(name, args, request, env, ctx): Promise<ToolOutcome> {
 export async function handleSiteMcp(request, env, ctx) {
   const cors = mcpCorsHeaders();
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  // Compact here and in the text blocks below, because a program or a model reads
+  // them. Indenting takes tools/list from 66,110 bytes to 145,696 and makes the text
+  // of 21 tool calls 30% longer (2026-12-26).
   const respond = (body, status = 200) =>
-    body === null ? new Response(null, { status, headers: cors }) : jsonResponse(body, status, { ...cors, "cache-control": "no-store" });
+    body === null ? new Response(null, { status, headers: cors }) : jsonResponse(body, status, { ...cors, "cache-control": "no-store" }, { pretty: false });
   if (request.method !== "POST") return respond({ error: "Use POST with JSON-RPC 2.0." }, 405);
 
   const capped = await cappedRequestBody(request);
@@ -765,7 +768,7 @@ export async function handleSiteMcp(request, env, ctx) {
         // the call itself succeeded, and the model is supposed to read the text.
         if (out?._error) return MCP.result(id, { content: [{ type: "text", text: out._error }], isError: true });
         if (out?._mcp) return MCP.result(id, { content: out._mcp.content, structuredContent: out._mcp.structured });
-        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: out });
+        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out) }], structuredContent: out });
       }
       return mcpError(id, -32601, `Method not found: ${msg.method}`);
     } catch (error) {

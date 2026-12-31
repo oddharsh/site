@@ -86,6 +86,7 @@ test("lookup_handles matches without case or @, keeps request order and reports 
   );
   const result = await call(db, ["jane_doe", "https://x.com/ACMEHQ", "@acmehq", "nobody", "not a handle"]);
   const body = result.structuredContent;
+  assert.equal(result.content[0].text, JSON.stringify(body), "the text block is the same result, compact");
   assert.equal(body.requested, 5);
   assert.equal(body.matched, 2);
   assert.deepEqual(body.invalid, ["not a handle"]);

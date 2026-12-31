@@ -107,7 +107,7 @@ test("each hosted tool's structuredContent satisfies its outputSchema and matche
   const checked = new Set<string>();
   const check = (name: string, result) => {
     assert.deepEqual(schemaViolations(schemaOf(name), result.structuredContent), [], `${name} returned a shape its outputSchema doesn't describe`);
-    assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent, `${name}'s text content is its structuredContent`);
+    assert.equal(result.content[0].text, JSON.stringify(result.structuredContent), `${name}'s text content is its structuredContent, compact`);
     checked.add(name);
   };
 

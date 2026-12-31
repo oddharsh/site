@@ -216,9 +216,7 @@ function imageReceipt(input: ImageInput, info, output: TransformedImage | null) 
 function mcpOutput(receipt, images: TransformedImage[] = []) {
   // MCP content is a union of block shapes; without the annotation the array
   // infers as text-only off its first element and refuses the image blocks.
-  const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [
-    { type: "text", text: JSON.stringify(receipt, null, 2) },
-  ];
+  const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [{ type: "text", text: JSON.stringify(receipt) }];
   for (const image of images) content.push({ type: "image", data: image.bytes.toBase64(), mimeType: image.mime });
   return { _mcp: { structured: receipt, content } };
 }
