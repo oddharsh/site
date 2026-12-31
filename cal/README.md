@@ -47,7 +47,7 @@ misses, so these tests do not exercise the slot list's edge-cache hit path.
 
 `ICAL_URL`, `RESEND_API_KEY`, and `SIGNING_SECRET` belong to the root Worker.
 Resend must verify the sending domain and allow the configured `HOST_EMAIL`.
-Use the [secret rotation runbook](../docs/MAINTENANCE.md#rotate-cals-calendar-or-approval-secret)
+Use the [secret rotation runbook](../.claude/skills/rotate-secret/SKILL.md)
 for calendar changes, signing-key rotation, and the optional work-calendar redirect.
 Use the [site release path](../docs/MAINTENANCE.md#cicd-release-path) to deploy.
 

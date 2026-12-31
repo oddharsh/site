@@ -138,7 +138,7 @@ export async function handleHit(request, env, ctx, url = new URL(request.url)) {
   // seconds (lowered from 60 on 2026-01-30), so 60 is a choice rather than the
   // minimum.
   if (url.searchParams.has("n")) {
-    let n = null;
+    let n: number | null = null;
     try {
       const v = env.RN_KV && (await env.RN_KV.get(COUNT_KEY, { cacheTtl: MIRROR_TTL }));
       if (v != null) n = Number(v);

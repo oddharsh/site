@@ -67,7 +67,8 @@ export async function sendApprovalRequest(env, booking, approveUrl, declineUrl, 
 }
 
 // What happened to a confirmed booking, which decides both mails.
-export type BookingChange = "confirmed" | "updated" | "cancelled";
+// `updated` is a new spot at the same time; `moved` is a new time.
+export type BookingChange = "confirmed" | "updated" | "moved" | "cancelled";
 
 const firstName = (name: string) => name.split(" ")[0] || name;
 
@@ -105,10 +106,10 @@ export async function guestMail(env, booking, change: BookingChange) {
     }</p>
     <p>see you soon.<br>${esc(env.HOST_NAME)}</p>
   `
-      : change === "updated"
+      : change === "updated" || change === "moved"
         ? `
     <p>hi ${esc(first)},</p>
-    <p>small update: <strong>${esc(when)}</strong> is unchanged, and the spot is
+    <p>small update: ${change === "moved" ? `the coffee moved to <strong>${esc(when)}</strong>` : `<strong>${esc(when)}</strong> is unchanged`}, and the spot is
        <strong>${esc(booking.location || "still to come")}</strong>.</p>
     <p>your calendar entry should update itself from the attachment. no need to
        re-accept.</p>
@@ -176,7 +177,7 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
       above does not.
     </p>`;
   const html = `
-    <p><strong>${esc(name)}</strong> &lt;${esc(email)}&gt;${change === "updated" ? ", updated" : ""}.</p>
+    <p><strong>${esc(name)}</strong> &lt;${esc(email)}&gt;${change === "updated" || change === "moved" ? `, ${change}` : ""}.</p>
     <p><strong>when:</strong> ${esc(when)}<br>
        <strong>where:</strong> ${esc(location || "still to set")}</p>
     <blockquote style="border-left:3px solid #888;padding-left:.8em;margin-left:0;color:#333">
@@ -193,7 +194,7 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
         : `<p>the attached .ics adds this to your calendar as <em>your</em> event:
            you can move it, rename it or invite someone else, and none of that
            touches what ${esc(first)} is holding.
-           ${change === "updated" ? "adding it again updates the entry in place." : ""}</p>`
+           ${change === "updated" || change === "moved" ? "adding it again updates the entry in place." : ""}</p>`
     }
     ${manage}
   `;
@@ -236,6 +237,7 @@ export async function sendDecline(env, booking) {
 export async function resendSend(env, payload) {
   const r = await fetch(RESEND_API, {
     method: "POST",
+    redirect: "error",
     headers: {
       "authorization": `Bearer ${env.RESEND_API_KEY}`,
       "content-type": "application/json",
@@ -331,19 +333,20 @@ function buildICS(env, booking, { audience = "guest", cancel = false } = {}) {
   // for our short events this isn't usually triggered, but fold defensively.
   return lines.flatMap(foldLine).join("\r\n");
 }
+const ENCODER = new TextEncoder();
+
 // fold to ≤75 OCTETS (not chars), and never split a code point — a topic with
 // an emoji (☕) or accented name shouldn't be cut mid-character, which would
 // corrupt it once the whole ICS is UTF-8 encoded for the attachment.
 function foldLine(line) {
-  const enc = new TextEncoder();
-  if (enc.encode(line).length <= 75) return [line];
+  if (ENCODER.encode(line).length <= 75) return [line];
   const out: string[] = [];
   let cur = "",
     curBytes = 0,
     first = true;
   for (const ch of line) {
     // iterate by code point, not UTF-16 unit
-    const chBytes = enc.encode(ch).length;
+    const chBytes = ENCODER.encode(ch).length;
     const limit = first ? 75 : 74; // continuation lines lead with a space (1 octet)
     if (curBytes + chBytes > limit) {
       out.push(first ? cur : " " + cur);
@@ -363,7 +366,7 @@ function foldLine(line) {
 // guestMail throw — and since it runs in ctx.waitUntil, the confirmation email
 // would silently never send.
 function utf8ToBase64(str) {
-  return new TextEncoder().encode(str).toBase64();
+  return ENCODER.encode(str).toBase64();
 }
 function escICS(s) {
   return String(s)

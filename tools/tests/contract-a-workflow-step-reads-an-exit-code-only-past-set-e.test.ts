@@ -70,10 +70,10 @@ test("the scanner flags a `$?` read under -e and passes the two spellings that k
 test("every workflow step that reads an exit code has turned -e off first", () => {
   const files = repoFiles([".github/workflows/*.yml", ".github/actions/*/action.yml"]);
   const steps = files.flatMap((rel) => runSteps(rel).map((step) => ({ rel, step })));
-  // FLOOR: a parser that found no steps would pass. On 2026-12-07 the tree held
-  // 13 steps that read `$?`, in 9 workflows.
+  // FLOOR: a parser that found no steps would pass. On 2026-12-26, after the
+  // wrangler legs left, the tree held 10 steps that read `$?`.
   const reading = steps.filter(({ step }) => step.run?.includes("$?"));
-  assert.ok(reading.length >= 13, `found only ${reading.length} steps reading $?; the scanner is broken`);
+  assert.ok(reading.length >= 10, `found only ${reading.length} steps reading $?; the scanner is broken`);
 
   const lost = steps.flatMap(({ rel, step }) => exitCodesLostToSetE(step.run ?? "").map((line) => `${rel} (${step.name ?? "unnamed step"}): ${line}`));
   assert.deepEqual(lost, [], `-e exits before these lines run; wrap the command in \`set +e\` / \`set -e\`:\n  ${lost.join("\n  ")}`);

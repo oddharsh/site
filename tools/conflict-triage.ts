@@ -51,7 +51,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync, execFileSync } from "node:child_process";
-import { asRecord, asText } from "../src/worker/lib/parse.ts";
+import { asList, asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 
 // ── grades ────────────────────────────────────────────────────────────────────
 
@@ -281,11 +281,34 @@ type Derivation = { id: string; outputs?: string[]; inputs?: { paths?: string[] 
 function derivations(base: string): Derivation[] {
   const text = gitTry(["show", `${base}:config/derivations.json`]);
   if (!text) return [];
+  let json: unknown;
   try {
-    return (JSON.parse(text) as { derivations?: Derivation[] }).derivations ?? [];
+    json = JSON.parse(text);
   } catch {
     return [];
   }
+  const where = `${base}:config/derivations.json`;
+  const texts = (value: unknown, at: string): string[] | undefined => {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value)) throw new Error(`${where}: ${at} must be a list of paths`);
+    return value.map((item, i) => asText(item) ?? fail(`${where}: ${at}[${i}] must be a non-empty string`));
+  };
+  return asList(asRecord(json)?.derivations).map((item, i) => {
+    const d = asRecord(item) ?? fail(`${where}: derivations[${i}] must be an object`);
+    const derivation: Derivation = { id: asText(d.id) ?? fail(`${where}: derivations[${i}].id must be a non-empty string`) };
+    const outputs = texts(d.outputs, `derivations[${i}].outputs`);
+    if (outputs) derivation.outputs = outputs;
+    const paths = texts(asRecord(d.inputs)?.paths, `derivations[${i}].inputs.paths`);
+    if (paths) derivation.inputs = { paths };
+    else if (d.inputs !== undefined) derivation.inputs = {};
+    const regenerate = asText(d.regenerate);
+    if (regenerate !== null) derivation.regenerate = regenerate;
+    return derivation;
+  });
+}
+
+function fail(message: string): never {
+  throw new Error(message);
 }
 
 const under = (path: string, root: string) => path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
@@ -358,8 +381,10 @@ export function parseHunks(text: string): Hunk[] {
       });
       state = "out";
     } else if (state === "main") main.push(line);
-    else if (state === "base") (base as string[]).push(line);
-    else if (state === "pr") pr.push(line);
+    else if (state === "base") {
+      if (base === null) throw new Error("conflict-triage: a base line arrived before its ||||||| marker opened the base");
+      base.push(line);
+    } else if (state === "pr") pr.push(line);
   });
   return hunks;
 }
@@ -487,11 +512,44 @@ export function triage(base: string, head: string, label: string, opts: { mergeB
 
 type PrMeta = { number: number; title: string; url: string; headRefName: string; headRefOid: string; baseRefName: string; mergeable: string };
 
+/** One pull request as REST's `GET /repos/{owner}/{repo}/pulls/{n}` returns it.
+ *  REST, not `gh pr view`: that goes through GraphQL, which Claude Code cloud
+ *  sessions refuse with a 403, so every PR target exited 2 there (2026-12-26).
+ *  REST's `mergeable` is true, false or null (not computed yet); it maps onto
+ *  the GraphQL names the rest of this file compares against. */
+export function parsePrMeta(json: unknown, where: string): PrMeta {
+  const pr = asRecord(json) ?? fail(`${where} must be an object`);
+  const head = asRecord(pr.head) ?? fail(`${where}.head must be an object`);
+  const base = asRecord(pr.base) ?? fail(`${where}.base must be an object`);
+  const text = (from: Record<string, unknown>, key: string, at: string) =>
+    asText(from[key]) ?? fail(`${where}.${at} must be a non-empty string, got ${JSON.stringify(from[key])}`);
+  const mergeable =
+    pr.mergeable === true
+      ? "MERGEABLE"
+      : pr.mergeable === false
+        ? "CONFLICTING"
+        : pr.mergeable === null
+          ? "UNKNOWN"
+          : fail(`${where}.mergeable must be true, false or null, got ${JSON.stringify(pr.mergeable)}`);
+  return {
+    number: asNumber(pr.number) ?? fail(`${where}.number must be a number, got ${JSON.stringify(pr.number)}`),
+    title: text(pr, "title", "title"),
+    url: text(pr, "html_url", "html_url"),
+    headRefName: text(head, "ref", "head.ref"),
+    headRefOid: text(head, "sha", "head.sha"),
+    baseRefName: text(base, "ref", "base.ref"),
+    mergeable,
+  };
+}
+
 function gh(args: string[]): string {
   return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-const PR_FIELDS = "number,title,url,headRefName,headRefOid,baseRefName,mergeable";
+/** `{owner}/{repo}` is gh's own placeholder, filled from this checkout's remote. */
+function fetchPr(n: number | string): PrMeta {
+  return parsePrMeta(JSON.parse(gh(["api", `repos/{owner}/{repo}/pulls/${n}`])), `pulls/${n}`);
+}
 
 function triagePr(meta: PrMeta): Report {
   git(["fetch", "-q", "origin", meta.baseRefName, `pull/${meta.number}/head`]);
@@ -719,11 +777,14 @@ function main() {
 
   let reports: Report[];
   if (args.includes("--all")) {
-    const open = JSON.parse(gh(["pr", "list", "--state", "open", "--limit", "100", "--json", PR_FIELDS])) as PrMeta[];
+    // The list endpoint omits `mergeable`, so each PR is read on its own.
+    const open = asList(JSON.parse(gh(["api", "repos/{owner}/{repo}/pulls?state=open&per_page=100"]))).map((pr, i) =>
+      fetchPr(asNumber(asRecord(pr)?.number) ?? fail(`pulls?state=open [${i}].number must be a number`)),
+    );
     reports = open.map(triagePr).filter((r) => r.files.length > 0);
     if (format === "text" && reports.length === 0) console.log(`conflicts: none of ${open.length} open PRs conflict with their base.`);
   } else if (prArg) {
-    const meta = JSON.parse(gh(["pr", "view", prArg.replace("#", ""), "--json", PR_FIELDS])) as PrMeta;
+    const meta = fetchPr(prArg.replace("#", ""));
     reports = [triagePr(meta)];
   } else if (args.includes("--in-progress")) {
     const op = inProgress();

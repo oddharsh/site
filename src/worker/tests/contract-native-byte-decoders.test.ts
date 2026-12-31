@@ -44,7 +44,7 @@ test("Available-Dictionary selects the delta named by the digest's full 32 bytes
   const offer = (bytes) =>
     staticPageAt(
       new Request("https://aadhar.sh/lwe/drivers", {
-        headers: { "available-dictionary": `:${Buffer.from(bytes).toString("base64")}:` },
+        headers: { "accept-encoding": "br, dcz", "available-dictionary": `:${Buffer.from(bytes).toString("base64")}:` },
       }),
       env,
     );

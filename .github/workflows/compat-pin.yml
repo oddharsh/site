@@ -1,8 +1,8 @@
 name: Compatibility date pin
 
 # Keeps every Worker's `compatibilityDate` current with the pinned `workerd`
-# release, the same way deps-pin.yml owns npm pins and wrangler-pin.yml owns
-# wrangler. Dependabot has no ecosystem for Cloudflare Worker compatibility
+# release, the same way deps-pin.yml owns npm pins and bun-pin.yml owns
+# bun. Dependabot has no ecosystem for Cloudflare Worker compatibility
 # dates; this job checks weekly whether the pinned workerd supports a newer
 # compatibility date than any Worker config declares and opens one PR when it
 # does. `validate` on the PR runs `types:gen`, `typecheck`, `lint`,

@@ -37,6 +37,7 @@
 import { chromium } from "playwright-core";
 import type { Page } from "playwright-core";
 import { readFileSync } from "node:fs";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { diffCatalog, expectedCatalog, lensPageToolNames } from "./lib/webmcp-catalog.ts";
 
@@ -59,7 +60,11 @@ async function siteTools(): Promise<string[]> {
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
   });
   const payload = await response.json();
-  return ((payload?.result?.tools ?? []) as Array<{ name: string }>).map((t) => t.name);
+  return asList(asRecord(asRecord(payload)?.result)?.tools).map((tool, i) => {
+    const name = asText(asRecord(tool)?.name);
+    if (name === null) throw new Error(`${ORIGIN}/mcp tools/list: result.tools[${i}].name must be a non-empty string, got ${JSON.stringify(tool)}`);
+    return name;
+  });
 }
 
 async function liveCatalog(page: Page): Promise<string[]> {

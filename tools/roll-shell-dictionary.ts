@@ -435,8 +435,9 @@ else {
 // shell reference. Each re-mint cost every returning visitor a 17 KB fetch for a
 // dictionary measured 0.1 point better than the one they held (2026-09-02). So the
 // build ships the COMMITTED dictionary while it is within FAMILY_DRIFT of the fresh
-// one, and this half is what commits it. Exactly one file lives here; there is no
-// KEEP, because a page advertises exactly one family dictionary at a time.
+// one, and this half is what commits it. Exactly one file lives here, because a page
+// advertises exactly one family dictionary at a time, plus the one it replaced in
+// previous/, which the build ships the new one as a delta against.
 //
 // The rule, in order:
 //   1. The committed dictionary is within drift of the fresh one: leave it alone.

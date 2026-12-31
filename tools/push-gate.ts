@@ -27,6 +27,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseHookInput } from "./lib/hook-input.ts";
 
 export const GATES = ["format:check", "typecheck", "pages:check", "derive:check", "lint"];
 
@@ -147,7 +148,7 @@ export function remember(file: string, key: string) {
 
 if (import.meta.main) {
   try {
-    const input = JSON.parse(readFileSync(0, "utf8")) as { cwd?: string; tool_input?: { command?: string } };
+    const input = parseHookInput(JSON.parse(readFileSync(0, "utf8")));
     const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
     const command = input.tool_input?.command ?? "";
     const dir = pushDir(command, input.cwd ?? root);

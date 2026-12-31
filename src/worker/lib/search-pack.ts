@@ -72,9 +72,12 @@ export function canon(text: string): string {
 
 const pad4 = (n: number) => (n + 3) & ~3;
 
+const ENCODER = new TextEncoder();
+// ignoreBOM keeps a body's leading U+FEFF, which the JSON keeps too.
+const DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
 /** The pack for `index`. */
 export function packSearchIndex(index: SearchIndexFile): Uint8Array<ArrayBuffer> {
-  const encoder = new TextEncoder();
   const stride = Math.ceil(index.records.length / 32);
   const ids = new Map<string, number>();
   const pages: number[] = [];
@@ -90,11 +93,11 @@ export function packSearchIndex(index: SearchIndexFile): Uint8Array<ArrayBuffer>
       }
       pages[id * stride + (at >> 5)] |= 1 << (at & 31);
     }
-    return encoder.encode(record.text);
+    return ENCODER.encode(record.text);
   });
-  const header = encoder.encode(JSON.stringify({ ...index, records: index.records.map((record, at) => ({ ...record, text: bodies[at].length })) }));
+  const header = ENCODER.encode(JSON.stringify({ ...index, records: index.records.map((record, at) => ({ ...record, text: bodies[at].length })) }));
   const words = [...ids.keys()];
-  const vocab = encoder.encode(words.map((word) => `${word}\n`).join(""));
+  const vocab = ENCODER.encode(words.map((word) => `${word}\n`).join(""));
   const starts = new Uint32Array(words.length + 1);
   for (let i = 0; i < words.length; i++) starts[i + 1] = starts[i] + words[i].length + 1;
   const bodyBytes = bodies.reduce((sum, body) => sum + body.length, 0);
@@ -123,16 +126,14 @@ export function unpackSearchIndex(buffer: ArrayBuffer): SearchPack {
   if (buffer.byteLength < 20) throw new Error(`search pack: ${buffer.byteLength} bytes is shorter than its counts`);
   const [magic, headerBytes, vocabBytes, wordCount, recordCount] = new Uint32Array(buffer, 0, 5);
   if (magic !== MAGIC) throw new Error("search pack: wrong magic number");
-  // ignoreBOM keeps a body's leading U+FEFF, which the JSON keeps too.
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const bytes = new Uint8Array(buffer);
   let at = 20;
-  const index = JSON.parse(decoder.decode(bytes.subarray(at, at + headerBytes)));
+  const index = JSON.parse(DECODER.decode(bytes.subarray(at, at + headerBytes)));
   if (!index || !Array.isArray(index.records) || index.records.length !== recordCount) {
     throw new Error("search pack: header has no records, or not as many as counted");
   }
   at += pad4(headerBytes);
-  const vocab = decoder.decode(bytes.subarray(at, at + vocabBytes));
+  const vocab = DECODER.decode(bytes.subarray(at, at + vocabBytes));
   at += pad4(vocabBytes);
   const stride = Math.ceil(recordCount / 32);
   if (at + (wordCount + 1 + wordCount * stride) * 4 > buffer.byteLength) throw new Error("search pack: word tables run past the end");
@@ -157,7 +158,7 @@ export function unpackSearchIndex(buffer: ArrayBuffer): SearchPack {
           enumerable: true,
           configurable: true,
           get() {
-            const text = decoder.decode(body);
+            const text = DECODER.decode(body);
             Object.defineProperty(this, "text", { value: text, enumerable: true, configurable: true, writable: true });
             return text;
           },

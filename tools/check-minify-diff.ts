@@ -5,7 +5,7 @@
 //   bun tools/check-minify-diff.ts record <dir> --mutate nav:3   # same, with planted bug 3 in /a/nav.*.js
 //   bun tools/check-minify-diff.ts diff <dirA> <dirB> [<dirA2> ...]   # each dirA2: another record of A, a noise control
 //   bun tools/check-minify-diff.ts diff <dirA> <dirB> <dirA2> --again <dirB2>   # dirB2: another record of B, its noise control
-//   bun tools/check-minify-diff.ts catch serendipity:3 --only /serendipity --build   # must see that planted bug
+//   bun tools/check-minify-diff.ts catch 'serendipity:===`week`?' --only /serendipity --build   # must see that comparison flipped
 //   bun tools/check-minify-diff.ts outbound           # re-record the Worker fetches the walk replays
 //
 // `record` boots the Worker on whatever .build holds, opens every manifest page
@@ -187,7 +187,17 @@ const MUTATIONS: Array<[RegExp, (m: string) => string]> = [
   [/&&/g, () => "||"],
   [/"([a-z])/g, (m) => `"Z${m.slice(2)}`],
 ];
-const mutate = (body: string, k: number): string => {
+// A number picks a site by its order in the file, which a minifier bump can
+// move: oxc-minify 0.164.0 inlined a helper and serendipity:3 went from the
+// weekend chip to a Sunday check no fixture depends on (2026-12-26). Text
+// names its own `===`, and throws unless the file holds that text once.
+const mutate = (body: string, which: string): string => {
+  if (!/^\d+$/.test(which)) {
+    const sites = body.split(which).length - 1;
+    if (sites !== 1 || !which.includes("===")) throw new Error(`--mutate: ${which} must hold a === and match once, matched ${sites} times`);
+    return body.replace(which, () => which.replace("===", "!=="));
+  }
+  const k = Number(which);
   const [re, fn] = MUTATIONS[k % MUTATIONS.length];
   const hits = [...body.matchAll(re)];
   if (hits.length === 0) throw new Error(`--mutate: no site for mutation ${k}`);
@@ -220,10 +230,10 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
     // names, and live Wikipedia loaded 4 more requests in 1 of 5 records.
     if (!req.url().startsWith(base)) return route.abort();
     if (mutant) {
-      const [stem, k] = mutant.split(":");
+      const [stem, which] = mutant.split(/:(.*)/s);
       if (new RegExp(`/a/${stem}\\.[0-9a-f]{8}\\.js$`).test(req.url())) {
         const res = await route.fetch();
-        return route.fulfill({ response: res, body: mutate(await res.text(), Number(k)) });
+        return route.fulfill({ response: res, body: mutate(await res.text(), which) });
       }
     }
     return route.continue();
@@ -277,14 +287,15 @@ async function walk(ctx: BrowserContext, base: string, path: string, mutant: str
         const state = [...document.querySelectorAll("input, textarea, select")].map((el) =>
           el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")
             ? `<!--control ${el.checked}-->`
-            : `<!--control ${JSON.stringify((el as HTMLInputElement).value)}-->`,
+            : `<!--control ${JSON.stringify(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement ? el.value : "")}-->`,
         );
         // Islands append to <head> in whatever order they start: quiz.ts's
         // sheet and lwe/ask.ts's style swapped places in 4 of 74 pages across 3
         // records of one build on 2026-12-05. That order is the browser's
         // scheduling, never the minifier's, so head children serialize sorted, on a
         // clone. A cascade that depends on it still shows in --classes' computed styles.
-        const root = document.documentElement.cloneNode(true) as HTMLElement;
+        const root = document.documentElement.cloneNode(true);
+        if (!(root instanceof HTMLElement)) throw new Error("check-minify-diff: cloning the document element gave no element");
         const head = root.querySelector("head");
         if (head) head.append(...[...head.children].sort((a, b) => a.outerHTML.localeCompare(b.outerHTML)));
         return root.outerHTML + state.join("");
@@ -562,7 +573,9 @@ async function captureOutbound() {
     writeFileSync(OUTBOUND, "{}\n");
     const seen = await withSite("capture", async (base) => {
       await sweep(base, VISITS, undefined, scratch);
-      return (await (await fetch(`${base}/__minify-diff/outbound`)).json()) as { [key: string]: unknown };
+      const outbound = asRecord(await (await fetch(`${base}/__minify-diff/outbound`)).json());
+      if (!outbound) throw new Error("check-minify-diff: /__minify-diff/outbound did not answer with a JSON object");
+      return outbound;
     });
     const kept = Object.keys(seen)
       .filter((key) => hosts.has(new URL(key.slice(key.indexOf(" ") + 1)).host))
@@ -585,7 +598,7 @@ const classMapText = (): string | null => {
   try {
     return readFileSync(".build/class-names.json", "utf8");
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
     throw e;
   }
 };
@@ -594,7 +607,7 @@ const readMeta = (dir: string): RecordMeta | null => {
   try {
     return JSON.parse(readFileSync(join(dir, RECORD_META), "utf8"));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (e instanceof Error && "code" in e && e.code === "ENOENT") return null;
     throw e;
   }
 };
@@ -626,7 +639,8 @@ function diff(a: string, b: string, controls: string[], repeats: string[] = []):
   // diffs against those pages of a full record.
   const files = readdirSync(b).filter((f) => f.endsWith(".json"));
   for (const f of files) {
-    const rb = read(b, f)!;
+    const rb = read(b, f);
+    if (rb === null) throw new Error(`${b}/${f} is not readable JSON, though readdir listed it`);
     const ra = read(a, f);
     const rcs = controls.map((c) => read(c, f));
     const rrs = repeats.map((r) => read(r, f));
@@ -636,8 +650,8 @@ function diff(a: string, b: string, controls: string[], repeats: string[] = []):
       dirty++;
       continue;
     }
-    const others = rcs as Record[];
-    const again = rrs as Record[];
+    const others = rcs.filter((r): r is Record => r !== null);
+    const again = rrs.filter((r): r is Record => r !== null);
     const problems: string[] = [];
     const steps = Math.max(ra.steps.length, rb.steps.length);
     for (let i = 0; i < steps; i++) {
@@ -755,6 +769,6 @@ else if (verb === "catch" && dirA) process.exit((await catchMutant(dirA)) ? 0 : 
 else if (verb === "outbound") await captureOutbound();
 else
   throw new Error(
-    "usage: record <dir> [--only a,b] [--mutate stem:k] | diff <dirA> <dirB> [<dirA2> ...] [--again <dirB2>] | catch <stem:k> --only <page> [--build] | outbound",
+    "usage: record <dir> [--only a,b] [--mutate stem:k] | diff <dirA> <dirB> [<dirA2> ...] [--again <dirB2>] | catch <stem:k|stem:text> --only <page> [--build] | outbound",
   );
 process.exit(0);

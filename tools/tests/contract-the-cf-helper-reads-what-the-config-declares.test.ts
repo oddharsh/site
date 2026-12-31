@@ -1,6 +1,6 @@
 // ── tools/lib/cf.ts names the same resources the site config does ───────────
 import { ROOT, assert, readFile, readdir, test } from "./contract-shared.ts";
-import { CF_ACCOUNT, CF_ENTRY, D1, installedCfCommand } from "../lib/cf.ts";
+import { CF_ACCOUNT, CF_ENTRY, D1, cfCalls, installedCfCommand } from "../lib/cf.ts";
 
 // `cf d1 query` takes a database id where wrangler took the name, so the helper
 // carries the ids. They are copies of cloudflare.config.ts's bindings, and a
@@ -19,11 +19,30 @@ test("every D1 id the cf helper names is the one cloudflare.config.ts binds", as
   }
 });
 
-test("cf runs the root's exact, lockfile-pinned CLI under node", async () => {
+// Gotcha 38: `workers check` exits 0 under bun having profiled an idle Worker,
+// and a dry run's gzip size feeds perf-history, so those two stay on node.
+test("cf runs the root's exact, lockfile-pinned CLI under bun, and its two measurements under node", async () => {
   const manifest = JSON.parse(await readFile(new URL("package.json", ROOT), "utf8"));
   assert.match(manifest.devDependencies.cf, /^\d+\.\d+\.\d+(-[a-z]+\.\d+)?$/);
   const [cmd, argv] = installedCfCommand(["schema", "builds", "workers", "get"]);
-  assert.equal(cmd, process.versions.bun ? "node" : process.execPath);
+  const bun = process.versions.bun ? process.execPath : "bun";
+  const node = process.versions.bun ? "node" : process.execPath;
+  assert.equal(cmd, bun);
+  for (const args of [
+    ["deploy", "--prebuilt", "--provision=false"],
+    ["workers", "versions", "create", "--prebuilt"],
+    ["workers", "versions", "check"],
+  ]) {
+    assert.equal(installedCfCommand(args)[0], bun, args.join(" "));
+  }
+  for (const args of [
+    ["workers", "check", "--prebuilt"],
+    ["--quiet", "workers", "check"],
+    ["workers", "versions", "create", "--prebuilt", "--dry-run"],
+  ]) {
+    assert.equal(installedCfCommand(args)[0], node, args.join(" "));
+  }
+  assert.equal(installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"], { runtime: "bun" })[0], bun);
   assert.equal(CF_ENTRY, new URL("node_modules/cf/bin/cf", ROOT).pathname);
   assert.deepEqual(argv, [CF_ENTRY, "schema", "builds", "workers", "get"]);
 });
@@ -32,19 +51,6 @@ test("cf runs the root's exact, lockfile-pinned CLI under node", async () => {
 // account tools called on beta.12, and a workstation tool finds out only when
 // somebody runs it. cf publishes its command tree as JSON, so a cf bump that
 // breaks a caller fails here instead.
-type CfCall = { path: string; flags: string[] };
-
-/** Every cf call written as an array literal: its leading words and its flags. */
-function cfCalls(source: string): CfCall[] {
-  return [...source.matchAll(/\b(?:cf|cfOrDie|installedCfCommand)\(\[((?:\s*"[a-z0-9-]+",?)+)([^\n]*)/g)].map(([, head, rest]) => {
-    const words = [...head.matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
-    const firstFlag = words.findIndex((w) => w.startsWith("--"));
-    const path = firstFlag === -1 ? words : words.slice(0, firstFlag);
-    const flags = [...(head + rest).matchAll(/"--([a-z0-9-]+)(?:=[^"]*)?"/g)].map((m) => m[1]);
-    return { path: path.join(" "), flags };
-  });
-}
-
 test("the cf call matcher reads the shapes tools use", () => {
   assert.deepEqual(cfCalls(`await cf(["d1", "query", databaseId, "--sql", sql]);`), [{ path: "d1 query", flags: ["sql"] }]);
   assert.deepEqual(cfCalls(`...installedCfCommand(["workers", "types", "--include-runtime=false"])`), [{ path: "workers types", flags: ["include-runtime"] }]);

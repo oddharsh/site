@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { DECODE, beats, searchDistance, stripJpegExif, stripPng } from "./hif-archive.ts";
 import type { Score } from "./hif-archive.ts";
 import { PHOTO_SOURCE_DIR } from "./photo-inputs.ts";
+import { numberAt, recordAt } from "./lib/fields.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ZENC = path.join(HERE, "zenc/target/release/zenc");
@@ -73,7 +74,11 @@ sh(["cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", pat
 sh(["cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", path.join(JIXEL, "Cargo.toml")]);
 const ENC = path.join(JIXEL, "target/release/jixel-enc");
 const BIN = path.join(METRICS, "target/release/photo-metrics");
-const ours = (ref: string, img: string): Score => JSON.parse(sh([BIN, ref, img])) as Score;
+const ours = (ref: string, img: string): Score => {
+  const where = `photo-metrics scores for ${img}`;
+  const rec = recordAt(JSON.parse(sh([BIN, ref, img])), where);
+  return { s2: numberAt(rec, "s2", where), ba3: numberAt(rec, "ba3", where) };
+};
 
 const hifs = fs
   .readdirSync(SRC)

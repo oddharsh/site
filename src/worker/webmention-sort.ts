@@ -39,7 +39,12 @@
 
 import { runClef } from "./lib/clef.ts";
 import type { ClefEnv, ClefModel } from "./lib/clef.ts";
+import { asRecord } from "./lib/parse.ts";
 
+// "clef-2" loses here. On the same 20 pages, 2026-12-27: 3-way 16/20 against
+// Clef's 18/20, and it called a bare Bridgy like and a blog directory spam
+// (0.53, 0.60) where Clef called no non-spam page spam. It did catch the
+// scraped copy Clef misses, and answered in 195 ms against 349.
 export const SORT_MODEL: ClefModel = "clef";
 // The sort runs inside the POST's waitUntil, after the source fetch, so nobody
 // waits on it. Clef's launch-day latency was bimodal (median 0.7 s, p80
@@ -94,14 +99,19 @@ export function buildSortRequest(m: SortInput) {
 export async function sortMention(env: ClefEnv, m: SortInput): Promise<MentionSort> {
   const r = await runClef(env, SORT_MODEL, buildSortRequest(m), SORT_DEADLINE_MS);
   if ("error" in r) return r;
-  const answer = (r.body as any)?.answers?.sort;
-  if (!answer || answer.type !== "choice" || !answer.probabilities) return { error: "unparseable" };
-  const probabilities = {} as Record<SortLabel, number>;
-  for (const label of SORT_LABELS) {
-    const p = Number(answer.probabilities[label]);
-    if (!Number.isFinite(p) || p < 0 || p > 1) return { error: "unparseable" };
-    probabilities[label] = p;
-  }
+  const answer = asRecord(asRecord(asRecord(r.body)?.answers)?.sort);
+  const answered = asRecord(answer?.probabilities);
+  if (!answer || answer.type !== "choice" || !answered) return { error: "unparseable" };
+  const read = (label: SortLabel) => {
+    const p = Number(answered[label]);
+    return Number.isFinite(p) && p >= 0 && p <= 1 ? p : null;
+  };
+  const genuine = read("genuine");
+  const listing = read("listing");
+  const spam = read("spam");
+  if (genuine === null || listing === null || spam === null) return { error: "unparseable" };
+  // `satisfies` fails the build if SORT_LABELS gains a label this misses.
+  const probabilities = { genuine, listing, spam } satisfies Record<SortLabel, number>;
   // The top probability rather than `answer.choice`, so the verdict and the
   // numbers printed beside it can never disagree.
   const verdict = SORT_LABELS.reduce((a, b) => (probabilities[b] > probabilities[a] ? b : a));

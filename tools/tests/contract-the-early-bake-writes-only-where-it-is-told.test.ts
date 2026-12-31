@@ -20,8 +20,9 @@ test("every page the bake writes goes under PAGES, never straight into public/",
 });
 
 test("the build hands the early bake a private directory and collects it at 5b", () => {
-  const spawned = /spawn\(process\.execPath, \["tools\/bake-worker-pages\.ts", OUT, BAKED\]/;
+  const spawned = /bakeGraph\.import\("\.\/tools\/bake-worker-pages\.ts"\)/;
   assert.match(build, spawned);
+  assert.match(build, /argv: \{ value: \[process\.argv\[0\], "tools\/bake-worker-pages\.ts", OUT, BAKED\] \}/);
   assert.match(build, /const BAKED = `\$\{OUT\}\/baked`;/);
   // started after step 5 (its last input) and collected inside 5b
   // Every anchor must exist: indexOf answers -1 for a renamed phase, which

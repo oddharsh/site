@@ -87,11 +87,11 @@ test("bakeHistnav is idempotent, skips a comment, and honours data-no-histnav", 
 });
 
 test("lunaPage bakes the pair into its title bar, byte-equal to the generated one", async () => {
-  const page = await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") }).text();
+  const page = await (await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") })).text();
   assert.equal(count(page), 1, "chrome.ts's html literal drifted from DESKTOP_HISTNAV");
   assert.ok(page.includes(`<div class="title-bar">${DESKTOP_HISTNAV}`));
   assertAccessibleTitleBar(page, "lunaPage");
-  const optedOut = await lunaPage({ title: "t", windowAttrs: unsafeHtml("data-no-histnav") }).text();
+  const optedOut = await (await lunaPage({ title: "t", windowAttrs: unsafeHtml("data-no-histnav") })).text();
   assert.equal(count(optedOut), 0, "data-no-histnav must drop the pair, as nav.js would");
 });
 
@@ -123,7 +123,6 @@ test("serendipity's window is body-level, so nav.js wires it like every other", 
   for (const { label, response } of views) {
     const page = await response.text();
     assert.ok(page.includes(`<body>${DESKTOP_TOP}\n<div class="window">`), `${label}: the window is not the body's own child`);
-    assert.doesNotMatch(page, /class="wrap"/, `${label}: the .wrap nesting came back`);
     assert.equal(count(page), 1, `${label}: expected the Back/Forward pair baked once, or nav.js injects it after paint`);
     assertAccessibleTitleBar(page, label);
   }

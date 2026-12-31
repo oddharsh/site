@@ -6,7 +6,7 @@
 // days, the binding only once it was given its own dataset naming.
 
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
-import { analyticsSql as read } from "../ledger.ts";
+import { analyticsSql as read, handleLedgerJson } from "../ledger.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 
 /** A partial Env is the point: each test hands the reader only the doors it means to open. */
@@ -18,7 +18,7 @@ async function withFetch(answer, body) {
   const calls: any[] = [];
   using _fetch = routeFetch({
     "https://api.cloudflare.com/client/v4/accounts/a/analytics_engine/sql": async (request) => {
-      calls.push({ url: request.url, body: await request.text() });
+      calls.push({ url: request.url, redirect: request.redirect, body: await request.text() });
       return answer();
     },
   });
@@ -59,8 +59,24 @@ test("with no binding the token door answers in the SQL API's dialect, and names
   );
   assert.deepEqual(result, { ok: true, data: [{ bot: "ClaudeBot" }], via: "token" });
   assert.equal(calls.length, 1);
+  assert.equal(calls[0].redirect, "error");
   assert.match(calls[0].url, /\/accounts\/a\/analytics_engine\/sql$/);
   assert.equal(calls[0].body, "SELECT blob1 AS bot, SUM(_sample_interval * double1) AS hits FROM aadhar_bot_ledger GROUP BY bot FORMAT JSON");
+});
+
+test("the ledger reads billing without following redirects", async () => {
+  const calls: Request[] = [];
+  using _fetch = routeFetch({
+    "https://api.cloudflare.com/client/v4/accounts/a/billable-usage?": (request) => {
+      calls.push(request);
+      return Response.json({ success: true, result: [{ ContractedCost: 7 }] });
+    },
+  });
+  const env = { CF_ACCOUNT_ID: "a", BILLING_READ_TOKEN: "t", ANALYTICS: binding(() => ({ data: [] })).ANALYTICS };
+  const response = await handleLedgerJson(new Request("https://aadhar.sh/ledger.json"), env as any);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].redirect, "error");
+  assert.equal((await response.json()).cost.total_usd, 7);
 });
 
 test("a binding that throws falls back to the token door and says why", async () => {

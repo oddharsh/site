@@ -33,8 +33,8 @@ const storage = {
   // SEQUENCE (the RFC 5545 counter) climbs by 1 on every reschedule or cancel
   // of a confirmed booking, so moving x to y and back never repeats a state.
   // No invariant reads it, so the model stores it as 0.
-  put: async (k: string, v: unknown) => {
-    store = { ...store, [k]: { ...(v as any), sequence: 0 } };
+  put: async (k: string, v: Record<string, unknown>) => {
+    store = { ...store, [k]: { ...v, sequence: 0 } };
   },
   delete: async (k: string) => {
     const had = k in store;

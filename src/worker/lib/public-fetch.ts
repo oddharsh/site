@@ -180,6 +180,9 @@ export async function fetchFollowingPublicRedirects(
   return { ok: false, error: `That URL redirected more than ${maxHops} times.`, blockedHop: maxHops, url: current };
 }
 
+const ENCODER = new TextEncoder();
+const DECODER = new TextDecoder("utf-8");
+
 export const DEFAULT_CRAWL_BODY_CAP = 200 * 1024;
 
 // Read at most maxBytes from a response stream. A second read after the cap
@@ -189,7 +192,7 @@ export async function readResponseCapped(response, maxBytes = DEFAULT_CRAWL_BODY
   const read = await readBytesCapped(response, maxBytes, signal);
   if (!read) return { text: "", bytesRead: 0, truncated: false, digest: "" };
   return {
-    text: new TextDecoder("utf-8").decode(read.bytes),
+    text: DECODER.decode(read.bytes),
     bytesRead: read.bytes.byteLength,
     truncated: read.truncated,
     digest: await sha256Hex(read.bytes),
@@ -258,7 +261,7 @@ export async function readBytesCapped(response, maxBytes: number, signal?: Abort
 }
 
 export async function sha256Hex(value) {
-  const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(String(value ?? ""));
+  const bytes = value instanceof Uint8Array ? value : ENCODER.encode(String(value ?? ""));
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return digest.toHex();
 }

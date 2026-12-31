@@ -18,7 +18,13 @@
  *  what a test hands in. */
 export type AiRunner = { run: (model: string, input: unknown, options?: unknown) => Promise<unknown> };
 export type ClefEnv = { AI?: AiRunner | null; AI_GATEWAY?: string };
-export type ClefModel = "clef" | "clef-flash" | "clairic";
+/** Clef 2 costs what Clef does, but it is no blanket upgrade. Measured
+ *  2026-12-27 with each caller's eval, both models back to back: /ask went from
+ *  28/29 to 29/29 and moved; the webmention sort fell from 18/20 to 16/20 and
+ *  called 2 non-spam mentions spam where Clef called none, so it stayed. Event
+ *  tags, roles and lens walls have no labelled set in this repo, so they stay
+ *  on "clef" until one exists. */
+export type ClefModel = "clef" | "clef-2" | "clef-flash" | "clairic";
 
 /** The binding's third argument: through the named gateway, uncached, or no
  *  gateway at all when AI_GATEWAY is empty. A wrong or deleted gateway FAILS the

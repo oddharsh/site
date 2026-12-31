@@ -28,7 +28,8 @@ const booking = {
 };
 
 // decode a UTF-8 base64 string (the .ics attachment) back to text
-const b64ToUtf8 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+const DECODER = new TextDecoder();
+const b64ToUtf8 = (b64: string) => DECODER.decode(Uint8Array.fromBase64(b64));
 
 let calls;
 let fetchRoutes: ReturnType<typeof routeFetch>;
@@ -53,6 +54,7 @@ describe("sendApprovalRequest → Resend", () => {
     const { url, request, body } = calls[0];
     expect(url).toBe("https://api.resend.com/emails");
     expect(request.method).toBe("POST");
+    expect(request.redirect).toBe("error");
     expect(request.headers.get("authorization")).toBe("Bearer test-resend-key");
     expect(request.headers.get("content-type")).toBe("application/json");
     expect(body.to).toEqual(["coffee@aadhar.sh"]);

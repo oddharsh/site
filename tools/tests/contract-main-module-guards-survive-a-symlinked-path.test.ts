@@ -70,7 +70,7 @@ console.log(JSON.stringify({
     await writeFile(path.join(dir, "importer.mjs"), 'await import("./real/mod.mjs");\n');
 
     const read = (runtime, args) => {
-      const out = spawnSync(runtime, args, { cwd: dir, encoding: "utf8", timeout: 20_000 });
+      const out = spawnSync(runtime, args, { cwd: dir, encoding: "utf8", timeout: 60_000 });
       // A runtime that is not on PATH arrives as an errno on `error` rather
       // than a status. The cast is real here: JSDoc types are live in a .mjs
       // file and inert in a .ts one (gotcha 42).

@@ -13,9 +13,9 @@ function step(name) {
   const marker = `      - name: ${name}\n`;
   assert.equal(workflow.split(marker).length, 2, `one workflow step: ${name}`);
   const block = workflow.split(marker)[1].split("\n      - name:")[0];
-  const run = block.match(/^        run: \|\n((?:          .*\n|\n)*)/m);
+  const run = block.match(/^ {8}run: \|\n((?: {10}.*\n|\n)*)/m);
   assert.ok(run, `${name} has a literal shell block`);
-  return run[1].replace(/^          /gm, "");
+  return run[1].replace(/^ {10}/gm, "");
 }
 
 async function fixture(run) {
@@ -242,7 +242,6 @@ test("photo scripts resolve encoder executables from the active installation", a
     await command("bin/brew", 'test "$*" = "--prefix mozjpeg"\necho "$RUNNER_TEMP/alternate brew/mozjpeg"');
     await command("bin/avifenc", "exit 0");
     for (const [file, variable, expected] of [
-      ["add-photos.sh", "MOZJPEG_DIR", `${root}/alternate brew/mozjpeg/bin`],
       ["gen-encoding-grids.sh", "MOZ_CJPEG", `${root}/alternate brew/mozjpeg/bin/cjpeg`],
       ["add-car-photo.sh", "AVIFENC", `${root}/bin/avifenc`],
     ]) {

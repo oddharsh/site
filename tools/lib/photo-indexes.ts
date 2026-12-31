@@ -18,7 +18,7 @@
 // because check-photo-pipeline.ts and the contract suite call them against the
 // checkout while the build calls them on its way into .build/.
 
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -181,7 +181,7 @@ export async function buildImageFingerprints(root: string): Promise<{
       const index = next++;
       if (index >= jobs.length) return;
       const bytes = await readFile(path.join(hashed, jobs[index].file));
-      digests[index] = createHash("sha256").update(bytes).digest("hex");
+      digests[index] = hash("sha256", bytes, "hex");
     }
   };
   await Promise.all(Array.from({ length: Math.min(FINGERPRINT_READ_CONCURRENCY, jobs.length) }, readAndHash));

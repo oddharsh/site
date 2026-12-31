@@ -53,7 +53,7 @@
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"]/g, (c) => {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!;
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c;
     });
   }
 
@@ -100,7 +100,9 @@
   // tag and attribute, because the build renames the classes.
   function cssQuiz(mount: HTMLElement, html: string) {
     mount.innerHTML = html;
-    var form = mount.querySelector("form") as HTMLFormElement;
+    var formFound = mount.querySelector("form");
+    if (!formFound) throw new Error("quiz: the rendered quiz has no <form>");
+    var form = formFound;
     var steps = form.querySelectorAll("fieldset");
     var bestSlot = form.querySelector("output");
     function showBest() {
@@ -108,7 +110,8 @@
     }
     showBest();
     form.addEventListener("click", (e) => {
-      var check = (e.target as Element).closest('button[type="button"]');
+      var t = e.target;
+      var check = t instanceof Element ? t.closest('button[type="button"]') : null;
       var step = check && check.closest("fieldset");
       if (!step || !step.querySelector("input:checked")) return;
       step.disabled = true;
@@ -164,8 +167,9 @@
       html += "</div>";
       var m = msg("bot", html);
       m.querySelector(".luq-opts").addEventListener("click", (e) => {
-        var b = (e.target as Element).closest(".luq-opt") as HTMLButtonElement;
-        if (!b || b.disabled) return;
+        var t = e.target;
+        var b = t instanceof Element ? t.closest(".luq-opt") : null;
+        if (!(b instanceof HTMLButtonElement) || b.disabled) return;
         var pick = opts[+b.dataset.i],
           hit = !!pick.ok;
         if (hit) score++;

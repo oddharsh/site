@@ -63,7 +63,8 @@ export function renderPhotoSlots(pick, altMap = {}, { deferred = true, histogram
       // forces quotes). Both forms are legal.
       const hist = !deferred && index < PRIORITISED_TILES ? histograms[p.stem] : null;
       const histAttr = hist ? html` data-hist="${hist}"` : EMPTY;
-      const sizeAttr = asNumber(p.size) > 0 ? html` data-size="${p.size}"` : EMPTY;
+      const size = asNumber(p.size);
+      const sizeAttr = size !== null && size > 0 ? html` data-size="${p.size}"` : EMPTY;
       const upAttr = p.uploaded ? html` data-uploaded="${p.uploaded}"` : EMPTY;
 
       // <noscript> is inert under scripting, so these URLs never reach the
@@ -87,5 +88,5 @@ export function renderPhotoSlots(pick, altMap = {}, { deferred = true, histogram
 // Sorted by stem, so the baked twelve changes only when the photo pool does.
 // The dcz delta and the 304 both rest on that.
 export function deterministicTwelve(pool) {
-  return [...pool].sort((a, b) => (a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0)).slice(0, 12);
+  return pool.toSorted((a, b) => (a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : 0)).slice(0, 12);
 }

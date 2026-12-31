@@ -4,12 +4,11 @@
 // 2026-09-28, then edited the way lwe-ask/cloudflare.config.ts was: the toml's
 // comments carried over at their keys, the import pointed at
 // `@cloudflare/config/public` rather than `cf/config` (cf-garage's config says
-// why), and the generator's "Migration incomplete" guard removed. The tooling
-// half, minify and source maps, lives in wrangler.config.ts beside this file.
+// why), and the generator's "Migration incomplete" guard removed.
 //
 // Development reads this config from the Reader directory. The deploy
-// wrapper builds from the root and invokes cf here with --prebuilt, so
-// Reader needs no second Wrangler installation for cf to discover.
+// wrapper builds from the root and invokes cf here with --prebuilt, which
+// minifies the bundle and uploads its source map.
 import { bindings, defineConfig, triggers } from "@cloudflare/config/public";
 
 export default defineConfig({
@@ -25,7 +24,7 @@ export default defineConfig({
     name: "lens-reader",
     // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
     // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
-    compatibilityDate: "2026-12-09",
+    compatibilityDate: "2026-12-23",
     compatibilityFlags: [],
     entrypoint: "src/index.ts",
 

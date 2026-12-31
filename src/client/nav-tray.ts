@@ -19,7 +19,7 @@ export function createTray(options) {
   }
   function esc(s) {
     return String(s).replace(/[&<>"]/g, (c) => {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!;
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c;
     });
   }
   function body() {

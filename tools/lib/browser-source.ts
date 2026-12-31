@@ -1,44 +1,53 @@
 // Whitespace-preserving TypeScript erasure for browser islands, keeping comments
 // intact in readable `.src.js` twins. Runs in-process with zero Node subprocess:
 // under Node 26 it calls `node:module`'s `stripTypeScriptTypes`; under Bun it
-// loads `amaro` (the same SWC-based stripper Node embeds, pinned via spokeshave).
+// loads `amaro` (the same SWC-based stripper Node embeds). amaro is a direct
+// dependency, pinned to spokeshave's version by contract-amaro-matches-spokeshave,
+// so `bun build --compile --aot` can compile it from a constant specifier.
 import * as nodeModule from "node:module";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 type StripFn = (source: string) => string;
 
-let cachedStrip: StripFn | null = null;
+type Stripper = { strip: StripFn; identity: string };
 
-function resolveStripper(): StripFn {
-  if (cachedStrip) return cachedStrip;
+let cachedStripper: Stripper | null = null;
+
+function resolveStripper(): Stripper {
+  if (cachedStripper) return cachedStripper;
   const native = (nodeModule as { stripTypeScriptTypes?: (code: string, opts?: { mode?: "strip" | "transform" }) => string }).stripTypeScriptTypes;
   if (native) {
-    cachedStrip = (source: string) => native(source, { mode: "strip" });
-    return cachedStrip;
+    // Node's embedded amaro moves with Node, not with the root pin.
+    const embedded: string | undefined = process.versions.amaro;
+    cachedStripper = {
+      strip: (source: string) => native(source, { mode: "strip" }),
+      identity: `node:module amaro ${embedded ?? `of node ${process.version}`}`,
+    };
+    return cachedStripper;
   }
-  const req = nodeModule.createRequire(import.meta.url);
-  let amaroPath: string;
-  try {
-    const spokeshavePkg = req.resolve("spokeshave/package.json");
-    amaroPath = req.resolve("amaro", { paths: [dirname(spokeshavePkg)] });
-  } catch {
-    amaroPath = req.resolve("amaro");
-  }
-  const amaro = req(amaroPath) as { transformSync: (code: string, opts?: { mode?: "strip-only" | "transform" }) => { code: string } };
-  cachedStrip = (source: string) => amaro.transformSync(source, { mode: "strip-only" }).code;
-  return cachedStrip;
+  const require = nodeModule.createRequire(import.meta.url);
+  const transformSync = asRecord(require("amaro"))?.transformSync;
+  if (!(transformSync instanceof Function)) throw new Error("amaro exports no transformSync; reinstall with bun install --frozen-lockfile");
+  const version = asText(asRecord(require("amaro/package.json"))?.version);
+  if (version === null) throw new Error("amaro/package.json carries no version");
+  const strip = (source: string): string => {
+    const code = asRecord(transformSync(source, { mode: "strip-only" }))?.code;
+    const text = asText(code) ?? (code === "" ? "" : null);
+    if (text === null) throw new Error(`amaro transformSync returned no code string, got ${JSON.stringify(code)}`);
+    return text;
+  };
+  cachedStripper = { strip, identity: `amaro ${version}` };
+  return cachedStripper;
 }
 
-/** Path to the active erasure package manifest (for build-cache keying). */
+/** The stripper this runtime erases with, for the build cache's key. */
+export function eraserIdentity(): string {
+  return resolveStripper().identity;
+}
+
+/** Path to the root amaro pin's manifest, the stripper Bun erases with. */
 export function eraserVersionPath(): string {
-  const req = nodeModule.createRequire(import.meta.url);
-  try {
-    const spokeshavePkg = req.resolve("spokeshave/package.json");
-    return req.resolve("amaro/package.json", { paths: [dirname(spokeshavePkg)] });
-  } catch {
-    return join(dirname(fileURLToPath(import.meta.url)), "browser-source.ts");
-  }
+  return nodeModule.createRequire(import.meta.url).resolve("amaro/package.json");
 }
 
 function eraseOne(file: string, source: string, strip: StripFn): string {
@@ -48,25 +57,30 @@ function eraseOne(file: string, source: string, strip: StripFn): string {
     return (
       strip(source)
         .split("\n")
-        // An erased type declaration leaves a whitespace-only line. Remove only
-        // those lines' padding; authored blank lines inside template literals keep
-        // their bytes. This also keeps generated HTML free of trailing whitespace.
-        .map((line, i) => (/^[\t ]+$/.test(line) && original[i]?.trim() ? "" : line))
+        // An erased type declaration leaves a whitespace-only line, or since
+        // amaro 2.0 a `;` and padding when it opened a statement (the `;` keeps
+        // the next line from joining the previous one). Trim only lines erasure
+        // changed; authored lines inside template literals keep their bytes.
+        // This also keeps generated HTML free of trailing whitespace.
+        .map((line, i) => (line !== original[i] && /^[\t ]*;?[\t ]*$/.test(line) ? line.trimEnd() : line))
         .join("\n")
     );
   } catch (error) {
-    throw new Error(`browser TypeScript erasure failed: ${file}: ${(error as Error).message}`, { cause: error });
+    throw new Error(`browser TypeScript erasure failed: ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
 }
 
 export function browserJavaScripts(sources: ReadonlyMap<string, string>): Map<string, string> {
   if (sources.size === 0) return new Map();
-  const strip = resolveStripper();
+  const { strip } = resolveStripper();
   const out = new Map<string, string>();
   for (const [file, source] of sources) out.set(file, eraseOne(file, source, strip));
   return out;
 }
 
 export function browserJavaScript(source: string, filename: string): string {
-  return filename.endsWith(".ts") ? browserJavaScripts(new Map([[filename, source]])).get(filename)! : source;
+  if (!filename.endsWith(".ts")) return source;
+  const erased = browserJavaScripts(new Map([[filename, source]])).get(filename);
+  if (erased === undefined) throw new Error(`browser TypeScript erasure returned nothing for ${filename}`);
+  return erased;
 }

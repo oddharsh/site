@@ -166,7 +166,7 @@ function get(base: string, path: string, acceptEncoding: string): Promise<Got> {
         res.on("end", () =>
           resolve({
             status: res.statusCode ?? 0,
-            encoding: (res.headers["content-encoding"] as string) ?? null,
+            encoding: res.headers["content-encoding"] ?? null,
             body: Buffer.concat(chunks),
           }),
         );
@@ -246,22 +246,22 @@ async function main() {
   );
   rows.sort((a, b) => a.rel.localeCompare(b.rel));
 
-  const served = rows.filter((r) => r.v);
+  const served = rows.filter((r): r is Row & { v: Verdict } => Boolean(r.v));
   if (!served.length) {
     console.log(`no twin URL answered 200 at ${base}; nothing was measured`);
     process.exit(2);
   }
-  const findings = served.filter((r) => !atQ11(r.v!));
-  const drifted = served.filter((r) => r.v!.verdict === "q11-size");
+  const findings = served.filter((r) => !atQ11(r.v));
+  const drifted = served.filter((r) => r.v.verdict === "q11-size");
   const absent = rows.filter((r) => r.status === 404);
   const other = rows.filter((r) => !r.v && r.status !== 404);
 
   console.log(`\n${base}, Accept-Encoding: ${ae}`);
   for (const kind of ["shell", "page", "text"]) {
     const of = served.filter((r) => r.kind === kind);
-    const ok = of.filter((r) => atQ11(r.v!));
-    const exact = ok.filter((r) => r.v!.verdict === "q11").length;
-    const wire = ok.reduce((t, r) => t + r.v!.wire, 0);
+    const ok = of.filter((r) => atQ11(r.v));
+    const exact = ok.filter((r) => r.v.verdict === "q11").length;
+    const wire = ok.reduce((t, r) => t + r.v.wire, 0);
     console.log(
       `  ${kind.padEnd(5)}  ${ok.length}/${of.length} at q11 (${(wire / 1024).toFixed(1)} KB)` +
         (exact < ok.length ? `, ${exact} byte-identical to this machine's re-encode` : ""),
@@ -281,7 +281,8 @@ async function main() {
   if (drifted.length) {
     console.log(`\n${drifted.length} at q11 size in a different stream (encoder drift across platforms, or a re-encode that cost nothing):`);
     for (const r of drifted.slice(0, 10)) {
-      const v = r.v as Extract<Verdict, { verdict: "q11-size" }>;
+      const v = r.v;
+      if (v?.verdict !== "q11-size") throw new Error(`check-q11: ${r.path} is in the drifted list with verdict ${v?.verdict}`);
       console.log(`  note  ${r.path}  ${v.encoding} ${v.wire} B, q11 here is ${v.q11} B (${v.wire >= v.q11 ? "+" : ""}${v.wire - v.q11})`);
     }
     if (drifted.length > 10) console.log(`  ...and ${drifted.length - 10} more`);
@@ -291,7 +292,7 @@ async function main() {
     let waste = 0;
     console.log(`\n${findings.length} twin(s) served OVER q11:`);
     for (const r of findings) {
-      const v = r.v!;
+      const v = r.v;
       if (v.verdict === "over") {
         waste += v.wire - v.q11;
         console.log(`  FAIL  ${r.path}  ${v.encoding} ${v.wire} B, q11 is ${v.q11} B (+${v.wire - v.q11})`);

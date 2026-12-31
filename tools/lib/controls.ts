@@ -121,6 +121,35 @@ export const PROVEN_BY_VALIDATE: ReadonlyMap<string, readonly string[]> = new Ma
   ["bun run typecheck", ["bun run typecheck"]],
 ]);
 
+/** The legs of ci.yml's browser-check matrix, as `viewport engine`. */
+export const BROWSER_LEGS = ["phone chromium", "desktop chromium", "phone webkit"];
+
+/**
+ * The ci.yml job that reads this check's page on the same commit when nothing
+ * narrows the run, or null. browser-check and act-check read every page on a
+ * push, and a control's check is one of those readings with `--only`, so its
+ * baseline is a second one. On main's run 51978016031 (2026-12-26) 11 of them
+ * took 432 s of the two shards' 573 s of serial baselines. Those jobs hold up
+ * no release, so a red one shows on the commit rather than blocking it. A pull
+ * request reads a sample of the pages, so nothing here holds there. Any flag
+ * this doesn't know reads as unproven.
+ */
+export function provenByPageJob(run: readonly string[]): "browser-check" | "act-check" | null {
+  const [bun, script, ...rest] = run;
+  if (bun !== "bun" || rest.length % 2) return null;
+  const flags = new Map(Array.from({ length: rest.length / 2 }, (_, i) => [rest[2 * i], rest[2 * i + 1]] as const));
+  if (!flags.delete("--only")) return null;
+  if (script === "tools/check-interactions.ts") {
+    flags.delete("--control");
+    return flags.size ? null : "act-check";
+  }
+  if (script !== "tools/check-browser.ts") return null;
+  const leg = `${flags.get("--viewport")} ${flags.get("--engine") ?? "chromium"}`;
+  flags.delete("--viewport");
+  flags.delete("--engine");
+  return flags.size === 0 && BROWSER_LEGS.includes(leg) ? "browser-check" : null;
+}
+
 /** What a control file gets handed, so it imports only types from this module:
  *  a runtime import back here would be a cycle through the top-level await below. */
 export interface ControlKit {
@@ -149,6 +178,24 @@ const filed = await Promise.all(
 // sat side by side in one array keep it in their first file; the others point there.
 export const CONTROLS: Control[] = filed;
 
+/** The tools that launch Playwright's own chromium-headless-shell (diffChannel in browser-channel.ts). */
+export const SHELL_TOOLS = ["tools/check-minify-diff.ts", "tools/paint-diff.ts", "tools/parity-diff.ts"];
+
+/**
+ * The Playwright browsers these controls launch, for ci.yml to install. Chrome
+ * is left out because the runner image ships it. WebKit's system packages are
+ * 27 s of a controls shard, and 1 control reads a page in it. A control that
+ * launches one some other way fails its baseline ("Executable doesn't exist"),
+ * or reads WRONG REASON where a push skips that baseline, so a gap is a red job.
+ */
+export function browsersFor(controls: readonly Control[]): string[] {
+  const runs = controls.map((c) => c.run.join(" "));
+  return [
+    ...(runs.some((run) => SHELL_TOOLS.some((tool) => run.includes(tool))) ? ["chromium-headless-shell"] : []),
+    ...(runs.some((run) => run.includes("--engine webkit")) ? ["webkit"] : []),
+  ];
+}
+
 /** The runner itself: a change here can move every verdict. */
 const RUNNER = ["tools/controls.ts", "tools/lib/controls.ts", "tools/lib/clone-tree.ts"];
 
@@ -168,48 +215,62 @@ export function reached(controls: readonly Control[], changed: readonly string[]
   );
 }
 
-// Rounded seconds from the baseline and CAUGHT lines in main CI 48903137397.
-// Only long checks need individual estimates. Refresh these when the shard
-// times diverge. Identical commands share their one serial baseline.
-export const slowControls: Readonly<Record<string, readonly [baseline: number, mutation: number]>> = {
-  "build-memo-key-forgets-an-input": [38, 125],
-  "coffee-availability-answers-503-with-slots": [0, 146],
-  "critical-css-adds-a-rule": [0, 38],
-  "guestbook-entry-text-unwrapped": [38, 58],
-  "hit-retries-a-lost-do-reply": [28, 6],
-  "inbox-mail-prints-the-author-unescaped": [0, 92],
-  "minify-diff-counts-a-stray-console-line-in-one-mutant-record": [2, 15],
-  "minify-diff-counts-a-stray-step-in-one-mutant-record": [2, 16],
-  "minify-diff-reads-a-running-page-clock": [25, 70],
-  "minify-diff-walks-an-empty-event-pool": [54, 104],
-  "minify-pick-key-ignores-annotations": [6, 1],
-  "minify-pick-keys-on-raw-source": [6, 1],
-  "new-type-error": [0, 12],
-  "origin-trial-stamped-on-the-wrong-type": [0, 38],
-  "photo-source-check-reads-a-prefix": [2, 10],
-  "run-error-echoes-the-command-unescaped": [0, 54],
-  "serendipity-min-sentinel-renamed": [0, 5],
-  "served-shell-unminified": [0, 41],
-  "untracked-module-outside-every-program": [0, 13],
-  "workerd-serve-cross-script-unbound": [0, 30],
-  "workerd-serve-gap-undeclared": [0, 27],
+// slowControls: written by `bun run controls:fit`, so rerun that rather than
+// editing it. Seconds on a CI runner: the check's unplanted baseline, then the
+// planted run. A control gets an entry where estimate()'s default is off by 5 s
+// or more once the planted run is divided by the 4 that run at once. Medians of
+// the 6 main pushes before run 52033087302 (2026-12-27); on that run, held out
+// of the fit, the 4 shards differ by 24 s (118 s against 140 s against 116 s
+// against 134 s).
+export type Timings = Readonly<Record<string, readonly [baseline: number, mutation: number]>>;
+export const slowControls: Timings = {
+  "access-select-as-wide-as-its-option": [0, 35],
+  "act-check-a-button-that-throws-at-the-default": [0, 107],
+  "act-check-credits-the-window-raise": [0, 55],
+  "build-memo-key-forgets-an-input": [21, 32],
+  "chunks-drop-zone-takes-no-focus": [0, 63],
+  "coffee-availability-answers-503-with-slots": [0, 93],
+  "cut-grid-item-in-a-clipping-fold": [0, 46],
+  "guestbook-entry-text-unwrapped": [0, 55],
+  "hit-retries-a-lost-do-reply": [28, 4],
+  "inbox-mail-prints-the-author-unescaped": [0, 87],
+  "lwe-messages-paint-at-a-stand-in-size": [0, 54],
+  "minify-diff-reads-a-running-page-clock": [22, 38],
+  "minify-diff-walks-an-empty-event-pool": [52, 79],
+  "prose-pre-stops-scrolling-itself": [0, 57],
+  "round-trip-output-loses-its-reserved-height": [0, 44],
+  "run-error-echoes-the-command-unescaped": [0, 82],
+  "sanitizer-button-throws-when-pressed": [0, 65],
+  "sanitizer-demo-parses-on-load": [0, 43],
+  "served-shell-unminified": [0, 27],
+  "shift-reading-skips-recent-input": [0, 29],
+  "taste-scan-drops-the-shell-roots": [2, 22],
+  "workerd-serve-cross-script-unbound": [0, 24],
+  "workerd-serve-gap-undeclared": [0, 20],
 };
 
-function estimate(c: Control): readonly [number, number] {
-  return slowControls[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
+export function estimate(c: Control, table: Timings = slowControls): readonly [number, number] {
+  return table[c.id] ?? (c.run.includes("test") ? [0, 1] : [1, 2]);
+}
+
+/** What each check costs a shard: its baseline once, none when another job
+ *  already ran it, plus each of its controls' planted runs divided by the 4 at once. */
+export function checkCosts(controls: readonly Control[], seconds: (c: Control) => readonly [number, number]): Map<string, number> {
+  const cost = new Map<string, number>();
+  for (const c of controls) {
+    const check = c.run.join(" ");
+    const [baseline, mutation] = seconds(c);
+    const serial = PROVEN_BY_VALIDATE.has(check) || provenByPageJob(c.run) ? 0 : baseline;
+    cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
+  }
+  return cost;
 }
 
 // Baselines are serial, then CI runs four mutations at once. Pack whole
 // checks by estimated wall time and start the longest mutations first.
-export function shard(controls: readonly Control[], of: number, count: number): Control[] {
+export function shard(controls: readonly Control[], of: number, count: number, table: Timings = slowControls): Control[] {
   if (count === 1) return [...controls];
-  const cost = new Map<string, number>();
-  for (const c of controls) {
-    const check = c.run.join(" ");
-    const [baseline, mutation] = estimate(c);
-    const serial = PROVEN_BY_VALIDATE.has(check) ? 0 : baseline;
-    cost.set(check, (cost.get(check) ?? serial) + mutation / 4);
-  }
+  const cost = checkCosts(controls, (c) => estimate(c, table));
   const loads = new Array<number>(count).fill(0);
   const owner = new Map<string, number>();
   for (const [check, w] of [...cost].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
@@ -217,5 +278,5 @@ export function shard(controls: readonly Control[], of: number, count: number): 
     loads[i] += w;
     owner.set(check, i + 1);
   }
-  return controls.filter((c) => owner.get(c.run.join(" ")) === of).sort((a, b) => estimate(b)[1] - estimate(a)[1]);
+  return controls.filter((c) => owner.get(c.run.join(" ")) === of).sort((a, b) => estimate(b, table)[1] - estimate(a, table)[1]);
 }

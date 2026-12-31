@@ -5,6 +5,8 @@
 // and the full Machine briefing / Agent trace / Lens focus off the eager initial
 // payload while reusing the shell's single glossary and formatting kit.
 
+import type { LensUiKit } from "./lens-kit.js";
+
 export interface LensPanelsContext {
   data: any;
   lens: string;

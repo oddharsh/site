@@ -17,7 +17,7 @@
 // where the build actually wrote one.
 export const TWIN_PATHS = []; // build:twins
 
-const TWINS = new Set(TWIN_PATHS);
+const TWINS = new Set<string>(TWIN_PATHS);
 
 /** The twin URL for a canonical request path, or null when there is none. */
 export function twinFor(path) {

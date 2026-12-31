@@ -24,14 +24,20 @@
 // the boot browser:check and act:check use), and runs every row there. Each
 // must pass: that boot is the one with no gaps, and the serve run beside it is
 // the reference for what serve itself does with the same config.
+//
+// Both boots send outside fetches to DEAD_PROXY, so no row can come to depend on
+// a host this repo doesn't run, or wait on a slow one. Until 2026-12-26 a run
+// opened 20 connections: 16 to cloudflare-dns.com (/agent-ready's DNS queries)
+// and 4 to raw.githubusercontent.com (/garage/dyno's history).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { siteConfig, withoutRemoteOnly } from "./lib/site-config.ts";
-import { bootSite, startWorkerd } from "./lib/workerd-boot.ts";
+import { DEAD_PROXY, bootSite, startWorkerd } from "./lib/workerd-boot.ts";
 import { forWorkerdServe, servableKeys, sortRows, workerdBin } from "./lib/workerd-serve.ts";
 import type { Gap, Row } from "./lib/workerd-serve.ts";
 
@@ -64,7 +70,8 @@ console.log(`workerd serve: dropped ${dropped.join(", ")}`);
 const scratch = mkdtempSync(join(tmpdir(), "routes-workerd-"));
 let code = 1;
 try {
-  const served = await startWorkerd(["serve", configPath, "--experimental", "-s", "http=127.0.0.1:0", "--data-dir", join(scratch, "data")], root, ["http"]);
+  const serve = ["serve", configPath, "--experimental", "-s", "http=127.0.0.1:0", "--data-dir", join(scratch, "data")];
+  const served = await startWorkerd(serve, root, ["http"], workerdBin(), undefined, undefined, DEAD_PROXY);
   const rows = await (async () => {
     try {
       return verify(`http://127.0.0.1:${served.ports.get("http")}`, "rows.json");
@@ -74,7 +81,7 @@ try {
   })();
   const { known, fresh, stale } = sortRows(rows, GAPS);
 
-  const whole = await bootSite({ bundle: values.prebuilt, seed: false });
+  const whole = await bootSite({ bundle: values.prebuilt, seed: false, proxy: DEAD_PROXY });
   const wholeRows = await (async () => {
     try {
       return verify(whole.url, "whole.json");
@@ -106,6 +113,13 @@ function verify(base: string, file: string): Row[] {
     env: { ...process.env, VERIFY_BUILT: "1", VERIFY_REPORT: report },
   });
   if (!existsSync(report)) throw new Error("verify-routes.ts wrote no report, so no row was read");
-  // SAFETY: verify-routes.ts wrote this file in the line above, from its own typed rows.
-  return JSON.parse(readFileSync(report, "utf8")) as Row[];
+  return asList(JSON.parse(readFileSync(report, "utf8"))).map((item, i) => {
+    const row = asRecord(item);
+    const path = asText(row?.path);
+    const pass = row?.pass;
+    const flaky = row?.flaky;
+    if (path === null || (pass !== true && pass !== false) || (flaky !== true && flaky !== false))
+      throw new Error(`verify-routes.ts report row ${i} must be { path, pass, flaky }, got ${JSON.stringify(item)}`);
+    return { path, pass, flaky };
+  });
 }

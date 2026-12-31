@@ -60,7 +60,7 @@ export const STREAK = 2;
 
 const seconds = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 1000;
 const median = (xs: number[]) => {
-  const s = [...xs].sort((a, b) => a - b);
+  const s = xs.toSorted((a, b) => a - b);
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
 
@@ -127,11 +127,15 @@ export function regressions(runs: Run[], until: number): Regression[] {
 type At = { id: number; sha: string };
 export type Broken = { workflow: string; failing: (At & { created: string })[]; first: At; lastGreen: At | null };
 
+/** ci-trend.yml's name. It fails on any signal, so counting its own streak kept it
+ *  red by itself: 11 days to 2026-12-26 with that streak as the last one's only signal. */
+const SELF = "CI trend";
+
 /** Workflows whose newest STREAK or more finished runs on main all failed. Cancelled and skipped runs say nothing. */
 export function brokenMain(runs: Run[]): Broken[] {
   const by = new Map<string, Run[]>();
   for (const r of runs) {
-    if (r.branch !== "main" || (r.conclusion !== "success" && r.conclusion !== "failure")) continue;
+    if (r.workflow === SELF || r.branch !== "main" || (r.conclusion !== "success" && r.conclusion !== "failure")) continue;
     by.set(r.workflow, [...(by.get(r.workflow) ?? []), r]);
   }
   const found: Broken[] = [];

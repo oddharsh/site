@@ -18,7 +18,7 @@
 //
 // It is a bun global with no node equivalent, which is why the requirement is
 // stated by name rather than left to fail on an undefined symbol.
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 
 // A `<script>` is CSP-checked when the browser would EXECUTE it. That covers the
 // JavaScript types and, verified in a real browser, `speculationrules`. It does
@@ -136,7 +136,7 @@ export async function scanDocument(source: string, label: string): Promise<ScanR
   const hashes: string[] = [];
   for (const item of items) {
     if ("body" in item) {
-      hashes.push(createHash("sha256").update(item.body.join(""), "utf8").digest("base64"));
+      hashes.push(hash("sha256", item.body.join(""), "base64"));
       continue;
     }
     const inner = await scanDocument(item.srcdoc, item.label);

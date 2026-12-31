@@ -27,6 +27,15 @@
 // worse. Answers were identical across two runs. One call, about 4,800 input
 // tokens, median 1.26 s.
 //
+// Moved from Clef to Clef 2 on 2026-12-27, on 29 questions over 70 pages, one
+// run of each model back to back, about 5,100 input tokens a call:
+//
+//   clef      MRR 0.983   hit@1 28/29   median 622 ms
+//   clef-2    MRR 1.000   hit@1 29/29   median 353 ms
+//
+// One question separates the two, so read the quality as a tie; the 1.8x is
+// the reason to move. ASK_FLOOR was not re-measured on Clef 2.
+//
 // The cost of a model on a public endpoint is bounded three ways, and each
 // failure lands on today's lexical ranking with `_meta` saying which ran:
 // - ASK_RL, 20 per minute per IP, since a query now spends Workers AI.
@@ -38,9 +47,10 @@
 // Pure apart from the runClef call, and node-safe (gotcha 16).
 
 import { runClef } from "./lib/clef.ts";
+import { asRecord } from "./lib/parse.ts";
 import type { ClefEnv, ClefModel } from "./lib/clef.ts";
 
-export const ASK_MODEL: ClefModel = "clef";
+export const ASK_MODEL: ClefModel = "clef-2";
 export const ASK_DEADLINE_MS = 2500;
 // Clef's limit on options for one choice question.
 export const MAX_OPTIONS = 255;
@@ -87,11 +97,12 @@ export async function clefRank(
   const { request, ids } = buildAskRequest(query, records);
   const r = await runClef(env, ASK_MODEL, request, ASK_DEADLINE_MS);
   if ("error" in r) return r;
-  const answer = (r.body as any)?.answers?.best;
-  if (!answer || answer.type !== "choice" || !answer.probabilities) return { error: "unparseable" };
+  const answer = asRecord(asRecord(asRecord(r.body)?.answers)?.best);
+  const answerProbabilities = asRecord(answer?.probabilities);
+  if (!answer || answer.type !== "choice" || !answerProbabilities) return { error: "unparseable" };
   const probabilities = new Map<string, number>();
   ids.forEach((id, i) => {
-    const p = Number(answer.probabilities[id]);
+    const p = Number(answerProbabilities[id]);
     if (Number.isFinite(p) && p >= 0 && p <= 1) probabilities.set(records[i].url, p);
   });
   return probabilities.size ? { probabilities } : { error: "unparseable" };

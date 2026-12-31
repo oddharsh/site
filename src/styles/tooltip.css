@@ -31,12 +31,10 @@
   margin: 6px 0 0;
   position-try-fallbacks: flip-block, flip-inline;
 }
-@supports selector(:popover-open) {
-  .xp-tooltip:popover-open { display: block; }
-  .xp-tooltip.anchored:popover-open { transition: opacity var(--xp-transition-fade); }
-  @starting-style {
-    .xp-tooltip.anchored:popover-open { opacity: 0; }
-  }
+.xp-tooltip:popover-open { display: block; }
+.xp-tooltip.anchored:popover-open { transition: opacity var(--xp-transition-fade); }
+@starting-style {
+  .xp-tooltip.anchored:popover-open { opacity: 0; }
 }
 .xp-tooltip .filename {
   font-weight: bold;

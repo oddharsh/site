@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { asText } from "../../src/worker/lib/parse.ts";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 export type CompatFormat = "ts" | "jsonc" | "toml";
 
@@ -102,7 +102,7 @@ export function resolveWorkerdCompatDate(
   } catch (err) {
     throw new Error("could not locate installed workerd package; run `bun install --frozen-lockfile` first", { cause: err });
   }
-  const mod = createRequire(import.meta.url)(workerdEntry) as { compatibilityDate?: unknown; version?: unknown };
+  const mod = asRecord(createRequire(import.meta.url)(workerdEntry)) ?? {};
   const workerdDate = asText(mod.compatibilityDate, "");
   const workerdVersion = asText(mod.version, "unknown");
   if (!isIsoDate(workerdDate)) {

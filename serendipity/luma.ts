@@ -480,11 +480,20 @@ async function fetchDiscoverEvents(slug, cap) {
 // preserves private email + first_seen_at on conflict and refreshes public
 // profile fields. The legacy times_seen column is preserved too, but public
 // reads derive the count from event_attendees so it cannot drift.
-const UPSERT_ATTENDEE = `INSERT INTO attendees (id,name,email,avatar_url,bio_short,website,twitter_handle,linkedin_handle,instagram_handle,tiktok_handle,youtube_handle,first_seen_at,times_seen)
+// The WHERE skips a row that already matches: D1 bills an identical rewrite as
+// written rows (2 with a bio, 0 with the WHERE, workerd 2026-12-26). IS NOT,
+// because <> is NULL against a NULL column and would drop the write.
+export const UPSERT_ATTENDEE = `INSERT INTO attendees (id,name,email,avatar_url,bio_short,website,twitter_handle,linkedin_handle,instagram_handle,tiktok_handle,youtube_handle,first_seen_at,times_seen)
  VALUES (?,?,?,?,?,?,?,?,?,?,?,datetime('now'),1)
  ON CONFLICT(id) DO UPDATE SET name=excluded.name,avatar_url=excluded.avatar_url,bio_short=excluded.bio_short,website=excluded.website,
    twitter_handle=excluded.twitter_handle,linkedin_handle=excluded.linkedin_handle,instagram_handle=excluded.instagram_handle,
-   tiktok_handle=excluded.tiktok_handle,youtube_handle=excluded.youtube_handle`;
+   tiktok_handle=excluded.tiktok_handle,youtube_handle=excluded.youtube_handle
+ WHERE attendees.name IS NOT excluded.name OR attendees.avatar_url IS NOT excluded.avatar_url OR attendees.bio_short IS NOT excluded.bio_short
+   OR attendees.website IS NOT excluded.website OR attendees.twitter_handle IS NOT excluded.twitter_handle
+   OR attendees.linkedin_handle IS NOT excluded.linkedin_handle OR attendees.instagram_handle IS NOT excluded.instagram_handle
+   OR attendees.tiktok_handle IS NOT excluded.tiktok_handle OR attendees.youtube_handle IS NOT excluded.youtube_handle`;
+export const UPSERT_HOST = `INSERT INTO event_attendees (event_id,attendee_id,is_host) VALUES (?,?,1)
+ ON CONFLICT(event_id,attendee_id) DO UPDATE SET is_host=1 WHERE event_attendees.is_host IS NOT 1`;
 const attendeeStmt = (d, g) =>
   d.stmt(
     UPSERT_ATTENDEE,
@@ -500,16 +509,26 @@ const attendeeStmt = (d, g) =>
     g.tiktok_handle,
     g.youtube_handle,
   );
-const UPSERT_EVENT = `INSERT INTO events (id,name,description,start_at,end_at,location,cover_url,url,geo_latitude,geo_longitude,ticket_key,user_status,synced_at)
+const MERGED_STATUS = `CASE WHEN events.user_status='going' OR excluded.user_status='going' THEN 'going'
+     WHEN events.user_status='invited' OR excluded.user_status='invited' THEN 'invited'
+     WHEN events.user_status='pending' OR excluded.user_status='pending' THEN 'pending'
+     WHEN events.user_status='waitlisted' OR excluded.user_status='waitlisted' THEN 'waitlisted' ELSE excluded.user_status END`;
+// The WHERE compares each merged column with what its SET would store, since a
+// feed row that lost its description or ticket key changes nothing. synced_at
+// moves only with the row, so it dates the last change and SYNC_OK_KEY's record
+// dates the last sync.
+export const UPSERT_EVENT = `INSERT INTO events (id,name,description,start_at,end_at,location,cover_url,url,geo_latitude,geo_longitude,ticket_key,user_status,synced_at)
  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))
  ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=COALESCE(excluded.description,events.description),start_at=excluded.start_at,end_at=excluded.end_at,
    location=excluded.location,cover_url=excluded.cover_url,url=excluded.url,geo_latitude=excluded.geo_latitude,geo_longitude=excluded.geo_longitude,
    ticket_key=COALESCE(events.ticket_key,excluded.ticket_key),
-   user_status=CASE WHEN events.user_status='going' OR excluded.user_status='going' THEN 'going'
-     WHEN events.user_status='invited' OR excluded.user_status='invited' THEN 'invited'
-     WHEN events.user_status='pending' OR excluded.user_status='pending' THEN 'pending'
-     WHEN events.user_status='waitlisted' OR excluded.user_status='waitlisted' THEN 'waitlisted' ELSE excluded.user_status END,
-   synced_at=datetime('now')`;
+   user_status=${MERGED_STATUS},
+   synced_at=datetime('now')
+ WHERE events.name IS NOT excluded.name OR events.description IS NOT COALESCE(excluded.description,events.description)
+   OR events.start_at IS NOT excluded.start_at OR events.end_at IS NOT excluded.end_at OR events.location IS NOT excluded.location
+   OR events.cover_url IS NOT excluded.cover_url OR events.url IS NOT excluded.url
+   OR events.geo_latitude IS NOT excluded.geo_latitude OR events.geo_longitude IS NOT excluded.geo_longitude
+   OR events.ticket_key IS NOT COALESCE(events.ticket_key,excluded.ticket_key) OR events.user_status IS NOT ${MERGED_STATUS}`;
 
 // sync one contributor's events into the pool. All writes are collected then
 // run via d.batch() (one D1 call per 50 statements; see db()). Returns
@@ -571,13 +590,7 @@ export async function syncEvents(d, userKey, cookiesJson) {
       for (const h of e.hosts) {
         if (!h.id || h.id === selfId) continue;
         S.push(attendeeStmt(d, h));
-        S.push(
-          d.stmt(
-            `INSERT INTO event_attendees (event_id,attendee_id,is_host) VALUES (?,?,1) ON CONFLICT(event_id,attendee_id) DO UPDATE SET is_host=1`,
-            e.id,
-            h.id,
-          ),
-        );
+        S.push(d.stmt(UPSERT_HOST, e.id, h.id));
       }
       for (const g of e.preview_guests) {
         if (!g.id || g.id === selfId) continue;
@@ -682,13 +695,7 @@ export async function addEventsByLink(d, uid, raw) {
       for (const h of e.hosts || []) {
         if (!h.id) continue;
         S.push(attendeeStmt(d, h));
-        S.push(
-          d.stmt(
-            `INSERT INTO event_attendees (event_id,attendee_id,is_host) VALUES (?,?,1) ON CONFLICT(event_id,attendee_id) DO UPDATE SET is_host=1`,
-            e.id,
-            h.id,
-          ),
-        );
+        S.push(d.stmt(UPSERT_HOST, e.id, h.id));
       }
       for (const g of e.preview_guests || []) {
         if (!g.id) continue;

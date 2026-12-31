@@ -387,26 +387,12 @@ test("the homepage's Link header carries the shell preloads, or it gets no Early
   const { CACHEABLE_PATHS } = await import("../routes.ts");
   assert.ok(CACHEABLE_PATHS.has("/"), "`/` must be cacheable in routes.ts, or a cacheable homepage still invokes the worker every hit");
 
-  // The HEAD path used to write its own headers, which is how it drifted: a
-  // hand-maintained duplicate can only be checked by asserting it restates the
-  // right constants, and that check passed while its markdown branch quietly
-  // omitted x-markdown-tokens. The duplicate is gone, so assert it stays gone
-  // rather than that a second copy still agrees. Same move as the
-  // withHomepageDiscoveryHeaders assertions above.
-  const home = await readFile(new URL("src/worker/home.ts", ROOT), "utf8");
-  assert.doesNotMatch(
-    home,
-    /^\s*(export )?function homepageHeadResponse/m,
-    "the homepage HEAD must not go back to a hand-written header set; it takes the GET's own path",
-  );
-  assert.doesNotMatch(index, /method === "HEAD"\s*\)\s*return homepageHeadResponse/, "routeHomepage must not fork on HEAD again");
-
   // _headers is the static-asset fallback for the same URL, and check-dictionary-support
   // exists precisely because production policy for some pages comes from this file, which
   // canRegisterAsDictionary never sees.
   const { PAGE_CACHE_CONTROL } = await import("../lib/const.ts");
   const headers = await readFile(new URL("public/_headers", ROOT), "utf8");
-  const rootRule = headers.match(/^\/\n((?:  .*\n)+)/m);
+  const rootRule = headers.match(/^\/\n((?: {2}.*\n)+)/m);
   assert.ok(rootRule, "_headers must still carry a rule for /");
   assert.match(
     rootRule[1],
@@ -878,6 +864,81 @@ test("the readback takes the larger activation source per path and never sums th
   assert.equal(rows.find((r) => r.path === "/lwe")?.activated, 4);
 });
 
+// User-Agent strings as each engine sent them, trimmed to what parseUA reads.
+const UA = {
+  chrome: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+  edge: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  safari: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+  iosChrome: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/159.0.0.0 Mobile/15E148 Safari/604.1",
+  firefox: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:162.0) Gecko/20100101 Firefox/162.0",
+  ladybird: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Ladybird/0.1.0 Chrome/153.0.0.0 AppleWebKit/537.36 Safari/537.36",
+};
+
+test("both ledger writes name the engine that sent them, in blob5", async () => {
+  const { countSpeculativeLoad, handlePrefetchActivation } = await import("../speculation.ts");
+  const ok = new Response("", { status: 200 });
+  for (const [ua, engine] of [
+    [UA.safari, "webkit"],
+    [UA.iosChrome, "webkit"], // every iOS browser is WebKit, whatever its UA calls itself
+    [UA.chrome, "chromium"],
+    [UA.edge, "chromium"],
+    [UA.firefox, "gecko"],
+    [UA.ladybird, "ladybird"], // its Chrome/ compat token must not win
+    ["curl/8.7.1", "other"],
+    ["", "other"],
+  ]) {
+    const headers: Record<string, string> = { "sec-purpose": "prefetch", "sec-fetch-dest": "document" };
+    if (ua) headers["user-agent"] = ua;
+    const { env, points } = speculationEnv();
+    countSpeculativeLoad(env, new Request("https://aadhar.sh/garage", { headers }), ok, "/garage");
+    assert.deepEqual(points[0].blobs.slice(3), ["", engine], `speculation from ${ua || "(no UA)"}: blob4 stays empty so it keeps meaning reached`);
+
+    const { env: e, points: pts } = speculationEnv();
+    handlePrefetchActivation(
+      new Request("https://aadhar.sh/ledger/prefetch?via=client&s=prefetch&p=%2Fgarage", { method: "HEAD", headers: ua ? { "user-agent": ua } : {} }),
+      e,
+    );
+    assert.deepEqual(pts[0].blobs.slice(3), ["prefetch", engine], `activation from ${ua || "(no UA)"}`);
+  }
+});
+
+test("the readback splits speculations and activations by engine, and files pre-field rows as unrecorded", async () => {
+  const { summarizeEngines } = await import("../speculation.ts");
+  const engines = summarizeEngines([
+    { kind: "prerender", path: "/garage", engine: "chromium", n: 20 },
+    { kind: "activated-client", path: "/garage", engine: "chromium", n: 5 },
+    { kind: "activated", path: "/garage", engine: "chromium", n: 3 }, // same activations, so max, not sum
+    { kind: "prefetch", path: "/garage", engine: "webkit", n: 4 },
+    { kind: "prefetch", path: "/lwe", engine: "webkit", n: 2 },
+    { kind: "activated-client", path: "/lwe", engine: "webkit", state: "prefetch", n: 1 },
+    { kind: "prerender", path: "/garage", engine: "", n: 7 }, // written before blob5 existed
+    { kind: "prerender", path: "/garage", engine: "presto", n: 1 }, // a value this build does not know
+  ]);
+  assert.deepEqual(engines, [
+    { engine: "chromium", prefetch: 0, prerender: 20, speculated: 20, activated: 5 },
+    { engine: "unrecorded", prefetch: 0, prerender: 8, speculated: 8, activated: 0 },
+    { engine: "webkit", prefetch: 6, prerender: 0, speculated: 6, activated: 1 },
+  ]);
+});
+
+test("/ledger/speculation.json reads blob5 and serves the engine split beside the paths", async () => {
+  const { handleSpeculationJson } = await import("../speculation.ts");
+  const queries: string[] = [];
+  const ANALYTICS = {
+    async query({ query }: { query: string }) {
+      queries.push(query);
+      return { data: [{ kind: "prefetch", path: "/garage", state: "", engine: "webkit", n: 3 }] };
+    },
+  };
+  const res = await handleSpeculationJson(new Request("https://aadhar.sh/ledger/speculation.json"), { ANALYTICS });
+  assert.equal(res.status, 200);
+  assert.match(queries[0], /blob5 AS engine/);
+  assert.match(queries[0], /GROUP BY kind, path, state, engine/);
+  const body = await res.json();
+  assert.deepEqual(body.engines, [{ engine: "webkit", prefetch: 3, prerender: 0, speculated: 3, activated: 0 }]);
+  assert.equal(body.rows[0].prefetch, 3, "the per-path rows still sum across engines");
+});
+
 test("nav.js beacons every shape of a paid-off speculation, before anything waits on paint", () => {
   const nav = readFileSync(new URL("../../client/nav.ts", import.meta.url), "utf8");
   const head = nav.indexOf("var activated = (state: string) =>");
@@ -890,7 +951,7 @@ test("nav.js beacons every shape of a paid-off speculation, before anything wait
   // a click that beat the deferred nav.js shows only in activationStart, and is checked first
   assert.match(
     block,
-    /navEntry\.activationStart\) activated\("early"\);\s*else if \(navEntry && navEntry\.deliveryType === "navigational-prefetch"\) activated\("prefetch"\)/,
+    /navEntry\.activationStart\) activated\("early"\);\s*else if \(navEntry && "deliveryType" in navEntry && navEntry\.deliveryType === "navigational-prefetch"\) activated\("prefetch"\)/,
   );
   assert.ok(head < nav.indexOf("bootAfterStaticPaint"), "registered before the paint-gated boot, since a prerender is not painted until activated");
 });

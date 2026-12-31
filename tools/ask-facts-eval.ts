@@ -36,7 +36,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { siteConfig } from "./lib/site-config.ts";
-import { apiToken } from "./lib/wrangler-bin.ts";
+import { apiToken } from "./lib/cf.ts";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -198,6 +198,7 @@ async function restAi() {
     run: async (model: string, input: unknown) => {
       const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`, {
         method: "POST",
+        redirect: "error",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify(input),
       });

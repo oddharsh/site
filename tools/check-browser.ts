@@ -53,7 +53,7 @@
 // a report-only policy csp must hear and not count. A reading that misses its
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
-import type { Browser, BrowserContext, Response } from "playwright-core";
+import type { Browser, BrowserContext, Page, Request, Response } from "playwright-core";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -94,8 +94,9 @@ const ENGINES = {
   webkit: { name: "WebKit", reads: ["scroll", "cut", "intl", "error"], launch: () => webkit.launch({ headless: true }) },
 } satisfies Record<string, { name: string; reads: string[]; launch: () => Promise<Browser> }>;
 const engineName = values.engine ?? "chromium";
-if (!(engineName in ENGINES)) throw new Error(`--engine takes ${Object.keys(ENGINES).join(" or ")}, got ${engineName}`);
-const engine = ENGINES[engineName as keyof typeof ENGINES];
+const isEngine = (name: string): name is keyof typeof ENGINES => Object.hasOwn(ENGINES, name);
+if (!isEngine(engineName)) throw new Error(`--engine takes ${Object.keys(ENGINES).join(" or ")}, got ${engineName}`);
+const engine = ENGINES[engineName];
 const reads = (reading: string) => engine.reads.includes(reading);
 
 /**
@@ -124,13 +125,22 @@ const VIEWPORTS = {
   },
 } satisfies Record<string, { at: string; widths: number[]; open: (b: Browser) => Promise<BrowserContext> }>;
 type Viewport = keyof typeof VIEWPORTS;
-const NAMES = Object.keys(VIEWPORTS) as Viewport[];
+const isViewport = (name: string): name is Viewport => Object.hasOwn(VIEWPORTS, name);
+const NAMES = Object.keys(VIEWPORTS).filter(isViewport);
 const viewports: Viewport[] = values.viewport === undefined ? NAMES : NAMES.filter((v) => v === values.viewport);
 if (!viewports.length) throw new Error(`--viewport takes ${NAMES.join(" or ")}, got ${values.viewport}`);
 /** A layout shift under this is a sub-pixel settle, not content moving. */
 const SHIFT_MAX = 0.01;
-/** Long enough for an island's fetch and swap to land under throttle. */
+/**
+ * How long after load a reading watches at the least, for a timer that moves
+ * content without a request. A fetch and its swap are waited for by settle(),
+ * however long they take.
+ */
 const SETTLE_MS = 1500;
+/** Waves of requests a page may start, each after the last went quiet, before it counts as never settling. */
+const SETTLE_ROUNDS = 10;
+/** How long one wave's requests may wait for their response headers. */
+const REQUESTS_MS = 15_000;
 /** Pages open at once. Three keeps a 4-core runner from starving the throttle. */
 const PARALLEL = 3;
 // /rn answers 302 to Spotify, so there is no page of ours to measure.
@@ -145,6 +155,7 @@ const paths = values.changed === undefined ? every : await changedPages({ root, 
 
 declare global {
   var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[]; reported: number };
+  var __flushShifts: () => void;
 }
 
 /** Installed before any page script: counts layout shift and every Intl call. */
@@ -167,14 +178,31 @@ function instrument() {
   );
   const name = (node: Node | null) =>
     node instanceof Element ? node.tagName.toLowerCase() + (node.id ? `#${node.id}` : "") + (node.classList.length ? `.${node.classList[0]}` : "") : "?";
-  const shifts = new PerformanceObserver((list) => {
-    for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] })[]) {
-      // No hadRecentInput skip: this harness sends no input, and under
-      // isMobile Chrome flags every shift as following input (gotcha 102).
-      seen.shift += entry.value;
-      if (entry.value > 0.005) seen.moved.push(...entry.sources.slice(0, 2).map((s) => name(s.node)));
+  // A layout-shift entry's value and sources are LayoutShift fields the DOM
+  // typings don't declare, so they are read off the entry by name.
+  const movedNodes = (entry: PerformanceEntry): (Node | null)[] => {
+    const sources: unknown = Reflect.get(entry, "sources");
+    if (!Array.isArray(sources)) return [];
+    return sources.map((source) => {
+      const node: unknown = source instanceof Object ? Reflect.get(source, "node") : null;
+      return node instanceof Node ? node : null;
+    });
+  };
+  const count = (entries: PerformanceEntryList) => {
+    for (const entry of entries) {
+      // No hadRecentInput skip: Chrome flags a shift within 500 ms of input,
+      // and under isMobile it stamps an input at load, so a page that moves
+      // right after load would read 0 on a phone (gotcha 102).
+      const value = Number(Reflect.get(entry, "value"));
+      seen.shift += value;
+      if (value > 0.005) seen.moved.push(...movedNodes(entry).slice(0, 2).map(name));
     }
-  });
+  };
+  const shifts = new PerformanceObserver((list) => count(list.getEntries()));
+  // An entry Chrome has recorded can still wait for its observer callback when
+  // the page is read: under contention that task runs late. The reading takes
+  // the queued records itself.
+  globalThis.__flushShifts = () => count(shifts.takeRecords());
   if (PerformanceObserver.supportedEntryTypes.includes("layout-shift")) shifts.observe({ type: "layout-shift", buffered: true });
   for (const key of ["DateTimeFormat", "NumberFormat", "Collator", "Segmenter", "PluralRules", "RelativeTimeFormat", "ListFormat", "DisplayNames"] as const) {
     const real = Intl[key];
@@ -238,11 +266,19 @@ async function prepared(ctx: BrowserContext, base: string): Promise<BrowserConte
   return ctx;
 }
 
-/** One throttled load. `plant` runs in the page once it has loaded, before the settle. */
-async function load(ctx: BrowserContext, url: string, widths: number[], plant?: () => void): Promise<Reading> {
+/**
+ * One throttled load. `plant` runs in the page once it has loaded, before the
+ * settle; with `click`, a real click follows it, so the plant can act inside
+ * input Chrome counts.
+ */
+async function load(ctx: BrowserContext, url: string, widths: number[], plant?: () => void, click = false): Promise<Reading> {
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 160)));
+  const requests = { unanswered: new Set<Request>(), started: 0 };
+  page.on("request", (request) => (requests.unanswered.add(request), requests.started++));
+  page.on("response", (response) => requests.unanswered.delete(response.request()));
+  page.on("requestfailed", (request) => requests.unanswered.delete(request));
   if (reads("shift")) {
     const cdp = await ctx.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -250,8 +286,11 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
   await page.addInitScript(instrument);
   const response = await page.goto(url, { waitUntil: "load", timeout: 45_000 });
   if (plant) await page.evaluate(plant);
+  if (click) await page.mouse.click(1, 1);
   await page.waitForTimeout(SETTLE_MS);
-  const seen = await page.evaluate(() => globalThis.__seen);
+  const unsettled = await settle(page, requests);
+  if (unsettled) errors.push(unsettled);
+  const seen = await page.evaluate(() => (globalThis.__flushShifts(), globalThis.__seen));
   const styled = await page.evaluate(() => {
     const taskbar = document.getElementById("axp-taskbar");
     return !!taskbar && getComputedStyle(taskbar).position === "fixed";
@@ -266,6 +305,46 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
   }
   await page.close();
   return { status: response?.status() ?? 0, ...seen, errors, scroll, cut, styled, served };
+}
+
+/**
+ * Waits until every request the page made has its response headers, its main
+ * thread has gone idle without starting another, and two frames have passed,
+ * so the layout of what the last task changed has been measured. Headers, not
+ * the finished body: Chrome never finishes a body nobody reads, which is
+ * /whoareyou's trace fetch on a 404 and every speculation-rules prefetch. A
+ * body that comes in after its headers and gets read is not waited for; from
+ * the local boot it arrives with them. On 2026-12-19 a CI controls run
+ * filled /garage/round-trip's results 1466 to 2540 ms after navigation, up to
+ * 780 ms of render after the last response, while a fixed 1500 ms after load
+ * read 456 ms after the latest of them; a busier runner read before it
+ * (gotcha 143).
+ * Returns why the page never settled, or null.
+ */
+async function settle(page: Page, requests: { unanswered: Set<Request>; started: number }): Promise<string | null> {
+  for (let round = 0; round < SETTLE_ROUNDS; round++) {
+    const pending = [...requests.unanswered];
+    const drained = Promise.all(pending.map((request) => request.response()));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<"expired">((done) => {
+      timer = setTimeout(() => done("expired"), REQUESTS_MS);
+    });
+    const outcome = await Promise.race([drained, expired]);
+    clearTimeout(timer);
+    if (outcome === "expired") return `never settled: no response after ${REQUESTS_MS} ms: ${pending.map((r) => r.url()).join(", ")}`.slice(0, 160);
+    const started = requests.started;
+    // Only an engine that reads shift waits for idle and frames: WebKit has
+    // no layout-shift entries to measure.
+    if (reads("shift"))
+      await page.evaluate(
+        () =>
+          new Promise<void>((done) => {
+            requestIdleCallback(() => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+          }),
+      );
+    if (requests.started === started && !requests.unanswered.size) return null;
+  }
+  return `never settled: the page kept starting requests through ${SETTLE_ROUNDS} quiet rounds`;
 }
 
 /** The cache and encoding headers, and each inline script checked against the policy that came with it. */
@@ -297,86 +376,130 @@ async function confirmed(ctx: BrowserContext, url: string, widths: number[], max
     : first;
 }
 
-/** Every viewport this run reads gets its plants, so no reading is trusted that a plant didn't prove. */
+/**
+ * Every viewport this run reads gets its plants, so no reading is trusted that
+ * a plant didn't prove. Each entry of `plants` is its own load of /search and
+ * shares nothing with the next, so PARALLEL of them are read at once. One that
+ * misses beside others is read again alone and judged on that, as a shift is
+ * in the sweep: a busy machine can move a reading, and a broken one misses
+ * alone too.
+ */
 async function controls(browser: Browser, base: string) {
-  const blind: string[] = [];
   const url = `${base}/search`;
+  const plants: ((blind: string[]) => Promise<void>)[] = [];
+  const contexts: BrowserContext[] = [];
   for (const v of viewports) {
     const { at, widths, open } = VIEWPORTS[v];
     const ctx = await prepared(await open(browser), base);
-    const clean = await load(ctx, url, []);
-    if (!clean.styled)
-      blind.push(`the control page /search is unstyled in ${engine.name} at ${at}: its taskbar is not position: fixed, so no page was read as it ships`);
-    if (clean.shift > SHIFT_MAX || clean.intl.length || clean.csp.length || clean.errors.length)
-      blind.push(`the control page /search is not clean itself at ${at}: ${JSON.stringify(clean)}`);
-    const shifted = !reads("shift")
-      ? null
-      : await load(ctx, url, [], () => {
-          setTimeout(() => document.querySelector("main")?.insertAdjacentHTML("afterbegin", '<div style="height:300px"></div>'), 300);
-        });
-    if (shifted && shifted.shift <= SHIFT_MAX) blind.push(`shift: a 300px block pushed in above /search's content read ${shifted.shift} at ${at}`);
-    const formatted = await load(ctx, url, [], () => void (1234).toLocaleString());
-    if (!formatted.intl.includes("toLocaleString")) blind.push(`intl: a number formatted on /search went uncounted at ${at}`);
-    const built = await load(ctx, url, [], () => {
-      new Intl.DateTimeFormat("en-US");
+    contexts.push(ctx);
+    plants.push(async (blind) => {
+      const clean = await load(ctx, url, []);
+      if (!clean.styled)
+        blind.push(`the control page /search is unstyled in ${engine.name} at ${at}: its taskbar is not position: fixed, so no page was read as it ships`);
+      if (clean.shift > SHIFT_MAX || clean.intl.length || clean.csp.length || clean.errors.length)
+        blind.push(`the control page /search is not clean itself at ${at}: ${JSON.stringify(clean)}`);
     });
-    if (!built.intl.includes("Intl.DateTimeFormat")) blind.push(`intl: an Intl.DateTimeFormat built on /search went uncounted at ${at}`);
-    const thrown = await load(ctx, url, [], () => {
-      setTimeout(() => {
-        throw new Error("planted");
-      }, 0);
+    // Pushed in by the click's own pointerdown, so Chrome flags the shift
+    // hadRecentInput on every run. A timer 300 ms after load landed on either
+    // side of the 500 ms window under CI load (gotchas 102 and 143).
+    if (reads("shift"))
+      plants.push(async (blind) => {
+        const shifted = await load(
+          ctx,
+          url,
+          [],
+          () => {
+            const block = () => document.querySelector("main")?.insertAdjacentHTML("afterbegin", '<div style="height:300px"></div>');
+            addEventListener("pointerdown", block, { once: true, capture: true });
+            addEventListener("click", (e) => e.preventDefault(), { once: true, capture: true });
+          },
+          true,
+        );
+        if (shifted.shift <= SHIFT_MAX) blind.push(`shift: a 300px block pushed in above /search's content read ${shifted.shift} at ${at}`);
+      });
+    // Four plants in one load: each is read by a name no other one makes.
+    plants.push(async (blind) => {
+      const four = await load(ctx, url, [], () => {
+        (1234).toLocaleString();
+        new Intl.DateTimeFormat("en-US");
+        setTimeout(() => {
+          throw new Error("planted");
+        }, 0);
+        document.querySelector("main")?.insertAdjacentHTML("beforeend", '<b onclick="void 0"></b>');
+      });
+      if (!four.intl.includes("toLocaleString")) blind.push(`intl: a number formatted on /search went uncounted at ${at}`);
+      if (!four.intl.includes("Intl.DateTimeFormat")) blind.push(`intl: an Intl.DateTimeFormat built on /search went uncounted at ${at}`);
+      if (!four.errors.some((e) => e.includes("planted"))) blind.push(`error: an exception thrown on /search went unreported at ${at}`);
+      if (reads("csp") && !four.csp.some((s) => s.startsWith("script-src-attr")))
+        blind.push(`csp: an inline onclick parsed into /search went unreported at ${at}`);
     });
-    if (!thrown.errors.some((e) => e.includes("planted"))) blind.push(`error: an exception thrown on /search went unreported at ${at}`);
-    const handler = !reads("csp")
-      ? null
-      : await load(ctx, url, [], () => document.querySelector("main")?.insertAdjacentHTML("beforeend", '<b onclick="void 0"></b>'));
-    if (handler && !handler.csp.some((s) => s.startsWith("script-src-attr"))) blind.push(`csp: an inline onclick parsed into /search went unreported at ${at}`);
     if (reads("csp")) {
       // The negative half: /search served with a report-only policy that
       // refuses every script, the shape Cloudflare's script monitor adds. Its
       // reports must reach the page (reported) and stay out of the csp reading.
-      await ctx.route(url, async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy-report-only": "script-src 'none'; connect-src 'none'" } });
+      // In its own context, since the route would hand the policy to every
+      // other load of /search in this one.
+      plants.push(async (blind) => {
+        const monitoredCtx = await prepared(await open(browser), base);
+        await monitoredCtx.route(url, async (route) => {
+          const response = await route.fetch();
+          await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy-report-only": "script-src 'none'; connect-src 'none'" } });
+        });
+        const monitored = await load(monitoredCtx, url, []);
+        await monitoredCtx.close();
+        if (!monitored.reported) blind.push(`csp: a report-only policy planted on /search raised no report at ${at}, so its skip went untested`);
+        if (monitored.csp.length) blind.push(`csp: a report-only policy planted on /search was counted as a failure at ${at}: ${monitored.csp.join("; ")}`);
       });
-      const monitored = await load(ctx, url, []);
-      await ctx.unroute(url);
-      if (!monitored.reported) blind.push(`csp: a report-only policy planted on /search raised no report at ${at}, so its skip went untested`);
-      if (monitored.csp.length) blind.push(`csp: a report-only policy planted on /search was counted as a failure at ${at}: ${monitored.csp.join("; ")}`);
     }
     if (widths.length) {
-      const widened = await load(ctx, url, widths, () => {
-        document.querySelector("main")?.insertAdjacentHTML("beforeend", '<div id="planted" style="width:600px;height:1px"></div>');
+      plants.push(async (blind) => {
+        const widened = await load(ctx, url, widths, () => {
+          document.querySelector("main")?.insertAdjacentHTML("beforeend", '<div id="planted" style="width:600px;height:1px"></div>');
+        });
+        for (const width of widths) {
+          if (!widened.scroll[width]?.some((line) => line.includes("div#planted")))
+            blind.push(`scroll: a 600px block planted in /search went unreported at ${width}px`);
+        }
       });
-      for (const width of widths) {
-        if (!widened.scroll[width]?.some((line) => line.includes("div#planted")))
-          blind.push(`scroll: a 600px block planted in /search went unreported at ${width}px`);
-      }
       // /garage/html-over-js before #1901: a grid item grown to 480px by its
       // content, inside a content-visibility section that clips it.
-      const clipped = await load(ctx, url, widths, () => {
-        document
-          .querySelector("main")
-          ?.insertAdjacentHTML(
-            "beforeend",
-            '<section style="content-visibility:auto"><div style="display:grid"><div><div style="min-width:480px"><button id="planted-cut" style="margin-left:400px">x</button></div></div></div></section>' +
-              '<div style="overflow-x:auto"><div style="width:480px"><button id="planted-reached" style="margin-left:400px">x</button></div></div>',
-          );
+      plants.push(async (blind) => {
+        const clipped = await load(ctx, url, widths, () => {
+          document
+            .querySelector("main")
+            ?.insertAdjacentHTML(
+              "beforeend",
+              '<section style="content-visibility:auto"><div style="display:grid"><div><div style="min-width:480px"><button id="planted-cut" style="margin-left:400px">x</button></div></div></div></section>' +
+                '<div style="overflow-x:auto"><div style="width:480px"><button id="planted-reached" style="margin-left:400px">x</button></div></div>',
+            );
+        });
+        for (const width of widths) {
+          const cut = clipped.cut[width] ?? [];
+          if (!cut.some((line) => line.includes("button#planted-cut")))
+            blind.push(`cut: a button in a clipped 480px grid item on /search went unreported at ${width}px`);
+          const others = cut.filter((line) => !line.includes("button#planted-cut"));
+          if (others.length) blind.push(`cut: /search reads controls cut off that are not, at ${width}px: ${others.join("; ")}`);
+          if (clipped.scroll[width]?.length)
+            blind.push(`scroll: the clipped grid item planted for cut was read as scroll at ${width}px: ${clipped.scroll[width].join("; ")}`);
+        }
+        if (clipped.shift > SHIFT_MAX || clipped.intl.length || clipped.csp.length || clipped.errors.length)
+          blind.push(`the plant for cut tripped another reading at ${at}: ${JSON.stringify(clipped)}`);
       });
-      for (const width of widths) {
-        const cut = clipped.cut[width] ?? [];
-        if (!cut.some((line) => line.includes("button#planted-cut")))
-          blind.push(`cut: a button in a clipped 480px grid item on /search went unreported at ${width}px`);
-        const others = cut.filter((line) => !line.includes("button#planted-cut"));
-        if (others.length) blind.push(`cut: /search reads controls cut off that are not, at ${width}px: ${others.join("; ")}`);
-        if (clipped.scroll[width]?.length)
-          blind.push(`scroll: the clipped grid item planted for cut was read as scroll at ${width}px: ${clipped.scroll[width].join("; ")}`);
-      }
-      if (clipped.shift > SHIFT_MAX || clipped.intl.length || clipped.csp.length || clipped.errors.length)
-        blind.push(`the plant for cut tripped another reading at ${at}: ${JSON.stringify(clipped)}`);
     }
-    await ctx.close();
   }
+  const queue = [...plants];
+  const missed: typeof plants = [];
+  const lane = async () => {
+    for (let plant = queue.shift(); plant; plant = queue.shift()) {
+      const beside: string[] = [];
+      await plant(beside);
+      if (beside.length) missed.push(plant);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL }, lane));
+  const blind: string[] = [];
+  for (const plant of missed) await plant(blind);
+  await Promise.all(contexts.map((ctx) => ctx.close()));
   return blind;
 }
 

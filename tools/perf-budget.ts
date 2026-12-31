@@ -215,6 +215,13 @@ try {
   bad(`luna.css: could not read/parse (${e.message})`);
 }
 
+// PR validate runs without setup-node (PERF_BUDGET_BUN_ONLY=1): dry-run uses
+// bun's zlib (~1.8 KiB smaller, still well inside the 25% advisory alert; main
+// pushes and perf-history stay on node for series continuity), and `workers
+// check` is skipped because it fails silently under bun (gotcha 38,
+// oven-sh/bun#39247).
+const bunOnly = process.env.PERF_BUDGET_BUN_ONLY === "1";
+
 // 2) worker bundle gzip via cf's upload dry-run -------------------------------
 // tools/build.ts stages .build/ and bundles the Worker (step 9),
 // tools/lib/build-output.ts lays it out as the Build Output tree cf uploads, and `cf workers versions
@@ -230,7 +237,9 @@ try {
   await mkdir(".build/.perfbudget", { recursive: true });
   // cf prints its upload table, gzip line included, on STDERR, so both streams
   // are read: stdout alone parsed as "could not read bundle gzip" and passed.
-  const dry = spawnSync(...installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"]), { encoding: "utf8" });
+  const dry = spawnSync(...installedCfCommand(["workers", "versions", "create", "--prebuilt", "--dry-run"], bunOnly ? { runtime: "bun" } : undefined), {
+    encoding: "utf8",
+  });
   dryOut = `${dry.stdout}\n${dry.stderr}`;
   if (dry.status !== 0) throw new Error(`cf dry-run exited ${dry.status}`);
 } catch (e) {
@@ -281,22 +290,26 @@ if (gz) {
 // Bun's alike, when this moved from `wrangler check startup`.
 //
 // Profiles the Build Output tree from step 2, so it adds no build.
-try {
-  const startOut = execFileSync(...installedCfCommand(["workers", "check", "--prebuilt", "--outfile", ".build/.perfbudget/worker-startup.cpuprofile"]), {
-    encoding: "utf8",
-  });
-  const ms = asNumber(asRecord(asRecord(JSON.parse(startOut))?.startup)?.activeTimeMs);
-  if (ms !== null) {
-    ms > WORKER_STARTUP_ALERT_MS
-      ? warn(
-          `worker startup ${ms.toFixed(1)} ms active CPU > ${WORKER_STARTUP_ALERT_MS} ms advisory alert — open .build/.perfbudget/worker-startup.cpuprofile in Chrome DevTools for the flamegraph`,
-        )
-      : ok(`worker startup ${ms.toFixed(1)} ms active CPU (advisory alert at ${WORKER_STARTUP_ALERT_MS} ms, platform limit 400 ms)`);
-  } else {
-    warn("could not read startup.activeTimeMs from `cf workers check`; skipping the startup check");
+if (bunOnly) {
+  ok("worker startup check skipped (PERF_BUDGET_BUN_ONLY=1; runs under node on main pushes)");
+} else {
+  try {
+    const startOut = execFileSync(...installedCfCommand(["workers", "check", "--prebuilt", "--outfile", ".build/.perfbudget/worker-startup.cpuprofile"]), {
+      encoding: "utf8",
+    });
+    const ms = asNumber(asRecord(asRecord(JSON.parse(startOut))?.startup)?.activeTimeMs);
+    if (ms !== null) {
+      ms > WORKER_STARTUP_ALERT_MS
+        ? warn(
+            `worker startup ${ms.toFixed(1)} ms active CPU > ${WORKER_STARTUP_ALERT_MS} ms advisory alert — open .build/.perfbudget/worker-startup.cpuprofile in Chrome DevTools for the flamegraph`,
+          )
+        : ok(`worker startup ${ms.toFixed(1)} ms active CPU (advisory alert at ${WORKER_STARTUP_ALERT_MS} ms, platform limit 400 ms)`);
+    } else {
+      warn("could not read startup.activeTimeMs from `cf workers check`; skipping the startup check");
+    }
+  } catch (e) {
+    warn(`\`cf workers check\` did not run (${(e.message || "").split("\n")[0]}); skipping the startup check`);
   }
-} catch (e) {
-  warn(`\`cf workers check\` did not run (${(e.message || "").split("\n")[0]}); skipping the startup check`);
 }
 
 // 2b) bundle attribution, from the build's metafile ---------------------------

@@ -6,10 +6,12 @@ import { renderLlmsFull, WRITING_HEADING } from "../../src/worker/lib/llms-full.
 import { PLACES, addressBar, taskPane } from "../../src/worker/lib/explorer.ts";
 import { buildFeeds, FEEDS, sitemapDates } from "../gen-feeds.ts";
 import { INDEXED_SECTIONS, readManifest as readTwinManifest, twinPath } from "../gen-md-twins.ts";
+import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { articleLd, articleLdScript, injectArticleLd } from "../lib/article-ld.ts";
 import { NON_BLOCKING_PAGES } from "../lib/critical-css.ts";
 import { objectNameOf } from "../lib/object-name.ts";
 import { pauseBelowFirstScreen } from "../lib/parser-pause.ts";
+import { parseSurfaces, SITE_MANIFEST } from "../lib/site-surfaces.ts";
 import { foldLongProse } from "../lib/prose-fold.ts";
 import { paneOffersTwin } from "../lib/twin-links.ts";
 import type { BuildIO } from "./context.ts";
@@ -42,11 +44,9 @@ export async function stageMarkdownTwins(
 
 /** Step 1g2: injects Explorer chrome + Markdown alternate links and updates lib/twins.ts. */
 export async function installExplorerChrome(out: string, twinFiles: Map<string, string>, io: BuildIO, renderTwinRow: (twin: string) => string): Promise<void> {
-  const manifest = JSON.parse(await readFile("config/site-manifest.json", "utf8")) as {
-    surfaces: Array<{ path: string; flags?: { taskbar?: boolean } }>;
-  };
-  const pinned = manifest.surfaces
-    .filter((s) => s.flags && s.flags.taskbar)
+  const surfaces = parseSurfaces(JSON.parse(await readFile(SITE_MANIFEST, "utf8")));
+  const pinned = surfaces
+    .filter((s) => s.flags.taskbar)
     .map((s) => s.path)
     .sort();
   const declared = PLACES.map((p) => p.path).sort();
@@ -152,11 +152,16 @@ export async function generateLlmsFull(
   io: BuildIO,
 ): Promise<void> {
   const map = await readFile(`${out}/public/llms.txt`, "utf8");
-  const posts = JSON.parse(await readFile(`${out}/public/writing/posts.json`, "utf8")) as Array<{
-    title: string;
-    date: string;
-    slug: string;
-  }>;
+  const postsFile = `${out}/public/writing/posts.json`;
+  const posts = asList(JSON.parse(await readFile(postsFile, "utf8"))).map((item, i) => {
+    const post = asRecord(item);
+    const field = (key: string): string => {
+      const value = asText(post?.[key]);
+      if (value === null) throw new Error(`${postsFile}: [${i}].${key} must be a non-empty string, got ${JSON.stringify(post?.[key])}`);
+      return value;
+    };
+    return { title: field("title"), date: field("date"), slug: field("slug") };
+  });
   const writing = await Promise.all(
     posts.map(async (p) => ({
       title: p.title,
@@ -210,11 +215,9 @@ export async function generateFeeds(out: string, io: BuildIO): Promise<void> {
 
 /** Step 1g4: injects schema.org Article JSON-LD on every staged Garage and LWE page. */
 export async function injectArticleLdAll(out: string, io: BuildIO): Promise<void> {
-  const [sitemapXml, manifestRaw] = await Promise.all([readFile("public/sitemap.xml", "utf8"), readFile("config/site-manifest.json", "utf8")]);
+  const [sitemapXml, manifestRaw] = await Promise.all([readFile("public/sitemap.xml", "utf8"), readFile(SITE_MANIFEST, "utf8")]);
   const dates = sitemapDates(sitemapXml);
-  const { surfaces } = JSON.parse(manifestRaw) as {
-    surfaces: Array<{ kind: string; path: string; section: string }>;
-  };
+  const surfaces = parseSurfaces(JSON.parse(manifestRaw));
   const articles = surfaces.filter((s) => s.kind === "content" && /^\/(garage|lwe)\//.test(s.path));
   const results = await Promise.all(
     articles.map(async (surface) => {

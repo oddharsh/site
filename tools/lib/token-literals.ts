@@ -23,6 +23,7 @@
 // token resolved by hand at a different rounding. Both are now matched by
 // distance in OKLab (see COPY_DE).
 import { readFileSync, readdirSync } from "node:fs";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 /**
  * Spelling variants collapse so `0.150`, `0.15` and `.15` compare equal, and so
@@ -253,7 +254,7 @@ export interface CssSource {
  */
 export function cssSources(root: URL): CssSource[] {
   const read = (rel: string) => readFileSync(new URL(rel, root), "utf8");
-  const ls = (rel: string, recursive = false) => readdirSync(new URL(rel, root), { recursive }) as string[];
+  const ls = (rel: string, recursive = false) => readdirSync(new URL(rel, root), { recursive, encoding: "utf8" });
   const out: CssSource[] = [];
   for (const rel of ls("src/pages", true).filter((f) => f.endsWith(".html"))) {
     if (NO_LUNA.has(rel)) continue;
@@ -269,8 +270,8 @@ export function cssSources(root: URL): CssSource[] {
     for (const f of ls(`pipelines/${family}/specs`).filter((f) => f.endsWith(".json"))) {
       // Garage specs carry their CSS as `pageCss`, lwe specs as `demoCss`. Until
       // 2026-10-06 only the first was read, so no lwe demo was ever checked.
-      const spec = JSON.parse(read(`pipelines/${family}/specs/${f}`)) as { pageCss?: string; demoCss?: string };
-      for (const css of [spec.pageCss, spec.demoCss]) {
+      const spec = asRecord(JSON.parse(read(`pipelines/${family}/specs/${f}`)));
+      for (const css of [asText(spec?.pageCss), asText(spec?.demoCss)]) {
         if (css) out.push({ file: `pipelines/${family}/specs/${f}`, css, kind: "spec", offset: null });
       }
     }

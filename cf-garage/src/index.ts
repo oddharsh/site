@@ -5,6 +5,7 @@
 // structured line (Workers Logs, feature #4).
 
 import { jsonResponse, PLAIN_JSON } from "../../src/worker/lib/http.ts";
+import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
 const ORIGIN = "https://aadhar.sh";
 const json = (obj, status = 200) => jsonResponse(obj, status, { "access-control-allow-origin": ORIGIN }, { pretty: false });
@@ -144,9 +145,8 @@ export default {
         );
         // The runtime types name `description` alone for an image-to-text model.
         // `response` stays as the fallback it always was (a text-generation shape
-        // some models answer in), read through a widened type so typing `env` did
-        // not quietly change what the demo does.
-        let caption = (out.description || (out as { response?: string }).response || "")
+        // some models answer in), parsed because the types do not name it.
+        let caption = (out.description || asText(asRecord(out)?.response) || "")
           .trim()
           .replace(/^(an? |the )?(image|photo|photograph|picture) (of|shows|depicts|captures)\s*/i, "")
           .replace(/\s+/g, " ")

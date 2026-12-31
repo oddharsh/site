@@ -205,11 +205,13 @@ test("served-manifest: CI cuts and signs it, and every release checks it", async
   assert.ok(!attest.steps.some((s) => String(s.uses ?? "").startsWith("actions/checkout")), "the job holding an OIDC token runs no repository code");
   assert.ok(attest.steps.some((s) => String(s.uses).startsWith("actions/attest@") && s.with["subject-path"] === "served-manifest.json"));
   // cpu-sweep, controls, browser-check, act-check, routes-remote and
-  // model-check report beside validate, and contract-ci-required-gate holds their reasons.
+  // model-check report beside validate, and contract-ci-required-gate holds
+  // their reasons. served decides what may skip
+  // (contract-ci-skips-only-what-serves-the-same-bytes).
   assert.deepEqual(
     Object.keys(ci.jobs),
-    ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "model-check", "attest"],
-    "a ninth job would need its own reason; validate stays the one required check",
+    ["served", "validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "model-check", "attest"],
+    "a tenth job would need its own reason; validate stays the one required check",
   );
 
   const checker = await readFile(new URL("tools/check-served.ts", ROOT), "utf8");

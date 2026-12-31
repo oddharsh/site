@@ -13,8 +13,9 @@
 import { assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
 import { readdirSync } from "node:fs";
 import { minifiedScripts } from "../../../tools/lib/client-assets.ts";
+import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 import { lensPageToolNames } from "../../../tools/lib/webmcp-catalog.ts";
-import { MCP_TOOLS as SITE_MCP_TOOLS } from "../mcp.ts";
+import { MCP_TOOLS as SITE_MCP_TOOLS, handleSiteMcp } from "../mcp.ts";
 
 const LENS = readFileSync("./src/client/lens.ts", "utf8");
 const LENS_BOOT = readFileSync("./src/client/lens-boot.ts", "utf8");
@@ -166,9 +167,9 @@ test("a cold Lens document loads its page tools when WebMCP is available", () =>
 
 test("the early definitions and lazy Lens handlers stay one-to-one", () => {
   const start = LENS.indexOf("wmBridge.installHandlers({");
-  const end = LENS.indexOf("\n  });", start);
+  const end = LENS.indexOf("\n    });", start);
   assert.ok(start > 0 && end > start, "could not find the Lens page-handler boundary");
-  const handlers = [...LENS.slice(start, end).matchAll(/^\s{4}([a-z0-9_]+): (?:function|\([a-z, ]*\) =>)/gm)].map((m) => m[1]);
+  const handlers = [...LENS.slice(start, end).matchAll(/^\s{6}([a-z0-9_]+): (?:function|\([a-z, ]*\) =>)/gm)].map((m) => m[1]);
   assert.deepEqual(handlers, pageToolNames(), "every early page-tool definition needs exactly one closure-backed handler, in the same order");
 });
 
@@ -270,10 +271,12 @@ test("the tray reads the log rather than fetching it, and renders every outcome"
 // (issue 1599). Every import goes through here, so the stand-in is always the
 // one captured. It sits on globalThis for the import and comes off right after.
 const received: Array<{ name: string; annotations: unknown }> = [];
+const handlers = new Map<string, (args: unknown, options?: { signal?: AbortSignal }) => Promise<any>>();
 const fakeModelContext = {
   getTools: async () => received.map(({ name }) => ({ name })),
   registerTool: async (tool) => {
     received.push({ name: tool.name, annotations: tool.annotations });
+    handlers.set(tool.name, tool.execute);
   },
 };
 async function loadWebmcp() {
@@ -313,6 +316,84 @@ test("registerTool hands the browser the three WebMCP hints, derived from the to
   ]);
 });
 
+// Just enough DOM for gate(): a dialog that shows, closes with an answer and
+// fires its close event on a later task, the way a browser queues it.
+function consentPage() {
+  let shows = 0;
+  class El extends EventTarget {
+    children: El[] = [];
+    style = {};
+    textContent = "";
+    returnValue = "";
+    open = false;
+    set innerHTML(_: string) {
+      this.children = [];
+    }
+    setAttribute() {}
+    append(...kids: El[]) {
+      this.children.push(...kids);
+    }
+    appendChild(kid: El) {
+      this.children.push(kid);
+    }
+    text(): string {
+      return this.textContent + this.children.map((c) => c.text()).join(" ");
+    }
+    showModal() {
+      this.open = true;
+      shows++;
+    }
+    close(value: string) {
+      if (!this.open) return;
+      this.open = false;
+      this.returnValue = value;
+      setTimeout(() => this.dispatchEvent(new Event("close")), 0);
+    }
+  }
+  const body = new El();
+  return { document: { body, createElement: () => new El() }, dialog: () => body.children[0], shows: () => shows };
+}
+
+test("two writing calls at once each get their own consent dialog and answer", async () => {
+  const wm = await loadWebmcp();
+  const ran: string[] = [];
+  const annotations = { readOnlyHint: false };
+  for (const name of ["write_a", "write_b", "write_c"])
+    assert.equal(await wm.registerTool({ name, description: "d", annotations, execute: () => ran.push(name) }), "registered");
+  const page = consentPage();
+  const tick = () =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { value: page.document, configurable: true, writable: true });
+  try {
+    const cancelled = new AbortController();
+    const a = handlers.get("write_a")!({ to: "first" });
+    const b = handlers.get("write_b")!({ to: "second" }, { signal: cancelled.signal }).catch((error: unknown) => (error as Error).name);
+    const c = handlers.get("write_c")!({ to: "third" });
+    await tick();
+    assert.match(page.dialog().text(), /write_a.*first/s, "the first call asks first");
+    // Cancelling a queued call must leave the question on screen alone.
+    cancelled.abort();
+    await tick();
+    assert.equal(page.dialog().open, true, "cancelling the second call closed the first call's question");
+    page.dialog().close("yes");
+    await a;
+    await tick();
+    assert.deepEqual(ran, ["write_a"], "one Allow once ran more than the call it was asked about");
+    assert.equal(await b, "AbortError");
+    assert.match(page.dialog().text(), /write_c.*third/s);
+    page.dialog().close("no");
+    assert.equal((await c).isError, true);
+    assert.deepEqual(ran, ["write_a"]);
+    assert.equal(page.shows(), 2, "the cancelled call should never have asked");
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "document", previous);
+    else delete (globalThis as any).document;
+  }
+});
+
 test("every Lens page tool marks its output untrusted", () => {
   const start = LENS_WEBMCP.indexOf("const defs = [");
   const end = LENS_WEBMCP.indexOf("\n  ];", start);
@@ -323,6 +404,86 @@ test("every Lens page tool marks its output untrusted", () => {
   const count = pageToolNames().length;
   assert.ok(count >= 6, `expected at least 6 page tools, found ${count}`);
   assert.equal((body.match(/untrustedContentHint: true/g) || []).length, count);
+});
+
+// The page reads the catalog from a hashed immutable file, because the
+// tools/list POST it replaced cost 15.6 KB on every document (2026-12-26). These
+// run the real registerSiteTools() against a counted fetch, so a page that goes
+// back to asking the server fails on the count.
+const CATALOG = "/webmcp-tools.json";
+
+async function registerWith(answerCatalog: () => Promise<Response>) {
+  const wm = await loadWebmcp();
+  const calls: string[] = [];
+  const tools: any[] = [];
+  const original = { ...fakeModelContext };
+  using _fetch = routeFetch({
+    [`https://aadhar.sh${CATALOG}`]: () => {
+      calls.push(CATALOG);
+      return answerCatalog();
+    },
+    "https://aadhar.sh/mcp": async (request) => {
+      calls.push(`/mcp ${(await request.clone().json()).method}`);
+      return handleSiteMcp(request, {}, { waitUntil() {} });
+    },
+  });
+  fakeModelContext.getTools = async () => tools;
+  fakeModelContext.registerTool = async (tool) => {
+    tools.push(tool);
+  };
+  try {
+    const out = await wm.registerSiteTools();
+    const registering = calls.splice(0);
+    const call = async (name: string) => {
+      const result = await tools.find((tool) => tool.name === name).execute({});
+      return { result, calls: calls.splice(0) };
+    };
+    return { out, calls: registering, tools, read: await call("now_playing"), write: await call("representation_capture") };
+  } finally {
+    fakeModelContext.getTools = original.getTools;
+    fakeModelContext.registerTool = original.registerTool;
+  }
+}
+
+const catalogFile = readFileSync(`./public${CATALOG}`, "utf8");
+const siteNames = SITE_MCP_TOOLS.map((tool) => tool.name);
+
+test("the browser's catalog file is the served tools/list, cut to the four fields registration reads", async () => {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  const request = new Request("https://aadhar.sh/mcp", { method: "POST", headers: { "content-type": "application/json" }, body });
+  const { result } = await (await handleSiteMcp(request, {}, { waitUntil() {} })).json();
+  assert.ok(result.tools.length >= 20, `expected at least 20 server tools, found ${result.tools.length}`);
+  assert.deepEqual(
+    JSON.parse(catalogFile),
+    result.tools.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations })),
+    "public/webmcp-tools.json drifted from /mcp: run bun run gen:mcp-cards",
+  );
+});
+
+test("registration reads the catalog file and asks /mcp only to run a tool", async () => {
+  const page = await registerWith(async () => new Response(catalogFile));
+  assert.deepEqual(page.calls, [CATALOG]);
+  assert.deepEqual(page.out, { registered: siteNames, taken: [], failed: [] });
+  assert.deepEqual(page.read.calls, ["/mcp tools/call"]);
+  // No document.body here, so the consent gate refuses before anything is sent.
+  assert.deepEqual(page.write.calls, []);
+  assert.match(page.write.result.content[0].text, /^Refused by the person/);
+});
+
+test("a catalog file that fails asks /mcp once and registers the same tools", async () => {
+  const describe = (tools: any[]) => tools.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, annotations }));
+  const expected = describe((await registerWith(async () => new Response(catalogFile))).tools);
+  const failures: Record<string, () => Promise<Response>> = {
+    "404 after a deploy": async () => new Response("not found", { status: 404 }),
+    "a JSON 404": async () => new Response("{}", { status: 404 }),
+    "network error": async () => Promise.reject(new TypeError("Failed to fetch")),
+    "cut off mid-body": async () => new Response(catalogFile.slice(0, 9000)),
+  };
+  for (const [name, answer] of Object.entries(failures)) {
+    const page = await registerWith(answer);
+    assert.deepEqual(page.calls, [CATALOG, "/mcp tools/list"], name);
+    assert.deepEqual(describe(page.tools), expected, name);
+  }
 });
 
 // Chrome's WebMCP tool guidance suggests a budget per field: 30 characters for
@@ -338,24 +499,15 @@ const BUDGET = { name: 30, description: 500, parameter: 150 };
 type Registered = { name: string; description: string; inputSchema?: { properties?: Record<string, { description?: string }> } };
 
 async function lensPageTools() {
-  // lens-webmcp.ts publishes its handoff on window at module load.
-  const had = Object.prototype.hasOwnProperty.call(globalThis, "window");
-  const previous = (globalThis as any).window;
-  (globalThis as any).window = {};
-  try {
-    const lens = await import(new URL("../../client/lens-webmcp.ts", import.meta.url).href);
-    // /lens renders one tab per LENS_TAB_LABELS key, and lens_show lists them
-    // all in its description, so the full set is the longest it gets.
-    const src = readFileSync("./src/worker/lens.ts", "utf8");
-    const start = src.indexOf("const LENS_TAB_LABELS = {");
-    const body = src.slice(start, src.indexOf("\n};", start));
-    const tabs = [...body.matchAll(/^  ([a-z]+): "/gm)].map((m) => m[1]);
-    assert.ok(tabs.length >= 10, `expected at least 10 Lens tabs in LENS_TAB_LABELS, found ${tabs.length}`);
-    return lens.pageTools(tabs);
-  } finally {
-    if (had) (globalThis as any).window = previous;
-    else delete (globalThis as any).window;
-  }
+  const lens = await import(new URL("../../client/lens-webmcp.ts", import.meta.url).href);
+  // /lens renders one tab per LENS_TAB_LABELS key, and lens_show lists them
+  // all in its description, so the full set is the longest it gets.
+  const src = readFileSync("./src/worker/lens.ts", "utf8");
+  const start = src.indexOf("const LENS_TAB_LABELS = {");
+  const body = src.slice(start, src.indexOf("\n};", start));
+  const tabs = [...body.matchAll(/^ {2}([a-z]+): "/gm)].map((m) => m[1]);
+  assert.ok(tabs.length >= 10, `expected at least 10 Lens tabs in LENS_TAB_LABELS, found ${tabs.length}`);
+  return lens.pageTools(tabs);
 }
 
 function overBudget(tools: Registered[]): string[] {

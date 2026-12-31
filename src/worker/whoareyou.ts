@@ -15,6 +15,29 @@ import { WHOAREYOU_VALUES_URL } from "./routes.ts";
 // that day), which Cloudflare requires of Worker subrequests from 2027-02-02.
 // The visitor's browser asks instead (the Registry record, src/client/whoareyou.ts).
 
+// What cf.tlsClientKeyExchangeGroup says about this connection. /garage/pqc reads
+// `kind` from /whoareyou.json, so this is the only place a group name is judged.
+// Cloudflare documents X25519MLKEM768, X25519, P-256, NONE (no named group, for
+// example TLS 1.2 with RSA), UNK (TLS with no group reported, which doesn't prove
+// the exchange was classical), and no property at all when it has no client TLS
+// metadata. A name outside that list reads as unknown until someone adds it here.
+// https://developers.cloudflare.com/changelog/post/2026-12-15-tls-client-key-exchange-group/
+const KEY_EXCHANGE_KINDS = {
+  X25519MLKEM768: "post-quantum",
+  X25519: "classical",
+  "P-256": "classical",
+  NONE: "classical",
+};
+const KEY_EXCHANGE_NOTES = {
+  "post-quantum": "hybrid post-quantum",
+  classical: "classical",
+  unknown: "can't tell whether it was post-quantum",
+};
+
+export function readKeyExchange(group) {
+  return { group: group || null, kind: KEY_EXCHANGE_KINDS[group] ?? "unknown" };
+}
+
 // gather everything one HTTP request revealed: the cf.* edge signals, the
 // request headers, and a parsed UA. shared by the /whoareyou page and the
 // /whoareyou.json popout feed.
@@ -56,6 +79,7 @@ export function gatherWhoareyou(request, url = new URL(request.url)) {
     httpProtocol: cf.httpProtocol || "—",
     tlsVersion: cf.tlsVersion || "—",
     tlsCipher: cf.tlsCipher || "—",
+    keyExchange: readKeyExchange(cf.tlsClientKeyExchangeGroup),
     tlsExtensions: cf.tlsClientExtensionsSha1 || null,
     acceptEncoding: h.get("accept-encoding") || "—",
     userAgent: h.get("user-agent") || "—",
@@ -98,6 +122,7 @@ export function buildWhoareyouGroups(data, ua, version, build = BUILD_INFO) {
     { k: "HTTP version", v: data.httpProtocol + (data.httpProtocol === "HTTP/3" ? " (over QUIC)" : "") },
     { k: "TLS version", v: data.tlsVersion },
     { k: "TLS cipher", v: data.tlsCipher },
+    data.keyExchange.group ? { k: "TLS key exchange", v: data.keyExchange.group } : null,
     { k: "Accept-Encoding", v: data.acceptEncoding },
     data.requestPriority ? { k: "Stream priority", v: data.requestPriority } : null,
     data.ja3Hash ? { k: "JA3", v: data.ja3Hash } : null,
@@ -119,7 +144,7 @@ export function buildWhoareyouGroups(data, ua, version, build = BUILD_INFO) {
     data.corporateProxy ? { k: "Corporate proxy", v: "detected" } : null,
     { k: "Cloudflare ray", v: data.ray },
   ];
-  // NOTE: the edge-trace fields (sni/warp/gateway/rbi/kex/sliver) are absent
+  // NOTE: the edge-trace fields (sni/warp/gateway/rbi/sliver) are absent
   // here on purpose. They exist only in Cloudflare's /cdn-cgi/trace response
   // and are not exposed on request.cf, so the worker genuinely cannot know
   // them. The page fills them in the browser; this JSON feed is server-rendered
@@ -165,7 +190,7 @@ export async function handleWhoareyouJson(request, env, ctx, url = new URL(reque
     version || BUILD_INFO
       ? { version: version ?? null, commit: BUILD_INFO?.commit ?? null, branch: BUILD_INFO?.branch ?? null, build: BUILD_INFO?.build ?? null }
       : null;
-  const body = JSON.stringify({ groups: buildWhoareyouGroups(data, ua, version), build });
+  const body = JSON.stringify({ groups: buildWhoareyouGroups(data, ua, version), keyExchange: data.keyExchange, build });
   return new Response(body, {
     headers: {
       "content-type": "application/json; charset=utf-8",
@@ -225,6 +250,7 @@ const PLACEHOLDER_DATA = {
   httpProtocol: DOTS,
   tlsVersion: DOTS,
   tlsCipher: DOTS,
+  keyExchange: { group: DOTS, kind: "unknown" },
   tlsExtensions: DOTS,
   acceptEncoding: DOTS,
   userAgent: DOTS,
@@ -285,6 +311,7 @@ export function renderWhoareyouValues(read, liveUa) {
       <dt>HTTP version</dt>         <dd>${data.httpProtocol} ${data.httpProtocol === "HTTP/3" ? html`<span class="pill">over QUIC</span>` : ""}</dd>
       <dt>TLS version</dt>          <dd>${data.tlsVersion}</dd>
       <dt>TLS cipher</dt>           <dd>${data.tlsCipher}</dd>
+      <dt>TLS key exchange</dt>     <dd>${data.keyExchange.group ?? "not reported"}${pending ? "" : dim(KEY_EXCHANGE_NOTES[data.keyExchange.kind])}</dd>
       <dt>Accept-Encoding</dt>      <dd>${data.acceptEncoding}</dd>
       ${data.requestPriority ? html`<dt>Stream priority</dt><dd class="muted">${data.requestPriority}</dd>` : ""}
       ${data.ja3Hash ? html`<dt>JA3 fingerprint</dt><dd>${data.ja3Hash}${dim("TLS ClientHello hash")}</dd>` : ""}
@@ -484,16 +511,15 @@ footer .signature small { color: var(--ink-faint); }
     <p class="wy-fail">These values didn't load. <a href="${VALUES_URL}">${VALUES_URL}</a> has them for your request.</p>
 
     <h2>Edge Trace</h2>
-    <p class="lede">Seven things Cloudflare's edge knows about this connection that
+    <p class="lede">Six things Cloudflare's edge knows about this connection that
     it never tells the worker. <code>request.cf</code> carries geography, TLS
-    version and protocol, but not whether your SNI was encrypted, nor whether you
+    version, key exchange and protocol, but not whether your SNI was encrypted, nor whether you
     arrived through WARP. Those live only in
     <a href="/cdn-cgi/trace"><code>/cdn-cgi/trace</code></a>, so your browser
     fetches this section for itself, from this same origin, after the page has
     loaded.</p>
     <dl class="field-grid" id="trace-grid">
       <dt>Encrypted SNI</dt>        <dd data-trace="sni">…</dd>
-      <dt>Key exchange</dt>         <dd data-trace="kex">…</dd>
       <dt>HTTP version seen</dt>    <dd data-trace="http">…</dd>
       <dt>Through WARP</dt>         <dd data-trace="warp">…</dd>
       <dt>Through Zero Trust</dt>   <dd data-trace="gateway">…</dd>
@@ -551,7 +577,7 @@ footer .signature small { color: var(--ink-faint); }
       <br><br>
       Three requests leave this page after it loads. Two go to this same
       origin: the values, and the Edge Trace section's read of
-      <code>/cdn-cgi/trace</code>, because those seven fields are the ones the
+      <code>/cdn-cgi/trace</code>, because those six fields are the ones the
       worker is never told. The third goes from your browser to your IP's
       registry for the Registry record, without cookies or a referrer. Nothing
       leaves the server: the network owner is the name Cloudflare's edge

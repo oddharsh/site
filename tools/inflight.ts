@@ -33,13 +33,14 @@
 // for 1.5 s to 4 s.
 //
 // Limits: uncommitted work in other worktrees is not read (scanning the 14
-// recently touched worktrees cost 2.2 s and found 1 dirty file), and gh lists
-// at most 100 files per PR.
+// recently touched worktrees cost 2.2 s and found 1 dirty file), and only the
+// first 100 files of each PR are read.
 
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { asList, asNumber, asRecord, asScalarText, asText } from "../src/worker/lib/parse.ts";
 
 const BASE = "origin/main";
 /** Days since a branch's last commit before it stops counting as live. */
@@ -91,9 +92,10 @@ export const ALLOCATORS: Allocator[] = [
         return new Map(); // conflict markers or a half-written file: nothing to compare
       }
       const out = new Map<string, string>();
-      const { derivations = [], writers = {} } = json as { derivations?: { id: string }[]; writers?: { exempt?: Record<string, unknown> } };
-      for (const d of derivations) out.set(`id ${d.id}`, JSON.stringify(d));
-      for (const [path, why] of Object.entries(writers.exempt ?? {})) if (path !== "$comment") out.set(`writers.exempt ${path}`, JSON.stringify(why));
+      const root = asRecord(json);
+      for (const d of asList(root?.derivations)) out.set(`id ${asScalarText(asRecord(d)?.id)}`, JSON.stringify(d));
+      for (const [path, why] of Object.entries(asRecord(asRecord(root?.writers)?.exempt) ?? {}))
+        if (path !== "$comment") out.set(`writers.exempt ${path}`, JSON.stringify(why));
       return out;
     },
   },
@@ -150,6 +152,35 @@ export const branchItems = (root: string, branches: Branch[]): Promise<Item[]> =
   );
 
 export type PrRow = { number: number; title: string; headRefName: string; headRefOid: string; files: { path: string }[] };
+
+/**
+ * Open PRs as REST returns them: `pulls?state=open` for the list, and one
+ * `pulls/{n}/files` per PR, since the list carries no files. Checked field by
+ * field. REST, not `gh pr list`: that goes through GraphQL, which Claude Code
+ * cloud sessions refuse with a 403, so this hook saw no PRs there (2026-12-27).
+ */
+export function parsePrRows(list: unknown, filesOf: (n: number) => unknown): PrRow[] {
+  if (!Array.isArray(list)) throw new Error("pulls?state=open did not return a JSON list");
+  return list.map((item, i) => {
+    const pr = asRecord(item);
+    const head = asRecord(pr?.head);
+    const text = (from: Record<string, unknown> | null, key: string, at: string) => {
+      const value = asText(from?.[key]) ?? (from?.[key] === "" ? "" : null);
+      if (value === null) throw new Error(`pulls [${i}].${at} must be a string, got ${JSON.stringify(from?.[key])}`);
+      return value;
+    };
+    const number = asNumber(pr?.number);
+    if (number === null) throw new Error(`pulls [${i}].number must be a number, got ${JSON.stringify(pr?.number)}`);
+    const raw = filesOf(number);
+    if (!Array.isArray(raw)) throw new Error(`pulls/${number}/files did not return a JSON list`);
+    const files = raw.map((file, j) => {
+      const path = asText(asRecord(file)?.filename);
+      if (path === null) throw new Error(`pulls/${number}/files [${j}].filename must be a non-empty string`);
+      return { path };
+    });
+    return { number, title: text(pr, "title", "title"), headRefName: text(head, "ref", "head.ref"), headRefOid: text(head, "sha", "head.sha"), files };
+  });
+}
 
 export async function prItems(root: string, rows: PrRow[]): Promise<Item[]> {
   const present = new Set(
@@ -240,7 +271,9 @@ export async function collisions(root: string, self: { label: string; files: str
 
   const found: Collision[] = [];
   for (const { a, key, claims } of byKey.values()) {
-    const main = a.read(mainText.get(claims[0].path)!).get(key);
+    const text = mainText.get(claims[0].path);
+    if (text === undefined) throw new Error(`${claims[0].path} was never read at ${BASE}`);
+    const main = a.read(text).get(key);
     const all = main === undefined ? claims : [{ label: BASE, value: main }, ...claims];
     if (new Set(all.map((c) => c.value)).size > 1) found.push({ kind: a.kind, key, claims: all.map(({ label, value }) => ({ label, value })) });
   }
@@ -250,14 +283,20 @@ export async function collisions(root: string, self: { label: string; files: str
 
 async function openPrs(root: string): Promise<{ ok: true; rows: PrRow[] } | { ok: false; why: string }> {
   try {
-    const { stdout } = await run("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,headRefName,headRefOid,files"], {
-      cwd: root,
-      timeout: GH_TIMEOUT_MS,
-    });
-    return { ok: true, rows: JSON.parse(stdout) as PrRow[] };
+    // One budget for both rounds. 19 open PRs took 1.4 s in parallel (2026-12-27).
+    const deadline = Date.now() + GH_TIMEOUT_MS;
+    const api = async (path: string) =>
+      JSON.parse((await run("gh", ["api", path], { cwd: root, timeout: Math.max(1, deadline - Date.now()) })).stdout) as unknown;
+    const list = await api("repos/{owner}/{repo}/pulls?state=open&per_page=100");
+    const numbers = asList(list).map((pr) => asNumber(asRecord(pr)?.number));
+    const files = new Map(
+      await Promise.all(numbers.flatMap((n) => (n === null ? [] : [api(`repos/{owner}/{repo}/pulls/${n}/files?per_page=100`).then((f) => [n, f] as const)]))),
+    );
+    return { ok: true, rows: parsePrRows(list, (n) => files.get(n)) };
   } catch (error) {
     // execFile's message repeats the argv; gh's own first stderr line names the cause.
-    const { stderr, killed } = error as { stderr?: string; killed?: boolean };
+    const killed = error instanceof Object && "killed" in error && error.killed === true;
+    const stderr = asText(error instanceof Object && "stderr" in error ? error.stderr : undefined);
     return { ok: false, why: killed ? `no answer in ${GH_TIMEOUT_MS} ms` : (stderr?.trim().split("\n")[0] ?? String(error)) };
   }
 }

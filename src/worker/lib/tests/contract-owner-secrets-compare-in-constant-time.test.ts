@@ -11,39 +11,41 @@ import { inTestsDir } from "../../../../tools/lib/test-roots.ts";
 
 test("secretMatches: equal only when a configured secret matches exactly", async () => {
   const { secretMatches } = await import("../http.ts");
-  assert.equal(secretMatches("s3cret", "s3cret"), true);
-  assert.equal(secretMatches("s3cres", "s3cret"), false, "same length, last character differs");
-  assert.equal(secretMatches("s3cre", "s3cret"), false, "a prefix is not the secret");
-  assert.equal(secretMatches("s3crett", "s3cret"), false, "nor is an extension");
+  assert.equal(await secretMatches("s3cret", "s3cret"), true);
+  assert.equal(await secretMatches("s3cres", "s3cret"), false, "same length, last character differs");
+  assert.equal(await secretMatches("s3cre", "s3cret"), false, "a prefix is not the secret");
+  assert.equal(await secretMatches("s3crett", "s3cret"), false, "nor is an extension");
+  assert.equal(await secretMatches("café☕", "café☕"), true, "UTF-8 secrets compare cleanly");
+  assert.equal(await secretMatches("café🍵", "café☕"), false);
   // Fails closed: a missing binding must never match a missing parameter. The
   // `===` form this replaced was only safe here because each caller remembered
   // to write `env.X &&` in front of it.
-  assert.equal(secretMatches(null, undefined), false);
-  assert.equal(secretMatches(undefined, undefined), false);
-  assert.equal(secretMatches("", ""), false, "an empty secret is an unset one");
-  assert.equal(secretMatches("", undefined), false);
-  assert.equal(secretMatches(null, "s3cret"), false);
+  assert.equal(await secretMatches(null, undefined), false);
+  assert.equal(await secretMatches(undefined, undefined), false);
+  assert.equal(await secretMatches("", ""), false, "an empty secret is an unset one");
+  assert.equal(await secretMatches("", undefined), false);
+  assert.equal(await secretMatches(null, "s3cret"), false);
 });
 
 test("isOwnerBust reads ?bust= against RN_BUST_SECRET, and nothing else", async () => {
   const { isOwnerBust } = await import("../http.ts");
   const env = { RN_BUST_SECRET: "s3cret" };
-  assert.equal(isOwnerBust(new Request("https://aadhar.sh/rn/tracks?bust=s3cret"), env), true);
-  assert.equal(isOwnerBust(new Request("https://aadhar.sh/rn/tracks?bust=s3cres"), env), false);
-  assert.equal(isOwnerBust(new Request("https://aadhar.sh/rn/tracks?secret=s3cret"), env), false, "the admin pages' parameter is not a bust");
-  assert.equal(isOwnerBust(new Request("https://aadhar.sh/rn/tracks?bust="), {}), false, "closed when the secret is unset");
+  assert.equal(await isOwnerBust(new Request("https://aadhar.sh/rn/tracks?bust=s3cret"), env), true);
+  assert.equal(await isOwnerBust(new Request("https://aadhar.sh/rn/tracks?bust=s3cres"), env), false);
+  assert.equal(await isOwnerBust(new Request("https://aadhar.sh/rn/tracks?secret=s3cret"), env), false, "the admin pages' parameter is not a bust");
+  assert.equal(await isOwnerBust(new Request("https://aadhar.sh/rn/tracks?bust="), {}), false, "closed when the secret is unset");
 });
 
 test("serendipity's admin gate reads the header or the query, through secretMatches", async () => {
   const { adminRefusal } = await import("../../../../serendipity/serendipity.ts");
   const env = { SYNC_SECRET: "k" };
-  assert.equal(adminRefusal(new Request("https://aadhar.sh/serendipity/sync?key=k"), env), null);
-  assert.equal(adminRefusal(new Request("https://aadhar.sh/serendipity/sync", { headers: { "x-sync-key": "k" } }), env), null);
-  assert.equal(adminRefusal(new Request("https://aadhar.sh/serendipity/sync?key=x"), env)?.status, 403);
-  assert.equal(adminRefusal(new Request("https://aadhar.sh/serendipity/sync"), env)?.status, 403);
+  assert.equal(await adminRefusal(new Request("https://aadhar.sh/serendipity/sync?key=k"), env), null);
+  assert.equal(await adminRefusal(new Request("https://aadhar.sh/serendipity/sync", { headers: { "x-sync-key": "k" } }), env), null);
+  assert.equal((await adminRefusal(new Request("https://aadhar.sh/serendipity/sync?key=x"), env))?.status, 403);
+  assert.equal((await adminRefusal(new Request("https://aadhar.sh/serendipity/sync"), env))?.status, 403);
   // Control for the fail-closed arm: no binding, no parameter, still refused.
-  assert.equal(adminRefusal(new Request("https://aadhar.sh/serendipity/sync"), {})?.status, 403);
-  assert.equal(adminRefusal(new Request("https://aadhar.sh/serendipity/sync?key="), { SYNC_SECRET: "" })?.status, 403);
+  assert.equal((await adminRefusal(new Request("https://aadhar.sh/serendipity/sync"), {}))?.status, 403);
+  assert.equal((await adminRefusal(new Request("https://aadhar.sh/serendipity/sync?key="), { SYNC_SECRET: "" }))?.status, 403);
 });
 
 // A bare equality against a secret-shaped binding. Comparisons with undefined,

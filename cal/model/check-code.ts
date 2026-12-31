@@ -103,6 +103,19 @@ function unchangedSince(ref: string): boolean {
   return diff.status === 0;
 }
 
+// A mutant is a copy of ledger.ts in a temp directory, where its relative
+// imports would point at nothing, so each one becomes the absolute path it
+// names beside the real file.
+function anchored(code: string): string {
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+  let out = code;
+  for (const { path } of transpiler.scanImports(code)) {
+    if (!path.startsWith(".")) continue;
+    out = swap(out, JSON.stringify(path), JSON.stringify(resolve(dirname(LEDGER), path)), `ledger.ts's import of ${path}`);
+  }
+  return out;
+}
+
 function main() {
   const at = process.argv.indexOf("--since");
   if (at >= 0) {
@@ -121,7 +134,7 @@ function main() {
     if (run.mutant) {
       const [from, to] = MUTANTS[run.mutant];
       target = join(work, `ledger-${run.mutant}.ts`);
-      writeFileSync(target, swap(source, from, to, `mutant ${run.mutant}'s line in ledger.ts`));
+      writeFileSync(target, anchored(swap(source, from, to, `mutant ${run.mutant}'s line in ledger.ts`)));
     }
     const config = CONFIGS[run.config];
     let copy = swap(model, '"../src/ledger.ts"', JSON.stringify(target), "the ledger import in ledger.tla.ts");

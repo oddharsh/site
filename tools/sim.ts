@@ -39,6 +39,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { asList, asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { FAULT_KINDS, SUBREQUEST_CAP, createWorld, rng } from "./lib/sim-world.ts";
 import type { FaultKind, Invocation } from "./lib/sim-world.ts";
 
@@ -311,10 +312,7 @@ async function runOne(seed: number, steps: number, given: SimEvent[] | null): Pr
   const failure = failures.at(0);
   const hasher = new Bun.CryptoHasher("sha256");
   for (const line of world.trace) hasher.update(line + "\n");
-  const worst = world.invocations.reduce(
-    (a, b) => (b.subrequests > a.subrequests ? b : a),
-    world.invocations[0] ?? ({ subrequests: 0, label: "-" } as Invocation),
-  );
+  const worst = world.invocations.reduce((a, b) => (b.subrequests > a.subrequests ? b : a), world.invocations[0] ?? NO_INVOCATION);
   return {
     ok: !failure,
     seed,
@@ -339,6 +337,82 @@ async function runOne(seed: number, steps: number, given: SimEvent[] | null): Pr
   };
 }
 
+const NO_INVOCATION: Pick<Invocation, "subrequests" | "label"> = { subrequests: 0, label: "-" };
+
+// ── the child's result, read back by the parent ─────────────────────────────
+const isFaultKind = (kind: unknown): kind is FaultKind => FAULT_KINDS.some((k) => k === kind);
+const isMethod = (method: unknown): method is "GET" | "HEAD" | "POST" => method === "GET" || method === "HEAD" || method === "POST";
+
+function parseSimEvent(json: unknown, where: string): SimEvent {
+  const e = asRecord(json);
+  const fail = (what: string): never => {
+    throw new Error(`${where}: ${what}, got ${JSON.stringify(json)}`);
+  };
+  switch (e?.t) {
+    case "req": {
+      if (!isMethod(e.method)) return fail("a req event needs method GET, HEAD or POST");
+      const event: SimEvent = { t: "req", method: e.method, path: asText(e.path) ?? fail("a req event needs a path") };
+      const ua = asText(e.ua);
+      if (ua !== null) event.ua = ua;
+      const purpose = asText(e.purpose);
+      if (purpose !== null) event.purpose = purpose;
+      if (e.bot === true || e.bot === false) event.bot = e.bot;
+      return event;
+    }
+    case "cron":
+      return { t: "cron", cron: asText(e.cron) ?? fail("a cron event needs a cron") };
+    case "advance":
+      return { t: "advance", ms: asNumber(e.ms) ?? fail("an advance event needs ms") };
+    case "fault":
+      return isFaultKind(e.kind) ? { t: "fault", kind: e.kind } : fail(`a fault event needs a kind from ${FAULT_KINDS.join(", ")}`);
+    case "restart":
+      return { t: "restart" };
+    case "settle":
+      return { t: "settle" };
+    default:
+      return fail("an event needs t of req, cron, advance, fault, restart or settle");
+  }
+}
+
+function parseRunResult(json: unknown, where: string): RunResult {
+  const r = asRecord(json);
+  const fail = (what: string): never => {
+    throw new Error(`${where}: ${what}`);
+  };
+  if (!r) return fail("printed a result that is not an object");
+  if (r.ok !== true && r.ok !== false) return fail(`ok must be true or false, got ${JSON.stringify(r.ok)}`);
+  const count = (v: unknown, at: string) => asNumber(v) ?? fail(`${at} must be a number, got ${JSON.stringify(v)}`);
+  const texts = (v: unknown, at: string) => asList(v).map((s, i) => asText(s) ?? (s === "" ? "" : fail(`${at}[${i}] must be a string`)));
+  const stats = asRecord(r.stats) ?? fail("stats must be an object");
+  const unavailable: Record<string, number> = {};
+  for (const [name, n] of Object.entries(asRecord(stats.unavailable) ?? {})) unavailable[name] = count(n, `stats.unavailable.${name}`);
+  const result: RunResult = {
+    ok: r.ok,
+    seed: count(r.seed, "seed"),
+    steps: count(r.steps, "steps"),
+    events: asList(r.events).map((e, i) => parseSimEvent(e, `${where}: events[${i}]`)),
+    traceHash: asText(r.traceHash) ?? fail("traceHash must be a non-empty string"),
+    findings: texts(r.findings, "findings"),
+    stats: {
+      requests: count(stats.requests, "stats.requests"),
+      crons: count(stats.crons, "stats.crons"),
+      faults: count(stats.faults, "stats.faults"),
+      ops: count(stats.ops, "stats.ops"),
+      count: count(stats.count, "stats.count"),
+      intended: count(stats.intended, "stats.intended"),
+      maxSubrequests: count(stats.maxSubrequests, "stats.maxSubrequests"),
+      maxSubrequestsAt: asText(stats.maxSubrequestsAt) ?? fail("stats.maxSubrequestsAt must be a non-empty string"),
+      unavailable,
+    },
+  };
+  const property = asText(r.property);
+  if (property !== null) result.property = property;
+  const message = asText(r.message);
+  if (message !== null) result.message = message;
+  if (r.traceTail !== undefined) result.traceTail = texts(r.traceTail, "traceTail");
+  return result;
+}
+
 // ── the driver ───────────────────────────────────────────────────────────────
 const scratch = join(tmpdir(), "aadhar-sim");
 
@@ -354,11 +428,13 @@ async function child(seed: number, steps: number, events: SimEvent[] | null): Pr
   const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   await proc.exited;
   const line = out.trim().split("\n").pop() ?? "";
+  let json: unknown;
   try {
-    return JSON.parse(line) as RunResult;
+    json = JSON.parse(line);
   } catch {
     throw new Error(`sim child for seed ${seed} printed no result (exit ${proc.exitCode}):\n${err.slice(-2000)}`);
   }
+  return parseRunResult(json, `sim child for seed ${seed}`);
 }
 
 // Delta debugging (Zeller's ddmin) over the event list: keep any subset that

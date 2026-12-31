@@ -151,6 +151,24 @@ test("upload batching stays at four regardless of encoder concurrency", async ()
   });
 });
 
+test("the encoder width defaults to the cores other work leaves free, and JOBS or CI overrides it", async () => {
+  await uploadFixture(async ({ command, ingest }) => {
+    await command("bin/getconf", 'echo "${FAKE_CORES}"');
+    await command("bin/uptime", 'echo "12:07  up 8 days, 3 users, ${FAKE_LOAD}"');
+    const width = (load: string, env: Record<string, string> = {}) => {
+      const result = ingest(["source/frame.jpg"], { JOBS: "", CI: "", FAKE_CORES: "14", FAKE_LOAD: load, ...env });
+      assert.equal(result.status, 23, result.stderr + result.stdout);
+      return result.stdout.match(/phase 2 .*\(parallel (\d+)\)/)?.[1];
+    };
+    assert.equal(width("load averages: 1.20 2.00 3.00"), "8", "an idle Mac keeps the plateau width");
+    assert.equal(width("load average: 9.80, 2.00, 3.00"), "5", "Linux spells it load average:, with commas");
+    assert.equal(width("load averages: 13.10 2.00 3.00"), "1");
+    assert.equal(width("load averages: 529.27 376.88 236.28"), "1", "an overloaded box runs one photo at a time");
+    assert.equal(width("load averages: 529.27 376.88 236.28", { JOBS: "6" }), "6");
+    assert.equal(width("load averages: 529.27 376.88 236.28", { CI: "true" }), "8");
+  });
+});
+
 test("remote-render-only mode performs no uploads even if the upload CLI would fail", async () => {
   await uploadFixture(async ({ ingest, uploads }) => {
     const result = ingest(["source/frame.jpg"], { REMOTE_RENDER_ONLY: "1", FAIL_UPLOAD: "all" });

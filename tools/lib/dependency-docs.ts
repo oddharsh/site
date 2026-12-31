@@ -23,8 +23,6 @@ export const BASELINE_HEADING = "## Current baseline";
 // it is the thing the check exists to hold, so it is explicit rather than
 // inferred (nobody writes "oxc-minify" or "lightningcss" in a sentence).
 export const DOC_ALIASES = [
-  // wrangler left this table on 2026-09-14, when the pin became a pkg.pr.new
-  // COMMIT of workers-sdk main rather than a release number; see VERSIONLESS.
   { prose: "Oxc Minify", pkg: "oxc-minify" },
   { prose: "Lightning CSS", pkg: "lightningcss" },
   { prose: "@types/bun", pkg: "@types/bun" },
@@ -41,6 +39,7 @@ export const DOC_ALIASES = [
   // is the half a lockfile can hold still.
   { prose: "playwright-core", pkg: "playwright-core" },
   { prose: "acorn", pkg: "acorn" },
+  { prose: "amaro", pkg: "amaro" },
   { prose: "@jridgewell/sourcemap-codec", pkg: "@jridgewell/sourcemap-codec" },
 ];
 
@@ -58,10 +57,6 @@ export const VERSIONLESS = new Map<string, string>([
   [
     "timbrado",
     "a git dependency pinned to a full commit sha of github.com/oddharsh/timbrado since 2026-09-15: the tool extracted from the canary legs (the watch runner, a Rust engine built on demand since 0.2.0; the reporter; the digest), unpublished on npm like halflight, so the sha in package.json is the identity and bun.lock records the tarball's sha512. Bumping it is a hand edit of the sha plus a relock, and the prose names the shape rather than a number",
-  ],
-  [
-    "wrangler",
-    "pinned to a COMMIT of cloudflare/workers-sdk main through a pkg.pr.new tarball URL since 2026-09-14, so there is no release number to state: the sha in the URL is the identity, bun.lock records the tarball's sha512, and `bun run check-wrangler` holds the URL, the lockfile and the installed version together. The prose names the channel and the reason; a number written there would be the tarball's own version, which the next nightly advance moves",
   ],
 ]);
 
@@ -110,30 +105,14 @@ export const SUB_MANIFEST_POLICY = [
     kind: "npm",
     aliases: [],
     // No dependencies since 2026-09-02: the suite runs on bun:test over the
-    // root's wrangler, so there is nothing here for the prose to name.
+    // root's workerd, so there is nothing here for the prose to name.
     versionless: new Map(),
   },
   {
     manifest: "cf-garage/package.json",
     kind: "npm",
     aliases: [],
-    versionless: new Map([
-      [
-        "wrangler",
-        "the root catalog's pkg.pr.new commit URL, referenced so the `cf` CLI finds a dev server in cf-garage's own manifest; check-wrangler verifies the shared resolution and bump-wrangler-pin moves the catalog, so the root line in DEPENDENCIES.md is its version",
-      ],
-    ]),
-  },
-  {
-    manifest: "config/dev/package.json",
-    kind: "npm",
-    aliases: [],
-    versionless: new Map([
-      [
-        "wrangler",
-        "the root catalog's pkg.pr.new commit URL, referenced so `cf dev` (tools/dev.ts) finds a dev server in config/dev's own manifest; check-wrangler verifies the shared resolution and bump-wrangler-pin moves the catalog, so the root line in DEPENDENCIES.md is its version",
-      ],
-    ]),
+    versionless: new Map(),
   },
   {
     manifest: "tools/photos/zenc/Cargo.toml",
@@ -153,15 +132,13 @@ export const SUB_MANIFEST_POLICY = [
   },
 ];
 
-const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 // A claim is an alias followed by a THREE-component version. Two components is
 // prose about a major line ("TypeScript 7.0 ships no stable API"), not a claim.
 // The optional backtick matters: this doc writes package names as `code` far
 // more often than bare, so requiring `name 1.2.3` would silently match nothing
 // for every entry written in the file's own house style. Found the moment the
 // sub-manifest entries were added, where every name is backticked.
-const claimPattern = (prose) => new RegExp(`(?<![\\w-])${escape(prose)}\`?\\s+v?(\\d+\\.\\d+\\.\\d+[\\w.-]*)`, "gi");
+const claimPattern = (prose: string) => new RegExp(`(?<![\\w-])${RegExp.escape(prose)}\`?\\s+v?(\\d+\\.\\d+\\.\\d+[\\w.-]*)`, "gi");
 
 export function findClaims(doc: string, aliases: DocAlias[] = DOC_ALIASES): DocClaim[] {
   const claims: DocClaim[] = [];
@@ -489,5 +466,5 @@ export function planDocPinRewrites({
   for (const e of edits) {
     updated = updated.slice(0, e.start) + e.to + updated.slice(e.start + e.from.length);
   }
-  return { updated, edits: edits.slice().reverse() };
+  return { updated, edits: edits.toReversed() };
 }

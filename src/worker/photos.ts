@@ -6,7 +6,7 @@ import { cachedRender, shouldUseWorkersCache } from "./lib/cache.ts";
 import { PHOTO_QUERY_LIMITS, clampParam } from "./lib/api-limits.ts";
 import { EMPTY, html, joinHtml, unsafeHtml } from "./lib/html.ts";
 import type { Html } from "./lib/html.ts";
-import { asScalarText } from "./lib/parse.ts";
+import { asNumber, asRecord, asScalarText, asText } from "./lib/parse.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { ARCHIVE_VERSION } from "./lib/const.ts";
 import { errorResp, esc, publicJsonResponse } from "./lib/http.ts";
@@ -251,7 +251,7 @@ export function derivePhotoPool(index: PhotoIndexMap, hashes: ThumbHashMap) {
   return Object.entries(index || {})
     .flatMap(([stem, p]) => {
       const h = hashes?.[stem];
-      if (!h || !h.a || !h.j || !h.s) {
+      if (!p.full || !h || !h.a || !h.j || !h.s) {
         console.log(`photo pool: skipping ${stem} (no content-hash in hashes.json)`);
         return [];
       }
@@ -368,7 +368,8 @@ export function _resetPhotoCaches() {
   _altMap = undefined;
   _thumbHashes = undefined;
   _histograms = undefined;
-  _photoJson.clear();
+  _photoMetadata = undefined;
+  _photoSemantics = undefined;
   _photoSearch = undefined;
 }
 
@@ -414,24 +415,80 @@ const PHOTO_PUBLIC_FIELDS = [
 // immutable for a Worker version, and queryPhotos used to fetch and parse both
 // on every request. Memoised per isolate like _altMap, with one difference: only a
 // successful read is kept, so a transient ASSETS failure costs one request its
-// answer instead of pinning an empty archive to the isolate.
-const _photoJson = new Map<string, unknown>();
+// answer instead of pinning an empty archive to the isolate. A metadata.json
+// that parses to the wrong shape is a build bug, not a failed read: the build
+// refuses to ship one (photoIndexProblem), so the read below trusts the file.
+// Checking all 165 records again on each isolate's first read, as #2346 did,
+// took /photos/query.json?q=red+car from about 14.3 to 16.6 ms on CI's CPU gate
+// (medians of main's runs, 2026-12-26).
+type PhotoSemantics = Record<string, { terms?: unknown }>;
+let _photoMetadata: PhotoIndexMap | undefined;
+let _photoSemantics: PhotoSemantics | undefined;
 
-async function getStaticPhotoJson<T>(env, path, fallback: T): Promise<T> {
-  if (_photoJson.has(path)) return _photoJson.get(path) as T;
+async function readStaticPhotoJson(env, path: string): Promise<unknown> {
   try {
     const r = await env.ASSETS.fetch(`https://assets.local/${path}`);
-    if (!r.ok) return fallback;
-    const value = (await r.json()) as T;
-    _photoJson.set(path, value);
-    return value;
+    return r.ok ? await r.json() : undefined;
   } catch {
-    return fallback;
+    return undefined;
   }
 }
 
-function readPhotoMetadata(env) {
-  return getStaticPhotoJson<PhotoIndexMap>(env, "images/metadata.json", {});
+const isNullableText = (v: unknown) => v === undefined || v === null || v === "" || asText(v) !== null;
+const isNullableScalar = (v: unknown) => isNullableText(v) || asNumber(v) !== null;
+
+/** The first field of a metadata.json record that PhotoRecord doesn't allow ("" for a record that isn't an object), or null if it fits. */
+function photoRecordProblem(value: unknown): string | null {
+  const r = asRecord(value);
+  if (r === null) return "";
+  if (r.full !== undefined && !isNullableText(r.full)) return "full";
+  if (r.size !== undefined && asNumber(r.size) === null) return "size";
+  for (const field of ["uploaded", "album", "heif"]) if (!isNullableText(r[field])) return field;
+  for (const field of ["camera", "lens", "film", "date"]) if (!isNullableScalar(r[field])) return field;
+  const recipe = r.recipe === undefined ? {} : asRecord(r.recipe);
+  if (recipe === null) return "recipe";
+  for (const key in recipe) {
+    const v = recipe[key];
+    if (v === undefined || !(isNullableScalar(v) || v === true || v === false)) return `recipe.${key}`;
+  }
+  return null;
+}
+
+/**
+ * Why this isn't a metadata.json index, naming the photo and field, or null if it is one.
+ * Only the build calls this (tools/build/photos.ts), on the file it is about to ship.
+ */
+export function photoIndexProblem(value: unknown): string | null {
+  const r = asRecord(value);
+  if (r === null) return "metadata.json is not an object of records";
+  for (const stem in r) {
+    const record = r[stem];
+    const field = photoRecordProblem(record);
+    if (field === "") return `metadata.json: ${stem} is not an object, got ${JSON.stringify(record)}`;
+    if (field !== null)
+      return `metadata.json: ${stem} has a ${field} PhotoRecord doesn't allow, got ${JSON.stringify(record)}; fix the photo pipeline that wrote it`;
+  }
+  return null;
+}
+
+function isPhotoSemantics(value: unknown): value is PhotoSemantics {
+  const r = asRecord(value);
+  return r !== null && Object.values(r).every((entry) => asRecord(entry) !== null);
+}
+
+async function readPhotoMetadata(env): Promise<PhotoIndexMap> {
+  if (_photoMetadata) return _photoMetadata;
+  const value = await readStaticPhotoJson(env, "images/metadata.json");
+  if (value === undefined) return {};
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the build ran photoIndexProblem on this same file and ships none that fails it
+  return (_photoMetadata = value as PhotoIndexMap);
+}
+
+async function readPhotoSemantics(env): Promise<PhotoSemantics | null> {
+  if (_photoSemantics) return _photoSemantics;
+  const value = await readStaticPhotoJson(env, "images/semantics.json");
+  if (!isPhotoSemantics(value)) return null;
+  return (_photoSemantics = value);
 }
 
 function photoMetadata(record) {
@@ -441,7 +498,7 @@ function photoMetadata(record) {
 // ── ranking ───────────────────────────────────────────────────────────────
 // The ranker and its index live in lib/photo-search.ts. build.ts bakes the
 // index into /images/photo-search.bin; this decodes it once per isolate and,
-// like _photoJson, keeps only a successful read. null where no baked file
+// like _photoMetadata, keeps only a successful read. null where no baked file
 // exists (local dev, the contract fixtures), and queryPhotos then builds the
 // same index from the JSON it read.
 let _photoSearch: PhotoSearchIndex | undefined;
@@ -519,7 +576,7 @@ export async function queryPhotos(env, options: PhotoQueryOptions = {}, _ctx = n
     readPhotoMetadata(env),
     getAltMap(env),
     getThumbHashes(env),
-    getStaticPhotoJson<Record<string, { terms?: unknown }> | null>(env, "images/semantics.json", null),
+    readPhotoSemantics(env),
     q ? getPhotoSearchIndex(env) : null,
   ]);
 
@@ -769,7 +826,7 @@ function renderTile(p, altMap, i: number, extra: Html = EMPTY): Html {
   const priority = i === 0 ? html` fetchpriority="high"` : i < 6 ? EMPTY : html` fetchpriority="low"`;
   const image =
     i < INITIAL_TILES
-      ? html`<img data-gallery src="${p.thumb_small}" srcset="${i === 0 ? `${p.thumb_small} 400w` : candidates}" sizes="${i === 0 ? "400px" : "auto, 400px"}" data-photo-jpg="${p.thumb_jpg}" alt="${alt}" width="400" height="400" loading="${i === 0 ? "eager" : "lazy"}"${priority} decoding="async">`
+      ? html`<img data-gallery src="${p.thumb_small}" srcset="${i === 0 ? `${p.thumb_small} 400w` : candidates}" sizes="${i === 0 ? "400px" : "auto, 400px"}" data-photo-jpg="${p.thumb_jpg}"${i === 0 ? html` data-photo-avif="${p.thumb_avif}"` : EMPTY} alt="${alt}" width="400" height="400" loading="${i === 0 ? "eager" : "lazy"}"${priority} decoding="async">`
       : html`<img data-gallery data-defer data-src="${p.thumb_small}" data-srcset="${candidates}" sizes="auto, 400px" data-photo-jpg="${p.thumb_jpg}" alt="${alt}" width="400" height="400" loading="lazy"${priority} decoding="async">`;
   const noScript = html`<noscript><picture>
 <source type="image/avif" srcset="${p.thumb_small}">
@@ -910,7 +967,7 @@ const VIEW_CSS = `/*min*/
 // `photos` is the WHOLE pool. The sheet lists the curated part and the lede
 // links each album with its count, so the two halves are derived from one input
 // and cannot disagree about which photo went where.
-export function renderPhotosPage(photos, altMap) {
+export async function renderPhotosPage(photos, altMap) {
   const curated = curatedPool(photos);
   if (!curated.length) {
     return new Response("photo manifest unavailable", {
@@ -940,7 +997,7 @@ export function renderPhotosPage(photos, altMap) {
     width: 980,
     description: `All ${curated.length} photos, straight out of camera. FUJIFILM X-T50 + Leica M.`,
     menubar: VIEW_MENUBAR,
-    scripts: html`<script src="/photos-view.js" defer></script>`,
+    scripts: html`<script type="module" src="/photos-view.js"></script>`,
     // The unfurl card shows the sheet's first photo, the same one the page opens on.
     ogImage: curated[0].thumb_jpg,
     ogImageAlt: (altMap && altMap[curated[0].stem]) || curated[0].stem,
@@ -977,7 +1034,7 @@ ${tiles}
 // tooltip follows for EXIF: never fabricate a line. The lede is the owner's
 // copy verbatim (albums.ts); it carried counts and a how-to line for a day and
 // the owner cut both, so nothing here computes prose from the pool.
-export function renderAlbumPage(album: Album, photos, altMap) {
+export async function renderAlbumPage(album: Album, photos, altMap) {
   const members = albumPool(photos, album);
   if (!members.length) {
     return new Response("album unavailable", {

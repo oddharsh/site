@@ -36,10 +36,10 @@ const base = (process.argv[2] || "https://aadhar.sh").replace(/\/$/, "");
 const TIMEOUT_MS = Number(process.env.VERIFY_TIMEOUT_MS || 20000);
 
 // Build-output assertions (minified shells + luna.css + the .src twins) only hold
-// against a real deploy. Local `wrangler dev` serves the readable public/ tree
+// against a real deploy. Local `bun run dev` serves the readable public/ tree
 // (unminified, no .src twins), so those checks are gated to non-localhost bases.
 // VERIFY_BUILT=1 forces them back on for a local base pointed at .build/public,
-// which is what check-routes-harness.ts does: there the built tree IS the tree
+// which is what check-routes-workerd.ts does: there the built tree IS the tree
 // under test, so the "deploy bypassed build.ts" tripwire can fire pre-merge.
 const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(base);
 const isProd = !isLocal;
@@ -292,7 +292,7 @@ const ROUTES = [
   { path: "/lens", status: 200, ct: "text/html", marker: "The Other Web", fullPage: true },
   { path: "/lens/", status: 301, location: "/lens" }, // slashless canonical: the slashed-path rule 301s to /lens
   { path: "/lens-boot.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "requestSubmit" },
-  { path: "/lens-webmcp.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "LensWebMcp" },
+  { path: "/lens-webmcp.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "lens_read_screen" },
   { path: "/lens.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "replaceState" },
   { path: "/lens-browser.js", status: 200, ct: ["text/javascript", "application/javascript"], marker: "LensBrowser" },
   // `readable` is the minification tripwire (see MINIFIED_MAX_RATIO): 43,643 B

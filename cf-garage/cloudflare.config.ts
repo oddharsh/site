@@ -1,33 +1,8 @@
-// cf-garage's Worker config: the demo Worker behind /garage/cf/*, in Wrangler's
-// experimental TypeScript format. tools/lib/build-output.ts bundles it, so it
-// has no wrangler.config.ts beside it (deleted 2026-12-07).
-//
-// It replaced `wrangler.toml` on 2026-08-23, the first config in this repo on
-// the new format. cf-garage went first because it was the cheapest place to be
-// wrong: a failure here costs a live demo, never the site.
-//
-// EVERY COMMAND THAT READS THIS FILE MUST PASS `--x-new-config` and run from
-// this directory, because `--config`/`-c` is refused alongside the flag and the
-// loader reads cloudflare.config.ts from the working directory (gotcha 41). The
-// flag was `hidden: true` in wrangler 4.124.0, and `@cloudflare/config`'s README
-// calls the format not yet stable for external use, so expect the shape to
-// move. Workers Builds deploys this Worker through .github/deploy-cf.sh with
-// WORKER_DIR=cf-garage (docs/MAINTENANCE.md, "Auxiliary Workers deploy
-// themselves"): tools/lib/build-output.ts bundles it in this repo and cf
-// publishes the tree with --prebuilt --provision=false, reading this file
-// through @cloudflare/config rather than wrangler. With wrangler, by hand:
-//
-//     cd cf-garage && bun x --no-install wrangler deploy --x-new-config
-//
-// The loader refuses bun ("cloudflare.config.ts loading is not supported on
-// Bun"), and only one door reaches it. Measured 2026-08-23 on wrangler 4.124.0:
-//
-//     bun x --no-install wrangler deploy --dry-run --x-new-config   loads, deploys
-//     bun ./node_modules/wrangler/bin/wrangler.js ... --x-new-config   REFUSED
-//
-// `bun x` and `bun run` resolve node_modules/.bin/wrangler, whose
-// `#!/usr/bin/env node` shebang hands the process to node. Only running
-// wrangler's entry FILE under bun puts bun in front of the loader (gotcha 38).
+// cf-garage's Worker config: the demo Worker behind /garage/cf/*.
+// tools/lib/build-output.ts bundles it and reads this file through
+// @cloudflare/config, and Workers Builds publishes it through
+// .github/deploy-cf.sh with WORKER_DIR=cf-garage (docs/MAINTENANCE.md,
+// "Auxiliary Workers deploy themselves").
 //
 // NOT EXPRESSIBLE, at no cost: `[dependencies_instrumentation] enabled = true`.
 // The new schema has no field for it and `unsafe` carries only `metadata` and
@@ -36,21 +11,9 @@
 // explicit `true`. Verified by reading wrangler's upload path, since a dry run
 // never reports it. tools/lib/site-config.ts points here for this read.
 //
-// THE `cf` CLI RUNS HERE since 2026-09-28. `cf build` wants a dev server in
-// THIS project's manifest and does not walk up to the workspace root, so
-// package.json names the root's exact wrangler URL and `tools/check-wrangler.ts`
-// tests for equality. `cf deploy --dry-run` needs no credential: measured on cf
-// 1.0.0-beta.5 with no token or login, plain and `--prebuilt` both print 8.84
-// KiB / 3.07 KiB gzip and exit 0. For a JavaScript Worker cf delegates to
-// wrangler, so on beta.5 `cf build` wrote the same files under
-// .cloudflare/output/v0/ as `wrangler build --x-new-config --x-cf-build-output`,
-// sha256 for sha256. cf 1.0.0-rc.1 moves Build Output to v1/ and refuses any
-// wrangler below 4.163.0: on 2026-11-21 `cf build` here exited 1 against the
-// 4.162.0 pin, while that wrangler still wrote v0/. Rerun the comparison once
-// the pin passes 4.163.0. cf is a workstation global (`bun add -g cf`), never a tree
-// dependency, because its CLI half pins a second Miniflare and workerd. Deploys
-// stay on wrangler (gotcha 50), and a leftover .cloudflare/output/ makes
-// wrangler refuse to deploy from here (gotcha 59).
+// DEPLOYS GO THROUGH cf: .github/deploy-cf.sh with WORKER_DIR=cf-garage bundles
+// this Worker in the repo and publishes it with --prebuilt (gotcha 50). `cf
+// build` and `cf dev` need a dev server installed here and the repo has none.
 
 // The helpers live in `cf/config` since workers-sdk#15914, which left
 // `wrangler/experimental-config` with only `defineWranglerConfig`. The old
@@ -80,7 +43,7 @@ const worker = defineWorker({
   name: "cf-garage",
   // 2026-11-27 enables `nodejs_compat` (since 2026-08-04) and `new_module_registry`
   // (since 2026-11-17) by default; kept aligned by `bun run compat:pin`.
-  compatibilityDate: "2026-12-09",
+  compatibilityDate: "2026-12-23",
   compatibilityFlags: [],
 
   // toml's `main`.

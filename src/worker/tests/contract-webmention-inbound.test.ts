@@ -13,7 +13,8 @@ import {
   wmPost,
 } from "../../../tools/tests/contract-shared.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
-import { absoluteHttpUrl, handleWebmention, handleWebmentionDecision } from "../webmention.ts";
+import { absoluteHttpUrl } from "../lib/http.ts";
+import { handleWebmention, handleWebmentionDecision, readApprovedMentions } from "../webmention.ts";
 import { WEBMENTION_PATHS } from "../lib/site-manifest.ts";
 import { handleInbox, handleInboxMail, renderInboxPage } from "../inbox.ts";
 import { handleWritingIndex } from "../writing.ts";
@@ -50,7 +51,11 @@ test("webmention verifies the source really links back, then moderates before pu
   let res = await handleWebmention(wmPost(source, target), env, ctx1);
   assert.equal(res.status, 202, "the sender is always accepted; verification is async");
   await ctx1.settle();
-  assert.equal(db.rows.length, 0, "an unverified mention must never be stored");
+  assert.deepEqual(
+    db.rows.map((r) => r.status),
+    ["retracted"],
+    "an unverified mention must never be stored, only a tombstone for the pair",
+  );
 
   // 2. a source that DOES link back is stored, but only as pending.
   page = `<html><head><title>Resto-mod web</title><meta name="author" content="Mari"></head>
@@ -63,7 +68,7 @@ test("webmention verifies the source really links back, then moderates before pu
   assert.equal(db.rows[0].status, "pending", "nothing is displayed unmoderated");
   assert.equal(db.rows[0].kind, "reply", "u-in-reply-to reads as a reply");
   assert.equal(db.rows[0].author, "Mari");
-  const upserts = db.statements.filter((sql) => /^INSERT INTO webmentions/i.test(sql));
+  const upserts = db.statements.filter((sql) => /^INSERT INTO webmentions/i.test(sql) && !/VALUES \(\?, \?, \?, 'retracted'/.test(sql));
   assert.equal(upserts.length, 1, "a verified mention is stored by one upsert");
   assert.match(upserts[0], /RETURNING status/i, "the upsert returns the moderation status it preserved");
   assert.equal(
@@ -78,7 +83,7 @@ test("webmention verifies the source really links back, then moderates before pu
   assert.ok(!html.includes("Resto-mod web"), "a pending mention must not render");
   // The mail is an island since 2026-09-25; the built shell is what advertises
   // the endpoint, with a relative target so one bake is right on every host.
-  assert.match(renderInboxPage().headers.get("link") || "", /<\/webmention>; rel="webmention"/, "the inbox advertises the endpoint");
+  assert.match((await renderInboxPage()).headers.get("link") || "", /<\/webmention>; rel="webmention"/, "the inbox advertises the endpoint");
 
   // 4. a forged approval is refused; only the HMAC-signed one works.
   const id = db.rows[0].id;
@@ -115,7 +120,11 @@ test("webmention verifies the source really links back, then moderates before pu
   res = await handleWebmention(wmPost(source, target), env, ctx4);
   assert.equal(res.status, 202);
   await ctx4.settle();
-  assert.equal(db.rows.length, 0, "a mention whose source dropped the link is retracted");
+  assert.deepEqual(
+    db.rows.map((r) => r.status),
+    ["retracted"],
+    "a mention whose source dropped the link is retracted",
+  );
 });
 
 test("/inbox degrades honestly when the mention store is unbound", async () => {
@@ -123,6 +132,38 @@ test("/inbox degrades honestly when the mention store is unbound", async () => {
   assert.equal(res.status, 200);
   const html = await res.text();
   assert.match(html, /not connected/i, "says the store is missing rather than pretending there is no mail");
+});
+
+// A D1 that records each statement's verb. The caller answers the SELECT.
+function stubD1(select: (verbs: string[]) => unknown) {
+  const verbs: string[] = [];
+  const statement = (sql: string) => ({
+    bind: () => statement(sql),
+    run: async () => void verbs.push(sql.trim().split(/\s+/)[0]),
+    all: async () => {
+      verbs.push(sql.trim().split(/\s+/)[0]);
+      return select(verbs);
+    },
+  });
+  return { verbs, prepare: statement };
+}
+
+test("the inbox reads a missing table as no mentions, and never creates it", async () => {
+  const db = stubD1((verbs) => {
+    if (verbs.includes("CREATE")) return { results: [] };
+    throw new Error("D1_ERROR: no such table: webmentions: SQLITE_ERROR");
+  });
+  assert.deepEqual(await readApprovedMentions({ SOCIAL_DB: db }), { state: "empty" });
+  assert.deepEqual(db.verbs, ["SELECT"]);
+});
+
+test("any other D1 error reads as an error, a missing webmentions_sent included", async () => {
+  for (const message of ["D1_ERROR: no such column: approved_at at offset 7: SQLITE_ERROR", "D1_ERROR: no such table: webmentions_sent: SQLITE_ERROR"]) {
+    const db = stubD1(() => {
+      throw new Error(message);
+    });
+    assert.deepEqual(await readApprovedMentions({ SOCIAL_DB: db }), { state: "error" }, message);
+  }
 });
 
 test("every page that accepts a mention also advertises where to send it", async () => {

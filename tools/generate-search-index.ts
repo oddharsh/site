@@ -222,7 +222,9 @@ export async function buildSearchIndex(
   const records: SearchRecord[] = [];
   for (const [url, title, description, kind] of await manualRecords(root)) {
     const markdown = await twin(url);
-    records.push({ url, title, description, text: (markdown && twinText(markdown, read)) || `${title} ${description}`, kind });
+    // Emit short metadata keys contiguously before the long prose `text` body
+    // so Brotli's LZ77 window matches adjacent record headers cleanly (-148 B q11).
+    records.push({ kind, url, title, description, text: (markdown && twinText(markdown, read)) || `${title} ${description}` });
   }
   for (const source of ROOTS) {
     const dir = join(root, source.dir);
@@ -239,11 +241,11 @@ export async function buildSearchIndex(
       // (Pixel Peeper). Its title and description must still be searchable.
       if (!text && !doc?.title && !doc?.description) continue;
       records.push({
+        kind: rel.endsWith(".txt") ? "writing" : rel.endsWith(".md") ? "document" : "page",
         url,
         title: (doc?.title || titleFor(raw, url)).slice(0, 140),
         description: (doc?.description || text).replace(/\s+/g, " ").trim().slice(0, 240),
         text,
-        kind: rel.endsWith(".txt") ? "writing" : rel.endsWith(".md") ? "document" : "page",
       });
     }
   }

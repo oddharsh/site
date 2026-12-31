@@ -123,10 +123,10 @@ export function scoreRun(index: TileIndex, body: unknown): { ok: true; run: Scor
     const shown = asList(c?.shown).map((s) => asText(s, ""));
     if (!pick || shown.length < 2) return { ok: false, error: "each call needs a pick and the tiles shown" };
     if (new Set(shown).size !== shown.length) return { ok: false, error: "a call showed the same tile twice" };
-    const hits = shown.map((s) => index.get(s));
-    if (hits.some((h) => !h)) return { ok: false, error: "a tile is not in the manifest" };
-    const trial = hits[0]!.trial;
-    if (hits.some((h) => h!.trial !== trial)) return { ok: false, error: "a call's tiles come from different calls" };
+    const hits = shown.map((s) => index.get(s)).filter((h) => h !== undefined);
+    if (hits.length !== shown.length) return { ok: false, error: "a tile is not in the manifest" };
+    const trial = hits[0].trial;
+    if (hits.some((h) => h.trial !== trial)) return { ok: false, error: "a call's tiles come from different calls" };
     if (seen.has(trial)) return { ok: false, error: "a call appears twice" };
     seen.add(trial);
     if (!shown.includes(pick)) return { ok: false, error: "a pick was not among the tiles shown" };
@@ -137,9 +137,10 @@ export function scoreRun(index: TileIndex, body: unknown): { ok: true; run: Scor
 
     const { rated, disagree } = rate(
       trial,
-      hits.map((h) => h!.option),
+      hits.map((h) => h.option),
     );
-    const chosen = rated.find((r) => r.option.src === pick)!;
+    const chosen = rated.find((r) => r.option.src === pick);
+    if (!chosen) throw new Error(`rate() returned no option for the pick ${pick}, which the call showed`);
     const answer = ANSWERS[trial.axis];
     if (answer) {
       run.clear++;

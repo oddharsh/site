@@ -11,9 +11,9 @@ import { ROOT, assert, test } from "./contract-shared.ts";
 
 const root = fileURLToPath(ROOT);
 
-test("the ledger model runs ledger.tla.ts and ledger.ts, and booking.ts only lends it types", () => {
+test("the ledger model runs ledger.tla.ts, ledger.ts and the parse helpers it calls, and booking.ts only lends it types", () => {
   const inputs = modelInputs(join(root, "cal/model/ledger.tla.ts")).map((path) => relative(root, path));
-  assert.deepEqual(inputs, ["cal/model/ledger.tla.ts", "cal/src/ledger.ts"]);
+  assert.deepEqual(inputs, ["cal/model/ledger.tla.ts", "cal/src/ledger.ts", "src/worker/lib/parse.ts"]);
 });
 
 test("a value import is followed and a type-only import is not", () => {

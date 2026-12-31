@@ -22,6 +22,9 @@ import { renderLlmsFull, WRITING_HEADING } from "./lib/llms-full.ts";
 import { readPosts } from "./writing.ts";
 import type { LlmsFullDoc } from "./lib/llms-full.ts";
 
+const ENCODER = new TextEncoder();
+const DECODER = new TextDecoder();
+
 const X402_VERSION = 1;
 const PRICE_ATOMIC = "10000"; // USDC has 6 decimals → $0.01
 const PRICE_HUMAN = "$0.01";
@@ -52,7 +55,7 @@ export async function handleLlmsFull(request: SiteRequest, env: Env, _ctx: Execu
   // JSON is UTF-8, and atob's Latin-1 string turned any non-ASCII byte in it to mojibake
   let payload = null;
   try {
-    payload = JSON.parse(new TextDecoder().decode(Uint8Array.fromBase64(paymentHeader)));
+    payload = JSON.parse(DECODER.decode(Uint8Array.fromBase64(paymentHeader)));
   } catch (_e) {
     return deny(requirements, "X-PAYMENT did not decode as base64 JSON.");
   }
@@ -94,7 +97,7 @@ export async function handleLlmsFull(request: SiteRequest, env: Env, _ctx: Execu
   // the payment settled, so one curly quote from the facilitator charged the payer for
   // an error. Identical bytes to btoa for every ASCII receipt.
   return llmsFullResponse(request, env, url, {
-    "x-payment-response": new TextEncoder().encode(JSON.stringify(settle.json)).toBase64(),
+    "x-payment-response": ENCODER.encode(JSON.stringify(settle.json)).toBase64(),
   });
 }
 

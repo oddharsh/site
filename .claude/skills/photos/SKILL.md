@@ -119,10 +119,10 @@ consult the [photo contract](../../../docs/PHOTO-PIPELINE.md#artifact-contract).
 ```bash
 ./tools/photos/add-car-photo.sh <stem> <input-image>   # homepage: singer | tuthill | hwa-evo | f355; garage: saab-paddan | t50-mule
 ```
-Outputs `public/cars/<stem>.{avif,jpg}` (no EXIF, no R2). If you replace one in place, bump the `?v=` on that car image in the page that links it (`src/pages/index.html`, or `src/pages/garage/index.html` for the garage cars), then deploy.
+Outputs `public/cars/<stem>.{avif,jpg}` (no EXIF, no R2). If you replace one in place, bump the `?v=` on that car image in the page that links it (`src/pages/index.html`, or `src/pages/garage/index.html` for the garage cars), and commit it with the images in a PR. Merging releases it.
 
 ## Generate AI alt text for the grid
-`add-photos.sh` already does this in phase 4, so a normal add needs nothing here.
+`add-photos.sh` already does this in step 6, so a normal add needs nothing here.
 Run it by hand to backfill or to retry after a rate limit:
 ```bash
 bun run captions                            # writes public/images/alt.json {stem: alt}

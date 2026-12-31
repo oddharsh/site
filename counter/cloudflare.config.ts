@@ -14,7 +14,7 @@
 // writes .cloudflare/output/v1/ here, and `cf deploy --prebuilt` uploads it.
 // The workstation equivalent, from the repository root:
 //
-//   bun tools/lib/build-output.ts counter && (cd counter && node ../node_modules/cf/bin/cf deploy --prebuilt --provision=false)
+//   bun tools/lib/build-output.ts counter && (cd counter && bun ../node_modules/cf/bin/cf deploy --prebuilt --provision=false)
 //
 // wrangler refuses to deploy from a directory holding that tree, so delete
 // counter/.cloudflare before any `wrangler deploy` here.
@@ -38,7 +38,7 @@ const worker = defineWorker({
   // AadharshBot's ML-DSA signing, which nothing here calls. A drift here changes
   // the runtime the odometer and the slot claims run on without touching them.
   // Kept aligned by `bun run compat:pin`.
-  compatibilityDate: "2026-12-09",
+  compatibilityDate: "2026-12-23",
   compatibilityFlags: [],
 
   entrypoint: "./src/index.ts",

@@ -1,5 +1,6 @@
 // lens-vs.js — head-to-head comparison renderer for /lens, loaded lazily
 // by lens.js in parallel with /lens/compare.json when entering vs mode.
+import type { LensUiKit } from "./lens-kit.js";
 
 const VS_SURFACES: ReadonlyArray<[string, string]> = [
   ["llms", "llms.txt"],

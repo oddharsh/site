@@ -40,7 +40,7 @@ test("a late Browser Run reply never lands on the next scan", () => {
 });
 
 test("the status line is a live region", async () => {
-  const html = await renderLensShell({}, { view: "both", lens: "anatomy" }).text();
+  const html = await (await renderLensShell({}, { view: "both", lens: "anatomy" })).text();
   assert.match(html, /<div class="lx-status" id="lx-status" role="status">/, "a screen reader hears scan progress and failures");
 });
 
@@ -79,7 +79,7 @@ test("a late lazy-tab reply never lands on the next scan", () => {
 });
 
 test("the Browser pane's no-JS floor says interaction needs JavaScript", async () => {
-  const html = await renderLensShell({}, { view: "both", lens: "anatomy" }).text();
+  const html = await (await renderLensShell({}, { view: "both", lens: "anatomy" })).text();
   assert.match(html, /<div class="lx-body" id="lx-browser-body">[\s\S]*?href="\/lens\/browser\?recipes=1"[\s\S]*?id="lx-browser-run"/);
 });
 

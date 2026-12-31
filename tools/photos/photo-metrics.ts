@@ -14,6 +14,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { numberAt, recordAt } from "./lib/fields.ts";
 
 const CRATE = path.join(path.dirname(fileURLToPath(import.meta.url)), "photo-metrics");
 let bin: string | undefined;
@@ -37,7 +38,7 @@ export type PhotoScores = { s2: number; ba: number; ba3: number };
 export function photoMetrics(ref: string, img: string): PhotoScores {
   const r = spawnSync(photoMetricsBin(), [ref, img], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`photo-metrics exited ${r.status}: ${r.stderr.trim()}`);
-  const scores = JSON.parse(r.stdout) as PhotoScores;
-  if (![scores.s2, scores.ba, scores.ba3].every(Number.isFinite)) throw new Error(`photo-metrics printed ${r.stdout.trim()}`);
-  return scores;
+  const where = `photo-metrics output ${r.stdout.trim()}`;
+  const rec = recordAt(JSON.parse(r.stdout), where);
+  return { s2: numberAt(rec, "s2", where), ba: numberAt(rec, "ba", where), ba3: numberAt(rec, "ba3", where) };
 }

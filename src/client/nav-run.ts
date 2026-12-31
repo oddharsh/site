@@ -12,8 +12,8 @@ export function createRun(options) {
   var loadWriting = options.loadWriting;
   var front = options.front;
   var inset = options.inset || (() => 0);
-  var run, input, list, results = ([] as any[]), sel = -1, lastQuery = (null as string | null), semantic = { q: "", items:  ([] as any[]) }, searchTimer = (null as any);
-  var preview = (null as HTMLElement | null), previewHoist = (null as any), previewLoading = false;
+  var run, input, list, results: any[] = [], sel = -1, lastQuery: string | null = null, semantic: { q: string; items: any[] } = { q: "", items: [] }, searchTimer: ReturnType<typeof setTimeout> | undefined;
+  var preview: HTMLElement | null = null, previewHoist: any = null, previewLoading = false;
   var PHOTOS = (null as any[] | null), WRITING = (null as any[] | null);
 
 
@@ -24,7 +24,7 @@ export function createRun(options) {
     if (!(node instanceof HTMLElement)) throw new Error("Run island template must produce an element");
     return node;
   }
-  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!; }); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function tag(kind, o) { o.kind = kind; return o; }
 
 
@@ -221,7 +221,7 @@ export function createRun(options) {
     // group. Debounced fetch; the results fold in on a later render with the same query.
     if (q && q.length >= 3) {
       if (semantic.q === q) {
-        var have: Record<string, any> = {}; items.forEach((it) => { have[it.path!] = 1; });
+        var have: Record<string, any> = {}; items.forEach((it) => { if (it.path !== undefined) have[it.path] = 1; });
         items = semantic.items.filter((s) => { return !have[s.path]; }).concat(items);
       } else { scheduleSemantic(input.value.trim()); }
     }
@@ -355,10 +355,11 @@ export function createRun(options) {
   }
   function loadPreview() {
     if (previewHoist || previewLoading || !preview) return;
+    var node = preview;
     previewLoading = true;
     import("/hoist.js").then((m) => {
       previewHoist = m.createHoist({
-        node: preview!,
+        node: node,
         followPointer: false,                      // anchored only; there is no cursor to glide with
         anchorName: "--axp-run-preview",
         contentFor: (row) => {
@@ -417,8 +418,9 @@ export function createRun(options) {
     win.style.left = Math.max(8, Math.min(innerWidth - 200, 86 + n * 24)) + "px";
     win.style.top = Math.max(8, 64 + inset("sa-t") + n * 24) + "px";
     D.body.appendChild(win);
-    var bd = (win.querySelector(".bd") as HTMLElement & {_iv?: number});
-    if (!bd) throw new Error("Accessory window is missing its body");
+    var bdFound = win.querySelector<HTMLElement & { _iv?: ReturnType<typeof setTimeout> }>(".bd");
+    if (!bdFound) throw new Error("Accessory window is missing its body");
+    var bd = bdFound;
     try { a.build(bd); } catch (e) { /* An accessory that throws while building opens an empty window rather than breaking the Run dialog. */ }
     accFront(win);
     var btn = el('<button class="axp-pin axp-acc-btn" title="' + a.hint + '"><span class="fav" aria-hidden="true">' + a.icon + '</span><span class="lbl">' + a.label + '</span></button>');
@@ -427,7 +429,8 @@ export function createRun(options) {
     btn.addEventListener("click", () => { accFront(win); });
     ACC_OPEN[id] = { win: win, btn: btn };
     win.addEventListener("pointerdown", () => { accFront(win); });
-    var close = (win.querySelector(".x") as HTMLButtonElement);
+    var close = win.querySelector<HTMLButtonElement>(".x");
+    if (!close) throw new Error("Accessory window is missing its close button");
     function closeAcc() {
       // Focus inside a removed node falls to <body>; hand it back to Start,
       // where the Run box that opened this window lives.

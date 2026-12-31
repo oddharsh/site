@@ -26,6 +26,7 @@
 
 import { asRecord, asText } from "./lib/parse.ts";
 import type { NeedStatus } from "./lib/readiness-status.ts";
+import { countTagsWith } from "./lib/text.ts";
 
 // Checked against https://is-agentic.com/scan/aadhar.sh on this date; the
 // catalog is the 132 check ids embedded in that report.
@@ -268,7 +269,7 @@ export function lensNeed({
       return "";
     }
   };
-  const metaRefresh = /<meta[^>]+http-equiv\s*=\s*["']?refresh/i.test(html);
+  const metaRefresh = countTagsWith(html, /<meta[^>]+/gi, /^<meta[^>]+http-equiv\s*=\s*["']?refresh/i) > 0;
   const jsStub = chars < 200 && /(?:window\.)?location(?:\.href)?\s*=|location\.replace\(/.test(html);
   const crossDomain = url && finalUrl && hostOf(url) && hostOf(finalUrl) && hostOf(url) !== hostOf(finalUrl);
   essential.push(
@@ -290,7 +291,7 @@ export function lensNeed({
 
   const idParts: Array<[string, boolean]> = [
     ["canonical", rel.some((l: any) => /(^|\s)canonical(\s|$)/.test(l.rel))],
-    ["lang", /<html[^>]*\slang\s*=\s*["']?[a-z]/i.test(html)],
+    ["lang", countTagsWith(html, /<html[^>]*/gi, /\slang\s*=\s*["']?[a-z]/i) > 0],
     ["og:image", !!og.image],
     ["og:type", !!og.type],
   ];

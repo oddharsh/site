@@ -14,6 +14,7 @@ import { test } from "node:test";
 import { ISLAND_MARKER, island, islandPreload, islandResponse, islandScript } from "../lib/island.ts";
 import { html } from "../lib/html.ts";
 import { handleWhoareyouValues, parseUA, renderWhoareyouPage, renderWhoareyouValues, VALUES_URL } from "../whoareyou.ts";
+import { withConnectSrcFor } from "../lib/csp-policy.ts";
 import { withSecurityHeaders } from "../lib/security.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 
@@ -52,8 +53,8 @@ test("islandResponse is never cached and never indexed", async () => {
 });
 
 test("renderWhoareyouPage is deterministic, carries its island, and bakes nothing per-request", async () => {
-  const a = await renderWhoareyouPage().text();
-  const b = await renderWhoareyouPage().text();
+  const a = await (await renderWhoareyouPage()).text();
+  const b = await (await renderWhoareyouPage()).text();
   assert.equal(a, b, "two renders differ, so the build would bake whichever it got");
   assert.ok(a.includes(`data-island="${VALUES_URL}"`));
   assert.ok(a.includes(islandPreload(VALUES_URL).html), "the fragment must be preloaded from <head>");
@@ -65,7 +66,7 @@ test("renderWhoareyouPage is deterministic, carries its island, and bakes nothin
   assert.match(a, /\/webmcp\.js/);
 });
 
-test("the placeholder and the live values share one renderer and one row set for a browser visitor", () => {
+test("the placeholder and the live values share one renderer and one row set for a browser visitor", async () => {
   const data = {
     host: "aadhar.sh",
     scheme: "https",
@@ -90,6 +91,7 @@ test("the placeholder and the live values share one renderer and one row set for
     httpProtocol: "HTTP/2",
     tlsVersion: "TLSv1.3",
     tlsCipher: "AEAD-AES128-GCM-SHA256",
+    keyExchange: { group: "X25519MLKEM768", kind: "post-quantum" },
     tlsExtensions: "abc",
     acceptEncoding: "gzip, br",
     userAgent: "<script>x</script>",
@@ -106,18 +108,17 @@ test("the placeholder and the live values share one renderer and one row set for
     when: "2026-09-25T12:00:00.000Z",
   };
   const live = renderWhoareyouValues(data, { browser: "Chrome", os: "macOS", device: "" }).html;
-  const page = renderWhoareyouPage();
-  return page.text().then((shell) => {
-    const island = shell.slice(shell.indexOf("data-island="), shell.indexOf("<noscript>", shell.indexOf("data-island=")));
-    const rows = (s) => (s.match(/<dt>/g) || []).length;
-    assert.equal(rows(island), rows(live), "the swap would add or remove rows, which is a layout shift");
-    // Values are escaped by construction.
-    assert.ok(live.includes("&lt;script&gt;x&lt;/script&gt;"));
-    assert.ok(!live.includes("<script>x"));
-    // The referrer is the browser's to fill: the fragment's own Referer is the page.
-    assert.ok(!live.includes("elsewhere.example"), "the fragment must not report a referrer it cannot know");
-    assert.match(live, /<span data-referrer>…<\/span>/);
-  });
+  const page = await renderWhoareyouPage();
+  const shell = await page.text();
+  const island = shell.slice(shell.indexOf("data-island="), shell.indexOf("<noscript>", shell.indexOf("data-island=")));
+  const rows = (s) => (s.match(/<dt>/g) || []).length;
+  assert.equal(rows(island), rows(live), "the swap would add or remove rows, which is a layout shift");
+  // Values are escaped by construction.
+  assert.ok(live.includes("&lt;script&gt;x&lt;/script&gt;"));
+  assert.ok(!live.includes("<script>x"));
+  // The referrer is the browser's to fill: the fragment's own Referer is the page.
+  assert.ok(!live.includes("elsewhere.example"), "the fragment must not report a referrer it cannot know");
+  assert.match(live, /<span data-referrer>…<\/span>/);
 });
 
 test("/whoareyou/values.html answers with this request's values and the island marker", async () => {
@@ -161,6 +162,16 @@ test("/whoareyou alone lets the browser connect to the 5 RDAP registries", () =>
     /connect-src 'self' https:\/\/rdap\.arin\.net https:\/\/rdap\.db\.ripe\.net https:\/\/rdap\.apnic\.net https:\/\/rdap\.lacnic\.net https:\/\/rdap\.afrinic\.net;/,
   );
   assert.match(page("/privacy"), /connect-src 'self';/);
+});
+
+test("widening /whoareyou's CSP twice gives the policy once-widened, and a CSP with no connect-src still throws", () => {
+  const html = () => new Response("<!doctype html>", { headers: { "content-type": "text/html; charset=utf-8" } });
+  const once = withSecurityHeaders(html(), "/whoareyou");
+  const twice = withSecurityHeaders(once, "/whoareyou");
+  assert.equal(twice.headers.get("content-security-policy"), once.headers.get("content-security-policy"));
+  assert.throws(() => withConnectSrcFor("/whoareyou", "default-src 'self'; script-src 'self';"), {
+    message: `no "connect-src 'self';" to widen in the CSP for /whoareyou: default-src 'self'; script-src 'self';`,
+  });
 });
 
 test("Ladybird is named before the Chrome token it carries for compatibility", () => {

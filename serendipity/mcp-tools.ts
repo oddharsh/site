@@ -1,4 +1,5 @@
 import type { CompanySource } from "./queries.ts";
+import { httpUrl } from "../src/worker/lib/http.ts";
 import { mcpTool } from "../src/worker/lib/mcp-tools.ts";
 import { EVENT_FORMATS, EVENT_TOPICS, TAG_MIN_CONFIDENCE } from "./event-tags.ts";
 import { attendeeScore } from "./attendees.ts";
@@ -58,10 +59,12 @@ type McpAttendee = {
 function mcpAttendee(a): McpAttendee {
   const socials: Record<string, string> = {};
   if (a.twitter_handle) socials.x = "https://x.com/" + String(a.twitter_handle).replace(/^@/, "");
-  if (a.linkedin_url) socials.linkedin = a.linkedin_url;
+  const linkedin = httpUrl(a.linkedin_url);
+  if (linkedin) socials.linkedin = linkedin;
   else if (a.linkedin_handle) socials.linkedin = "https://linkedin.com/in/" + a.linkedin_handle;
   if (a.instagram_handle) socials.instagram = "https://www.instagram.com/" + String(a.instagram_handle).replace(/^@/, "");
-  if (a.website) socials.website = a.website;
+  const website = httpUrl(a.website);
+  if (website) socials.website = website;
   const o: McpAttendee = {
     name: a.name,
     role: a.role || null,
@@ -113,6 +116,12 @@ async function mcpSearchPeople(d, q, limit) {
       )
       .all(term, limit),
   );
+  return withEvents(d, people);
+}
+
+// one IN(...) query for every listed person's events, returned in the order
+// the people came in.
+async function withEvents(d, people) {
   if (!people.length) return [];
   const ids = people.map((p) => p.id);
   const ph = ids.map(() => "?").join(",");
@@ -142,6 +151,48 @@ async function mcpSearchPeople(d, q, limit) {
     o.been_to = evs.filter((e) => e.start_at && new Date(e.start_at).getTime() < now); // already DESC
     return o;
   });
+}
+
+export const LOOKUP_HANDLES_MAX = 50;
+
+/** An X handle as a caller passes it ("@Acme", "acme", "https://x.com/acme"),
+ *  lowercased, or null when it is not one. X handles are 1 to 15 letters,
+ *  digits and underscores, and X matches them without case. */
+export function xHandle(raw: string) {
+  const handle = raw
+    .trim()
+    .replace(/^(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\//i, "")
+    .replace(/^@/, "")
+    .replace(/[/?#].*$/, "");
+  return /^[A-Za-z0-9_]{1,15}$/.test(handle) ? handle.toLowerCase() : null;
+}
+
+// The person who lists each handle on Luma, most-seen first when two do.
+// Luma stores the handle as typed: a sample of 96 on 2026-12-19 had 25 in mixed
+// case, none as URLs. Without this index the lower(ltrim(...)) key scanned all
+// 26,795 attendees a call that day. The query's key and its IS NOT NULL must
+// match the index word for word, or SQLite won't use it. Migration 0007.
+export const ATTENDEE_HANDLE_INDEX_DDL =
+  "CREATE INDEX IF NOT EXISTS idx_attendees_handle ON attendees(lower(ltrim(trim(twitter_handle), '@'))) WHERE twitter_handle IS NOT NULL";
+
+async function mcpLookupHandles(d, handles: string[]) {
+  await d.prepare(ATTENDEE_HANDLE_INDEX_DDL).run();
+  const key = "lower(ltrim(trim(a.twitter_handle), '@'))";
+  const rows = await withCompanies((c) =>
+    d
+      .prepare(
+        `SELECT ${pubCols(c)}, ${key} AS handle_key
+       FROM attendees a ${c.join}
+      WHERE a.twitter_handle IS NOT NULL AND ${key} IN (${handles.map(() => "?").join(",")})
+      ORDER BY times_seen DESC, a.id ASC`,
+      )
+      .all(...handles),
+  );
+  const best = new Map();
+  for (const row of rows) if (!best.has(row.handle_key)) best.set(row.handle_key, row);
+  const people = await withEvents(d, [...best.values()]);
+  const byHandle = new Map([...best.keys()].map((handle, i) => [handle, people[i]]));
+  return handles.map((handle) => ({ handle, person: byHandle.get(handle) ?? null }));
 }
 
 // resolve a contributor (by their cookie id / user_key, a user_key prefix, or
@@ -301,32 +352,103 @@ async function mcpCoAttendees(d, q, limit) {
   };
 }
 
+// What one mcpConnections call may spend. The join this replaced grouped every
+// pair who ever met, 34.6 million of them on 2026-12-26, with 18 rosters past
+// 1,000 guests. On a pool built to production's attendance and roster sizes
+// that day, these read about 410,000 D1 rows and rank 100 pairs in full; at 10
+// times the pool they read 1.3 million and rank 25.
+const CONNECTION_PEOPLE_MAX = 1_500;
+const CONNECTION_MEETINGS_MAX = 30_000;
+const CONNECTION_CHECKS_MAX = 1_000; // never below the tool's limit of 100 pairs, or level 1 stops being exact
+
+// Finds the top pairs without meeting everyone at the largest events.
+//
+// Each person's events are numbered from their largest roster down (level), so
+// the k-th largest event two people share is at level k or higher for both. A
+// pair who share only events below level L for one of them therefore share at
+// most L - 1, and a pair who meet n times at level L or higher share at most
+// n + L - 1. The query takes the lowest L whose meetings fit the budget, counts
+// the pairs who meet there most in full, and complete_from is the count no
+// uncounted pair can reach. At L = 1 the meetings are the whole count, so the
+// pairs left out are the ones that rank last. People too quiet to be read raise
+// complete_from the same way.
+const CONNECTIONS = `WITH person AS MATERIALIZED (
+    SELECT attendee_id, COUNT(*) AS events FROM event_attendees
+     GROUP BY attendee_id HAVING events >= ?1
+     ORDER BY events DESC, attendee_id LIMIT ${CONNECTION_PEOPLE_MAX} + 1),
+  reach AS MATERIALIZED (
+    SELECT CASE WHEN COUNT(*) > ${CONNECTION_PEOPLE_MAX} THEN MIN(events) + 1 ELSE ?1 END AS events FROM person),
+  seen AS (
+    SELECT ea.event_id, ea.attendee_id, COUNT(*) OVER (PARTITION BY ea.event_id) AS guests
+      FROM person CROSS JOIN event_attendees ea ON ea.attendee_id = person.attendee_id
+     WHERE person.events >= (SELECT events FROM reach)),
+  ranked AS MATERIALIZED (
+    SELECT event_id, attendee_id,
+           ROW_NUMBER() OVER (PARTITION BY attendee_id ORDER BY guests DESC, event_id) AS level
+      FROM seen),
+  roster AS (SELECT event_id, level, COUNT(*) AS people FROM ranked GROUP BY event_id, level),
+  cost AS (
+    SELECT level, SUM(SUM(people * (people - 1) / 2 + people * above)) OVER (ORDER BY level DESC) AS meetings
+      FROM (SELECT level, people,
+                   COALESCE(SUM(people) OVER (PARTITION BY event_id ORDER BY level DESC
+                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS above
+              FROM roster)
+     GROUP BY level),
+  cut AS MATERIALIZED (
+    SELECT COALESCE(MIN(level) FILTER (WHERE meetings <= ${CONNECTION_MEETINGS_MAX}), MAX(level) + 1, 1) AS level FROM cost),
+  near AS MATERIALIZED (SELECT event_id, attendee_id FROM ranked WHERE level >= (SELECT level FROM cut)),
+  met AS MATERIALIZED (
+    SELECT a.attendee_id AS id1, b.attendee_id AS id2, COUNT(*) AS meetings
+      FROM near a JOIN near b ON b.event_id = a.event_id AND b.attendee_id > a.attendee_id
+     GROUP BY a.attendee_id, b.attendee_id
+     ORDER BY meetings DESC, id1, id2 LIMIT ${CONNECTION_CHECKS_MAX} + 1),
+  bound AS MATERIALIZED (
+    SELECT MAX((SELECT events FROM reach),
+               (SELECT level FROM cut)
+               + CASE WHEN COUNT(*) > ${CONNECTION_CHECKS_MAX} AND (SELECT level FROM cut) > 1 THEN MIN(meetings) ELSE 0 END) AS complete_from
+      FROM met),
+  top AS MATERIALIZED (
+    SELECT id1, id2,
+           (SELECT COUNT(*) FROM event_attendees x
+              CROSS JOIN event_attendees y ON y.event_id = x.event_id AND y.attendee_id = met.id2
+             WHERE x.attendee_id = met.id1) AS shared
+      FROM met WHERE shared >= ?1 ORDER BY shared DESC, id1, id2 LIMIT ?2)
+  SELECT bound.complete_from, top.id1, top.id2, top.shared,
+         (SELECT GROUP_CONCAT(e.name, '|||' ORDER BY e.start_at, e.id)
+            FROM event_attendees x
+            CROSS JOIN event_attendees y ON y.event_id = x.event_id AND y.attendee_id = top.id2
+            CROSS JOIN events e ON e.id = x.event_id
+           WHERE x.attendee_id = top.id1) AS shared_names
+    FROM bound LEFT JOIN top ON TRUE
+   ORDER BY top.shared DESC, top.id1, top.id2`;
+
 // the tightest co-attendance pairs pool-wide (who's seeing who).
-async function mcpConnections(d, minShared, limit) {
-  const rows = await d
-    .prepare(
-      `SELECT a1.attendee_id AS id1, a2.attendee_id AS id2,
-            COUNT(*) AS shared, GROUP_CONCAT(e.name, '|||') AS shared_names
-       FROM event_attendees a1
-       JOIN event_attendees a2 ON a1.event_id = a2.event_id AND a1.attendee_id < a2.attendee_id
-       JOIN events e ON e.id = a1.event_id
-      GROUP BY a1.attendee_id, a2.attendee_id
-     HAVING shared >= ?1 ORDER BY shared DESC LIMIT ?2`,
-    )
-    .all(minShared, limit);
-  if (!rows.length) return [];
-  const ids = [...new Set(rows.flatMap((r) => [r.id1, r.id2]))];
-  const ph = ids.map(() => "?").join(",");
-  const people = await withCompanies((c) =>
-    d.prepare(`SELECT a.id, a.name, ${c.company}, en.role FROM attendees a ${c.join} WHERE a.id IN (${ph})`).all(...ids),
-  );
+//
+// The list is always every pair at its min_shared, up to the limit. When the
+// budget can't rank pairs down to the count asked for, min_shared comes back
+// higher and min_shared_requested holds what was asked.
+async function mcpConnections(d, minShared: number, limit: number) {
+  const read = await d.prepare(CONNECTIONS).all(minShared, limit);
+  const completeFrom = Number(read[0].complete_from);
+  const ranked = read.filter((r) => r.id1 !== null);
+  const complete = completeFrom <= minShared || (ranked.length === limit && Number(ranked[limit - 1].shared) >= completeFrom);
+  const rows = complete ? ranked : ranked.filter((r) => Number(r.shared) >= completeFrom);
+
+  // One JSON parameter: 100 pairs can name 200 people, and D1 binds at most 100.
+  const ids = JSON.stringify([...new Set(rows.flatMap((r) => [r.id1, r.id2]))]);
+  const people = rows.length
+    ? await withCompanies((c) =>
+        d.prepare(`SELECT a.id, a.name, ${c.company}, en.role FROM attendees a ${c.join} WHERE a.id IN (SELECT value FROM json_each(?))`).all(ids),
+      )
+    : [];
   const byId = new Map(people.map((p) => [p.id, { name: p.name, role: p.role || null, company: p.company || null }]));
-  return rows.map((r) => ({
+  const pairs = rows.map((r) => ({
     a: byId.get(r.id1) || { name: "?" },
     b: byId.get(r.id2) || { name: "?" },
     shared: Number(r.shared),
     shared_events: (r.shared_names || "").split("|||").filter(Boolean),
   }));
+  return complete ? { min_shared: minShared, pairs } : { min_shared: completeFrom, min_shared_requested: minShared, pairs };
 }
 
 // the events two named people both attended (did they cross paths, and where).
@@ -409,6 +531,25 @@ const MCP_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "lookup_handles",
+    annotations: { readOnlyHint: true },
+    description:
+      "Look up to 50 X handles at once. For each, returns the person who lists it on Luma (the most-seen one when two do) or null: role/company/socials and their events split into going_to and been_to. Handles match without case, with or without @ or an x.com URL; anything else comes back in invalid.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        handles: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 1,
+          maxItems: LOOKUP_HANDLES_MAX,
+          description: 'X handles, e.g. ["@acme", "jane_doe"]',
+        },
+      },
+      required: ["handles"],
+    },
+  },
+  {
     name: "list_contributors",
     annotations: { readOnlyHint: true },
     description:
@@ -457,7 +598,7 @@ const MCP_TOOL_DEFINITIONS = [
     name: "connections",
     annotations: { readOnlyHint: true },
     description:
-      "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges.",
+      "The tightest co-attendance pairs in the whole pool (who's seeing who): pairs of people who keep turning up at the same events, with the shared count and the shared event names. The relationship graph's strongest edges. When there are too many pairs to rank down to the min_shared you asked for, min_shared comes back higher, with yours in min_shared_requested; the list is complete from the returned min_shared up.",
     inputSchema: {
       type: "object",
       properties: {
@@ -540,7 +681,7 @@ export async function mcpCallTool(d, name, args): Promise<McpToolResult> {
     const goingCount = rows.filter((e) => e.user_status === "going").length;
     if (rsvp === "going") rows = rows.filter((e) => e.user_status === "going");
     else if (rsvp === "discovered") rows = rows.filter((e) => e.user_status !== "going");
-    else rows = rows.slice().sort((a, b) => Number(b.user_status === "going") - Number(a.user_status === "going")); // stable: first-class first, date order kept within tier
+    else rows = rows.toSorted((a, b) => Number(b.user_status === "going") - Number(a.user_status === "going")); // stable: first-class first, date order kept within tier
     const total = rows.length;
     const shown = rows.slice(0, limit);
     const counts = await readEventCounts(d, shown);
@@ -598,6 +739,14 @@ export async function mcpCallTool(d, name, args): Promise<McpToolResult> {
     const people = await mcpSearchPeople(d, q, limit);
     return { query: q, returned: people.length, people };
   }
+  if (name === "lookup_handles") {
+    const listed: string[] = Array.isArray(args.handles) ? args.handles.map((h) => String(h)) : [];
+    if (!listed.length || listed.length > LOOKUP_HANDLES_MAX) return { _error: `handles must list 1 to ${LOOKUP_HANDLES_MAX} X handles, got ${listed.length}` };
+    const handles = [...new Set(listed.flatMap((h) => xHandle(h) ?? []))];
+    const invalid = listed.filter((h) => xHandle(h) === null);
+    const results = handles.length ? await mcpLookupHandles(d, handles) : [];
+    return { requested: listed.length, matched: results.filter((r) => r.person).length, results, invalid };
+  }
   if (name === "list_contributors") {
     return { contributors: await mcpListContributors(d) };
   }
@@ -625,7 +774,7 @@ export async function mcpCallTool(d, name, args): Promise<McpToolResult> {
   if (name === "connections") {
     const minShared = Math.max(parseInt(args.min_shared, 10) || 2, 1);
     const limit = Math.min(Math.max(parseInt(args.limit, 10) || 25, 1), 100);
-    return { min_shared: minShared, pairs: await mcpConnections(d, minShared, limit) };
+    return mcpConnections(d, minShared, limit);
   }
   if (name === "shared_events") {
     const a = String(args.a || "").trim(),

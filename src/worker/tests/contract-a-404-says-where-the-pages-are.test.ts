@@ -213,7 +213,7 @@ test("a browser's 404 is a Luna window whose suggestions are links", async () =>
   // The path is the visitor's own text, so it is escaped where it is printed.
   // Called directly: a request URL would percent-encode the brackets first and
   // make this pass without escaping anything.
-  const hostile = await missPage("/<script>x</script>", { section: null, pages: [] }).text();
+  const hostile = await (await missPage("/<script>x</script>", { section: null, pages: [] })).text();
   assert.ok(!hostile.includes("<script>x</script>"), "the missing path is escaped");
   assert.ok(hostile.includes("&lt;script&gt;x&lt;/script&gt;"));
 

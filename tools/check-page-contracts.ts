@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { parseCss } from "./lib/css-parse.ts";
 import { dashesInText, proseDashes } from "./lib/prose-dashes.ts";
 import type { ProseDash } from "./lib/prose-dashes.ts";
-import { siteConfig } from "./lib/site-config.ts";
+import { configVars, siteConfig } from "./lib/site-config.ts";
 import { footnoteProblems } from "./lib/footnotes.ts";
 import { closeTagSource } from "./lib/html-raw-text.ts";
 import { readManifest } from "./gen-manifest.ts";
@@ -286,12 +286,18 @@ for (const file of (await readdir(join(ROOT, "src/pages"), { recursive: true }))
   // is the path under test. Bun has no `caches`.
   const miss = { match: async () => undefined, put: async () => {} };
   (globalThis as { caches?: unknown }).caches ??= { default: miss, open: async () => miss };
+  // No network either: /garage/dyno/pulls.html read GitHub and /agent-ready read
+  // DNS over HTTPS on every run until 2026-12-26, so this check waited on both
+  // hosts and read different text when one was down.
+  (globalThis as { fetch: unknown }).fetch = async () => {
+    throw new TypeError("pages:check renders offline");
+  };
   const env = { ASSETS: content };
   const ctx = { waitUntil() {}, passThroughOnException() {} };
   const get = (path: string) => new Request(`https://aadhar.sh${path}`, { headers: { "accept": "text/html", "sec-fetch-dest": "document" } });
   const checkpoints = { points: JSON.parse(await readFile(join(ROOT, "src/worker/checkpoints.json"), "utf8")), state: "ok" };
   const posts: { slug: string }[] = JSON.parse(await readFile(join(ROOT, "src/content/writing/posts.json"), "utf8"));
-  const calVars = (await siteConfig()).vars as Record<string, string>;
+  const calVars = configVars(await siteConfig());
   const WORKER_DOCUMENTS: Record<string, () => Promise<Response>> = {
     "/photos": async () => (await worker("photos.ts")).handlePhotos(get("/photos"), env, ctx),
     "/whoareyou": async () => (await worker("whoareyou.ts")).renderWhoareyouPage(),

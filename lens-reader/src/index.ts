@@ -40,7 +40,7 @@ import { overBudget, rateLimitPolicy, rateLimitedHeaders } from "../../src/worke
 // The site's own per-caller limiter (lib/ratelimit.ts), on this Worker's binding.
 // The 429 message quotes READER_LIMIT_PER_MIN, which a contract test pins to the
 // ceiling declared in cloudflare.config.ts.
-const READER_BUDGET = { binding: "READER_RL", max: READER_LIMIT_PER_MIN };
+const READER_BUDGET = { binding: "READER_RL", name: "reader", max: READER_LIMIT_PER_MIN };
 
 export default {
   async fetch(request, env) {
@@ -61,12 +61,12 @@ export default {
       return json(
         { ok: false, error: `Reader extraction is limited to ${READER_LIMIT_PER_MIN} per minute per visitor. Try again shortly.` },
         429,
-        rateLimitedHeaders("reader", READER_LIMIT_PER_MIN),
+        rateLimitedHeaders(READER_BUDGET),
       );
     }
 
     try {
-      return json(await read(target.url), 200, { "ratelimit-policy": rateLimitPolicy("reader", READER_LIMIT_PER_MIN) });
+      return json(await read(target.url), 200, { "ratelimit-policy": rateLimitPolicy(READER_BUDGET) });
     } catch (error) {
       // Only ReaderError messages are published (reader.ts says why). The
       // generic arm still says whose fault it probably was, because "the reader

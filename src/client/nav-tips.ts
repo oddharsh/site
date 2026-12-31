@@ -182,7 +182,8 @@ export function createTips(options) {
     node.addEventListener("pointerleave", hold(false));
     node.addEventListener("focusin", hold(true));
     node.addEventListener("focusout", (e) => {
-      if (!node.contains(e.relatedTarget as Node | null)) hold(false)();
+      var to = e.relatedTarget;
+      if (!(to instanceof Node && node.contains(to))) hold(false)();
     });
     node.addEventListener("toggle", (e) => {
       if (e.newState !== "closed") return;

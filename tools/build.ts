@@ -14,32 +14,41 @@
 // THIS BUILD REQUIRES BUN: lib/link-integrity.ts and lib/csp-scan.ts parse with
 // HTMLRewriter (available in Bun and workerd, not Node).
 
-import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { constants as zlibConstants, zstdCompressSync } from "node:zlib";
 import { engineVersions } from "spokeshave";
 import site, { WORKER_SOURCE } from "../cloudflare.config.ts";
-import { familyDictionaryName, pageDeltaName, pageSlug, parsePageSnapshot, parseShellAsset, shellDeltaName } from "../src/worker/lib/dictionary-names.ts";
+import {
+  familyDeltaName,
+  familyDictionaryName,
+  pageDeltaName,
+  pageSlug,
+  parsePageSnapshot,
+  parseShellAsset,
+  shellDeltaName,
+} from "../src/worker/lib/dictionary-names.ts";
 import { taskRow } from "../src/worker/lib/explorer.ts";
-import { buildCache, buildCacheEnabled } from "./lib/build-cache.ts";
+import { buildCache, buildCacheEnabled, seedBuildCache } from "./lib/build-cache.ts";
 import { phaseClock, phaseSummary } from "./lib/build-phases.ts";
-import { browserJavaScripts, eraserVersionPath } from "./lib/browser-source.ts";
+import { browserJavaScripts, eraserIdentity } from "./lib/browser-source.ts";
 import { clientScriptProblems, minifiedScripts, minifyInput, shellRankedFiles } from "./lib/client-assets.ts";
-import { parseCss } from "./lib/css-parse.ts";
-import { freshness, readPicks, replayPick } from "./lib/minify-picks.ts";
+import { minifyCss } from "./lib/css-parse.ts";
+import { freshness, readPicks } from "./lib/minify-picks.ts";
+import { replayBatch } from "./build/replay.ts";
+import type { Replay } from "./build/replay.ts";
 import { minifyJavaScript, OXC_MINIFY_OPTIONS } from "./lib/oxc-minify-options.ts";
-import { chooseFamilyDictionary, FAMILY_REPORT, hash8, readCommittedFamily } from "./lib/page-family.ts";
+import { chooseFamilyDictionary, FAMILY_REPORT, hash8, readCommittedFamily, readPreviousFamily } from "./lib/page-family.ts";
 import { copyServedTree } from "./lib/served-tree.ts";
 import { taskbarFloors } from "./lib/taskbar-floor.ts";
 import { routeOf, twinLinkProblems } from "./lib/twin-links.ts";
 import { bundleWorker } from "./lib/worker-bundle.ts";
 import { compactStagedData, compressPagesAndDeltas, generateShellDeltas, precompressShellAssets, precompressTextTwins } from "./build/compress.ts";
 import { generateFeeds, generateLlmsFull, injectArticleLdAll, installExplorerChrome, stageMarkdownTwins } from "./build/content.ts";
-import { createEncoders, createHtmlTransforms } from "./build/context.ts";
+import { createEncoders, createHtmlTransforms, digestFile, resolveFromTools } from "./build/context.ts";
 import type { BuildIO } from "./build/context.ts";
 import { checkInvariants } from "./build/invariants.ts";
 import { bakeHomepageGrid, generatePhotoAndTrustPages, generatePhotoIndexes, generateUpdatesAndRestorePages } from "./build/photos.ts";
@@ -72,10 +81,13 @@ const io: BuildIO = {
   write: (path, data) => writeFile(path, data),
 };
 
+if (buildCacheEnabled()) {
+  const seededFrom = await seedBuildCache();
+  if (seededFrom !== null) console.log(`build cache: started from a clone of ${seededFrom}`);
+}
 const cache = buildCache({ enabled: buildCacheEnabled() });
 const RUNTIME = `bun@${Bun.revision}`;
 const { brotliQ11, twinHeadStart, zstdBatch } = createEncoders(cache, RUNTIME);
-const minifyCss = (filename: string, sourceText: string): string => parseCss(filename, sourceText, { minify: true });
 
 // ── invariants ───────────────────────────────────────────────────────────────
 phase("invariants");
@@ -115,8 +127,8 @@ await Promise.all([
   mkdir(`${OUT}/serendipity`, { recursive: true }),
 ]);
 
-const eraserSource = ["tools/lib/browser-source.ts", eraserVersionPath()].map((p) => createHash("sha256").update(readFileSync(p)).digest("hex"));
-const ERASE = `browser-source ${eraserSource.join(" ")}`;
+const eraserSource = hash("sha256", readFileSync("tools/lib/browser-source.ts"), "hex");
+const ERASE = `browser-source ${eraserSource} ${eraserIdentity()}`;
 const erase = async (sources: ReadonlyMap<string, string>): Promise<Map<string, string>> => {
   const islands = [...sources];
   const texts = await cache.memoBatch(ERASE, islands, async (missed) => {
@@ -131,6 +143,35 @@ const erase = async (sources: ReadonlyMap<string, string>): Promise<Map<string, 
 };
 
 await Promise.all([copyServedTree(servedPlan, `${OUT}/public`, { erase }), stageWorkerTrees(OUT)]);
+// Start replay as soon as the staged, type-erased sources are available.
+async function prepareScripts() {
+  const picks = process.env.MINIFY_PICKS === "off" ? null : readPicks();
+  const pickVersions = await engineVersions();
+
+  // Replaying 32 fresh picks was 3.0 s of a warm build's 8.3 s of CPU
+  // (2026-12-26). A replay depends on the engines, this repo's replay code and
+  // spokeshave's own source, whose package version is always 0.0.0.
+  const spokeshaveSource = dirname(resolveFromTools("spokeshave"));
+  const spokeshaveDigests = (await readdir(spokeshaveSource)).sort().map((file) => `${file} ${digestFile(join(spokeshaveSource, file))}`);
+  const REPLAY = `minify-pick replay ${digestFile("tools/build/replay.ts")} ${digestFile("tools/lib/minify-picks.ts")} spokeshave ${spokeshaveDigests.join(" ")} ${JSON.stringify(pickVersions)} ${RUNTIME}`;
+
+  const rows = await Promise.all(
+    minifiedScripts().map(async (row) => {
+      const src = await readFile(`${OUT}/public/${row.file}`, "utf8");
+      const state = picks === null ? null : freshness(picks[row.file], src, pickVersions, row.module);
+      return { ...row, src, state };
+    }),
+  );
+  const jobs: Replay[] = rows.flatMap(({ file, module, src, state }) => (state?.kind === "fresh" ? [{ filename: file, module, src, pick: state.pick }] : []));
+  const parts = jobs.map(({ filename, module, pick, src }) => [filename, String(module), JSON.stringify(pick), src]);
+  const outputs = await cache.memoBatch(REPLAY, parts, (missed) => replayBatch(missed.map((i) => jobs[i])));
+  const replayed = new Map(jobs.map(({ filename }, i) => [filename, outputs[i]]));
+  return new Map(rows.map(({ file, src, state }) => [file, { src, state, code: replayed.get(file) }]));
+}
+const scripts = prepareScripts().then(
+  (rows) => ({ rows }),
+  (error: unknown) => ({ error }),
+);
 await warmWasmTwins(OUT, twinHeadStart);
 await stripStagedSvgs(OUT, io);
 
@@ -185,18 +226,21 @@ phase("5 worker css");
 await minifyWorkerCss(OUT, minifyCss, io);
 
 const BAKED = `${OUT}/baked`;
-const bake = new Promise<{ code: number | null; log: string }>((done) => {
-  const child = spawn(process.execPath, ["tools/bake-worker-pages.ts", OUT, BAKED], { stdio: ["ignore", "pipe", "pipe"] });
-  let log = "";
-  child.stdout.on("data", (d: Buffer | string) => {
-    log += d;
-  });
-  child.stderr.on("data", (d: Buffer | string) => {
-    log += d;
-  });
-  child.once("error", (e) => done({ code: -1, log: log + String(e) }));
-  child.once("close", (code) => done({ code, log }));
+// The bake renders in a module graph of its own (Bun.ModuleGraph, bun 1.5),
+// which evaluates every staged module afresh: it has to read lib/twins.ts as
+// step 1g2 rewrote it and chrome.ts as step 5 minified it, both of which this
+// process imported earlier (bake-worker-pages.ts says why). Until 2026-12-19 a
+// child process gave it that fresh module cache. The graph's own `process`
+// carries the bake's argv; everything else is shared with this process.
+const bakeGraph = new Bun.ModuleGraph({
+  globals: { process: Object.create(process, { argv: { value: [process.argv[0], "tools/bake-worker-pages.ts", OUT, BAKED] } }) },
 });
+// Settled into a value here, so a bake that fails before step 5b awaits it is
+// not an unhandled rejection.
+const bake = bakeGraph.import("./tools/bake-worker-pages.ts").then(
+  () => null,
+  (error: unknown) => error,
+);
 
 // ── feeds, search index, article-ld, homepage, shells, luna.css ──────────────
 phase("1h feeds");
@@ -256,23 +300,23 @@ await minifyHomepage(OUT, transformInlineHtmlBlocks, io);
 
 phase("3 shells");
 {
-  const picks = process.env.MINIFY_PICKS === "off" ? null : readPicks();
-  const pickVersions = await engineVersions();
+  const result = await scripts;
+  if ("error" in result) throw result.error;
   const stalePicks: string[] = [];
-
-  for (const { file, twin: srcPath, marker, module } of minifiedScripts()) {
-    const src = await readFile(`${OUT}/public/${file}`, "utf8");
+  const minified = minifiedScripts().map(async ({ file, twin: srcPath, marker, module }) => {
+    const prepared = result.rows.get(file);
+    if (!prepared) throw new Error(`${file}: missing script input`);
+    const { src, state } = prepared;
+    let { code } = prepared;
+    if ((await readFile(`${OUT}/public/${file}`, "utf8")) !== src) throw new Error(`${file}: source changed during script replay`);
     // The type-erased source, unserved: `bun run minify:pick` re-picks from exactly
     // these bytes. The readable twin is a redirect to src/client on GitHub.
     await mkdir(dirname(minifyInput(file)), { recursive: true });
     await writeFile(minifyInput(file), src);
 
-    const state = picks === null ? null : freshness(picks[file], src, pickVersions, module);
-    let code: string;
-    if (state?.kind === "fresh") {
-      code = await replayPick(state.pick, src, { filename: file, module });
-    } else {
-      if (state?.kind === "stale") stalePicks.push(`${file} (${state.reason})`);
+    if (state?.kind === "stale") stalePicks.push(`${file} (${state.reason})`);
+    if (code === undefined) {
+      if (state?.kind === "fresh") throw new Error(`${file}: missing script replay`);
       code = module
         ? minifyJavaScript(`src/client/${file}`, src, { ...OXC_MINIFY_OPTIONS, module: true, mangle: { toplevel: true } })
         : minifyJavaScript(`src/client/${file}`, src);
@@ -285,8 +329,9 @@ phase("3 shells");
     }
 
     await writeFile(`${OUT}/public/${file}`, min);
-    console.log(`${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`);
-  }
+    return `${file}: ${src.length} -> ${min.length} bytes (readable source: ${srcPath}, a redirect to the repository)`;
+  });
+  for (const line of await Promise.all(minified)) console.log(line);
 
   if (stalePicks.length) {
     console.log(
@@ -301,9 +346,9 @@ await minifySharedStylesheets(OUT, minifyCss, io);
 // ── collect baked worker pages, mangle, extract quiz, inline critical css ────
 phase("5b rendered pages");
 {
-  const baked = await bake;
-  if (baked.log) process.stdout.write(baked.log);
-  if (baked.code !== 0) throw new Error(`static renders: tools/bake-worker-pages.ts exited ${baked.code}`);
+  const bakeError = await bake;
+  bakeGraph.dispose();
+  if (bakeError !== null) throw new Error("static renders: tools/bake-worker-pages.ts failed", { cause: bakeError });
   for (const rel of await readdir(BAKED, { recursive: true })) {
     const from = `${BAKED}/${rel}`;
     if ((await stat(from)).isDirectory()) continue;
@@ -397,6 +442,8 @@ await compressPagesAndDeltas(OUT, "src/dict/p-dict", brotliQ11, zstdBatch, io, {
   pageSlug: (page) => pageSlug(page),
   pageDeltaName: (slug, tag) => pageDeltaName(slug, tag),
   readCommittedFamily: () => readCommittedFamily(),
+  readPreviousFamily: () => readPreviousFamily(),
+  familyDeltaName: (hash, tag) => familyDeltaName(hash, tag),
   chooseFamilyDictionary: (opts) => chooseFamilyDictionary(opts),
   familyNameFor: (dictionary) => familyDictionaryName(hash8(dictionary)),
   familyReportPath: FAMILY_REPORT,

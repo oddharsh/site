@@ -35,6 +35,7 @@
 // diffs as nothing.
 
 import { readFile, readdir, writeFile } from "node:fs/promises";
+import { asRecord, asText } from "../src/worker/lib/parse.ts";
 import { decodeEntities } from "./lib/article-ld.ts";
 
 const SCHEMA = 1;
@@ -180,6 +181,25 @@ async function record(outPath: string, root: string, label: string) {
 
 const cell = (v: string | undefined) => (v === undefined ? "—" : v === "" ? "_(empty)_" : v.replace(/[\\|]/g, "\\$&").replace(/\n/g, " "));
 
+/** A snapshot file as record() wrote it, checked field by field. */
+function parseSnapshot(json: unknown, file: string): Snapshot {
+  const raw = asRecord(json);
+  if (raw?.schema !== SCHEMA) throw new Error(`${file}: schema must be ${SCHEMA}, got ${JSON.stringify(raw?.schema)}; re-record it with this script`);
+  const label = asText(raw.label);
+  if (label === null) throw new Error(`${file}: label must be a non-empty string`);
+  const pages: Record<string, Facts> = {};
+  for (const [path, factsRaw] of Object.entries(asRecord(raw.pages) ?? {})) {
+    const facts: Facts = {};
+    for (const [name, value] of Object.entries(asRecord(factsRaw) ?? {})) {
+      const text = asText(value) ?? (value === "" ? "" : null);
+      if (text === null) throw new Error(`${file}: pages[${JSON.stringify(path)}].${name} must be a string`);
+      facts[name] = text;
+    }
+    pages[path] = facts;
+  }
+  return { schema: SCHEMA, label, pages };
+}
+
 /** The diff as Markdown: one row per fact that differs, nothing for the rest. */
 export function compareSnapshots(base: Snapshot, head: Snapshot): string {
   const rows: string[] = [];
@@ -233,7 +253,7 @@ if (import.meta.main) {
   if (mode === "record" && positional[0]) {
     await record(positional[0], flag("--root") ?? ".build/public", flag("--label") ?? "unknown");
   } else if (mode === "compare" && positional.length >= 2) {
-    const [base, head] = await Promise.all(positional.slice(0, 2).map(async (p) => JSON.parse(await readFile(p, "utf8")) as Snapshot));
+    const [base, head] = await Promise.all(positional.slice(0, 2).map(async (p) => parseSnapshot(JSON.parse(await readFile(p, "utf8")), p)));
     const md = compareSnapshots(base, head);
     const out = flag("--out");
     if (out) await writeFile(out, md);

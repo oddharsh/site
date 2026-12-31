@@ -1,7 +1,7 @@
-// slotLabels() (src/templates.ts) caches the two formatters a slot listing
-// labels with, in place of a toLocaleDateString and a toLocaleTimeString per
-// slot. The listing is the island body every visitor reads, so the cached
-// strings must be the toLocale strings exactly: every 97 minutes of 2026, and
+// slotLabels() (src/templates.ts) builds a slot listing's labels from
+// Temporal's fields with English names, in place of Intl. The listing is the
+// island body every visitor reads, so the strings must be the toLocale strings
+// exactly: every 97 minutes of 2026, and
 // six hours around each New York transition minute by minute, in the host
 // zone, three others, and no zone at all (the runtime's default).
 import { describe, it, expect } from "bun:test";
@@ -29,21 +29,27 @@ describe("slotLabels", () => {
   const ts = instants();
   for (const tz of ZONES) {
     it(`formats exactly what toLocaleDateString and toLocaleTimeString did in ${tz ?? "the default zone"}`, () => {
-      const l = slotLabels(tz);
       let compared = 0;
       for (const t of ts) {
         const d = new Date(t);
-        if (l.day.format(t) !== d.toLocaleDateString("en-US", { timeZone: tz, ...DAY })) throw new Error(`day label differs at ${d.toISOString()} in ${tz}`);
-        if (l.time.format(t) !== d.toLocaleTimeString("en-US", { timeZone: tz, ...TIME })) throw new Error(`time label differs at ${d.toISOString()} in ${tz}`);
+        const l = slotLabels(t, tz);
+        if (l.day !== d.toLocaleDateString("en-US", { timeZone: tz, ...DAY })) throw new Error(`day label differs at ${d.toISOString()} in ${tz}`);
+        if (l.time !== d.toLocaleTimeString("en-US", { timeZone: tz, ...TIME })) throw new Error(`time label differs at ${d.toISOString()} in ${tz}`);
         compared++;
       }
       expect(compared).toBe(6141);
     });
   }
 
-  it("hands back the same formatters for a zone", () => {
-    expect(slotLabels("America/New_York")).toBe(slotLabels("America/New_York"));
-    expect(slotLabels("America/New_York")).not.toBe(slotLabels("UTC"));
+  // bun's Intl prints "Mon, Dec 21 at 9:00 AM" for this shape; workerd, which
+  // serves the page, and node print a comma. A differential on 2026-12-19
+  // matched workerd's Intl over 901,032 comparisons and node's over 2,080,518.
+  it("writes the short label as workerd does, on both sides of noon and midnight", () => {
+    const ny = "America/New_York";
+    expect(slotLabels(Date.UTC(2026, 11, 21, 14), ny).short).toBe("Mon, Dec 21, 9:00 AM");
+    expect(slotLabels(Date.UTC(2026, 11, 21, 17, 5), ny).short).toBe("Mon, Dec 21, 12:05 PM");
+    expect(slotLabels(Date.UTC(2026, 11, 22, 5, 30), ny).short).toBe("Tue, Dec 22, 12:30 AM");
+    expect(slotLabels(Date.UTC(2026, 8, 30, 23, 45), ny).short).toBe("Wed, Sep 30, 7:45 PM");
   });
 
   it("labels a listing by its host-zone day and time", () => {

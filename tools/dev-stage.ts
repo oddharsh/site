@@ -92,7 +92,7 @@ export function watchClientSources(dest = FARM, cwd = ".") {
         try {
           text = await readFile(source, "utf8");
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
           await rm(output, { force: true });
           return;
         }

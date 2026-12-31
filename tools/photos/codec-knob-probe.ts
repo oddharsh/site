@@ -113,6 +113,7 @@ import {
   decodeFmt,
   encode,
   encodeFmt,
+  ANCHORED_TIERS,
   FORMAT_TIER_ANCHOR,
   JXL_ARGS,
   loadSource,
@@ -120,6 +121,7 @@ import {
   ssim2,
 } from "./gen-pixel-peeper.ts";
 import { photoMetrics } from "./photo-metrics.ts";
+import { numberAt, recordAt, textAt, listAt } from "./lib/fields.ts";
 
 // The baseline is whatever the format axis ships, so a variant's delta is the
 // delta the page would see if it were promoted.
@@ -292,7 +294,7 @@ function avmVariant(name: string): string[] | null {
 // candidate list would quietly change what "train" means under old results.
 export const TRAIN = ["XT507494", "XT509794", "XT508890", "XT509986", "XT509721", "XT507517", "XT509509", "XT508756"];
 export const HOLDOUT = ["XT509278", "XT507955", "XT508055", "XT509535", "XT509965", "XT509848", "XT509388", "XT509540"];
-const TIERS = Object.keys(FORMAT_TIER_ANCHOR) as (keyof typeof FORMAT_TIER_ANCHOR)[];
+const TIERS = ANCHORED_TIERS;
 
 type Codec = "jxl" | "avif" | "avm";
 type Row = {
@@ -345,7 +347,9 @@ function recompressed(
     else if (bytes < target) lo = q + 1;
     else break;
   }
-  const b = best as { q: number; bytes: number; path: string };
+  // lo starts at 5 and hi at 100, so the loop runs at least once
+  if (best === null) throw new Error(`zenc search toward ${target} B ran no encodes`);
+  const b = best;
   const dec = decodeFmt("jxl", b.path, path.join(dir, "dec.png"));
   return { bytes: b.bytes, d: b.q, s2: ssim2(ref, dec), bu: butter(ref, dec) };
 }
@@ -373,8 +377,12 @@ export function bracketed(
 ): { bytes: number; d: number; s2: number; bu: number; bu3: number } {
   const size = new Map<number, number>();
   const at = (q: number) => {
-    if (!size.has(q)) size.set(q, codec.enc(ref, path.join(dir, `q${q}.avif`), q, args));
-    return size.get(q) as number;
+    let bytes = size.get(q);
+    if (bytes === undefined) {
+      bytes = codec.enc(ref, path.join(dir, `q${q}.avif`), q, args);
+      size.set(q, bytes);
+    }
+    return bytes;
   };
   let lo = 0,
     hi = codec.range; // invariant: at(lo) <= target < at(hi), checked below
@@ -449,10 +457,12 @@ function work(codec: Codec, set: string, stem: string, variants: string[], cache
         fs.mkdirSync(vd);
         if (codec === "avif" || codec === "avm") {
           try {
-            row.v[name] =
-              codec === "avif"
-                ? bracketed(ref, vd, avif.bytes, AVIF_VARIANTS[name], AOM, seed ? hint : undefined)
-                : bracketed(ref, vd, avif.bytes, avmVariant(name) as string[], AVM, seed ? hint : undefined);
+            if (codec === "avif") row.v[name] = bracketed(ref, vd, avif.bytes, AVIF_VARIANTS[name], AOM, seed ? hint : undefined);
+            else {
+              const args = avmVariant(name);
+              if (args === null) throw new Error(`unknown AV2 variant ${name}`);
+              row.v[name] = bracketed(ref, vd, avif.bytes, args, AVM, seed ? hint : undefined);
+            }
             const got = row.v[name];
             if (name === "base" && !("error" in got)) hint = got.d;
           } catch (e) {
@@ -483,6 +493,38 @@ function work(codec: Codec, set: string, stem: string, variants: string[], cache
 // -------------------------------------------------------------------- main
 
 const BUDGET_TOL = 0.02;
+// A --worker child's stdout, read back by the parent.
+function rowAt(value: unknown, where: string): Row {
+  const rec = recordAt(value, where);
+  const avif = recordAt(rec.avif, `${where}.avif`);
+  const v: Row["v"] = {};
+  for (const [name, raw] of Object.entries(recordAt(rec.v, `${where}.v`))) {
+    const at = `${where}.v.${name}`;
+    const got = recordAt(raw, at);
+    if ("error" in got) v[name] = { error: textAt(got, "error", at) };
+    else {
+      const landed: { bytes: number; d: number; s2: number; bu: number; bu3?: number } = {
+        bytes: numberAt(got, "bytes", at),
+        d: numberAt(got, "d", at),
+        s2: numberAt(got, "s2", at),
+        bu: numberAt(got, "bu", at),
+      };
+      if (got.bu3 !== undefined) landed.bu3 = numberAt(got, "bu3", at);
+      v[name] = landed;
+    }
+  }
+  const row: Row = {
+    set: textAt(rec, "set", where),
+    stem: textAt(rec, "stem", where),
+    tier: textAt(rec, "tier", where),
+    budget: numberAt(rec, "budget", where),
+    avif: { s2: numberAt(avif, "s2", `${where}.avif`), bu: numberAt(avif, "bu", `${where}.avif`) },
+    v,
+  };
+  if (avif.bu3 !== undefined) row.avif.bu3 = numberAt(avif, "bu3", `${where}.avif`);
+  return row;
+}
+
 const ok = (x: Row["v"][string] | undefined, budget: number): x is { bytes: number; d: number; s2: number; bu: number } =>
   !!x && !("error" in x) && Math.abs(x.bytes - budget) / budget <= BUDGET_TOL;
 
@@ -490,9 +532,12 @@ function report(rows: Row[], variants: string[], codec: Codec): void {
   for (const set of ["train", "holdout"]) {
     const rs = rows.filter((r) => r.set === set);
     if (!rs.length) continue;
-    const base = rs.filter((r) => ok(r.v.base, r.budget));
+    const base = rs.flatMap((r) => {
+      const b = r.v.base;
+      return ok(b, r.budget) ? [{ r, b }] : [];
+    });
     console.log(`\n${set}: ${rs.length} calls (${new Set(rs.map((r) => r.stem)).size} crops x ${TIERS.length} tiers)`);
-    const avifGap = base.reduce((n, r) => n + ((r.v.base as { s2: number }).s2 - r.avif.s2), 0) / base.length;
+    const avifGap = base.reduce((n, { r, b }) => n + (b.s2 - r.avif.s2), 0) / base.length;
     // jxl and avm are rival codecs, so their question is the gap to the shipped AVIF
     const vsAvif = codec !== "avif";
     // inline variants ("a:key=val+...") run long, so the name column fits the longest
@@ -506,20 +551,20 @@ function report(rows: Row[], variants: string[], codec: Codec): void {
       );
     console.log(`  ${"variant".padEnd(W)} n  mean Δs2  mean Δbu  s2 wins  ${vsAvif ? "vs AVIF s2" : "bu wins"}   Δbu3  ${vsAvif ? "vs AVIF bu3" : ""}`);
     for (const name of variants) {
-      const pairs = rs.filter((r) => ok(r.v.base, r.budget) && ok(r.v[name], r.budget));
+      const pairs = rs.flatMap((r) => {
+        const b = r.v.base,
+          v = r.v[name];
+        return ok(b, r.budget) && ok(v, r.budget) ? [{ r, b, v }] : [];
+      });
       if (!pairs.length) {
         console.log(`  ${name.padEnd(W)}  0  (never landed on budget)`);
         continue;
       }
-      const d2 = pairs.map((r) => (r.v[name] as { s2: number }).s2 - (r.v.base as { s2: number }).s2);
-      const db = pairs.map((r) => (r.v[name] as { bu: number }).bu - (r.v.base as { bu: number }).bu);
-      const b3 = pairs
-        .filter((r) => (r.v[name] as { bu3?: number }).bu3 !== undefined && (r.v.base as { bu3?: number }).bu3 !== undefined)
-        .map((r) => (r.v[name] as { bu3: number }).bu3 - (r.v.base as { bu3: number }).bu3);
-      const b3a = pairs
-        .filter((r) => (r.v[name] as { bu3?: number }).bu3 !== undefined && r.avif.bu3 !== undefined)
-        .map((r) => (r.v[name] as { bu3: number }).bu3 - (r.avif.bu3 as number));
-      const va = pairs.map((r) => (r.v[name] as { s2: number }).s2 - r.avif.s2);
+      const d2 = pairs.map(({ b, v }) => v.s2 - b.s2);
+      const db = pairs.map(({ b, v }) => v.bu - b.bu);
+      const b3 = pairs.flatMap(({ b, v }) => (v.bu3 !== undefined && b.bu3 !== undefined ? [v.bu3 - b.bu3] : []));
+      const b3a = pairs.flatMap(({ r, v }) => (v.bu3 !== undefined && r.avif.bu3 !== undefined ? [v.bu3 - r.avif.bu3] : []));
+      const va = pairs.map(({ r, v }) => v.s2 - r.avif.s2);
       const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
       const sign = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(2)}`;
       console.log(
@@ -535,7 +580,7 @@ async function main(): Promise<number> {
   const arg = (k: string) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : null);
   const cache = arg("--cache") ?? path.join(os.tmpdir(), "jxl-knob-probe-crops");
   fs.mkdirSync(cache, { recursive: true });
-  const codec = (arg("--codec") ?? "jxl") as Codec;
+  const codec = arg("--codec") ?? "jxl";
   if (codec !== "jxl" && codec !== "avif" && codec !== "avm") {
     console.error("--codec wants jxl, avif or avm");
     return 2;
@@ -554,7 +599,10 @@ async function main(): Promise<number> {
   if (!variants.includes("base")) variants.unshift("base");
 
   if (argv.includes("--worker")) {
-    process.stdout.write(`${JSON.stringify(work(codec, arg("--set") as string, arg("--stem") as string, variants, cache))}\n`);
+    const set = arg("--set"),
+      stem = arg("--stem");
+    if (!set || !stem) throw new Error("--worker needs --set <train|holdout> and --stem <stem>");
+    process.stdout.write(`${JSON.stringify(work(codec, set, stem, variants, cache))}\n`);
     return 0;
   }
 
@@ -600,7 +648,7 @@ async function main(): Promise<number> {
         console.error(`  x ${stem}: ${e instanceof Error ? e.message : String(e)}`);
         return "";
       });
-      if (out) rows.push(...(JSON.parse(out) as Row[]));
+      if (out) rows.push(...listAt(JSON.parse(out), `the --worker output for ${stem}`).map((row, i) => rowAt(row, `the --worker output for ${stem}[${i}]`)));
       console.error(`  · ${set} ${stem} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     }
   };

@@ -76,6 +76,20 @@ export const FREE_INGEST_BYTES_PER_DAY = 500_000_000;
 // spans), 24% of the cap.
 const INGEST_BROKEN_SHARE = 0.5;
 
+// What starting the Worker costs its visitors over `days`, which can be shorter
+// than the run's window (observe-check.ts says why): the fetches, how many met a cold
+// isolate, the median CPU of those starts, and the mean garbage collection
+// per fetch (Cloudflare counts GC inside cpuTimeUs, and startup outside it).
+export type Starts =
+  { kind: "read"; days: number; requests: number; cold: number; medianStartupUs: number; meanGcUs: number } | { kind: "unreadable"; reason: string };
+
+// BROKEN at a median start of 50 ms. Only the startup median is judged, because
+// the bundle sets it; traffic sets the cold share and the page mix moves GC, so
+// those two are printed to be read. Baseline 2026-12-26 over 7 days: 65,691
+// fetches, 18,663 cold (28%), median 39.4 ms, 0.19 ms of GC a fetch. Daily
+// medians over the 30 days before ran 31.1 to 41.1 ms, so 50 is clear of a bad day.
+const STARTUP_BROKEN_US = 50_000;
+
 // The routine a Claude Code destination fires, or undefined for any other webhook.
 const routineOf = (w: Webhook) => (w.type === "claude_code" ? w.configuration?.routine_id : undefined);
 
@@ -91,6 +105,7 @@ export type Readings = {
   perfProbe: Reading;
   botLedger: Reading;
   ingest: Ingest;
+  starts: Starts;
 };
 
 export type Verdict = "FIRED" | "SILENT" | "BROKEN" | "UNREADABLE";
@@ -179,6 +194,18 @@ function ingestRow(r: Ingest): Row {
   return { signal, verdict: "BROKEN", detail: `${detail}; at the cap Workers Free stops ingesting until 00:00 UTC` };
 }
 
+function startsRow(r: Starts): Row {
+  const signal = "worker starts";
+  if (r.kind === "unreadable") return { signal, verdict: "UNREADABLE", detail: r.reason };
+  if (r.requests === 0) return { signal, verdict: "SILENT", detail: "0 fetches, so nothing to start for" };
+  // Isolates are evicted all day, so a window of fetches with no start is a
+  // column that stopped reporting; its median of 0 must not read as a fast start.
+  if (r.cold === 0) return { signal, verdict: "BROKEN", detail: `0 cold starts in ${r.requests} fetches: startupCpuTimeUs stopped reporting` };
+  const share = Math.round((r.cold / r.requests) * 100);
+  const detail = `${share}% of ${r.requests} fetches cold over ${r.days} days, median start ${(r.medianStartupUs / 1000).toFixed(1)} ms CPU (ceiling ${STARTUP_BROKEN_US / 1000}), GC ${(r.meanGcUs / 1000).toFixed(2)} ms a fetch`;
+  return { signal, verdict: r.medianStartupUs < STARTUP_BROKEN_US ? "FIRED" : "BROKEN", detail };
+}
+
 export function verdicts(r: Readings): Row[] {
   const rows: Row[] = [];
   const { days } = r;
@@ -222,6 +249,7 @@ export function verdicts(r: Readings): Row[] {
   }
 
   rows.push(ingestRow(r.ingest));
+  rows.push(startsRow(r.starts));
 
   return rows;
 }

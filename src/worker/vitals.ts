@@ -31,7 +31,7 @@ export const VITALS_PATHS: ReadonlySet<string> = new Set(["/garage/horizon"]);
 // its first click can, and that view is noise, so it is dropped.
 const CEILING = { LCP: 60_000, CLS: 10, INP: 60_000 } as const;
 type Metric = keyof typeof CEILING;
-const METRICS = Object.keys(CEILING) as Metric[];
+const METRICS = Object.keys(CEILING).filter((metric): metric is Metric => metric in CEILING);
 
 // sendBeacon's body is about 60 bytes; this is ten times that.
 const MAX_BODY = 600;

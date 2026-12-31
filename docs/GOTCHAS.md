@@ -30,8 +30,8 @@ skips it.
 3. **Rotate photos by sample permutation, never in the DCT domain.**
    `jpegtran -rotate` is only lossless when the constraint edge is iMCU-aligned
    and degrades silently without `-perfect`. `zenc square|resize --orient N`
-   permutes decoded pixels instead, exact at any size. jpegtran stays for the
-   progressive reorder of the R2 copies.
+   permutes decoded pixels instead, exact at any size. The progressive reorder
+   of the R2 copies is `zenc jpegtran`, a byte-exact port of mozjpeg's.
    Checked by: `tools/tests/contract-photo-pipeline-failures.test.ts`.
 
 6. **EXIF orientations 5-8 swap width and height.** Transpose source
@@ -136,7 +136,7 @@ skips it.
 
 26. **`run_worker_first` caps at 100 RAW rows.** Duplicates count. The list is
     derived from `src/worker/routes.ts`; check for a covering wildcard before
-    adding a row. `wrangler deploy --dry-run` catches an over-cap config.
+    adding a row.
     Checked by: `src/worker/tests/contract-the-route-list-derives-every-route-list.test.ts`.
 
 27. **A red `github-advanced-security` check is usually Copilot's agent
@@ -151,8 +151,9 @@ skips it.
     they disagree on real runtime facts.
     Checked by: `tools/bump-bun-pin.ts`.
 
-29. **Run wrangler through `wranglerCommand()` (node plus the pinned entry
-    file), never `npx` or `bun x`**, which fetch whatever they can't resolve.
+29. **Run cf through `bun run cf` or `tools/lib/cf.ts` (node plus the pinned
+    entry file), never `npx` or `bun x`**, which fetch whatever they can't
+    resolve.
     Change a Workers Builds command in the dashboard FIRST, then
     `config/infra.json`.
     Checked by: `tools/tests/contract-the-typescript-quarantine.test.ts`.
@@ -199,7 +200,7 @@ skips it.
     sees a redirect chain. Count the failures on a span; measure CPU
     off `cpuTime`, never status codes. Pin a version with the FULL UUID in
     `Cloudflare-Workers-Version-Overrides`. A workflow's conclusion doesn't
-    say whether a release shipped: ask `bun run deploy:promote --status`.
+    say whether a release shipped: ask `bun run deploy:plan --status`.
     Checked by: `src/worker/tests/contract-lens-compare-stays-under-the-subrequest-cap.test.ts`, `src/worker/tests/contract-no-cron-tick-outspends-the-subrequest-cap.test.ts`.
 
 37. **`Bun.Image` is the OS imaging stack.** It's fine for a throwaway
@@ -208,29 +209,25 @@ skips it.
     It validates no encoder option (oven-sh/bun#40490).
     Checked by: nothing (judgment).
 
-38. **Bun is the toolchain; node stays for wrangler and the route oracle.**
-    Wrangler refuses some subcommands under bun, and miniflare's
-    `dispatchFetch` needs fetch to honour `{ dispatcher }`, which bun doesn't
-    (oven-sh/bun#39247). The contract tests that dispatched through the
-    harness wrapped their body in `underNode()` until 2026-12-05, when they
-    moved to bare workerd (`bootWorker`) and to bun. Check support per
-    command, never per tool.
-    Wrangler's `createTestHarness()` hits the same bug: under bun it answers
-    every path 503 with a 219-byte note naming #39247 (measured 2026-11-26,
-    bun 1.4.4, node 26.13.1). `canary-wrangler.ts` still runs it on node.
-    `routes:check`, `browser:check` and `act:check` left on 2026-12-04 for the
-    bare workerd boot (tools/lib/workerd-boot.ts), `routes:check:remote` on
-    2026-12-05 for a preview URL, `test:workerd` for `workerd test`, and the
-    zstd and Temporal probes on 2026-12-05 (tools/lib/workerd-probe.ts); under
-    bun, the harness had made `browser:check` read the 503 as an unstyled page
-    and exit 2 (BLIND). The served diff `browser:check` and `act:check` run
-    under --changed, `tools/served-pages.ts` in a node child per checkout, left
-    on 2026-12-05 for two in-process workerd boots (`servedChange` in
-    tools/lib/browser-pages.ts).
-    When the `fetch-honours-dispatcher` watch in
-    `tools/lib/upstream-watches.ts` reads landed, rerun the canary harness under bun.
-    `cpu:sweep` (V8, like workerd) and `test:node` stay on node regardless.
-    Checked by: nothing (judgment).
+38. **Bun is the toolchain; node stays for `test:node` and 3 measurements.**
+    They are `cpu:sweep` (V8, like workerd) and two cf calls. cf's bin is a node
+    script that declares `engines.node`, and publishing and account calls run
+    it under bun anyway since 2026-12-26. Measured on cf
+    1.4.0 under bun 1.5.0 (2026-12-26), against a local stand-in for the
+    Cloudflare API: `deploy --prebuilt` for 4 Workers, `workers versions
+    create --prebuilt` with the site's 3,070 asset files, and 15 account
+    commands sent the same requests as node. One metadata field differed, the
+    installed version of `amaro`, which bun reads correctly.
+    `cf workers check` is the exception, and it fails silently. It calls
+    Miniflare's `dispatchFetch`, which needs fetch to honour
+    `{ dispatcher }`; bun doesn't (oven-sh/bun#39247), so the call goes to the
+    real example.com, the Worker never starts, and the command exits 0 with a
+    1-sample profile where node records 35. cf's upload dry run works, but
+    bun's zlib prints a gzip size about 1.8 KiB smaller, a step in
+    perf-history's `worker_gzip` that no change caused. `installedCfCommand` in
+    tools/lib/cf.ts sends both to node. Check support per command, never per
+    tool.
+    Checked by: `tools/tests/contract-the-cf-helper-reads-what-the-config-declares.test.ts`.
 
 39. **A dev server on your port may belong to another checkout.** Check the
     process's cwd (`lsof -a -p <pid> -d cwd`) before trusting a response, and
@@ -243,12 +240,6 @@ skips it.
     under bash `${PIPESTATUS[0]}`. An empty array under bash 3.2 `-u` needs
     `${A+"${A[@]}"}`.
     Checked by: `tools/tests/contract-committed-shell-scripts-fail-loudly.test.ts`.
-
-41. **cf-garage, lwe-ask and lens-reader use wrangler's TypeScript config.**
-    Commands need `--x-new-config` and must run from the Worker's own
-    directory (`-c` is refused). `bun run --bun` in front of the config loader
-    is refused; the `.bin` shim runs node and works.
-    Checked by: nothing (fails loudly).
 
 42. **JSDoc type tags are inert in `.ts` files.** Write real annotations; a
     contract test fails on a JSDoc type tag in `.ts`.
@@ -276,10 +267,10 @@ skips it.
     `-- --lock` re-records after a deliberate regeneration.
     Checked by: `tools/tests/contract-derived-artifacts-name-what-they-were-made-from.test.ts`.
 
-48. **The site config is TypeScript, and most wrangler commands can't read
-    it.** `cloudflare.config.ts` is projected by
-    `tools/lib/site-config.ts` to a gitignored `.wrangler.site.jsonc`. Use
-    `bun run wrangler:site <command>`; tools use `siteWranglerArgs()`. Local
+48. **The site config is TypeScript, and older readers get a projection.**
+    `tools/lib/site-config.ts` turns `cloudflare.config.ts` into the
+    wrangler.jsonc shape in memory, for the workerd boot, check-infra and the
+    contract tests. Local
     dev is `config/dev/`, an overlay `tools/dev.ts` boots in bare workerd.
     Checked by: nothing (fails loudly).
 
@@ -308,13 +299,10 @@ skips it.
     through `tools/lib/cf.ts`. cf renames subcommands between releases (rc.7
     dropped 5 that beta.12 had), so a test reads the installed cf's command
     manifest and fails when a caller names a command or flag it lacks.
-    The wrangler pin stays for the callers
-    `contract-wrangler-runs-only-where-cf-cannot.test.ts` lists, and for the
-    photo upload: `cf r2 objects put --dry-run` still shows `/` in a key sent
-    as `%2F` (1.1.0, 2026-12-15), and R2's API says slashes must go literally.
-    The Workers AI evals keep `wrangler auth token`, because cf has no command
-    that prints its token. Re-audit when `versions create` ships a
-    no-provision switch.
+    Tools that `fetch` the API take their token from `apiToken()` in
+    `tools/lib/cf.ts`, which reads the profile file `cf auth whoami` names,
+    since cf has no command that prints its token. Re-audit when
+    `versions create` ships a no-provision switch.
     Checked by: `tools/tests/contract-the-build-output-provisions-nothing.test.ts`, `tools/tests/contract-infra-check-compares-declared-against-observed.test.ts`, `tools/tests/contract-the-cf-helper-reads-what-the-config-declares.test.ts`.
 
 51. **A Rust compiler bump can fail strict Clippy on unchanged source.**
@@ -348,12 +336,6 @@ skips it.
     rather than in a deploy.
     Checked by: `.github/install-bun.sh`, `tools/typecheck.ts`.
 
-53. **Wrangler's `--outfile` is a multipart upload, with a random boundary.**
-    Two byte-identical Workers can give different upload-file hashes. Compare
-    the named `index.js`, `index.js.map`, and `metadata` parts before blaming
-    a Bun or bundler change; keep public asset comparisons byte-for-byte.
-    Checked by: nothing (judgment).
-
 54. **A background CI step can weaken the gate without failing it.** Since
     2026-10-06 `validate` runs independent checks as Actions `background`
     steps. Two of the contract tests that read `.build/` skip ("needs a
@@ -376,9 +358,9 @@ skips it.
     that reports nothing new looks exactly like one that reads nothing.
     Checked by: `tools/build.ts`.
 
-56. **Top-level I/O in a lazily imported module works only while wrangler
-    inlines it.** Wrangler ships the Worker as one module. esbuild turns
-    `await import("./x.ts")` into an `__esm` initializer that runs inside the
+56. **Top-level I/O in a lazily imported module works only while the bundler
+    inlines it.** The Worker ships as one module. esbuild, wrangler's bundler,
+    turned `await import("./x.ts")` into an `__esm` initializer that ran inside the
     request, so `crypto.getRandomValues`, timers and `fetch` at the module's
     top level work. The same module runs in global scope when workerd loads
     it as its own module: `no_bundle`, `find_additional_modules`, a split
@@ -420,21 +402,6 @@ skips it.
     telemetry query`, grouped by `$metadata.trigger`), then profile the cold
     request in node with real KV values, the way `tools/cpu-sweep.ts` does.
     Checked by: nothing (how to measure).
-
-59. **Wrangler refuses to deploy beside `.cloudflare/output`, and a dry run
-    can't show it.** Since 4d90f32 (workers-sdk#16128, pinned in #1271),
-    `deploy`, `versions upload` and `preview` stop with "builds for the
-    Cloudflare CLI" when the working directory or the config's directory
-    holds `.cloudflare/output/v0/config.json`. `tools/gen-runtime-types.ts`
-    wrote exactly that in `cf-garage/` before every typecheck and lint, so a
-    workstation deploy of cf-garage after either was refused. Workers Builds
-    clones clean and never saw it. All three call sites skip the guard under
-    `--dry-run`, so the obvious check passes either way. Measured 2026-10-11
-    with no credential instead: refused with the tree, and past the guard to
-    the API-token error without it. Since 2026-12-07 the script writes cf-garage's
-    types without `wrangler build`, so it writes no tree, and nothing here
-    builds cf-garage with wrangler; its deploy moves to cf in #2122.
-    Checked by: nothing (judgment).
 
 60. **An edge check that asserts an absence passes on any page that isn't
     production.** `infra:check`'s edge tier never asked who answered. On
@@ -1091,8 +1058,9 @@ skips it.
     `refuses_a_colour_chunk_libjxl_would_honour` run in `validate`.
     Checked by: `tools/photos/photo-metrics/src/main.rs`.
 
-102. **Under Playwright's `isMobile`, Chrome marks every layout shift
-    `hadRecentInput`, so a reading that skips those reads 0 on a phone.**
+102. **Under Playwright's `isMobile`, Chrome stamps an input at load and
+    marks every layout shift in the next 500 ms `hadRecentInput`, so a
+    reading that skips those reads 0 on a phone.**
     browser:check skipped input-driven shifts the way CLS does, and its
     phone load used `isMobile: true`. On 2026-11-16 a 300px block pushed in
     above /search's content read 0.0696 with `hadRecentInput: true` at
@@ -1100,7 +1068,10 @@ skips it.
     false. The shift plant only ran at 1280px, so the 390px reading had read
     0 on every page since 2026-11-10 and nothing said so. The harness sends
     no input, so it counts every shift, and `controls()` plants a shift in
-    each viewport the run reads.
+    each viewport the run reads. The flag is a window, not a property of
+    phones: on 2026-12-19 `lastInputTime` read within 5 ms of
+    `loadEventEnd`, and a shift 600 ms after load came back unflagged
+    (gotcha 143).
     Checked by: `tools/check-browser.ts`.
 
 103. **`content-visibility: auto` paints its placeholder size first, and
@@ -1494,19 +1465,16 @@ skips it.
     kernel's placement.
     Checked by: `tools/tests/contract-test-inputs-select-what-a-diff-can-reach.test.ts`.
 
-128. **A Worker wrangler doesn't bundle keeps its source map only if the
-    file names it.** Since 2026-12-06 the build bundles the Worker itself
-    (Bun.build, then oxc) and wrangler uploads `.build/worker/index.js`
-    with `noBundle`. On that path the pinned wrangler's `loadSourceMaps`
-    has no bundle metadata, so `scanSourceMaps` reads the module's last
-    `//# sourceMappingURL=` comment and uploads nothing without it, with no
-    warning: the deploy is green and every Workers Logs frame points at
-    minified code. `--metafile` is ignored the same way, which is why
-    perf-budget and perf-snapshot read the build's own
-    `.build/worker/bundle-meta.json`. Two maps also have to become one:
-    Bun's maps the bundle to the modules and oxc's maps the minified file
-    to the bundle, so `composeSourceMaps` in `tools/lib/worker-bundle.ts`
-    joins them, and a token it can't place is dropped rather than guessed.
+128. **Minifying the bundle leaves two source maps, and logs need one.** The
+    build bundles the Worker itself (Bun.build, then oxc). Bun's map takes the
+    bundle to the modules and oxc's takes the minified file to the bundle, so
+    `composeSourceMaps` in `tools/lib/worker-bundle.ts` joins them, and a
+    token it can't place is dropped rather than guessed. Uploading either map
+    alone deploys green and points every Workers Logs frame at the wrong code.
+    `tools/lib/build-output.ts` lists the joined map in the Build Output
+    manifest, and cf 1.4.0 uploads it from there whether or not the file ends
+    in `//# sourceMappingURL=` (measured 2026-12-26). Keep the comment:
+    whether Workers Logs reads it wasn't checked.
     Checked by: `tools/tests/contract-the-worker-bundle-composes-its-maps.test.ts`.
 
 129. **Identical documents don't mean identical serving.** paint:diff read
@@ -1521,7 +1489,7 @@ skips it.
     import leaves `.build/`, and the build stamps no commit or time into it.
     If paint-serve starts reading another path, add it to `SERVED`. The
     control `paint-diff-hashes-the-staged-worker` drops `.build/worker`, the
-    bundle wrangler uploads, from the hash.
+    bundle cf uploads, from the hash.
     Checked by: `tools/tests/contract-paint-diff-skips-only-identical-served-bytes.test.ts`.
 
 130. **A baseline validate already ran is a second run of the same proof.**
@@ -1535,7 +1503,10 @@ skips it.
     skip (`PROVEN_BY_VALIDATE` in `tools/lib/controls.ts`). The skip is
     only sound while validate runs each line ungated; the control
     `controls-skip-a-baseline-validate-dropped` takes `routes:check` out of
-    validate.
+    validate. The same waste came back as page readings: on a push,
+    browser-check and act-check read every page, and 11 baselines read one
+    of those pages again for 432 s of the two shards' 573 s (2026-12-26), so
+    a push skips those too (`provenByPageJob`).
     Checked by: `tools/tests/contract-controls-skip-only-what-validate-runs.test.ts`.
 
 131. **`set -uo pipefail` leaves a workflow step's `-e` on.** GitHub runs
@@ -1617,6 +1588,10 @@ skips it.
     (`<link rel="expect" href="#axp-icons" blocking="render">`) holds the
     first frame until the element after the window is parsed. Every
     renderer that ships `DESKTOP_CHROME` needs it in `<head>`.
+    One page holds for something else: `/lens?url=` streams since 2026-12-26,
+    and `#axp-icons` arrives with its scan, seconds later. It holds for
+    `#lx-wait`, the end of its first chunk, sends the icons and taskbar ahead
+    of the window, and keeps the panes hidden until all three have parsed.
     Checked by: `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
 
 137. **A container that mounts the checkout gets dangling node_modules.**
@@ -1696,3 +1671,71 @@ skips it.
     252 s, so a button that breaks only before another button has been
     pressed can still be missed.
     Checked by: `tools/check-interactions.ts`, `tools/lib/controls/act-check-a-button-that-throws-at-the-default.ts`.
+
+143. **A timer can't place a plant on one side of a browser's timing
+    window, and a fixed settle can't wait for a busy page.** On 2026-12-19
+    one of two browser:check controls went BLIND in 4 of 5 CI `controls`
+    runs, 4 workers on 4 cores, and neither ever did locally. The shift
+    plant fired 300 ms after load to land inside Chrome's 500 ms
+    `hadRecentInput` window (gotcha 102); traced, it landed 608 ms after
+    Chrome's input stamp, so the planted skip had nothing to skip.
+    /garage/round-trip fills its results after 2 rounds of fetches; traced
+    loads shifted 1466 to 2540 ms after navigation, up to 780 ms of render
+    after the last response, and the 1500 ms settle read 456 ms after the
+    latest. The shift plant now acts inside a real click, which Chrome flags
+    in the same frame at any delay. A reading now waits until every request
+    has its response headers, the main thread is idle and two frames have
+    passed, then takes the observer's queued entries. Plant against an event
+    that opens the window, never a delay.
+    Checked by: `tools/check-browser.ts`.
+
+144. **An HTML comment regex that matches only `-->` misses `--!>` and trips
+    CodeQL `js/bad-tag-filter`.** The HTML5 comment-end-bang state closes a
+    comment on `--!>` as well as `-->`. In #2432 (2026-12-27), extracting
+    `documentTally`'s comment strip added `LENS_ELEMENTS.tallyComment` with
+    closer `/-->/g` right beside `LENS_ELEMENTS.comment` (`/-->|--!>/g`),
+    filing CodeQL alert #162 on merge, and two other Worker scans
+    (`webmention-send.ts`, `lib/mf2.ts`) carried the same gap. Reuse the
+    shared comment closer or spell every generic HTML comment closer
+    `--!?>` / `(?:-->|--!>)`. Literal marker regexes (`<!-- axp:shell -->`)
+    are unaffected.
+    Checked by: `tools/tests/contract-codeql-guards.test.ts`.
+
+145. **A computed property write (`obj[key] = domText`) collapses static taint
+    onto every property of `obj`.** In `src/pages/access/index.html`,
+    `n[key] = n.why.slice(...).trim()` wrote DOM text onto the node record
+    through a variable key. Because `key` is dynamic, CodeQL marked every
+    property of `n` tainted—including the numeric layout coordinates `n.x`
+    and `n.y`—and filed `js/xss-through-dom` (alert #160) at
+    `canvas.innerHTML` even after every text field and `n.status` (#2361)
+    were escaped. Assign named properties directly (`n.bet = val`,
+    `n.costs = val`, `n.blocker = val`) on DOM-populated records, and inspect
+    the SARIF `codeFlows` before guessing which field an alert traces.
+    Checked by: `tools/tests/contract-codeql-guards.test.ts`.
+
+146. **A root `bun audit` skips standalone lockfiles outside the workspace,
+    and pnpm-migrated lockfile entries can freeze transitive ranges.**
+    `lens-reader/` sits outside `package.json`'s `workspaces` on purpose, so
+    `bun run deps:audit` and `deps-pin.yml`'s `Audit` step read only the root
+    `bun.lock` while six `domutils` advisories (2 high, 4 moderate, Dependabot
+    alerts #27–#32) sat in `lens-reader/bun.lock`. In the same lockfile,
+    exact versions carried over from pnpm (`"domutils": "4.0.2"` inside
+    `css-select@7.0.0`'s metadata instead of npm's `"^4.0.2"`) caused
+    `bun audit fix` to report the upgrade as blocked until the lockfile was
+    re-resolved. Audit every tracked `bun.lock` (`--cwd lens-reader` as well
+    as root).
+    Checked by: `tools/tests/contract-bun-audit-covers-every-lockfile.test.ts`.
+
+147. **A skipped CI run is green, and green promotes.** GitHub counts a
+    skipped required job as passed, and `promote-production.yml` starts on any
+    successful push run. So the `served` job in `ci.yml`, which decides what
+    the other jobs can skip (2026-12-31), could wave through 3 things. A gate
+    that crashed would skip everything, so a job skips only on finding its own
+    id in the `skip` output, and an empty one runs it. A README merged on top
+    of a red `main` would skip to green and ship the red commit, so a push
+    compares with `production`, never with its parent, and promotion refuses a
+    run that cut no `served-manifest` artifact. And a title is a claim: of the
+    36 merges before that day, rolls aside, 10 of 12 `chore`s moved a served
+    byte. So a type drops advisory jobs on a pull request, never `validate` and
+    never on a push, and only the bytes say whether the site moved.
+    Checked by: `tools/tests/contract-ci-skips-only-what-serves-the-same-bytes.test.ts`.

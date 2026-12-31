@@ -1,5 +1,6 @@
 // lens-readiness.js — the Agent-ready? tab renderer and copy-fix bindings,
 // loaded lazily by lens.js when the visitor opens the Readiness tab.
+import type { LensUiKit } from "./lens-kit.js";
 
 // "Who actually reads this" — the mid-2026 consumption reality behind each
 // readiness surface, so the rubric reads as a market map, not a compliance

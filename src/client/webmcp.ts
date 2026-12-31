@@ -192,8 +192,17 @@ function safetyNote(a: Record<string, unknown>, writes: boolean): string {
 // "capture a representation of <someone else's URL>" may not be.
 
 let dialog: HTMLDialogElement | null = null;
+let lastAnswer: Promise<unknown> = Promise.resolve();
 
+// One dialog element holds one question, so calls wait their turn for it. A
+// second call used to overwrite the first one's question and share its answer.
 function gate(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
+  const answer = lastAnswer.then(() => ask(name, args, signal));
+  lastAnswer = answer.catch(() => {});
+  return answer;
+}
+
+function ask(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<boolean> {
   if (!globalThis.document || !document.body || signal?.aborted) return Promise.resolve(false);
   if (!dialog) {
     dialog = document.createElement("dialog");
@@ -225,7 +234,7 @@ function gate(name: string, args: Record<string, unknown>, signal?: AbortSignal)
   const pre = document.createElement("pre");
   pre.textContent = body;
   pre.style.cssText =
-    'margin:0 0 10px;padding:6px;background:#fff;border:1px solid #7f9db9;max-height:9rem;overflow:auto;font:11px var(--font-mono,"Courier New",monospace);white-space:pre-wrap;word-break:break-word';
+    'margin:0 0 10px;padding:6px;background:#fff;border:1px solid #7f9db9;max-height:9rem;overflow:auto;font:11px var(--font-mono,"Courier New",monospace);white-space:pre-wrap;overflow-wrap:anywhere';
   const row = document.createElement("form");
   row.method = "dialog";
   row.style.cssText = "display:flex;gap:6px;justify-content:flex-end";
@@ -323,7 +332,7 @@ export async function registerTool(def: ToolDef): Promise<"registered" | "taken"
     }
   }
 
-  const tool: Record<string, unknown> = {
+  const tool: ModelContextToolInit = {
     name: def.name,
     description: registeredDescription(def),
     // A UI-only page tool is honestly not read-only, yet repainting the Lens
@@ -368,7 +377,7 @@ export async function registerTool(def: ToolDef): Promise<"registered" | "taken"
           throw signal.reason;
         }
         record(def.name, started, "failed", gated);
-        const message = (error && (error as Error).message) || String(error);
+        const message = (error instanceof Error && error.message) || String(error);
         return { content: [{ type: "text", text: "Tool failed: " + message }], isError: true };
       }
     },
@@ -378,14 +387,14 @@ export async function registerTool(def: ToolDef): Promise<"registered" | "taken"
   try {
     const taken = (await listTools()).some((t) => t.name === def.name);
     if (taken) return "taken";
-    await MC.registerTool(tool as any);
+    await MC.registerTool(tool);
     registered += 1;
     notify();
     return "registered";
   } catch (error) {
     // The catalog is shared with whatever the edge injected, so losing a race
     // for a name is an expected outcome rather than a fault.
-    const message = (error && (error as Error).message) || "";
+    const message = (error instanceof Error && error.message) || "";
     return /Duplicate tool name/i.test(message) ? "taken" : "failed";
   }
 }
@@ -412,6 +421,27 @@ async function callSiteTool(name: string, args: Record<string, unknown>, signal?
   return payload ? payload.result : { content: [], isError: true };
 }
 
+// The four fields registration reads, as a hashed immutable file, so only the
+// first page of a visit downloads them. tools/gen-mcp-cards.ts projects it from
+// the server's own registry. A tools/list answer is a POST reply, which no
+// browser reuses: 15.6 KB of brotli on every document (measured 2026-12-26). It
+// stays as the one fallback, for a page whose file the last deploy replaced.
+async function siteCatalog() {
+  try {
+    const response = await fetch("/webmcp-tools.json");
+    if (response.ok) return await response.json();
+  } catch (error) {
+    /* a dropped or cut-off file asks the server, below */
+  }
+  const response = await fetch("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "Mcp-Method": "tools/list" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method: "tools/list", params: { _meta: META } }),
+  });
+  const payload = await response.json();
+  return (payload && payload.result && payload.result.tools) || [];
+}
+
 /**
  * Register every tool `/mcp` advertises, carrying the annotations the browser
  * would otherwise drop. Returns a per-outcome tally.
@@ -421,13 +451,7 @@ export async function registerSiteTools(): Promise<{ registered: string[]; taken
   if (!MC) return out;
   let tools: any[] = [];
   try {
-    const response = await fetch("/mcp", {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "Mcp-Method": "tools/list" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method: "tools/list", params: { _meta: META } }),
-    });
-    const payload = await response.json();
-    tools = (payload && payload.result && payload.result.tools) || [];
+    tools = await siteCatalog();
   } catch (error) {
     return out;
   }

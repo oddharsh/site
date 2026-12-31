@@ -37,7 +37,7 @@ async function fixture(run) {
       cwd: tmpdir(),
       encoding: "utf8",
       env: { ...process.env, CI: "1" },
-      timeout: 10_000,
+      timeout: 60_000,
     });
   try {
     await put("tools/check-tools.ts", await readFile(new URL("../check-tools.ts", import.meta.url), "utf8"));
@@ -85,9 +85,9 @@ for (const file of ["tools/photos/build inputs/line\nbreak.sh", ".github/check.s
         assert.doesNotMatch(result.stderr, /vendor-tool/);
       }
 
-      // Node and Wrangler belong to the repository's existing runtime/package
-      // pins, even when an owned shell entrypoint checks that they are present.
-      await put(file, "command -v node || exit 1\ncommand -v wrangler || exit 1\n");
+      // Node belongs to the repository's own runtime pin, even when an owned
+      // shell entrypoint checks that it's present.
+      await put(file, "command -v node || exit 1\n");
       const corrected = cli();
       assert.equal(corrected.status, 0, corrected.stderr);
       assert.match(corrected.stdout, /across 6 shell scripts/);

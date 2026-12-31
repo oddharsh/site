@@ -24,7 +24,7 @@
 // with node_modules linked back, the way tools/controls.ts makes its trees.
 
 import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -115,7 +115,7 @@ function treeDigest(root: string): Map<string, string> {
     const path = join(rel.parentPath, rel.name);
     const key = path.slice(base.length + 1);
     if (key === "phases.json") continue;
-    out.set(key, createHash("sha256").update(readFileSync(path)).digest("hex"));
+    out.set(key, hash("sha256", readFileSync(path), "hex"));
   }
   return out;
 }
@@ -130,8 +130,12 @@ for (let step = 0; step <= plan.length; step++) {
     const n = Math.floor(random() * 1e6);
     for (const root of [warm, clean]) {
       const path = join(root, file);
-      if (!originals.has(file)) originals.set(file, readFileSync(path, "utf8"));
-      writeFileSync(path, label.startsWith("revert-") ? originals.get(file)! : apply(readFileSync(path, "utf8"), n));
+      let original = originals.get(file);
+      if (original === undefined) {
+        original = readFileSync(path, "utf8");
+        originals.set(file, original);
+      }
+      writeFileSync(path, label.startsWith("revert-") ? original : apply(readFileSync(path, "utf8"), n));
     }
   }
   // CI and WORKERS_CI turn the cache off (buildCacheEnabled), so the warm side

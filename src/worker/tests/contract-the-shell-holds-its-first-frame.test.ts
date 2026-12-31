@@ -13,8 +13,9 @@
 import { readFileSync } from "node:fs";
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { lunaPage } from "../lib/chrome.ts";
-import { DESKTOP_HOLD } from "../lib/desktop.ts";
+import { DESKTOP_CHROME, DESKTOP_HOLD } from "../lib/desktop.ts";
 import { unsafeHtml } from "../lib/html.ts";
+import { streamLensShell } from "../lens.ts";
 import { renderWritingIndex } from "../writing.ts";
 import { bookingPage } from "../../../cal/src/templates.ts";
 import { renderSerendipityPage } from "../../../serendipity/serendipity.ts";
@@ -50,11 +51,38 @@ test("the worker scaffolds hold theirs, and the standalone cal host has nothing 
   const shell = { HOST_NAME: "aadhar.sh", HOST_PUBLIC_URL: "https://aadhar.sh", BASE_PATH: "/coffee" };
   const env = { ASSETS: { fetch: async () => new Response(readFileSync("src/content/writing/posts.json", "utf8")) } };
   const pages: [string, string][] = [
-    ["lunaPage", await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") }).text()],
+    ["lunaPage", await (await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") })).text()],
     ["/serendipity", await renderSerendipityPage().text()],
     ["/writing", await (await renderWritingIndex(env)).text()],
     ["/coffee", bookingPage(shell)],
   ];
   for (const [label, html] of pages) assert.equal(holds(html, label), true, `${label}: lost the shell`);
   assert.equal(holds(bookingPage({ HOST_NAME: "aadhar.sh", HOST_PUBLIC_URL: "https://aadhar.sh" }), "cal.aadhar.sh"), false);
+});
+
+test("a page streamed in two parts holds for the end of the first, with the window's frame ahead of it", async () => {
+  const state = { view: "both", lens: "anatomy", counterfactuals: {} };
+  const page = await streamLensShell("https://example.com/", state, async () => ({ ok: false, error: "x" }));
+  const reader = page.body?.getReader();
+  const { value } = (await reader?.read()) ?? {};
+  const first = new TextDecoder().decode(value);
+  // The whole desktop is in it, ahead of the window it usually follows.
+  assert.ok(!first.includes(DESKTOP_HOLD));
+  assert.ok(first.includes(DESKTOP_CHROME) && first.indexOf(DESKTOP_CHROME) < first.indexOf('<div class="window"'));
+  assert.equal(first.split('<link rel="expect" href="#lx-wait" blocking="render">').length, 2);
+  // The held element is the last thing sent, so nothing in this part paints half parsed.
+  assert.match(first, /<p class="lx-spin lx-wait" id="lx-wait" role="status">(?:(?!<\/p>)[\s\S])*<\/p>$/);
+  // The rail that widens the window is already in it.
+  assert.ok(first.includes('class="axp-tasks"') && first.includes('id="lx-panes"'));
+  // What follows paints as it parses, so the panes stay hidden until the sheet
+  // behind the last one shows them.
+  const { value: rest } = (await reader?.read()) ?? {};
+  const second = new TextDecoder().decode(rest);
+  assert.ok(first.includes(".lx-wait ~ .lx-pane { visibility:hidden; }"));
+  assert.equal(second.lastIndexOf('<section class="lx-pane '), second.indexOf('<section class="lx-pane lx-pane-browser"'));
+  assert.match(
+    second,
+    /<\/section><style>\.lx-wait\{display:none\}\.lx-wait~\.lx-pane\{visibility:visible\}#main\{overflow-y:auto\}<\/style>\s*<\/div>\s*<div class="lx-status"/,
+  );
+  assert.ok(!second.includes(DESKTOP_CHROME));
 });

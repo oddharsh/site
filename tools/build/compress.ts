@@ -1,7 +1,12 @@
 // compress.ts — shell asset brotli q11 + dcz deltas (7), page brotli q11 + family &
 // per-page dcz deltas (8), JSON/XML compaction, and static text asset q11 twins.
+import { hash } from "node:crypto";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { brotliDecompressSync } from "node:zlib";
+import { minifyJson, minifyXml } from "spokeshave/shave";
+import { moveField } from "spokeshave/transport";
+import type { Move } from "spokeshave/transport";
+import photoFields from "../../config/shave-fields.json";
 import type { ShellAsset } from "../../src/worker/lib/dictionary-names.ts";
 
 type PageSnapshot = { slug: string; tag: string; name: string };
@@ -140,6 +145,8 @@ export async function compressPagesAndDeltas(
     pageSlug: (page: string) => string;
     pageDeltaName: (slug: string, tag: string) => string;
     readCommittedFamily: () => Promise<{ name: string; hash8: string; bytes: Buffer } | null>;
+    readPreviousFamily: () => Promise<{ name: string; hash8: string; bytes: Buffer } | null>;
+    familyDeltaName: (hash8: string, tag: string) => string;
     chooseFamilyDictionary: (input: { fresh: Buffer; committed: Buffer | null; pages: Buffer[]; encode: ZstdBatch }) => Promise<FamilyChoice>;
     familyNameFor: (dictionary: Buffer) => string;
     familyReportPath: string;
@@ -177,6 +184,29 @@ export async function compressPagesAndDeltas(
   await io.write(`${out}/public/a/${familyName}`, dictionary);
   const familyBr = await brotliQ11(dictionary);
   if (familyBr.length < dictionary.length) await io.write(`${out}/public/a/${familyName}.br`, familyBr);
+
+  // The shipped dictionary as a delta against each older family dictionary browsers
+  // may hold: the committed one (while a fresh corpus ships) and the one the last roll
+  // replaced. The Link fetch that brings a new family dictionary carries the old hash
+  // because the offer names "" (DICTIONARY_TYPES in src/worker/lib/assets.ts).
+  {
+    const previousFamily = await ops.readPreviousFamily();
+    const held = [committedFamily, previousFamily].filter(
+      (d, i, all): d is NonNullable<typeof d> => d !== null && !d.bytes.equals(dictionary) && all.findIndex((o) => o?.hash8 === d.hash8) === i,
+    );
+    const frames = await zstdBatch(held.map((d) => ({ bytes: dictionary, dictionary: d.bytes })));
+    if (held.length) await mkdir(`${out}/public/ad`, { recursive: true });
+    for (const [i, d] of held.entries()) {
+      const { out: dczBytes, tag } = frameDcz(frames[i], d.bytes);
+      if (dczBytes.length >= familyBr.length) {
+        console.log(`family-delta: SKIPPED ${familyName} vs ${d.hash8} (dcz ${dczBytes.length} >= br ${familyBr.length})`);
+        continue;
+      }
+      const deltaName = ops.familyDeltaName(hash8(dictionary), tag);
+      await io.write(`${out}/public/ad/${deltaName}`, dczBytes);
+      console.log(`family-delta: /ad/${deltaName} ${dczBytes.length} bytes vs ${d.hash8} (plain br ${familyBr.length})`);
+    }
+  }
 
   {
     const p = `${out}/src/worker/lib/shell-assets.ts`;
@@ -314,18 +344,27 @@ export async function compactStagedData(out: string, io: BuildIO): Promise<void>
       const path = `${out}/public/${rel}`;
       const src = await readFile(path, "utf8");
       let compact: string;
+      let reordered = false;
       if (rel.endsWith(".json")) {
-        let parsed: unknown;
         try {
-          parsed = JSON.parse(src);
+          compact = minifyJson(src);
         } catch {
           return 0;
         }
-        compact = JSON.stringify(parsed);
+        // Photo fields are read by key. Keep the order of photos and arrays.
+        const collection = rel === "images/metadata.json";
+        if (collection || /^images\/meta\/[^/]+\.json$/.test(rel)) {
+          const plans: Record<string, Move> = photoFields;
+          const move = plans[hash("sha256", compact, "hex")];
+          if (move && move.collection === collection) {
+            compact = moveField(compact, move);
+            reordered = true;
+          }
+        }
       } else {
-        compact = src.replace(/>\s+</g, "><").trim();
+        compact = minifyXml(src);
       }
-      if (compact.length < src.length) {
+      if (compact.length < src.length || (reordered && compact.length === src.length && compact !== src)) {
         await io.write(path, compact);
         return src.length - compact.length;
       }

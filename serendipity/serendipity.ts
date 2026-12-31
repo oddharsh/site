@@ -12,7 +12,7 @@ import { DESKTOP_CHROME, DESKTOP_HOLD, DESKTOP_TOP } from "../src/worker/lib/des
 import { fetchFollowingPublicRedirects, privateHostBlocked } from "../src/worker/lib/public-fetch.ts";
 import { BOT_UA } from "../src/worker/lib/botauth.ts";
 import { asText } from "../src/worker/lib/parse.ts";
-import { cappedRequestBody, esc, methodGuard } from "../src/worker/lib/http.ts";
+import { cappedRequestBody, esc, httpUrl, methodGuard } from "../src/worker/lib/http.ts";
 import { shareMeta } from "../src/worker/lib/chrome.ts";
 import { sign, verify } from "../src/worker/lib/sign.ts";
 import { twinFor } from "../src/worker/lib/twins.ts";
@@ -119,11 +119,12 @@ function eventDate(s): Date | null {
 // both shapes name their own fields and so take no defaults (cal's slotLabels
 // rests on the same reasoning). Built on first use, so a request that renders
 // no event never pays for them.
-let eventFormats: { day: Intl.DateTimeFormat; clock: Intl.DateTimeFormat } | undefined;
+let eventFormats: { day: Intl.DateTimeFormat; clock: Intl.DateTimeFormat; description: Intl.DateTimeFormat } | undefined;
 const eventFormat = () =>
   (eventFormats ??= {
     day: new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }),
     clock: new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" }),
+    description: new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }),
   });
 
 function eventTime(d: Date | null): string {
@@ -139,14 +140,14 @@ function eventTime(d: Date | null): string {
 // returns markup, and the date carries its year because a search result has no
 // calendar around it.
 function eventDescription(ev, d: Date | null, going: number): string {
-  const when = d ? d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "date TBD";
+  const when = d ? eventFormat().description.format(d) : "date TBD";
   const name = ev.name.length > 80 ? ev.name.slice(0, 79).trimEnd() + "…" : ev.name;
   const where = ev.location ? ` at ${ev.location}` : "";
   const who = going ? ` ${going} ${going === 1 ? "person is" : "people are"} going.` : "";
   return `${name}, ${when}${where}.${who} From Serendipity, a shared pool of events worth going to.`;
 }
 
-const EVENT_SCRIPT = '<script src="/serendipity.js" defer></script>';
+const EVENT_SCRIPT = '<script type="module" src="/serendipity.js"></script>';
 
 // ── identity: a long-lived per-browser uid cookie (Web Crypto, edge-native) ──
 export const UID_COOKIE = "serendipity-uid";
@@ -229,6 +230,16 @@ function shellCss() {
   .alist{border:1px solid oklch(80% 0.035 250);border-radius:0;background:#fff}
   .att{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--slate-92)}
   .att:first-child{border-top:0}
+  /* Rows past the 24th skip layout and paint until they near the screen. The first
+     24 fill a 1440px-tall window at 47px each and draw at their real height in the
+     first frame (gotcha 103). The stand-ins are the two usual content heights: the
+     30px avatar alone, or 18px of name over 16.5px of role.
+     Chromium only, which is what the -webkit-app-region test selects. Measured
+     2026-12-26: WebKit 27.2 and Firefox 159 drop a skipped row's text from the
+     accessibility tree, so a screen reader loses the guest's name, and WebKit
+     anchors nothing to skipped content, so a name that wraps slides the list
+     (webkit.org/b/335846). Chrome 159 keeps the text and holds the reader's place. */
+  @supports (-webkit-app-region:drag){.att:nth-child(n+25){content-visibility:auto;contain-intrinsic-size:auto 30px}.att:nth-child(n+25):has(.sub){contain-intrinsic-size:auto 34.5px}}
   .ava{display:inline-flex;align-items:center;justify-content:center;border-radius:0;background:var(--ab);color:#fff;font-weight:bold;flex:0 0 auto;text-shadow:0 1px 1px rgba(0,0,0,.3)}
   /* contrast-color() (Safari 26 + Firefox) auto-picks black/white per hue — fixes
      low-contrast white initials on light hues (yellow/green ~90-150). Chrome lacks
@@ -346,7 +357,7 @@ function shell(title, currentPath, bodyHtml, head = "", description = POOL_DESCR
     <main id="main" class="content">${bodyHtml}</main>
   </div>
 </div>${DESKTOP_CHROME}
-  <script src="/nav.js" defer></script>
+  <script type="module" src="/nav.js"></script>
 </body></html>`;
 }
 
@@ -367,7 +378,7 @@ function eventCard(e, isPast) {
   // "browsed" badge) so the real events stand out.
   const going = e.user_status === "going";
   const counts: string[] = [];
-  if (Number(e.host_count) > 0) counts.push(`${e.host_count} host${e.host_count == 1 ? "" : "s"}`);
+  if (Number(e.host_count) > 0) counts.push(`${e.host_count} host${Number(e.host_count) === 1 ? "" : "s"}`);
   if (Number(e.attendee_count) > 0) counts.push(`${e.attendee_count} going`);
   const d = eventDate(e.start_at);
   return `<a class="ev${going ? "" : " disc"}" data-tier="${going ? "going" : "browsed"}" href="${PREFIX}/event/${esc(e.id)}" data-start="${d ? d.toISOString() : ""}"${e._coverHref ? ` data-cover="${esc(e._coverHref)}"` : ""}>
@@ -458,7 +469,7 @@ async function renderDashboardEvents(d, env) {
   );
   // A concurrent sync may have removed an event since the schedule read.
   const card = (e, isPast) => (cards.has(e.id) ? eventCard({ ...e, ...cards.get(e.id) }, isPast) : "");
-  return `<p class="lede">${events.length} event${events.length == 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount == 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
+  return `<p class="lede">${events.length} event${events.length === 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount === 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
       ${upcoming.length ? `<div class="grp" data-grp>Upcoming (${upcoming.length})</div>${upcoming.map((e) => card(e, false)).join("")}` : ""}
       ${pastAll.length ? `<div class="grp" data-grp>Past ${pastAll.length > PAST_CAP ? `(${PAST_CAP} of ${pastAll.length})` : `(${pastAll.length})`}</div>${past.map((e) => card(e, true)).join("")}` : ""}`;
 }
@@ -498,17 +509,18 @@ async function handleDashboardEvents(env, d, ctx, cacheKey) {
   return hit;
 }
 
-function attendeeRow(a) {
+export function attendeeRow(a) {
   const sub = [a.role, a.company].filter(Boolean).join(" · ") || a.bio_short || (a.location ? `📍 ${a.location}` : "");
   const soc: string[] = [];
   if (a.twitter_handle) soc.push(`<a href="https://x.com/${esc(a.twitter_handle.replace(/^@/, ""))}" rel="noopener external">𝕏</a>`);
-  if (a.linkedin_url) soc.push(`<a href="${esc(a.linkedin_url)}" rel="noopener external">in</a>`);
+  const linkedin = httpUrl(a.linkedin_url);
+  if (linkedin) soc.push(`<a href="${esc(linkedin)}" rel="noopener external">in</a>`);
   else if (a.linkedin_handle) soc.push(`<a href="https://linkedin.com/in/${esc(a.linkedin_handle)}" rel="noopener external">in</a>`);
-  if (a.website) soc.push(`<a href="${esc(a.website)}" rel="noopener external">web</a>`);
-  return `<div class="att">${avatar(a.name)}
-    <div class="who"><div class="n">${esc(a.name)}${a.times_seen > 1 ? ` <span class="count" title="seen at ${a.times_seen} events">×${a.times_seen}</span>` : ""}</div>
-      ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
-    ${soc.length ? `<div class="soc">${soc.join("")}</div>` : ""}</div>`;
+  const website = httpUrl(a.website);
+  if (website) soc.push(`<a href="${esc(website)}" rel="noopener external">web</a>`);
+  // No whitespace between the tags: Chrome gives a skipped row one blank text per gap in
+  // the accessibility tree, 5,706 on the largest live event (2026-12-26).
+  return `<div class="att">${avatar(a.name)}<div class="who"><div class="n">${esc(a.name)}${a.times_seen > 1 ? ` <span class="count" title="seen at ${a.times_seen} events">×${a.times_seen}</span>` : ""}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>${soc.length ? `<div class="soc">${soc.join("")}</div>` : ""}</div>`;
 }
 
 async function renderEvent(d, id, path) {
@@ -568,9 +580,9 @@ export async function renderContribute(d, path, uid, msg) {
   const own = summary?.user_key ? summary : null;
   const cnt = own ? Number(own.event_count) : 0;
   const body = `<h1 class="page">Contribute</h1>
-    <p class="lede">Serendipity pools events worth going to &mdash; and who&apos;s going &mdash; into one public view. Add an event by link, or connect your Luma feed to sync everything. ${n} active contributor${n == 1 ? "" : "s"} so far.</p>
+    <p class="lede">Serendipity pools events worth going to &mdash; and who&apos;s going &mdash; into one public view. Add an event by link, or connect your Luma feed to sync everything. ${n} active contributor${n === 1 ? "" : "s"} so far.</p>
     ${banner(msg)}
-    ${own ? `<div class="connected">&#10003; You&apos;re contributing as <b>${esc(own.label || "unnamed")}</b> &mdash; ${cnt} event${cnt == 1 ? "" : "s"} from your feed are in the pool. Re-paste below to refresh your Luma session.</div>` : ""}
+    ${own ? `<div class="connected">&#10003; You&apos;re contributing as <b>${esc(own.label || "unnamed")}</b> &mdash; ${cnt} event${cnt === 1 ? "" : "s"} from your feed are in the pool. Re-paste below to refresh your Luma session.</div>` : ""}
 
     <div class="grp">Add events by link</div>
     <p class="note" style="margin:0 0 8px">Paste public Luma links (<code>lu.ma/&hellip;</code> or <code>luma.com/&hellip;</code>) &mdash; one per line. No login needed. A single <b>event</b> comes in whole; a <b>calendar</b> (e.g. <code>luma.com/newinterfaces</code>) or a <b>discovery page</b> (<code>luma.com/crypto</code>, <code>/ai</code>, <code>/nyc</code>) expands into its events, up to ${LIST_CAP} per link. Added events show as &ldquo;browsed&rdquo; until someone going syncs their feed and fills the guest list.</p>
@@ -709,6 +721,7 @@ function renderMcpInfo(path) {
       ${tool("list_events", "when, rsvp, q, limit", "Events in the pool with a head count + an RSVP tier. By default returns only events a contributor actually RSVP&apos;d to / hosts (the ones with rosters), plus a count of browsed-but-not-RSVP&apos;d events hidden; rsvp:&quot;all&quot; includes those (first-class first), rsvp:&quot;discovered&quot; returns only them.")}
       ${tool("get_event", "id", "One event in full: description, hosts, the guest list (who&apos;s going), contributors.")}
       ${tool("search_people", "q, limit", "Find people by name; returns role/company/socials and their events split into going_to and been_to.")}
+      ${tool("lookup_handles", "handles", "Match up to 50 X handles to the people who list them on Luma, with the same events split; unmatched handles come back null.")}
       ${tool("list_contributors", "", "The people feeding the pool: a label, an id prefix, and how many events each fed in.")}
       ${tool("contributor_events", "contributor", "One contributor&apos;s whole footprint (by cookie id, id prefix, or label), split into going_to and been_to.")}
       ${tool("frequent_people", "when, limit", "Who shows up across the most events (who you&apos;re seeing a lot), with an event count.")}
@@ -882,7 +895,7 @@ async function handleCover(request, env, ctx) {
 export const SERENDIPITY_MCP_SERVER_INFO = { name: "serendipity", title: "Serendipity", version: "2.0.0" };
 export const SERENDIPITY_MCP_CAPABILITIES = { tools: {} };
 export const SERENDIPITY_MCP_INSTRUCTIONS =
-  "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people. Public data only.";
+  "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people, or match X handles with lookup_handles. Public data only.";
 
 const MCP = mcpServer({
   serverInfo: SERENDIPITY_MCP_SERVER_INFO,

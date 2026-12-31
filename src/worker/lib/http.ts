@@ -6,6 +6,8 @@ import { escape } from "./html.ts";
 import { readBytesCapped } from "./public-fetch.ts";
 import { forwardSearch } from "./text.ts";
 
+const DECODER = new TextDecoder("utf-8");
+
 // The one JSON response every route builds. Defaults to a private reply: never
 // cached, pretty-printed for a person reading it with curl. A route changes the
 // policy through extraHeaders (cache-control, CORS, x-robots-tag, ...), and a
@@ -28,7 +30,7 @@ export async function cappedRequestBody(request: Request, maxBytes = REQUEST_BOD
   if (Number(request.headers.get("content-length")) > maxBytes) return null;
   const read = await readBytesCapped(request, maxBytes);
   if (read?.truncated) return null;
-  const text = read ? new TextDecoder("utf-8").decode(read.bytes) : "";
+  const text = read ? DECODER.decode(read.bytes) : "";
   const type = request.headers.get("content-type");
   return new Response(text, type ? { headers: { "content-type": type } } : {});
 }
@@ -206,7 +208,7 @@ export function extractTitle(html) {
 // after the first NAME attribute whose value is nonempty and closed by a quote,
 // and that value may run past the ">".
 export function extractMeta(html, name) {
-  const attr = forwardSearch(new RegExp(`(?:name|property)=["']${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`, "gi"), html);
+  const attr = forwardSearch(new RegExp(`(?:name|property)=["']${RegExp.escape(name)}["']`, "gi"), html);
   const content = forwardSearch(/content=["']/gi, html);
   const lastQuote = Math.max(html.lastIndexOf('"'), html.lastIndexOf("'"));
   const open = /<meta/gi;
@@ -267,12 +269,21 @@ export function forMethod(request: Request, res: Response): Response {
   return new Response(null, { status: res.status, headers: new Headers(res.headers) });
 }
 
-// constant-time string compare so we don't leak the secret via timing.
-export function timingSafeEqual(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+const ENCODER = new TextEncoder();
+
+// Constant-time string compare via an ephemeral per-isolate HMAC-SHA-256 key.
+// Using standard WebCrypto sign + verify runs native BoringSSL/OpenSSL
+// constant-time comparison across workerd, Bun, and Node with zero node:*
+// imports, hides secret length by always comparing 32-byte MACs, and caches
+// only the resolved CryptoKey (never an in-flight Promise across requests).
+let timingKey: CryptoKey | undefined;
+export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
+  const key = (timingKey ??= await crypto.subtle.importKey("raw", crypto.getRandomValues(new Uint8Array(32)), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+    "verify",
+  ]));
+  const sig = await crypto.subtle.sign("HMAC", key, ENCODER.encode(b));
+  return crypto.subtle.verify("HMAC", key, sig, ENCODER.encode(a));
 }
 
 // The one gate for an owner secret arriving in a request: a query parameter, a
@@ -280,7 +291,7 @@ export function timingSafeEqual(a: string, b: string) {
 // missing binding can never match a missing parameter, and it compares in
 // constant time. Every owner gate calls this one function, so the rule lives
 // in code; when it lived in a comment, 6 of 10 owner checks compared with `===`.
-export function secretMatches(supplied: string | null | undefined, secret: string | undefined): boolean {
+export async function secretMatches(supplied: string | null | undefined, secret: string | undefined): Promise<boolean> {
   if (!secret || supplied == null) return false;
   return timingSafeEqual(supplied, secret);
 }
@@ -288,10 +299,40 @@ export function secretMatches(supplied: string | null | undefined, secret: strin
 // The owner's refresh: `?bust=<RN_BUST_SECRET>` on /rn, /around and /reading
 // makes that request drop its cache and fetch fresh. One spelling of the
 // parameter and the secret it is checked against, for every page that takes it.
-export function isOwnerBust(request: Request, env: { RN_BUST_SECRET?: string }): boolean {
+export function isOwnerBust(request: Request, env: { RN_BUST_SECRET?: string }): Promise<boolean> {
   return secretMatches(new URL(request.url).searchParams.get("bust"), env.RN_BUST_SECRET);
 }
 
 export function esc(s) {
   return escape(String(s ?? ""));
+}
+
+/** A URL a machine sent, rather than a string a person typed: it carries an
+ *  http(s) scheme and a host of its own, and nothing is inferred.
+ *
+ *  The SHAPE is checked before the parse, and that order is the whole point.
+ *  WHATWG parsing is forgiving about the slashes after a scheme, so
+ *  `new URL("https:///some/path")` does not come back host-less the way it
+ *  reads: it comes back with host `some` and path `/path`. So a parse-only
+ *  check accepts it, and what it accepts is an instruction to fetch a hostname
+ *  the sender never wrote. Found by the suite's network tripwire, which caught
+ *  a test firing at `https://no-host/`. */
+export function absoluteHttpUrl(raw) {
+  const s = String(raw ?? "");
+  // scheme, exactly two slashes, then something that is already the host
+  if (!/^https?:\/\/[^/\\?#]/i.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname;
+  } catch {
+    return false;
+  }
+}
+
+/** The value itself when it is an absolute http(s) URL, else "". Anything
+ *  stored as a URL is a stranger's string, and only these two schemes may be
+ *  rendered as a link later. */
+export function httpUrl(raw) {
+  const s = String(raw || "").trim();
+  return absoluteHttpUrl(s) ? s.slice(0, 500) : "";
 }

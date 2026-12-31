@@ -29,28 +29,32 @@
 //                and inspection of that site nobody asked for
 //   the others   raw text and images, which are not documents
 //
-// There is deliberately NO prefetch rule. An eager /garage/* + /lwe/* one lived
-// on the 12 lwe pages and was measured fetching NOTHING, twice, by
-// tools/speculation-probe.ts (deleted 2026-10-24; `git show
-// 8c013511:tools/speculation-probe.ts` restores it): zero documents when /lwe offered it 12 matching
-// anchors at load, and zero when the Run palette injected 30 more on /lwe/utf8,
-// while the control in the same run (hover a link, moderate) reached the origin.
-// The homepage had already deleted its own copy on 2026-07-30 after measuring
-// the same nothing. Re-add one only behind a fresh measurement, never because
-// the rule reads like it ought to work.
-export const SPECULATION = {
-  prerender: [
-    {
-      where: {
-        and: [
-          { href_matches: "/*" },
-          ...["/whoareyou*", "/run", "/rn*", "/lens*", "/images*", "/index.md", "/llms.txt"].map((href_matches) => ({ not: { href_matches } })),
-        ],
-      },
-      eagerness: "moderate",
-    },
-  ],
+// The prefetch rule beside it is for Safari. Safari 27.3 (2026-12-14) runs
+// prefetch rules and ignores prerender ones, so until this rule shipped a Safari
+// visitor got no speculation at all: from 2026-12-19, when the ledger started
+// recording the engine (#2367), to 2026-12-26 it counted 31 chromium
+// speculations and no webkit row. Both rules share one target, so a path
+// excluded from prerendering is excluded from prefetching too.
+//
+// It stays only while /ledger/speculation.json's engines split shows webkit
+// prefetches and activations, and chromium prerenders holding level. Chrome
+// may satisfy its prerender with this rule's prefetch, and then the origin
+// counts a prefetch where it used to count a prerender; that drop is the
+// reason to revert. An earlier eager /garage/* + /lwe/* prefetch rule fetched
+// nothing, twice, in a headful probe (`git show 8c013511:tools/speculation-probe.ts`),
+// and the homepage dropped its own copy on 2026-07-30 for the same nothing,
+// which is why this one is judged by the origin and not by reasoning.
+const HOVERED_SAME_ORIGIN_LINK = {
+  where: {
+    and: [
+      { href_matches: "/*" },
+      ...["/whoareyou*", "/run", "/rn*", "/lens*", "/images*", "/index.md", "/llms.txt"].map((href_matches) => ({ not: { href_matches } })),
+    ],
+  },
+  eagerness: "moderate",
 };
+
+export const SPECULATION = { prerender: [HOVERED_SAME_ORIGIN_LINK], prefetch: [HOVERED_SAME_ORIGIN_LINK] };
 
 export const PROFILES = [
   { label: "GitHub", url: "https://github.com/oddharsh" },

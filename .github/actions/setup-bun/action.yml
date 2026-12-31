@@ -10,7 +10,7 @@ description: >-
 # download a binary from a URL we could curl ourselves is the wrong trade when
 # the whole job is a few lines of shell.
 #
-# THE INSTALLER IS SHARED with .github/deploy-cf.sh and .github/deploy-wrangler.sh,
+# THE INSTALLER IS SHARED with .github/deploy-cf.sh,
 # the Workers Builds wrappers, since 2026-09-15: .github/install-bun.sh reads config/bun-pin.json,
 # verifies either an exact npm tarball or the rolling GitHub canary and
 # records the resolved canary identity beside the binary.

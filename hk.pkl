@@ -24,7 +24,9 @@ hooks {
       ["lint"] {
         depends = List("format")
         glob = List("**/*.ts", "**/*.tsx", "**/*.js", "**/*.mjs")
-        check = "bun lint {{files}}"
+        // --no-script: from bun 1.5, `bun lint` runs package.json's `lint`
+        // script when one exists, which here is the whole type-aware lint.
+        check = "bun lint --no-script {{files}}"
       }
     }
   }

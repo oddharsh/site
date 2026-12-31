@@ -103,7 +103,7 @@ async function verifyCaptcha(req, env) {
   // really are numbers by then: `.map(Number)` is what put them there.
   const sel = [...new Set<number>((b.selected || []).map(Number))].filter((n) => n >= 0 && n < stems.length).sort((a, b) => a - b);
   const candidate = await hmac(env.SIGNING_SECRET, stems.join(",") + "|" + exp + "|" + sel.join(","));
-  if (!timingSafeEqual(candidate, String(b.token))) return json({ ok: false, error: "not quite — pick exactly the cars" });
+  if (!(await timingSafeEqual(candidate, String(b.token)))) return json({ ok: false, error: "not quite — pick exactly the cars" });
   const askExp = Date.now() + 600_000; // 10 min of asking per solve
   const askToken = await hmac(env.SIGNING_SECRET, "ask|" + askExp);
   return json({ ok: true, askToken, askExp });
@@ -235,7 +235,7 @@ async function search(req, env) {
 
 // ── /lwe/ask/reindex — embed + upsert the corpus ──────────────────────────────
 async function reindex(req, env) {
-  if (!secretMatches(req.headers.get("x-reindex-secret"), env.REINDEX_SECRET)) return json({ error: "unauthorized" }, 401);
+  if (!(await secretMatches(req.headers.get("x-reindex-secret"), env.REINDEX_SECRET))) return json({ error: "unauthorized" }, 401);
   // Batch the embeddings: the model takes an array of texts per call, and a
   // per-passage loop fires one Workers AI request per passage, which trips the
   // rate limit (2003). 25 per call keeps it to a handful. Direct env.AI.run,

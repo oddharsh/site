@@ -27,14 +27,12 @@
 // says so and exits 2 rather than probing some other version. CI's
 // `routes remote` job (ci.yml) runs it on each pull request with --wait, since
 // Workers Builds posts its check run about a minute after the push.
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { probeReason, servedHash } from "./lib/changed-pages.ts";
+import { probeReason, stillStarting } from "./lib/changed-pages.ts";
+import { servesLike } from "./lib/served-gate.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 // The check run Workers Builds posts for the site Worker (cloudflare.config.ts, `name`).
@@ -60,13 +58,13 @@ function run(cmd: string, args: string[]): string {
 }
 
 // A preview whose bytes match production's has nothing for these rows to
-// find, and building both sides (perf-budget, about 30 s each, side by side)
+// find, and building both sides (about 20 s, side by side)
 // costs less than the wait for Workers Builds it replaces.
 const base = values["unless-serving"];
 if (base !== undefined) {
   const changed = run("git", ["diff", "--name-only", base, "HEAD"]).split("\n").filter(Boolean);
   const own = probeReason(changed, true);
-  const reason = own ?? probeReason(changed, await servesLike(base));
+  const reason = own ?? probeReason(changed, await servesLike(root, base));
   if (reason === null) {
     console.log(`routes:check:remote: HEAD serves every byte ${base} does and leaves the rows alone, so the preview has nothing to probe`);
     process.exit(0);
@@ -101,39 +99,23 @@ if (previewUrl === undefined) {
 }
 
 console.log(`routes:check:remote: ${sha.slice(0, 8)} is ${previewUrl}`);
-const oracle = spawnSync(process.execPath, ["tools/verify-routes.ts", previewUrl], {
-  cwd: root,
-  stdio: "inherit",
-  env: { ...process.env, VERIFY_REMOTE_ONLY: "1" },
-});
-process.exit(oracle.status ?? 1);
-
-// Build `ref` in a worktree beside HEAD, both with perf-budget (the build and
-// the generated wrangler config servedHash reads), and compare what each serves.
-async function servesLike(ref: string): Promise<boolean> {
-  const dir = mkdtempSync(join(tmpdir(), "routes-remote-base-"));
-  try {
-    run("git", ["worktree", "add", "--detach", dir, ref]);
-    const build = (cwd: string, steps: string[][]) =>
-      new Promise<void>((resolve, reject) => {
-        const next = (i: number) => {
-          if (i === steps.length) return resolve();
-          const child = spawn(steps[i][0], steps[i].slice(1), { cwd, stdio: ["ignore", "ignore", "inherit"] });
-          child.on("error", reject);
-          child.on("exit", (code) => (code === 0 ? next(i + 1) : reject(new Error(`${steps[i].join(" ")} exited ${code} in ${cwd}`))));
-        };
-        next(0);
-      });
-    await Promise.all([
-      build(dir, [
-        ["bun", "install", "--frozen-lockfile"],
-        ["bun", "run", "perf-budget"],
-      ]),
-      build(root, [["bun", "run", "perf-budget"]]),
-    ]);
-    return servedHash(dir) === servedHash(root);
-  } finally {
-    if (existsSync(join(dir, ".git"))) spawnSync("git", ["worktree", "remove", "--force", dir], { cwd: root });
-    rmSync(dir, { recursive: true, force: true });
-  }
+// A fresh preview can throw on every remote row for minutes after Workers
+// Builds names it (stillStarting says what that looks like). Rerun the oracle
+// while that holds, up to SETTLE_MS; any other failure, or the deadline,
+// reports at once. The job's 15 minutes cover --wait 600 plus this.
+const SETTLE_MS = 300_000;
+const RETRY_MS = 30_000;
+const settleBy = Date.now() + SETTLE_MS;
+for (let attempt = 1; ; attempt++) {
+  const oracle = spawnSync(process.execPath, ["tools/verify-routes.ts", previewUrl], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, VERIFY_REMOTE_ONLY: "1" },
+  });
+  process.stdout.write(oracle.stdout);
+  const status = oracle.status ?? 1;
+  if (status === 0 || !stillStarting(oracle.stdout) || Date.now() + RETRY_MS > settleBy) process.exit(status);
+  console.log(`routes:check:remote: attempt ${attempt} saw only 5xx, so the preview may still be starting; retrying in ${RETRY_MS / 1000} s`);
+  await sleep(RETRY_MS);
 }

@@ -36,15 +36,16 @@
 // replays the map, re-checking equivalence as it does. On 2026-11-22 the
 // renames took another 511 B off the 26 own scripts.
 import { parse } from "acorn";
-import { createHash } from "node:crypto";
+import { hash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { EngineName, Pipeline } from "spokeshave";
 import type { RenameMap } from "spokeshave/rename";
+import { asRecord } from "../../src/worker/lib/parse.ts";
 
 export const PICKS_PATH = "config/minify-picks.json";
 
-export const SITE_PIPELINES: readonly Pipeline[] = [["oxc"], ["swc"], ["terser"], ["oxc", "terser"], ["swc", "oxc"]];
+export const SITE_PIPELINES: readonly Pipeline[] = [["oxc"], ["swc"], ["terser"], ["shave"], ["oxc", "terser"], ["swc", "oxc"]];
 
 export type Pick = {
   pipeline: string;
@@ -69,9 +70,47 @@ export type Pick = {
 
 export type Picks = Record<string, Pick>;
 
-export const readPicks = (path = PICKS_PATH): Picks => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+// On disk a rename map is one string: the names in ordinal order, split by
+// spaces, with UNRENAMED for an ordinal the map skips. Stored as pairs, the
+// formatter gave each one 4 lines, so 1,990 renames filled 7,960 of the
+// file's 8,421 lines; it has 429 now (2026-12-19). A name is an identifier,
+// so it can't be UNRENAMED or hold a space.
+const UNRENAMED = "-";
 
-export const sourceDigest = (source: string): string => createHash("sha256").update(source).digest("hex");
+type StoredPicks = Record<string, Omit<Pick, "renames"> & { renames: string }>;
+
+export const encodeRenames = (map: RenameMap): string => {
+  const names: string[] = [];
+  for (const [ordinal, name] of map) {
+    if (ordinal < names.length) throw new Error(`rename ordinals must increase, got ${ordinal} after ${names.length - 1}`);
+    if (name === UNRENAMED || name === "" || name.includes(" ")) throw new Error(`rename ${ordinal} is not an identifier: ${JSON.stringify(name)}`);
+    while (names.length < ordinal) names.push(UNRENAMED);
+    names.push(name);
+  }
+  return names.join(" ");
+};
+
+export const decodeRenames = (text: string): RenameMap =>
+  text === "" ? [] : text.split(" ").flatMap((name, ordinal): RenameMap => (name === UNRENAMED ? [] : [[ordinal, name]]));
+
+export const readPicks = (path = PICKS_PATH): Picks => {
+  if (!existsSync(path)) return {};
+  const stored: StoredPicks = JSON.parse(readFileSync(path, "utf8"));
+  return Object.fromEntries(Object.entries(stored).map(([file, pick]) => [file, { ...pick, renames: decodeRenames(pick.renames) }]));
+};
+
+// The text of PICKS_PATH, sorted by file so a re-pick's diff touches only the
+// scripts it moved.
+export const picksJson = (picks: Picks): string => {
+  const stored: StoredPicks = Object.fromEntries(
+    Object.entries(picks)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([file, pick]) => [file, { ...pick, renames: encodeRenames(pick.renames) }]),
+  );
+  return JSON.stringify(stored, null, 2) + "\n";
+};
+
+export const sourceDigest = (source: string): string => hash("sha256", source, "hex");
 
 // Comments an engine reads, kept in the digest: `#__PURE__`-style annotations
 // (oxc, SWC and terser drop or inline calls by them), and `/*!` or `@license`
@@ -80,6 +119,9 @@ export const sourceDigest = (source: string): string => createHash("sha256").upd
 // output.
 const READ_COMMENT = /^!|[@#]/;
 const POSITION = new Set(["start", "end"]);
+const LIST_NODES = new Set(["Program", "BlockStatement", "StaticBlock"]);
+
+const isEmptyStatement = (node: unknown): boolean => asRecord(node)?.type === "EmptyStatement";
 
 const program = (source: string, sourceType: "module" | "script") => {
   const comments: [number, string][] = [];
@@ -90,8 +132,10 @@ const program = (source: string, sourceType: "module" | "script") => {
     allowHashBang: true,
     // An engine can keep `(function () {})()`'s parens as a parse hint.
     preserveParens: true,
-    onToken: () => {
-      tokens++;
+    // Skip `;` tokens so a semicolon amaro leaves for an erased type
+    // declaration never shifts a later @__PURE__ / /*! comment's index.
+    onToken: (token) => {
+      if (token.type.label !== ";") tokens++;
     },
     // Placed by token index, which is what an engine attaches it by.
     onComment: (block, text) => {
@@ -104,12 +148,17 @@ const program = (source: string, sourceType: "module" | "script") => {
 // sha256 of the program a source parses to: acorn's tree without positions,
 // with parens and each literal's raw text, plus the comments an engine reads.
 // Line breaks reach it only where they change the parse (ASI after `return`),
-// so wrapping a line or adding a comment line inside `catch {}` keeps it. Tried
-// hashing tokens plus a line-break flag first: 12 of the 13 scripts PR 1988
-// edits still changed it, because a comment line inside an empty catch put a break before
-// `}`. A seeded differential (2,413 comment, whitespace and one-token edits
-// across all 27 scripts, 2026-12-01) found no edit that kept this digest and
-// changed any of SITE_PIPELINES' output.
+// so wrapping a line or adding a comment line inside `catch {}` keeps it.
+// EmptyStatement nodes inside statement lists (the `;` amaro 2.0 leaves when
+// erasing a top-level `import type` or `export interface`) are dropped too,
+// while load-bearing empty bodies (`if (x);`, `while (x);`) stay because they
+// are direct properties rather than list entries, and a `;` before `"use
+// strict"` still changes the directive field. Tried hashing tokens plus a
+// line-break flag first: 12 of the 13 scripts PR 1988 edits still changed it,
+// because a comment line inside an empty catch put a break before `}`. A
+// seeded differential (2,413 comment, whitespace and one-token edits across
+// all 27 scripts, 2026-12-01) found no edit that kept this digest and changed
+// any of SITE_PIPELINES' output.
 export const codeDigest = (source: string): string => {
   let parsed: ReturnType<typeof program>;
   try {
@@ -121,13 +170,31 @@ export const codeDigest = (source: string): string => {
   }
   // A literal's value is derived from its `raw`, and a bigint's or regex's
   // value doesn't serialize, so the tree keeps only `raw`.
-  const tree = JSON.stringify(parsed, function (this: object, key: string, value: unknown) {
-    return POSITION.has(key) || (key === "value" && "raw" in this) ? undefined : value;
+  const tree = JSON.stringify(parsed, function (this: { type?: string }, key: string, value: unknown) {
+    if (POSITION.has(key) || (key === "value" && "raw" in this)) return undefined;
+    if (
+      Array.isArray(value) &&
+      ((key === "body" && this.type !== undefined && LIST_NODES.has(this.type)) || (key === "consequent" && this.type === "SwitchCase"))
+    ) {
+      return value.filter((item) => !isEmptyStatement(item));
+    }
+    return value;
   });
   return sourceDigest(tree);
 };
 
-export const pipelineOf = (pick: Pick): Pipeline => pick.pipeline.split(">") as Pipeline;
+// Every engine spokeshave names, so a new one fails typecheck here before a pick can name it.
+const ENGINE_NAMES: Record<EngineName, true> = { oxc: true, bun: true, swc: true, terser: true, shave: true };
+const isEngineName = (name: string): name is EngineName => Object.hasOwn(ENGINE_NAMES, name);
+
+/** Reads a pipeline written as engine names joined by ">", the way picks store it. */
+export const parsePipeline = (text: string): Pipeline =>
+  text.split(">").map((name) => {
+    if (!isEngineName(name)) throw new Error(`minify picks: pipeline ${JSON.stringify(text)} names ${JSON.stringify(name)}, which is not a spokeshave engine`);
+    return name;
+  });
+
+export const pipelineOf = (pick: Pick): Pipeline => parsePipeline(pick.pipeline);
 
 export const renamerDigest = (): string => sourceDigest(readFileSync(fileURLToPath(import.meta.resolve("spokeshave/rename")), "utf8"));
 
@@ -171,7 +238,8 @@ export const freshness = (pick: Pick | undefined, source: string, versions: Reco
   if (pick.code_sha256 !== codeDigest(source)) return { kind: "stale", reason: "the code changed" };
   if (pick.renames?.length && pick.renamer !== renamerDigest()) return { kind: "stale", reason: "spokeshave's renamer changed" };
   for (const [name, version] of Object.entries(enginesFor(pipelineOf(pick), versions, pick.renames ?? []))) {
-    if (pick.engines[name as EngineName] !== version) return { kind: "stale", reason: `${name} is ${version}, picked on ${pick.engines[name as EngineName]}` };
+    if (!isEngineName(name)) throw new Error(`minify picks: enginesFor returned ${JSON.stringify(name)}, which is not a spokeshave engine`);
+    if (pick.engines[name] !== version) return { kind: "stale", reason: `${name} is ${version}, picked on ${pick.engines[name]}` };
   }
   return { kind: "fresh", pick };
 };

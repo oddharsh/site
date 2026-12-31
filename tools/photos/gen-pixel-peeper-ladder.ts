@@ -60,7 +60,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CANDIDATES, bestCrop, butter, decodeFmt, encode, encodeFmt, loadSource, ssim2 } from "./gen-pixel-peeper.ts";
+import { CANDIDATES, bestCrop, butter, decodeFmt, encode, encodeFmt, loadSource, onPath, ssim2 } from "./gen-pixel-peeper.ts";
+import { listAt, numberAt, numberOf, recordAt, textAt } from "./lib/fields.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ZENC = path.join(REPO, "tools", "photos", "zenc", "target", "release", "zenc");
@@ -96,6 +97,31 @@ const KNOBS: Record<Lossy, number[]> = {
 
 type Point = [bpp: number, s2: number, bu: number];
 type CropResult = { stem: string; scale: Scale; px: number; curves: Record<Lossy, Point[]>; lossless: Record<Lossless, number> };
+// A --one child's stdout, or a saved --json run for --from.
+function cropResultAt(value: unknown, where: string): CropResult {
+  const rec = recordAt(value, where);
+  const scale = SCALES.find((s) => s === rec.scale);
+  if (scale === undefined) throw new Error(`${where}.scale must be crop or resized, got ${JSON.stringify(rec.scale)}`);
+  const curvesRec = recordAt(rec.curves, `${where}.curves`);
+  const curve = (f: Lossy): Point[] =>
+    listAt(curvesRec[f], `${where}.curves.${f}`).map((p, i): Point => {
+      const at = `${where}.curves.${f}[${i}]`;
+      const [bpp, s2, bu] = listAt(p, at);
+      return [numberOf(bpp, `${at}[0]`), numberOf(s2, `${at}[1]`), numberOf(bu, `${at}[2]`)];
+    });
+  const ll = recordAt(rec.lossless, `${where}.lossless`);
+  return {
+    stem: textAt(rec, "stem", where),
+    scale,
+    px: numberAt(rec, "px", where),
+    curves: { jpeg: curve("jpeg"), avif: curve("avif"), jxl: curve("jxl") },
+    lossless: {
+      jxl: numberAt(ll, "jxl", `${where}.lossless`),
+      avif: numberAt(ll, "avif", `${where}.lossless`),
+      webp: numberAt(ll, "webp", `${where}.lossless`),
+    },
+  };
+}
 
 const log = (msg: string) => process.stderr.write(`${msg}\n`);
 const run = (cmd: string[]) => spawnSync(cmd[0], cmd.slice(1), { encoding: "utf8" });
@@ -125,16 +151,21 @@ function lossless(ref: string, tmp: string): Record<Lossless, number> {
   const quiet = ["--jobs", "4", "--ignore-icc", "--ignore-exif", "--ignore-xmp"];
   const files: Record<Lossless, [string, string[], string[]]> = {
     // cjxl -e 9 and avifenc -l -s 2 are what the format calls' lossless line uses
-    jxl: [path.join(tmp, "ll.jxl"), [CJXL as string, ref, path.join(tmp, "ll.jxl"), "-d", "0", "-e", "9", "--quiet"], ["jxl"]],
-    avif: [path.join(tmp, "ll.avif"), [AVIFENC as string, "-l", "-d", "8", "--speed", "2", ...quiet, ref, path.join(tmp, "ll.avif")], ["avif"]],
-    webp: [path.join(tmp, "ll.webp"), [CWEBP as string, "-lossless", "-z", "9", "-metadata", "none", "-quiet", ref, "-o", path.join(tmp, "ll.webp")], ["webp"]],
+    jxl: [path.join(tmp, "ll.jxl"), [onPath(CJXL, "cjxl"), ref, path.join(tmp, "ll.jxl"), "-d", "0", "-e", "9", "--quiet"], ["jxl"]],
+    avif: [path.join(tmp, "ll.avif"), [onPath(AVIFENC, "avifenc"), "-l", "-d", "8", "--speed", "2", ...quiet, ref, path.join(tmp, "ll.avif")], ["avif"]],
+    webp: [
+      path.join(tmp, "ll.webp"),
+      [onPath(CWEBP, "cwebp"), "-lossless", "-z", "9", "-metadata", "none", "-quiet", ref, "-o", path.join(tmp, "ll.webp")],
+      ["webp"],
+    ],
   };
-  const out = {} as Record<Lossless, number>;
-  for (const [fmt, [file, cmd]] of Object.entries(files) as [Lossless, [string, string[], string[]]][]) {
+  const out: Record<Lossless, number> = { jxl: 0, avif: 0, webp: 0 };
+  for (const fmt of ["jxl", "avif", "webp"] as const) {
+    const [file, cmd] = files[fmt];
     const r = run(cmd);
     if (!fs.existsSync(file)) throw new Error(`lossless ${fmt} wrote nothing: ${(r.stderr || "").trim().slice(0, 200)}`);
     const dec = path.join(tmp, `ll-${fmt}-dec.png`);
-    if (fmt === "webp") run([DWEBP as string, file, "-o", dec, "-quiet"]);
+    if (fmt === "webp") run([onPath(DWEBP, "dwebp"), file, "-o", dec, "-quiet"]);
     else decodeFmt(fmt, file, dec);
     const s = ssim2(ref, dec);
     if (s !== 100) throw new Error(`lossless ${fmt} scored ${s}, not 100: it is not lossless`);
@@ -162,7 +193,7 @@ function one(stem: string): CropResult[] {
         .split(/\s+/)
         .map(Number);
       const px = dims[0] * dims[1];
-      const curves = Object.fromEntries(LOSSY.map((f) => [f, ladder(f, ref, px, dir)])) as Record<Lossy, Point[]>;
+      const curves: Record<Lossy, Point[]> = { jpeg: ladder("jpeg", ref, px, dir), avif: ladder("avif", ref, px, dir), jxl: ladder("jxl", ref, px, dir) };
       return { stem, scale, px, curves, lossless: lossless(ref, dir) };
     });
   } finally {
@@ -219,7 +250,11 @@ function summarize(results: CropResult[]): void {
     for (const t of TARGETS) {
       const by = (f: Lossy) => rs.map((r) => bppFor(r.curves[f], t));
       const [j, a, x] = LOSSY.map(by);
-      const pairs = rs.map((_, i) => [x[i], a[i]]).filter(([p, q]) => p !== null && q !== null) as [number, number][];
+      const pairs = rs.flatMap((_, i): [number, number][] => {
+        const p = x[i],
+          q = a[i];
+        return p !== null && q !== null ? [[p, q]] : [];
+      });
       const fmt = (v: (number | null)[]) => {
         const ok = v.filter((n): n is number => n !== null);
         return ok.length ? `${median(ok).toFixed(2)} (${ok.length})` : "never";
@@ -231,7 +266,11 @@ function summarize(results: CropResult[]): void {
     for (const b of BUDGETS) {
       const at = (f: Lossy) => rs.map((r) => s2At(r.curves[f], b));
       const [j, a, x] = LOSSY.map(at);
-      const both = rs.map((_, i) => [x[i], a[i]]).filter(([p, q]) => p !== null && q !== null) as [number, number][];
+      const both = rs.flatMap((_, i): [number, number][] => {
+        const p = x[i],
+          q = a[i];
+        return p !== null && q !== null ? [[p, q]] : [];
+      });
       const mean = (v: (number | null)[]) => {
         const ok = v.filter((n): n is number => n !== null);
         return ok.length ? (ok.reduce((s, n) => s + n, 0) / ok.length).toFixed(1) : "-";
@@ -263,7 +302,7 @@ async function main(): Promise<number> {
   // anything, for when only the shipped shape changed.
   const from = arg("--from");
   if (from) {
-    const rs = JSON.parse(fs.readFileSync(from, "utf8")) as CropResult[];
+    const rs = listAt(JSON.parse(fs.readFileSync(from, "utf8")), from).map((r, i) => cropResultAt(r, `${from}[${i}]`));
     summarize(rs);
     writeLadder(rs);
     return 0;
@@ -286,7 +325,9 @@ async function main(): Promise<number> {
   log(`ladder: ${stems.length} photos x ${SCALES.length} scales, ${jobs} at a time`);
   const results: CropResult[] = [];
   const queue = [...stems];
-  const srcArgs = argv.includes("--src") ? ["--src", arg("--src") as string] : [];
+  const src = arg("--src");
+  if (argv.includes("--src") && !src) throw new Error("--src wants a folder of originals");
+  const srcArgs = src ? ["--src", src] : [];
   const worker = async () => {
     for (let stem = queue.shift(); stem; stem = queue.shift()) {
       const s = stem;
@@ -302,7 +343,7 @@ async function main(): Promise<number> {
         log(`  x ${s}: exit ${code}`);
         continue;
       }
-      results.push(...(JSON.parse(out) as CropResult[]));
+      results.push(...listAt(JSON.parse(out), `the --one output for ${s}`).map((r, i) => cropResultAt(r, `the --one output for ${s}[${i}]`)));
       log(`  · ${s}`);
     }
   };

@@ -233,7 +233,9 @@ export async function copyServedTree(
   const worker = async () => {
     for (let next = pending.pop(); next; next = pending.pop()) {
       if (next[1].endsWith(".ts") && next[0].endsWith(".js")) {
-        await writeFile(resolve(out, next[0]), scripts.get(next[1])!);
+        const script = scripts.get(next[1]);
+        if (script === undefined) throw new Error(`served tree: no erased script for ${next[1]}`);
+        await writeFile(resolve(out, next[0]), script);
       } else await copyFile(resolve(cwd, next[1]), resolve(out, next[0]));
     }
   };
@@ -277,7 +279,9 @@ export async function linkServedTree(plan: ServedTreePlan, dest: string, options
   const link = async (served: string, source: string) => {
     const at = served ? resolve(out, served) : out;
     if (source.endsWith(".ts") && served.endsWith(".js")) {
-      await writeFile(at, scripts.get(source)!);
+      const script = scripts.get(source);
+      if (script === undefined) throw new Error(`served tree: no erased script for ${source}`);
+      await writeFile(at, script);
     } else await symlink(relative(dirname(at), resolve(cwd, source)), at);
     links++;
   };

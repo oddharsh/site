@@ -27,7 +27,7 @@ const CREDIT =
   'understanding check &middot; the idea is <a href="https://www.geoffreylitt.com/2026/07/02/understanding-is-the-new-bottleneck" rel="external">Geoffrey Litt&rsquo;s</a>: ' +
   "reading feels like understanding until someone asks. questions are AI-drafted from this page, misses point back at it.";
 
-const esc = (s: string | undefined): string => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const esc = (s: string | undefined): string => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 
 // The same seeded shuffle quiz.ts runs in the browser, so an option sits where
 // it sat in the script version.

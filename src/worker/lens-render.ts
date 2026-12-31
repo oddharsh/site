@@ -75,8 +75,9 @@
 // browser-minutes a day, so a once-per-isolate control would spend the budget
 // measuring itself and black out the feature it was checking.
 
+import { LENS_ELEMENTS, lensReplaceElements } from "./lens-document.ts";
 import { isCallable } from "./lib/parse.ts";
-import { stripTags } from "./lib/text.ts";
+import { countTagsWith, stripTags } from "./lib/text.ts";
 
 // Per-isolate memo, not persisted, because it is a fact about an API during a
 // beta. TRI-STATE (the annotation keeps tsc from inferring `null`): null is "not
@@ -130,6 +131,7 @@ export async function runBrowserAction(action, payload, env, { engine = "kitesur
   const call = (withEngine) =>
     fetch(restUrl(env.CF_ACCOUNT_ID, action, withEngine ? "kitesurf" : ""), {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/json", authorization: `Bearer ${env.BROWSER_RUN_TOKEN}` },
       body: JSON.stringify(payload),
     });
@@ -168,30 +170,37 @@ export function kitesurfPayload(payload) {
 // plain node. Coarse on purpose: both sides of any comparison run through the
 // SAME function, so a systematic undercount cancels and only the difference is
 // ever claimed.
+//
+// A rendered DOM still holds tags that never close. Serializing escapes "<" in
+// ordinary text but copies script, style, xmp and comment text raw, so every
+// pass here has to be linear on them (contract-lens-element-scans-stay-linear).
 const stripped = (html) =>
   stripTags(
-    String(html || "")
-      .replace(/<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<!--[\s\S]*?-->/g, " "),
+    lensReplaceElements(
+      lensReplaceElements(html, LENS_ELEMENTS.tallySkip, () => " "),
+      LENS_ELEMENTS.comment,
+      () => " ",
+    ),
     " ",
   )
     .replace(/&(?:nbsp|#160);/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 
-const countMatches = (html, re) => (String(html || "").match(re) || []).length;
+const countMatches = (html, re) => (html.match(re) || []).length;
 
 // Words are the honest axis and the rest are structure. Bytes are deliberately
 // NOT a comparison axis here: a framework's inlined payload swings them wildly
 // while changing nothing a reader or a parser gets, which is the same reason
 // src/client/lens-browser.ts's deltaStrip already leads with words.
-export function documentTally(html) {
+export function documentTally(source) {
+  const html = String(source || "");
   const text = stripped(html);
   return {
     words: text ? text.split(" ").filter(Boolean).length : 0,
     headings: countMatches(html, /<h[1-6]\b/gi),
-    links: countMatches(html, /<a\b[^>]*\shref=/gi),
+    links: countTagsWith(html, /<a\b[^>]*/gi, /\shref=/i),
     images: countMatches(html, /<img\b/gi),
-    jsonld: countMatches(html, /<script\b[^>]*type\s*=\s*["']application\/ld\+json["']/gi),
+    jsonld: countTagsWith(html, /<script\b[^>]*/gi, /type\s*=\s*["']application\/ld\+json["']/i),
   };
 }

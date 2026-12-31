@@ -113,7 +113,7 @@ async function getSearchIndex(env): Promise<Corpus> {
 // runs of letters and digits (lib/text.ts), so the escape is a guard against a
 // tokenizer that someday lets punctuation through, not something today's terms
 // need.
-const bodyMatchers = (queryTerms: string[]) => queryTerms.map((term) => new RegExp(term.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&"), "i"));
+const bodyMatchers = (queryTerms: string[]) => queryTerms.map((term) => new RegExp(RegExp.escape(term), "i"));
 
 // The excerpt comes from the body, or the description when a record has none,
 // starting near the first query term it contains. The body is searched with

@@ -44,11 +44,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides first which jobs below have a question to answer: whether the
+  # commit serves anything its base doesn't, and what the type in the pull
+  # request's title already explains (tools/lib/served-gate.ts, gotcha 147).
+  # GitHub counts a skipped required job as passed, so every `if` below skips
+  # only on finding its own id in `skip`: a gate that fails, times out or never
+  # runs leaves it empty and everything runs. A change under src/ or public/ is
+  # settled by its path, without a build.
+  #
+  # A pull request compares with its base. A push compares with `production`,
+  # the last commit that passed and shipped, never with its parent: a README
+  # merged on top of a red main would skip to green and promote the red commit.
+  # A manual dispatch skips this job, so it always runs everything.
+  served:
+    name: served output
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+    steps:
+      # Depth 2 for HEAD^1, the pull request's base.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Fetch the commit production serves
+        if: github.event_name == 'push'
+        run: git fetch --no-tags --depth 1 origin +refs/heads/production:refs/remotes/origin/production
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Compare what the two commits serve
+        id: gate
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bun run served:gate ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/production' }}
+
   # ONE job, since 2026-09-28. It was eight (site, native photos, network,
   # four contract legs crossing bun/node with real/symlinked temp dirs, and a
   # join), which cost about 2 minutes of wall clock and a lot of YAML for a
   # personal site. What stayed is what protects the thing that matters here,
-  # the bytes and speed of what ships: the wrangler pin, lint, types, the build
+  # the bytes and speed of what ships: lint, types, the build
   # with its perf budget, derived-artifact freshness, the route oracle, and the
   # bun suite.
   #
@@ -80,9 +124,16 @@ jobs:
   # Flat `background` steps rather than a `parallel:` group: a group nests its
   # steps, which hides their `run:` lines from the tests that read this file,
   # and it has no way to say "the suite waits for the build".
+  # On ARM since 2026-12-26: the build, the suite and the workerd lane together
+  # took a median 40 s there (38 to 54) against 54 s on ubuntu-latest (50 to
+  # 74), 5 runs each. Workers Builds ships from x64, and the served manifest came out
+  # byte-identical on both; tools/check-served.ts compares it with production
+  # after each release.
   validate:
     name: validate
-    runs-on: ubuntu-latest
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',validate,') }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
 
     steps:
@@ -94,32 +145,19 @@ jobs:
         with:
           fetch-depth: 2
 
-      # wrangler and the route oracle run under node (gotcha 38). It overlaps
-      # bun's install; its PATH change lands at the wait below. Bun stays in
-      # the foreground because its composite action puts bun on PATH in one
-      # inner step and calls it in the next.
+      # cf's two measurements run under node on main pushes (gotcha 38); pull
+      # requests skip setup-node and run perf-budget's dry-run under bun instead.
       - name: Set up Node.js
-        id: node
+        if: github.event_name != 'pull_request'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        background: true
         with:
           node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
 
-      - name: Wait for Node.js
-        wait: node
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      # Every project that names wrangler must name the root pin and resolve the
-      # root install. Back in CI after one day out: #994 reached main still
-      # naming f96458c after #991 had moved the root to 3bdcd0d, and the job
-      # stayed green. Offline, and about 0.1s, so it runs right after install.
-      - name: Check every project uses the root wrangler
-        run: bun run check-wrangler
 
       # `lint` and `typecheck` both open with this generator, and on a fresh
       # checkout it writes config/.generated/ and deletes, then rewrites,
@@ -162,6 +200,8 @@ jobs:
       # which calls no cargo or rustc. Every reader of .build/ waits for it.
       - name: Build, with the performance budget
         id: build
+        env:
+          PERF_BUDGET_BUN_ONLY: ${{ github.event_name == 'pull_request' && '1' || '' }}
         run: bun run perf-budget
         background: true
 
@@ -200,7 +240,7 @@ jobs:
           set -euo pipefail
           pkg=$(realpath node_modules/timbrado)
           echo "target=$pkg/target" >> "$GITHUB_OUTPUT"
-          echo "key=timbrado-engine-${RUNNER_OS}-$( { rustc -V; basename "$(dirname "$(dirname "$pkg")")"; cat "$pkg/Cargo.lock"; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "key=timbrado-engine-${RUNNER_OS}-${RUNNER_ARCH}-$( { rustc -V; basename "$(dirname "$(dirname "$pkg")")"; cat "$pkg/Cargo.lock"; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore timbrado's engine
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -221,7 +261,7 @@ jobs:
       # the dependencies, and cargo's fingerprint rebuilds the crate itself.
       - name: Key photo-metrics' build cache
         id: metrics
-        run: echo "key=photo-metrics-${RUNNER_OS}-$( { rustc -V; cat tools/photos/photo-metrics/Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "key=photo-metrics-${RUNNER_OS}-${RUNNER_ARCH}-$( { rustc -V; cat tools/photos/photo-metrics/Cargo.lock; } | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore photo-metrics' build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -285,6 +325,15 @@ jobs:
         run: bun run typecheck
         background: true
 
+      # lens-reader is outside the workspace, so the root typecheck and suite
+      # skip it. Until 2026-12-26 nothing here ran either one, and #1586 shipped
+      # a `ratelimit-policy: "undefined"` that its typecheck reports.
+      - name: Typecheck and test the Reader Worker
+        id: reader
+        working-directory: lens-reader
+        run: bun install --frozen-lockfile && bun run typecheck && bun run test
+        background: true
+
       - name: Wait for timbrado's engine
         wait: engine
 
@@ -336,23 +385,17 @@ jobs:
       - name: Wait for every background check
         wait-all:
 
-  # Gated, from 2026-10-09: CPU per request on a fresh isolate, route by route,
-  # scaled by the runner's CPU model to an EPYC 7763 and read against each
-  # route's ceiling in config/cpu-budget.json (tools/cpu-sweep.ts). A route over
-  # its ceiling fails this JOB, with an annotation naming it, and
-  # continue-on-error keeps the RUN green: promote-production releases only a
-  # run whose conclusion is success, and a CPU regression must never hold up a
-  # release. It isn't a required check either; that would be a ruleset change
-  # (config/infra.json, then infra:apply). On a CPU model the budget has no
-  # factor for, or a run too noisy to read, it judges nothing and leaves a
-  # warning. It writes only .build/cpu-sweep.json and appends its table to the
-  # job summary. Its OWN job because a CPU report inside validate held the
-  # required check up: validate ran 50 to 63 s before one, 116 s with
-  # tools/route-cpu.ts as a background step (2026-10-08), and 83 to 86 s with
-  # this sweep there (2026-10-09). It builds its own bundle through
-  # perf-budget, the same dry-run validate measures.
+  # Gated on bare workerd since 2026-12-27 (was V8-in-node tools/cpu-sweep.ts):
+  # cold-isolate CPU per request on real workerd, scaled by CPU model to an
+  # EPYC 7763 against config/cpu-budget-workerd.json (fit from 114 conclusive
+  # main runs). A route over its ceiling fails this JOB, with an annotation
+  # naming it, and continue-on-error keeps the RUN green so promote-production
+  # is never blocked by a CPU regression. Needs no Node setup or perf-budget
+  # dry-run — just `bun run build` and bare workerd.
   cpu-sweep:
     name: CPU per route
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',cpu-sweep,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -360,43 +403,54 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
       - name: Set up bun
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build the dry-run bundle
-        run: bun run perf-budget
+      - name: Build the Worker bundle
+        run: bun run build
 
-      - name: Check CPU per route
-        run: node tools/cpu-sweep.ts --gate --markdown
+      - name: Check CPU per route in workerd
+        run: bun tools/cpu-sweep-workerd.ts --gate --markdown
+
+      - name: Upload the workerd CPU readings
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cpu-sweep-workerd
+          path: .build/cpu-sweep-workerd.json
+          if-no-files-found: warn
 
   # Plants the defect each guard exists to catch (tools/lib/controls.ts) and
   # fails if a guard passes anyway. validate proves the guards pass on a good
   # tree; this proves they can still fail. Its own runner because it plants in
   # place (CI=true; the checkout is private) and validate's background steps
   # read the same tree, and continue-on-error because a blind guard is a
-  # finding about the checks, never a reason to hold up a release. A push
-  # splits it across two runners, because promote-production waits for the
-  # whole run and this was its longest job (460 s on 2026-12-07). A pull
-  # request keeps one runner and plants only the controls its diff reaches
-  # (reached() in tools/lib/controls.ts), since nothing required waits on it
-  # and the push after merge plants every one.
+  # finding about the checks, never a reason to hold up a release. It splits
+  # across two runners: on a push because promote-production waits for the
+  # whole run and this was its longest job (460 s on 2026-12-07), and on a
+  # pull request because a wide diff outgrew one (the matrix says by how
+  # much). A pull request plants only the controls its diff reaches
+  # (reached() in tools/lib/controls.ts), and the push after merge plants
+  # every one.
   controls:
-    name: controls${{ matrix.shard != '1/1' && format(' ({0})', matrix.shard) || '' }}
+    name: controls (${{ matrix.shard }})
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',controls,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'push' && '["1/2", "2/2"]' || '["1/1"]') }}
+        # Pull requests shard too: a diff that reached 90 checks spent 528 s on
+        # baselines alone and hit the 15-minute limit twice on one runner
+        # (#2344, 2026-12-19). Four since 2026-12-26: the two shards of a push
+        # were the last jobs to finish, at 477 and 547 s.
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       # Depth 2: a pull request checks out its merge commit, whose first
       # parent is the base tip, so `HEAD^1` diffs exactly what the PR changes.
@@ -405,25 +459,35 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-
       - name: Set up bun
         uses: ./.github/actions/setup-bun
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # The paint-diff and minify-diff controls launch the chromium-headless-shell
+      # Most pull requests plant nothing that opens a browser, and installing
+      # WebKit alone was 27 s of a 44 s shard (medians of 55 runs a shard,
+      # 2026-12-17 to 12-26). browsersFor in tools/lib/controls.ts names what
+      # this shard's controls launch.
+      - name: Name the browsers this shard launches
+        id: browsers
+        env:
+          PICK: ${{ github.event_name == 'pull_request' && '--changed=HEAD^1' || '' }}
+        run: |
+          set -euo pipefail
+          needed=$(bun tools/controls.ts --browsers --shard=${{ matrix.shard }} $PICK)
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+
+      # The minify-diff controls launch the chromium-headless-shell
       # playwright-core pins (diffChannel in tools/lib/browser-channel.ts).
       - name: Install the headless shell
+        if: contains(steps.browsers.outputs.needed, 'chromium-headless-shell')
         run: bun x playwright-core install chromium-headless-shell
 
       # access-select-as-wide-as-its-option reads /access in WebKit, where a
       # select is as wide as its longest option and Chrome's is not (gotcha 109).
       - name: Install WebKit
+        if: contains(steps.browsers.outputs.needed, 'webkit')
         run: bun node_modules/playwright-core/cli.js install --with-deps webkit
 
       # The route-handler controls run the suite narrowed the way validate
@@ -458,6 +522,8 @@ jobs:
   # pinned playwright-core, so its build moves only when that pin does.
   browser-check:
     name: browser check (${{ matrix.viewport }}${{ matrix.engine == 'webkit' && ', WebKit' || '' }})
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',browser-check,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -476,11 +542,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
@@ -511,10 +572,18 @@ jobs:
   # install) and continue-on-error on the same terms: a dead button is a
   # finding to fix, never a reason to hold up a release.
   act-check:
-    name: act check
+    name: act check (${{ matrix.shard }})
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',act-check,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
+    # Three shards since 2026-12-26, when a push read its 76 pages in one 274 s
+    # job. The split weighs each page by the controls its document serves.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       # Depth 2 for HEAD^1, as in browser-check.
       - name: Check out source
@@ -522,11 +591,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun
@@ -541,7 +605,7 @@ jobs:
       - name: Operate the controls
         env:
           PICK: ${{ github.event_name == 'pull_request' && '--changed HEAD^1 --sample 5' || '' }}
-        run: bun run act:check -- $PICK
+        run: bun run act:check -- --shard ${{ matrix.shard }} $PICK
 
   # The route oracle's `remote` rows (production R2 and KV content, the
   # signing secret) against the preview URL Workers Builds mints for the pull
@@ -562,7 +626,8 @@ jobs:
   # its first three runs spent waiting for Workers Builds.
   routes-remote:
     name: routes remote
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',routes-remote,') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -576,11 +641,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
 
       - name: Set up bun
         uses: ./.github/actions/setup-bun

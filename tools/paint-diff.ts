@@ -49,7 +49,6 @@ import type { Browser, BrowserContext } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -122,6 +121,11 @@ async function timeDocument(url: string): Promise<number> {
 }
 
 /** One cold load. FCP is the browser's own entry; CLS sums every shift until the settle ends, as browser:check does. TTFB is timed just before it. */
+declare global {
+  // Set by load()'s init script in the page, read back after the load settles.
+  var __paint: { cls: number; by: Map<string, number> } | undefined;
+}
+
 async function load(browser: Browser, side: Side, path: string): Promise<Load> {
   const ttfb = await timeDocument((side.doc ?? side.url) + path);
   const ctx = await browser.newContext({ viewport: VIEWPORT, isMobile: true, hasTouch: true, serviceWorkers: "block" });
@@ -134,7 +138,7 @@ async function load(browser: Browser, side: Side, path: string): Promise<Load> {
     await cdp.send("Network.emulateNetworkConditions", LINK);
     await page.addInitScript(() => {
       const seen = { cls: 0, by: new Map<string, number>() };
-      Object.assign(globalThis, { __paint: seen });
+      globalThis.__paint = seen;
       // A shift's sources are the elements that moved, largest first. The build
       // renames classes (gotcha 113), so an element is named by its tag, id and
       // opening text, which survive the rename; an image by its alt or file name.
@@ -145,20 +149,30 @@ async function load(browser: Browser, side: Side, path: string): Promise<Load> {
         const text = words.replace(/\s+/g, " ").trim().slice(0, 32).trim();
         return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${text ? ` "${text}"` : ""}`;
       };
+      // A layout-shift entry's value and sources are LayoutShift fields the DOM
+      // typings don't declare, so they are read off the entry by name.
+      const firstMoved = (entry: PerformanceEntry): Node | null => {
+        const sources: unknown = Reflect.get(entry, "sources");
+        const first: unknown = Array.isArray(sources) ? sources[0] : undefined;
+        const node: unknown = first instanceof Object ? Reflect.get(first, "node") : null;
+        return node instanceof Node ? node : null;
+      };
       new PerformanceObserver((list) => {
         // No hadRecentInput skip: this sends no input, and under isMobile
         // Chrome flags every shift as following input (gotcha 102).
-        for (const entry of list.getEntries() as (PerformanceEntry & { value: number; sources: { node: Node | null }[] })[]) {
-          seen.cls += entry.value;
-          const label = name(entry.sources[0]?.node ?? null);
-          if (label && entry.value > 0) seen.by.set(label, (seen.by.get(label) ?? 0) + entry.value);
+        for (const entry of list.getEntries()) {
+          const value = Number(Reflect.get(entry, "value"));
+          seen.cls += value;
+          const label = name(firstMoved(entry));
+          if (label && value > 0) seen.by.set(label, (seen.by.get(label) ?? 0) + value);
         }
       }).observe({ type: "layout-shift", buffered: true });
     });
     const response = await page.goto(side.url + path, { waitUntil: "load", timeout: 45_000 });
     await page.waitForTimeout(SETTLE_MS);
     const { fcp, cls, shift } = await page.evaluate(() => {
-      const seen = (globalThis as unknown as { __paint: { cls: number; by: Map<string, number> } }).__paint;
+      const seen = globalThis.__paint;
+      if (!seen) throw new Error("paint-diff: the init script never installed __paint");
       const top = [...seen.by].sort((x, y) => y[1] - x[1])[0];
       return { fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? Number.NaN, cls: seen.cls, shift: top?.[0] ?? "" };
     });
@@ -253,7 +267,10 @@ async function controls(browser: Browser, head: string): Promise<{ blind: string
   await new Promise<void>((done) => {
     proxy.listen(0, "127.0.0.1", done);
   });
-  const held = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+  const address = proxy.address();
+  if (address === null || !(address instanceof Object))
+    throw new Error(`paint-diff: the hold proxy is not listening on a TCP port (address ${JSON.stringify(address)})`);
+  const held = `http://127.0.0.1:${address.port}`;
   const cases: [string, Plant | undefined, string | undefined, Metric[] | null][] = [
     ["nothing planted", undefined, undefined, null],
     [`every stylesheet held ${PLANT_CSS_MS} ms`, holdCss, undefined, ["fcp"]],

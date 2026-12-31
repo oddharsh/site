@@ -20,7 +20,7 @@ import { html } from "./html.ts";
 import { forMethod, namesHtml, wantsJson } from "./http.ts";
 import { API_CALL_PATH } from "./not-found.ts";
 
-export function serverError(request: Request): Response {
+export async function serverError(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const ray = request.headers.get("cf-ray") || "";
   const head = request.method === "HEAD";
@@ -42,7 +42,7 @@ export function serverError(request: Request): Response {
   }
 
   if (namesHtml(request)) {
-    const page = lunaPage({
+    const page = await lunaPage({
       title: "The page cannot be displayed",
       path: url.pathname,
       robots: "noindex",

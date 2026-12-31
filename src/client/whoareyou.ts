@@ -28,7 +28,7 @@ const asNumber = (value: unknown): number | null => (typeof value === "number" &
 const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   /* oxlint-disable-next-line no-restricted-syntax -- browser-side boundary parser for RDAP JSON */
-  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : null;
 const records = (value: unknown) =>
   asList(value).flatMap((item) => {
     const record = asRecord(item);

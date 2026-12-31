@@ -146,7 +146,7 @@ ${spec.messages.map((m) => renderMsg(m, c)).join("\n\n")}
 </div>
 
 ${demoJs}${understanding}${askScript}
-<script src="/nav.js" defer></script>
+<script type="module" src="/nav.js"></script>
 <!-- axp:shell -->${DESKTOP_CHROME}<!-- /axp:shell -->
 </body>
 </html>

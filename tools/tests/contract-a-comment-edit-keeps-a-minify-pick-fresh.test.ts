@@ -5,7 +5,7 @@
 // comment line in an empty catch and a rewrapped expression don't; a changed
 // token, a line break that moves a semicolon, and a comment an engine reads
 // do. The differential below checks the claim behind the key on the build's
-// own twins: an edit that keeps the digest keeps every site pipeline's bytes.
+// own twins: an edit that keeps the digest keeps a site pipeline's bytes.
 import { existsSync, readFileSync } from "node:fs";
 import { tokenizer } from "acorn";
 import { assert, test } from "./contract-shared.ts";
@@ -22,7 +22,7 @@ const BASE = `function bump(count) {
 bump(1);
 `;
 
-const versions = { oxc: "1", bun: "1", swc: "1", terser: "1" };
+const versions = { oxc: "1", bun: "1", swc: "1", terser: "1", shave: "1" };
 const pick: Pick = { pipeline: "oxc", code_sha256: codeDigest(BASE), engines: { oxc: "1" }, renames: [], module: false, brotli_oxc: 0, brotli_pick: 0 };
 const kindOf = (source: string) => freshness(pick, source, versions, false).kind;
 
@@ -35,11 +35,18 @@ test("a comment or whitespace edit keeps a pick fresh", () => {
   );
   assert.equal(kindOf(`/** Bumps the stored count. */\n${BASE}`), "fresh");
   assert.equal(kindOf(BASE.replace("return count + 1;", "return count +\n    1;")), "fresh");
+  // amaro 2.0 leaves `;` where a top-level `import type` or `export interface`
+  // was erased; an empty statement inside a statement list is a minifier no-op.
+  assert.equal(kindOf(`;\n${BASE}`), "fresh", "a top-level erased semicolon staled the pick");
+  assert.equal(kindOf(BASE.replace("return count + 1;", ";\n  return count + 1;")), "fresh", "a block-level erased semicolon staled the pick");
 });
 
 test("a code edit, a semicolon-moving line break, or a comment an engine reads stales it", () => {
   const stale = { kind: "stale", reason: "the code changed" };
   assert.deepEqual(freshness(pick, BASE.replace("count + 1", "count + 2"), versions, false), stale);
+  // Load-bearing empty bodies and directive-breaking semicolons still count as code.
+  assert.notEqual(codeDigest("if (a) {}"), codeDigest("if (a);"), "a load-bearing empty body must not collapse");
+  assert.notEqual(codeDigest('"use strict";\nbump(1);'), codeDigest(';\n"use strict";\nbump(1);'), "a semicolon before a directive changes strictness");
   // ASI: `return` followed by a line break returns undefined.
   assert.deepEqual(freshness(pick, BASE.replace("return count", "return\n    count"), versions, false), stale);
   // All 5 site pipelines drop this call once it is marked pure (checked 2026-12-01).
@@ -57,7 +64,7 @@ test("a pick made as a script is stale once its row becomes a module, and the re
 
 const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(minifyInput("nav.js")) && "needs a build";
 
-test("on every built twin, a seeded comment edit keeps the digest and every pipeline's bytes", { skip: needs }, async () => {
+test("on every built twin, a seeded comment edit keeps the digest and its pipeline's bytes", { skip: needs }, async () => {
   const { runPipeline } = await import("spokeshave");
   // Template parts and the gaps beside them are string bytes, not gaps between tokens.
   const TEMPLATE = new Set(["template", "`", "${", "invalidTemplate"]);
@@ -67,27 +74,36 @@ test("on every built twin, a seeded comment edit keeps the digest and every pipe
   let edits = 0;
   for (const row of minifiedScripts()) {
     const source = readFileSync(minifyInput(row.file), "utf8");
-    const gaps: number[] = [];
+    const gaps: { at: number; breaks: boolean }[] = [];
     let previous: { end: number; label: string } | null = null;
     try {
       for (const t of tokenizer(source, { ecmaVersion: "latest", sourceType: "module", allowHashBang: true })) {
-        if (previous && !TEMPLATE.has(previous.label) && !TEMPLATE.has(t.type.label) && t.type.label !== "eof") gaps.push(previous.end);
+        if (previous && !TEMPLATE.has(previous.label) && !TEMPLATE.has(t.type.label) && t.type.label !== "eof") {
+          gaps.push({ at: previous.end, breaks: source.slice(previous.end, t.start).includes("\n") });
+        }
         previous = { end: t.end, label: t.type.label };
       }
     } catch {
       continue; // a classic-only script; the module twins and the rest still run
     }
     const options = { filename: row.file, kind: row.module ? "module" : "script", toplevel: row.module } as const;
-    const at = gaps[next(gaps.length)];
-    const edited = source.slice(0, at) + COMMENTS[next(COMMENTS.length)] + source.slice(at);
+    // A comment holding a line break goes only where a break already is: the
+    // grammar forbids one before `=>` or after `return`, so anywhere else it
+    // makes a different program. Seed 1 put one before `=>` on 2026-12-19.
+    const comment = COMMENTS[next(COMMENTS.length)];
+    const eligible = comment.includes("\n") ? gaps.filter((gap) => gap.breaks) : gaps;
+    assert.ok(eligible.length > 0, `${row.file}: no gap takes ${JSON.stringify(comment)}`);
+    const { at } = eligible[next(eligible.length)];
+    const edited = source.slice(0, at) + comment + source.slice(at);
     assert.equal(codeDigest(edited), codeDigest(source), `${row.file}: a comment at ${at} changed the digest`);
-    for (const pipeline of SITE_PIPELINES) {
-      assert.equal(
-        await runPipeline(pipeline, edited, options),
-        await runPipeline(pipeline, source, options),
-        `${row.file}: ${pipeline.join(">")} output moved on a comment at ${at}`,
-      );
-    }
+    // One pipeline a twin, in turn. The claim is about each engine, so every
+    // engine meets several twins; all five on each took 11.8 s of CI CPU.
+    const pipeline = SITE_PIPELINES[edits % SITE_PIPELINES.length];
+    assert.equal(
+      await runPipeline(pipeline, edited, options),
+      await runPipeline(pipeline, source, options),
+      `${row.file}: ${pipeline.join(">")} output moved on a comment at ${at}`,
+    );
     edits++;
   }
   // Count what ran, so a tokenizer that refuses every twin can't pass on nothing.

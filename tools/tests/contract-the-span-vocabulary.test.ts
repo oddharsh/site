@@ -97,19 +97,13 @@ test("every declared span name is actually opened somewhere", () => {
   );
 });
 
-test("the coffee module's spans are in the registry", () => {
-  // cal opens its spans through lib/trace.ts, so the compiler checks the names
-  // too. This stays as the floor: if cal ever stops opening spans it fails
-  // loudly instead of passing over an empty scan.
+test("the coffee module still opens spans for the registry test to read", () => {
+  // The registry test above reads cal/src too. This is the floor under it: if
+  // cal ever stops opening spans, that scan would pass over nothing.
   const calNames: any[] = [];
   for (const file of walk("cal/src")) {
     const src = readFileSync(file, "utf8");
     for (const m of src.matchAll(/\bspan\(\s*"([^"]+)"/g)) calNames.push(m[1]);
   }
   assert.ok(calNames.length >= 3, `cal/src opens ${calNames.length} spans — expected at least 3`);
-
-  const names = declared();
-  for (const n of calNames) {
-    assert.ok(names.has(n), `cal/src opens span "${n}", which ${REGISTRY} does not declare`);
-  }
 });

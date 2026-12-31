@@ -86,6 +86,10 @@ const UNCONTROLLED: ReadonlyMap<number, string> = new Map([
   [137, "backlog"],
   [138, "backlog"],
   [139, "backlog"],
+  [
+    143,
+    "the trap is a busy CI runner, which no clone can plant; shift-reading-skips-recent-input and round-trip-output-loses-its-reserved-height go BLIND under one when it comes back",
+  ],
 ]);
 
 /** What keeps the entries, the controls and the ledger from agreeing, one line per problem. */

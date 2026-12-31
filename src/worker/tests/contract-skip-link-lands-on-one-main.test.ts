@@ -70,7 +70,7 @@ test("/writing, each note and the missing-note page resolve #main once", async (
 test("the worker scaffolds resolve #main once", async () => {
   const cal = { HOST_NAME: "aadhar.sh", HOST_PUBLIC_URL: "https://aadhar.sh", BASE_PATH: "/coffee" };
   const pages = [
-    ["lunaPage", await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") }).text()],
+    ["lunaPage", await (await lunaPage({ title: "t", body: unsafeHtml("<p>x</p>") })).text()],
     ["/serendipity", await renderSerendipityPage().text()],
     ["/serendipity/mcp-info", await renderMcpInfoPage().text()],
     ["/coffee", bookingPage(cal)],

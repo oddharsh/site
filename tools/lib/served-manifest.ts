@@ -22,7 +22,7 @@
 // Pure and node-safe: fetch is injected, nothing reads repo globals, so it can
 // leave this repository the way timbrado and halflight did.
 
-import { createHash } from "node:crypto";
+import { createHash, hash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 
@@ -66,8 +66,7 @@ export function parseAssetsIgnore(text: string): (rel: string) => boolean {
     // Split on the one wildcard first, then escape EVERY regex metacharacter in
     // the literal pieces, so the escape is complete on its own rather than
     // leaning on the syntax guard above to keep a backslash out.
-    const literal = (s: string) => s.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
-    const parts = body.split("/").map((seg) => new RegExp(`^${seg.split("*").map(literal).join("[^/]*")}$`));
+    const parts = body.split("/").map((seg) => new RegExp(`^${seg.split("*").map(RegExp.escape).join("[^/]*")}$`));
     return (rel: string) => {
       const segs = rel.split("/");
       const starts = anchored || parts.length > 1 ? [0] : segs.map((_, i) => i);
@@ -101,7 +100,7 @@ export function canonicalUrl(rel: string): string {
 
 // ── making one ───────────────────────────────────────────────────────────────
 
-export const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+export const sha256 = (bytes: Uint8Array): string => hash("sha256", bytes, "hex");
 
 function walk(root: string, dir = root, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -232,7 +231,7 @@ export async function checkOrigin(manifest: ServedManifest, opts: CheckOptions):
         return { url, verdict: "agent-metadata" };
       return { url, verdict: "mismatch", detail: `${body.length} B, ${r.headers.get("content-type") ?? "no type"}` };
     } catch (e) {
-      return { url, verdict: "error", detail: (e as Error).message };
+      return { url, verdict: "error", detail: e instanceof Error ? e.message : String(e) };
     }
   };
   const lanes = Array.from({ length: Math.max(1, opts.concurrency ?? 8) }, async () => {

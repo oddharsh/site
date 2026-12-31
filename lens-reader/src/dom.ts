@@ -197,7 +197,7 @@ class Node {
    *  of the mutation paths below changes childNodes; rebuilding it on every
    *  access spent a fifth of the real-world corpus sweep for no new answer. */
   get children(): Element[] {
-    return (this.elementChildren ||= this.childNodes.filter((n) => n.nodeType === ELEMENT_NODE) as Element[]);
+    return (this.elementChildren ||= this.childNodes.filter((n) => n instanceof Element));
   }
   get firstElementChild(): Element | null {
     return this.children[0] || null;
@@ -221,10 +221,12 @@ class Node {
     return this.#siblingAt(-1, false);
   }
   get nextElementSibling(): Element | null {
-    return this.#siblingAt(1, true) as Element | null;
+    const n = this.#siblingAt(1, true);
+    return n instanceof Element ? n : null;
   }
   get previousElementSibling(): Element | null {
-    return this.#siblingAt(-1, true) as Element | null;
+    const n = this.#siblingAt(-1, true);
+    return n instanceof Element ? n : null;
   }
 
   appendChild(child) {
@@ -284,7 +286,7 @@ class Node {
     if (this.cachedText !== null) return this.cachedText;
     let out = "";
     for (const n of this.childNodes) {
-      if (n.nodeType === TEXT_NODE) out += (n as Text).data;
+      if (n instanceof Text) out += n.data;
       else if (n.nodeType === ELEMENT_NODE) out += n.textContent;
     }
     return (this.cachedText = out);
@@ -580,7 +582,8 @@ class Document extends Node {
     // there or inserted there, and it throws when there is no documentElement.
     // So by the time this line runs the parent exists.
     const head = this.head;
-    const root = head.parentNode as Element;
+    const root = head.parentNode;
+    if (!(root instanceof Element)) throw new Error("lens dom: <head> has no parent element, so <body> has nowhere to go");
     let next = head.nextElementSibling;
     if (!next || next.tagName !== "BODY") {
       next = this.createElement("body");

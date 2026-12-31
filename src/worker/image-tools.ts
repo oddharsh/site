@@ -122,8 +122,11 @@ function safeNumber(value, min, max, fallback) {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
 }
 
+// Own keys only, so "toString" or "constructor" is not a preset.
+const isPresetName = (name: string): name is keyof typeof PRESETS => Object.hasOwn(PRESETS, name);
+
 function transformOptions(args: ImageToolArgs = {}): TransformSpec | ImageFailure {
-  const presetKey = args.preset && args.preset in PRESETS ? (args.preset as keyof typeof PRESETS) : null;
+  const presetKey = args.preset && isPresetName(args.preset) ? args.preset : null;
   const preset: ImagePreset = presetKey ? PRESETS[presetKey] : {};
   const format = normalizeFormat(args.format || preset.format, "avif");
   if (!MIME_BY_FORMAT[format]) return { error: "format must be avif, webp, or jpeg" };
@@ -158,7 +161,7 @@ async function resolveImageInput(args: ImageToolArgs, env): Promise<ImageInput |
   const rawUrl = String(args.source_url || "").trim();
   if (!rawUrl) return { error: "provide image_data or source_url" };
   const target = validateLensTarget(rawUrl);
-  if (!target.ok) return { error: target.error };
+  if (!target.ok) return { error: target.error ?? "source_url is not allowed" };
   try {
     const signal = AbortSignal.timeout(8000);
     const followed = await fetchFollowingPublicRedirects(target.url, () => ({ method: "GET", signal }), validateLensTarget, 20); // Preserve native fetch's twenty-redirect allowance.
@@ -286,7 +289,7 @@ export async function imageCompare(args: ImageToolArgs, env) {
     operation: "compare",
     preset: args.preset || null,
     variants: variants.map(({ bytes, ...variant }) => variant),
-    recommendation: variants.slice().sort((a, b) => a.bytes.byteLength - b.bytes.byteLength)[0]?.format || null,
+    recommendation: variants.toSorted((a, b) => a.bytes.byteLength - b.bytes.byteLength)[0]?.format || null,
     note: "Size is measured exactly; visual quality is not scored by this tool.",
   };
   return mcpOutput(receipt, variants);
@@ -345,7 +348,7 @@ function publicPhoto(record, stem, hashes, alt, kind, tier) {
 export async function photoRecipe(args, env) {
   let stem = String(args.stem || "").trim();
   let kind = stem ? "stem" : null;
-  let tier = null;
+  let tier: string | null = null;
   let inputSha256: string | null = null;
   if (stem && !/^[A-Za-z0-9_-]{1,120}$/.test(stem)) return error("stem is not a published photo stem");
 
@@ -396,7 +399,7 @@ export async function photoRecipe(args, env) {
     if (match) {
       stem = match.stem;
       kind = match.kind;
-      tier = match.tier;
+      tier = match.tier ?? null;
     }
   }
   if (!stem || !metadata[stem]) return error("provide a published stem, archive URL, or exact bytes from a published thumbnail");

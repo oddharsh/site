@@ -32,7 +32,7 @@
 
 import { agentReadyFrame } from "./agent-ready.ts";
 import { unsafeHtml } from "./lib/html.ts";
-import { asScalarText } from "./lib/parse.ts";
+import { asList, asRecord, asScalarText, asText } from "./lib/parse.ts";
 import { ENCODE_CAP, encodeReadout, fetchImageBytes, parseAvif, parseJpeg, sniff } from "./encode.ts";
 import { probeRevalidation } from "./cache-lint.ts";
 import { readDoors } from "./lib/doors.ts";
@@ -293,12 +293,18 @@ const PANES = {
     return { posts, list: posts.map((p) => ({ id: p.slug, label: p.title || p.slug, meta: p.date || "" })) };
   },
   async reading(env, ctx, request) {
-    const payload = (await getCuriusCached(request, env, ctx).catch(() => null)) as {
-      links?: { title?: string; domain?: string; link?: string; created?: string; date?: string }[];
-      stale?: boolean;
-    } | null;
-    const links = Array.isArray(payload?.links) ? payload.links.slice(0, 200) : [];
-    return { links, stale: !!payload?.stale, list: links.map((l, i) => ({ id: String(i), label: l.title, meta: l.domain || "" })) };
+    const payload = asRecord(await getCuriusCached(request, env, ctx).catch(() => null));
+    const links = asList(payload?.links)
+      .slice(0, 200)
+      .flatMap((l): Record<string, unknown>[] => {
+        const link = asRecord(l);
+        return link ? [link] : [];
+      });
+    return {
+      links,
+      stale: !!payload?.stale,
+      list: links.map((l, i) => ({ id: String(i), label: asText(l.title) ?? undefined, meta: asText(l.domain) || "" })),
+    };
   },
   async listening(env, ctx) {
     const pid = await currentPlaylistId(env);

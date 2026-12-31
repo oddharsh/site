@@ -51,7 +51,10 @@ limiter refused this one, and the row printed UNREADABLE as it should.)
    wrangler login every `logs.*` dataset answers `403 Authorization error`,
    because no wrangler OAuth scope grants observability reads. `cf` has no
    GraphQL command, so invocations still read with `CLOUDFLARE_API_TOKEN` or
-   the wrangler login. CI's `site-ci-read` token has neither.
+   the wrangler login. CI's `site-ci-read` token has neither. Corrected
+   2026-12-18: the cf login's token reads GraphQL too, when sent with `fetch`
+   (36885 invocations over 3 days under either login), so observe:check now
+   needs only the cf login.
 4. **Analytics Engine and traces are healthy.** PERF_PROBE wrote 336 of the
    336 rows the :07/:37 cron should write in 7 days, and Traces holds 330
    `cron.home_probe` spans. Both had 4 in the last 2 hours, one per tick.
@@ -234,7 +237,7 @@ later, once CI holds a token that can read observability data.
    in the routine prompt that closes `Potential vulnerability scan` Issues
    without investigating would cover it.
 3. **Build the drill.** That means the route, `DRILL_TOKEN` (set with
-   `bun run wrangler:site versions secret put`, promoted only as
+   `bun run secret:version put`, promoted only as
    `docs/MAINTENANCE.md` "Rotate Cal's calendar or approval secret" allows), the routine's
    step 0, and `observe:drill`. The route ships through a normal PR and the
    release path. No drill runs before that PR merges and the owner says go.

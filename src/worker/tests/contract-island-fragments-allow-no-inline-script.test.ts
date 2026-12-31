@@ -54,7 +54,7 @@ test("real fragments hold nothing the policy would block", async () => {
   const { renderLedgerLines } = await import("../ledger.ts");
   const { renderReadingList } = await import("../reading.ts");
   const { renderTrackListHtml } = await import("../rn.ts");
-  const { renderWhoareyouValues } = await import("../whoareyou.ts");
+  const { readKeyExchange, renderWhoareyouValues } = await import("../whoareyou.ts");
   const hostile = {
     source: "https://evil.example/<script>alert(1)</script>",
     target: "https://aadhar.sh/writing/in-flux",
@@ -74,12 +74,12 @@ test("real fragments hold nothing the policy would block", async () => {
     "/ledger/lines.html": renderLedgerLines(PENDING, PENDING),
     "/reading/list.html": renderReadingList({ items: [] }, {}),
     "/rn/tracks.html": renderTrackListHtml({ tracks: [] }),
-    "/whoareyou/values.html": renderWhoareyouValues({}, "<script>ua()</script>"),
+    "/whoareyou/values.html": renderWhoareyouValues({ keyExchange: readKeyExchange("<script>kex()</script>") }, "<script>ua()</script>"),
   };
   for (const [name, fragment] of Object.entries(fragments)) {
     const body = typeof fragment === "string" ? fragment : fragment.html;
     assert.ok(body.length > 0, `${name} rendered something`);
     // [] means no inline script; null would mean a handler or javascript: URL
-    assert.deepEqual(inlineScriptHashes(body), [], `${name} carries script the policy would block`);
+    assert.deepEqual(await inlineScriptHashes(body), [], `${name} carries script the policy would block`);
   }
 });

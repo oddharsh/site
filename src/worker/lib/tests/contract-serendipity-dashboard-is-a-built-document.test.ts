@@ -245,8 +245,8 @@ test("event detail pages ship the same UTC time markup and client as the dashboa
   const body = await response.text();
   assert.equal(response.status, 200);
   assert.match(body, /<time data-event-time datetime="2026-10-03T01:00:00.000Z">Sat, Oct 3 · 1:00 AM UTC<\/time>/);
-  assert.match(body, /<script src="\/serendipity.js" defer><\/script>/);
-  assert.match(await renderSerendipityPage().text(), /<script src="\/serendipity.js" defer><\/script>/);
+  assert.match(body, /<script type="module" src="\/serendipity.js"><\/script>/);
+  assert.match(await renderSerendipityPage().text(), /<script type="module" src="\/serendipity.js"><\/script>/);
 });
 
 test("both contribution forms reject oversized and malformed bodies before writing", async () => {

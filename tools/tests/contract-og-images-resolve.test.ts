@@ -69,7 +69,7 @@ test("every og:image and twitter:image in an authored page is a file in public/"
     missing,
     [],
     `these pages hand a crawler a card image that does not exist:\n  ${missing.join("\n  ")}\n` +
-      "  Generate it (docs/MAINTENANCE.md, Regenerate the OG / Twitter cards) or fix the extension.",
+      "  Generate it (the og-cards skill, .claude/skills/og-cards/SKILL.md) or fix the extension.",
   );
 });
 

@@ -125,6 +125,7 @@ function browser({
   };
   runInNewContext(CLIENT, {
     document,
+    Element: ElementFixture,
     location,
     history,
     URL,

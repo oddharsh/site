@@ -139,6 +139,11 @@ export type LunaPageOptions = {
   /** A menu bar row under the caption, the way Explorer drew File, Edit, View.
    *  The caller supplies only menus it wires up; see renderPhotosPage. */
   menubar?: Html;
+  /** The element the first frame waits for (gotcha 136). A page that streams its
+   *  body names the last one it sends before the wait, and owes the reader a
+   *  layout the rest cannot move: see streamLensShell in lens.ts. The desktop
+   *  then comes before the window, or its taskbar would arrive with the rest. */
+  holdId?: string;
 };
 
 // lunaPage: the one place a worker-rendered page becomes a Luna window. Every
@@ -146,7 +151,7 @@ export type LunaPageOptions = {
 // hand-assemble: doctype, chrome CSS (xpChromeCss, once), title bar with the
 // path as its caption, caption controls, security posture, nav.js include.
 // When the window chrome changes, this function changes and every page follows.
-export function lunaPage({
+export async function lunaPage({
   title,
   path,
   width = 720,
@@ -197,6 +202,7 @@ export function lunaPage({
   closeLabel = closeTitle,
   scripts = EMPTY,
   menubar = EMPTY,
+  holdId,
 }: LunaPageOptions = {}) {
   const documentTitle = title || path || "aadhar.sh";
   const windowTitle = path || title || "aadhar.sh";
@@ -207,7 +213,7 @@ export function lunaPage({
   // Only for a page that takes indexing at all: a canonical on a noindex page
   // asks a crawler to index the URL the robots tag just told it to drop.
   const linkCanonical = route && !/\bnoindex\b/.test(robots) ? html`\n<link rel="canonical" href="https://aadhar.sh${route}">` : EMPTY;
-  const scriptHtml = html`${scripts}\n<script src="/nav.js" defer></script>`;
+  const scriptHtml = html`${scripts}\n<script type="module" src="/nav.js"></script>`;
   // Back/Forward ship in the HTML so the caption has its final geometry at first
   // paint (tools/photos/gen-desktop-partial.ts, HISTNAV_HTML, says what
   // injecting it cost).
@@ -244,17 +250,17 @@ ${unsafeHtml(xpChromeCss())}
 ${unsafeHtml(css || "")}
 </style>
 <link rel="stylesheet" href="/luna.css">
-<link rel="expect" href="#axp-icons" blocking="render">
+<link rel="expect" href="#${holdId ?? "axp-icons"}" blocking="render">
 </head>
 <body>
-${unsafeHtml(DESKTOP_TOP)}
+${unsafeHtml(DESKTOP_TOP + (holdId ? DESKTOP_CHROME : ""))}
 <div class="window${windowClass ? " " + windowClass : ""}"${windowAttrs === EMPTY ? EMPTY : html` ${windowAttrs}`}>
   ${titleBar({ caption: windowTitle, titleClass, histnav, closeHref, closeTitle, closeLabel })}${menubar}${addressHtml}
   ${paneHtml}<main id="main" class="content${contentClass ? " " + contentClass : ""}">
 ${body}
   </main>
 </div>
-${unsafeHtml(DESKTOP_CHROME)}
+${unsafeHtml(holdId ? "" : DESKTOP_CHROME)}
 ${scriptHtml}
 </body>
 </html>`;
@@ -273,7 +279,7 @@ ${scriptHtml}
     // replays these as a 103). a caller's own `link` in headers still wins.
     "link": SHELL_PRELOAD_LINK,
   };
-  const policy = inlineScriptPolicy(bytes);
+  const policy = await inlineScriptPolicy(bytes);
   if (policy) out["content-security-policy"] = policy;
   return new Response(bytes, { status, headers: { ...out, ...headers } });
 }

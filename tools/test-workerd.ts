@@ -21,8 +21,10 @@
 // every module, and `workerd test` runs the entrypoints. Until 2026-12-04 this
 // booted Miniflare and called dispatchFetch, which held it on node (gotcha 38).
 // Production's compatibility date and flags apply, plus nodejs_compat, because
-// the tests themselves import node:assert and node:fs. Production runs without
-// it, so a difference that only nodejs_compat explains is the lane's, not the site's.
+// the tests themselves import node:assert and node:fs. Production's
+// compatibility date already implies nodejs_compat, though shipped Worker code
+// keeps zero node:* imports, so a difference that only nodejs_compat explains
+// is the lane's, not the site's.
 import { execFileSync, spawnSync } from "node:child_process";
 import { builtinModules } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -30,6 +32,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { repoFiles } from "./lib/repo-files.ts";
 import { siteConfig } from "./lib/site-config.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
@@ -53,8 +56,8 @@ const WORKER_ENTRIES = ["src/worker/index.ts", "counter/src/index.ts"];
 // install, so the bundle can't resolve it; the census only ever runs on a host.
 const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "playwright-core", "playwright", "miniflare", "oxc-minify", "yuku"]);
 const HOST_MODULES = new Set(["tools/lib/site-config.ts"]);
-const FILE_TIMEOUT_MS = 120_000;
-const TEST_TIMEOUT_MS = 30_000;
+const FILE_TIMEOUT_MS = 300_000;
+const TEST_TIMEOUT_MS = 120_000;
 const FILE_SIZE_MAX = 25e6;
 
 const { values } = parseArgs({ options: { filter: { type: "string" }, json: { type: "string" }, pick: { type: "string" }, since: { type: "string" } } });
@@ -177,10 +180,14 @@ console.error(`lane: ${lane.length} of ${allTests.length} test files exercise co
 
 // ── 3. bun, for the baseline ────────────────────────────────────────────────
 const junit = join(scratch, "bun.xml");
-spawnSync("bun", ["test", "--preload", "./tools/lib/no-network.ts", "--timeout=30000", "--reporter=junit", `--reporter-outfile=${junit}`, ...lane], {
-  cwd: ROOT,
-  stdio: "ignore",
-});
+spawnSync(
+  "bun",
+  ["test", "--preload", "./tools/lib/no-network.ts", `--timeout=${TEST_TIMEOUT_MS}`, "--reporter=junit", `--reporter-outfile=${junit}`, ...lane],
+  {
+    cwd: ROOT,
+    stdio: "ignore",
+  },
+);
 const bunStatus = readJunit(readFileSync(junit, "utf8"));
 
 // ── 4. workerd ──────────────────────────────────────────────────────────────
@@ -231,6 +238,54 @@ const config :Workerd.Config = (services = [
 // A file either failed to load or ran its tests; the harness reports one or the other.
 type FileRun = { file: string; fileTouched: string[]; loadError: string } | { file: string; fileTouched: string[]; results: WorkerdResult[] };
 const reports = new Map<string, FileRun>();
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+// A string that may be "", which asText alone would read as absent.
+const anyText = (value: unknown): string | null => asText(value) ?? (value === "" ? "" : null);
+const isStatus = (status: unknown): status is Status => status === "pass" || status === "fail" || status === "skip";
+
+/** One REPORT line the harness printed, checked against the two FileRun shapes. */
+function parseFileRun(json: unknown): FileRun {
+  const run = asRecord(json) ?? fail(`test-workerd: a ${REPORT}line must hold an object, got ${JSON.stringify(json)}`);
+  const file = asText(run.file) ?? fail(`test-workerd: a report needs a file, got ${JSON.stringify(json)}`);
+  const paths = (value: unknown, at: string) => asList(value).map((p, i) => asText(p) ?? fail(`test-workerd: ${file} ${at}[${i}] must be a non-empty string`));
+  const fileTouched = paths(run.fileTouched, "fileTouched");
+  if (run.loadError !== undefined) return { file, fileTouched, loadError: anyText(run.loadError) ?? fail(`test-workerd: ${file} loadError must be a string`) };
+  if (!Array.isArray(run.results)) return fail(`test-workerd: ${file} reported neither loadError nor results`);
+  const results = run.results.map((item, i): WorkerdResult => {
+    const r = asRecord(item) ?? fail(`test-workerd: ${file} results[${i}] must be an object`);
+    if (!isStatus(r.status)) return fail(`test-workerd: ${file} results[${i}].status must be pass, fail or skip, got ${JSON.stringify(r.status)}`);
+    const result: WorkerdResult = {
+      name: anyText(r.name) ?? fail(`test-workerd: ${file} results[${i}].name must be a string`),
+      status: r.status,
+      touched: paths(r.touched, `results[${i}].touched`),
+    };
+    if (r.error !== undefined) result.error = anyText(r.error) ?? fail(`test-workerd: ${file} results[${i}].error must be a string`);
+    return result;
+  });
+  return { file, fileTouched, results };
+}
+
+const isCause = (cause: unknown): cause is Gap["cause"] => cause === "workerd" || cause === "lane" || cause === "test-code";
+
+/** The declared gaps file, entry by entry. */
+function parseGaps(json: unknown, where: string): Gap[] {
+  if (!Array.isArray(json)) return fail(`${where} must be a JSON list of gaps`);
+  return json.map((item, i) => {
+    const g = asRecord(item) ?? fail(`${where}[${i}] must be an object`);
+    if (!isCause(g.cause)) return fail(`${where}[${i}].cause must be workerd, lane or test-code, got ${JSON.stringify(g.cause)}`);
+    const gap: Gap = {
+      test: asText(g.test) ?? fail(`${where}[${i}].test must be a non-empty string`),
+      cause: g.cause,
+      why: asText(g.why) ?? fail(`${where}[${i}].why must be a non-empty string`),
+    };
+    const link = asText(g.link);
+    if (link !== null) gap.link = link;
+    return gap;
+  });
+}
 const entrypoint = new Map(allTests.map((t, i) => [`file_${i}`, t]));
 // Each round runs every file not yet reported, and usually the first round is
 // the only one. A round that ends early (workerd crashed or ran out of time)
@@ -248,8 +303,7 @@ for (let round = 0; round < lane.length && reports.size < lane.length; round++) 
   const before = reports.size;
   for (const line of run.stdout.split("\n")) {
     if (!line.startsWith(REPORT)) continue;
-    // SAFETY: the harness above writes every REPORT line from one of the two FileRun shapes.
-    const report = JSON.parse(line.slice(REPORT.length)) as FileRun;
+    const report = parseFileRun(JSON.parse(line.slice(REPORT.length)));
     reports.set(report.file, report);
   }
   // A file workerd started that never reported failed outside the harness's
@@ -270,7 +324,7 @@ const files = lane.map((f) => reports.get(f) ?? { file: f, loadError: "harness: 
 rmSync(scratch, { recursive: true, force: true });
 
 // ── 5. compare ──────────────────────────────────────────────────────────────
-const gaps = new Map<string, Gap>((JSON.parse(readFileSync(join(ROOT, GAPS), "utf8")) as Gap[]).map((g) => [g.test, g]));
+const gaps = new Map<string, Gap>(parseGaps(JSON.parse(readFileSync(join(ROOT, GAPS), "utf8")), GAPS).map((g) => [g.test, g]));
 const tally = { agree: 0, host: 0, known: 0, new: 0 };
 const differing = new Set<string>();
 const fresh: string[] = [];

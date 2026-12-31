@@ -8,8 +8,6 @@ function initWhenNear(id, fn, margin?: any) {
   observer.observe(target);
 }
 
-initWhenNear("demo-bpp", function(){var PX=400*266,body=document.getElementById('bpp-body');if(!body)return;var rows: {k: string; f: string; u: string; bytes?: number | null}[]=[{k:'PNG',f:'lossless',u:'/garage/enc/c-png.png'},{k:'JPEG',f:'baseline q82',u:'/garage/enc/c-sips82.jpg'},{k:'jpegli',f:'q82',u:'/garage/enc/c-jl82.jpg'},{k:'zenjpeg',f:'q84 · shipped',u:'/garage/enc/c-zc84.jpg'},{k:'WebP',f:'q80',u:'/garage/enc/c-wp80.webp'},{k:'AVIF',f:'q63',u:'/garage/enc/c-av63.avif'}];void Promise.all(rows.map(function(r){return fetch(r.u+'?v=2').then(function(x){return x.blob()}).then(function(b){r.bytes=b.size;return r}).catch(function(){r.bytes=null;return r})})).then(function(rs){var png=(rs[0].bytes)||1;var lossy=rs.slice(1).map(function(r){return r.bytes}).filter(function(n){return n!=null});var min=lossy.length?Math.min.apply(null,lossy):0;body.innerHTML=rs.map(function(r){if(r.bytes==null)return'';var kb=(r.bytes/1024).toFixed(1),bpp=(r.bytes/PX).toFixed(2),pct=Math.round(r.bytes/png*100);var w=(r.bytes===min)?' class="win"':'';return'<tr'+w+'><td><b>'+r.k+'</b> <span class="dim">'+r.f+'</span></td><td class="mono">'+kb+' KB</td><td class="mono">'+bpp+'</td><td class="mono">'+pct+'%</td></tr>'}).join('')})}, 100);
-
 // ── Demo: chroma subsampling (4:4:4 vs 4:2:2 vs 4:2:0) ────────────────
 // The eye resolves brightness (luma) far better than color (chroma), so codecs
 // store chroma at lower resolution. This renders a test card with fine LUMA
@@ -18,9 +16,9 @@ initWhenNear("demo-bpp", function(){var PX=400*266,body=document.getElementById(
 // The luma detail stays crisp at every mode; the chroma detail blurs, for a
 // large drop in stored samples that you can barely see.
 initWhenNear("csCanvas", function(){
-  var c = (document.getElementById('csCanvas') as HTMLCanvasElement | null); if (!c) return;
+  var c = document.querySelector<HTMLCanvasElement>('#csCanvas'); if (!c) return;
   var ctx = c.getContext('2d');
-  var sel = (document.getElementById('csMode') as HTMLSelectElement | null), info = document.getElementById('csInfo');
+  var sel = document.querySelector<HTMLSelectElement>('#csMode'), info = document.getElementById('csInfo');
   var W = c.width, H = c.height;
   // build the source test card once
   var src = ctx.createImageData(W, H), s = src.data;
@@ -68,12 +66,12 @@ initWhenNear("csCanvas", function(){
 // The dots are the camera's color samples; each cell is one tile pixel,
 // filled with the average of the samples inside it (nearest one when none).
 initWhenNear("crCanvas", function(){
-  var el = (document.getElementById('crCanvas') as HTMLCanvasElement | null); if (!el) return;
+  var el = document.querySelector<HTMLCanvasElement>('#crCanvas'); if (!el) return;
   var ctx2d = el.getContext('2d'); if (!ctx2d) return;
   // non-null aliases: var narrowing does not reach the render closure
   var c = (el), ctx = (ctx2d);
-  var rng = (document.getElementById('crScale') as HTMLInputElement | null);
-  var sel = (document.getElementById('crMode') as HTMLSelectElement | null);
+  var rng = document.querySelector<HTMLInputElement>('#crScale');
+  var sel = document.querySelector<HTMLSelectElement>('#crMode');
   var outF = document.getElementById('crF'), info = document.getElementById('crInfo');
   var COLS = 8, ROWS = 4, CELL = Math.floor(Math.min(c.width / COLS, c.height / ROWS));
   var X0 = Math.floor((c.width - COLS * CELL) / 2), Y0 = Math.floor((c.height - ROWS * CELL) / 2);
@@ -145,9 +143,6 @@ initWhenNear("crCanvas", function(){
   if (sel) sel.addEventListener("change", render);
   render();
 });
-
-// live byte sizes for the zoomed comparison grids
-['demo-fmtgrid','demo-encgrid','demo-chromagrid'].forEach(function(id){initWhenNear(id,function(){var root=document.getElementById(id),ns=root?root.querySelectorAll('[data-zsize]'):[];for(var i=0;i<ns.length;i++){(function(n){void fetch(n.getAttribute('data-zsize')).then(function(r){return r.blob();}).then(function(b){n.textContent=(b.size/1024).toFixed(1)+' KB';}).catch(function(){n.textContent='';});})(ns[i]);}})});
 
 // ── Demo: progressive JPEG, the same coefficients in a different order ──
 // Each pane holds a JPEG whose bytes are cut at the slider and closed with an

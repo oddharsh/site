@@ -32,8 +32,8 @@
 // A displayed mention should still be TRUE, the same reason /around re-crawls.
 import { fetchFollowingPublicRedirects, privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
 import { readResponseCapped } from "./lib/crawl.ts";
-import { commentEnd, inertElementEnd } from "./lib/inert-html.ts";
-import { cappedRequestBody, esc, extractMeta, extractTitle } from "./lib/http.ts";
+import { commentEnd, inertElementEnd, openersBefore } from "./lib/inert-html.ts";
+import { absoluteHttpUrl, cappedRequestBody, esc, extractMeta, extractTitle, httpUrl } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
 import { readPosts } from "./writing.ts";
 import { overBudget, rateLimitedHeaders } from "./lib/ratelimit.ts";
@@ -41,6 +41,7 @@ import { sign, verify } from "./lib/sign.ts";
 import { resendSend } from "../../cal/src/email.ts";
 import { WEBMENTION_PATHS, WEBMENTION_SECTIONS } from "./lib/site-manifest.ts";
 import type { Read } from "./lib/island.ts";
+import { dropRegions } from "./lib/text.ts";
 import { span } from "./lib/trace.ts";
 import { sortLine, sortMention, sortSubjectTag } from "./webmention-sort.ts";
 
@@ -62,12 +63,16 @@ const EXCERPT_MAX = 320;
 // carries the same DDL for anyone who prefers to apply it up front.
 const TABLE = "webmentions";
 // The status column's only values. pending -> approved and pending -> declined
-// are the only moves; the column has no CHECK constraint, so adding declined
-// needed no migration.
-type MentionStatus = "pending" | "approved" | "declined";
-let ensured = false;
+// are the host's moves; the column has no CHECK constraint, so adding declined
+// and retracted needed no migration. retracted is a tombstone: the sender's
+// page stopped linking here, and the row stays so a slower, older send of the
+// same pair can't write over it (received_at orders them; see processMention).
+type MentionStatus = "pending" | "approved" | "declined" | "retracted";
+// Keyed by binding: one isolate holds one D1, but bun test runs every file in
+// one process, each with its own database (issue 2333).
+const ensured = new WeakSet();
 async function ensureTable(db) {
-  if (ensured) return;
+  if (ensured.has(db)) return;
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS ${TABLE} (
@@ -86,14 +91,16 @@ async function ensureTable(db) {
     )`,
     )
     .run();
-  ensured = true;
+  ensured.add(db);
 }
+
+const ENCODER = new TextEncoder();
 
 // A mention is identified by (source, target), so a re-send updates the existing
 // row instead of minting a duplicate. Deterministic id keeps the signed
 // approve/decline links stable across re-sends of the same pair.
 async function mentionId(source, target) {
-  const data = new TextEncoder().encode(`${source}|${target}`);
+  const data = ENCODER.encode(`${source}|${target}`);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return new Uint8Array(digest).subarray(0, 12).toHex();
 }
@@ -169,7 +176,11 @@ export async function handleWebmention(request, env, ctx) {
   // Accepted: everything past here is slow (a third-party fetch, D1, email), and
   // the spec is explicit that verification may be async. The sender gets 202
   // immediately and never waits on my moderation.
-  const job = processMention(checked.url, origin + targetPath, request, env).catch((e: unknown) =>
+  // Stamped when the send arrives, not when its write lands: a sender sends
+  // after each edit, so a later arrival saw the page no earlier than an older
+  // one, while their fetches can finish in either order.
+  const seenAt = Date.now();
+  const job = processMention(checked.url, origin + targetPath, seenAt, request, env).catch((e: unknown) =>
     console.error("webmention processing failed", e instanceof Error && e.message ? e.message : e),
   );
   if (ctx?.waitUntil) ctx.waitUntil(job);
@@ -185,18 +196,18 @@ export async function handleWebmention(request, env, ctx) {
 }
 
 // verify → parse → store pending → email the host.
-async function processMention(source, target, request, env) {
+async function processMention(source, target, seenAt, request, env) {
   const fetched = await fetchSource(source);
 
   // Retraction path: the source is gone (410/404) or no longer links here.
   // Both mean the mention should stop being displayed, per the spec's
-  // update/delete semantics. Only touches an EXISTING row; a first-time send
-  // that fails verification simply never becomes a row.
+  // update/delete semantics. It leaves a tombstone, even for a pair never
+  // stored, because an older send of the same pair may still be fetching.
   // fetched.url, not `source`: relative and protocol-relative hrefs resolve
   // against where the document actually came FROM, which differs whenever the
   // source redirected.
   if (!fetched.ok || !linksTo(fetched.html, target, fetched.url)) {
-    await retract(env, source, target, fetched.ok ? "source no longer links here" : `source unreachable (${fetched.status})`);
+    await retract(env, source, target, seenAt, fetched.ok ? "source no longer links here" : `source unreachable (${fetched.status})`);
     return;
   }
 
@@ -212,30 +223,53 @@ async function processMention(source, target, request, env) {
   // A re-send of an already-approved mention refreshes its content but keeps it
   // approved — re-moderating an edit I already blessed would be busywork. A
   // declined one keeps its decline too, so a spammer who re-sends mails nobody.
+  // A retracted one is linked again, so it goes back to pending.
+  // The WHERE drops a send that arrived before the row's last write: its fetch
+  // may have finished late, but what it saw is older. No row comes back then.
   const row: { status: MentionStatus } | null = await db
     .prepare(
       `INSERT INTO ${TABLE} (id, source, target, kind, author, author_url, title, excerpt, status, received_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
      ON CONFLICT(source, target) DO UPDATE SET
        kind = excluded.kind, author = excluded.author, author_url = excluded.author_url,
-       title = excluded.title, excerpt = excluded.excerpt, received_at = excluded.received_at
+       title = excluded.title, excerpt = excluded.excerpt, received_at = excluded.received_at,
+       status = CASE ${TABLE}.status WHEN 'retracted' THEN 'pending' ELSE ${TABLE}.status END
+     WHERE excluded.received_at >= ${TABLE}.received_at
      RETURNING status`,
     )
-    .bind(id, source, target, parsed.kind, parsed.author, parsed.authorUrl, parsed.title, parsed.excerpt, Date.now())
+    .bind(id, source, target, parsed.kind, parsed.author, parsed.authorUrl, parsed.title, parsed.excerpt, seenAt)
     .first();
 
-  if (row?.status !== "pending") return; // already decided; no second email
+  if (row?.status !== "pending") return; // already decided, or a stale send; no email
 
   await emailHost(env, request, { id, source, target, ...parsed });
 }
 
-async function retract(env, source, target, why) {
+// A tombstone only has to outlive the sends that arrived before it, and a send's
+// fetch gives up after SOURCE_TIMEOUT_MS. Ten minutes covers that with room.
+const TOMBSTONE_TTL_MS = 10 * 60_000;
+
+async function retract(env, source, target, seenAt, why) {
   const db = env.SOCIAL_DB;
   if (!db) return;
   await ensureTable(db);
-  // A declined row stays: it's the record that keeps a re-send quiet.
-  const res = await db.prepare(`DELETE FROM ${TABLE} WHERE source = ? AND target = ? AND status != 'declined'`).bind(source, target).run();
+  // A declined row stays: it's the record that keeps a re-send quiet. Any other
+  // row becomes a tombstone, unless a newer send already wrote it.
+  const res = await db
+    .prepare(
+      `INSERT INTO ${TABLE} (id, source, target, status, received_at) VALUES (?, ?, ?, 'retracted', ?)
+     ON CONFLICT(source, target) DO UPDATE SET status = 'retracted', approved_at = NULL, received_at = excluded.received_at
+     WHERE ${TABLE}.status != 'declined' AND excluded.received_at >= ${TABLE}.received_at`,
+    )
+    .bind(await mentionId(source, target), source, target, seenAt)
+    .run();
   if (res?.meta?.changes) console.log(`webmention retracted (${why})`, source, "->", target);
+  // Retractions are also when old tombstones go: one older than
+  // TOMBSTONE_TTL_MS lasts until the next retraction of any pair.
+  await db
+    .prepare(`DELETE FROM ${TABLE} WHERE status = 'retracted' AND received_at < ?`)
+    .bind(seenAt - TOMBSTONE_TTL_MS)
+    .run();
 }
 
 // ── fetching the source ────────────────────────────────────────────────────
@@ -303,12 +337,13 @@ export function documentContent(html) {
   const s = String(html ?? "");
   let out = "";
   let at = 0;
+  const openers = openersBefore(s);
   INERT_OPEN.lastIndex = 0;
   for (let m = INERT_OPEN.exec(s); m; m = INERT_OPEN.exec(s)) {
     out += s.slice(at, m.index) + " ";
     const after = m.index + m[0].length;
     let end;
-    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase());
+    if (m[1]) end = inertElementEnd(s, after, m[1].toLowerCase(), openers);
     else if (m[0] === "<!--") end = commentEnd(s, m.index);
     else {
       const close = s.indexOf(">", after);
@@ -328,6 +363,11 @@ function canonicalForCompare(url) {
   return `${url.protocol}//${url.hostname.toLowerCase()}${url.pathname.replace(/\/$/, "")}`;
 }
 
+// An <a with no href matches too, with an empty group, and takes the rest of its
+// tag. Any later "<a" before the same ">" could match only what this one could,
+// and trying each took 817 ms on 64 KB of "<a " in Node 26 (2026-12-26).
+const ANCHOR_HREF = /<a\b(?:[^>]*\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)|[^>]*)/gi;
+
 // Does the source actually link to the target? Compare on href values so a bare
 // mention of the URL in prose doesn't count as a link — the spec wants a real
 // <a href>, and that distinction is the entire anti-forgery property.
@@ -342,8 +382,8 @@ export function linksTo(html, target, sourceUrl) {
   } catch {
     return false;
   }
-  for (const m of documentContent(html).matchAll(/<a\b[^>]*\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi)) {
-    const raw = m[1].replace(/^["']|["']$/g, "").trim();
+  for (const m of documentContent(html).matchAll(ANCHOR_HREF)) {
+    const raw = (m[1] ?? "").replace(/^["']|["']$/g, "").trim();
     if (!raw) continue;
     try {
       // `sourceUrl` is the base a browser would use. Without it a protocol-
@@ -514,14 +554,6 @@ function sameUrl(raw) {
   }
 }
 
-/** The value itself when it is an absolute http(s) URL, else "". Anything
- *  stored as a URL is a stranger's string, and only these two schemes may be
- *  rendered as a link later. */
-function httpUrl(raw) {
-  const s = String(raw || "").trim();
-  return absoluteHttpUrl(s) ? s.slice(0, 500) : "";
-}
-
 // The microformats2 class on the link that points at me decides how this reads
 // in the inbox: a reply is a message, a like is a read receipt, a repost is a
 // forward. Everything else is a plain mention.
@@ -539,21 +571,41 @@ function mentionKind(html, target) {
   return "mention";
 }
 
+// <svg> matters as much as <script> here: an inline icon carries a d="M9.64a1.998
+// 2 0 0 0 2.83 0l1.25-1.25…" path, and a page like a GitHub gist is full of them.
+// Left in, that geometry is what lands in the excerpt and makes a real mention
+// read like spam.
+const UNREAD_REGIONS = [
+  ...["script", "style", "svg", "noscript"].map(
+    (name) => new RegExp(`<${name}(?=[\\t\\n\\f\\r />])[\\s\\S]*?(?:</${name}(?=[\\t\\n\\f\\r />])[^>]*(>|$)|$)`, "gi"),
+  ),
+  /<!--[\s\S]*?(?:(-->|--!>)|$)/g,
+];
+
+// The capture of /class="[^"]*\be-content\b[^"]*"[^>]*>([\s\S]{0,1200})</i, in
+// linear time. Every class before the same ">" shares what follows it, so each
+// ">" and "<" is looked for once.
+function entryContent(html: string) {
+  let gt = 0;
+  let lt = 0;
+  for (const m of html.matchAll(/class="(?=([^"]*)")/gi)) {
+    if (!/\be-content\b/i.test(m[1])) continue;
+    const quote = m.index + m[0].length + m[1].length;
+    if (gt <= quote) gt = html.indexOf(">", quote + 1);
+    if (gt === -1) break;
+    if (lt <= gt) lt = html.indexOf("<", gt + 1);
+    if (lt === -1) break;
+    const window = html.slice(gt + 1, gt + 1202);
+    if (lt <= gt + 1201) return window.slice(0, window.lastIndexOf("<"));
+  }
+  return "";
+}
+
 // The sentence around the link, which is the part that actually says something
 // about my page — far more useful than the post's opening line.
 export function excerptAround(html, target) {
-  const stripped = String(html)
-    .replace(/<script(?=[\t\n\f\r />])[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    .replace(/<style(?=[\t\n\f\r />])[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    // <svg> matters as much as <script> here: an inline icon carries a d="M9.64a1.998
-    // 2 0 0 0 2.83 0l1.25-1.25…" path, and a page like a GitHub gist is full of them.
-    // Left in, that geometry is what lands in the excerpt and makes a real mention
-    // read like spam.
-    .replace(/<svg(?=[\t\n\f\r />])[\s\S]*?<\/svg(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    .replace(/<noscript(?=[\t\n\f\r />])[\s\S]*?<\/noscript(?=[\t\n\f\r />])[^>]*>/gi, " ")
-    .replace(/<!--[\s\S]*?(?:-->|--!>)/g, " ");
-  const e = firstMatch(stripped, /class="[^"]*\be-content\b[^"]*"[^>]*>([\s\S]{0,1200})</i);
-  const hay = e || stripped;
+  const stripped = UNREAD_REGIONS.reduce(dropRegions, String(html));
+  const hay = entryContent(stripped) || stripped;
   const idx = hay.indexOf(target);
   const start = idx === -1 ? 0 : Math.max(0, idx - 400);
   let slice = idx === -1 ? hay.slice(0, 1200) : hay.slice(start, idx + 400);
@@ -574,9 +626,6 @@ export function excerptAround(html, target) {
   return textOnly.slice(0, EXCERPT_MAX);
 }
 
-function firstMatch(s, re) {
-  return (String(s).match(re) || [])[1] || "";
-}
 function clean(s) {
   return String(s || "")
     .replace(/&(?:amp|lt|gt|quot|#39|nbsp);/g, (m) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&nbsp;": " " })[m] || " ")
@@ -658,14 +707,16 @@ export async function handleWebmentionDecision(request, env, ctx, url) {
   }
   // The link was signed for this id, so it was pending once; say what it is now.
   const row: { status: MentionStatus } | null = await db.prepare(`SELECT status FROM ${TABLE} WHERE id = ?`).bind(id).first();
-  if (!row) return text("No such mention. The sender may have retracted it.", 404);
+  if (!row || row.status === "retracted") return text("No such mention. The sender may have retracted it.", 404);
   return text(`Already ${row.status}. This link changed nothing.`, 409);
 }
 
+// Never creates the table: this is a GET, and a preview URL runs it against the
+// production database (lib/preview.ts). The CREATE it used to await cost a
+// second D1 trip, median 102 ms over 37 production spans to 2026-12-26.
 export async function readApprovedMentions(env, limit = 200): Promise<Read<Record<string, unknown>[]>> {
   if (!env.SOCIAL_DB) return { state: "unbound" };
   try {
-    await ensureTable(env.SOCIAL_DB);
     const r = await env.SOCIAL_DB.prepare(
       `SELECT source, target, kind, author, author_url, title, excerpt, approved_at
        FROM ${TABLE} WHERE status = 'approved' ORDER BY approved_at DESC LIMIT ?`,
@@ -675,6 +726,10 @@ export async function readApprovedMentions(env, limit = 200): Promise<Read<Recor
     const mentions = (r && r.results) || [];
     return mentions.length ? { state: "ok", value: mentions } : { state: "empty" };
   } catch (e) {
+    // No table yet reads as no mentions. The D1 binding says "D1_ERROR: no such
+    // table: webmentions: SQLITE_ERROR" (local workerd, 2026-12-26); the \b keeps
+    // webmention-send.ts's webmentions_sent from matching.
+    if (/no such table: webmentions\b/.test(String(e?.message || e))) return { state: "empty" };
     return { state: "error" };
   }
 }
@@ -692,28 +747,6 @@ export async function acceptsWebmention(path, env) {
   const slug = path.slice("/writing/".length);
   if (!slug || slug.includes("/") || slug.includes(".")) return false;
   return (await readPosts(env)).some((p) => p.slug === slug);
-}
-
-/** A URL a machine sent, rather than a string a person typed: it carries an
- *  http(s) scheme and a host of its own, and nothing is inferred.
- *
- *  The SHAPE is checked before the parse, and that order is the whole point.
- *  WHATWG parsing is forgiving about the slashes after a scheme, so
- *  `new URL("https:///some/path")` does not come back host-less the way it
- *  reads: it comes back with host `some` and path `/path`. So a parse-only
- *  check accepts it, and what it accepts is an instruction to fetch a hostname
- *  the sender never wrote. Found by the suite's network tripwire, which caught
- *  a test firing at `https://no-host/`. */
-export function absoluteHttpUrl(raw) {
-  const s = String(raw ?? "");
-  // scheme, exactly two slashes, then something that is already the host
-  if (!/^https?:\/\/[^/\\?#]/i.test(s)) return false;
-  try {
-    const u = new URL(s);
-    return (u.protocol === "http:" || u.protocol === "https:") && !!u.hostname;
-  } catch {
-    return false;
-  }
 }
 
 function sameOriginPath(raw, origin) {

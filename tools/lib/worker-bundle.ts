@@ -59,7 +59,7 @@ const lowerBound = (line: SourceMapSegment[] | undefined, column: number): Sourc
 // outer maps the final file to the intermediate one; inner maps the
 // intermediate file to the sources. The result maps the final file straight to
 // inner's sources, carrying inner's sources, contents and names.
-export function composeSourceMaps(outer: RawMap, inner: RawMap): RawMap {
+export function composeSourceMaps(outer: Pick<RawMap, "mappings" | "names">, inner: RawMap): RawMap {
   const innerLines = decode(inner.mappings);
   const names: string[] = [];
   const nameIndex = new Map<string, number>();
@@ -140,7 +140,7 @@ export async function bundleWorker(entry: string, outFile: string, opts: { minif
   const minified = minifySync(name, await js.text(), WORKER_OXC_OPTIONS);
   if (minified.errors.length) throw new Error(`worker-bundle: oxc failed: ${minified.errors.map((e) => e.message).join("; ")}`);
   if (!minified.map) throw new Error("worker-bundle: oxc returned no source map");
-  const composed = composeSourceMaps(minified.map as RawMap, JSON.parse(await map.text()));
+  const composed = composeSourceMaps(minified.map, JSON.parse(await map.text()));
 
   // Wrangler finds the map through this comment when it uploads a file it did
   // not bundle (scanSourceMaps in the pinned wrangler's cli.js); without it,

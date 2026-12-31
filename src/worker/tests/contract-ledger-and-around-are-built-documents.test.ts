@@ -49,8 +49,8 @@ for (const { name, render, url, loaderIn } of [
   { name: "/around", render: renderAroundPage, url: SNAPSHOT_URL, loaderIn: "around/json" },
 ]) {
   test(`${name}'s shell is deterministic and carries its island`, async () => {
-    const a = await render().text();
-    assert.equal(a, await render().text(), "two renders differ, so the build would bake whichever it got");
+    const a = await (await render()).text();
+    assert.equal(a, await (await render()).text(), "two renders differ, so the build would bake whichever it got");
     assert.ok(a.includes(`data-island="${url}"`));
     assert.ok(a.includes(islandPreload(url).html), "the fragment must be preloaded from <head>");
     assert.ok(a.includes(islandScript().html));
@@ -60,7 +60,7 @@ for (const { name, render, url, loaderIn } of [
 }
 
 test("the ledger placeholder is one unread line per nameable crawler, and names none", async () => {
-  const shell = await renderLedgerPage().text();
+  const shell = await (await renderLedgerPage()).text();
   const mount = mountOf(shell);
   const rows = [
     { bot: "GPTBot", owner: "OpenAI", kind: "train", hits: 40 },
@@ -108,7 +108,7 @@ test("/ledger/lines.html is an edge-cached island that degrades without tokens",
 });
 
 test("the around placeholder is one unnamed row per neighbour", async () => {
-  const mount = mountOf(await renderAroundPage().text());
+  const mount = mountOf(await (await renderAroundPage()).text());
   const report = {
     crawledAt: "2026-09-25T05:41:00.000Z",
     results: NEIGHBORS.map((n, i) => ({ ...n, status: 200, title: `${n.name} home`, description: i % 2 ? "a line" : "", elapsedMs: 100 + i })),

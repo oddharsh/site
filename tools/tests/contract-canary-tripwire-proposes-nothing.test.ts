@@ -1,4 +1,4 @@
-// The canary tripwire (canary.yml and the four tools/canary-*.ts it runs) is
+// The canary tripwire (canary.yml and the two tools/canary-*.ts it runs) is
 // an INSTRUMENT: it runs moving targets through gates this repository already
 // holds its pins to, and files at most one quiet issue per leg. Every
 // assertion here is about the ways an instrument turns into something else.
@@ -30,9 +30,9 @@ import { checkWatch, watchRow, watchSignature } from "timbrado/watch";
 import { ROOT, assert, readFile, test } from "./contract-shared.ts";
 import { chromeChannel, DEFAULT_CHROME_CHANNEL } from "../lib/browser-channel.ts";
 import { DEFAULT_PAIRS, HONEST_FALSE, JXL_2X2, LIVE_PROBES, familyOf, shippedCaps, tablesFor } from "../canary-browsers.ts";
-import { BUN_WATCHES, VERDICT_WATCHES, WRANGLER_WATCHES, ensureTimbradoEngine, interpretTemporalProbe, runWatch } from "../lib/upstream-watches.ts";
+import { BUN_WATCHES, VERDICT_WATCHES, ensureTimbradoEngine, runWatch } from "../lib/upstream-watches.ts";
 
-const LEGS = ["tools/canary-bun.ts", "tools/canary-wrangler.ts", "tools/canary-browsers.ts"];
+const LEGS = ["tools/canary-bun.ts", "tools/canary-browsers.ts"];
 const strip = (src) =>
   src
     .split("\n")
@@ -60,18 +60,17 @@ test("canary.yml holds no Cloudflare credential, writes only issues, and install
   assert.doesNotMatch(yml, /CLOUDFLARE|secrets\./, "a tripwire that can reach Cloudflare is a fifth deploy path");
   assert.doesNotMatch(yml, /pull-requests:\s*write|contents:\s*write/, "the tripwire opens no PR and pushes no branch");
   assert.match(yml, /issues:\s*write/, "it has to be able to file the one issue per leg");
-  const jobs = [...yml.matchAll(/^  (\w+):\n    name:/gm)].map((m) => m[1]);
-  assert.deepEqual(jobs, ["bun", "wrangler", "browsers"], "three legs, named for what they run");
-  assert.equal((yml.match(/uses: \.\/\.github\/actions\/setup-bun/g) ?? []).length, 3, "each leg installs the PINNED bun through the shared action, once");
+  const jobs = [...yml.matchAll(/^ {2}(\w+):\n {4}name:/gm)].map((m) => m[1]);
+  assert.deepEqual(jobs, ["bun", "browsers"], "two legs, named for what they run");
+  assert.equal((yml.match(/uses: \.\/\.github\/actions\/setup-bun/g) ?? []).length, 2, "each leg installs the PINNED bun through the shared action, once");
   assert.doesNotMatch(yml, /oven-sh\/setup-bun|bun-version:|releases\/download\/canary/, "the canary binary is fetched by the script, never by the workflow");
-  assert.equal((yml.match(/bun run timbrado report --target (\w+)/g) ?? []).length, 3, "every leg reports through timbrado's reporter");
+  assert.equal((yml.match(/bun run timbrado report --target (\w+)/g) ?? []).length, 2, "every leg reports through timbrado's reporter");
   for (const leg of jobs)
     assert.match(
       yml,
       new RegExp(`timbrado report --target ${leg} .*--reproduce "bun run canary:${leg}"`),
       `${leg} reports under its own name and says how to reproduce`,
     );
-  assert.doesNotMatch(yml, /canary:report|canary-report/, "the site's own reporter is gone");
 });
 
 test("the bumper and the canary share the gates rather than each carrying a copy", async () => {
@@ -206,8 +205,8 @@ test("the honest-false detector matches the page's own convention, and finds the
 // oxlint-disable-next-line no-restricted-syntax
 test("every upstream watch names a thread, and every bun watch RUNS on the pinned bun and answers a boolean", { timeout: 180_000 }, () => {
   const names = new Set();
-  for (const w of [...BUN_WATCHES, ...VERDICT_WATCHES, ...WRANGLER_WATCHES]) {
-    const problems = checkWatch({ script: "x", ...w });
+  for (const w of [...BUN_WATCHES, ...VERDICT_WATCHES]) {
+    const problems = checkWatch(w);
     assert.deepEqual(problems, [], `${w.name}: ${problems.join("; ")}`);
     assert.ok(!names.has(w.name), `${w.name} is declared twice`);
     names.add(w.name);
@@ -241,23 +240,6 @@ test("a verdict watch that moves files an issue naming the memory file to re-mea
     assert.ok(report(false, true).includes(w.memory), `${w.name} moved and the issue does not name ${w.memory}`);
     assert.ok(!report(false, false).includes("landed means"), `${w.name} did not move and the issue still explains it`);
   }
-});
-
-test("every wrangler watch has a runner in the wrangler leg, which otherwise skips it without a word", async () => {
-  // canary-wrangler.ts looks each watch up by name and `continue`s past a
-  // miss, so a watch declared without a runner is a row that never appears.
-  const leg = await readFile(new URL("tools/canary-wrangler.ts", ROOT), "utf8");
-  for (const w of WRANGLER_WATCHES) assert.ok(leg.includes(`"${w.name}": (tree`), `${w.name} has no runner in canary-wrangler.ts`);
-});
-
-test("the Temporal watch reads a Temporal with a broken clock as NOT landed", () => {
-  // The control is the #6907 build: Temporal present, Temporal.Now at epoch 0.
-  // Reading that as landed would announce the one build the watch exists for.
-  assert.equal(interpretTemporalProbe('{"present":true,"skewMs":-1790000000000,"date":"2026-06-01"}').landed, false);
-  assert.equal(interpretTemporalProbe('{"present":true,"skewMs":3,"date":"2026-06-01"}').landed, true);
-  assert.equal(interpretTemporalProbe('{"present":false,"skewMs":null,"date":"2026-06-01"}').landed, false);
-  assert.equal(interpretTemporalProbe('{"present":true,"skewMs":null}').landed, false, "a Temporal.Now that throws is not landed");
-  assert.equal(interpretTemporalProbe("not json").landed, null, "a probe that never ran is neither answer");
 });
 
 test("timbrado is pinned to a full commit sha, so the frozen lockfile is the whole guarantee about which reporter runs", async () => {
@@ -344,8 +326,6 @@ test("the JXL fixture is a real codestream and the live probes are named where t
   assert.deepEqual([bytes[0], bytes[1]], [0xff, 0x0a], "a bare JPEG XL codestream starts ff 0a");
   assert.ok(bytes.length > 100 && bytes.length < 400, `a 2x2 lossless JXL is a couple of hundred bytes, got ${bytes.length}`);
   assert.deepEqual([...LIVE_PROBES], ["live:jxl-decode", "live:dictionary-transport"]);
-  const src = readdirSync(fileURLToPath(new URL("tools/", ROOT))).includes("canary-browsers.ts");
-  assert.ok(src);
 });
 
 test("every name in the browsers leg's default pairs is an installation target the pinned playwright accepts", () => {

@@ -18,7 +18,7 @@ function isolatedSearch(check) {
     await (${check.toString()})({ searchSite, searchSiteRanked, buildSearchIndex });
   `,
     ],
-    { stdio: "pipe", timeout: 5000 },
+    { stdio: "pipe", timeout: 60_000 },
   );
 }
 

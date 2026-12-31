@@ -24,10 +24,10 @@ const alwaysMiss = {
   put: async () => undefined,
   delete: async () => false,
 };
-(globalThis as { caches?: unknown }).caches = {
+Reflect.set(globalThis, "caches", {
   default: alwaysMiss,
   open: async () => alwaysMiss,
-};
+});
 
 // Bun's own fetch, kept for cal/test/harness.ts before tools/lib/no-network.ts
 // (the next preload in bunfig.toml) replaces the global with its tripwire. The

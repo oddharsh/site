@@ -108,5 +108,5 @@ function collect(expr: string, sign: 1 | -1, out: Array<[1 | -1, string]>): void
     out.push([sign, s.replace(/\s+/g, "").toLowerCase()]);
     return;
   }
-  for (const [partSign, part] of parts) collect(part, (sign * partSign) as 1 | -1, out);
+  for (const [partSign, part] of parts) collect(part, sign === partSign ? 1 : -1, out);
 }

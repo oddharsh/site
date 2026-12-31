@@ -22,6 +22,9 @@ const workflow = JSON.parse(
 // everywhere else.
 const SUITE = "bun tools/test-inputs.ts run --map test-inputs.json --sample 5";
 
+// lens-reader has its own install, so no root step typechecks or tests it.
+const READER = "bun install --frozen-lockfile && bun run typecheck && bun run test";
+
 test("only a pull request restores the map that narrows the suite, so main runs all of it", () => {
   const { steps } = workflow.jobs.validate;
   const restore = steps.findIndex((step) => String(step.uses ?? "").startsWith("actions/cache/restore@") && step.with?.path === "test-inputs.json");
@@ -55,12 +58,24 @@ test("CI is one required job named validate that cannot be skipped or softened",
   // finding, so it reports the same way too.
   // `model-check` (2026-12-18) model-checks cal/src/ledger.ts with TLA-ts on a
   // pull request that reaches it. A broken invariant is a finding with a trace,
-  // so it reports the same way.
-  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "model-check", "attest"]);
-  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "model-check"]) {
+  // so it reports the same way. It waits on nothing, served included: the gate
+  // compares the site Worker's bytes and cal/ is its own Worker, so the job
+  // skips by its own import graph (check-code.ts --since).
+  assert.deepEqual(Object.keys(workflow.jobs), [
+    "served",
+    "validate",
+    "cpu-sweep",
+    "controls",
+    "browser-check",
+    "act-check",
+    "routes-remote",
+    "model-check",
+    "attest",
+  ]);
+  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote"]) {
     const job = workflow.jobs[name];
     assert.equal(job["continue-on-error"], true, `${name} may fail its job, never the run promote-production waits on`);
-    assert.equal(job.needs, undefined, `nothing waits on ${name}, and it waits on nothing`);
+    assert.equal(job.needs, "served", `${name} waits on the served-output gate and nothing else`);
     assert.ok(
       !Object.values<{ needs?: string | string[]; steps: { uses?: string; with?: Record<string, string> }[] }>(workflow.jobs).some((other) =>
         [other.needs].flat().includes(name),
@@ -68,17 +83,28 @@ test("CI is one required job named validate that cannot be skipped or softened",
       `no job may need ${name}`,
     );
   }
+  const model = workflow.jobs["model-check"];
+  assert.equal(model["continue-on-error"], true, "model-check may fail its job, never the run promote-production waits on");
+  assert.equal(model.needs, undefined, "model-check waits on nothing; served cannot see cal/");
+  assert.ok(
+    !Object.values<{ needs?: string | string[] }>(workflow.jobs).some((other) => [other.needs].flat().includes("model-check")),
+    "no job may need model-check",
+  );
   const report = workflow.jobs["cpu-sweep"];
   assert.ok(
-    report.steps.some((step) => /cpu-sweep\.ts --gate/.test(step.run ?? "")),
-    "the CPU job gates",
+    report.steps.some((step) => /cpu-sweep-workerd\.ts --gate/.test(step.run ?? "")),
+    "the CPU job gates on bare workerd",
   );
+  assert.ok(!report.steps.some((step) => String(step.uses ?? "").startsWith("actions/setup-node@")), "the workerd CPU job needs no Node setup");
   assert.ok(!workflow.jobs.validate.steps.some((step) => /cpu-sweep/.test(step.run ?? "")), "the sweep stays out of validate, which it slows");
   const { validate } = workflow.jobs;
   // The `main` ruleset requires a check with exactly this name.
   assert.equal(validate.name, "validate");
-  // A skipped required job reads as passing on GitHub, so nothing may skip it.
-  assert.equal(validate.if, undefined);
+  // A skipped required job reads as passing on GitHub, so only the served-output
+  // gate may skip it, and only by saying so
+  // (contract-ci-skips-only-what-serves-the-same-bytes).
+  assert.equal(validate.needs, "served");
+  assert.equal(validate.if, "${{ !cancelled() && !contains(needs.served.outputs.skip, ',validate,') }}");
   assert.equal(validate["continue-on-error"], undefined);
   for (const step of validate.steps) {
     assert.equal(step["continue-on-error"], undefined, `${step.name} must be able to fail the job`);
@@ -90,7 +116,6 @@ test("validate still runs the checks that protect what ships", () => {
   // pages:check is here because #1001 dropped it from validate and nothing
   // noticed for 16 days (gotcha 32).
   for (const command of [
-    "bun run check-wrangler",
     "bun run lint",
     "bun run typecheck",
     "bun run perf-budget",
@@ -142,9 +167,9 @@ test("background steps keep the three ordering edges and all join before the job
   assert.ok(built(at(SUITE)), "the suite must start after the build it reads");
   assert.ok(built(at("bun run routes:check --prebuilt .cloudflare/output/v1/workers/default/bundle")), "the route oracle loads the build's bundle");
 
-  // lint and typecheck both open with the generator; it finishes, once, first.
+  // lint and both typechecks open with the generator; it finishes, once, first.
   const gen = at("bun tools/gen-runtime-types.ts");
-  for (const run of ["bun run lint", "bun run typecheck"]) {
+  for (const run of ["bun run lint", "bun run typecheck", READER]) {
     const i = at(run);
     assert.ok(gen < i && (!steps[gen].background || waited(steps[gen].id, i)), `generate the runtime types before \`${run}\` races to`);
   }
@@ -156,4 +181,15 @@ test("background steps keep the three ordering edges and all join before the job
 
   // Nothing ends the job unjoined: the last step waits for every background one.
   assert.ok(Object.hasOwn(steps.at(-1), "wait-all"), "validate must end with a wait-all, so a failed background check fails by name");
+});
+
+test("PR validate skips Node setup and runs perf-budget's dry-run under bun", () => {
+  const { steps } = workflow.jobs.validate;
+  const setupNode = steps.find((step) => step.name === "Set up Node.js");
+  const build = steps.find((step) => step.run === "bun run perf-budget");
+  assert.equal(setupNode?.if, "github.event_name != 'pull_request'");
+  assert.ok(!setupNode.background, "conditional Node setup must finish before the build");
+  assert.ok(steps.indexOf(setupNode) < steps.indexOf(build));
+  assert.ok(!steps.some((step) => step.wait === "node"));
+  assert.equal(build?.env?.PERF_BUDGET_BUN_ONLY, "${{ github.event_name == 'pull_request' && '1' || '' }}");
 });

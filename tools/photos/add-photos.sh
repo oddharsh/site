@@ -48,7 +48,7 @@
 # tiers, metadata, the index entry — comes back as a normal PR.
 #
 # safe to re-run. skips thumbnail generation when all four thumb files are
-# already newer than the source. always uploads to R2 (wrangler r2 put is
+# already newer than the source. always uploads to R2 (the put is
 # idempotent). to add only new shots, pass just their paths (not the whole
 # folder) so the 100+ existing originals aren't re-uploaded.
 #
@@ -79,15 +79,14 @@ set -euo pipefail
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 PROJECT_DIR="$( cd "$SCRIPT_DIR/../.." && pwd )"
 
-# The R2 uploads below go through the REPO'S PINNED wrangler, never whatever is
-# on PATH. This script used to require a bare `wrangler`, which meant the binary
-# writing to the photo bucket was whichever one happened to be installed
-# globally: measured 2026-08-14, an `npm i -g wrangler` from June was answering
-# 4.105.0 on this workstation against a repo pin of 4.120.x. Same class as
-# gotcha 29's npx finding, one layer up, and it would not have surfaced until a
-# photo run. `check-wrangler` enforces one version across the Worker projects
-# and could not see this, because a shell script is not a package.json.
-WRANGLER="$PROJECT_DIR/node_modules/.bin/wrangler"
+# The R2 uploads below go through the repo's pinned cf (tools/cf.ts), never one
+# on PATH: this script once took whichever wrangler was installed globally, and
+# on 2026-08-14 that was 4.105.0 against a repo pin of 4.120.x. tools/cf.ts runs
+# cf from a temp directory, so a --file path has to be absolute. cf replaced
+# wrangler here on 2026-12-26: against a stub API it sent the --content-type and
+# the file's exact bytes (30 MB), and exited 1 on a 403.
+CF="$PROJECT_DIR/tools/cf.ts"
+r2_put() { bun "$CF" r2 objects put "$1" --bucket-name aadhar-photos --file "$2" --content-type "$3" >/dev/null 2>&1; }
 DEST="$PROJECT_DIR/public/images"
 TMP="/tmp/aadhar-add-photos-$$"
 
@@ -122,7 +121,9 @@ TMP="/tmp/aadhar-add-photos-$$"
 # and 4373s. Parallel was 2.5x to 6.4x SLOWER than serial, because serial holds
 # one frame and eight workers hold eight. A machine with other agent sessions on
 # it is the normal case in this repo (see the collaboration rule in CLAUDE.md),
-# so lower this rather than raise it when in doubt.
+# so since 2026-12-26 the default takes only the cores the 1-minute load average
+# leaves free, from 8 on an idle box down to 1. An explicit JOBS always wins, and
+# CI keeps 8: a runner has no other sessions, only its own setup steps' load.
 #
 # When re-measuring, capture load and swap either side of each arm, or a busy
 # box will quietly answer a question you did not ask: a first pass read the
@@ -138,7 +139,16 @@ TMP="/tmp/aadhar-add-photos-$$"
 # bytes (17,389 against 17,347 on one 600px tile), with everything from 2 up
 # identical, so the thread count is baked into the encode and stealing threads
 # back from avifenc to widen this knob would re-encode the whole library.
-JOBS="${JOBS:-8}"
+default_jobs() {
+  local cores load free
+  if [ -n "${CI:-}" ]; then echo 8; return; fi
+  cores=$(getconf _NPROCESSORS_ONLN)
+  load=$(LC_ALL=C uptime | sed -n 's/.*load averages*: *\([0-9][0-9]*\).*/\1/p')
+  free=$((cores - ${load:-0}))
+  if [ "$free" -lt 1 ]; then free=1; elif [ "$free" -gt 8 ]; then free=8; fi
+  echo "$free"
+}
+JOBS="${JOBS:-$(default_jobs)}"
 ALBUM="${ALBUM:-}"
 HEIF="${HEIF:-0}"
 case "$ALBUM" in
@@ -212,10 +222,12 @@ fi
 # hybrid trellis + progressive scan search, ~4% smaller than the retired cjpegli
 # at equal quality (see /garage/encoding). It builds from source with cargo, so
 # any machine with rust runs this pipeline; dependabot tracks the zenjpeg pin.
-# q84 is calibrated to match the old cjpegli q82 quality at fewer bytes. mozjpeg's
-# jpegtran survives ONLY for phase 2's progressive rearrangement of the R2 copies
-# (every archive, HIF re-encode or JPG original), which reorders coefficients and
-# has no alignment constraint. It did the EXIF-orientation rotation until
+# q84 is calibrated to match the old cjpegli q82 quality at fewer bytes. Phase 2's
+# progressive rearrangement of the R2 copies (every archive, HIF re-encode or JPG
+# original) is `zenc jpegtran`, a port of mozjpeg 4.1.5 `jpegtran -progressive
+# -copy all` that writes the same bytes (tools/photos/jpegtran-diff.ts checks it;
+# mozjpeg's jpegtran ran here until 2026-12-18). It reorders coefficients and has
+# no alignment constraint. jpegtran did the EXIF-orientation rotation until
 # 2026-08-26; that is `zenc square --orient` now, for the reason CLAUDE.md
 # gotcha 3 measures.
 ZENC_DIR="$(cd "$(dirname "$0")/zenc" && pwd)"
@@ -234,12 +246,10 @@ ZENC_Q=84   # The linear-light geometry preserves high-frequency energy that sip
             # quantization. q84/63 changes one variable instead of two, so the
             # corpus is strictly better than what it replaced rather than better
             # on one axis and worse on another.
-MOZJPEG_DIR="$(brew --prefix mozjpeg)/bin"
-MOZ_JTRAN="$MOZJPEG_DIR/jpegtran"
 
-if [ ! -x "$WRANGLER" ]; then
-  echo "error: pinned wrangler not found at $WRANGLER" >&2
-  echo "  run: pnpm install" >&2
+if [ ! -f "$PROJECT_DIR/node_modules/cf/bin/cf" ]; then
+  echo "error: pinned cf not found at $PROJECT_DIR/node_modules/cf/bin/cf" >&2
+  echo "  run: bun install --frozen-lockfile" >&2
   exit 1
 fi
 # cjxl and djxl make and check each original's JPEG XL upload in phase 3, and
@@ -265,11 +275,6 @@ source "$SCRIPT_DIR/require-exif-sooc.sh"
 source "$SCRIPT_DIR/require-zenc.sh"
 require_zenc_avif "$ZENC_DIR"
 
-if [ ! -x "$MOZ_JTRAN" ]; then
-  echo "error: jpegtran not installed at $MOZJPEG_DIR" >&2
-  echo "  install with: brew install mozjpeg" >&2
-  exit 1
-fi
 mkdir -p "$DEST" "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -377,7 +382,7 @@ prepare_one() {  # source, index, existing JPEG, object key, stem
   if [ -n "$original" ]; then
     if [ "${REMOTE_RENDER_ONLY:-0}" = "1" ]; then
       out="$original"  # these already ARE the remote bytes
-    elif ! "$MOZ_JTRAN" -progressive -copy all -outfile "$out" "$original" 2>/dev/null || [ ! -s "$out" ]; then
+    elif ! "$ZENC" jpegtran "$original" "$out" 2>/dev/null || [ ! -s "$out" ]; then
       # Lossless rearrangement is optional. Discard a rejected partial copy;
       # the receipt must name the untouched bytes that are actually uploaded.
       rm -f "$out"
@@ -394,7 +399,7 @@ prepare_one() {  # source, index, existing JPEG, object key, stem
     # vertical chroma it did record). By Butteraugli 4:2:2 ties/beats both; by
     # SSIMULACRA2 it gives up ~0.1-0.5 pt vs 4:4:4 for ~14% fewer bytes. /garage/encoding.
     #
-    # jpegtran then rewrites zenc's scan script, losslessly, into one that opens
+    # zenc jpegtran then rewrites zenc's scan script, losslessly, into one that opens
     # with every channel's DC in a single interleaved scan. zenc's search keeps
     # whichever of two scripts is smaller, and one of them sends ALL of luma before
     # any chroma; Chromium paints nothing until every channel has begun a scan, so
@@ -410,7 +415,7 @@ prepare_one() {  # source, index, existing JPEG, object key, stem
     tmppng="$FULLS/${stem}.decode.png"; tmpjpg="$FULLS/${stem}.zenc.jpg"
     if ! sips -s format png "$f" --out "$tmppng" >/dev/null 2>&1 \
        || ! "$ZENC" "$tmppng" "$tmpjpg" -q 100 --yuv 422 >/dev/null 2>&1 \
-       || ! "$MOZ_JTRAN" -copy all -progressive -outfile "$out" "$tmpjpg" 2>/dev/null \
+       || ! "$ZENC" jpegtran "$tmpjpg" "$out" 2>/dev/null \
        || ! exif-sooc -TagsFromFile "$f" -all:all -overwrite_original "$out" >/dev/null 2>&1; then
       rm -f "$tmppng" "$tmpjpg" "$out"; mark fail "$idx"; printf "✗"; return
     fi
@@ -464,7 +469,7 @@ else
         rm -f "$jxlfile.rebuilt.jpg" ;;
     esac
     if [ -z "$made" ] || [ ! -s "$jxlfile" ] \
-       || ! "$WRANGLER" r2 object put "aadhar-photos/$jxl" --file="$jxlfile" --content-type="image/jxl" --remote >/dev/null 2>&1; then
+       || ! r2_put "$jxl" "$jxlfile" image/jxl; then
       rm -f "$jxlfile"
       mark fail "$idx"; printf "✗"
       echo "error: JPEG XL original failed (encode, exact rebuild, or upload): aadhar-photos/$jxl" >&2
@@ -480,7 +485,7 @@ else
       case "${f##*.}" in
         [Hh][Ii][Ff]|[Hh][Ee][Ii][Cc]|[Hh][Ee][Ii][Ff])
           heif=$(basename "$f")
-          if ! "$WRANGLER" r2 object put "aadhar-photos/$heif" --file="$f" --content-type="image/heif" --remote >/dev/null 2>&1; then
+          if ! r2_put "$heif" "$f" image/heif; then
             mark fail "$idx"; printf "✗"
             echo "error: R2 upload failed: aadhar-photos/$heif" >&2
             return
