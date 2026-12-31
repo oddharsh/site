@@ -23,16 +23,20 @@ const DISCOVERY_BYTE_CAP = 256 * 1024;
 // Kept rather than deleted because the two bounds answer different questions and
 // only one of them is about being a good citizen.
 const MAX_SENDS_PER_RUN = 25;
-// Don't re-notify the same (source,target) pair more often than this. A
-// re-send is legitimate (it's the spec's update signal) but weekly is plenty.
-const RESEND_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+// Don't re-read a page, or ask or notify the same (source,target) pair, more
+// often than this. A re-send is legitimate: it's the spec's update signal. The
+// wait has to outlast one pass, which is 45 runs at 15 answers a run (2026-12-26).
+// At 7 days /garage/horizon's 216 citations never finished: its first answers
+// aged out before its last were in, so it stayed first in the queue, and from
+// 2026-11-16 to 2026-12-26 no other page was read twice.
+const RESEND_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
 
 // THE BOUND THAT DECIDES THE SHAPE OF THIS JOB. Workers Free allows 50
 // subrequests per invocation (gotcha 36: a fan-out that crosses it arrives as an
 // ordinary exception, which a job written to swallow its own failures reports as
 // silence). Every outbound fetch is one, and every redirect hop. This ledger
 // also charges each D1 statement and asset read, which production says do not
-// count (lib/budget.ts, 2026-10-14); charging them anyway errs on the safe side. A full sweep here is ~35 pages plus ~100 citations at 2-3 statements
+// count (lib/budget.ts, 2026-10-14); charging them anyway errs on the safe side. A full sweep here is 44 pages and 673 citations (2026-12-26) at 2-3 statements
 // each, so it was never going to fit and the honest move is to spend a budget and
 // come back tomorrow rather than to die two thirds of the way through.
 //
@@ -203,8 +207,8 @@ async function cronSendWebmentionsInner(env, origin, sSend) {
         break;
       }
       if (!endpoint) {
-        // No endpoint is the common case and not a failure. Record it so the
-        // next run doesn't re-probe the same URL for a week.
+        // No endpoint is the common case and not a failure. Record it so no
+        // run re-probes the same URL until RESEND_AFTER_MS has passed.
         await recordSend(db, pageUrl, target, null, null, now);
         budget.charge();
         continue;
@@ -416,7 +420,7 @@ export function findEndpointIn(html, linkHeader, baseUrl) {
 
 // `transport` is the send loop's metered adapter. Every failure is still a
 // null, EXCEPT the ceiling: a null is recorded as "no endpoint" and trusted for
-// a week, and a probe the ledger refused learned nothing about the target.
+// RESEND_AFTER_MS, and a probe the ledger refused learned nothing about the target.
 export async function discoverEndpoint(target, transport?: PublicTransport) {
   try {
     const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);

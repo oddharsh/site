@@ -2,7 +2,7 @@
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 import { PROFILES } from "../../../tools/photos/shell-data.ts";
-import { SELF_LINK_HOSTS, citationsIn, cronSendWebmentions } from "../webmention-send.ts";
+import { SELF_LINK_HOSTS, citationsIn, cronSendWebmentions, mentionablePages } from "../webmention-send.ts";
 
 test("outbound citations exclude the shell, self-links, and non-public URLs", () => {
   const origin = "https://aadhar.sh";
@@ -206,4 +206,31 @@ test("outbound cron stays inside the Workers subrequest budget and rotates", asy
   } finally {
     h.restore();
   }
+});
+
+test("a page that takes 2 weeks of runs to finish doesn't keep the others from being read", async () => {
+  // /garage/horizon's shape: 216 citations, where a run asks about 15 to 17.
+  const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+  const env = {
+    SOCIAL_DB: sentTable(),
+    ASSETS: { fetch: async () => Response.json([]) },
+    OUTBOUND_TRANSPORT: async () => html(""),
+    SELF_FETCH: async (req: Request) => {
+      const cited = req.url === pages[0] ? 216 : 1;
+      return html(Array.from({ length: cited }, (_, i) => `<a href="https://cited-${i}.example/">x</a>`).join(" "));
+    },
+  };
+  const pages = await mentionablePages(env, "https://aadhar.sh");
+  const realNow = Date.now;
+  try {
+    for (let night = 0; night < 30; night++) {
+      Date.now = () => Date.UTC(2026, 11, 27 + night, 5, 53);
+      await cronSendWebmentions(env, "https://aadhar.sh");
+    }
+  } finally {
+    Date.now = realNow;
+  }
+  const read = env.SOCIAL_DB.rows.filter((r) => r.source === r.target).map((r) => r.source);
+  assert.deepEqual(new Set(read), new Set(pages));
+  assert.equal(env.SOCIAL_DB.rows.length - read.length, 216 + pages.length - 1, "every citation has an answer on record");
 });
