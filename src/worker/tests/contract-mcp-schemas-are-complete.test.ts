@@ -145,10 +145,15 @@ test("each hosted tool's structuredContent satisfies its outputSchema and matche
   const captured = await call(vault, "representation_capture", { url: "https://example.com/page", profiles: ["browser", "markdown"] });
   check("representation_capture", captured);
   const id = captured.structuredContent.snapshots[0].id;
-  check("representation_read", await call(vault, "representation_read", { snapshot_id: id }));
+  const read = await call(vault, "representation_read", { snapshot_id: id });
+  check("representation_read", read);
+  // The answer's names are computed from the column names, so hold them to the published ones.
+  assert.deepEqual(Object.keys(read.structuredContent.snapshot).sort(), Object.keys(schemaOf("representation_read").properties.snapshot.properties).sort());
   version = "two";
+  vault.RESTORE_DB.rows[0].observed_at -= 1000; // so the compare runs at a later time than the capture
   const compared = await call(vault, "representation_compare", { snapshot_id: id });
   assert.equal(compared.structuredContent.changed, true, "the fixture changed, so the changes map was walked");
+  assert.deepEqual(Object.keys(compared.structuredContent.changes), ["etag", "body_hash", "title"], "only what the fixture changed");
   check("representation_compare", compared);
 
   check("radar", await call({}, "radar", { samples: [{ name: "phone", rssi: -58 }] }));
