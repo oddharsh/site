@@ -209,7 +209,7 @@ export function start(initial) {
         // declared below but always initialized by the time this fetch
         // resolves, and hoist.active() is the live target.
         const open = hoist.active();
-        if (open && open.matches?.(".photos a") && (open.dataset.full || "").replace(/\.[^.]+$/, "") === stem) hoist.show(open);
+        if (open && open.matches?.(".photos a") && photoFile(open).replace(/\.[^.]+$/, "") === stem) hoist.show(open);
       })
       // Deliberately does NOT drop metaMap[stem] on failure any more: the entry
       // is usually the index's EXIF, and discarding it would turn a missing
@@ -249,7 +249,15 @@ export function start(initial) {
   };
 
   // The original a click opens, whose size the tooltip prints beside this name.
-  const photoFile = (slot) => slot.dataset.full || decodeURIComponent((slot.href || "").split("/").pop());
+  // A link can carry a `?v=1`, which is no part of the name.
+  const photoFile = (slot) =>
+    slot.dataset.full ||
+    decodeURIComponent(
+      (slot.href || "")
+        .replace(/[?#].*/, "")
+        .split("/")
+        .pop(),
+    );
   // One request instead of one per visible slot. The grid it is warming is a
   // random draw, so warming "just the current selection" was warming a set
   // nobody would see again; the index covers every draw and every later visit.
@@ -319,6 +327,7 @@ export function start(initial) {
 
   function buildPhotoContent(slot) {
     const file = photoFile(slot);
+    if (!file) return ""; // an empty tile has no photo to describe
     const stem = file.replace(/\.[^.]+$/, "");
     // Fetch only what the tile cannot answer. data-hist carries the bars, so
     // the request is now for TEXT alone and is skipped entirely once the
