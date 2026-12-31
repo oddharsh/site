@@ -224,7 +224,7 @@ test("the homepage photo tooltip names the original's real extension, not a hard
 
   const jxlHeader = /<div class="header"><span>([^<]+)<\/span>/.exec(contentFor(slot({ full: dataFull }, `https://aadhar.sh${href}`)))?.[1];
   assert.equal(jxlHeader, entry.full, "a .jxl tile's hover card names its .jxl filename");
-  assert.equal(fetches[0], `/images/meta/${encodeURIComponent(stem)}.json?mv=7`, "EXIF lookup still keys by the extensionless stem");
+  assert.equal(fetches[0], `/images/meta/${encodeURIComponent(stem)}.json?mv=8`, "EXIF lookup still keys by the extensionless stem");
 
   // A JPEG original (not yet migrated) still renders as .jpg, and an href-only
   // tile falls back to the URL basename rather than hardcoding .jpg.
