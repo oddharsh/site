@@ -126,6 +126,7 @@ export async function read(targetUrl) {
   // (20.2% less CPU), with exact title/content/Markdown/control parity.
   const t1 = Date.now();
   const { document: working } = parseHTML(html);
+  fillIn(working);
   const controlLabels = collectControlLabels(working);
   const parseMs = Date.now() - t1;
 
@@ -197,6 +198,26 @@ export async function read(targetUrl) {
     markdownTruncated: markdown.length > MARKDOWN_CAP,
     ms: { fetch: fetchMs, parse: parseMs, extract: extractMs, markdown: markdownMs },
   };
+}
+
+const HEAD_TAGS = new Set(["BASE", "LINK", "META", "NOSCRIPT", "SCRIPT", "STYLE", "TEMPLATE", "TITLE"]);
+
+/** HTML lets a page leave out <html>, <head> and <body>. A browser fills them in
+ *  and src/dom.ts doesn't, so Readability found no article in such a page, or
+ *  threw walking up to a <body> that wasn't there. */
+function fillIn(document) {
+  const child = (parent, tag) => parent.children.find((el) => el.tagName === tag) ?? document.createElement(tag.toLowerCase());
+  const html = child(document, "HTML");
+  const root = html.parentNode ? html : document;
+  const head = child(root, "HEAD");
+  const body = child(root, "BODY");
+  if (html.parentNode && head.parentNode && body.parentNode) return;
+  const nodes = root.childNodes.flatMap((node) => (node === head || node === body ? node.childNodes : [node]));
+  const split = nodes.findIndex((node) => (node.nodeType === 1 ? !HEAD_TAGS.has(node.tagName) : node.nodeType === 3 && node.data.trim()));
+  nodes.forEach((node, i) => (split < 0 || i < split ? head : body).appendChild(node));
+  html.appendChild(head);
+  html.appendChild(body);
+  document.appendChild(html);
 }
 
 // ── markdown, over Readability's finished DOM ───────────────────────────────

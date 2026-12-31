@@ -144,6 +144,36 @@ test("read publishes Markdown from Readability's finished article node", async (
   assert.equal(result.markdown, markdownOf(String(baseline.content)));
 });
 
+test("a page that leaves out <html>, <head> or <body> reads like one that writes them", async () => {
+  const head = '<meta charset="utf-8"><title>Essay</title>';
+  const prose = `<main><h1>Essay</h1>${"<p>One real sentence of prose, long enough to keep, with a comma.</p>".repeat(12)}</main>`;
+  const written = `<!doctype html><html lang="en"><head>${head}</head><body>${prose}</body></html>`;
+  const answer = async (html: string) => {
+    using _fetch = routeFetch({ "https://example.com/": () => new Response(html, { headers: { "content-type": "text/html" } }) });
+    const { title, kept, markdown } = await read("https://example.com/");
+    return { title, words: kept?.words, markdown };
+  };
+  const want = await answer(written);
+  assert.equal(want.title, "Essay");
+  assert.equal(want.words, 144);
+  for (const html of [
+    `<!doctype html><html lang="en"><head>${head}</head>${prose}</html>`,
+    `<!doctype html><html lang="en"><head>${head}${prose}</html>`,
+    `<!doctype html><html lang="en">${head}<body>${prose}</body></html>`,
+    `<!doctype html><html lang="en">${head}${prose}`,
+    `<!doctype html>${head}${prose}`,
+    `<!doctype html><head>${head}</head><body>${prose}</body>`,
+  ]) {
+    assert.deepEqual(await answer(html), want, html.slice(0, 90));
+  }
+  const first = "<p>This one comes first, before the rest of it.</p>";
+  const last = "<p>This one comes last, after the rest of it.</p>";
+  assert.deepEqual(
+    await answer(`<!doctype html><html>${head}${first}<body>${prose}</body>${last}</html>`),
+    await answer(`<!doctype html><html><head>${head}</head><body>${first}${prose}${last}</body></html>`),
+  );
+});
+
 test("Reader validates redirect hops before fetching and preserves the final URL", async () => {
   for (const target of ["http://169.254.169.254/private", "https://example.org/article"]) {
     const seen: any[] = [];
