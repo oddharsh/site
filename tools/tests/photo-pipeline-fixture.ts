@@ -79,7 +79,7 @@ export async function fixture(run) {
       `
 case "$1" in
   --version) echo version >> "$TRACE"; printf '%s\\n' "\${SOOC_VERSION:-exif-sooc 0.4.0}"; exit "\${SOOC_STATUS:-0}" ;;
-  -s) echo "orientation $*" >> "$TRACE"; echo 1 ;;
+  -s) echo "orientation $*" >> "$TRACE"; echo 8 ;;
   *) echo "metadata $*" >> "$TRACE"
      [ "\${FAIL_METADATA:-0}" != 1 ] || { echo "metadata write failed" >&2; exit 7; }
      case "$*" in *r800.jpg*) [ "\${FAIL_METADATA:-0}" != resolution ] || exit 7 ;; esac ;;
@@ -105,6 +105,7 @@ case "$1" in
   square|resize)
     while [ "$#" -gt 0 ]; do
       case "$1" in
+        --orient) shift; echo "zenc --orient $1" >> "$TRACE" ;;
         --out|--jpeg-out|--avif-out)
           shift
           case "$1" in *-400.avif) tier=sm ;; *-200.avif) tier=xs ;; *.avif) tier=sq ;; *) tier=other ;; esac

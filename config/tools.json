@@ -47,6 +47,7 @@
       "required_by": [
         "tools/photos/add-photos.sh",
         "tools/photos/download-remote-photos.sh",
+        "tools/photos/encode-tiles.sh",
         "tools/photos/export-for-instagram.sh",
         "tools/photos/extract-photo-metadata.sh",
         "tools/photos/gen-encoding-grids.sh",
@@ -69,6 +70,7 @@
       "why": "resize, HEIF decode, and the AVIF fallback encoder",
       "required_by": [
         "tools/photos/add-photos.sh",
+        "tools/photos/encode-tiles.sh",
         "tools/photos/export-for-instagram.sh",
         "tools/photos/gen-encoding-grids.sh",
         "tools/photos/gen-encoding-samples.sh",
@@ -167,6 +169,7 @@
       "required_by": [
         "tools/photos/add-car-photo.sh",
         "tools/photos/add-photos.sh",
+        "tools/photos/encode-tiles.sh",
         "tools/photos/export-for-instagram.sh",
         "tools/photos/extract-photo-metadata.sh",
         "tools/photos/gen-encoding-grids.sh",
