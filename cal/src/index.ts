@@ -20,9 +20,8 @@
 //
 // design notes:
 //   - every booking lives in one Durable Object instance (ledger.ts), which
-//     decides each change in a single call. KV keeps the calendar cache and
-//     the pre-ledger records it imports once. nothing in memory, Worker can
-//     scale to zero
+//     decides each change in a single call. KV keeps the calendar cache.
+//     nothing in memory, Worker can scale to zero
 //   - no auth: the only "host" interaction is clicking signed URLs from email
 //   - signing uses HMAC-SHA256 over `${id}|${action}` with SIGNING_SECRET
 //   - timezones are real: HOST_TIMEZONE drives display + working hours

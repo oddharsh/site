@@ -20,7 +20,7 @@
 // runs up to 60 bookings over 9 slots on 3 days, so it reaches states the
 // model can't.
 import { describe, expect, it } from "bun:test";
-import { book, current, holds, locate, reschedule, RETAIN_MS, seed, transition } from "../src/ledger.ts";
+import { book, current, holds, locate, reschedule, RETAIN_MS, transition } from "../src/ledger.ts";
 import type { Answer, LedgerBooking, LedgerStorage, Limits, Slot } from "../src/ledger.ts";
 import type { Booking } from "../src/booking.ts";
 
@@ -194,7 +194,6 @@ async function run(seedValue: number, limits: Limits, tally: Tally): Promise<{ t
   const rng = generator(seedValue);
   const { api, map } = storage();
   let now = T0;
-  await seed(api, [], now);
   const trace: string[] = [];
   for (let i = 0; i < STEPS; i++) {
     const tick = rng.pick(TICKS);

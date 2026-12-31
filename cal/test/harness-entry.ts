@@ -10,7 +10,7 @@
 import { Counter as ProductionCounter } from "../../counter/src/counter.ts";
 
 /** Counter plus one route the suite needs and production must never have: wipe
- *  the instance, so each test starts from an empty, unseeded ledger. */
+ *  the instance, so each test starts from an empty ledger. */
 export class Counter extends ProductionCounter {
   async fetch(request) {
     if (new URL(request.url).pathname === "/__test/clear") {
@@ -22,7 +22,7 @@ export class Counter extends ProductionCounter {
 }
 
 // The KV methods cal/src and the suite call, and no others.
-const KV_METHODS = new Set(["get", "put", "list", "delete"]);
+const KV_METHODS = new Set(["get", "put", "delete"]);
 
 export default {
   // POST /kv/<method> with the call's arguments as a JSON array answers

@@ -1,12 +1,10 @@
 // cal's side of the booking store (src/booking.ts), against the real ledger: the
 // Counter Durable Object that wrangler.test.toml binds, running in the
-// harness's workerd, beside that Worker's real KV. What these cover is what
-// booking.ts adds to ledger.ts: the one-time import from the pre-ledger KV
-// keys, what reads answer until then, and refusing anything that is not the
-// ledger's reply.
-import { describe, it, expect, mock, beforeAll, beforeEach, afterAll } from "bun:test";
+// harness's workerd. What these cover is what booking.ts adds to ledger.ts:
+// refusing anything that is not the ledger's reply.
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from "bun:test";
 import { bootCal } from "./harness.ts";
-import { bookSlot, decide, getBooking, LedgerUnavailable, listHeld, SEED_MAX } from "../src/booking.ts";
+import { bookSlot, decide, getBooking, LedgerUnavailable, listHeld } from "../src/booking.ts";
 import { LEDGER_NAME } from "../src/ledger.ts";
 import type { Booking } from "../src/booking.ts";
 import type { CalEnv } from "./harness.ts";
@@ -19,30 +17,13 @@ beforeAll(async () => {
   env = cal.env;
 });
 afterAll(() => cal.close());
-// start each test with an empty KV and an empty, unseeded ledger.
+// start each test with an empty ledger.
 beforeEach(() => cal.clearBookings());
 
-const HOUR = 3600_000;
-const soon = (offsetH = 48) => {
-  const start = Date.now() + offsetH * HOUR;
-  return { start, end: start + 30 * 60_000 };
+const fields = (): Omit<Booking, "id" | "status"> => {
+  const start = Date.now() + 48 * 3600_000;
+  return { created: Date.now(), name: "Test Requester", email: "test@example.dev", topic: "coffee", start, end: start + 30 * 60_000 };
 };
-const fields = (offsetH = 48): Omit<Booking, "id" | "status"> => ({
-  created: Date.now(),
-  name: "Test Requester",
-  email: "test@example.dev",
-  topic: "coffee",
-  ...soon(offsetH),
-});
-
-// A booking as the code before the ledger left it in KV: the record plus a
-// held: key whose value is its id.
-async function legacy(id: string, status: Booking["status"], offsetH = 48) {
-  const booking: Booking = { id, status, ...fields(offsetH) };
-  await env.BOOKINGS.put(`booking:${id}`, JSON.stringify(booking));
-  await env.BOOKINGS.put(`held:${booking.start}:${booking.end}`, id);
-  return booking;
-}
 
 describe("the ledger through cal", () => {
   it("books a slot and reads it back by id", async () => {
@@ -52,7 +33,8 @@ describe("the ledger through cal", () => {
     expect(await getBooking(env, answer.booking!.id)).toMatchObject({ name: "Test Requester", status: "pending" });
   });
 
-  it("answers null for an unknown id once seeded", async () => {
+  it("answers null for an unknown id, on an empty ledger and beside a booking", async () => {
+    expect(await getBooking(env, "nope")).toBeNull();
     await bookSlot(env, fields());
     expect(await getBooking(env, "nope")).toBeNull();
   });
@@ -65,36 +47,23 @@ describe("the ledger through cal", () => {
   });
 });
 
-describe("before and at the import", () => {
-  it("reads bookings from KV but lists no held slots while the ledger is unseeded", async () => {
-    await legacy("old1", "pending");
-    const list = mock<CalEnv["BOOKINGS"]["list"]>((options) => env.BOOKINGS.list(options));
-    const watched = { ...env, BOOKINGS: { ...env.BOOKINGS, list } };
-    expect(await listHeld(watched)).toEqual([]);
-    expect(list).toHaveBeenCalledTimes(0);
-    expect(await getBooking(env, "old1")).toMatchObject({ id: "old1", status: "pending" });
-    await bookSlot(watched, fields(72)); // the control: the import still lists, once
-    expect(list).toHaveBeenCalledTimes(1);
-  });
-
-  it("imports the live KV bookings on the first write, so a new booking can't take their slot", async () => {
-    const old = await legacy("old1", "confirmed");
-    const clash = await bookSlot(env, { ...fields(), start: old.start, end: old.end });
-    expect(clash).toEqual({ changed: false, why: "taken", booking: null });
-    expect(await getBooking(env, "old1")).toMatchObject({ id: "old1", status: "confirmed", day: expect.any(String) });
-    expect((await bookSlot(env, fields(72))).changed).toBe(true);
-  });
-
-  it("imports a pending booking that a host can still approve", async () => {
-    await legacy("old1", "pending");
-    expect(await decide(env, "old1", { from: "pending", to: "confirmed" })).toMatchObject({ changed: true, booking: { status: "confirmed" } });
-  });
-
-  it(`refuses to import more than ${SEED_MAX} bookings, and leaves the ledger unseeded`, async () => {
-    for (let i = 0; i <= SEED_MAX; i++) await env.BOOKINGS.put(`held:${1e12 + i}:${1e12 + i + 1}`, `id${i}`);
-    await expect(bookSlot(env, fields())).rejects.toThrow(`seed: ${SEED_MAX + 1} held slots is over SEED_MAX (${SEED_MAX})`);
-    const held = await env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME)).fetch("https://do/ledger/held", { method: "POST", body: "{}" });
-    expect(await held.json()).toEqual({ ledger: 1, ok: false, error: "unseeded" });
+// Goes with booking.ts unseeded().
+describe("aadhar-counter still on its code before 2026-12-27", () => {
+  it("lists nothing held without a write, then takes a booking", async () => {
+    const ledger = env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME));
+    const ops: string[] = [];
+    const fetch = async (url: string, init: { method: string; body: string }) => {
+      const op = url.slice("https://do/ledger/".length);
+      const refused = op !== "seed" && !ops.includes("seed");
+      ops.push(op);
+      if (op === "seed") return Response.json({ ledger: 1, ok: true, result: { imported: 0 } });
+      return refused ? Response.json({ ledger: 1, ok: false, error: "unseeded" }) : ledger.fetch(url, init);
+    };
+    const before = { ...env, COUNTER: { idFromName: (name: string) => name, get: () => ({ fetch }) } };
+    expect(await listHeld(before)).toEqual([]);
+    expect((await bookSlot(before, fields())).changed).toBe(true);
+    expect(await listHeld(before)).toHaveLength(1);
+    expect(ops).toEqual(["held", "book", "seed", "book", "held"]);
   });
 });
 
@@ -109,25 +78,5 @@ describe("a reply that is not the ledger's", () => {
   it("is LedgerUnavailable when nothing is bound", async () => {
     await expect(listHeld({ ...env, COUNTER: undefined })).rejects.toThrow("no COUNTER binding");
     expect(await listHeld(env)).toEqual([]);
-  });
-});
-
-describe("the harness between tests", () => {
-  // KV's list() answers at most 1000 keys a page, so a pool of 1001 needs a
-  // second page. Each test starts from what clearBookings leaves.
-  it("clearBookings empties a pool that spans two list pages", async () => {
-    const names = Array.from({ length: 1001 }, (_, i) => `booking:${String(i).padStart(4, "0")}`);
-    for (let i = 0; i < names.length; i += 50) {
-      await Promise.all(names.slice(i, i + 50).map((name) => env.BOOKINGS.put(name, "{}")));
-    }
-    const first = await env.BOOKINGS.list();
-    expect(first.keys.length).toBe(1000);
-    expect(first.list_complete).toBe(false);
-
-    await cal.clearBookings();
-
-    const after = await env.BOOKINGS.list();
-    expect(after.keys).toEqual([]);
-    expect(after.list_complete).toBe(true);
   });
 });
