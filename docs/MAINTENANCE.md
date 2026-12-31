@@ -152,6 +152,17 @@ The procedures moved to the [rotate-secret skill](../.claude/skills/rotate-secre
 
 ## CI/CD release path
 
+0. CI's first job, `served output`, decides what the others can skip
+   (`bun run served:gate`). It builds the base beside the commit and compares
+   every file workerd would serve or run. When all of them match, the browser,
+   CPU and preview jobs skip; when the change is also only prose, such as
+   `README.md`, `validate` and `controls` skip too and a push promotes nothing.
+   When the site did move, the type in the pull request's title drops the
+   advisory jobs it already answers: `feat` skips the wire-size table, `docs`
+   skips that and the CPU sweep. The `TYPES` table in
+   [served-gate.ts](../tools/lib/served-gate.ts) has a row per type. A new title
+   counts from the next push, and `gh workflow run ci.yml --ref <branch>` runs
+   everything.
 1. [CI](../.github/workflows/ci.yml) runs one required job, `validate`: lint,
    typecheck, the build with its performance budget, `derive:check`, the local
    route oracle, the bun contract suite, Cal's tests, and the Reader Worker's

@@ -63,7 +63,7 @@ export function renderSecurityCenter() {
 .sc-body code,.sc-body .mono{font-family:var(--font-mono);font-size:var(--text-micro)}
 dl.sc-grid{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:6px 0 0;font-size:var(--text-xs)}
 dl.sc-grid dt{color:var(--slate-55)}
-dl.sc-grid dd{margin:0;color:var(--slate-26);font-family:var(--font-mono);font-size:var(--text-micro);word-break:break-word}
+dl.sc-grid dd{margin:0;color:var(--slate-26);font-family:var(--font-mono);font-size:var(--text-micro);overflow-wrap:anywhere}
 .sc-foot{font-size:var(--text-micro);color:var(--slate-55);border-top:1px solid var(--surface-desktop);padding-top:8px;margin-top:10px}
 `;
   const body = `

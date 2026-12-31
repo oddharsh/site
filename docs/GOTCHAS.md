@@ -1725,3 +1725,17 @@ skips it.
     re-resolved. Audit every tracked `bun.lock` (`--cwd lens-reader` as well
     as root).
     Checked by: `tools/tests/contract-bun-audit-covers-every-lockfile.test.ts`.
+
+147. **A skipped CI run is green, and green promotes.** GitHub counts a
+    skipped required job as passed, and `promote-production.yml` starts on any
+    successful push run. So the `served` job in `ci.yml`, which decides what
+    the other jobs can skip (2026-12-31), could wave through 3 things. A gate
+    that crashed would skip everything, so a job skips only on finding its own
+    id in the `skip` output, and an empty one runs it. A README merged on top
+    of a red `main` would skip to green and ship the red commit, so a push
+    compares with `production`, never with its parent, and promotion refuses a
+    run that cut no `served-manifest` artifact. And a title is a claim: of the
+    36 merges before that day, rolls aside, 10 of 12 `chore`s moved a served
+    byte. So a type drops advisory jobs on a pull request, never `validate` and
+    never on a push, and only the bytes say whether the site moved.
+    Checked by: `tools/tests/contract-ci-skips-only-what-serves-the-same-bytes.test.ts`.
