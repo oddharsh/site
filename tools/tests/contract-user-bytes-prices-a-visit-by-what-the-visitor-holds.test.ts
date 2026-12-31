@@ -4,7 +4,19 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { aggregate, bootstrapDelta, classifyRequest, compare, criticalMs, pageLoads, priceVisit, readTree, rowsQuery, total } from "../lib/user-bytes.ts";
+import {
+  aggregate,
+  bootstrapDelta,
+  classifyRequest,
+  compare,
+  criticalMs,
+  pageLoads,
+  parseLogRow,
+  priceVisit,
+  readTree,
+  rowsQuery,
+  total,
+} from "../lib/user-bytes.ts";
 import type { LogRow, Views } from "../lib/user-bytes.ts";
 
 // tools/user-bytes.ts weighs two built trees by last week's Workers Logs.
@@ -29,6 +41,7 @@ const row = (over: Partial<LogRow>): LogRow => ({
   status: 200,
   method: "GET",
   entrypoint: null,
+  files: 5,
   si: 10,
   ...over,
 });
@@ -66,6 +79,22 @@ test("user-bytes: the ledger's crawlers and this repo's own tools are bots under
   const check = row({ ua: `${CHROME.replace("Chrome/", "HeadlessChrome/")} aadhar-sh-browser-check/1.0 (+https://aadhar.sh/bot)` });
   assert.deepEqual(classifyRequest(check, "loose"), { kind: "bot", reason: "ua-token" });
   assert.deepEqual(classifyRequest(row({}), "loose"), { kind: "person", chromium: true, tag: null, warm: false });
+});
+
+test("user-bytes: a page view from a browser that never asked for a stylesheet or a script is a bot's under either rule", () => {
+  assert.deepEqual(classifyRequest(row({ files: 0 }), "loose"), { kind: "bot", reason: "no-files" });
+  assert.deepEqual(classifyRequest(row({ files: 1 }), "strict"), { kind: "person", chromium: true, tag: null, warm: false });
+  // A dictionary proves an earlier visit, and its holder may have every file cached.
+  const returning = row({ files: 0, ae: "gzip, deflate, br, dcb, dcz", dict: HELD });
+  assert.deepEqual(classifyRequest(returning, "strict"), {
+    kind: "person",
+    chromium: true,
+    tag: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    warm: true,
+  });
+  // A row saved before the column existed isn't judged by it.
+  assert.deepEqual(classifyRequest(parseLogRow({ ...row({}), files: null }), "strict"), { kind: "person", chromium: true, tag: null, warm: false });
+  assert.equal(parseLogRow({ ...row({}), files: "0" }).files, 0);
 });
 
 test("user-bytes: the inferred bot rules apply under strict and not under loose", () => {

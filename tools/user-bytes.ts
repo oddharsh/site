@@ -29,7 +29,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { analyticsRows } from "./lib/cf.ts";
-import { aggregate, bootstrapDelta, compare, parseLogRow, readTree, rowsQuery } from "./lib/user-bytes.ts";
+import { aggregate, bootstrapDelta, compare, filesQuery, parseLogRow, readTree, rowsQuery } from "./lib/user-bytes.ts";
 import type { AnalyticsRow } from "../src/worker/ledger.ts";
 import type { LogRow, Traffic, Tree } from "./lib/user-bytes.ts";
 
@@ -145,7 +145,10 @@ function savedRows(json: unknown, file: string): AnalyticsRow[] {
 }
 
 async function fetchRows(days: number): Promise<LogRow[]> {
-  const data = await analyticsRows(rowsQuery(days));
-  if (data.length >= 100_000) throw new Error("Workers Logs: hit the 100,000-row limit; shorten --days");
-  return data.map(parseLogRow);
+  const [data, loads] = await Promise.all([analyticsRows(rowsQuery(days)), analyticsRows(filesQuery(days))]);
+  if (data.length >= 100_000 || loads.length >= 100_000) throw new Error("Workers Logs: hit the 100,000-row limit; shorten --days");
+  if (loads.length === 0)
+    throw new Error("Workers Logs: no stylesheet or script requests, so every visitor would count as a bot; check that /a/* still runs the Worker");
+  const files = new Map(loads.map((r) => [`${r.ua}\0${r.asorg}`, r.files]));
+  return data.map((r) => parseLogRow({ ...r, files: files.get(`${r.ua}\0${r.asorg}`) ?? 0 }));
 }

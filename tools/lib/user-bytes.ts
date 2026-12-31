@@ -60,16 +60,22 @@ export type LogRow = {
    *  passed there: 1,272 of 6,223 rows in the week to 2026-12-26. The SQL can't
    *  leave them out, because `!=` also drops every row without the attribute. */
   entrypoint: string | null;
+  /** Stylesheets and scripts this browser string asked for on this network over
+   *  the same days (filesQuery). null in a row saved before 2026-12-26. */
+  files: number | null;
   /** Workers Logs head sampling: this row stands for `si` requests. */
   si: number;
 };
+
+const logHeader = (name: string) => `attributes['$workers.event.request.headers.${name}']`;
+const logCf = (name: string) => `attributes['$workers.event.request.cf.${name}']`;
 
 /** The Workers Logs SQL for LogRow: document requests only, with exactly
  *  the columns classifyRequest reads. The Accept-Encoding is the cf object's
  *  clientAcceptEncoding, never the request header (docs/GOTCHAS.md gotcha 114). */
 export function rowsQuery(days: number): string {
-  const h = (name: string) => `attributes['$workers.event.request.headers.${name}']`;
-  const c = (name: string) => `attributes['$workers.event.request.cf.${name}']`;
+  const h = logHeader;
+  const c = logCf;
   return [
     `SELECT attributes['$workers.event.path'] AS path, ${h("user-agent")} AS ua, ${c("clientAcceptEncoding")} AS ae,`,
     `${h("available-dictionary")} AS dict, ${h("sec-ch-ua")} AS chua, ${h("sec-fetch-site")} AS site, ${h("referer")} AS ref, ${h("sec-purpose")} AS purpose,`,
@@ -77,6 +83,18 @@ export function rowsQuery(days: number): string {
     `httpStatus AS status, attributes['$workers.event.request.method'] AS method, attributes['$workers.entrypoint'] AS entrypoint, sampleInterval AS si`,
     `FROM logs.workersLogs WHERE scriptName = 'aadhar-sh' AND timestamp >= NOW() - INTERVAL '${days}' DAY`,
     `AND ${h("sec-fetch-dest")} = 'document' LIMIT 100000`,
+  ].join(" ");
+}
+
+/** How often each browser string on each network asked for a stylesheet or a
+ *  script. Any other file is too weak a test: one scraper runs the page's inline
+ *  script and blocks both of these. */
+export function filesQuery(days: number): string {
+  const dest = logHeader("sec-fetch-dest");
+  return [
+    `SELECT ${logHeader("user-agent")} AS ua, ${logCf("asOrganization")} AS asorg, SUM(sampleInterval) AS files`,
+    `FROM logs.workersLogs WHERE scriptName = 'aadhar-sh' AND timestamp >= NOW() - INTERVAL '${days}' DAY`,
+    `AND (${dest} = 'style' OR ${dest} = 'script') GROUP BY ua, asorg LIMIT 100000`,
   ].join(" ");
 }
 
@@ -101,6 +119,7 @@ export const parseLogRow = (r: AnalyticsRow): LogRow => ({
   status: count(r.status, 0),
   method: text(r.method, "GET"),
   entrypoint: optional(r.entrypoint),
+  files: optional(r.files) === null ? null : count(r.files, 0),
   si: count(r.si, 1),
 });
 
@@ -112,10 +131,10 @@ export type Visitor =
   | { kind: "bot"; reason: BotReason }
   | { kind: "skip"; reason: "copy" | "method" | "status" };
 
-/** The bot rules, in the order they run. The first four are facts about the
- *  request; the last three are inferences, which is why `rule: "loose"` stops
+/** The bot rules, in the order they run. The first five are facts about the
+ *  visitor; the last three are inferences, which is why `rule: "loose"` stops
  *  before them and the CLI prints the answer under both. */
-export const BOT_REASONS = ["ledger", "verified", "ua-token", "no-ua", "no-client-hints", "header-mismatch", "datacenter"] as const;
+export const BOT_REASONS = ["ledger", "verified", "ua-token", "no-ua", "no-files", "no-client-hints", "header-mismatch", "datacenter"] as const;
 export type BotReason = (typeof BOT_REASONS)[number];
 const INFERRED: ReadonlySet<BotReason> = new Set(["no-client-hints", "header-mismatch", "datacenter"]);
 
@@ -159,6 +178,14 @@ function botReason(row: LogRow, ua: string): BotReason | null {
   if (row.vbot) return "verified";
   if (!ua) return "no-ua";
   if (TOOL_UA.test(ua)) return "ua-token";
+  // A browser that opens a page asks for its stylesheets and scripts, and the
+  // Worker logs every one: 1,078 of 1,078 views by CI's Chrome in the week to
+  // 2026-12-26. 346 of the 436 views that passed every other rule never did. 114
+  // were one Mac Chrome 158 string opening 113 pages from 76 home networks, and
+  // 36 one Linux Chrome 156 string on 35. A dictionary's holder is let through:
+  // the files keep for a year, so in a week when none changed it may ask for none.
+  // Safari and Firefox send no dictionary, so such a week still undercounts them.
+  if (row.files === 0 && !row.dict) return "no-files";
   // Chromium has sent Sec-CH-UA on every secure request since 89; a Chromium
   // UA without it is a spoofed string.
   if (CHROMIUM_UA.test(ua) && !IOS_SHELL.test(ua) && !row.chua) return "no-client-hints";
