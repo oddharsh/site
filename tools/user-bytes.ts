@@ -93,7 +93,7 @@ function report(t: Traffic, a: Tree, b: Tree) {
   console.log(
     `people: ${perDay(c.priced + c.unpriced).toFixed(0)} page views/day (${perDay(c.unpriced).toFixed(0)} on Worker-rendered pages no tree holds, left out)`,
   );
-  console.log(`bots and tools left out: ${bots || "none"}; non-GET or non-200: ${t.skipped}`);
+  console.log(`bots and tools left out: ${bots || "none"}; non-GET, non-200 or a CachedPages copy: ${t.skipped}`);
   console.log(`link: ${link.mbps} Mbps, ${link.rttMs} ms RTT${values["rtt-ms"] ? "" : " (median client TCP RTT of these views)"}\n`);
   const d = c.steady.b.bytes - c.steady.a.bytes;
   const ci = bootstrapDelta(t.rows, a, b, 2000, 1803);

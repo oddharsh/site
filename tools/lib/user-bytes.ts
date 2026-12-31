@@ -49,11 +49,17 @@ export type LogRow = {
   chua: string | null;
   site: string | null;
   ref: string | null;
+  /** Sec-Purpose: "prefetch;prerender" on a page a speculation rule loaded. */
+  purpose: string | null;
   vbot: string | null;
   asorg: string | null;
   rtt: number | null;
   status: number;
   method: string;
+  /** null, or "CachedPages" on the second row of a view the default entrypoint
+   *  passed there: 1,272 of 6,223 rows in the week to 2026-12-26. The SQL can't
+   *  leave them out, because `!=` also drops every row without the attribute. */
+  entrypoint: string | null;
   /** Workers Logs head sampling: this row stands for `si` requests. */
   si: number;
 };
@@ -66,9 +72,9 @@ export function rowsQuery(days: number): string {
   const c = (name: string) => `attributes['$workers.event.request.cf.${name}']`;
   return [
     `SELECT attributes['$workers.event.path'] AS path, ${h("user-agent")} AS ua, ${c("clientAcceptEncoding")} AS ae,`,
-    `${h("available-dictionary")} AS dict, ${h("sec-ch-ua")} AS chua, ${h("sec-fetch-site")} AS site, ${h("referer")} AS ref,`,
+    `${h("available-dictionary")} AS dict, ${h("sec-ch-ua")} AS chua, ${h("sec-fetch-site")} AS site, ${h("referer")} AS ref, ${h("sec-purpose")} AS purpose,`,
     `${c("verifiedBotCategory")} AS vbot, ${c("asOrganization")} AS asorg, ${c("clientTcpRtt")} AS rtt,`,
-    `httpStatus AS status, attributes['$workers.event.request.method'] AS method, sampleInterval AS si`,
+    `httpStatus AS status, attributes['$workers.event.request.method'] AS method, attributes['$workers.entrypoint'] AS entrypoint, sampleInterval AS si`,
     `FROM logs.workersLogs WHERE scriptName = 'aadhar-sh' AND timestamp >= NOW() - INTERVAL '${days}' DAY`,
     `AND ${h("sec-fetch-dest")} = 'document' LIMIT 100000`,
   ].join(" ");
@@ -88,11 +94,13 @@ export const parseLogRow = (r: AnalyticsRow): LogRow => ({
   chua: optional(r.chua),
   site: optional(r.site),
   ref: optional(r.ref),
+  purpose: optional(r.purpose),
   vbot: optional(r.vbot),
   asorg: optional(r.asorg),
   rtt: optional(r.rtt) === null ? null : count(r.rtt, 0) || null,
   status: count(r.status, 0),
   method: text(r.method, "GET"),
+  entrypoint: optional(r.entrypoint),
   si: count(r.si, 1),
 });
 
@@ -100,7 +108,9 @@ export const parseLogRow = (r: AnalyticsRow): LogRow => ({
  *  their engine can take dcz, the dictionary tag they hold, and whether their
  *  cache already has the shell (`warm`). */
 export type Visitor =
-  { kind: "person"; chromium: boolean; tag: string | null; warm: boolean } | { kind: "bot"; reason: BotReason } | { kind: "skip"; reason: "method" | "status" };
+  | { kind: "person"; chromium: boolean; tag: string | null; warm: boolean }
+  | { kind: "bot"; reason: BotReason }
+  | { kind: "skip"; reason: "copy" | "method" | "status" };
 
 /** The bot rules, in the order they run. The first four are facts about the
  *  request; the last three are inferences, which is why `rule: "loose"` stops
@@ -117,14 +127,17 @@ const TOOL_UA =
 
 // Hosting networks a page view from is a script, not a reader. Read off the
 // 2026-11-22 week: these orgs sent Chromium UAs with client hints and no
-// dictionary, from Singapore and Shanghai cloud ranges, at crawl cadence.
+// dictionary, from Singapore and Shanghai cloud ranges, at crawl cadence. The
+// names from byteplus on were 526 of 964 strict views in the week to
+// 2026-12-26, and only CustodianDC's one crawler ever loaded a stylesheet.
 const DATACENTER =
-  /amazon|google llc|microsoft corp|anthropic|digitalocean|linode|akamai|ovh|hetzner|leaseweb|tencent|alibaba|huawei|oracle|contabo|vultr|choopa|scaleway|m247|datacamp|code200|palo alto|zscaler|colocrossing|hostinger|aceville|collyer quay|egihosting/i;
+  /amazon|google llc|microsoft|anthropic|digitalocean|linode|akamai|ovh|hetzner|leaseweb|tencent|alibaba|huawei|oracle|contabo|vultr|choopa|scaleway|m247|datacamp|code200|palo alto|zscaler|colocrossing|hostinger|aceville|collyer quay|egihosting|byteplus|ayosoft|custodiandc|kingsoft|zerodesktop|directpath|tc datacenter|server mania/i;
 
 const CHROMIUM_UA = /\b(?:Chrome|Chromium|Edg)\/\d/;
 const IOS_SHELL = /\b(?:CriOS|EdgiOS|FxiOS)\//; // WebKit underneath, whatever the name
 
 export function classifyRequest(row: LogRow, rule: "strict" | "loose"): Visitor {
+  if (row.entrypoint === "CachedPages") return { kind: "skip", reason: "copy" };
   if (row.method !== "GET") return { kind: "skip", reason: "method" };
   if (row.status !== 200) return { kind: "skip", reason: "status" };
   const ua = row.ua ?? "";
@@ -150,14 +163,21 @@ function botReason(row: LogRow, ua: string): BotReason | null {
   // UA without it is a spoofed string.
   if (CHROMIUM_UA.test(ua) && !IOS_SHELL.test(ua) && !row.chua) return "no-client-hints";
   // A browser sends a Referer only for a navigation that came from a page, and
-  // marks that navigation same-origin or cross-site, never "none".
-  if (row.site === "none" && row.ref) return "header-mismatch";
+  // marks that navigation same-origin or cross-site. Chrome marks a page it
+  // prerenders for a speculation rule "none", with the Referer kept.
+  if (row.site === "none" && row.ref && !row.purpose) return "header-mismatch";
+  // Chromium writes one major version in both headers. On the week to 2026-12-26, 22 of
+  // 964 strict views didn't, among them HeadlessChrome 145 calling itself Chrome 135.
+  const hinted = /"Chromium";v="(\d+)"/.exec(row.chua ?? "")?.[1];
+  if (hinted && !ua.includes(`Chrome/${hinted}.`)) return "header-mismatch";
   if (row.asorg && DATACENTER.test(row.asorg)) return "datacenter";
   return null;
 }
 
-/** Page views of one path by one visitor class: the unit the model prices. */
-export type Views = { path: string; chromium: boolean; tag: string | null; warm: boolean; views: number };
+/** Page views of one path by one visitor class: the unit the model prices.
+ *  `copy`: the tag names an older copy of this page, which is a dictionary for
+ *  its own path, so the visitor still lacks the family's. */
+export type Views = { path: string; chromium: boolean; tag: string | null; copy: boolean; warm: boolean; views: number };
 
 export type Traffic = {
   days: number;
@@ -171,7 +191,23 @@ export type Traffic = {
   rows: Views[];
 };
 
+/** The tags that name a family dictionary: a copy of a page is sent for that
+ *  page's path alone, so a tag that arrives on 2 paths is the family's. */
+function familyTags(rows: LogRow[]): Set<string> {
+  const pathOf = new Map<string, string>();
+  const family = new Set<string>();
+  for (const row of rows) {
+    const tag = tagFromAvailableDictionary(row.dict);
+    if (tag === null) continue;
+    const path = normalizePath(row.path);
+    if ((pathOf.get(tag) ?? path) !== path) family.add(tag);
+    pathOf.set(tag, path);
+  }
+  return family;
+}
+
 export function aggregate(rows: LogRow[], days: number, rule: "strict" | "loose"): Traffic {
+  const family = familyTags(rows);
   const out = new Map<string, Views>();
   const sampled: Views[] = [];
   const bots: Partial<Record<BotReason, number>> = {};
@@ -189,7 +225,7 @@ export function aggregate(rows: LogRow[], days: number, rule: "strict" | "loose"
     }
     if (row.rtt && row.rtt > 0) rtts.push(row.rtt);
     const path = normalizePath(row.path);
-    const one: Views = { path, chromium: v.chromium, tag: v.tag, warm: v.warm, views: row.si };
+    const one: Views = { path, chromium: v.chromium, tag: v.tag, copy: v.tag !== null && !family.has(v.tag), warm: v.warm, views: row.si };
     sampled.push(one);
     const key = `${path}\0${v.chromium}\0${v.tag}\0${v.warm}`;
     const have = out.get(key);
@@ -441,7 +477,7 @@ export function priceVisit(v: Views, tree: Tree, before?: Tree): Cost | null {
   const page = tree.pages.get(v.path);
   if (!page) return null;
   const held = before ?? tree;
-  const heldTag = v.tag !== null ? (held.family?.tag ?? null) : null;
+  const heldTag = v.copy || v.tag === null ? v.tag : (held.family?.tag ?? null);
   const html = heldTag !== null ? (deltaFor(page.deltas, heldTag) ?? page.brBytes) : page.brBytes;
   const cost: Cost = { html, blocking: 0, deferred: 0, dictionary: 0 };
   const heldPage = held.pages.get(v.path);
@@ -465,10 +501,13 @@ export function priceVisit(v: Views, tree: Tree, before?: Tree): Cost | null {
     if (load.blocking) cost.blocking += bytes;
     else cost.deferred += bytes;
   }
-  // Chromium fetches the family dictionary at idle when it doesn't hold this
-  // tree's: on a cold visit, and on the first visit after a roll. A warm page
-  // with no tag is a session whose first page already asked for it.
-  const fetchesFamily = v.warm ? v.tag !== null && heldTag !== tree.family?.tag : true;
+  // Chromium fetches the family dictionary at idle when the page offers it and it
+  // doesn't hold this tree's. The Worker offers it to a visit that continues, and
+  // to one that holds any dictionary (offersDictionary in
+  // src/worker/lib/security.ts), so a first landing doesn't pay. 4 of people's 6
+  // downloads in the week to 2026-12-26 came from a visitor who held a copy of
+  // the page. The other 2 were landings on Chrome 146 and 154, which this misses.
+  const fetchesFamily = v.warm && heldTag !== tree.family?.tag;
   if (v.chromium && tree.family && fetchesFamily) cost.dictionary = tree.family.brBytes;
   return cost;
 }
@@ -491,7 +530,9 @@ export type Comparison = {
 
 const classLabel = (v: Views): string =>
   v.tag !== null
-    ? "chromium, holds dictionary"
+    ? v.copy
+      ? "chromium, holds a page copy"
+      : "chromium, holds dictionary"
     : v.warm
       ? v.chromium
         ? "chromium, warm, no dictionary"

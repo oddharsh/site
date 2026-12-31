@@ -22,22 +22,30 @@ const row = (over: Partial<LogRow>): LogRow => ({
   chua: '"Chromium";v="158"',
   site: "none",
   ref: null,
+  purpose: null,
   vbot: null,
   asorg: "Comcast Cable Communications",
   rtt: 20,
   status: 200,
   method: "GET",
+  entrypoint: null,
   si: 10,
   ...over,
 });
 // Available-Dictionary for a dictionary whose first 8 digest bytes are 0..7.
 const HELD = `:${Buffer.from(Array.from({ length: 32 }, (_, i) => i)).toString("base64")}:`;
+const COPY = `:${Buffer.from(Array.from({ length: 32 }, (_, i) => 32 + i)).toString("base64")}:`;
 
 test("user-bytes: the log query reads the client's Accept-Encoding, not the edge's rewrite (gotcha 114)", () => {
   const sql = rowsQuery(7);
   assert.equal(sql.includes("attributes['$workers.event.request.cf.clientAcceptEncoding'] AS ae"), true);
   assert.equal(sql.includes("headers.accept-encoding"), false);
   assert.equal(sql.includes("INTERVAL '7' DAY"), true);
+});
+
+test("user-bytes: a view logged by the default entrypoint and again by CachedPages counts once", () => {
+  assert.equal(rowsQuery(7).includes("attributes['$workers.entrypoint'] AS entrypoint"), true);
+  assert.deepEqual(classifyRequest(row({ entrypoint: "CachedPages" }), "loose"), { kind: "skip", reason: "copy" });
 });
 
 test("user-bytes: a dcz offer with Available-Dictionary is a returning Chromium visitor", () => {
@@ -65,7 +73,14 @@ test("user-bytes: the inferred bot rules apply under strict and not under loose"
   assert.deepEqual(classifyRequest(spoofed, "strict"), { kind: "bot", reason: "no-client-hints" });
   assert.deepEqual(classifyRequest(spoofed, "loose"), { kind: "person", chromium: true, tag: null, warm: false });
   assert.deepEqual(classifyRequest(row({ ref: "https://aadhar.sh" }), "strict"), { kind: "bot", reason: "header-mismatch" });
+  assert.deepEqual(classifyRequest(row({ chua: '"HeadlessChrome";v="145", "Chromium";v="145"' }), "strict"), { kind: "bot", reason: "header-mismatch" });
   assert.deepEqual(classifyRequest(row({ asorg: "Tencent Cloud Computing (Beijing) Co., Ltd" }), "strict"), { kind: "bot", reason: "datacenter" });
+  assert.deepEqual(classifyRequest(row({ asorg: "BYTEPLUS" }), "strict"), { kind: "bot", reason: "datacenter" });
+});
+
+test("user-bytes: a page Chrome prerenders carries a Referer and site none, and is still a person's", () => {
+  const prerendered = row({ ref: "https://aadhar.sh/", purpose: "prefetch;prerender" });
+  assert.deepEqual(classifyRequest(prerendered, "strict"), { kind: "person", chromium: true, tag: null, warm: false });
 });
 
 test("user-bytes: a HEAD or a 304 downloads no page and is skipped", () => {
@@ -75,7 +90,7 @@ test("user-bytes: a HEAD or a 304 downloads no page and is skipped", () => {
 
 test("user-bytes: aggregate weighs each row by its sample interval and folds /garage/ into /garage", () => {
   const t = aggregate([row({ path: "/garage/" }), row({ path: "/garage", si: 1 }), row({ ua: "", si: 10 })], 7, "loose");
-  assert.deepEqual(t.views, [{ path: "/garage", chromium: true, tag: null, warm: false, views: 11 }]);
+  assert.deepEqual(t.views, [{ path: "/garage", chromium: true, tag: null, copy: false, warm: false, views: 11 }]);
   assert.deepEqual(t.bots, { "no-ua": 10 });
   assert.equal(t.rttMs, 20);
 });
@@ -184,12 +199,42 @@ const C = tree({
 const a = readTree(A, ["/", "/serendipity/event/x"]);
 const b = readTree(B, ["/"]);
 const c = readTree(C, ["/"]);
-const view = (over: Partial<Views>): Views => ({ path: "/", chromium: true, tag: null, warm: false, views: 1, ...over });
+const view = (over: Partial<Views>): Views => ({ path: "/", chromium: true, tag: null, copy: false, warm: false, views: 1, ...over });
 const holder = view({ tag: "held", warm: true });
 
-test("user-bytes: a cold Chromium visit pays brotli for every file plus the family dictionary", () => {
-  assert.deepEqual(priceVisit(view({}), a), { html: 1000, blocking: 300, deferred: 200, dictionary: 500 });
-  assert.deepEqual(priceVisit(view({ chromium: false }), a), { html: 1000, blocking: 300, deferred: 200, dictionary: 0 });
+test("user-bytes: a landing pays brotli for every file, and Chromium's second page pays for the family dictionary", () => {
+  assert.deepEqual(priceVisit(view({}), a), { html: 1000, blocking: 300, deferred: 200, dictionary: 0 });
+  assert.deepEqual(priceVisit(view({ warm: true }), a), { html: 1000, blocking: 0, deferred: 0, dictionary: 500 });
+  assert.deepEqual(priceVisit(view({ chromium: false, warm: true }), a), { html: 1000, blocking: 0, deferred: 0, dictionary: 0 });
+});
+
+test("user-bytes: a visitor holding a copy of the page takes the delta against it, and still downloads the family dictionary", () => {
+  const copy = sha256("an older index");
+  const d = tree({
+    "index.html": "<html><head></head><body>hi",
+    "index.html.br": 1000,
+    "a/page-family.cccccccc.dict": FAMILY_A,
+    "a/page-family.cccccccc.dict.br": 500,
+    [`pd/index.${sha256(FAMILY_A)}.dcz`]: 100,
+    [`pd/index.${copy}.dcz`]: 65,
+  });
+  const v = view({ tag: copy, copy: true, warm: true });
+  assert.deepEqual(priceVisit(v, readTree(d, ["/"])), { html: 65, blocking: 0, deferred: 0, dictionary: 500 });
+  // A tree that keeps no delta against that copy sends the page in brotli.
+  assert.deepEqual(priceVisit(v, a), { html: 1000, blocking: 0, deferred: 0, dictionary: 500 });
+});
+
+test("user-bytes: a dictionary sent on 2 paths is the family's, and one sent on its own path is a copy of the page", () => {
+  const held = (path: string, dict: string) => row({ path, dict, ae: "gzip, deflate, br, dcb, dcz" });
+  const t = aggregate([held("/", HELD), held("/garage", HELD), held("/garage/", COPY), held("/garage", COPY)], 7, "strict");
+  assert.deepEqual(
+    t.views.map((v) => [v.path, v.copy, v.views]),
+    [
+      ["/", false, 10],
+      ["/garage", false, 10],
+      ["/garage", true, 20],
+    ],
+  );
 });
 
 test("user-bytes: a settled dictionary holder pays the family delta and nothing else", () => {
@@ -223,9 +268,9 @@ test("user-bytes: a Worker-rendered page is in neither tree and is reported, nev
   const cmp = compare([view({ views: 3 }), holder, view({ path: "/serendipity/event/x", views: 5 })], a, b, { mbps: 50, rttMs: 20 });
   assert.equal(cmp.priced, 4);
   assert.equal(cmp.unpriced, 5);
-  // 3 cold views at 2000 -> 2000 (luna and the family unchanged, nav 200 -> 210, page 1000 -> 990), 1 holder at 100 -> 95.
-  assert.deepEqual(cmp.steady.a.bytes, (3 * 2000 + 100) / 4);
-  assert.deepEqual(cmp.steady.b.bytes, (3 * 2000 + 95) / 4);
+  // 3 cold views at 1500 -> 1500 (luna unchanged, nav 200 -> 210, page 1000 -> 990), 1 holder at 100 -> 95.
+  assert.deepEqual(cmp.steady.a.bytes, (3 * 1500 + 100) / 4);
+  assert.deepEqual(cmp.steady.b.bytes, (3 * 1500 + 95) / 4);
   assert.deepEqual(cmp.remint, {
     returning: 1,
     first: { bytes: 135, ms: criticalMs(95, 0, { mbps: 50, rttMs: 20 }) },
