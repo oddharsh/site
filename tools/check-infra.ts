@@ -18,7 +18,8 @@
 //         flattened in public DNS and require a token with Zone Read and DNS Read.
 //   repo  no secrets.  GitHub repository rulesets, the branch half of the
 //                      release model. Public repo, public endpoint;
-//                      GITHUB_TOKEN buys rate-limit headroom alone.
+//                      GITHUB_TOKEN buys rate-limit headroom, and one that can
+//                      edit the ruleset shows its bypass actors.
 //   edge  no secrets.  Zone settings that are load-bearing for something this
 //                      repo does, read as observed responses from production
 //                      rather than as dashboard toggles. A response needs no

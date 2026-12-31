@@ -15,6 +15,7 @@ import { repoFiles } from "../lib/repo-files.ts";
 import { agentRepresentation, agentSurfaces } from "../lib/agent-representation.ts";
 import {
   AGENT_SURFACE_FLOOR,
+  AUX_CONFIGS,
   compareAgentCoverage,
   compareD1Databases,
   compareDns,
@@ -29,6 +30,7 @@ import {
   compareRepository,
   compareRulesets,
   compareTokens,
+  compareTree,
   compareVersionAffinity,
   compareWorkerInventory,
   compareWorkersBuilds,
@@ -61,6 +63,7 @@ import {
   readZoneSetting,
 } from "../lib/infra-ports.ts";
 import { createReport } from "../lib/infra-report.ts";
+import { siteConfig } from "../lib/site-config.ts";
 import type { AgentSurface } from "../lib/agent-representation.ts";
 import type { AgentAnswer, EdgeObservation, Finding } from "../lib/infra-compare.ts";
 
@@ -172,6 +175,32 @@ const edgeServed = (res: Response) => {
   return res;
 };
 
+/** The tree tier over this checkout, with `edits` standing in for an auxiliary config's text. */
+async function treeFindings(declared = infra, edits: Record<string, string> = {}) {
+  const aux = new Map(AUX_CONFIGS.map(({ path }) => [path, edits[path] ?? readFileSync(path, "utf8")]));
+  const presentConsumers = new Set<string>(infra.dns.flatMap((record) => record.consumer ?? []));
+  return compareTree(declared, await siteConfig(), { aux, presentConsumers });
+}
+
+test("tree tier: the pass line counts every copy of the account id, and a drifted copy fails by name", async () => {
+  const { account_id } = await siteConfig();
+  const account = (findings) => passes(findings).filter((m) => m.startsWith("account "));
+  const clean = await treeFindings();
+  assert.deepEqual(fails(clean), []);
+  assert.deepEqual(account(clean), [
+    `account ${account_id} agrees across all 6 declarations (accountId + env.CF_ACCOUNT_ID in cloudflare.config.ts, the account pin on all 4 auxiliary Workers)`,
+  ]);
+  const drifted = await treeFindings(infra, { "counter/cloudflare.config.ts": 'accountId: "another"' });
+  assert.deepEqual(fails(drifted), [`counter/cloudflare.config.ts accountId ("another") disagrees with cloudflare.config.ts's accountId ("${account_id}")`]);
+  assert.deepEqual(account(drifted), []);
+});
+
+test("tree tier: a declared binding that no config binds fails, naming where bindings live", async () => {
+  const declared = clone(infra);
+  declared.resources.kv_namespaces.push({ binding: "GONE_KV", title: "gone" });
+  assert.deepEqual(fails(await treeFindings(declared)), ["infra.json declares binding GONE_KV (kv gone) that no cloudflare.config.ts binds"]);
+});
+
 test("the matching repository fixture is clean, so every drift below is the mutation's", () => {
   const findings = compareRepository(repo, matchingRepository(), anonymous);
   assert.deepEqual(fails(findings), []);
@@ -197,6 +226,24 @@ test("bypass actors are asserted EMPTY: no declaration can turn one green", () =
   const observed = matchingRepository();
   observed.core.value.details.main.value.bypass_actors = [actor];
   assert.equal(fails(compareRepository(declared, observed, anonymous)).length, 1);
+});
+
+// Without a token GitHub's answer has no bypass_actors key, and with one it's [] (both rulesets, 2026-12-27).
+test("bypass actors GitHub left out are an advisory, and the pass line claims nothing about them", () => {
+  const observed = matchingRepository();
+  for (const { name } of repo.rulesets) delete observed.core.value.details[name].value.bypass_actors;
+  const { findings } = compareRulesets(repo, observed.core, anonymous);
+  assert.deepEqual(passes(findings), [`${slug} is public and its 2 declared ruleset(s) match (unauthenticated read)`]);
+  assert.deepEqual(
+    warns(findings),
+    ["main", "production"].map(
+      (name) =>
+        `ruleset ${name}'s bypass actors could not be read: GitHub shows them only to a token that can edit the ruleset. Run \`GITHUB_TOKEN=$(gh auth token) bun run infra:check\``,
+    ),
+  );
+  assert.deepEqual(compareRulesets(repo, matchingRepository().core, { authenticated: true }).findings, [
+    { level: "pass", message: `${slug} is public and its 2 declared ruleset(s) match, with no bypass actors` },
+  ]);
 });
 
 test("a ruleset with enforcement disabled fails", () => {
@@ -238,8 +285,9 @@ test("a missing label fails by name; a stray label is an advisory", () => {
   const observed = matchingRepository();
   observed.labels = ok([...liveLabels().filter((l) => l.name !== gone), { name: "rust", color: "ffffff", description: "" }]);
   const findings = compareLabels(repo, observed.labels, anonymous);
-  assert.deepEqual(fails(findings).length, 1);
-  assert.ok(fails(findings)[0].startsWith(`${slug} has no label ${JSON.stringify(gone)}.`));
+  assert.deepEqual(fails(findings), [
+    `${slug} has no label ${JSON.stringify(gone)}. Run \`bun run labels:sync -- --confirm\`: until then any workflow passing it to \`gh --label\` fails outright`,
+  ]);
   assert.ok(warns(findings).some((m) => m.includes("1 undeclared label(s): rust")));
   assert.deepEqual(passes(findings), [], "a tier that found drift prints no summary pass beside it");
 });
@@ -254,6 +302,14 @@ test("a lost rule, a forbidden rule and an unpinned check each fail", () => {
   assert.ok(failed.some((m) => m === "ruleset main lost rule(s) non_fast_forward"));
   assert.ok(failed.some((m) => m.startsWith(`ruleset main's "validate" check is pinned to integration_id null, declared 15368`)));
   assert.ok(failed.some((m) => m.startsWith("ruleset production gained a pull_request rule, which it must not have.")));
+});
+
+test("PR creation switched off fails, and names no workflow that would stop", () => {
+  const observed = matchingRepository();
+  observed.actions.value.workflow.can_approve_pull_request_reviews = false;
+  assert.deepEqual(fails(compareRepository(repo, observed, anonymous)), [
+    'Actions can_approve_pull_request_reviews is false, declared true. That checkbox reads "create AND approve", so turning it off stops `gh pr create` on the default token. Every workflow here that opens a PR uses an App token',
+  ]);
 });
 
 test("CodeQL default setup switched on beside the committed workflow fails", () => {
