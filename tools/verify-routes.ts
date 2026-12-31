@@ -542,8 +542,9 @@ const ROUTES = [
   { path: "/inbox/mail.html", status: 200, ct: "text/html", marker: "Local Folders", fragment: true },
   { path: "/lens/census", status: 200, ct: "text/html", marker: "data-island=/lens/census/table.html", fullPage: true },
   { path: "/lens/census/table.html", status: 200, ct: "text/html", fragment: true },
-  // 503 where analytics is not configured (this harness), 200 where it is
-  { path: "/ledger.json", status: [200, 503], ct: "application/json" },
+  // A local Worker may have no analytics to read, and answers 503. In production a
+  // 503 means the binding is gone.
+  { path: "/ledger.json", status: isLocal ? [200, 503] : 200, ct: "application/json" },
   // Browser RUM is retired. Keep both old ledger paths dark so a stale loader
   // cannot silently reconnect to a proxy or collector added as a static asset.
   { path: "/ledger/rum.js", status: 404 },
