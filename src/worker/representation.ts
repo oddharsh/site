@@ -78,7 +78,7 @@ async function readRow(db, id) {
 function profileNames(value) {
   const names = Array.isArray(value) && value.length ? value : ["browser", "markdown", "identity"];
   const unique = [...new Set(names.map((name) => String(name)))];
-  return unique.length <= 4 && unique.every((name) => PROFILES[name]) ? unique : null;
+  return unique.length <= 4 && unique.every((name) => Object.hasOwn(PROFILES, name)) ? unique : null;
 }
 
 export function wordCount(text) {

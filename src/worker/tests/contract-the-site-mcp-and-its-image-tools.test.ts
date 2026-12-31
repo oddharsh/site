@@ -309,6 +309,30 @@ test("photo_recipe fetches only the indexes its lookup can use, without a serial
   assert.deepEqual(paths, ["/images/fingerprints.json"], "a byte miss should not load an unused projection");
 });
 
+test("a snapshot under a profile the vault doesn't define is refused before any fetch", async () => {
+  using _fetch = routeFetch({});
+  // Every object inherits "constructor", so a plain lookup found it and stored a row under that name.
+  for (const name of ["mobile", "constructor"]) {
+    const response = await handleSiteMcp(
+      new Request("https://aadhar.sh/mcp", {
+        method: "POST",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "representation_capture", arguments: { url: "https://example.com/page", profiles: [name] } },
+        }),
+        headers: { "content-type": "application/json" },
+      }),
+      { RESTORE_DB: representationD1() },
+      context(),
+    );
+    const { result } = await response.json();
+    assert.equal(result.isError, true, name);
+    assert.equal(result.content[0].text, "profiles must contain up to four of browser, bot, markdown, or identity", name);
+  }
+});
+
 test("representation vault stores normalized snapshots and compares digests", async () => {
   const db = representationD1();
   let version = "one";
