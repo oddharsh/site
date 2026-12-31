@@ -5,7 +5,7 @@
 // six hours around each New York transition minute by minute, in the host
 // zone, three others, and no zone at all (the runtime's default).
 import { describe, it, expect } from "bun:test";
-import { renderSlotList, slotLabels } from "../src/templates.ts";
+import { cancelPage, renderSlotList, slotLabels } from "../src/templates.ts";
 
 const ZONES = ["America/New_York", "America/Los_Angeles", "Asia/Kolkata", "UTC", undefined];
 
@@ -60,4 +60,20 @@ describe("slotLabels", () => {
     expect(html).toContain(`<div class="xp-day-label">Monday, November 2</div>`);
     expect(html).toContain(`aria-label="Monday, November 2, ${time}"><span>${time}</span>`);
   });
+});
+
+// longWhen() writes the time in 9 mails and 5 host pages, and bookingBox() opens
+// 6 host pages, so a wrong zone or a missed escape is wrong in all of them.
+it("opens a host page with the guest's words escaped and the time in the host's zone", () => {
+  const booking = { name: "<i>Ada</i>", email: "ada@x.dev", topic: "<b>", location: "1 & 2 St", start: Date.UTC(2026, 11, 30, 0) };
+  for (const [HOST_TIMEZONE, when] of [
+    ["America/New_York", "Tuesday, December 29 at 7:00 PM EST"],
+    ["Asia/Kolkata", "Wednesday, December 30 at 5:30 AM GMT+5:30"],
+  ]) {
+    const html = cancelPage(booking, { HOST_TIMEZONE }, "/coffee/cancel", "sig");
+    expect(html).toContain("<strong>&lt;i&gt;Ada&lt;/i&gt;</strong> &lt;ada@x.dev&gt;");
+    expect(html).toContain(`<strong>${when}</strong>`);
+    expect(html).toContain("at 1 &amp; 2 St</p>");
+    expect(html).toContain("topic: &lt;b&gt;</p>");
+  }
 });

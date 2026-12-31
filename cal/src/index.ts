@@ -20,9 +20,8 @@
 //
 // design notes:
 //   - every booking lives in one Durable Object instance (ledger.ts), which
-//     decides each change in a single call. KV keeps the calendar cache and
-//     the pre-ledger records it imports once. nothing in memory, Worker can
-//     scale to zero
+//     decides each change in a single call. KV keeps the calendar cache.
+//     nothing in memory, Worker can scale to zero
 //   - no auth: the only "host" interaction is clicking signed URLs from email
 //   - signing uses HMAC-SHA256 over `${id}|${action}` with SIGNING_SECRET
 //   - timezones are real: HOST_TIMEZONE drives display + working hours
@@ -364,12 +363,10 @@ async function resolveHostAction(env, id, sig, action: "location" | "reschedule"
   return { booking };
 }
 
-const resolveLocationTarget = (env, id, sig) => resolveHostAction(env, id, sig, "location");
-
 async function route_location_form(req, env, ctx, url) {
   const id = url.searchParams.get("t");
   const sig = url.searchParams.get("sig");
-  const { booking, err } = await resolveLocationTarget(env, id, sig);
+  const { booking, err } = await resolveHostAction(env, id, sig, "location");
   if (err) return err;
   const action = `${env.BASE_PATH || ""}/location`;
   return htmlPage(locationPage(booking, env, action, sig));
@@ -382,7 +379,7 @@ async function route_location_save(req, env, ctx) {
   const form = new URLSearchParams(await capped.text());
   const id = (form.get("t") || "").toString();
   const sig = (form.get("sig") || "").toString();
-  const { err } = await resolveLocationTarget(env, id, sig);
+  const { err } = await resolveHostAction(env, id, sig, "location");
   if (err) return err;
 
   const location = (form.get("location") || "").toString().trim().slice(0, 200);
@@ -391,7 +388,7 @@ async function route_location_save(req, env, ctx) {
   }
 
   const answer = await setLocation(env, id, location);
-  // resolveLocationTarget already passed this record, so an unchanged answer
+  // resolveHostAction already passed this record, so an unchanged answer
   // means it was declined, expired or cancelled since, or swept at 90 days.
   if (!answer.changed) return changedUnderfoot(env);
   const updated = answer.booking;

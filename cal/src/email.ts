@@ -4,6 +4,7 @@
 // requests. switch to Postmark/SES later if volume changes.
 
 import { esc } from "../../src/worker/lib/http.ts";
+import { longWhen } from "./templates.ts";
 
 const RESEND_API = "https://api.resend.com/emails";
 
@@ -376,24 +377,14 @@ function escICS(s) {
 
 // ── formatting helpers ───────────────────────────────────────────────────
 function fmtRange(start, end, tz) {
-  const d = (ms) =>
-    new Date(ms).toLocaleString("en-US", {
-      timeZone: tz,
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      timeZoneName: "short",
-    });
   const t = (ms) =>
     new Date(ms).toLocaleString("en-US", {
       timeZone: tz,
       hour: "numeric",
       minute: "2-digit",
     });
-  // "Tuesday, May 14, 3:00 PM – 3:30 PM EDT"
-  return `${d(start)} – ${t(end)}`;
+  // "Thursday, May 14 at 3:00 PM EDT – 3:30 PM"
+  return `${longWhen(start, tz)} – ${t(end)}`;
 }
 function shortWhen(ms, tz) {
   return new Date(ms).toLocaleString("en-US", {
