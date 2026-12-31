@@ -496,6 +496,13 @@ export function lensStructured(ctx: LensPanelsContext): string {
   const s = data.structured;
   if (!s) return '<div class="lx-empty">No HTML to parse for structured data.</div>';
   let out = "";
+  if (s.parseError)
+    out += section(
+      "Read partway",
+      { text: "incomplete", kind: "warn" },
+      "The parser gave up partway down this page, so anything past that point is missing here.",
+      pre(s.parseError),
+    );
 
   const metaOrder = ["description", "keywords", "robots", "author", "generator", "viewport", "theme-color", "application-name"];
   out += section(

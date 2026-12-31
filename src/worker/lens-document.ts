@@ -37,6 +37,7 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
     rdfa: { typeof: [...attrs.rdfaTypeof], properties: [...attrs.rdfaProps] },
     microformats: [...attrs.mf],
     relLinks: attrs.relLinks.map((l) => ({ ...l, href: lensAbs(l.href, finalUrl) })),
+    parseError: attrs.parseError,
   };
   return { anatomy, structured, markdown: markdownFromBody(body, finalUrl), textLength: fullText.length };
 }
@@ -58,6 +59,7 @@ async function lensExtractAttrs(html) {
     rdfaProps: new Set(),
     imgTotal: 0,
     imgNoAlt: 0,
+    parseError: undefined as string | undefined,
   };
   let jbuf: string[] | null = null;
   const MF = /^(h|p|u|dt|e)-[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -144,7 +146,15 @@ async function lensExtractAttrs(html) {
         });
       },
     });
-  await rw.transform(new Response(html)).arrayBuffer();
+  try {
+    await rw.transform(new Response(html)).arrayBuffer();
+  } catch (e) {
+    // workerd's parser throws at a <title>, <style>, <iframe> or <noscript> inside
+    // a <select>, an SVG flag's <title> in an <option> included, and past 16,384
+    // open elements. Bun's does neither. What it read before that still stands, and
+    // the text and Markdown never went through it.
+    acc.parseError = e instanceof Error ? e.message : String(e);
+  }
   return acc;
 }
 
