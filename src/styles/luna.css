@@ -9,8 +9,7 @@
    ----------------------------------------------------------------------------
    Extracted from nav.js's injected <style> on 2026-07-03 (shell rewrite,
    phase A): the same rules, now readable, cacheable, and present at parse
-   time instead of arriving with a deferred script. nav.js only injects a
-   <link> to this file as a fallback for stale cached HTML.
+   time instead of arriving with a deferred script.
 
    Order matters: pages place their own inline <style> FIRST and link this
    sheet after it, preserving the cascade the injected <style> had (shell

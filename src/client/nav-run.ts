@@ -8,7 +8,6 @@ export function createRun(options) {
   var D = document;
   var kbd = options.kbd;
   var sound = options.sound;
-  var loadPhotos = options.loadPhotos;
   var loadWriting = options.loadWriting;
   var front = options.front;
   var insetTop = options.insetTop || (() => 0);
@@ -28,6 +27,20 @@ export function createRun(options) {
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function tag(kind, o) { o.kind = kind; return o; }
 
+  // pull the photo manifest (for /images/full/<file> paths) + alt captions (labels)
+  var photosPromise: Promise<RunItem[]> | null = null;
+  function loadPhotos() {
+    var read = (url, none) => fetch(url).then((r) => (r.ok ? r.json() : none)).catch(() => none);
+    return (photosPromise ||= Promise.all([read("/images/manifest.json", {}), read("/images/alt.json", {})]).then(([man, alt]) =>
+      (man.photos || []).map((p) => tag("photo", {
+        label: p.stem,
+        path: "/images/full/" + encodeURI(p.full),
+        hint: alt[p.stem] || "full-resolution photo",
+        // the 400px AVIF tier the mobile grid already ships (~12KB), reused
+        // by the Run preview card. Absolute + content-hashed in the manifest.
+        thumb: p.thumb_small || p.thumb_avif || ""
+      }))));
+  }
 
   var PAGES: RunItem[] = [
     { label: "Home", path: "/", hint: "aadhar.sh" },
@@ -519,7 +532,7 @@ export function createRun(options) {
   function openRun(viaKeyboard) {
     if (!run) buildRun();
     if (run.open) return;
-    if (!PHOTOS) loadPhotos().then((items) => { PHOTOS = items; if (run.open) render(); });
+    if (!PHOTOS) void loadPhotos().then((items) => { PHOTOS = items; if (run.open) render(); });
     if (!WRITING) loadWriting().then((items) => { WRITING = items; if (run.open) render(); });
     // the hover engine is fetched on the FIRST Run open, never on page load:
     // a visitor who never opens the palette never pays for it.

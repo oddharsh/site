@@ -104,8 +104,8 @@
   // this block reads the DOM before it listens. `click` runs in the capture
   // phase and calls stopImmediatePropagation, so whatever it matches, no other
   // handler sees until the client has loaded. The desktop shell owns real
-  // <button> elements of its own: nav.js injects Back and Forward into every
-  // window title bar, which lives OUTSIDE .content. On the document those were
+  // <button> elements of its own: Back and Forward ship in every window's
+  // title bar, which lives OUTSIDE .content. On the document those were
   // swallowed too, so the first press of Back on the idle shell downloaded the
   // whole Lens client before the browser would navigate, a module the visitor
   // was leaving the page to avoid needing. Scoping is default-deny: a control
