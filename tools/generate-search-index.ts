@@ -4,7 +4,7 @@
 import { lstat, mkdir, readdir, readFile, readlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { stripRawText } from "./lib/html-raw-text.ts";
-import { readDocument } from "./lib/html-to-md.ts";
+import { readDocument, withLinkedSheets } from "./lib/html-to-md.ts";
 import { mdToHtml } from "../src/client/garage/md-to-html.ts";
 import { twinBody } from "../src/worker/lib/passages.ts";
 import type { PassageSource } from "../src/worker/lib/passages.ts";
@@ -234,7 +234,7 @@ export async function buildSearchIndex(
       if (!url || url === "/search") continue;
       if (!/\.(?:html|md|txt)$/i.test(rel)) continue;
       const raw = await readFile(file, "utf8");
-      const doc = rel.endsWith(".html") ? read(raw, { format: "text" }) : null;
+      const doc = rel.endsWith(".html") ? read(withLinkedSheets(raw, root), { format: "text" }) : null;
       const markdown = doc && !doc.body ? await twin(url) : null;
       const text = markdown ? twinText(markdown, read) : doc ? doc.body : stripMarkup(raw);
       // A generated app shell can have metadata without authored body prose

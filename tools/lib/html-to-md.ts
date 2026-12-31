@@ -17,6 +17,8 @@
 //      content; its label without its behavior is a lie an agent would read as
 //      fact. The prose AROUND the demo still converts, which is the honest part.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { closeTagSource } from "./html-raw-text.ts";
 
 // schemes that execute rather than address. Read the way a BROWSER reads one
@@ -141,8 +143,8 @@ const DROP_CLASS_INLINE = new Set(["bay-no"]);
 //
 // Rather than name the classes (they differ per page and would rot), read the
 // page's OWN inline <style> and collect every class whose rule takes it out of
-// the inline flow. Each page carries its whole stylesheet inline, so this needs
-// no CSS engine and no second file — just the rule blocks already in hand.
+// the inline flow. withLinkedSheets() writes the shared sheets in there first,
+// so the rule blocks in hand are enough and this needs no CSS engine.
 // A flex or grid ITEM is its own box while declaring no `display` of its own —
 // the layout comes from its parent, so a rule like `.wu-tag{flex:0 0 92px}` looks
 // inline to a check that only reads the element's own display. /updates found it:
@@ -171,6 +173,10 @@ const SELF_TOKEN = new Set(["img"]);
 // count can be read, and anything else (a flex column, a wrapping row, an
 // auto-fill grid) one child per line.
 const CONTAINER = /display\s*:\s*(?:flex|grid)\b/i; // inline-flex sits inside a line of text, so it stays inline
+
+/** A page's source with each sheet it links written in place of the link. Build step 5f throws on a link in any other form. */
+export const withLinkedSheets = (html: string, root: string): string =>
+  html.replace(/<link rel="stylesheet" href="\/([\w-]+\.css)">/g, (_link, file) => `<style>${readFileSync(join(root, "src/styles", file), "utf8")}</style>`);
 
 export function collectBlockClasses(html) {
   return new Set(rulesWhere(html, OUT_OF_FLOW).keys());
