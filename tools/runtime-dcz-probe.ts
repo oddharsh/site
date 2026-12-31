@@ -15,8 +15,8 @@
 // 40-byte dcz header (magic, length, SHA-256), and times the call.
 //
 // WHY UNDER NODE. The timing is node:zlib's `zstdCompressSync`, the exact call a
-// Worker would make, and workerd drops its `dictionary` option until
-// cloudflare/workerd#7106 ships (tools/workerd-zstd-probe.ts watches for that).
+// Worker would make, and workerd drops its `dictionary` option
+// (cloudflare/workerd#6967, a gap in config/workerd-gaps.json).
 // So these are node's numbers on whatever machine runs this, standing in for
 // workerd's; say which machine when quoting them. Bun's zstd timings would be a
 // different instrument.

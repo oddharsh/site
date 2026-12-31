@@ -2,7 +2,7 @@ import { minifySync } from "oxc-minify";
 import type { MinifyOptions } from "oxc-minify";
 
 // The oxc-minify options every served client script is minified with, in ONE
-// place so that the build and the parity watch (lib/upstream-watches.ts) cannot
+// place so that the build and the Bun watch (lib/upstream-watches.ts) cannot
 // measure two different minifiers and call the difference oxc.
 //
 // The two settings that carry intent are `target` and `mangle.toplevel`; the

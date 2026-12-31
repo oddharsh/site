@@ -125,18 +125,18 @@ export function compareBindings(infra, wrangler, aux: Map<string, string>): Find
   for (const [binding, kind, label] of wanted) {
     const found = declared.get(binding);
     if (!found) {
-      out.fail(`infra.json declares binding ${binding} (${kind} ${label}) that no Wrangler config binds`);
+      out.fail(`infra.json declares binding ${binding} (${kind} ${label}) that no cloudflare.config.ts binds`);
       continue;
     }
     if (found.kind !== kind) {
-      out.fail(`binding ${binding} is ${kind} in infra.json but ${found.kind} in the Wrangler config`);
+      out.fail(`binding ${binding} is ${kind} in infra.json but ${found.kind} in cloudflare.config.ts`);
       continue;
     }
     if (found.name && label && found.name !== label) {
-      out.fail(`binding ${binding} names ${JSON.stringify(label)} in infra.json but ${JSON.stringify(found.name)} in the Wrangler config`);
+      out.fail(`binding ${binding} names ${JSON.stringify(label)} in infra.json but ${JSON.stringify(found.name)} in cloudflare.config.ts`);
     }
   }
-  out.pass(`${wanted.length} declared bindings line up with the Wrangler configs`);
+  out.pass(`${wanted.length} declared bindings line up with the Worker configs`);
   return out.list;
 }
 
@@ -172,7 +172,7 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
   const declaredAccount = wrangler.account_id;
   if (!declaredAccount) {
     out.fail(
-      `cloudflare.config.ts lost its accountId — wrangler picks an account by itself only while the login sees exactly one, so every non-interactive call fails the moment a second appears`,
+      `cloudflare.config.ts lost its accountId: cf picks an account by itself only while the login sees exactly one, so every non-interactive call fails the moment a second appears`,
     );
     return out.list;
   }
@@ -191,7 +191,7 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
     ...AUX_CONFIGS.map(({ path, key, pattern }) => [
       `${path} ${key}`,
       ((aux.get(path) ?? "").match(pattern) || [])[1],
-      "this Worker deploys from its own directory, so wrangler resolves the account from this file and never sees the root config",
+      "this Worker deploys from its own directory, so cf resolves the account from this file and never sees the root config",
     ]),
   ];
   // infra.json names the same five, so a copy added there without a check
@@ -211,9 +211,9 @@ export function compareAccountPins(infra, wrangler, aux: Map<string, string>): F
       agreed++;
     }
   }
-  if (agreed === sites.length && sites.length === 6) {
+  if (agreed === sites.length) {
     out.pass(
-      `account ${declaredAccount} agrees across all 7 declarations (account_id + vars.CF_ACCOUNT_ID on both site configs, the account pin on all 3 auxiliary Workers)`,
+      `account ${declaredAccount} agrees across all ${sites.length + 1} declarations (accountId + env.CF_ACCOUNT_ID in cloudflare.config.ts, the account pin on all ${AUX_CONFIGS.length} auxiliary Workers)`,
     );
   }
   return out.list;
@@ -519,9 +519,6 @@ export type EdgeObservation =
   | { kind: "response"; headers: Record<string, string>; body?: string };
 
 export type EdgeOptions = {
-  /** GITHUB_ACTIONS is set: a 0-RTT rejection is an advisory rather than a
-   *  drift there, for the measured reason at the early-data arm below. */
-  hostedRunner: boolean;
   /** The clock a dated assertion (caKeyAvoids) is judged against. */
   now: Date;
 };
@@ -616,38 +613,22 @@ export function compareEdgeCheck(check, seen: EdgeObservation | undefined, opts:
     // that cannot run the probe warns rather than drifts — an unmeasurable
     // check must not report the zone broken.
     //
-    // A REJECTION IS A DRIFT ON A WORKSTATION AND AN ADVISORY IN HOSTED CI,
-    // and the split is measured rather than cautious. Cloudflare may refuse
-    // early data on any resumption (anti-replay is why 0-RTT is hedged), so
-    // the probe already takes three spaced samples before calling it drift.
-    // From GitHub's runners all three have now missed on three separate runs
-    // while the zone was fine: 2026-08-20 (five concurrent jobs), and twice
-    // on 2026-09-02, run 33652822639 on MAIN and the first attempt of
-    // 33654520873 on a PR, each accepted on a plain re-run minutes later and
-    // accepted 5 of 5 from a workstation in between. The main failure is the
-    // expensive one: `validate` gates promotion, so a merged PR sat
-    // unpromoted until somebody noticed and re-ran CI. That is the deadlock
-    // CLAUDE.md's release notes describe, arriving through a probe whose
-    // subject (a shared egress address's ticket-issuance conditions) has
-    // nothing to do with any diff. So on a hosted runner the rejection is
-    // reported, with its sample count, as something a workstation must
-    // confirm, and it fails nothing; a workstation keeps the hard failure,
-    // because there the three samples have never been wrong.
+    // Cloudflare may refuse early data on any resumption (anti-replay is why
+    // 0-RTT is hedged), so the probe takes spaced samples before calling it
+    // drift. They have never been wrong from a workstation, where this runs.
+    // GitHub's shared addresses missed all of them three times while the zone
+    // was fine, before the check left CI on 2026-09-28 (#1001).
     if (want.earlyData) {
       const r = expect("early-data").result;
       if (r.skip) out.warn(`edge check ${check.id} skipped: ${r.skip}`);
       else if (r.accepted) out.pass(`edge ${check.id}: TLS early data accepted (0-RTT on)`);
-      else if (opts.hostedRunner)
-        out.warn(
-          `edge check ${check.id}: TLS early data rejected on ${r.attempts} spaced resumptions from a hosted runner; not a drift here (three false rejections on record from this network), confirm from a workstation with \`bun run infra:check\``,
-        );
       else drift(`${check.id}: TLS early data rejected on ${r.attempts} spaced resumptions — ${check.why.split(".")[0]}`);
       return out.list;
     }
 
     // TLS-layer too, but deterministic: the edge either completes a handshake
     // capped at the old version or sends protocol_version, so one sample is
-    // the answer and no hosted-runner split is needed.
+    // the answer.
     if (want.tlsRefused) {
       const r = expect("tls-handshake").result;
       if (r.negotiated) drift(`${check.id}: a handshake offering only ${want.tlsRefused} completed on ${r.negotiated}. ${check.why.split(".")[0]}`);
@@ -1307,7 +1288,11 @@ export function compareRulesets(repo, core: Read<RulesetsObservation> | undefine
     // the change the check exists to catch: every push in this repo carries the
     // OWNER's credentials, so "bypass for repository admins" exempts precisely
     // the actors the rule is aimed at.
-    if (detail.bypass_actors?.length) {
+    if (!detail.bypass_actors) {
+      out.warn(
+        `${at}'s bypass actors could not be read: GitHub shows them only to a token that can edit the ruleset. Run \`GITHUB_TOKEN=$(gh auth token) bun run infra:check\``,
+      );
+    } else if (detail.bypass_actors.length) {
       const who = detail.bypass_actors.map((a) => `${a.actor_type}#${a.actor_id} (${a.bypass_mode})`).join(", ");
       out.fail(
         `${at} has ${detail.bypass_actors.length} bypass actor(s): ${who}. Every push here uses the owner's credentials, so a bypass exempts the actors the rule is for`,
@@ -1368,8 +1353,9 @@ export function compareRulesets(repo, core: Read<RulesetsObservation> | undefine
     out.warn(`${slug} carries an undeclared ruleset ${JSON.stringify(stray)}: add it to infra.json's repository block or delete it`);
   }
 
+  const emptyLists = Object.values(details).filter((read) => read.ok && read.value.bypass_actors?.length === 0).length;
   out.pass(
-    `${slug} is ${meta.visibility} and its ${repo.rulesets.length} declared ruleset(s) match, with no bypass actors${opts.authenticated ? "" : " (unauthenticated read)"}`,
+    `${slug} is ${meta.visibility} and its ${repo.rulesets.length} declared ruleset(s) match${emptyLists === repo.rulesets.length ? ", with no bypass actors" : ""}${opts.authenticated ? "" : " (unauthenticated read)"}`,
   );
   return { findings: out.list, proceed: true };
 }
@@ -1404,7 +1390,7 @@ export function compareLabels(repo, labels: Read<any[]> | undefined, opts: Repos
     byName.delete(want.name);
     if (!got) {
       out.fail(
-        `${slug} has no label ${JSON.stringify(want.name)}. Run \`bun run labels:sync -- --confirm\`: until then triage.yml will invent it with a colour nobody chose, and any workflow passing it to \`gh --label\` fails outright`,
+        `${slug} has no label ${JSON.stringify(want.name)}. Run \`bun run labels:sync -- --confirm\`: until then any workflow passing it to \`gh --label\` fails outright`,
       );
       continue;
     }
@@ -1510,54 +1496,17 @@ export function compareCodeScanning(repo, setup: Read<any> | undefined): Finding
   }
   const live = setup.value;
 
-  // Under ADVANCED setup this tier has exactly one job: prove default setup is
+  // With codeql.yml committed this tier has one job: prove default setup is
   // still OFF. Both on would analyze every commit twice and file duplicate
   // alerts, and the dashboard is one click from doing it. The curation itself
-  // moved to checkCodeqlWorkflow, which needs no credential.
-  if (want.mode === "advanced") {
-    if (live.state !== want.default_setup_state) {
-      out.fail(
-        `CodeQL default setup is ${JSON.stringify(live.state)}, declared ${JSON.stringify(want.default_setup_state)}. With ${want.workflow} committed, both being on double-scans every commit and files duplicate alerts`,
-      );
-      return out.list;
-    }
-    out.pass(`CodeQL default setup is ${live.state}, leaving ${want.workflow} the only scanner`);
-    return out.list;
-  }
-
-  // state first. A scanner that is simply off reports nothing, which reads
-  // exactly like a clean scan, so every field below is moot if this drifted.
-  if (live.state !== want.state) {
+  // is checkCodeqlWorkflow's, which needs no credential.
+  if (live.state !== want.default_setup_state) {
     out.fail(
-      `CodeQL default setup is ${JSON.stringify(live.state)}, declared ${JSON.stringify(want.state)}. A disabled scanner reports no findings, which looks identical to a clean scan`,
+      `CodeQL default setup is ${JSON.stringify(live.state)}, declared ${JSON.stringify(want.default_setup_state)}. With ${want.workflow} committed, both being on double-scans every commit and files duplicate alerts`,
     );
     return out.list;
   }
-
-  // The curated list. Compared as a SET, because the API's ordering is not a
-  // documented guarantee and reordering is not drift worth failing on.
-  const got = [...(live.languages || [])].sort(byCodeUnit);
-  const declared = [...want.languages].sort(byCodeUnit);
-  if (got.join(",") !== declared.join(",")) {
-    const added = got.filter((l) => !declared.includes(l));
-    const dropped = declared.filter((l) => !got.includes(l));
-    const parts: string[] = [];
-    if (added.length) parts.push(`gained ${added.join(", ")}`);
-    if (dropped.length) parts.push(`lost ${dropped.join(", ")}`);
-    out.fail(`CodeQL default setup ${parts.join(" and ")} (live ${got.join(", ")}); #241 curated this list, so re-read MAINTENANCE.md before widening it`);
-  }
-
-  if (live.threat_model !== want.threat_model) {
-    out.fail(
-      `CodeQL threat_model is ${JSON.stringify(live.threat_model)}, declared ${JSON.stringify(want.threat_model)}. MAINTENANCE.md argues rust and python are droppable BECAUSE the model is remote, so this change invalidates that reasoning`,
-    );
-  }
-
-  if (live.query_suite !== want.query_suite) {
-    out.fail(`CodeQL query_suite is ${JSON.stringify(live.query_suite)}, declared ${JSON.stringify(want.query_suite)}`);
-  }
-
-  out.pass(`CodeQL default setup matches: ${got.length} languages (${got.join(", ")}), ${live.query_suite} suite, ${live.threat_model} threat model`);
+  out.pass(`CodeQL default setup is ${live.state}, leaving ${want.workflow} the only scanner`);
   return out.list;
 }
 
@@ -1643,7 +1592,7 @@ export function compareActionsPermissions(repo, actions: Read<{ live: any; workf
   // header: this field gates CREATING pull requests, not only approving them.
   if (workflow.can_approve_pull_request_reviews !== want.can_approve_pull_request_reviews) {
     out.fail(
-      `Actions can_approve_pull_request_reviews is ${workflow.can_approve_pull_request_reviews}, declared ${want.can_approve_pull_request_reviews}. That checkbox reads "create AND approve", so turning it off stops \`gh pr create\` on the default token in dictionary-roll.yml, bun-pin.yml, og-cards.yml and photo-pipeline.yml. The nightly dictionary roll then fails silently inside a scheduled job`,
+      `Actions can_approve_pull_request_reviews is ${workflow.can_approve_pull_request_reviews}, declared ${want.can_approve_pull_request_reviews}. That checkbox reads "create AND approve", so turning it off stops \`gh pr create\` on the default token. Every workflow here that opens a PR uses an App token`,
     );
   }
 

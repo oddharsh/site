@@ -81,7 +81,6 @@ if (bodyPath && plan.updates.length > 0) {
     "- Check [Cloudflare compatibility dates](https://developers.cloudflare.com/workers/configuration/compatibility-dates/) between the old and new dates for newly defaulted flags.",
     "- Confirm `request_signal_passthrough` remains **off** (it would cancel `waitUntil` Resend sends in `cal` and post-202 `webmention` work).",
     "- Drop any explicit `compatibilityFlags` that this date now enables by default, and check whether `workers-runtime*.d.ts` changed.",
-    "- Run `bun tools/workerd-zstd-probe.ts`. If `good` is smaller than `none`, this workerd carries cloudflare/workerd#7106 and a runtime dcz tier is possible.",
     "",
     `Reproduce with \`bun run compat:pin -- --write\`. Opened by \`.github/workflows/compat-pin.yml\`.`,
   ].join("\n");

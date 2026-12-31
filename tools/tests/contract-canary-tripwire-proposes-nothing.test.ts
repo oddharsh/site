@@ -229,7 +229,7 @@ test("a verdict watch that moves files an issue naming the memory file to re-mea
   // The leg hands timbrado rows of name, issue and landed and nothing else, so
   // the memory file reaches the issue only inside `landed`, and only because
   // the reporter prints `landed means` for a moved row.
-  assert.ok(VERDICT_WATCHES.length >= 3, `only ${VERDICT_WATCHES.length} verdict watches; the list collapsed`);
+  assert.ok(VERDICT_WATCHES.length >= 2, `only ${VERDICT_WATCHES.length} verdict watches; the list collapsed`);
   for (const w of VERDICT_WATCHES) {
     assert.match(w.memory, /^[a-z0-9-]+\.md$/, `${w.name} names its memory file as ${JSON.stringify(w.memory)}`);
     const report = (pinned, candidate) => {

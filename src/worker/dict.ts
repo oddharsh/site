@@ -14,9 +14,8 @@
 // out confident and false, which is worse than not offering the feature.
 //
 // So the delta stays in build.ts, where real node computes it, and this route
-// does the half that is genuinely missing from the world. tools/lib/
-// upstream-watches.ts tracks the workerd fix (workerd-honours-zstd-dictionary,
-// cloudflare/workerd#7106) that would make a delta here honest.
+// does the half that is genuinely missing from the world. A delta here would be
+// honest once cloudflare/workerd#6967 is fixed (a gap in config/workerd-gaps.json).
 //
 // ── the half that is missing ──────────────────────────────────────────────
 // Compression dictionaries fail SILENTLY in the other direction too. Chromium
