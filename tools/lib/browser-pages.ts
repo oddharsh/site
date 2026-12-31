@@ -17,9 +17,9 @@ import { bootSite } from "./workerd-boot.ts";
 /** Paths whose change can't move a page the local harness serves. */
 const INERT = [
   /^docs\//,
-  // Repo tooling, except the build, which shapes every page. A check's own
-  // script and budget move only its reading, so INSTRUMENT names them per check.
-  /^tools\/(?!build\.ts$|lib\/)/,
+  // The build loads modules from the rest of tools/. A check's own script and
+  // budget move only its reading, so INSTRUMENT names them per check.
+  /^tools\/(tests\/|check-)/,
   /^config\/(ts-baseline|derivations|infra|tools|browser-budget|interaction-budget)\.json$/,
   /^(rust-toolchain\.toml|\.cargo\/)/,
   /^[^/]+\.md$/,
