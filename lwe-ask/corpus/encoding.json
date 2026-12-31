@@ -5,12 +5,12 @@
     "title": "aadhar.sh: thumbnail encoding"
   },
   {
-    "text": "jpegli writes a normal .jpg that any browser can open, just smaller, because it stays inside the JPEG bitstream; a browser from 1995 still decodes it. AVIF instead needs a modern decoder (Safari 16+, Chrome 85+). That trade between universal-but-larger and modern-but-smaller is why the photo grid ships both formats and lets the browser choose.",
+    "text": "jpegli writes a normal .jpg that any browser can open, just smaller, because it stays inside the JPEG bitstream; a browser from 1995 still decodes it. AVIF instead needs a modern decoder (Safari 16+, Chrome 85+). That trade between universal-but-larger and modern-but-smaller is why the site makes both formats for every photo.",
     "source": "https://aadhar.sh/lwe/encoding",
     "title": "aadhar.sh: thumbnail encoding"
   },
   {
-    "text": "AVIF's catch is decode support and encode time. It leans on the AV1 codec, which is slower to encode and only decodes on recent browsers, while jpegli is fast and universal. For that reason the site ships a tuned JPEG encoder for the universal fallback and uses AVIF as the primary <picture> source. That encoder was jpegli, built from source, until 2026-07; it is now zenjpeg (hybrid trellis quantization plus a search across 64 candidate progressive scan scripts), which lands a few percent under jpegli at matched quality: the browser reaches for AVIF first, and anything that cannot decode it falls back to the jpegli .jpg.",
+    "text": "AVIF's catch is decode support and encode time. It leans on the AV1 codec, which is slower to encode and only decodes on recent browsers, while jpegli is fast and universal. For that reason the site ships a tuned JPEG encoder for the universal fallback. That encoder was jpegli, built from source, until 2026-07; it is now zenjpeg (hybrid trellis quantization plus a search across 64 candidate progressive scan scripts), which lands a few percent under jpegli at matched quality. The photo grid names only AVIF files, and when one won't decode, a script on the page swaps in the .jpg.",
     "source": "https://aadhar.sh/lwe/encoding",
     "title": "aadhar.sh: thumbnail encoding"
   },
@@ -20,7 +20,7 @@
     "title": "aadhar.sh: thumbnail encoding"
   },
   {
-    "text": "Each thumbnail on the site is dual-encoded: an AVIF primary and a zenjpeg JPEG fallback inside one <picture> element, plus a 400px AVIF tier for phones. The browser loads the smallest format it can decode and never downloads the others.",
+    "text": "The site makes 4 thumbnails for each photo: AVIF at 3 widths and one zenjpeg JPEG. The srcset on each tile lists the 3 AVIF widths, and the browser downloads the one that fits. The JPEG is there for a browser that can't decode AVIF.",
     "source": "https://aadhar.sh/lwe/encoding",
     "title": "aadhar.sh: thumbnail encoding"
   },
