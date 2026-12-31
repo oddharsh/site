@@ -162,8 +162,8 @@ test("user-bytes: a script or noscript ends at any end-tag shape the tokenizer a
 
 test("user-bytes: one byte past the initial window costs one more round trip", () => {
   const link = { mbps: 50, rttMs: 20 }; // 6,250 B per ms; the link fills at 125,000 B in flight
-  assert.equal(criticalMs(14_600, 0, link), 22.336); // 20 + 14,600 / 6,250
-  assert.equal(criticalMs(14_601, 0, link), 40.00016); // 20 + 20 + 1 / 6,250
+  assert.equal(criticalMs(67_000, 0, link), 30.72); // 20 + 67,000 / 6,250
+  assert.equal(criticalMs(67_001, 0, link), 40.00016); // 20 + 20 + 1 / 6,250
   // A blocking sheet is a second request round on the window the page left.
   assert.equal(criticalMs(1000, 1000, link), 40.32); // (20 + 1,000 / 6,250) twice
 });

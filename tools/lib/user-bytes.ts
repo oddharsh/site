@@ -435,11 +435,17 @@ function pageDeltas(root: string, rel: string): Map<string, number> {
 
 export type Link = { mbps: number; rttMs: number };
 
-// TCP and QUIC start a connection at 10 packets of about 1,460 bytes (RFC
-// 6928) and double the window each round trip until the link is full. That is
-// why a byte count understates time: 14,600 B and 14,700 B differ by one round
-// trip on a cold connection, while 20 KB and 25 KB differ by none.
-const INITIAL_WINDOW_BYTES = 14_600;
+// A server sends one window of bytes, waits a round trip for the
+// acknowledgements, and doubles the window each time until the link is full.
+// That is why a byte count understates time: on a cold connection, one byte past
+// the first window costs a whole round trip. Cloudflare opens at about 67,000 B
+// over HTTP/2: the first burst of a large file was 66,770 B on esm.sh, 67,110 B
+// on unpkg.com and 67,194 B on cdnjs.cloudflare.com (medians of 7 to 9 loads,
+// 13 ms away, 2026-12-26). RFC 6928's 10 packets would be 14,600 B. HTTP/3 opens
+// at 12,000 B, by Cloudflare's own cfL4 timing header. It carried 17 of that
+// week's 122 cold views of built pages, leaving out 1 crawler and clients that
+// can't take Brotli.
+const INITIAL_WINDOW_BYTES = 67_000;
 
 /** One response's transfer on a connection whose window is `window`. Returns
  *  the ms spent and the window left for the next response. */
