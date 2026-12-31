@@ -194,7 +194,7 @@ function parseEvents(data, selfId) {
       description: event.description || event.description_md || null,
       start_at: entry.start_at || event.start_at || null,
       end_at: entry.end_at || event.end_at || null,
-      location: geo.full_address || event.location || null,
+      location: geo.full_address || event.location || geo.city_state || null, // the city is all a hidden address sends
       cover_url: cover.url || event.cover_url || null,
       url: toLumaUrl(event.url, id),
       geo_latitude: event.geo_latitude || null,
@@ -326,7 +326,7 @@ async function fetchPublicEvent(id: string) {
       description: descriptionOf(data),
       start_at: e.start_at || null,
       end_at: e.end_at || null,
-      location: geo.full_address || geo.address || null,
+      location: geo.full_address || geo.address || geo.city_state || null,
       cover_url: e.cover_url || (e.cover_image && e.cover_image.url) || null,
       url: e.url ? toLumaUrl(e.url, e.api_id) : `https://lu.ma/${e.api_id}`,
       geo_latitude: (e.coordinate && e.coordinate.latitude) || null,
