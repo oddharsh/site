@@ -1,3 +1,4 @@
+import { BOT_UA } from "../src/worker/lib/botauth.ts";
 import { isSubrequestLimit } from "../src/worker/lib/budget.ts";
 import type { Budget } from "../src/worker/lib/budget.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
@@ -193,7 +194,7 @@ function parseEvents(data, selfId) {
       description: event.description || event.description_md || null,
       start_at: entry.start_at || event.start_at || null,
       end_at: entry.end_at || event.end_at || null,
-      location: geo.full_address || event.location || null,
+      location: geo.full_address || event.location || geo.city_state || null, // the city is all a hidden address sends
       cover_url: cover.url || event.cover_url || null,
       url: toLumaUrl(event.url, id),
       geo_latitude: event.geo_latitude || null,
@@ -277,6 +278,18 @@ function pmToText(node) {
   return s;
 }
 
+// The description in an event/get reply as plain text, or null.
+function descriptionOf(data) {
+  const e = data.event || {};
+  const text = data.description_md || data.description || e.description_md || e.description || pmToText(data.description_mirror);
+  return (
+    String(text)
+      .replace(/(?<![ \t])[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim() || null
+  );
+}
+
 // fetch ONE event's full detail for its description (the list endpoint omits it).
 // returns plain-text description, or null. one subrequest per call.
 async function fetchEventDescription(eventId, auth) {
@@ -288,50 +301,13 @@ async function fetchEventDescription(eventId, auth) {
   } catch {
     return null;
   }
-  const data = await res.json();
-  const e = data.event || {};
-  let txt = data.description_md || data.description || e.description_md || e.description || "";
-  if (!txt && data.description_mirror) txt = pmToText(data.description_mirror);
-  txt = String(txt || "")
-    .replace(/(?<![ \t])[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return txt || null;
+  return descriptionOf(await res.json());
 }
 
-// resolve a pasted Luma link/slug/id to an evt- id. direct match if the input
-// already contains one (e.g. .../event/evt-XXX or a raw id); otherwise pull the
-// slug and scrape the public event page (lu.ma 301s to luma.com), which carries
-// the evt- id in its markup. one subrequest only when scraping is needed.
-async function resolveLumaEventId(input) {
-  const s = (input || "").trim();
-  if (!s) return null;
-  const direct = s.match(/evt-[A-Za-z0-9]{6,}/);
-  if (direct) return direct[0];
-  let slug = s;
-  const um = s.match(/(?:lu\.ma|luma\.com)\/([A-Za-z0-9][A-Za-z0-9._-]*)/i);
-  if (um) slug = um[1];
-  slug = slug.replace(/[?#].*$/, "");
-  if (!/^[A-Za-z0-9._-]+$/.test(slug)) return null;
-  try {
-    const r = await fetch(`https://luma.com/${encodeURIComponent(slug)}`, {
-      headers: { "user-agent": "AadharshBot/1.0 (+https://aadhar.sh/bot)" },
-      redirect: "follow",
-    });
-    if (!r.ok) return null;
-    const m = (await r.text()).match(/evt-[A-Za-z0-9]{6,}/);
-    return m ? m[0] : null;
-  } catch {
-    return null;
-  }
-}
-
-// fetch one public event by link → our event shape (no cookies; /event/get is
+// fetch one public event by its evt- id → our event shape (no cookies; /event/get is
 // public). brings event details + hosts; the full guest list still needs a
 // contributor going to that event (it requires auth + a ticket_key).
-async function fetchEventByLink(input) {
-  const id = await resolveLumaEventId(input);
-  if (!id) return { error: "no Luma event found at that link" };
+async function fetchPublicEvent(id: string) {
   let res;
   try {
     res = await lumaFetch(`${LUMA_API}/event/get?event_api_id=${id}`, "");
@@ -342,27 +318,21 @@ async function fetchEventByLink(input) {
   const e = data.event || {};
   if (!e.api_id) return { error: "event not found" };
   const geo = e.geo_address_info || {};
-  let desc = data.description_md || e.description_md || "";
-  if (!desc && data.description_mirror) desc = pmToText(data.description_mirror);
-  desc =
-    String(desc || "")
-      .replace(/(?<![ \t])[ \t]+\n/g, "\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim() || null;
   const hosts = (data.hosts || []).map((h) => parseGuest(h.api_id, h)).filter((g) => g.id);
   return {
     event: {
       id: e.api_id,
       name: e.name || "",
-      description: desc,
+      description: descriptionOf(data),
       start_at: e.start_at || null,
       end_at: e.end_at || null,
-      location: geo.full_address || geo.address || null,
+      location: geo.full_address || geo.address || geo.city_state || null,
       cover_url: e.cover_url || (e.cover_image && e.cover_image.url) || null,
       url: e.url ? toLumaUrl(e.url, e.api_id) : `https://lu.ma/${e.api_id}`,
       geo_latitude: (e.coordinate && e.coordinate.latitude) || null,
       geo_longitude: (e.coordinate && e.coordinate.longitude) || null,
       hosts,
+      preview_guests: [],
     },
   };
 }
@@ -398,7 +368,7 @@ async function resolveLumaSource(input) {
   let text;
   try {
     const r = await fetch(`https://luma.com/${encodeURIComponent(slug)}`, {
-      headers: { "user-agent": "AadharshBot/1.0 (+https://aadhar.sh/bot)" },
+      headers: { "user-agent": BOT_UA },
       redirect: "follow",
     });
     if (!r.ok) return null;
@@ -562,42 +532,7 @@ export async function syncEvents(d, userKey, cookiesJson) {
         ),
       );
     }
-    for (const e of events) {
-      S.push(
-        d.stmt(
-          UPSERT_EVENT,
-          e.id,
-          e.name,
-          e.description,
-          e.start_at,
-          e.end_at,
-          e.location,
-          e.cover_url,
-          e.url,
-          e.geo_latitude,
-          e.geo_longitude,
-          e.ticket_key,
-          e.user_status,
-        ),
-      );
-      S.push(
-        d.stmt(
-          `INSERT INTO event_contributions (event_id,user_key,contributed_at) VALUES (?,?,datetime('now')) ON CONFLICT(event_id,user_key) DO UPDATE SET contributed_at=datetime('now')`,
-          e.id,
-          userKey,
-        ),
-      );
-      for (const h of e.hosts) {
-        if (!h.id || h.id === selfId) continue;
-        S.push(attendeeStmt(d, h));
-        S.push(d.stmt(UPSERT_HOST, e.id, h.id));
-      }
-      for (const g of e.preview_guests) {
-        if (!g.id || g.id === selfId) continue;
-        S.push(attendeeStmt(d, g));
-        S.push(d.stmt(`INSERT INTO event_attendees (event_id,attendee_id) VALUES (?,?) ON CONFLICT(event_id,attendee_id) DO NOTHING`, e.id, g.id));
-      }
-    }
+    for (const e of events) S.push(...eventStatements(d, e, userKey, selfId));
     S.push(count());
     const results = await d.batch(S);
     await persistJar(d, userKey, jar);
@@ -617,6 +552,38 @@ export async function syncEvents(d, userKey, cookiesJson) {
 function poolCount(result): number | null {
   const n = Number(result?.results?.[0]?.n);
   return Number.isFinite(n) ? n : null;
+}
+
+const LINK_GUEST = `INSERT INTO event_attendees (event_id,attendee_id) VALUES (?,?) ON CONFLICT(event_id,attendee_id) DO NOTHING`;
+
+// What one event writes: its row, who contributed it, its hosts, and the guests
+// Luma previews. `selfId` is the contributor, who is never written as a person.
+function eventStatements(d, e, userKey: string, selfId: string | null = null) {
+  const S = [
+    d.stmt(
+      UPSERT_EVENT,
+      e.id,
+      e.name,
+      e.description,
+      e.start_at,
+      e.end_at,
+      e.location,
+      e.cover_url,
+      e.url,
+      e.geo_latitude,
+      e.geo_longitude,
+      e.ticket_key,
+      e.user_status,
+    ),
+    d.stmt(
+      `INSERT INTO event_contributions (event_id,user_key,contributed_at) VALUES (?,?,datetime('now')) ON CONFLICT(event_id,user_key) DO UPDATE SET contributed_at=datetime('now')`,
+      e.id,
+      userKey,
+    ),
+  ];
+  for (const h of e.hosts) if (h.id && h.id !== selfId) S.push(attendeeStmt(d, h), d.stmt(UPSERT_HOST, e.id, h.id));
+  for (const g of e.preview_guests) if (g.id && g.id !== selfId) S.push(attendeeStmt(d, g), d.stmt(LINK_GUEST, e.id, g.id));
+  return S;
 }
 
 // add events to the pool from pasted Luma links (no cookies needed). Each URL is
@@ -651,9 +618,8 @@ export async function addEventsByLink(d, uid, raw) {
     const room = POOL_CAP - total;
     let events: any[] = [];
     try {
-      // pass the resolved evt- id (not the URL) so fetchEventByLink skips a re-scrape.
       if (src.kind === "event") {
-        const r = await fetchEventByLink(src.id);
+        const r = await fetchPublicEvent(src.id);
         if (r && r.event) events = [r.event];
       } else if (src.kind === "calendar") events = await fetchCalendarEvents(src.id, Math.min(LIST_CAP, room));
       else events = await fetchDiscoverEvents(src.slug, Math.min(LIST_CAP, room)); // category | place
@@ -664,45 +630,10 @@ export async function addEventsByLink(d, uid, raw) {
       failed.push((src.slug || u.replace(/^https?:\/\//, "")).slice(0, 32));
       continue;
     }
-    for (const e of events) {
-      // pooled-by-link events are user_status 'unknown' (the submitter isn't
-      // necessarily going); a later cookie-sync by an attendee upgrades it + fills
-      // the guest list. Descriptions backfill via /sync-descriptions.
-      S.push(
-        d.stmt(
-          UPSERT_EVENT,
-          e.id,
-          e.name,
-          e.description || null,
-          e.start_at,
-          e.end_at,
-          e.location,
-          e.cover_url,
-          e.url,
-          e.geo_latitude,
-          e.geo_longitude,
-          null,
-          "unknown",
-        ),
-      );
-      S.push(
-        d.stmt(
-          `INSERT INTO event_contributions (event_id,user_key,contributed_at) VALUES (?,?,datetime('now')) ON CONFLICT(event_id,user_key) DO UPDATE SET contributed_at=datetime('now')`,
-          e.id,
-          uid,
-        ),
-      );
-      for (const h of e.hosts || []) {
-        if (!h.id) continue;
-        S.push(attendeeStmt(d, h));
-        S.push(d.stmt(UPSERT_HOST, e.id, h.id));
-      }
-      for (const g of e.preview_guests || []) {
-        if (!g.id) continue;
-        S.push(attendeeStmt(d, g));
-        S.push(d.stmt(`INSERT INTO event_attendees (event_id,attendee_id) VALUES (?,?) ON CONFLICT(event_id,attendee_id) DO NOTHING`, e.id, g.id));
-      }
-    }
+    // pooled-by-link events are user_status 'unknown' (the submitter isn't
+    // necessarily going); a later cookie-sync by an attendee upgrades it + fills
+    // the guest list. Descriptions backfill via /sync-descriptions.
+    for (const e of events) S.push(...eventStatements(d, { ...e, ticket_key: null, user_status: "unknown" }, uid));
     total += events.length;
     if (src.kind === "event") names.push(events[0].name || events[0].id);
     else sources.push(`${src.slug} (${events.length})`);
@@ -789,7 +720,7 @@ export async function syncGuests(d, eventId, userKey, cookiesJson, budget: Budge
     for (const g of guests) {
       if (!g.id || g.id === selfId) continue;
       S.push(attendeeStmt(d, g));
-      S.push(d.stmt(`INSERT INTO event_attendees (event_id,attendee_id) VALUES (?,?) ON CONFLICT(event_id,attendee_id) DO NOTHING`, eventId, g.id));
+      S.push(d.stmt(LINK_GUEST, eventId, g.id));
     }
     await d.batch(S);
     // Insert first, then remove links absent from the authoritative response.
@@ -854,7 +785,7 @@ export async function syncDescriptions(d, userKey, cookiesJson, limit) {
     let filled = 0;
     const S: any[] = [];
     for (const row of todo) {
-      let desc = null;
+      let desc: string | null = null;
       try {
         desc = await fetchEventDescription(row.id, jar);
       } catch {

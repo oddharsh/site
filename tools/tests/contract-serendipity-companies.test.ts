@@ -4,8 +4,9 @@
 // database the pass has not reached yet still serves the roster.
 import { readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
-import { ATTENDEE_COMPANIES_DDL, ATTENDEE_COMPANIES_STAMP_DDL, askClairic, buildCompanyRequest, companyInputHash } from "../../serendipity/companies.ts";
-import { ATTENDEE_BIO_INDEX_DDL, dispatchBioPass, extractCompanies, withCompanies } from "../../serendipity/serendipity.ts";
+import { ATTENDEE_COMPANIES_DDL, ATTENDEE_COMPANIES_STAMP_DDL, askClairic, buildCompanyRequest } from "../../serendipity/companies.ts";
+import { tagInputHash } from "../../serendipity/event-tags.ts";
+import { ATTENDEE_BIO_INDEX_DDL, dispatchAiPass, extractCompanies, withCompanies } from "../../serendipity/serendipity.ts";
 
 const answer = (guess: string | null, pNull: number) => ({
   answers: { company: { type: "text", p_null: pNull, confidence: 0.9, guess, value: pNull <= 0.5 ? guess : null } },
@@ -66,7 +67,7 @@ function fakeDb(rows) {
 }
 
 test("extractCompanies asks only stale bios and stores the guess with its chance of none", async () => {
-  const fresh = await companyInputHash(buildCompanyRequest("Partner at Paradigm"));
+  const fresh = await tagInputHash(buildCompanyRequest("Partner at Paradigm"));
   const d = fakeDb([
     { id: "a1", bio_short: "Growth @ Corgi", input_hash: null },
     { id: "a2", bio_short: "Partner at Paradigm", input_hash: fresh },
@@ -86,8 +87,8 @@ test("extractCompanies asks only stale bios and stores the guess with its chance
   assert.deepEqual(r, { scanned: 4, asked: 3, extracted: 2, named: 1, failed: { "ai 2001": 1 }, remaining: 1 });
   assert.deepEqual(d.ddl(), [[ATTENDEE_COMPANIES_DDL, ATTENDEE_COMPANIES_STAMP_DDL, ATTENDEE_BIO_INDEX_DDL]]);
   assert.deepEqual(d.writes, [
-    ["a1", "Corgi", 0.03, 0.9, "clairic", await companyInputHash(buildCompanyRequest("Growth @ Corgi"))],
-    ["a3", "NYC", 0.985, 0.9, "clairic", await companyInputHash(buildCompanyRequest("coffee, climbing, NYC"))],
+    ["a1", "Corgi", 0.03, 0.9, "clairic", await tagInputHash(buildCompanyRequest("Growth @ Corgi"))],
+    ["a3", "NYC", 0.985, 0.9, "clairic", await tagInputHash(buildCompanyRequest("coffee, climbing, NYC"))],
   ]);
 });
 
@@ -122,10 +123,10 @@ test("a people read falls back to enrichment only while attendee_companies is mi
 
 test("the cron's company dispatch reports counts and skips without a loopback", async () => {
   const env = { SYNC_SECRET: "s", AI: {} };
-  assert.deepEqual(await dispatchBioPass(env, null, "companies"), { skipped: "no loopback binding" });
-  assert.deepEqual(await dispatchBioPass({ SYNC_SECRET: "s" }, null, "companies"), { skipped: "no AI binding" });
+  assert.deepEqual(await dispatchAiPass(env, null, "companies"), { skipped: "no loopback binding" });
+  assert.deepEqual(await dispatchAiPass({ SYNC_SECRET: "s" }, null, "companies"), { skipped: "no AI binding" });
   const posted: any[] = [];
-  const ok = await dispatchBioPass(
+  const ok = await dispatchAiPass(
     env,
     async (url, init) => {
       posted.push({ url, key: init?.headers?.["x-sync-key"] });
@@ -135,5 +136,5 @@ test("the cron's company dispatch reports counts and skips without a loopback", 
   );
   assert.deepEqual(ok, { asked: 40, named: 22, failed: {}, remaining: 260 });
   assert.deepEqual(posted, [{ url: "https://aadhar.sh/serendipity/companies", key: "s" }]);
-  assert.deepEqual(await dispatchBioPass(env, async () => ({ ok: false, status: 503, json: async () => ({}) }), "companies"), { error: "companies 503" });
+  assert.deepEqual(await dispatchAiPass(env, async () => ({ ok: false, status: 503, json: async () => ({}) }), "companies"), { error: "companies 503" });
 });

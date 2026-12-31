@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { assert, test } from "./contract-shared.ts";
 import { ATTENDEE_ROLES_DDL, ATTENDEE_ROLES_STAMP_DDL, askRole, buildRoleRequest } from "../../serendipity/roles.ts";
 import { tagInputHash } from "../../serendipity/event-tags.ts";
-import { ATTENDEE_BIO_INDEX_DDL, attendeeScore, classifyRoles, dispatchBioPass, rolePoints, withCompanies, withRoles } from "../../serendipity/serendipity.ts";
+import { ATTENDEE_BIO_INDEX_DDL, attendeeScore, classifyRoles, dispatchAiPass, rolePoints, withCompanies, withRoles } from "../../serendipity/serendipity.ts";
 
 const answer = (role: string, confidence = 0.4) => ({ answers: { role: { type: "choice", choice: role, confidence, probabilities: { [role]: confidence } } } });
 
@@ -132,7 +132,7 @@ test("a missing roles table hides only the roles, and the companies still read",
 
 test("the cron's role dispatch posts to /roles and reports what moved", async () => {
   const posted: string[] = [];
-  const ok = await dispatchBioPass(
+  const ok = await dispatchAiPass(
     { SYNC_SECRET: "s", AI: {} },
     async (url) => {
       posted.push(url);

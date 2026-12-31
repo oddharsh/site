@@ -147,8 +147,8 @@ test("frequent_people agrees with the query it replaced on seeded pools", async 
   }
 });
 
-test("dashboard card lookup returns only selected events, including empty rosters and distinct contributor labels", async () => {
-  const { dashboardCards, dashboardSchedule, db } = await import("../../serendipity/queries.ts");
+test("dashboard cards stop at the cap, and carry empty rosters and distinct contributor labels", async () => {
+  const { dashboardUpcoming, dashboardPast, db } = await import("../../serendipity/queries.ts");
   const database = pool();
   try {
     seed(
@@ -164,17 +164,43 @@ test("dashboard card lookup returns only selected events, including empty roster
     database.exec(`INSERT INTO user_cookies(user_key, cookies_json, label) VALUES ('u','{}','A, B'), ('v','{}','A, B');
       INSERT INTO event_contributions(event_id,user_key) VALUES ('empty','u'), ('empty','v'), ('hidden','u')`);
     const d = db({ SERENDIPITY_DB: d1(database) });
-    const schedule = await dashboardSchedule(d);
-    assert.deepEqual(Object.keys(schedule[0]).sort(), ["id", "start_at", "user_status"]);
-    const cards = await dashboardCards(
-      d,
-      schedule.filter((e) => e.id !== "hidden"),
-    );
-    assert.equal(cards.size, 2);
-    assert.equal(cards.has("hidden"), false);
-    assert.equal(cards.get("empty").contributors, "A, B");
-    assert.equal(cards.get("shown").attendee_count, 1);
+    const card = (e) => [e.id, e.contributors, e.attendee_count];
+    assert.deepEqual((await dashboardUpcoming(d)).map(card), [["empty", "A, B", null]]);
+    assert.deepEqual((await dashboardPast(d, 1)).map(card), [["shown", null, 1]]);
+    assert.deepEqual((await dashboardPast(d, 2)).map(card), [
+      ["shown", null, 1],
+      ["hidden", "A, B", null],
+    ]);
   } finally {
     database.close();
   }
+});
+
+test("the clock decides which events are upcoming, whatever format their dates came in", async () => {
+  const { dashboardUpcoming, dashboardCounts, dashboardPast, db } = await import("../../serendipity/queries.ts");
+  const hour = 3_600_000;
+  const zoneless = (t: number) => new Date(t).toISOString().slice(0, 19).replace("T", " ");
+  // The same instant as a clock 12 hours behind UTC writes it, so its date can be yesterday's.
+  const behind = (t: number) => `${new Date(t - 12 * hour).toISOString().slice(0, 19)}-12:00`;
+  const database = pool();
+  const now = Date.now();
+  seed(
+    database,
+    [
+      ["zoneless-soon", zoneless(now + hour)],
+      ["behind-soon", behind(now + hour)],
+      ["zoneless-past", zoneless(now - hour)],
+      ["behind-past", behind(now - hour)],
+      ["unreadable", "soon"],
+      ["undated", null],
+    ],
+    [],
+    [],
+  );
+  const d = db({ SERENDIPITY_DB: d1(database) });
+  const ids = (events: { id: string }[]) => events.map((e) => e.id).sort();
+  assert.deepEqual(ids(await dashboardUpcoming(d)), ["behind-soon", "undated", "zoneless-soon"]);
+  assert.deepEqual(ids(await dashboardPast(d, 30)), ["behind-past", "zoneless-past"]);
+  assert.deepEqual({ ...(await dashboardCounts(d)) }, { events: 6, past: 2 });
+  database.close();
 });

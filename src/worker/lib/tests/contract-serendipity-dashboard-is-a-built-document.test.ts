@@ -4,9 +4,12 @@
 // pool arrives from /serendipity/events.html. What this pins:
 //   - the shell is deterministic and bakes no pool value;
 //   - the island is cookie-free and edge-cached, and a mutation evicts it;
+//   - the island waits on the database once, however it picks its cards;
 //   - a flash ?msg= view still renders live, whole, for the person who acted;
 //   - serendipity's policy keeps img-src https: whichever script-src it carries.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { ISLAND_MARKER, islandPreload, islandScript } from "../island.ts";
 import {
@@ -37,7 +40,7 @@ const EVENTS = [
     name: "Past thing",
     start_at: "2001-01-02T18:00:00Z",
     location: "SF",
-    user_status: null,
+    user_status: "invited",
     cover_url: null,
     attendee_count: 0,
     host_count: 0,
@@ -45,38 +48,48 @@ const EVENTS = [
   },
 ];
 
-function fakeDb(events: Array<Omit<(typeof EVENTS)[number], "start_at"> & { start_at: string | null }> = EVENTS, counted: string[][] = []) {
+type Sent = { sql: string; params: unknown[]; round: number };
+const SCHEMA = readFileSync(new URL("../../../../serendipity/migrations/0001_init.sql", import.meta.url), "utf8");
+
+// The pool in real SQLite, behind the part of D1 the pages use. `sent` numbers
+// each statement's round: one sent after an answer came back opens the next.
+function poolDb(events: Array<Omit<(typeof EVENTS)[number], "start_at"> & { start_at: string | null }> = EVENTS, sent: Sent[] = []) {
+  const raw = new DatabaseSync(":memory:");
+  raw.exec(SCHEMA);
+  for (const label of ["alice", "bob", "cy"]) raw.prepare("INSERT INTO user_cookies (user_key, cookies_json, label) VALUES (?, '{}', ?)").run(label, label);
+  for (const e of events) {
+    raw
+      .prepare("INSERT INTO events (id, name, start_at, location, user_status, cover_url) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(e.id, e.name, e.start_at, e.location, e.user_status, e.cover_url);
+    if (e.contributors) raw.prepare("INSERT INTO event_contributions (event_id, user_key) VALUES (?, ?)").run(e.id, e.contributors);
+    for (let i = 0; i < e.attendee_count + e.host_count; i++) {
+      raw.prepare("INSERT INTO attendees (id, name) VALUES (?, 'Ada')").run(`${e.id}-${i}`);
+      raw.prepare("INSERT INTO event_attendees (event_id, attendee_id, is_host) VALUES (?, ?, ?)").run(e.id, `${e.id}-${i}`, i < e.host_count ? 1 : 0);
+    }
+  }
+  let round = 1;
+  let answered = false;
+  const send = async <T>(sql: string, params: unknown[], read: () => T) => {
+    if (answered) round++;
+    answered = false;
+    sent.push({ sql, params, round });
+    await new Promise((ok) => {
+      setImmediate(ok);
+    });
+    answered = true;
+    return read();
+  };
   return {
-    prepare(sql) {
-      return {
-        bind: (ids?: string) => ({
-          all: async () => {
-            if (/FROM events e/.test(sql) && /event_attendees/.test(sql)) {
-              assert.match(sql, /event_contributions/);
-              const selected: string[] = JSON.parse(ids ?? "[]");
-              counted.push(selected);
-              return { results: events.filter(({ id }) => selected.includes(id)) };
-            }
-            if (/FROM events e/.test(sql)) {
-              if (!/event_contributions/.test(sql)) return { results: events.map(({ id, start_at, user_status }) => ({ id, start_at, user_status })) };
-              assert.doesNotMatch(sql, /event_attendees/);
-              return { results: events.map(({ attendee_count, host_count, ...event }) => event) };
-            }
-            if (!/FROM event_attendees/.test(sql)) return { results: [] };
-            const selected: string[] = JSON.parse(ids ?? "[]");
-            counted.push(selected);
-            return {
-              results: events
-                .filter(({ id }) => selected.includes(id))
-                .map(({ id, attendee_count, host_count }) => ({ event_id: id, attendee_count, host_count })),
-            };
-          },
-          first: async () => (/COUNT\(\*\) AS n/.test(sql) ? { n: 3 } : null),
-        }),
-      };
-    },
+    prepare: (sql: string) => ({
+      bind: (...params: unknown[]) => ({
+        all: () => send(sql, params, () => ({ results: raw.prepare(sql).all(...(params as never[])) })),
+        first: () => send(sql, params, () => raw.prepare(sql).get(...(params as never[])) ?? null),
+      }),
+    }),
   };
 }
+
+const eventIds = (body: string) => [...body.matchAll(/<a class="ev[^>]* href="\/serendipity\/event\/([\w-]+)"/g)].map((m) => m[1]);
 
 // caches.default, which neither test runtime provides.
 function fakeCache() {
@@ -132,7 +145,7 @@ test("the dashboard shell is deterministic, carries its island, and bakes no poo
 
 test("/serendipity/events.html is a cookie-free, edge-cached island", async () => {
   await withCache(async (c, ctx, settle) => {
-    const env = { SERENDIPITY_DB: fakeDb() };
+    const env = { SERENDIPITY_DB: poolDb() };
     const res = await handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), env, ctx);
     assert.equal(res.status, 200);
     assert.equal(res.headers.get(ISLAND_MARKER), "1");
@@ -152,27 +165,54 @@ test("/serendipity/events.html is a cookie-free, edge-cached island", async () =
   });
 });
 
-test("the dashboard and find_events count attendees only for events they return", async () => {
-  const archived = Array.from({ length: 31 }, (_, i) => ({ ...EVENTS[1], id: `past-${i}` }));
-  const counted: string[][] = [];
-  const env = { SERENDIPITY_DB: fakeDb([EVENTS[0], ...archived], counted) };
-  await withCache(async (_c, ctx) => {
-    const res = await handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), env, ctx);
-    assert.match(await res.text(), /Past \(30 of 31\)/);
-  });
-  assert.deepEqual(counted.shift(), ["e1", ...archived.slice(0, 30).map(({ id }) => id)]);
+test("the events list leads each group with RSVPs and stops the past at 30", async () => {
+  const on = (day: number) => new Date(Date.UTC(2020, 0, day)).toISOString();
+  const past = (id: string, day: number, user_status: string) => ({ ...EVENTS[1], id, user_status, start_at: on(day) });
+  const browsed = Array.from({ length: 29 }, (_, i) => past(`browsed-${i}`, 100 - i, "invited"));
+  const list = async (events) => {
+    const res = await withCache(async (_c, ctx) => handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), { SERENDIPITY_DB: poolDb(events) }, ctx));
+    return res.text();
+  };
+  const ahead = [
+    { ...EVENTS[0], id: "invited-soon", user_status: "invited" },
+    { ...EVENTS[0], id: "going-later", start_at: "2099-02-02T18:00:00Z" },
+    { ...EVENTS[0], id: "going-undated", start_at: null },
+  ];
+  const full = await list([...ahead, ...browsed, past("going-old", 1, "going")]);
+  assert.match(full, /33 events in the pool/);
+  assert.match(full, /Upcoming \(3\)/);
+  assert.match(full, /Past \(30\)/);
+  assert.deepEqual(eventIds(full), ["going-undated", "going-later", "invited-soon", "going-old", ...browsed.map((e) => e.id)]);
+  const over = await list([...browsed, past("going-old", 1, "going"), past("going-new", 2, "going")]);
+  assert.match(over, /Past \(30 of 31\)/);
+  assert.deepEqual(eventIds(over), ["going-new", "going-old", ...browsed.slice(0, 28).map((e) => e.id)]);
+});
 
-  const result = await serendipityFindEvents(env, { when: "all", rsvp: "all", limit: 1 });
-  assert.equal(result.total, 32);
+test("the events list waits on the database once, where find_events goes back for its counts", async () => {
+  const listed: Sent[] = [];
+  await withCache(async (_c, ctx) => {
+    await handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), { SERENDIPITY_DB: poolDb(EVENTS, listed) }, ctx);
+  });
+  assert.deepEqual([...new Set(listed.map((s) => s.round))], [1]);
+
+  const found: Sent[] = [];
+  const result = await serendipityFindEvents({ SERENDIPITY_DB: poolDb(EVENTS, found) }, { when: "all", rsvp: "all", limit: 1 });
+  assert.deepEqual([...new Set(found.map((s) => s.round))], [1, 2]);
+  assert.equal(result.total, 2);
   assert.equal(result.returned, 1);
   assert.equal(result.events[0].going, 4);
   assert.equal(result.events[0].hosts, 1);
-  assert.deepEqual(counted, [["e1"]]);
+  // D1 bills by the row, so it counts guests only for the event it returns.
+  const counted = found.filter((s) => /FROM event_attendees/.test(s.sql));
+  assert.deepEqual(
+    counted.map((s) => s.params),
+    [[JSON.stringify(["e1"])]],
+  );
 });
 
 test("a flash ?msg= view still renders live and whole", async () => {
   await withCache(async (_c, ctx) => {
-    const res = await handleSerendipity(new Request("https://aadhar.sh/serendipity?msg=Thanks%20for%20contributing"), { SERENDIPITY_DB: fakeDb() }, ctx);
+    const res = await handleSerendipity(new Request("https://aadhar.sh/serendipity?msg=Thanks%20for%20contributing"), { SERENDIPITY_DB: poolDb() }, ctx);
     assert.equal(res.status, 200);
     const body = await res.text();
     assert.match(body, /class="banner ok">Thanks for contributing/);
@@ -183,7 +223,7 @@ test("a flash ?msg= view still renders live and whole", async () => {
 
 test("an empty pool hides the toolbar in both renders", async () => {
   await withCache(async (_c, ctx) => {
-    const live = await (await handleSerendipity(new Request("https://aadhar.sh/serendipity?msg=x"), { SERENDIPITY_DB: fakeDb([]) }, ctx)).text();
+    const live = await (await handleSerendipity(new Request("https://aadhar.sh/serendipity?msg=x"), { SERENDIPITY_DB: poolDb([]) }, ctx)).text();
     assert.match(live, /The pool is empty/);
     assert.doesNotMatch(live, /id="ev-search"/);
   });
@@ -207,7 +247,7 @@ test("the agents page is a deterministic bake, and the live arm still renders it
   assert.match(a, /list_events/);
   assert.match(a, /https:\/\/aadhar\.sh\/serendipity\/mcp/, "the endpoint it tells an agent to call");
   await withCache(async (_c, ctx) => {
-    const live = await handleSerendipity(new Request("https://aadhar.sh" + MCP_INFO_PATH), { SERENDIPITY_DB: fakeDb() }, ctx);
+    const live = await handleSerendipity(new Request("https://aadhar.sh" + MCP_INFO_PATH), { SERENDIPITY_DB: poolDb() }, ctx);
     assert.equal(live.status, 200);
     assert.equal(await live.text(), a, "the bake and the live render are the same bytes");
   });
@@ -221,7 +261,7 @@ test("shared event HTML normalizes offsets and zoneless dates, labels UTC, and t
     { ...EVENTS[0], id: "unknown", start_at: null },
   ];
   await withCache(async (_c, ctx) => {
-    const response = await handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), { SERENDIPITY_DB: fakeDb(events) }, ctx);
+    const response = await handleSerendipity(new Request("https://aadhar.sh" + EVENTS_URL), { SERENDIPITY_DB: poolDb(events) }, ctx);
     const body = await response.text();
     assert.equal((body.match(/datetime="2026-10-03T01:00:00.000Z"/g) || []).length, 2);
     assert.match(body, /Sat, Oct 3 · 1:00 AM UTC<\/time>/);
@@ -244,6 +284,7 @@ test("event detail pages ship the same UTC time markup and client as the dashboa
   const response = await handleSerendipity(new Request("https://aadhar.sh/serendipity/event/e1"), { SERENDIPITY_DB: db }, { waitUntil() {} });
   const body = await response.text();
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("set-cookie"), null, "reading an event sets no cookie");
   assert.match(body, /<time data-event-time datetime="2026-10-03T01:00:00.000Z">Sat, Oct 3 · 1:00 AM UTC<\/time>/);
   assert.match(body, /<script type="module" src="\/serendipity.js"><\/script>/);
   assert.match(await renderSerendipityPage().text(), /<script type="module" src="\/serendipity.js"><\/script>/);
@@ -277,6 +318,21 @@ test("a file in the links field does not become a Luma URL", async () => {
     const response = await handleSerendipity(request, { SERENDIPITY_DB: {} }, ctx);
     assert.equal(response.status, 303);
     assert.match(decodeURIComponent(response.headers.get("location") || ""), /Paste at least one Luma event/);
+  });
+});
+
+// Every page here but the dashboard set it for 2 years until 2026-12-27, though
+// only a contribution stores anything under it. /privacy says when it's set.
+test("the first contribution sets the contributor cookie, and the next one keeps it", async () => {
+  await withCache(async (_cache, ctx) => {
+    const contribute = (headers: Record<string, string>) => {
+      const body = new FormData();
+      body.append("links", "");
+      return handleSerendipity(new Request("https://aadhar.sh/serendipity/add-event", { method: "POST", body, headers }), { SERENDIPITY_DB: {} }, ctx);
+    };
+    const first = (await contribute({})).headers.get("set-cookie") ?? "";
+    assert.match(first, /^serendipity-uid=[0-9a-f]{48}; Path=\/serendipity; HttpOnly; Secure; SameSite=Lax; Max-Age=63072000$/);
+    assert.equal((await contribute({ cookie: first.split(";")[0] })).headers.get("set-cookie"), null);
   });
 });
 

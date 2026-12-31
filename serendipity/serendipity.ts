@@ -23,7 +23,7 @@ import { noteFailure } from "../src/worker/lib/failure-note.ts";
 import { CACHE_EMPTY, CACHE_STATIC, mcpBatchRefusal, mcpCorsHeaders, mcpError, mcpHttpStatus, mcpRequest, mcpServer } from "../src/worker/lib/mcp-protocol.ts";
 import { previewToolRefusal } from "../src/worker/lib/preview.ts";
 import { attendeeScore } from "./attendees.ts";
-import { db, dashboardSchedule, dashboardCards, queryEvent, queryEventAttendees, queryContributors, countContributors } from "./queries.ts";
+import { db, dashboardUpcoming, dashboardPast, dashboardCounts, queryEvent, queryEventAttendees, queryContributors, countContributors } from "./queries.ts";
 import { LIST_CAP, syncEvents, addEventsByLink } from "./luma.ts";
 import { handleTag, extractCompanies, classifyRoles, handleBioPass, handleEnrich } from "./enrichment.ts";
 import { handleSyncDescriptions, handleSync, readSyncHealth, syncHealthLine } from "./sync.ts";
@@ -39,8 +39,7 @@ export {
   guestSweepBudget,
   type EnrichFetch,
   dispatchEnrich,
-  dispatchTag,
-  dispatchBioPass,
+  dispatchAiPass,
   selectCronGuestEvents,
   SYNC_SCHEDULE,
   scheduleIntervalMs,
@@ -429,44 +428,30 @@ async function renderDashboardEvents(d, env) {
   // The sync line rides the island rather than the baked shell, so a new
   // reading costs no page re-mint, and a failed read of it costs the line
   // alone rather than the whole list.
-  const [events, contribCount, health] = await Promise.all([dashboardSchedule(d), countContributors(d), readSyncHealth(d).catch(() => null)]);
+  const PAST_CAP = 30; // past-event cards were ~88% of the payload, mostly unscrolled
+  const [pool, upcoming, past, contribCount, health] = await Promise.all([
+    dashboardCounts(d),
+    dashboardUpcoming(d),
+    dashboardPast(d, PAST_CAP),
+    countContributors(d),
+    readSyncHealth(d).catch(() => null),
+  ]);
   const sync = health ? syncHealthLine(health) : "";
-  if (!events.length) {
+  if (!pool.events) {
     return `<div class="empty">
         <p style="font-size:14px;margin:0 0 6px"><b>The pool is empty.</b></p>
         <p class="note">No one has contributed events yet. <a href="${PREFIX}/contribute">Contribute your Luma feed</a> to seed it.</p>
         ${sync ? `<p class="note">${sync}</p>` : ""}
       </div>`;
   }
-  const now = Date.now();
-  const PAST_CAP = 30; // past-event cards were ~88% of the payload, mostly unscrolled
-  // Stay in schedule order within each RSVP tier. Invalid dates belong
-  // to neither section, while undated events are upcoming.
-  type ScheduledEvent = { id: string; start_at: string | null; user_status: string | null; _coverHref?: string };
-  const upcoming: ScheduledEvent[] = [];
-  const pastAll: (ScheduledEvent & { start: number })[] = [];
-  for (const event of events) {
-    const start = event.start_at ? Date.parse(event.start_at) : Infinity;
-    if (start >= now) upcoming.push(event);
-    else if (start < now) pastAll.push({ ...event, start });
-  }
-  const goingFirst = (a, b) => Number(b.user_status === "going") - Number(a.user_status === "going");
-  upcoming.sort(goingFirst);
-  pastAll.sort((a, b) => goingFirst(a, b) || b.start - a.start);
-  const past = pastAll.slice(0, PAST_CAP);
-  const shown = [...upcoming, ...past];
-  const cards = await dashboardCards(d, shown);
   await Promise.all(
-    shown.map(async (e) => {
-      const details = cards.get(e.id);
-      if (details?.cover_url) e._coverHref = await coverProxyUrl(details.cover_url, env);
+    [...upcoming, ...past].map(async (e) => {
+      if (e.cover_url) e._coverHref = await coverProxyUrl(e.cover_url, env);
     }),
   );
-  // A concurrent sync may have removed an event since the schedule read.
-  const card = (e, isPast) => (cards.has(e.id) ? eventCard({ ...e, ...cards.get(e.id) }, isPast) : "");
-  return `<p class="lede">${events.length} event${events.length === 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount === 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
-      ${upcoming.length ? `<div class="grp" data-grp>Upcoming (${upcoming.length})</div>${upcoming.map((e) => card(e, false)).join("")}` : ""}
-      ${pastAll.length ? `<div class="grp" data-grp>Past ${pastAll.length > PAST_CAP ? `(${PAST_CAP} of ${pastAll.length})` : `(${pastAll.length})`}</div>${past.map((e) => card(e, true)).join("")}` : ""}`;
+  return `<p class="lede">${pool.events} event${pool.events === 1 ? "" : "s"} in the pool, fed by ${contribCount} contributor${contribCount === 1 ? "" : "s"}.${sync ? `<br>${sync}` : ""}</p>
+      ${upcoming.length ? `<div class="grp" data-grp>Upcoming (${upcoming.length})</div>${upcoming.map((e) => eventCard(e, false)).join("")}` : ""}
+      ${pool.past ? `<div class="grp" data-grp>Past ${pool.past > PAST_CAP ? `(${PAST_CAP} of ${pool.past})` : `(${pool.past})`}</div>${past.map((e) => eventCard(e, true)).join("")}` : ""}`;
 }
 
 function pendingDashboardEvents() {
@@ -1001,10 +986,11 @@ export async function handleSerendipity(request, env, ctx, url = new URL(request
   const refused = allow && methodGuard(request, allow);
   if (refused) return refused;
 
-  // stable per-browser uid (keys a contributor's cookie set); mint if absent
+  // The key a contributor's Luma session is stored under. Only a contribution
+  // needs one, so reading the pages sets no cookie, and /privacy says so.
   let uid = readUid(request),
     setCookie: string | null = null;
-  if (!uid) {
+  if (!uid && request.method === "POST") {
     uid = mintUid();
     setCookie = uidCookie(uid);
   }
