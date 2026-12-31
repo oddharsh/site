@@ -1,7 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ROOT, assert, test } from "./contract-shared.ts";
 
@@ -59,11 +56,11 @@ test("CI is one required job named validate that cannot be skipped or softened",
   // `routes-remote` (2026-12-05) probes the route oracle's remote rows on the
   // pull request's preview URL. Production content moving under a row is a
   // finding, so it reports the same way too.
-  assert.deepEqual(Object.keys(workflow.jobs), ["validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "attest"]);
+  assert.deepEqual(Object.keys(workflow.jobs), ["served", "validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "attest"]);
   for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote"]) {
     const job = workflow.jobs[name];
     assert.equal(job["continue-on-error"], true, `${name} may fail its job, never the run promote-production waits on`);
-    assert.equal(job.needs, undefined, `nothing waits on ${name}, and it waits on nothing`);
+    assert.equal(job.needs, "served", `${name} waits on the served-output gate and nothing else`);
     assert.ok(
       !Object.values<{ needs?: string | string[]; steps: { uses?: string; with?: Record<string, string> }[] }>(workflow.jobs).some((other) =>
         [other.needs].flat().includes(name),
@@ -81,48 +78,14 @@ test("CI is one required job named validate that cannot be skipped or softened",
   const { validate } = workflow.jobs;
   // The `main` ruleset requires a check with exactly this name.
   assert.equal(validate.name, "validate");
-  // A skipped required job reads as passing on GitHub, so nothing may skip it.
-  assert.equal(validate.if, undefined);
+  // A skipped required job reads as passing on GitHub, so only the served-output
+  // gate may skip it, and only by saying so
+  // (contract-ci-skips-only-what-serves-the-same-bytes).
+  assert.equal(validate.needs, "served");
+  assert.equal(validate.if, "${{ !cancelled() && !contains(needs.served.outputs.skip, ',validate,') }}");
   assert.equal(validate["continue-on-error"], undefined);
   for (const step of validate.steps) {
     assert.equal(step["continue-on-error"], undefined, `${step.name} must be able to fail the job`);
-  }
-});
-
-test("a dictionary roll skips the four advisory jobs only while validate holds it to src/dict", () => {
-  const TITLE = "chore(dcz): roll the dictionaries onto what production serves";
-  const BRANCH = "chore/dictionary-roll";
-  const roll = readFileSync(new URL(".github/workflows/dictionary-roll.yml", ROOT), "utf8");
-  assert.ok(roll.includes(`BRANCH: ${BRANCH}\n`), "the workflow that opens the roll still uses this branch");
-  assert.ok(roll.includes(`git commit -m "${TITLE}\n`), "and this commit title");
-  assert.ok(roll.includes(`--title "${TITLE}"`), "and this PR title, which the squash merge keeps");
-
-  const skip = `github.head_ref != '${BRANCH}' && !startsWith(github.event.head_commit.message, '${TITLE}')`;
-  for (const name of ["cpu-sweep", "controls", "browser-check", "act-check"]) assert.equal(workflow.jobs[name].if, skip, name);
-  const { steps } = workflow.jobs.validate;
-  const hold = steps.findIndex((step) => step.name === "Hold a dictionary roll to src/dict");
-  assert.equal(steps[hold].if, `github.head_ref == '${BRANCH}' || startsWith(github.event.head_commit.message, '${TITLE}')`);
-  assert.equal(steps[hold - 1].with["fetch-depth"], 2, "the step reads HEAD^1");
-
-  const dir = mkdtempSync(join(tmpdir(), "dictionary-roll-"));
-  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: dir });
-  const commit = (file: string) => {
-    mkdirSync(join(dir, file, ".."), { recursive: true });
-    writeFileSync(join(dir, file), file);
-    git("add", "-A");
-    git("commit", "-q", "-m", file);
-  };
-  const held = () => spawnSync("bash", ["-c", steps[hold].run], { cwd: dir, encoding: "utf8" });
-  try {
-    git("init", "-q");
-    commit("README.md");
-    commit("src/dict/a-dict/one.js");
-    assert.equal(held().status, 0, held().stderr);
-    commit("src/dictation.ts");
-    assert.equal(held().status, 1);
-    assert.match(held().stdout, /Outside src\/dict: src\/dictation\.ts$/m);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

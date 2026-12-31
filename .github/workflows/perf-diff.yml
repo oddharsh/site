@@ -229,11 +229,21 @@ jobs:
           cat "$RUNNER_TEMP/base.log" "$RUNNER_TEMP/head.log"
           exit "$status"
 
+      # A feature is expected to add bytes, so its type drops the byte table and
+      # keeps the head tags (TYPES in tools/lib/served-gate.ts). The nightly
+      # perf-history.yml still records the size it lands at.
       - name: Compare
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          MERGE_BASE: ${{ steps.base.outputs.sha }}
         run: |
-          bun .perf-measure/perf-snapshot.ts compare \
-            "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" \
-            --out "$RUNNER_TEMP/wire-size.md"
+          if why=$(bun tools/served-gate.ts "$MERGE_BASE" --type-skips wire-size); then
+            printf 'Wire size not compared (%s).\n\n' "$why" > "$RUNNER_TEMP/wire-size.md"
+          else
+            bun .perf-measure/perf-snapshot.ts compare \
+              "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json" \
+              --out "$RUNNER_TEMP/wire-size.md"
+          fi
           bun .perf-measure/head-snapshot.ts compare \
             "$RUNNER_TEMP/base-head-tags.json" "$RUNNER_TEMP/head-head-tags.json" \
             --out "$RUNNER_TEMP/head-tags.md"
