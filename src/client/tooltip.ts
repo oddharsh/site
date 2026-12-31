@@ -342,7 +342,8 @@ export function start(initial) {
     const evStr = ev ? (ev > 0 ? "+" : "") + ev + " EV" : "";
     // The rounded size carries its byte count for hold-Alt (nav.js initExact).
     const bytes = Number(slot.dataset.size) || 0;
-    const sizeHtml = bytes ? `<data value="${esc(bytes.toLocaleString("en-US"))} bytes">${esc(fmtBytes(bytes))}</data>` : "";
+    // Commas by regex: toLocaleString would load ICU on the first photo hovered, 5 ms (gotcha 92).
+    const sizeHtml = bytes ? `<data value="${String(bytes).replace(/\B(?=(\d{3})+$)/g, ",")} bytes">${esc(fmtBytes(bytes))}</data>` : "";
     const metaStrip = [esc(evStr), esc(dims), sizeHtml].filter(Boolean).join(" · ");
 
     // Fuji recipe rows — only the populated/non-default ones

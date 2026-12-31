@@ -112,7 +112,7 @@
   }
   // XP's Size column: whole KB, rounded up, with a thousands separator.
   function fmtSize(bytes?: number) {
-    return bytes ? Math.ceil(bytes / 1024).toLocaleString("en-US") + " KB" : "";
+    return bytes ? String(Math.ceil(bytes / 1024)).replace(/\B(?=(\d{3})+$)/g, ",") + " KB" : "";
   }
   function fmtDims(e?: Exif) {
     return e && e.w && e.h ? e.w + " x " + e.h : "";
