@@ -207,6 +207,20 @@
     else runApi.open(viaKeyboard);
   }
 
+  // Goes to the control's own page when its box won't load. WebKit and Firefox
+  // also fail a pending import() when the visitor follows a link, and visiting the
+  // fallback then would replace the page they chose (measured 2026-12-26). A
+  // #hash link or pushState stays on this page, so the fallback still applies.
+  function orVisit(href: string, opening: Promise<unknown>) {
+    var leaving = false;
+    window.navigation?.addEventListener?.("navigate", (e) => {
+      if (!e.destination.sameDocument) leaving = true;
+    });
+    opening.catch(() => {
+      if (!leaving) location.assign(href);
+    });
+  }
+
   // Behavior for the compiled taskbar. Shell presence is a build invariant:
   // nav.js enhances one DOM contract instead of carrying a second constructor.
   function wireTaskbar(bar) {
@@ -223,9 +237,7 @@
         e.preventDefault(); // the href is the JS-off floor; JS gets the palette
         // detail === 0 means the click came from the keyboard (Enter/Space on the
         // focused orb) rather than a pointer, so the ring is still wanted here.
-        toggleRun(e.detail === 0).catch(() => {
-          location.assign(startHref); // preserve the real /run fallback
-        });
+        orVisit(startHref, toggleRun(e.detail === 0));
       });
       // Warm the island on hover intent, the same signal the homepage tooltip
       // loader binds to. The dwell before a click covers the fetch, so the
@@ -286,9 +298,7 @@
       ic.addEventListener("click", (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return; // let the browser navigate
         e.preventDefault();
-        toggleTray(ic.getAttribute("data-kind"), ic).catch(() => {
-          location.assign(ic.href); // a failed island load falls back to the real page
-        });
+        orVisit(ic.href, toggleTray(ic.getAttribute("data-kind"), ic));
       });
       // same hover warm as the Start orb, for the same reason. Unlike /run these
       // icons keep their page prerenders: each balloon carries a "full page"
@@ -588,9 +598,7 @@
   D.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
       e.preventDefault();
-      toggleRun(true).catch(() => {
-        location.assign("/run");
-      });
+      orVisit("/run", toggleRun(true));
     }
   });
 
