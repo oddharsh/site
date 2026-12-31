@@ -18,7 +18,10 @@ test("outbound citations exclude the shell, self-links, and non-public URLs", ()
       <p>Blocked: <a href="http://127.0.0.1/x">local</a> <a href="http://169.254.169.254/meta">metadata</a></p>
       <p>Hover cards, not citations:
          <a interestfor="pop-singer" href="https://www.google.com/search?q=Singer+Porsche+911" rel="external">Singer</a>
-         <a class="car-link" href="https://www.google.com/search?q=Tuthill+911K" rel="external">Tuthill</a></p>
+         <a class="car-link" href="https://www.google.com/search?q=Tuthill+911K" rel="external">Tuthill</a>
+         <a data-car-credit="© Tuthill" href="https://www.google.com/search?q=HWA+AMG+EVO" class=car-link rel=external>HWA</a>
+         <a class='btn car-link' href="https://www.google.com/search?q=Evoluto">Evoluto</a></p>
+      <p>Not a hover card: <a class=side-car-linked href="https://cars.example/f355">F355</a></p>
       <!-- axp:shell -->
         <a href="https://github.com/oddharsh">GitHub</a>
         <a href="https://open.spotify.com/user/aadharsh2010">Music</a>
@@ -37,6 +40,7 @@ test("outbound citations exclude the shell, self-links, and non-public URLs", ()
     "anchors are normalized, not dropped",
   );
   assert.equal(found.filter((u) => u.includes("officialunofficial")).length, 1, "deduped");
+  assert.ok(sent.has("https://cars.example/f355"), "another class that holds the letters car-link is a citation");
 
   for (const bad of [
     "oddharsh",

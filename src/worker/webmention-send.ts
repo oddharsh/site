@@ -335,8 +335,9 @@ export function citationsIn(html, origin) {
     // references are the whole population here — `interestfor` (Interest
     // Invoker) on the garage pages, `class="car-link"` on the homepage — and
     // they point at Google SEARCH URLs, so telling google.com/search?q=Singer
-    // it had been cited would be nonsense rather than good citizenship.
-    if (/\binterestfor\s*=/i.test(tag) || /\bclass\s*=\s*("[^"]*\bcar-link\b|'[^']*\bcar-link\b)/i.test(tag)) continue;
+    // it had been cited would be nonsense rather than good citizenship. The
+    // built page drops the quotes around a one-word class.
+    if (/\binterestfor\s*=/i.test(tag) || /\bclass\s*=\s*(?:"[^"]*|'[^']*)?\bcar-link\b/i.test(tag)) continue;
     const href = (tag.match(/\bhref\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i) || [])[1];
     if (!href) continue;
     const raw = href.replace(/^["']|["']$/g, "").trim();
