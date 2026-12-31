@@ -299,6 +299,11 @@ export async function startWorkerd(
     env: proxy === undefined ? process.env : proxied(proxy),
     stdio: ["ignore", stdout, "inherit", "pipe"],
   });
+  // A caller that dies on an error never calls stop(), and the workerd it leaves
+  // holds the inherited stderr open, so a piped run never ends.
+  const kill = () => child.kill();
+  process.once("exit", kill);
+  child.once("exit", () => process.off("exit", kill));
   try {
     if (child.pid === undefined) throw new Error("workerd-boot: workerd spawned without a pid");
     return { pid: child.pid, ports: await listenPorts(child, sockets, listenMs), stop: () => exited(child) };
