@@ -5,8 +5,11 @@
 // where it's cheap and stable). If a route's status or content-type drifts,
 // something broke routing.
 //
-//   node tools/verify-routes.ts [baseUrl]      # default https://aadhar.sh
-//   node tools/verify-routes.ts http://localhost:8788
+//   bun tools/verify-routes.ts https://aadhar.sh       # production
+//   bun tools/verify-routes.ts http://localhost:8788   # a local Worker
+//
+// The address is required. It defaulted to production until 2026-12-27, when a
+// run that left it out sent aadhar.sh all 449 requests.
 //
 // Exit code is non-zero if any non-flaky route fails its assertion, so it can
 // gate a deploy. It writes nothing: the assertions live in ROUTES.
@@ -28,7 +31,12 @@ import { ORIGIN_TRIALS } from "../src/worker/lib/security.ts";
 // Every path lookup below is relative to the REPO ROOT, not to this file.
 const ROOT = new URL("../", import.meta.url);
 
-const base = (process.argv[2] || "https://aadhar.sh").replace(/\/$/, "");
+const address = process.argv[2];
+if (!address) {
+  console.error("verify-routes: name the address to check: http://localhost:8788 for a local Worker, https://aadhar.sh for production");
+  process.exit(2);
+}
+const base = address.replace(/\/$/, "");
 
 // No request may hang the sweep. An unbounded probe is survivable against the
 // edge but not against a local Worker holding a socket open on a binding it
