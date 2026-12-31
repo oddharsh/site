@@ -68,18 +68,16 @@ const WITH_ROLES = { role: "ar.role AS clef_role", join: "LEFT JOIN attendee_rol
 export type RoleSource = typeof WITH_ROLES;
 export const withRoles = (read: (r: RoleSource) => Promise<any>) => withTable("attendee_roles", WITH_ROLES, { role: "NULL AS clef_role", join: "" }, read);
 
-// MCP searches contributor labels. The dashboard needs them only after
-// it has selected its cards, including cards without any roster entries.
 const contributors = `(SELECT GROUP_CONCAT(label, char(31)) FROM (
                SELECT DISTINCT COALESCE(uc.label, 'unnamed-' || substr(ec.user_key,1,4)) AS label
                  FROM event_contributions ec
                  LEFT JOIN user_cookies uc ON uc.user_key = ec.user_key
                 WHERE ec.event_id = e.id))`;
-const rosterCounts = `SELECT event_id,
+const rosterCounts = (ids) => `SELECT event_id,
               SUM(CASE WHEN is_host = 0 THEN 1 ELSE 0 END) AS attendee_count,
               SUM(CASE WHEN is_host = 1 THEN 1 ELSE 0 END) AS host_count
          FROM event_attendees
-        WHERE event_id IN (SELECT value FROM json_each(?))
+        WHERE event_id IN (${ids})
         GROUP BY event_id`;
 
 export function queryEvents(d) {
@@ -91,28 +89,50 @@ export function queryEvents(d) {
     .all();
 }
 
-export function dashboardSchedule(d) {
-  return d.prepare("SELECT e.id, e.start_at, e.user_status FROM events e ORDER BY e.start_at ASC").all();
+// SQLite picks the dashboard's cards, so every read goes out at once and the list
+// waits on the database once. Picking them in JavaScript took a second wait: 59 ms
+// of a 233 ms first byte (p50 of 79 requests, the week to 2026-12-27).
+// datetime() reads every start_at format, as in sync.ts. A date it can't read is
+// neither upcoming nor past.
+const isPast = "datetime(start_at) < datetime('now')";
+const cards = (d, shown, order, ...args) =>
+  d
+    .prepare(
+      `WITH shown AS MATERIALIZED (${shown})
+       SELECT e.id, e.name, e.start_at, e.location, e.cover_url, e.user_status, ${contributors} AS contributors,
+              counts.attendee_count, counts.host_count
+         FROM shown JOIN events e ON e.id = shown.id
+         LEFT JOIN (${rosterCounts("SELECT id FROM shown")}) counts ON counts.event_id = e.id
+        ORDER BY going DESC, shown.start_at ${order}`,
+    )
+    .all(...args);
+
+/** Every upcoming event. The raw compare lets start_at's index skip the rest. */
+export function dashboardUpcoming(d) {
+  return cards(
+    d,
+    `SELECT id, start_at, user_status = 'going' AS going FROM events
+      WHERE start_at IS NULL OR (start_at >= date('now', '-1 day') AND datetime(start_at) >= datetime('now'))`,
+    "ASC",
+  );
+}
+
+/** The newest `cap` past events, RSVPs first. Each arm walks start_at's
+ *  index and stops at the cap: 178 rows, where sorting on the RSVP reads all 750. */
+export function dashboardPast(d, cap: number) {
+  const newest = (rsvp) => `SELECT * FROM (SELECT id, start_at, user_status = 'going' AS going FROM events
+      WHERE user_status ${rsvp} 'going' AND ${isPast} ORDER BY start_at DESC LIMIT ?1)`;
+  return cards(d, `${newest("=")} UNION ALL ${newest("<>")} ORDER BY going DESC, start_at DESC LIMIT ?1`, "DESC", cap);
+}
+
+export function dashboardCounts(d) {
+  return d.prepare(`SELECT COUNT(*) AS events, SUM(${isPast}) AS past FROM events`).get();
 }
 
 export async function readEventCounts(d, events) {
   if (!events.length) return new Map();
-  const rows = await d.prepare(rosterCounts).all(JSON.stringify(events.map((e) => e.id)));
+  const rows = await d.prepare(rosterCounts("SELECT value FROM json_each(?)")).all(JSON.stringify(events.map((e) => e.id)));
   return new Map(rows.map((row) => [row.event_id, row]));
-}
-
-export async function dashboardCards(d, events) {
-  if (!events.length) return new Map();
-  const ids = JSON.stringify(events.map((e) => e.id));
-  const rows = await d
-    .prepare(
-      `SELECT e.id, e.name, e.location, e.cover_url, ${contributors} AS contributors,
-        counts.attendee_count, counts.host_count
-    FROM events e LEFT JOIN (${rosterCounts}) counts ON counts.event_id = e.id
-    WHERE e.id IN (SELECT value FROM json_each(?))`,
-    )
-    .all(ids, ids);
-  return new Map(rows.map((row) => [row.id, row]));
 }
 
 export async function queryEvent(d, id) {
