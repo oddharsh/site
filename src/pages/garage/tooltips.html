@@ -72,7 +72,8 @@ h2 { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
   margin: 12px 0 18px;
 }
 .slot {
-  display: block;
+  /* grid: in a block, WebKit reads the photo's height: 100% as the whole frame's */
+  display: grid;
   background: oklch(100% 0 0);
   padding: 4px;
   border: 1px solid var(--frame);

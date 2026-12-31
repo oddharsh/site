@@ -376,7 +376,9 @@ hr {
   cursor: pointer;
 }
 .photos a {
-  display: block;
+  /* grid: in a block, WebKit reads the photo's height: 100% as the whole
+     frame's, and Safari drew all 12 over the bottom edge (2026-12-26) */
+  display: grid;
   box-sizing: border-box;
   text-decoration: none;
   background: oklch(100.00% 0 0);
