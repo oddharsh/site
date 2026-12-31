@@ -1,11 +1,13 @@
 #!/usr/bin/env bun
 // check-routes-workerd.ts — the route oracle against bare workerd, no Miniflare.
 //
-//   bun run perf-budget && bun run routes:check
+//   bun run build && bun run routes:check
 //
-// It hands the Build Output bundle (.cloudflare/output/v1/workers/default/bundle/index.js,
-// which perf-budget writes) to `workerd serve`, the binary the pinned wrangler
-// resolves, and runs verify-routes.ts against it. Until 2026-12-04 routes:check
+// It hands the Worker the build wrote (.build/worker/index.js; CI passes the copy
+// perf-budget lays out for cf) to `workerd serve`, on the root package's own
+// workerd pin, and runs verify-routes.ts against it. The default was cf's copy
+// until 2026-12-26, which a plain build doesn't refresh, so an edit could be
+// checked against the Worker before it. Until 2026-12-04 routes:check
 // booted the Worker through wrangler's createTestHarness instead, which is
 // Miniflare: a Node process that writes workerd's config, shims bindings and
 // routes static assets before workerd sees a request. Both ran in CI from #2042
@@ -53,9 +55,9 @@ const GAPS: ReadonlyMap<string, Gap> = new Map([
   ["/coffee/pick", { why: "COUNTER binds a class in aadhar-counter (script_name), which serve refuses", link: "https://github.com/oddharsh/site/issues/2041" }],
 ]);
 
-const { values } = parseArgs({ options: { prebuilt: { type: "string", default: ".cloudflare/output/v1/workers/default/bundle" } } });
+const { values } = parseArgs({ options: { prebuilt: { type: "string", default: ".build/worker" } } });
 if (!existsSync(join(root, values.prebuilt, "index.js"))) {
-  console.error(`routes:check: no ${values.prebuilt}/index.js. Run \`bun run perf-budget\` first; it writes the dry-run bundle this serves.`);
+  console.error(`routes:check: no ${values.prebuilt}/index.js. Run \`bun run build\` first; it writes the Worker this serves.`);
   process.exit(2);
 }
 

@@ -16,7 +16,7 @@
 //   5. sorts every difference into host / known gap / new, and fails on a new
 //      one or a stale entry in config/workerd-gaps.json.
 //
-// The runtime is the workerd binary the pinned wrangler resolves
+// The runtime is the root package's own workerd pin
 // (lib/workerd-serve.ts, workerdBin), with no Miniflare: a capnp config names
 // every module, and `workerd test` runs the entrypoints. Until 2026-12-04 this
 // booted Miniflare and called dispatchFetch, which held it on node (gotcha 38).
