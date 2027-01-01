@@ -18,8 +18,6 @@
 
 import { esc, section } from "./lens-kit.js";
 
-var state: any = null;
-
 function verdictLine(s) {
   if (!s.negotiating) {
     // No control separation means no reach number. An origin handing every
@@ -69,7 +67,6 @@ function paneHtml(s) {
       '<div class="lx-md-note">The origin did not answer a plain browser request, so nothing below could be ' +
         "measured. This is not evidence that it refuses Markdown.</div>",
     );
-  state = s;
 
   var r = s.reach;
   var badge = !s.negotiating
@@ -196,20 +193,14 @@ function checkNode(c) {
 }
 
 export const LensMarkdown = {
-  run: (targetUrl, onOk, onFail) => {
+  run: (targetUrl) =>
     fetch("/lens/markdown?url=" + encodeURIComponent(targetUrl), { headers: { accept: "application/json" } })
-      .then((r) => {
-        return r.json();
-      })
-      .then(onOk)
-      .catch(() => {
-        onFail();
-      });
-  },
+      .then((r) => r.json())
+      .catch(() => ({ ok: false, unreadable: true, error: "the Markdown check did not complete" })),
   render: paneHtml,
   // Called after the pane's HTML lands, exactly like LensNlweb.bind. Everything
   // carrying a foreign string is created here rather than in the string above.
-  bind: (root) => {
+  bind: (root, state) => {
     if (!state || !state.ok) return;
     var agents = root.querySelector("#lx-md-agents");
     if (agents && state.agents) agents.replaceChildren.apply(agents, state.agents.map(agentNode));

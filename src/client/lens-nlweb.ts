@@ -31,8 +31,6 @@ var FIELD_NOTE = {
   schema_object: "the machine-readable object: the field that makes this more than a link",
 };
 
-var state: any = null;
-
 function shutPane(s) {
   // SHUT and UNREADABLE are different findings and are drawn differently, the
   // same distinction classifyDoor keeps: "there is no endpoint here" and "we
@@ -96,7 +94,6 @@ function paneHtml(s) {
       '<div class="lx-nlweb-shut">Waiting for the answer.</div>',
     );
   if (!s.ok) return shutPane(s);
-  state = s;
 
   var badge = s.conformant ? { text: "conformant", kind: "ok" } : { text: s.total ? "partial" : "empty", kind: s.total ? "warn" : "bad" };
 
@@ -216,29 +213,18 @@ function resultNode(item, index) {
 }
 
 export const LensNlweb = {
-  run: (targetUrl, query, onOk, onFail) => {
-    var url = "/lens/nlweb?url=" + encodeURIComponent(targetUrl) + (query ? "&q=" + encodeURIComponent(query) : "");
-    fetch(url, { headers: { accept: "application/json" } })
-      .then((r) => {
-        return r.json();
-      })
-      .then(onOk)
-      .catch(() => {
-        onFail();
-      });
-  },
+  run: (targetUrl, query) =>
+    fetch("/lens/nlweb?url=" + encodeURIComponent(targetUrl) + (query ? "&q=" + encodeURIComponent(query) : ""), { headers: { accept: "application/json" } })
+      .then((r) => r.json())
+      .catch(() => ({ ok: false, unreadable: true, error: "the /ask request did not complete" })),
   render: paneHtml,
   // Called after the pane's HTML lands, exactly like LensTools.bind. The rows
   // are built here rather than in the string above because they carry foreign
   // strings and must be created as nodes.
-  bind: (root) => {
+  bind: (root, state) => {
     var mount = root.querySelector("#lx-nlweb-results");
     if (mount && state && state.ok && state.results) {
       mount.replaceChildren.apply(mount, state.results.map(resultNode));
     }
-  },
-  _question: (root) => {
-    var input = root && root.querySelector("#lx-nlweb-q");
-    return input ? input.value.replace(/^\s+|\s+$/g, "").slice(0, 200) : "";
   },
 };

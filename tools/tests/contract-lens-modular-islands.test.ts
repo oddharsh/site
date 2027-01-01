@@ -256,7 +256,7 @@ test("a failed island import stops re-requesting until the visitor picks a view 
   const loaders = client.match(/^ {2}var panelsMod:[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
   assert.ok(loaders, "the island loaders are where this test reads them");
   const source = browserJavaScript(
-    `var data = {}, lens = "anatomy", view = "machine", readerData = null, wireData = null, uiKit = {};
+    `var data = {}, lens = "anatomy", view = "machine", optIn = { reader: {}, wire: {} }, uiKit = {};
      function esc(s) { return s; }
      function renderMachine() { onRender(); agentTrace(); webmcpSection(); }
      ${loaders.replace(/\bimport\(/g, "fakeImport(")}

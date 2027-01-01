@@ -755,19 +755,14 @@ function paneHtml(state) {
 }
 
 export const LensTools = {
-  run: (targetUrl, onOk, onFail) => {
+  run: (targetUrl) =>
     fetch("/lens/tools?url=" + encodeURIComponent(targetUrl), { headers: { accept: "application/json" } })
-      .then((r) => {
-        return r.json();
-      })
+      .then((r) => r.json())
       .then((json) => {
         selected = json && json.ok && json.tools.length ? json.tools[0].name : null;
-        onOk(json);
+        return json;
       })
-      .catch(() => {
-        onFail();
-      });
-  },
+      .catch(() => ({ ok: false, unreadable: true, error: "the catalogue request did not complete" })),
   render: paneHtml,
   // Called after the pane's HTML lands, exactly like bindCounterfactuals. The
   // form itself is built here rather than in the string above, because these

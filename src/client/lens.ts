@@ -17,20 +17,18 @@ type LensPanelsMod = typeof LensPanels;
 type LensReadinessMod = typeof LensReadiness;
 type LensDeltaMod = typeof LensDelta;
 type LensVsMod = typeof LensVs;
-type LensIslandName = "LensBrowser" | "LensReader" | "LensWire" | "LensTools" | "LensNlweb" | "LensMarkdown";
-
+/** One opt-in tab. `state` is null before a run, { pending: true } during one, then the run's answer. */
 interface LensIsland {
-  /** Draw the tab's chrome into its pane. */
-  mount?: (...args: any[]) => any;
-  /** Fetch and render for one target URL. */
-  run?: (...args: any[]) => any;
-  /** lens-tools only: draw a parsed tool catalogue. */
-  render?: (...args: any[]) => any;
-  /** lens-tools only: wire the rendered form's controls. */
-  bind?: (...args: any[]) => any;
-  // TEST HANDLES. Each island exports its internals under a leading underscore
-  // for the contract tests (_question, _plan, _validate, _frame).
-  [testHandle: `_${string}`]: any;
+  render(state: any): string;
+  /** Always resolves: a request that fails resolves to a state that says so. */
+  run(targetUrl: string, question: string): Promise<any>;
+  /** Fill in what the pane builds as nodes, after its HTML lands. */
+  bind?(pane: HTMLElement, state: any): void;
+}
+
+interface LensBrowserIsland {
+  mount: (...args: any[]) => any;
+  run: (...args: any[]) => any;
 }
 
 let connectWebMcpImpl: ((wmBridge: LensWebMcpBridge) => void) | null = null;
@@ -127,21 +125,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   });
   var lenses = Object.keys(LENS_LABEL);
 
-  var readerData: any = null; // last /lens/read extraction, null until asked for
-  var readerBusy = false;
-
-  var wireData: any = null; // last /lens/wire trace, null until asked for
-  var wireBusy = false;
-
-  var toolsData: any = null; // last /lens/tools catalogue, null until asked for
-  var toolsBusy = false;
-
-  var nlwebData: any = null; // last /lens/nlweb answer, null until asked for
-  var nlwebBusy = false;
   var nlwebQuery = ""; // the visitor's question, kept across re-renders
-
-  var markdownData: any = null; // last /lens/markdown replay, null until asked for
-  var markdownBusy = false;
 
   var cloudflareData: any = null; // normalized result from Cloudflare's public scanner
   var cloudflareBusy = false;
@@ -484,19 +468,13 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     lastShotUrl = null;
     browserData = null;
     browserRecipeData = null;
-    readerData = null;
     cloudflareData = null;
-    wireData = null;
-    toolsData = null;
-    nlwebData = null;
-    markdownData = null;
     browserBusy = false;
-    readerBusy = false;
     cloudflareBusy = false;
-    wireBusy = false;
-    toolsBusy = false;
-    nlwebBusy = false;
-    markdownBusy = false;
+    for (const tab of Object.values(optIn)) {
+      tab.state = null;
+      tab.busy = false;
+    }
   }
 
   function showError(j) {
@@ -607,30 +585,12 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return badge("Level " + (s.level == null ? "?" : s.level), levelKind, s.levelNote || "");
   }
 
-  var vsMod: LensVsMod | null = null;
-  var vsModPromise: Promise<LensVsMod | null> | null = null;
-  function loadVs() {
-    if (vsMod) return Promise.resolve(vsMod);
-    if (!vsModPromise) {
-      vsModPromise = import("/lens-vs.js")
-        .then((m) => {
-          vsMod = m;
-          return m;
-        })
-        .catch(() => {
-          vsModPromise = null;
-          return null;
-        });
-    }
-    return vsModPromise;
-  }
-
   function renderVs(payload) {
-    if (!vsMod) {
+    if (!versus.mod) {
       vsSection.innerHTML = '<div class="lx-empty">' + esc((payload && payload.error) || "Could not load the comparison view.") + "</div>";
       return;
     }
-    vsSection.innerHTML = vsMod.renderVsHtml(payload, { vsHost: vsHost, vsLevelBadge: vsLevelBadge, kit: uiKit });
+    vsSection.innerHTML = versus.mod.renderVsHtml(payload, { vsHost: vsHost, vsLevelBadge: vsLevelBadge, kit: uiKit });
   }
 
   function setVsChrome(on) {
@@ -660,7 +620,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     statusBar.innerHTML = "<span>Comparing <b>" + esc(vsHost(left)) + "</b> and <b>" + esc(vsHost(right)) + "</b> server-side&hellip;</span>";
     Promise.all([
       fetch("/lens/compare.json?left=" + encodeURIComponent(left) + "&right=" + encodeURIComponent(right), { signal: request.signal }).then((r) => r.json()),
-      loadVs(),
+      versus.ask(),
     ])
       .then(([j]) => {
         if (request.signal.aborted) return;
@@ -799,9 +759,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // Browser Run is deliberately lazy. The normal HTTP scan stays cheap and
   // identified as AadharshBot; this action opts into rendered JavaScript and
   // a separate Cloudflare Browser Run observation.
-  // Loaded lazy feature islands (ES modules imported on demand).
-  var loadedIslands: Partial<Record<LensIslandName, LensIsland>> = {};
-
   function renderBrowser() {
     if (!data) {
       // "Run Browser Run after a URL scan" defined the button by its own name.
@@ -810,16 +767,15 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
         '<div class="lx-empty">Scan a URL first.<span>Then this pane fetches it with a real Chrome, so the site\'s JavaScript runs. Many pages look empty until it does.</span></div>';
       return;
     }
-    var lb = loadedIslands.LensBrowser;
-    if (!lb || !lb.mount) {
+    if (!browserRun.mod) {
       browserBody.innerHTML =
         '<div class="lx-browser-intro"><b>Browser Run:</b> rendered HTML, screenshot, Markdown, and accessibility tree.' +
         '<button class="lx-browser-run" type="button" id="lx-browser-run">Run snapshot</button></div>';
       var button = document.getElementById("lx-browser-run");
-      if (button) button.addEventListener("click", runBrowser);
+      if (button) button.addEventListener("click", () => void runBrowser());
       return;
     }
-    lb.mount(browserBody, data, browserData, runBrowser, browserRecipeData);
+    browserRun.mod.mount(browserBody, data, browserData, runBrowser, browserRecipeData);
   }
 
   // Browser Run fires itself once a scan lands: the third pane filling on its
@@ -840,10 +796,10 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     } catch (e) {
       // Without matchMedia the device counts as a desktop, so the browser pane auto-runs.
     }
-    runBrowser();
+    void runBrowser();
   }
 
-  function runBrowser(recipeId?: any) {
+  async function runBrowser(recipeId?: any) {
     if (browserBusy || !data) return;
     // A chip handler is an event listener, so it would otherwise pass a
     // MouseEvent in here and encode "[object PointerEvent]" into the query.
@@ -855,50 +811,35 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // this guard it did, and A's still-busy flag refused B's own auto-run.
     const owner = data;
     const stale = () => data !== owner;
-    function runLoaded() {
-      if (data !== owner) return;
-      var lb = loadedIslands.LensBrowser;
-      if (!lb || !lb.run) {
-        browserBusy = false;
-        renderBrowser();
-        return;
-      }
-      lb.run(
-        browserBody,
-        data,
-        (j) => {
-          if (stale()) return;
-          browserBusy = false;
-          if (recipeId) browserRecipeData = j;
-          else browserData = j;
-          renderBrowser();
-          renderStatus();
-        },
-        () => {
-          // false tells the island this run is stale, so it paints nothing
-          if (stale()) return false;
-          browserBusy = false;
-          return true;
-        },
-        runBrowser,
-        recipeId,
-      );
+    if (!browserRun.mod) {
+      warmKit();
+      await browserRun.ask();
+      if (stale()) return;
     }
-    if (loadedIslands.LensBrowser) {
-      runLoaded();
+    if (!browserRun.mod) {
+      browserBusy = false;
+      renderBrowser();
       return;
     }
-    warmKit();
-    import("/lens-browser.js").then(
-      (m) => {
-        loadedIslands.LensBrowser = m.LensBrowser;
-        runLoaded();
+    browserRun.mod.run(
+      browserBody,
+      data,
+      (j) => {
+        if (stale()) return;
+        browserBusy = false;
+        if (recipeId) browserRecipeData = j;
+        else browserData = j;
+        renderBrowser();
+        renderStatus();
       },
       () => {
-        if (data !== owner) return;
+        // false tells the island this run is stale, so it paints nothing
+        if (stale()) return false;
         browserBusy = false;
-        renderBrowser();
+        return true;
       },
+      runBrowser,
+      recipeId,
     );
   }
 
@@ -1011,99 +952,67 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     term: term,
   };
 
-  // Lazy ES module islands for non-default views/tabs. Loaded once on first
-  // click so the default Compare + Anatomy load stays lean.
-  var panelsMod: LensPanelsMod | null = null;
-  var panelsModPromise: Promise<LensPanelsMod | null> | null = null;
-  var panelsFailed = false;
-  function loadPanels() {
-    if (panelsMod) return Promise.resolve(panelsMod);
-    if (!panelsModPromise) {
-      panelsFailed = false;
-      panelsModPromise = import("/lens-panels.js")
-        .then((m) => {
-          panelsMod = m;
-          if (data) renderMachine();
-          return m;
-        })
-        .catch(() => {
-          panelsModPromise = null;
-          panelsFailed = true;
-          if (data) renderMachine();
-          return null;
-        });
-    }
-    return panelsModPromise;
+  // lens.js draws Compare and Raw response itself. Every other view and tab is
+  // a script of its own, asked for the first time it shows, so the default load
+  // stays lean. `failed` holds until retryFailedIslands() clears it.
+  function lazyScript<T>(load: () => Promise<T>, redraw?: () => void) {
+    const script = {
+      mod: null as T | null,
+      failed: false,
+      asked: null as Promise<void> | null,
+      ask() {
+        script.failed = false;
+        script.asked ??= load()
+          .then(
+            (mod) => {
+              script.mod = mod;
+            },
+            () => {
+              script.asked = null;
+              script.failed = true;
+            },
+          )
+          .then(redraw);
+        return script.asked;
+      },
+    };
+    return script;
   }
+
+  const panels = lazyScript<LensPanelsMod>(
+    () => import("/lens-panels.js"),
+    () => data && renderMachine(),
+  );
+  const readinessView = lazyScript<LensReadinessMod>(
+    () => import("/lens-readiness.js"),
+    () => data && lens === "readiness" && renderMachine(),
+  );
+  const deltaLab = lazyScript<LensDeltaMod>(
+    () => import("/lens-delta.js"),
+    () => data && view === "delta" && renderMachine(),
+  );
+  const versus = lazyScript<LensVsMod>(() => import("/lens-vs.js"));
+  const browserRun = lazyScript<LensBrowserIsland>(() => import("/lens-browser.js").then((m) => m.LensBrowser));
+
+  // Stands in for a pane whose script isn't here: asks for it, or says it never came.
+  function waitingFor(script: { failed: boolean; ask: () => Promise<void> }, name: string, failure: string) {
+    if (script.failed) return '<div class="lx-empty">' + failure + "</div>";
+    void script.ask();
+    return '<div class="lx-spin">Loading ' + name + "&hellip;</div>";
+  }
+
   function panelsCtx() {
-    return { data: data, lens: lens, readerData: readerData, wireData: wireData, kit: uiKit };
+    return { data: data, lens: lens, readerData: optIn.reader.state, wireData: optIn.wire.state, kit: uiKit };
   }
-  function panelPending(label) {
-    if (panelsFailed) return '<div class="lx-empty">Could not load ' + esc(label) + ". Try switching tabs again.</div>";
-    void loadPanels();
-    return '<div class="lx-spin">Loading ' + esc(label) + "&hellip;</div>";
+  function panelTab(draw: "lensStructured" | "lensAI" | "lensTerms" | "lensDiscovery", name: string) {
+    if (panels.mod) return panels.mod[draw](panelsCtx());
+    return waitingFor(panels, name, "Could not load " + name + ". Try switching tabs again.");
   }
-
-  var readinessMod: LensReadinessMod | null = null;
-  var readinessModPromise: Promise<LensReadinessMod | null> | null = null;
-  var readinessFailed = false;
-  function loadReadiness() {
-    if (readinessMod) return Promise.resolve(readinessMod);
-    if (!readinessModPromise) {
-      readinessFailed = false;
-      readinessModPromise = import("/lens-readiness.js")
-        .then((m) => {
-          readinessMod = m;
-          if (data && lens === "readiness") renderMachine();
-          return m;
-        })
-        .catch(() => {
-          readinessModPromise = null;
-          readinessFailed = true;
-          if (data && lens === "readiness") renderMachine();
-          return null;
-        });
-    }
-    return readinessModPromise;
-  }
-
-  var deltaMod: LensDeltaMod | null = null;
-  var deltaModPromise: Promise<LensDeltaMod | null> | null = null;
-  var deltaFailed = false;
-  function loadDelta() {
-    if (deltaMod) return Promise.resolve(deltaMod);
-    if (!deltaModPromise) {
-      deltaFailed = false;
-      deltaModPromise = import("/lens-delta.js")
-        .then((m) => {
-          deltaMod = m;
-          if (data && view === "delta") renderMachine();
-          return m;
-        })
-        .catch(() => {
-          deltaModPromise = null;
-          deltaFailed = true;
-          if (data && view === "delta") renderMachine();
-          return null;
-        });
-    }
-    return deltaModPromise;
-  }
-
-  function lensFocus() {
-    if (!panelsMod) return "";
-    return panelsMod.lensFocus(panelsCtx());
-  }
-  function agentTrace() {
-    if (!panelsMod) {
-      if (!panelsFailed) void loadPanels();
-      return "";
-    }
-    return panelsMod.agentTrace(panelsCtx());
-  }
-  function machineBrief() {
-    if (!panelsMod) return "";
-    return panelsMod.machineBrief(panelsCtx());
+  // The pieces of other panes that the same script draws: nothing until it's here.
+  function panelPiece(draw: "lensFocus" | "agentTrace" | "machineBrief" | "webmcpSection") {
+    if (panels.mod) return panels.mod[draw](panelsCtx());
+    if (!panels.failed) void panels.ask();
+    return "";
   }
 
   // ONE source of truth for whether a counterfactual surface is published,
@@ -1150,12 +1059,8 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   }
 
   function deltaView() {
-    if (!deltaMod) {
-      if (deltaFailed) return '<div class="lx-empty">Could not load the Delta lab. Try switching views again.</div>';
-      void loadDelta();
-      return '<div class="lx-spin">Loading Delta lab&hellip;</div>';
-    }
-    return deltaMod.deltaViewBody({
+    if (!deltaLab.mod) return waitingFor(deltaLab, "Delta lab", "Could not load the Delta lab. Try switching views again.");
+    return deltaLab.mod.deltaViewBody({
       data: data,
       counterfactuals: counterfactuals,
       cfObserved: cfObserved,
@@ -1219,24 +1124,20 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   document.body.appendChild(copyStatus);
 
   function bindReadinessActions() {
-    if (readinessMod) readinessMod.bindReadinessActions(machineBody, data);
+    if (readinessView.mod) readinessView.mod.bindReadinessActions(machineBody, data);
   }
 
   function lensReadiness() {
     var r = data.readiness;
     if (!r) return '<div class="lx-empty">Readiness checks were unavailable for this origin.</div>';
     var levelWhy = r.levelNote ? '<div class="lx-level-note">' + esc(r.levelNote) + "</div>" : "";
-    if (!readinessMod) {
-      if (readinessFailed) return '<div class="lx-empty">Could not load the Readiness view. Try switching tabs again.</div>';
-      void loadReadiness();
-      return '<div class="lx-spin">Loading Readiness view&hellip;</div>';
-    }
-    return readinessMod.lensReadinessBody({
+    if (!readinessView.mod) return waitingFor(readinessView, "Readiness view", "Could not load the Readiness view. Try switching tabs again.");
+    return readinessView.mod.lensReadinessBody({
       data: data,
       cloudflareData: cloudflareData,
       cloudflareBusy: cloudflareBusy,
-      readerData: readerData,
-      readerBusy: readerBusy,
+      readerData: optIn.reader.state,
+      readerBusy: optIn.reader.busy,
       levelWhy: levelWhy,
       projection: readinessProjection(r),
       readinessStatus: readinessStatus,
@@ -1248,15 +1149,15 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   const LENS_FN: Record<string, () => string> = Object.create(null);
   LENS_FN.readiness = lensReadiness;
   LENS_FN.anatomy = lensAnatomy;
-  LENS_FN.reader = lensReader;
-  LENS_FN.wire = lensWire;
-  LENS_FN.structured = lensStructured;
-  LENS_FN.ai = lensAI;
-  LENS_FN.terms = lensTerms;
-  LENS_FN.discovery = lensDiscovery;
-  LENS_FN.tools = lensTools;
-  LENS_FN.nlweb = lensNlweb;
-  LENS_FN.markdown = lensMarkdownTab;
+  LENS_FN.reader = () => optInPane("reader");
+  LENS_FN.wire = () => optInPane("wire");
+  LENS_FN.structured = () => panelTab("lensStructured", "Structured view");
+  LENS_FN.ai = () => panelTab("lensAI", "AI view");
+  LENS_FN.terms = () => panelTab("lensTerms", "Terms view");
+  LENS_FN.discovery = () => panelTab("lensDiscovery", "Discovery view");
+  LENS_FN.tools = () => optInPane("tools") + panelPiece("webmcpSection");
+  LENS_FN.nlweb = () => optInPane("nlweb");
+  LENS_FN.markdown = () => optInPane("markdown");
 
   function renderMachine() {
     // Header no longer repeats the lens name: the tab strip inside the pane
@@ -1273,12 +1174,12 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // the body in every OTHER view, so switching to Machine dropped the /100
     // the Compare pane had just shown. This runs BEFORE the no-data bail so a
     // reset cannot leave the last scan's verdict pinned over an empty pane.
-    if (machineTop) machineTop.innerHTML = data && view === "machine" ? verdictStrip() + agentTrace() + machineBrief() : "";
+    if (machineTop) machineTop.innerHTML = data && view === "machine" ? verdictStrip() + panelPiece("agentTrace") + panelPiece("machineBrief") : "";
     if (!data) {
       return;
     }
     var fn = LENS_FN[lens] || lensAnatomy;
-    var body = view === "machine" ? lensFocus() + fn() : view === "delta" ? deltaView() : fn();
+    var body = view === "machine" ? panelPiece("lensFocus") + fn() : view === "delta" ? deltaView() : fn();
     // the dollar thesis rides above every scanned lens except Delta (which runs its
     // own no-score narrative). Machine view already leads with the briefing/trace.
     if (view !== "delta" && view !== "machine") body = verdictStrip() + body;
@@ -1291,34 +1192,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     if (machineScroll) machineScroll.scrollTop = 0;
     if (view === "delta") bindCounterfactuals();
     if (lens === "readiness") bindReadinessActions();
-    var readerBtn = machineBody.querySelector("#lx-reader-run");
-    if (readerBtn) readerBtn.addEventListener("click", runReader);
-    var wireBtn = machineBody.querySelector("#lx-wire-run");
-    if (wireBtn) wireBtn.addEventListener("click", runWire);
-    var toolsBtn = machineBody.querySelector("#lx-tools-run");
-    if (toolsBtn) toolsBtn.addEventListener("click", runTools);
-    var nlwebForm = machineBody.querySelector("#lx-nlweb-form");
-    if (nlwebForm) {
-      nlwebForm.addEventListener("submit", (e) => {
-        e.preventDefault();
-        runNlweb();
-      });
-    } else {
-      var nlwebBtn = machineBody.querySelector("#lx-nlweb-run");
-      if (nlwebBtn) nlwebBtn.addEventListener("click", runNlweb);
-    }
-    var mdBtn = machineBody.querySelector("#lx-md-run");
-    if (mdBtn) mdBtn.addEventListener("click", runMarkdown);
-    // The catalogue's controls are real nodes rather than markup, because they
-    // carry a stranger's tool names and enum labels. Built after the pane's HTML
-    // lands, exactly like bindCounterfactuals.
-    if (lens === "tools" && loadedIslands.LensTools && loadedIslands.LensTools.bind) loadedIslands.LensTools.bind(machineBody, toolsData, renderMachine);
-    // Same reason as the line above: the result rows carry a stranger's strings
-    // and are built as nodes after the pane's HTML lands.
-    if (lens === "nlweb" && loadedIslands.LensNlweb && loadedIslands.LensNlweb.bind) loadedIslands.LensNlweb.bind(machineBody);
-    // And again: every content-type and byte count in the replay table came off
-    // somebody else's server.
-    if (lens === "markdown" && loadedIslands.LensMarkdown && loadedIslands.LensMarkdown.bind) loadedIslands.LensMarkdown.bind(machineBody);
+    if (optIn[lens]) bindOptIn(lens);
     // The strip sits in machineTop in Machine view and inside the body in every
     // other one, so look in both rather than in whichever was true last week.
     var scoreBtn = machineBody.querySelector(".lx-verdict-score") || (machineTop && machineTop.querySelector(".lx-verdict-score"));
@@ -1329,26 +1203,90 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     if (lens === "readiness" && view !== "delta") setTimeout(ensureReadinessSources, 0);
   }
 
-  // The Reader lens. Unlike the other six it is not a projection of the scan
-  // already in hand: it needs a SECOND read, by a different engine, in a
-  // different Worker (/lens/read, lens-reader/). So this renders one of three
-  // states — the opt-in, the spinner, the result — and the module that draws the
-  // result loads lazily, exactly like lens-browser.js.
+  // ---- opt-in tabs ------------------------------------------------------
+  // Five tabs aren't projections of the scan in hand: each needs a read of its
+  // own, so each waits for a click. Reader costs a second fetch, by another
+  // engine in another Worker. Wire costs a browser out of the 10 minutes a day
+  // the whole account gets. Tools and NLWeb put a real request to somebody
+  // else's server, which on an LLM-backed /ask is a model call, and Markdown
+  // sends 10 for one page. Agent-ready? starts Reader by itself, because that
+  // extraction is a third of its score. It never starts Wire, or opening a tab
+  // would spend the day's browser budget.
   //
-  // It remains opt-in on its own tab. Agent-ready? also asks for it automatically,
-  // because Readability's independent extraction is one named third of that score.
-  function lensReader() {
-    if (loadedIslands.LensReader && loadedIslands.LensReader.mount) return loadedIslands.LensReader.mount(readerData, readerBusy, data);
-    // Pre-module fallback. It has to be self-contained: the module may never
-    // arrive (offline, blocked), and a bare empty pane would read as a bug.
-    return section(
-      "Reader's guess",
-      { text: "not run" },
-      "A third-party extractor's opinion of this page, from its own Worker.",
-      '<div class="lx-reader-intro">Readability (Apache-2.0, mozilla/readability) guesses which part of the document is the article and throws the rest away. ' +
-        "The Raw response tab is what the server actually sent. The interesting number is the gap." +
-        '<button class="lx-browser-run" type="button" id="lx-reader-run">Run the extractor</button></div>',
-    );
+  // The card is all a visitor gets until the tab's script arrives, and it may
+  // never arrive (offline, blocked), so it says what the tab is on its own.
+  function optInTab(load: () => Promise<LensIsland>, card: { title: string; caption: string; pitch: string; tint: string; button: string; ask: string }) {
+    const state: any = null; // the last run's answer
+    return { card, script: lazyScript(load), state, busy: false };
+  }
+  const optIn: Record<string, ReturnType<typeof optInTab>> = {
+    reader: optInTab(() => import("/lens-reader.js").then((m) => m.LensReader), {
+      title: "Reader's guess",
+      caption: "A third-party extractor's opinion of this page, from its own Worker.",
+      pitch:
+        "Readability (Apache-2.0, mozilla/readability) guesses which part of the document is the article and throws the rest away. " +
+        "The Raw response tab is what the server actually sent. The interesting number is the gap.",
+      tint: "lx-reader-intro",
+      button: "lx-reader-run",
+      ask: "Run the extractor",
+    }),
+    wire: optInTab(() => import("/lens-wire.js").then((m) => m.LensWire), {
+      title: "What it costs",
+      caption: "Every request the page actually makes, and who receives them.",
+      pitch: "Every other lens reads the document. This one records the load: " + "each request the page fires, its bytes on the wire, and which host got it.",
+      tint: "lx-wire-intro",
+      button: "lx-wire-run",
+      ask: "Record the load",
+    }),
+    tools: optInTab(() => import("/lens-tools.js").then((m) => m.LensTools), {
+      title: "What it accepts",
+      caption: "Reads this origin's MCP catalogue and draws a form for every tool, from the argument schema the server publishes.",
+      pitch:
+        "<b>An MCP tool list is an ABI.</b> A block explorer turns one into a form you can fill in, " +
+        "and <code>inputSchema</code> is the same artefact under another name.",
+      tint: "lx-tools-intro",
+      button: "lx-tools-run",
+      ask: "Read the catalogue",
+    }),
+    nlweb: optInTab(() => import("/lens-nlweb.js").then((m) => m.LensNlweb), {
+      title: "What it answers",
+      caption: "Asks this origin's /ask endpoint one real question and grades the answer against NLWeb's result contract.",
+      pitch: "<b>Agent doors knocks. This walks through.</b> A door that answers 200 can still answer with nothing an agent can use.",
+      tint: "lx-tools-intro",
+      button: "lx-nlweb-run",
+      ask: "Ask it",
+    }),
+    markdown: optInTab(() => import("/lens-markdown.js").then((m) => m.LensMarkdown), {
+      title: "What agents get",
+      caption: "Replays the Accept header seven named agent clients actually send, and reports what each one got back.",
+      pitch:
+        "<b>Agent doors knocks. This walks through.</b> " +
+        "An origin can flip its content-type for a bare <code>text/markdown</code> and still hand the client you use HTML.",
+      tint: "lx-tools-intro",
+      button: "lx-md-run",
+      ask: "Check it",
+    }),
+  };
+
+  function optInPane(name: string) {
+    const { card, script, state, busy } = optIn[name];
+    if (script.mod) return script.mod.render(busy ? { pending: true } : state);
+    const button = '<button class="lx-browser-run" type="button" id="' + card.button + '">' + card.ask + "</button>";
+    return section(card.title, { text: "not run" }, card.caption, '<div class="' + card.tint + '">' + card.pitch + button + "</div>");
+  }
+
+  // Once the pane's HTML lands: its button, and the parts its script builds as
+  // nodes because they carry a stranger's strings.
+  function bindOptIn(name: string) {
+    const { card, script, state } = optIn[name];
+    const button = machineBody.querySelector<HTMLButtonElement>("#" + card.button);
+    // NLWeb's button submits a form, so Enter in its question box asks too
+    const form = button && button.form;
+    (form || button)?.addEventListener(form ? "submit" : "click", (e) => {
+      e.preventDefault();
+      void runTab(name);
+    });
+    script.mod?.bind?.(machineBody, state);
   }
 
   // Every feature island imports lens-kit.js, which the browser would only
@@ -1359,231 +1297,41 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     import("/lens-kit.js").catch(() => {});
   }
 
-  // The five lazy tabs (Reader, Wire, Tools, NLWeb, Markdown) share one shape:
-  // mark the tab busy, load its island once, run it for the scan on screen, and
-  // drop any reply that lands after the next scan, so site A's result never
-  // paints over site B's. A wire trace takes long enough that a second URL
-  // mid-run is the normal case. Each caller supplies only what differs: which
-  // island, how to start it, and what a reply or a failure leaves behind.
-  // `current` is an extra check on top of scan identity (NLWeb's question). A reply
-  // it rejects still releases the busy flag it set, then asks again for what is
-  // current: lens_run_tab writes a new question mid-flight and its starter no-ops
-  // while busy, so dropping the reply left the tab "asking…" until the next scan.
-  function runLazyTab(t: {
-    island: "LensReader" | "LensWire" | "LensTools" | "LensNlweb" | "LensMarkdown";
-    load: () => Promise<Record<string, LensIsland>>;
-    setBusy: (busy: boolean) => void;
-    start: (run: (...args: any[]) => any, targetUrl: string, done: (json: any) => void, failed: () => void) => void;
-    done: (json: any) => void;
-    failed?: () => void;
-    current?: { holds: () => boolean; rerun: () => void };
-    status?: boolean;
-  }) {
-    var targetUrl = data.finalUrl || data.url;
+  // Mark the tab busy, load its script once, and run it for the scan on screen.
+  // A wire trace takes long enough that a second URL mid-run is the normal case,
+  // so after each wait a run whose scan has gone stops, or site A's result would
+  // paint over site B's. The next scan reset every busy flag (clearScanResults)
+  // and owns them now, so a stopped run leaves those alone.
+  async function runTab(name: string) {
+    const tab = optIn[name];
+    if (tab.busy || !data) return;
     const owner = data;
-    var sameScan = () => data === owner;
-    function stop() {
-      t.setBusy(false);
-      renderMachine();
-    }
-    // false when the reply is someone else's to paint. The next scan reset every
-    // busy flag (clearScanResults) and owns them now, so leave those alone.
-    function settled() {
-      if (!sameScan()) return false;
-      t.setBusy(false);
-      if (!t.current || t.current.holds()) return true;
-      t.current.rerun();
-      return false;
-    }
-    t.setBusy(true);
-    renderMachine();
-    function loaded() {
-      if (!sameScan()) return;
-      var island = loadedIslands[t.island];
-      var run = island && island.run;
-      if (!run) return stop();
-      t.start(
-        run,
-        targetUrl,
-        (json) => {
-          if (!settled()) return;
-          t.done(json);
-          renderMachine();
-          if (t.status) renderStatus();
-        },
-        () => {
-          if (!settled()) return;
-          if (t.failed) t.failed();
-          renderMachine();
-        },
-      );
-    }
-    if (loadedIslands[t.island]) return loaded();
-    warmKit();
-    t.load().then(
-      (m) => {
-        loadedIslands[t.island] = m[t.island];
-        loaded();
-      },
-      () => {
-        if (sameScan()) stop();
-      },
-    );
-  }
-
-  function runReader() {
-    if (readerBusy || !data) return;
-    runLazyTab({
-      island: "LensReader",
-      load: () => import("/lens-reader.js"),
-      setBusy: (b) => (readerBusy = b),
-      start: (run, _url, done, failed) => run(data, done, failed),
-      done: (json) => (readerData = json),
-      status: true,
-    });
-  }
-
-  // The Wire lens. Same three-state shape as Reader and the same lazy module,
-  // for a different reason: Reader costs a second FETCH, this costs a browser
-  // INSTANCE out of an allowance of ten minutes a day for the whole account. So
-  // it is opt-in on its own tab and, unlike Reader, nothing else runs it
-  // automatically — Agent-ready? deliberately does not pull it in, because a
-  // score that quietly spends the site's browser budget every time somebody
-  // opens a tab is a score nobody can afford to look at.
-  function lensWire() {
-    if (loadedIslands.LensWire && loadedIslands.LensWire.mount) return loadedIslands.LensWire.mount(wireData, wireBusy, data);
-    // Pre-module fallback, self-contained because the module may never arrive.
-    return section(
-      "What it costs",
-      { text: "not run" },
-      "Every request the page actually makes, and who receives them.",
-      '<div class="lx-wire-intro">Every other lens reads the document. This one records the load: each request the page ' +
-        "fires, its bytes on the wire, and which host got it." +
-        '<button class="lx-browser-run" type="button" id="lx-wire-run">Record the load</button></div>',
-    );
-  }
-
-  function runWire() {
-    if (wireBusy || !data) return;
-    runLazyTab({
-      island: "LensWire",
-      load: () => import("/lens-wire.js"),
-      setBusy: (b) => (wireBusy = b),
-      start: (run, _url, done, failed) => run(data, done, failed),
-      done: (json) => (wireData = json),
-      status: true,
-    });
-  }
-
-  // The Tools lens. Opt-in like Reader and Wire, and for the same reason: every
-  // run is a real POST to somebody else's server, so it happens when a visitor
-  // asks for it rather than on every scan.
-  // The OTHER catalogue, and the reason it sits under this tab rather than under
-  // "What it costs" where its data is fetched: both answer "what does this site
-  // let an agent do". They just come from different places. /mcp is a SERVER
-  // catalogue anything can POST to; these are tools the page registers into
-  // document.modelContext with its own JavaScript, so nothing you can fetch will
-  // ever reveal them and an origin whose whole agent surface is browser-local
-  // reads as having none. Seeing them means running the page, which is what the
-  // Wire tab's CDP session already does.
-  function webmcpSection() {
-    if (!panelsMod) {
-      if (!panelsFailed) void loadPanels();
-      return "";
-    }
-    return panelsMod.webmcpSection(panelsCtx());
-  }
-
-  function lensTools() {
-    if (loadedIslands.LensTools && loadedIslands.LensTools.render)
-      return loadedIslands.LensTools.render(toolsBusy ? { pending: true } : toolsData) + webmcpSection();
-    return (
-      section(
-        "What it accepts",
-        { text: "not run" },
-        "Reads this origin's MCP catalogue and draws a form for every tool, from the argument schema the server publishes.",
-        '<div class="lx-tools-intro"><b>An MCP tool list is an ABI.</b> A block explorer turns one into a form you can fill in, ' +
-          "and <code>inputSchema</code> is the same artefact under another name." +
-          '<button class="lx-browser-run" type="button" id="lx-tools-run">Read the catalogue</button></div>',
-      ) + webmcpSection()
-    );
-  }
-
-  function runTools() {
-    if (toolsBusy || !data) return;
-    runLazyTab({
-      island: "LensTools",
-      load: () => import("/lens-tools.js"),
-      setBusy: (b) => (toolsBusy = b),
-      start: (run, url, done, failed) => run(url, done, failed),
-      done: (json) => (toolsData = json),
-      failed: () => (toolsData = { ok: false, unreadable: true, error: "the catalogue request did not complete" }),
-    });
-  }
-
-  // The NLWeb lens. Opt-in like Reader and Tools, and for a stronger reason than
-  // either: a run is a real question put to somebody else's retrieval endpoint,
-  // which costs them a lookup and, on an LLM-backed instance, a model call.
-  function lensNlweb() {
-    if (loadedIslands.LensNlweb && loadedIslands.LensNlweb.render) return loadedIslands.LensNlweb.render(nlwebBusy ? { pending: true } : nlwebData);
-    return section(
-      "What it answers",
-      { text: "not run" },
-      "Asks this origin's /ask endpoint one real question and grades the answer against NLWeb's result contract.",
-      '<div class="lx-tools-intro"><b>Agent doors knocks. This walks through.</b> ' +
-        "A door that answers 200 can still answer with nothing an agent can use." +
-        '<button class="lx-browser-run" type="button" id="lx-nlweb-run">Ask it</button></div>',
-    );
-  }
-
-  function runNlweb() {
-    if (nlwebBusy || !data) return;
     // Read the box BEFORE the pane repaints into its pending state, or the
     // visitor's question is gone by the time the request is built.
-    if (loadedIslands.LensNlweb && loadedIslands.LensNlweb._question) {
-      nlwebQuery = loadedIslands.LensNlweb._question(machineBody) || nlwebQuery;
+    const box = machineBody.querySelector<HTMLInputElement>("#lx-nlweb-q");
+    if (box) nlwebQuery = box.value.trim().slice(0, 200) || nlwebQuery;
+    const asked = nlwebQuery;
+    tab.busy = true;
+    renderMachine();
+    if (!tab.script.mod) {
+      warmKit();
+      await tab.script.ask();
+      if (data !== owner) return;
     }
-    var askedFor = nlwebQuery;
-    runLazyTab({
-      island: "LensNlweb",
-      load: () => import("/lens-nlweb.js"),
-      setBusy: (b) => (nlwebBusy = b),
-      // a visitor may change the QUESTION as well as the URL while a request is
-      // in flight, and a late reply must not be labelled with the new question
-      current: { holds: () => askedFor === nlwebQuery, rerun: runNlweb },
-      start: (run, url, done, failed) => run(url, askedFor, done, failed),
-      done: (json) => (nlwebData = json),
-      failed: () => (nlwebData = { ok: false, unreadable: true, error: "the /ask request did not complete" }),
-    });
-  }
-
-  // The Markdown lens. Opt-in like the three above it, and metered like NLWeb
-  // rather than like Tools: a run is ten plain requests for this one page,
-  // which costs the origin bandwidth every time somebody clicks.
-  function lensMarkdownTab() {
-    if (loadedIslands.LensMarkdown && loadedIslands.LensMarkdown.render)
-      return loadedIslands.LensMarkdown.render(markdownBusy ? { pending: true } : markdownData);
-    return section(
-      "What agents get",
-      { text: "not run" },
-      "Replays the Accept header seven named agent clients actually send, and reports what each one got back.",
-      '<div class="lx-tools-intro"><b>Agent doors knocks. This walks through.</b> ' +
-        "An origin can flip its content-type for a bare <code>text/markdown</code> and still hand " +
-        "the client you use HTML." +
-        '<button class="lx-browser-run" type="button" id="lx-md-run">Check it</button></div>',
-    );
-  }
-
-  function runMarkdown() {
-    if (markdownBusy || !data) return;
-    runLazyTab({
-      island: "LensMarkdown",
-      load: () => import("/lens-markdown.js"),
-      setBusy: (b) => (markdownBusy = b),
-      start: (run, url, done, failed) => run(url, done, failed),
-      done: (json) => (markdownData = json),
-      failed: () => (markdownData = { ok: false, unreadable: true, error: "the Markdown check did not complete" }),
-    });
+    if (tab.script.mod) {
+      const state = await tab.script.mod.run(owner.finalUrl || owner.url, asked);
+      if (data !== owner) return;
+      // lens_run_tab can write a new question mid-flight, and its own run does
+      // nothing while this one is busy. An answer to the old question must not
+      // be labelled with the new one, so ask again.
+      if (name === "nlweb" && asked !== nlwebQuery) {
+        tab.busy = false;
+        return runTab(name);
+      }
+      tab.state = state;
+    }
+    tab.busy = false;
+    renderMachine();
   }
 
   function runCloudflareScore() {
@@ -1613,7 +1361,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   function ensureReadinessSources() {
     if (!data || lens !== "readiness" || view === "delta") return;
     if (!cloudflareBusy && !cloudflareData) runCloudflareScore();
-    if (!readerBusy && !readerData) runReader();
+    if (!optIn.reader.busy && !optIn.reader.state) void runTab("reader");
   }
 
   function lensAnatomy() {
@@ -1675,26 +1423,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       );
     }
     return out;
-  }
-
-  function lensStructured() {
-    if (!panelsMod) return panelPending("Structured view");
-    return panelsMod.lensStructured(panelsCtx());
-  }
-
-  function lensAI() {
-    if (!panelsMod) return panelPending("AI view");
-    return panelsMod.lensAI(panelsCtx());
-  }
-
-  function lensTerms() {
-    if (!panelsMod) return panelPending("Terms view");
-    return panelsMod.lensTerms(panelsCtx());
-  }
-
-  function lensDiscovery() {
-    if (!panelsMod) return panelPending("Discovery view");
-    return panelsMod.lensDiscovery(panelsCtx());
   }
 
   // ---- status bar -------------------------------------------------------
@@ -1841,10 +1569,10 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     }
   }
 
-  // A failed island import stays failed across renders, because its own catch
-  // re-renders and would otherwise retry forever. Picking a view or tab retries.
+  // A script that failed to load stays failed across renders, because its own
+  // redraw would otherwise ask again forever. Picking a view or tab retries.
   function retryFailedIslands() {
-    panelsFailed = readinessFailed = deltaFailed = false;
+    panels.failed = readinessView.failed = deltaLab.failed = false;
   }
 
   // Commit a view and tab together. A tab click from Delta changes both
@@ -2125,8 +1853,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // safety; this closure owns `data`, `view`, `lens`, `vsData` and the
   // counterfactual switches. /mcp remains the private, server-side path.
 
-  var WM_OPT_IN = { reader: runReader, wire: runWire, tools: runTools, nlweb: runNlweb, markdown: runMarkdown };
-
   function wmOk(obj) {
     return { content: [{ type: "text", text: JSON.stringify(obj, null, 1) }], structuredContent: obj };
   }
@@ -2134,11 +1860,11 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return { content: [{ type: "text", text: message }], isError: true };
   }
 
-  // Poll rather than refactor. run(), runVs() and the five opt-in loaders are
-  // fire-and-forget by design (each repaints as it goes and owns its own
-  // staleness guard), and threading a promise back out of all six to satisfy a
-  // caller would put the tool layer inside code paths a visitor's click shares.
-  // A busy flag they already maintain is the cheaper seam.
+  // Poll rather than refactor. run(), runVs() and runTab() are fire-and-forget by
+  // design (each repaints as it goes and owns its own staleness guard), and
+  // threading a promise back out of them to satisfy a caller would put the tool
+  // layer inside code paths a visitor's click shares. A busy flag they already
+  // maintain is the cheaper seam.
   function wmSettle(isBusy, limitMs) {
     return new Promise((resolve, reject) => {
       var started = Date.now();
@@ -2165,11 +1891,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       // Which opt-in panes actually hold a result. An agent that skips this asks
       // for a reading the person has not paid for yet.
       tabsWithData: {
-        reader: !!readerData,
-        wire: !!wireData,
-        tools: !!toolsData,
-        nlweb: !!nlwebData,
-        markdown: !!markdownData,
+        ...Object.fromEntries(Object.entries(optIn).map(([name, tab]) => [name, !!tab.state])),
         browser: !!browserData,
         cloudflare: !!cloudflareData,
       },
@@ -2179,7 +1901,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
 
   connectWebMcpImpl = (wmBridge) => {
     var WM_VIEWS = wmBridge.views;
-    var WM_OPT_IN_NAMES = wmBridge.optIn;
     var WM_SWITCHES = wmBridge.switches;
     wmBridge.installHandlers({
       lens_scan: (args) => {
@@ -2227,11 +1948,10 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       },
       lens_run_tab: (args) => {
         var tab = String((args && args.tab) || "");
-        var starter = Object.prototype.hasOwnProperty.call(WM_OPT_IN, tab) ? WM_OPT_IN[tab] : null;
-        if (!starter || WM_OPT_IN_NAMES.indexOf(tab) < 0) return wmErr("Unknown tab " + tab + ". Try one of: " + WM_OPT_IN_NAMES.join(", ") + ".");
+        if (!Object.hasOwn(optIn, tab)) return wmErr("Unknown tab " + tab + ". Try one of: " + Object.keys(optIn).join(", ") + ".");
         if (!data) return wmErr("Nothing is on screen yet. Call lens_scan first.");
         if (tab === "nlweb" && args && args.query) {
-          // runNlweb re-reads the visible box and lets it win, so setting the
+          // runTab re-reads the visible box and lets it win, so setting the
           // closure variable alone would be silently overwritten by whatever
           // the person last typed. Write both, and let the box win if it holds
           // something a human put there.
@@ -2240,26 +1960,9 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
           if (box) box.value = nlwebQuery;
         }
         selectPane(view, tab);
-        starter();
-        var pending = {
-          reader: () => {
-            return readerBusy;
-          },
-          wire: () => {
-            return wireBusy;
-          },
-          tools: () => {
-            return toolsBusy;
-          },
-          nlweb: () => {
-            return nlwebBusy;
-          },
-          markdown: () => {
-            return markdownBusy;
-          },
-        }[tab];
-        return wmSettle(pending, 90000).then(() => {
-          var got = { reader: readerData, wire: wireData, tools: toolsData, nlweb: nlwebData, markdown: markdownData }[tab];
+        void runTab(tab);
+        return wmSettle(() => optIn[tab].busy, 90000).then(() => {
+          var got = optIn[tab].state;
           if (!got)
             return wmErr("The " + tab + " pane came back empty. Lens reported: " + (statusBar.textContent || "no reason given").replace(/\s+/g, " ").trim());
           return wmOk({ screen: wmScreen(), tab: tab, result: got });

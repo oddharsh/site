@@ -163,8 +163,8 @@ function prose(d) {
   );
 }
 
-function mount(d, isBusy) {
-  if (isBusy) return '<div class="lx-spin">Readability is re-reading the page and extracting an article&hellip;</div>';
+function render(d) {
+  if (d && d.pending) return '<div class="lx-spin">Readability is re-reading the page and extracting an article&hellip;</div>';
   if (!d)
     return section(
       "Reader's guess",
@@ -202,8 +202,8 @@ function mount(d, isBusy) {
   return recoveryScore(d) + gap(d) + controls(d) + claims(d) + prose(d) + timing(d) + CREDIT;
 }
 
-function run(data, done, onError) {
-  fetch("/lens/read?url=" + encodeURIComponent(data.finalUrl || data.url))
+function run(targetUrl) {
+  return fetch("/lens/read?url=" + encodeURIComponent(targetUrl))
     .then((response) => {
       // Read as text and parse by hand, same reasoning as lens-browser.js: a
       // non-JSON body means the edge or the runtime answered for us with an
@@ -230,11 +230,7 @@ function run(data, done, onError) {
         return json;
       });
     })
-    .then(done)
-    .catch((error: unknown) => {
-      done({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) });
-      if (onError) onError(error);
-    });
+    .catch((error: unknown) => ({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) }));
 }
 
-export const LensReader = { mount: mount, run: run };
+export const LensReader = { render: render, run: run };

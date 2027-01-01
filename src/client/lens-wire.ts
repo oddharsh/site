@@ -221,8 +221,8 @@ function caveats(d) {
   );
 }
 
-function mount(d, isBusy) {
-  if (isBusy) return '<div class="lx-spin">Opening a browser and recording every request the page makes&hellip;</div>';
+function render(d) {
+  if (d && d.pending) return '<div class="lx-spin">Opening a browser and recording every request the page makes&hellip;</div>';
   if (!d)
     return section(
       "What it costs",
@@ -260,8 +260,8 @@ function mount(d, isBusy) {
   return headline(d) + byType(d) + hosts(d) + waterfall(d) + caveats(d) + CREDIT;
 }
 
-function run(data, done, onError) {
-  fetch("/lens/wire?url=" + encodeURIComponent(data.finalUrl || data.url))
+function run(targetUrl) {
+  return fetch("/lens/wire?url=" + encodeURIComponent(targetUrl))
     .then((response) => {
       // Read as text and parse by hand, same reasoning as lens-reader.js: a
       // non-JSON body means the edge or the runtime answered for us with an
@@ -288,11 +288,7 @@ function run(data, done, onError) {
         return json;
       });
     })
-    .then(done)
-    .catch((error: unknown) => {
-      done({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) });
-      if (onError) onError(error);
-    });
+    .catch((error: unknown) => ({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) }));
 }
 
-export const LensWire = { mount: mount, run: run };
+export const LensWire = { render: render, run: run };
