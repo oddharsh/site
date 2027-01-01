@@ -13,7 +13,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 
-export type CompatFormat = "ts" | "jsonc" | "toml";
+export type CompatFormat = "ts" | "toml";
 
 export type CompatConfigDecl = {
   /** Repo-relative path to the Worker configuration file. */
@@ -38,7 +38,6 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const PATTERNS: Record<CompatFormat, RegExp> = {
   ts: /^(\s*compatibilityDate:\s*")(\d{4}-\d{2}-\d{2})(",?)$/gm,
-  jsonc: /^(\s*"compatibility_date":\s*")(\d{4}-\d{2}-\d{2})(",?)$/gm,
   toml: /^(\s*compatibility_date\s*=\s*")(\d{4}-\d{2}-\d{2})(")$/gm,
 };
 

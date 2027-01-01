@@ -54,7 +54,7 @@ const WORKER_ENTRIES = ["src/worker/index.ts", "counter/src/index.ts"];
 // class census parses with since 2026-12-08, is here because its workerd entry
 // imports its WebAssembly from an optional peer package the repo doesn't
 // install, so the bundle can't resolve it; the census only ever runs on a host.
-const HOST_ONLY = new Set(["bun", "bun:test", "wrangler", "@cloudflare/config", "playwright-core", "playwright", "miniflare", "oxc-minify", "yuku"]);
+const HOST_ONLY = new Set(["bun", "bun:test", "@cloudflare/config", "playwright-core", "oxc-minify", "yuku"]);
 const HOST_MODULES = new Set(["tools/lib/site-config.ts"]);
 const FILE_TIMEOUT_MS = 300_000;
 const TEST_TIMEOUT_MS = 120_000;
@@ -229,7 +229,7 @@ const config :Workerd.Config = (services = [
   (name = "main", worker = (
     modules = [${moduleList.join(",\n    ")}],
     compatibilityDate = ${q(config.compatibility_date)},
-    compatibilityFlags = [${[...config.compatibility_flags, "nodejs_compat"].map(q).join(", ")}],
+    compatibilityFlags = [${config.compatibility_flags.map(q).join(", ")}],
     cacheApiOutbound = "main-cache")),
   (name = "main-cache", cache = (path = ${q(join(scratch, "cache"))}))]);
 `,

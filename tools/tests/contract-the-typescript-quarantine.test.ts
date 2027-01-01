@@ -209,39 +209,15 @@ test("a ramp step hands the remainder to the LARGEST incumbent", () => {
   assert.equal(remainderHolder([], "7634b9d8-fc15"), null);
 });
 
-// A ramp reports a wrangler failure by trimming its stderr to the first few real
-// lines (tools/lib/wrangler-error.ts), which is only readable once the ANSI
-// colour codes come off.
-test("the ramp's error reporter strips wrangler's ANSI colour codes", () => {
-  const ESC = "\u001b";
-  // Verbatim from wrangler 4.126.0 stderr: `deploy --dry-run` against a config
-  // whose entry point does not exist, captured under FORCE_COLOR=3.
-  const stderr = [
-    `${ESC}[31m✘ ${ESC}[41;31m[${ESC}[41;97mERROR${ESC}[41;31m]${ESC}[0m ${ESC}[1mThe entry-point file at "does-not-exist.ts" was not found.${ESC}[0m`,
-    "",
-    "  This might mean that your entry-point file needs to be generated.",
-    "",
-    '🪵  Logs were written to "/Users/x/.wrangler/logs/wrangler-2026-08-27.log"',
-  ].join("\n");
-
-  const lines = cliErrorLines({ stderr });
-
-  assert.deepEqual(lines, [
-    '✘ [ERROR] The entry-point file at "does-not-exist.ts" was not found.',
-    "This might mean that your entry-point file needs to be generated.",
-  ]);
-  assert.ok(!lines.join("\n").includes(ESC), "no ESC byte may survive into the reported text");
-
-  // The control, because the assertion above would pass on a fixture carrying no
-  // escapes at all. Dropping the escape from the pattern leaves one ESC per code
-  // and the survivors re-form an `ESC [` introducer, which is the shape this
-  // fixture is able to detect.
-  const halfStripped = stderr.replace(/\[[0-9;]*m/g, "");
-  assert.equal(Array.from(halfStripped).filter((c) => c === ESC).length, 7);
-  assert.ok(halfStripped.includes(`${ESC}[`), "the old pattern re-forms a CSI introducer");
+// A ramp reports a cf failure by trimming its stderr to the first few real lines
+// (tools/lib/cli-error.ts). No colour codes arrive: tools/lib/cf.ts sets NO_COLOR=1.
+test("the ramp's error reporter keeps a failed command's own lines", () => {
+  // Verbatim from `cf nosuchcommand`, cf 1.4.0: a blank line, then the error.
+  const stderr = '\n{"error":{"kind":"usage","message":"Unknown command: nosuchcommand"}}\n';
+  assert.deepEqual(cliErrorLines({ stderr, stdout: "not this" }), ['{"error":{"kind":"usage","message":"Unknown command: nosuchcommand"}}']);
 
   // stdout is the fallback when a failure says nothing on stderr, then message.
-  assert.deepEqual(cliErrorLines({ stdout: `${ESC}[1monly stdout${ESC}[0m` }), ["only stdout"]);
+  assert.deepEqual(cliErrorLines({ stdout: "  only stdout" }), ["only stdout"]);
   assert.deepEqual(cliErrorLines({ message: "spawn ENOENT" }), ["spawn ENOENT"]);
   assert.deepEqual(cliErrorLines({}), []);
 

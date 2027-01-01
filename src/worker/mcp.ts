@@ -26,11 +26,11 @@ import { asRecord, asText } from "./lib/parse.ts";
 //
 // Exported because the published server card is a PROJECTION of this server,
 // not a second hand-maintained description of it. tools/gen-mcp-cards.ts
-// imports these three, so the card cannot claim an identity the Worker does not
+// imports these two, so the card cannot claim an identity the Worker does not
 // report at `initialize`.
 export const SITE_MCP_SERVER_INFO = { name: "aadhar.sh", title: "Aadharsh Site", version: "2.1.0" };
 export const SITE_MCP_CAPABILITIES = { tools: {}, resources: {} };
-export const SITE_MCP_INSTRUCTIONS =
+const SITE_MCP_INSTRUCTIONS =
   "Bounded public utilities for aadhar.sh: search, music, photos, coffee availability, Change Radar, Lens, ephemeral image inspection/transforms, exact published-photo recipe matching, and an HTTP representation vault. Image inputs are not persisted; the vault stores normalized headers, metadata, and body digests only. resources/list enumerates the site's public pages; resources/read fetches one. No private data is exposed.";
 
 const MCP = mcpServer({

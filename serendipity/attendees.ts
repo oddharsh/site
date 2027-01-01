@@ -18,7 +18,7 @@
 // A tier is a LIST of regexes so one rule can keep its case: a single /i
 // regex would let `[A-Z0-9]` match lowercase and read "building software" as
 // a founder.
-export const ROLE_TIERS: readonly (readonly [tier: string, res: readonly RegExp[], points: number])[] = Object.freeze([
+const ROLE_TIERS: readonly (readonly [tier: string, res: readonly RegExp[], points: number])[] = Object.freeze([
   ["founder", [/\b(founder|cofounder)\b|\bbuilding\s+@\S/i, /^\s*[Bb]uilding\s+[A-Z0-9]/], 100],
   ["c-level", [/\b(ceo|cto|coo|cfo|cpo|cmo|cro|chief)\b/i], 90],
   ["investor", [/\b(investor|investing|vc|angel|gp|general\s+partner|managing\s+partner|venture\s+partner|venture\s+capital)\b|\bpartner\s+(@|at\b)/i], 90],
@@ -35,7 +35,7 @@ export const ROLE_TIERS: readonly (readonly [tier: string, res: readonly RegExp[
  *  for no text at all. The two differ by 15 points, since saying anything about
  *  yourself is a weak signal of its own. Tested against the text as written,
  *  since one rule reads its capitals. */
-export function roleTier(text: string | null | undefined): { tier: string; points: number } {
+function roleTier(text: string | null | undefined): { tier: string; points: number } {
   const r = text || "";
   for (const [tier, res, points] of ROLE_TIERS) if (res.some((re) => re.test(r))) return { tier, points };
   return r.trim().length ? { tier: "unmatched", points: 15 } : { tier: "none", points: 0 };

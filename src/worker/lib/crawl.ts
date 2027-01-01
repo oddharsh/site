@@ -24,8 +24,8 @@ export async function mapWithConcurrency(items, limit, fn) {
   return output;
 }
 
-// Kept as exports for the auxiliary Reader Worker and existing crawl callers.
-export { DEFAULT_CRAWL_BODY_CAP, readResponseCapped, sha256Hex } from "./public-fetch.ts";
+// Kept as an export for existing crawl callers.
+export { readResponseCapped } from "./public-fetch.ts";
 
 // Fetch one bounded HTML-ish document as AadharshBot. The body is deliberately
 // returned only for the current parser; persistence callers should keep the

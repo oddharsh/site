@@ -66,7 +66,7 @@ export const ASK_CONFIG_DIR = "lwe-ask";
 // proxy error until it was dropped. Without it ledger.ts reads `unbound` and
 // takes the token door, which a credential-free boot does not have either.
 // Vectorize, lwe-ask's index, joined on 2026-12-26: workerd has no local one.
-export const REMOTE_ONLY_KEYS = Object.freeze(["ai", "analytics", "vectorize"]);
+const REMOTE_ONLY_KEYS = Object.freeze(["ai", "analytics", "vectorize"]);
 
 /** The projection minus every binding that would need a credential to boot. */
 export function withoutRemoteOnly(config: Record<string, unknown>): Record<string, unknown> {
