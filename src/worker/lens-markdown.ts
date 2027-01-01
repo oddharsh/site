@@ -133,20 +133,13 @@ export function probePlan() {
   return { probes: [...seen.values()], agentProbe };
 }
 
-export function isMarkdown(contentType) {
-  const t = String(contentType || "")
+const mediaType = (contentType) =>
+  String(contentType || "")
     .split(";")[0]
     .trim()
     .toLowerCase();
-  return t === "text/markdown" || t === "text/x-markdown";
-}
 
-function mediaType(contentType) {
-  return String(contentType || "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase();
-}
+export const isMarkdown = (contentType) => /^text\/(x-)?markdown$/.test(mediaType(contentType));
 
 // A `Vary` naming Accept, matched as a token rather than a substring: `Vary:
 // accept-encoding` contains the letters of "accept" and means something else
@@ -282,6 +275,12 @@ async function readCounting(res, keepBytes, maxBytes) {
   return { bytes, head: head.slice(0, keepBytes), truncated };
 }
 
+// One probe's verdict. A probe that never answered gets `unanswered` and its own reason.
+function graded(id: string, probe, unanswered: CheckStatus, grade: (answer) => [CheckStatus, string]): Check {
+  const [status, detail] = probe?.ok ? grade(probe) : [unanswered, probe?.error || "no answer"];
+  return { id, status, detail };
+}
+
 function probeOnce(targetUrl, env, accept, parentSignal?: AbortSignal) {
   return askProbe(PROBE_TIMEOUT_MS, parentSignal, { ok: false, accept }, async (signal) => {
     const res = await lensFetch(targetUrl, env, signal, accept, FAN_OUT);
@@ -319,8 +318,7 @@ const LENS_MARKDOWN = defineLens({
     // origin: enough overlap to remove idle network time, still small enough that
     // a refusal is evidence about negotiation rather than our own load pattern.
     const results = await mapWithConcurrency(probes, 2, (p) => probeOnce(target, env, p.accept, request?.signal));
-    const byId = new Map();
-    for (let i = 0; i < probes.length; i++) byId.set(probes[i].id, results[i]);
+    const byId = new Map(probes.map((p, i) => [p.id, results[i]]));
 
     const control = byId.get("control");
     const md = byId.get("markdown");
@@ -348,84 +346,56 @@ const LENS_MARKDOWN = defineLens({
     // and not to a bare `text/markdown` still serves Markdown.
     const anyMarkdown = [...byId.values()].some((r) => r.ok && isMarkdown(r.contentType));
 
-    const checks: Check[] = [];
-
-    checks.push(
-      md?.ok
-        ? isMarkdown(md.contentType)
-          ? { id: "serves-markdown", status: "pass", detail: `Content-Type: ${md.contentType}` }
-          : {
-              id: "serves-markdown",
-              status: md.status === 406 ? "warn" : "fail",
-              detail:
-                md.status === 406
-                  ? `Answered 406 to Accept: text/markdown, which is honest and means there is no Markdown here.`
-                  : `Answered ${md.status} ${mediaType(md.contentType) || "with no content-type"} to Accept: text/markdown.`,
-            }
-        : { id: "serves-markdown", status: "fail", detail: md?.error || "no answer" },
-    );
-
-    // Read off the MARKDOWN response where there is one, because Vary is a claim
-    // about the negotiated representation. An origin that varies correctly on the
-    // HTML it always serves has not demonstrated anything.
-    const varySource = md?.ok && isMarkdown(md.contentType) ? md : control;
-    checks.push(
-      variesOnAccept(varySource.vary)
-        ? { id: "varies-by-accept", status: "pass", detail: `Vary: ${varySource.vary}` }
-        : {
-            id: "varies-by-accept",
-            status: anyMarkdown ? "fail" : "warn",
-            detail: varySource.vary
-              ? `Vary: ${varySource.vary}. It does not name Accept, so a shared cache can hand one audience the other's copy.`
-              : "No Vary header. A shared cache can hand one audience the other's copy.",
-          },
-    );
-
-    checks.push(varyEveryVariant([...byId.entries()]));
-
-    const bogus = byId.get("unservable");
-    checks.push(
-      bogus?.ok
-        ? bogus.status === 406
-          ? { id: "rejects-unservable", status: "pass", detail: `406 for Accept: ${UNSERVABLE}` }
-          : {
-              id: "rejects-unservable",
-              status: "warn",
-              detail: `Answered ${bogus.status} to a media type nothing serves. RFC 9110 permits ignoring Accept and returning a default, so this is a preference rather than a defect.`,
-            }
-        : { id: "rejects-unservable", status: "warn", detail: bogus?.error || "no answer" },
-    );
-
-    // Two q-value checks, because the single one on the public checklist tests
-    // only the easy half. Ranking Markdown below HTML should yield HTML, and
-    // that is what a server ordering by q-value gets right by construction.
-    // `q=0` is the half that catches a substring match: it is an explicit
-    // REFUSAL, and a server matching on the presence of the string serves
-    // Markdown to a client that just said it will not take any.
-    const qr = byId.get("q-ranked");
-    checks.push(
-      qr?.ok
-        ? !isMarkdown(qr.contentType)
-          ? { id: "q-ranked", status: "pass", detail: `Served ${mediaType(qr.contentType) || "a non-Markdown type"} for text/html;q=1.0, text/markdown;q=0.5` }
-          : { id: "q-ranked", status: "fail", detail: "Served Markdown although the header ranked HTML above it." }
-        : { id: "q-ranked", status: "warn", detail: qr?.error || "no answer" },
-    );
-
-    const qz = byId.get("q-zero");
-    checks.push(
-      qz?.ok
-        ? !isMarkdown(qz.contentType)
-          ? { id: "q-zero", status: "pass", detail: `Served ${mediaType(qz.contentType) || "a non-Markdown type"} for text/markdown;q=0` }
-          : {
-              id: "q-zero",
-              status: "fail",
-              detail:
-                "Served Markdown for text/markdown;q=0, which is the header explicitly refusing it. That is the signature of a substring match rather than a parse.",
-            }
-        : { id: "q-zero", status: "warn", detail: qz?.error || "no answer" },
-    );
-
-    checks.push(
+    const served = (r) => `Served ${mediaType(r.contentType) || "a non-Markdown type"}`;
+    const checks: Check[] = [
+      graded("serves-markdown", md, "fail", (r) =>
+        isMarkdown(r.contentType)
+          ? ["pass", `Content-Type: ${r.contentType}`]
+          : r.status === 406
+            ? ["warn", "Answered 406 to Accept: text/markdown, which is honest and means there is no Markdown here."]
+            : ["fail", `Answered ${r.status} ${mediaType(r.contentType) || "with no content-type"} to Accept: text/markdown.`],
+      ),
+      // Read off the MARKDOWN response where there is one, because Vary is a claim
+      // about the negotiated representation. An origin that varies correctly on the
+      // HTML it always serves has not demonstrated anything.
+      graded("varies-by-accept", md?.ok && isMarkdown(md.contentType) ? md : control, "warn", (r) =>
+        variesOnAccept(r.vary)
+          ? ["pass", `Vary: ${r.vary}`]
+          : [
+              anyMarkdown ? "fail" : "warn",
+              r.vary
+                ? `Vary: ${r.vary}. It does not name Accept, so a shared cache can hand one audience the other's copy.`
+                : "No Vary header. A shared cache can hand one audience the other's copy.",
+            ],
+      ),
+      varyEveryVariant([...byId.entries()]),
+      graded("rejects-unservable", byId.get("unservable"), "warn", (r) =>
+        r.status === 406
+          ? ["pass", `406 for Accept: ${UNSERVABLE}`]
+          : [
+              "warn",
+              `Answered ${r.status} to a media type nothing serves. RFC 9110 permits ignoring Accept and returning a default, so this is a preference rather than a defect.`,
+            ],
+      ),
+      // Two q-value checks, because the single one on the public checklist tests
+      // only the easy half. Ranking Markdown below HTML should yield HTML, and
+      // that is what a server ordering by q-value gets right by construction.
+      // `q=0` is the half that catches a substring match: it is an explicit
+      // REFUSAL, and a server matching on the presence of the string serves
+      // Markdown to a client that just said it will not take any.
+      graded("q-ranked", byId.get("q-ranked"), "warn", (r) =>
+        isMarkdown(r.contentType)
+          ? ["fail", "Served Markdown although the header ranked HTML above it."]
+          : ["pass", `${served(r)} for text/html;q=1.0, text/markdown;q=0.5`],
+      ),
+      graded("q-zero", byId.get("q-zero"), "warn", (r) =>
+        isMarkdown(r.contentType)
+          ? [
+              "fail",
+              "Served Markdown for text/markdown;q=0, which is the header explicitly refusing it. That is the signature of a substring match rather than a parse.",
+            ]
+          : ["pass", `${served(r)} for text/markdown;q=0`],
+      ),
       alternate
         ? { id: "link-alternate", status: "pass", detail: `${alternate.where}: ${alternate.href}` }
         : {
@@ -434,7 +404,7 @@ const LENS_MARKDOWN = defineLens({
             detail:
               "No rel=alternate pointing at a Markdown copy. Clients that follow the link rather than send an Accept header (Codex CLI is the one on the public matrix) have nothing to follow.",
           },
-    );
+    ];
 
     // ── the replay ───────────────────────────────────────────────────────────
     // Reach is scored against the CONTROL, never in isolation. Where the origin
@@ -444,17 +414,9 @@ const LENS_MARKDOWN = defineLens({
     const negotiating = [...byId.values()].some((r) => r.ok && mediaType(r.contentType) !== controlType);
     const agents: AgentRow[] = AGENT_ACCEPTS.map((a) => {
       const r = byId.get(agentProbe.get(a.key));
-      if (!r?.ok) {
-        return { ...a, ok: false, status: null, contentType: "", markdown: false, bytes: null, error: r?.error || "no answer" };
-      }
-      return {
-        ...a,
-        ok: true,
-        status: r.status,
-        contentType: mediaType(r.contentType),
-        markdown: isMarkdown(r.contentType),
-        bytes: r.bytes,
-      };
+      return r?.ok
+        ? { ...a, ok: true, status: r.status, contentType: mediaType(r.contentType), markdown: isMarkdown(r.contentType), bytes: r.bytes }
+        : { ...a, ok: false, status: null, contentType: "", markdown: false, bytes: null, error: r?.error || "no answer" };
     });
     const answered = agents.filter((a) => a.ok);
     const reached = answered.filter((a) => a.markdown).length;
