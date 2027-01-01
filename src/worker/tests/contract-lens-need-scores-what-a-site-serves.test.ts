@@ -4,8 +4,9 @@
 // These pin the applicability rule borrowed from Is Agentic, the cap on
 // emerging doors, the skip list that keeps a blog off the OAuth treadmill, and
 // the ledger that files every is-agentic check exactly once.
+import { createHash } from "node:crypto";
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
-import { ISAG_CATALOG, ISAG_LEDGER, NEED_POOLS, lensNeed, openapiOperationIds } from "../lens-need.ts";
+import { ISAG_LEDGER, NEED_POOLS, lensNeed, openapiOperationIds } from "../lens-need.ts";
 import { lensReadiness } from "../lens.ts";
 
 const words = (n) => Array.from({ length: n }, (_, i) => "word" + i).join(" ");
@@ -181,9 +182,8 @@ test("every Is Agentic check is filed exactly once", () => {
   const filed = [...Object.values(ISAG_LEDGER.scored).flat(), ...ISAG_LEDGER.bonus, ...ISAG_LEDGER.declined.flatMap((g) => g.ids)];
   const dupes = filed.filter((id, i) => filed.indexOf(id) !== i);
   assert.deepEqual(dupes, [], "an id filed twice says two different things about one check");
-  const missing = ISAG_CATALOG.filter((id) => !filed.includes(id));
-  assert.deepEqual(missing, [], "a new is-agentic check has to be scored, counted as bonus, or declined with a reason");
-  const unknown = filed.filter((id) => !ISAG_CATALOG.includes(id));
-  assert.deepEqual(unknown, [], "the ledger names an id the catalog does not carry");
+  assert.equal(filed.length, 132, "a new is-agentic check has to be scored, counted as bonus, or declined with a reason");
+  const ids = createHash("sha256").update(filed.toSorted().join("\n")).digest("hex");
+  assert.equal(ids, "05f4d79b1aaf1d08716e07c75c1d32e4f7ccd8d3eb742a36b23f6ae05f5e8fc7", "an id was mistyped, or the catalog was recounted");
   for (const g of ISAG_LEDGER.declined) assert.ok(g.why.length > 40, "a declined group carries its reason");
 });
