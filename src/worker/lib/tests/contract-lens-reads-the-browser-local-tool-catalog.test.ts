@@ -8,9 +8,54 @@
 // Reading and never calling is a security boundary: the first test holds it.
 import { assert, readFileSync, test } from "../../../../tools/tests/contract-shared.ts";
 import { WEBMCP_LIMITS, WEBMCP_PROBE, readWebmcpProbe } from "../agent-webmcp.ts";
+import { WIRE_TIMING, handleLensWire } from "../../lens-wire.ts";
 
 const SOURCE = readFileSync("./src/worker/lib/agent-webmcp.ts", "utf8");
-const WIRE = readFileSync("./src/worker/lens-wire.ts", "utf8");
+
+// What /lens/wire answers when Browser Run is a socket that replies to every
+// DevTools command, or refuses the one named by `refuse`, and the commands it got.
+async function wireRun(refuse = "") {
+  const sent: any[] = [];
+  const listeners = new Set<(event: { data: string }) => void>();
+  const say = (message: unknown) =>
+    queueMicrotask(() => {
+      for (const listener of listeners) listener({ data: JSON.stringify(message) });
+    });
+  const answers = {
+    "Target.getTargets": { targetInfos: [{ type: "page", targetId: "t" }] },
+    "Target.attachToTarget": { sessionId: "p" },
+    "Browser.getVersion": { product: "Chrome/159.0.0.0" },
+  };
+  const webSocket = {
+    accept() {},
+    close() {},
+    addEventListener(kind: string, listener: (event: { data: string }) => void) {
+      if (kind === "message") listeners.add(listener);
+    },
+    removeEventListener(_kind: string, listener: (event: { data: string }) => void) {
+      listeners.delete(listener);
+    },
+    send(text: string) {
+      const { id, method, params } = JSON.parse(text);
+      sent.push({ method, params });
+      const found = params.expression === WEBMCP_PROBE ? { present: true, count: 1, tools: [{ name: "a" }] } : { totalImages: 2 };
+      const result = method === "Runtime.evaluate" ? { result: { value: JSON.stringify(found) } } : (answers[method] ?? {});
+      say(method === refuse ? { id, error: { message: "refused" } } : { id, result });
+      if (method === "Page.navigate") say({ method: "Page.loadEventFired" });
+    },
+  };
+  const BROWSER = {
+    fetch: async (_url: string, init: RequestInit) => (init.method === "POST" ? Response.json({ sessionId: "s1" }) : { status: 101, webSocket }),
+  };
+  const settle_ms = WIRE_TIMING.settleAfterLoadMs;
+  WIRE_TIMING.settleAfterLoadMs = 0;
+  try {
+    const res = await handleLensWire(new Request("https://example.com/lens/wire?url=https://example.com/"), { BROWSER }, undefined);
+    return { sent, answer: await res.json() };
+  } finally {
+    WIRE_TIMING.settleAfterLoadMs = settle_ms;
+  }
+}
 
 test("the probe reads the catalog and can never call anything in it", () => {
   // Executing a stranger's tool from a render this site initiated is the
@@ -30,15 +75,17 @@ test("the probe reads the catalog and can never call anything in it", () => {
   assert.ok(!/\$\{(?!WEBMCP_LIMITS)/.test(WEBMCP_PROBE.replace(/\$\{[\d]+\}/g, "")), "the probe expression must interpolate nothing but its own caps");
 });
 
-test("awaitPromise is set, because getTools() is async", () => {
-  // Without it the evaluate resolves to a pending Promise handle and every
-  // origin reads as having no tools, which is indistinguishable from the truth
-  // on a site that has none. This is the single option the feature rests on.
-  // indexOf finds the IMPORT first, which is not the call site.
-  const at = WIRE.indexOf("expression: WEBMCP_PROBE");
-  assert.ok(at > 0, "lens-wire.ts no longer sends the probe to Runtime.evaluate");
-  const call = WIRE.slice(at, at + 200);
-  assert.ok(/awaitPromise:\s*true/.test(call), "the WebMCP evaluate must set awaitPromise: true");
+test("the session waits for getTools(), and names the engine from CDP", async () => {
+  const { sent, answer } = await wireRun();
+  // awaitPromise is the single option the feature rests on: without it the
+  // evaluate resolves to a pending Promise handle and every origin reads as
+  // having no tools, which is indistinguishable from the truth on a site that
+  // has none.
+  const probe = sent.find((command) => command.params.expression === WEBMCP_PROBE);
+  assert.equal(probe.params.awaitPromise, true);
+  assert.equal(answer.webmcp.count, 1);
+  assert.equal(answer.webmcp.engine, "Chrome/159.0.0.0");
+  assert.equal(answer.execution.totalImages, 2);
 });
 
 test("a tool that states no readOnlyHint is a THIRD state, never a safe one", () => {
@@ -88,7 +135,6 @@ test("the engine label comes from CDP, never from the page's user agent", () => 
   // The presence half first, so the absence below is read off the real probe.
   assert.ok(/getTools\(\)/.test(WEBMCP_PROBE), "WEBMCP_PROBE should be the script that reads getTools()");
   assert.ok(!/navigator\.userAgent/.test(WEBMCP_PROBE), "the probe must not report navigator.userAgent; this route overrides it");
-  assert.ok(/Browser\.getVersion/.test(WIRE), "lens-wire.ts should read the engine from CDP");
 });
 
 test("a probe that could not run is ABSENT, never an empty catalog", () => {
@@ -119,6 +165,11 @@ test("every axis of a stranger's catalog is bounded", () => {
   assert.ok(out && out.origins && out.origins.length <= 8, "origins must be capped on the way out too");
 });
 
-test("the wire payload separates 'did not run' from 'registered nothing'", () => {
-  assert.ok(/webmcp: out\.webmcp \|\| null/.test(WIRE), "the payload should carry webmcp, null when the probe could not run");
+test("a browser that refuses to run the probes answers null for both, and keeps the waterfall", async () => {
+  const { sent, answer } = await wireRun("Runtime.enable");
+  assert.equal(answer.webmcp, null, "null means the probe did not run; present: false would mean it ran and found nothing");
+  assert.equal(answer.execution, null);
+  assert.equal(answer.ok, true);
+  assert.equal(answer.requests, 0);
+  assert.ok(!sent.some((command) => command.method === "Runtime.evaluate"), "a refused domain must not be asked to evaluate");
 });

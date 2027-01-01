@@ -1,8 +1,8 @@
 import { LENS_FETCH_TIMEOUT_MS } from "./lib/api-limits.ts";
 import { BOT_UA, withBotPolicyCache } from "./lib/botauth.ts";
 import { cachedRender } from "./lib/cache.ts";
-import { CANONICAL_HOST } from "./lib/const.ts";
-import { privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
+import { CANONICAL_HOST, isCanonicalHost } from "./lib/const.ts";
+import { discardBody, privateHostBlocked, readResponseCapped, validateLensTarget } from "./lib/public-fetch.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { lensParseRobots, lensPathMatch, lensRobotsVerdict } from "./lib/robots.ts";
 import { lunaPage } from "./lib/chrome.ts";
@@ -12,7 +12,6 @@ import { documentTally, runBrowserAction } from "./lens-render.ts";
 import { LensArgsRefusal, defineLens, lensErrorText, lensSha256Hex, lensStatusPayload, policyHeaders } from "./lens-pipeline.ts";
 import { lensRecipe, lensRecipeCatalog, lensRecipeIds, lensRecipeNonce, lensRecipeReceipt, lensRecipeScript } from "./lens-recipes.ts";
 import { EXECUTION_META, executionChecks } from "./lib/agent-execution.ts";
-import type { ReadinessStatus } from "./lib/readiness-status.ts";
 import { asRecord, asText } from "./lib/parse.ts";
 import { analyzeLensDocument, lensText, lensTextPreview } from "./lens-document.ts";
 export { lensBody, lensReplaceElements, LENS_ELEMENTS, lensMarkdown, lensText } from "./lens-document.ts";
@@ -38,6 +37,7 @@ const ENCODER = new TextEncoder();
 import { lensCost, lensTdmrep, lensTerms } from "./lens-terms.ts";
 import {
   FAN_OUT,
+  askProbe,
   discoveryBoard,
   discoveryScope,
   lensAgentDoors,
@@ -52,8 +52,7 @@ import {
   lensProbeEch,
   lensProbeMcp,
   lensProbeMdNego,
-  lensReadCapped,
-  probeErrorText,
+  mediaTypeOf,
   probeSignal,
   runOriginDiscovery,
   safeHost,
@@ -92,7 +91,6 @@ export {
   lensProbe,
   lensProbeDnsAid,
   lensProbeMcp,
-  lensReadCapped,
   lensRobotsVerdict,
   lensSitemapDeclared,
   lensSitemapVerdict,
@@ -157,8 +155,8 @@ export function glossify(escaped, only?: readonly string[]) {
     const best = { at: pos + m.index + m[1].length, key, text: m[2] };
     seen.add(best.key);
     // The title is the no-JS / touch fallback and what a screen reader reads.
-    // On a hover-capable pointer the client strips it the moment the richer
-    // surface is live, so the two tips never stack on one word.
+    // On a hover-capable pointer the client moves it to aria-description the
+    // moment the richer surface is live, so the two tips never stack on one word.
     out +=
       src.slice(pos, best.at) +
       '<abbr class="lx-term" data-t="' +
@@ -268,9 +266,9 @@ export async function handleLens(request, env, ctx, url = new URL(request.url)) 
 }
 
 // One label per lens, shared by the SSR tabs, the SSR machine header, and the
-// client (LENS_LABEL in lens.js must match). These are phrased as the question
+// client, which reads them from the buttons. These are phrased as the question
 // each lens answers, not practitioner nouns, so a first-time visitor can read
-// the tab row as a menu of questions. The client reads these labels from the buttons.
+// the tab row as a menu of questions.
 const LENS_TAB_LABELS = {
   readiness: "Agent-ready?",
   anatomy: "Raw response",
@@ -290,7 +288,7 @@ const LENS_TAB_LABELS = {
 // `reader` sits second on purpose — it is one reader-mode extractor's opinion of
 // the very bytes the tab before it just showed, and the pairing is what makes
 // the gap between them legible. The tab strip renders from this array, so the
-// order lives in one place rather than in eight hand-written buttons.
+// order lives in one place.
 //
 // `tools` sits directly after `discovery` for the same pairing reason: discovery
 // KNOCKS on /mcp and infers a verdict from a status code, and tools walks
@@ -555,6 +553,20 @@ export async function streamLensShell(
   return new Response(body, { status: shell.status, headers: shell.headers });
 }
 
+// The "Try:" links under the address bar, each a label and the page it scans.
+// tools/lens-warm.ts and tools/lens-seed.ts fill the caches for these before a
+// demo, so the pair the last link compares has to be on the list too.
+export const LENS_EXAMPLES = [
+  ["aadhar.sh", "https://aadhar.sh/"],
+  ["a hand-built blog", "https://daringfireball.net/"],
+  ["a modern marketing site", "https://stripe.com/"],
+  ["a Wikipedia article", "https://en.wikipedia.org/wiki/Semantic_Web"],
+  ["a publisher with AI terms", "https://www.nytimes.com/"],
+  ["a bot paywall (x402)", "https://aadhar.sh/llms-full.txt"],
+  ["the bare minimum", "https://example.com/"],
+];
+const LENS_COMPARE_EXAMPLE = ["https://stripe.com/", "https://aadhar.sh/"];
+
 export function renderLensShell(initial?, state?, inputValue?, compare?, holes?: LensFill) {
   // defaults must match the client (lens.js) and lensState(), or a plain /lens
   // SSRs one tab and the deferred script silently flips to another on hydrate.
@@ -570,16 +582,6 @@ export function renderLensShell(initial?, state?, inputValue?, compare?, holes?:
   // them; #lx-vs holds the head-to-head fragment in their place.
   const vsActive = !!(compare && compare.vsValue);
   const vsValue = (compare && compare.vsValue) || "";
-  const examples = [
-    ["aadhar.sh", "https://aadhar.sh/"],
-    ["a hand-built blog", "https://daringfireball.net/"],
-    ["a modern marketing site", "https://stripe.com/"],
-    ["a Wikipedia article", "https://en.wikipedia.org/wiki/Semantic_Web"],
-    ["a publisher with AI terms", "https://www.nytimes.com/"],
-    ["a bot paywall (x402)", "https://aadhar.sh/llms-full.txt"],
-    ["the bare minimum", "https://example.com/"],
-  ];
-  const compareExamples = ["https://stripe.com/", "https://aadhar.sh/"];
   // Delta is the one stateful view (it holds flipped switches), so its segment
   // carries an amber count of the switches currently on. The client keeps the
   // same span current via updateDeltaCount().
@@ -665,8 +667,8 @@ export function renderLensShell(initial?, state?, inputValue?, compare?, holes?:
     </div>
     <div class="lx-chips">
       <span class="lx-chips-label">Try:</span>
-      ${examples.map(([label, target]) => `<a class="lx-chip" data-url="${esc(target)}" href="/lens?${esc(new URLSearchParams({ url: target }).toString())}">${esc(label)}</a>`).join("")}
-      <a class="lx-chip" data-vs-pair="${esc(compareExamples.join("|"))}" href="/lens?${esc(new URLSearchParams({ url: compareExamples[0], vs: compareExamples[1] }).toString())}">stripe.com vs aadhar.sh</a>
+      ${LENS_EXAMPLES.map(([label, target]) => `<a class="lx-chip" data-url="${esc(target)}" href="/lens?${esc(new URLSearchParams({ url: target }).toString())}">${esc(label)}</a>`).join("")}
+      <a class="lx-chip" data-vs-pair="${esc(LENS_COMPARE_EXAMPLE.join("|"))}" href="/lens?${esc(new URLSearchParams({ url: LENS_COMPARE_EXAMPLE[0], vs: LENS_COMPARE_EXAMPLE[1] }).toString())}">stripe.com vs aadhar.sh</a>
     </div>
 
     <div class="lx-toolbar is-${state.view}${vsActive ? " lx-off" : ""}" id="lx-toolbar">
@@ -730,7 +732,7 @@ export function renderLensShell(initial?, state?, inputValue?, compare?, holes?:
 // /lens/fetch?url=… → the stable machine-facing JSON contract.
 export async function handleLensFetch(request, env, ctx, url = new URL(request.url)) {
   if (url.searchParams.get("mode") === "cloudflare") {
-    return handleLensCloudflareScore(request, env, ctx, url);
+    return LENS_CLOUDFLARE_SCORE.handle(request, env, ctx, url);
   }
   const result = await inspectLensRequest(request, env, ctx, url);
   return jsonResponse(result.payload, result.status, result.headers ?? {});
@@ -767,7 +769,7 @@ const LENS_CLOUDFLARE_SCORE = defineLens({
       }),
       signal: AbortSignal.timeout(CLOUDFLARE_SCORE_TIMEOUT_MS),
     });
-    const capped = await lensReadCapped(response, CLOUDFLARE_SCORE_BODY_CAP);
+    const capped = await readResponseCapped(response, CLOUDFLARE_SCORE_BODY_CAP);
     const parsed = response.ok && !capped.truncated ? lensParseCloudflareAgentScore(capped.text, response.headers.get("content-type") || "") : null;
     if (!parsed) {
       return {
@@ -783,10 +785,6 @@ const LENS_CLOUDFLARE_SCORE = defineLens({
   },
   onThrow: () => ({ status: 200, payload: { ok: true, available: false, error: "Cloudflare's scanner is unavailable right now." } }),
 });
-
-function handleLensCloudflareScore(request, env, ctx, url = new URL(request.url)) {
-  return LENS_CLOUDFLARE_SCORE.handle(request, env, ctx, url);
-}
 
 // How long a render waits for the page to settle, shared by /lens/shot and
 // /lens/browser so the two cannot drift into disagreeing about what "rendered"
@@ -882,12 +880,8 @@ const LENS_SHOT = defineLens({
       };
     }
     if (!r.ok || !ctype.startsWith("image/")) {
-      let detail = "";
-      try {
-        detail = (await r.text()).slice(0, 300);
-      } catch (_e) {
-        // An unreadable error body leaves detail empty; the status still goes in the report.
-      }
+      // An unreadable error body leaves detail empty; the status still goes in the report.
+      const detail = (await r.text().catch(() => "")).slice(0, 300);
       s.setAttribute("http.response.status_code", r.status);
       return { ok: false, status: 502, outcome: "not_an_image", payload: { ok: false, error: "Browser Run returned " + r.status + ".", detail } };
     }
@@ -897,9 +891,7 @@ const LENS_SHOT = defineLens({
   },
 });
 
-export function handleLensShot(request, env, ctx, url = new URL(request.url)) {
-  return LENS_SHOT.handle(request, env, ctx, url);
-}
+export const handleLensShot = LENS_SHOT.handle;
 
 // Base64 chars, so roughly 4.5 MB of PNG. Chosen to keep the whole snapshot an
 // order of magnitude clear of both the KV value cap and the isolate's memory,
@@ -926,24 +918,22 @@ async function plainTally(env, plainKey) {
 // the only reason the number is claimable. An in-page innerText count and
 // stripped() are different counters, and comparing two incompatible counters is
 // the bug deltaStrip already carries a bail for.
-function buildInteraction(recipe, receipt, before) {
-  const base = { id: recipe.id, label: recipe.label, claim: recipe.claim, before, beforeSource: before ? "kv" : "none" };
+const buildInteraction = (recipe, receipt, before) => ({
+  id: recipe.id,
+  label: recipe.label,
+  claim: recipe.claim,
+  before,
+  beforeSource: before ? "kv" : "none",
   // No receipt at all: the script never ran. Common and expected — a page
   // serving `script-src 'self'` refuses an inline injection and Quick Actions
   // expose no bypass. The client says so using the CSP it already scanned.
-  if (!receipt) return { ...base, ran: false, acted: 0, scanned: 0, note: "no-receipt", outcome: "no-receipt" };
-  if (receipt.note === "forged-receipt") return { ...base, ...receipt, outcome: "forged-receipt" };
-  const outcome = receipt.note === "threw" ? "threw" : receipt.note === "none-found" ? "nothing-found" : receipt.note === "acted" ? "ran" : receipt.note;
-  return { ...base, ...receipt, outcome };
-}
+  ...(receipt ?? { ran: false, acted: 0, scanned: 0, note: "no-receipt" }),
+});
 
-// `outcome` exists for the span, where it has to stay separable from
-// `lens.outcome` ("the render failed") so that "the render succeeded and the
-// recipe found nothing" is still a group-by rather than a filter. The response
-// carries `note` and does not need a second spelling of it.
-function interactionPayload({ outcome: _outcome, ...rest }) {
-  return rest;
-}
+// A receipt's note as the span words it, separable there from `lens.outcome`
+// ("the render failed") so that "the render succeeded and the recipe found
+// nothing" is still a group-by rather than a filter.
+const RECIPE_OUTCOMES = { acted: "ran", "none-found": "nothing-found" };
 
 // /lens/browser?url=… → opt-in rendered evidence for the third Lens pane.
 // This deliberately stays separate from /lens/fetch: the normal scan is an
@@ -1041,12 +1031,8 @@ const LENS_BROWSER = defineLens({
       };
     }
     if (!response.ok) {
-      let detail = "";
-      try {
-        detail = (await response.text()).slice(0, 500);
-      } catch (_e) {
-        // An unreadable error body leaves detail empty; the status still goes in the report.
-      }
+      // An unreadable error body leaves detail empty; the status still goes in the report.
+      const detail = (await response.text().catch(() => "")).slice(0, 500);
       s.setAttribute("http.response.status_code", response.status);
       return { ok: false, status: 502, outcome: "upstream_not_ok", payload: { ok: false, error: "Browser Run returned " + response.status + ".", detail } };
     }
@@ -1062,7 +1048,7 @@ const LENS_BROWSER = defineLens({
     const meta = envelope && envelope.meta ? envelope.meta : {};
     // Strip the receipt FIRST. Everything downstream — documentTally, the 120KB
     // cap, the body the reader sees — has to run on a document that no longer
-    // carries our own injected node. Count before stripping and `shape` counts our
+    // carries our own injected node. Count before stripping and `tally` counts our
     // script; cap before stripping and the receipt falls off the end of a large
     // page and the run reports as "never happened".
     const settled = recipe ? lensRecipeReceipt(String(result.content || ""), nonce) : { receipt: null, html: String(result.content || "") };
@@ -1070,7 +1056,7 @@ const LENS_BROWSER = defineLens({
     // The "before" is read out of the PLAIN snapshot's cache entry, whose key is
     // this lens's own prefix over the bare URL.
     const interaction = recipe ? buildInteraction(recipe, settled.receipt, await plainTally(env, "lens:browser:" + (await lensSha256Hex(target)))) : null;
-    if (recipe) s.setAttribute("lens.recipe_outcome", interaction.outcome);
+    if (interaction) s.setAttribute("lens.recipe_outcome", RECIPE_OUTCOMES[interaction.note] ?? interaction.note);
     // Every other field on this snapshot is capped; the screenshot was not, and a
     // fullPage PNG has no natural ceiling. Measured 2026-08-04 against production:
     // en.wikipedia.org/wiki/World_War_II returned 24.3 MB of base64 in one
@@ -1113,10 +1099,10 @@ const LENS_BROWSER = defineLens({
       tallyTruncated: rawContent.length > 120000,
     };
     // Absent entirely on a plain run, so every existing consumer sees the exact
-    // response it saw before. `shape` above stays the AFTER; the before lives
+    // response it saw before. `tally` above stays the AFTER; the before lives
     // inside here, next to the count of what the recipe actually touched. Set
     // before `elapsedMs` so the key order of the JSON is what it always was.
-    if (interaction) output.interaction = interactionPayload(interaction);
+    if (interaction) output.interaction = interaction;
     output.elapsedMs = Date.now() - started;
     s.setAttribute("lens.content_bytes", rawContent.length);
     s.setAttribute("lens.has_screenshot", !!output.screenshot);
@@ -1137,20 +1123,14 @@ export async function handleLensBrowser(request, env, ctx, url = new URL(request
   return LENS_BROWSER.handle(request, env, ctx, url);
 }
 
-// X-Frame-Options / CSP frame-ancestors → can a browser embed this live?
-function lensFramable(headers) {
-  const xfo = (headers["x-frame-options"] || "").toLowerCase();
-  if (xfo.includes("deny") || xfo.includes("sameorigin") || xfo.includes("allow-from")) {
-    return { framable: false, reason: "X-Frame-Options: " + xfo.trim() };
-  }
-  const csp = headers["content-security-policy"] || "";
-  const m = csp.match(/frame-ancestors([^;]*)/i);
-  if (m) {
-    const val = m[1].toLowerCase();
-    if (/'none'/.test(val)) return { framable: false, reason: "CSP frame-ancestors 'none'" };
-    if (!/\*/.test(val)) return { framable: false, reason: "CSP frame-ancestors restricts embedding" };
-  }
-  return { framable: true, reason: null };
+// Why a browser can't embed this page live (X-Frame-Options, CSP
+// frame-ancestors), or null when it can.
+function frameRefusal(headers: Record<string, string>) {
+  const xfo = (headers["x-frame-options"] ?? "").toLowerCase();
+  if (/deny|sameorigin|allow-from/.test(xfo)) return "X-Frame-Options: " + xfo.trim();
+  const ancestors = headers["content-security-policy"]?.match(/frame-ancestors([^;]*)/i)?.[1].toLowerCase();
+  if (ancestors?.includes("'none'")) return "CSP frame-ancestors 'none'";
+  return ancestors === undefined || ancestors.includes("*") ? null : "CSP frame-ancestors restricts embedding";
 }
 
 // The target allowlist lives in lib/public-fetch.ts, beside the host floor it
@@ -1158,7 +1138,7 @@ function lensFramable(headers) {
 // here because every existing caller and contract test names it on this module.
 export { validateLensTarget };
 
-function lensDoorCount(agent) {
+export function lensDoorCount(agent) {
   return ["mcp", "nlweb", "webmcp", "agentCard", "openapi", "apiCatalog"]
     .map((key) => agent?.[key])
     .filter((door) => door && (door.verdict === "yes" || door.verdict === "likely" || door.verdict === "maybe" || door.present || door.found)).length;
@@ -1245,41 +1225,31 @@ export function lensObservationSummary(result) {
 const LENS_DEFERRED_NOTE =
   "This side's origin discovery was deferred so the comparison stays inside the 50 subrequests one Workers Free invocation allows. Compare again and it runs live or comes from cache.";
 
+const LENS_COMPARED = {
+  status: "status",
+  finalUrl: "final URL",
+  contentType: "content type",
+  title: "title",
+  wordCount: "word count",
+  bytes: "bytes",
+  readiness: "readiness",
+  level: "readiness level",
+  tier: "spectrum tier",
+  doors: "agent doors",
+};
 // The fields a side only has once its discovery ran. Comparing them across a
 // side that never measured them would report "doors 3 -> null" as a change.
 const LENS_DISCOVERY_FIELDS = new Set(["readiness", "level", "tier", "doors"]);
 
 function compareLensObservations(left, right) {
-  const bothMeasured = left?.phases?.discovery !== false && right?.phases?.discovery !== false;
-  const fields = [
-    ["status", "status"],
-    ["finalUrl", "final URL"],
-    ["contentType", "content type"],
-    ["title", "title"],
-    ["wordCount", "word count"],
-    ["bytes", "bytes"],
-    ["readiness", "readiness"],
-    ["level", "readiness level"],
-    ["tier", "spectrum tier"],
-    ["doors", "agent doors"],
-  ].filter(([key]) => bothMeasured || !LENS_DISCOVERY_FIELDS.has(key));
-  const changes = fields
-    .filter(([key]) => left?.[key] !== right?.[key])
-    .map(([key, label]) => ({
-      field: key,
-      label,
-      before: left?.[key] ?? null,
-      after: right?.[key] ?? null,
-    }));
+  const bothMeasured = left.phases.discovery !== false && right.phases.discovery !== false;
+  const changes = Object.entries(LENS_COMPARED)
+    .filter(([field]) => (bothMeasured || !LENS_DISCOVERY_FIELDS.has(field)) && left[field] !== right[field])
+    .map(([field, label]) => ({ field, label, before: left[field], after: right[field] }));
   if (!bothMeasured) return changes;
-  for (const key of ["llms", "markdown", "mcp", "agentCard", "apiCatalog"]) {
-    if (left?.surfaces?.[key] !== right?.surfaces?.[key])
-      changes.push({
-        field: `surfaces.${key}`,
-        label: `surface: ${key}`,
-        before: !!left?.surfaces?.[key],
-        after: !!right?.surfaces?.[key],
-      });
+  for (const [key, before] of Object.entries(left.surfaces)) {
+    const after = right.surfaces[key];
+    if (before !== after) changes.push({ field: `surfaces.${key}`, label: `surface: ${key}`, before, after });
   }
   return changes;
 }
@@ -1373,16 +1343,9 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   const started = Date.now();
   const parentSignal: AbortSignal | undefined = opts.signal;
   const deadline = probeSignal(LENS_FETCH_TIMEOUT_MS, parentSignal);
-  let res,
-    body = "",
-    truncated = false,
-    ct = "",
-    isTextual = false,
-    isHtml = false,
-    undecodable = "";
-  ({ res, body, truncated, ct, isTextual, isHtml, undecodable } = await span("lens.inspect.fetch", async (s) => {
-    const r0 = await lensFetch(targetUrl, env, deadline);
-    const ct0 = r0.headers.get("content-type") || "";
+  const { res, body, truncated, contentType, isTextual, isHtml, undecodable } = await span("lens.inspect.fetch", async (s) => {
+    const res = await lensFetch(targetUrl, env, deadline);
+    const contentType = res.headers.get("content-type") || "";
     // A SURVIVING content-encoding means nobody decoded this body, and we cannot.
     // The runtime decodes what it fetches over the wire and strips the header on
     // the way in, so for an external target this is always absent — which is why
@@ -1395,41 +1358,30 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // is here because the failure it guards is SILENT — the bug it was written
     // for shipped mojibake on this site's own front page while every third-party
     // URL looked perfect. Refusing to parse says so; decoding anyway does not.
-    const enc0 = (r0.headers.get("content-encoding") || "").trim().toLowerCase();
-    const undecodable0 = enc0 && enc0 !== "identity" ? enc0 : "";
-    const ct0Textual = ct0 === "" || /text|html|xml|json|javascript|\+xml|\+json/i.test(ct0);
-    const isTextual0 = ct0Textual && !undecodable0;
-    const isHtml0 = /html/i.test(ct0) && !undecodable0;
-    let body0 = "",
-      truncated0 = false;
+    const encoding = (res.headers.get("content-encoding") || "").trim().toLowerCase();
+    const undecodable = encoding === "identity" ? "" : encoding;
+    const isTextual = !undecodable && (contentType === "" || /text|html|xml|json|javascript|\+xml|\+json/i.test(contentType));
+    const isHtml = !undecodable && /html/i.test(contentType);
     // read the body inside the same deadline. Clearing a timer before the read
     // (as this once did) left a slow-drip response unbounded in wall time, and
     // AbortSignal.timeout covers headers and body by construction.
-    if (isTextual0) {
-      const r = await lensReadCapped(r0, 2 * 1024 * 1024);
-      body0 = r.text;
-      truncated0 = r.truncated;
-    } else if (undecodable0) {
-      try {
-        await r0.body?.cancel();
-      } catch (_e) {
-        // Cancel only frees a body nobody reads; one already closed has nothing to free.
-      }
+    const { text: body, truncated } = isTextual ? await readResponseCapped(res, 2 * 1024 * 1024) : { text: "", truncated: false };
+    if (undecodable) {
+      await discardBody(res);
+      s.setAttribute("lens.undecodable_encoding", undecodable);
     }
-    if (undecodable0) s.setAttribute("lens.undecodable_encoding", undecodable0);
-    s.setAttribute("http.response.status_code", r0.status);
-    s.setAttribute("lens.content_type", ct0 || undefined);
-    s.setAttribute("lens.body_bytes", body0.length);
-    s.setAttribute("lens.body_truncated", truncated0);
-    s.setAttribute("lens.redirected", (r0.url || targetUrl) !== targetUrl);
-    return { res: r0, body: body0, truncated: truncated0, ct: ct0, isTextual: isTextual0, isHtml: isHtml0, undecodable: undecodable0 };
-  }));
+    s.setAttribute("http.response.status_code", res.status);
+    s.setAttribute("lens.content_type", contentType || undefined);
+    s.setAttribute("lens.body_bytes", body.length);
+    s.setAttribute("lens.body_truncated", truncated);
+    s.setAttribute("lens.redirected", (res.url || targetUrl) !== targetUrl);
+    return { res, body, truncated, contentType, isTextual, isHtml, undecodable };
+  });
   sInspect.setAttribute("http.response.status_code", res.status);
   sInspect.setAttribute("lens.is_html", isHtml);
 
   const finalUrl = res.url || targetUrl;
-  const headers: Record<string, string> = {};
-  for (const [k, val] of res.headers) headers[k] = val;
+  const headers: Record<string, string> = Object.fromEntries(res.headers);
 
   // ASSEMBLED IN STAGES, which is why the type is open rather than the literal
   // tsc would infer. What follows attaches a dozen optional tiers as each one
@@ -1445,7 +1397,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     finalUrl,
     redirected: finalUrl !== targetUrl,
     status: res.status,
-    contentType: ct,
+    contentType,
     binary: !isTextual,
     truncated,
     elapsedMs: Date.now() - started,
@@ -1459,9 +1411,9 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
 
   // can the browser embed this URL live in an <iframe>, or does the site
   // forbid framing (so the Human view must fall back to a screenshot)?
-  var fr = lensFramable(headers);
-  out.framable = fr.framable;
-  out.frameReason = fr.reason;
+  const frameReason = frameRefusal(headers);
+  out.framable = !frameReason;
+  out.frameReason = frameReason;
 
   // The parse phase is the one part of a scan that is pure compute: an
   // HTMLRewriter pass over up to 2MB, a full-text extraction, a markdown
@@ -1555,29 +1507,16 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   // re-validate the FINAL url before probing its origin: the input allowlist only
   // vetted the url the user typed, but redirect:"follow" could have landed us on a
   // private/link-local host. a blocked final host skips discovery entirely.
-  const origin = (() => {
-    try {
-      const u = new URL(finalUrl);
-      return privateHostBlocked(u.hostname.toLowerCase()) ? null : u.origin;
-    } catch {
-      return null;
-    }
-  })();
-  if (origin) {
+  const landed = URL.parse(finalUrl);
+  if (landed && !privateHostBlocked(landed.hostname.toLowerCase())) {
+    const { origin, hostname } = landed;
     // Scanning our OWN /lens route is a fan-out trap. SELF_FETCH dispatches each probe
     // back through route() into handleLens, and every one of those re-runs a COMPLETE
     // inspection of the inner ?url= target: the main fetch, plus markdown negotiation,
     // plus ten bot identities = 12 full nested scans inside one invocation. SELF_FETCH
     // nulls itself one level down, so DEPTH was already bounded; this bounds the WIDTH.
     // Neither probe says anything meaningful about the lens itself anyway.
-    const selfLens = (() => {
-      try {
-        const u = new URL(finalUrl);
-        return u.hostname.toLowerCase() === CANONICAL_HOST && /^\/lens(\/|$)/.test(u.pathname);
-      } catch {
-        return false;
-      }
-    })();
+    const selfLens = isCanonicalHost(hostname) && /^\/lens(\/|$)/.test(landed.pathname);
     // THE fan-out: 28 concurrent probes, and `botViews` is 10 fetches on its own,
     // so a full scan of an HTML target makes on the order of 37 outbound requests
     // after the one the visitor asked for. None of it was measured before —
@@ -1594,7 +1533,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // the genuinely per-URL pair stays live: Markdown negotiation, which is a
     // property of the document rather than the site, and the bot-view sampling,
     // which refetches THIS url as ten identities (eight crawlers, two controls).
-    const disco = await originDiscovery(origin, new URL(finalUrl).hostname, env, { board: opts.board, side: opts.side, signal: parentSignal });
+    const disco = await originDiscovery(origin, hostname, env, { board: opts.board, side: opts.side, signal: parentSignal });
     // Only a board can defer, and only compareLensTargets passes one. The page
     // phase is complete, so this returns exactly what a page-only scan returns,
     // with the reason on it: discovery was not measured in this invocation.
@@ -1751,13 +1690,6 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   return out;
 }
 
-// honest, identified fetch — AadharshBot UA + a required Web Bot Auth
-// signature for external targets, the same identity the rest of the site
-// crawls under. Self-dispatch stays local and therefore has no wire signature.
-// `accept` override: the md-negotiation and MCP probes speak different Accepts.
-// `opts.postQuantum: false` drops sig2 on fan-out probes (botauth.ts has the
-// measurement); the page being scanned keeps both labels.
-
 export async function originDiscovery(origin, hostname, env, opts?: DiscoveryOpts): Promise<OriginDiscovery>;
 export async function originDiscovery(origin, hostname, env, opts: DiscoveryOpts & { board?: DiscoveryBoard; side?: string }): Promise<OriginDiscovery | null>;
 export async function originDiscovery(
@@ -1833,7 +1765,7 @@ async function discoveryFanOut(origin, hostname, env, signal?: AbortSignal): Pro
         // Count first, then TRIM. This whole result is cached as one JSON blob
         // under DISCOVERY_MAX_BYTES, and a large sitemap kept whole would push
         // the blob over that ceiling — which does not error, it just stops
-        // caching, so the site silently pays 28 probes on every future scan.
+        // caching, so the site silently pays 26 probes on every future scan.
         // The shape check only needs the head of the document.
         if (probe.ok && asText(probe.body) !== null) {
           probe.entries = (probe.body.match(/<url>|<sitemap>/gi) || []).length;
@@ -1848,13 +1780,11 @@ async function discoveryFanOut(origin, hostname, env, signal?: AbortSignal): Pro
 
 // /ask — NLWeb's REST convention. A real instance answers JSON (usually an
 // error asking for a query); we never send one, so nothing runs on their side.
-export async function lensProbeNlweb(origin, env, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) return { verdict: "unknown", detail: "probe failed", error: "aborted" };
-  try {
-    const deadline = probeSignal(5000, parentSignal);
-    const res = await lensFetch(origin + "/ask", env, deadline, "application/json", FAN_OUT);
-    const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
-    const head = (await lensReadCapped(res, 1024)).text.trim();
+export function lensProbeNlweb(origin, env, parentSignal?: AbortSignal) {
+  return askProbe(5000, parentSignal, { verdict: "unknown", detail: "probe failed" }, async (signal) => {
+    const res = await lensFetch(origin + "/ask", env, signal, "application/json", FAN_OUT);
+    const ct = mediaTypeOf(res);
+    const head = (await readResponseCapped(res, 1024)).text.trim();
     if (res.status === 404 || /html/i.test(ct)) return { verdict: "no", detail: res.status === 404 ? "no /ask" : "HTML at /ask (a page, not an endpoint)" };
     const json = /json/i.test(ct) || head.startsWith("{");
     // A door has to ANSWER before it counts as one. This accepted ANY non-404
@@ -1892,9 +1822,7 @@ export async function lensProbeNlweb(origin, env, parentSignal?: AbortSignal) {
     // `unknown` is what the doors tier already renders as "never answered".
     if (res.status >= 500) return { verdict: "unknown", detail: "HTTP " + res.status + " at /ask: origin did not answer" };
     return { verdict: "no", detail: "HTTP " + res.status + (ct ? " " + ct : "") };
-  } catch (e) {
-    return { verdict: "unknown", detail: "probe failed", error: probeErrorText(e) };
-  }
+  });
 }
 
 // ── agent readiness rubric -------------------------------------------------
@@ -1916,14 +1844,14 @@ const LENS_READINESS_META = {
   oauthProtectedResource: { category: "discovery", label: "OAuth Protected Resource" },
   authMd: { category: "discovery", label: "Auth.md" },
   mcpServerCard: { category: "discovery", label: "MCP Server Card" },
-  a2aAgentCard: { category: "discovery", label: "A2A Agent Card", optional: true, countInScore: false },
+  a2aAgentCard: { category: "discovery", label: "A2A Agent Card", optional: true },
   agentSkills: { category: "discovery", label: "Agent Skills" },
   webMcp: { category: "discovery", label: "WebMCP" },
-  x402: { category: "commerce", label: "x402", optional: true, countInScore: false },
-  mpp: { category: "commerce", label: "MPP", optional: true, countInScore: false },
-  ucp: { category: "commerce", label: "UCP", optional: true, countInScore: false },
-  acp: { category: "commerce", label: "ACP", optional: true, countInScore: false },
-  ap2: { category: "commerce", label: "AP2", optional: true, countInScore: false },
+  x402: { category: "commerce", label: "x402", optional: true },
+  mpp: { category: "commerce", label: "MPP", optional: true },
+  ucp: { category: "commerce", label: "UCP", optional: true },
+  acp: { category: "commerce", label: "ACP", optional: true },
+  ap2: { category: "commerce", label: "AP2", optional: true },
   // The EXECUTION half, imported so the CLI check and this rubric cannot drift
   // into two different definitions of the same two questions.
   ...EXECUTION_META,
@@ -1943,20 +1871,7 @@ const LENS_READINESS_CATEGORIES = [
   { key: "execution", label: "Execution in an agent browser", countInScore: true },
 ];
 
-function lensReadinessItem(key, status: ReadinessStatus, detail, notApplicable = false): LensReadinessCheck {
-  const meta = LENS_READINESS_META[key];
-  const item: LensReadinessCheck = {
-    key,
-    category: meta.category,
-    label: meta.label,
-    status,
-    detail,
-    optional: !!meta.optional,
-    countInScore: meta.countInScore !== false && !meta.optional,
-  };
-  if (notApplicable) item.notApplicable = true;
-  return item;
-}
+type Verdict = Pick<LensReadinessCheck, "status" | "detail" | "notApplicable">;
 
 // EVERY FIELD IS OPTIONAL, which is what the body already assumed: each one is
 // read behind a truthiness guard, and `execution` is legitimately null whenever
@@ -1986,222 +1901,154 @@ export function lensReadiness({
   botViews?: any;
   execution?: any;
 }) {
-  // Keyed by check name, valued by whatever lensReadinessItem produces. Derived
-  // from the producer rather than hand-written, so adding a field there cannot
-  // leave a second copy here describing the old shape. Without it Object.values
-  // below yields unknown[] and every `item.status` read fails.
-  const items: Record<string, ReturnType<typeof lensReadinessItem>> = {};
-  const robotsParsed = robots && robots.ok ? lensParseRobots(robots.body || "") : null;
-  const robotsRules = robotsParsed && (robotsParsed ? robotsParsed.groups.length : 0) > 0;
-  // Gate the "AI bot rules" STATUS on actually-named agents. Keying it on
-  // robotsRules (= "any User-agent group exists") passed a robots.txt carrying
-  // nothing but `User-agent: *` on a check whose own fix copy says to declare
-  // explicit GPTBot/ClaudeBot/CCBot rules — this site scored that unearned pass on
-  // its own scan. The predicate already existed; it just lived in the detail string.
-  const namedAiRules = !!(
-    robotsRules && robotsParsed.groups.some((g) => g.agents.some((a) => a !== "*" && /bot|crawler|extended|spider|anthropic|openai|claude/i.test(a)))
-  );
-  const link = String((headers && headers.link) || "");
-  const usefulLinks = (link.match(/rel\s*=\s*["']?(?:sitemap|alternate|service-doc|service-desc|api-catalog)/gi) || []).length;
-  const botAuth = lensJsonVerdict(discovery && discovery.webBotAuth, (j) => Array.isArray(j.keys) && j.keys.length > 0);
-  const oauthOpen = lensJsonVerdict(
-    discovery && discovery.oauthDiscovery && discovery.oauthDiscovery.openidConfiguration,
-    (j) => !!(j.issuer || j.authorization_endpoint || j.token_endpoint),
-  );
-  const oauthServer = lensJsonVerdict(
-    discovery && discovery.oauthDiscovery && discovery.oauthDiscovery.oauthAuthorizationServer,
-    (j) => !!(j.issuer || j.token_endpoint || j.authorization_endpoint),
-  );
-  const oauthResource = lensJsonVerdict(discovery && discovery.oauthProtectedResource, (j) => !!(j.resource || j.authorization_servers || j.scopes_supported));
-  const mcpCard = lensJsonVerdict(discovery && discovery.mcpServerCard, (j) => !!(j.serverInfo || j.server || j.name || j.capabilities));
-  const skills = lensJsonVerdict(discovery && discovery.agentSkills, (j) => Array.isArray(j.skills));
-  const ucp = lensJsonVerdict(discovery && discovery.commerce && discovery.commerce.ucp, (j) => !!(j.protocol || j.version || j.services || j.capabilities));
-  const acp = lensJsonVerdict(
-    discovery && discovery.commerce && discovery.commerce.acp,
-    (j) => !!(j.protocol || j.api_base_url || j.capabilities || j.services),
-  );
-  const ap2 = lensJsonVerdict(discovery && discovery.commerce && discovery.commerce.ap2, (j) => !!(j.protocol || j.version || j.capabilities));
-  // A pass is still a pass: a keyless site that publishes OAuth anyway gets
-  // the credit. Anything else on a declared-keyless site is not applicable.
-  const keyless = lensKeylessDeclaration(openapi);
-  const authorityItem = (key, status: ReadinessStatus, detail) =>
-    keyless && status !== "pass" ? lensReadinessItem(key, "neutral", "not applicable: " + keyless, true) : lensReadinessItem(key, status, detail);
+  const pass = (detail: string): Verdict => ({ status: "pass", detail });
+  const fail = (detail: string): Verdict => ({ status: "fail", detail });
+  const unknown = (detail: string): Verdict => ({ status: "unknown", detail });
+  const ifObserved = (observed: boolean, detail: string): Verdict =>
+    observed ? pass(detail) : { status: "neutral", detail: "not observed (optional; not scored)" };
 
-  items.robotsTxt = lensReadinessItem(
-    "robotsTxt",
-    robots && robots.ok ? "pass" : robots && (robots.status === 404 || robots.status === 410) ? "fail" : "unknown",
-    robots && robots.ok
-      ? "valid response with " + (robotsParsed ? robotsParsed.groups.length : 0) + " User-agent group(s)"
-      : "robots.txt did not return a readable 200",
-  );
+  // Null when robots.txt couldn't be read, which is a different answer from no groups.
+  const groups = robots?.ok ? lensParseRobots(robots.body || "").groups : null;
+  // Gate the "AI bot rules" STATUS on actually-named agents. Keying it on
+  // "any User-agent group exists" passed a robots.txt carrying nothing but
+  // `User-agent: *` on a check whose own fix copy says to declare explicit
+  // GPTBot/ClaudeBot/CCBot rules, and this site scored that unearned pass on its
+  // own scan.
+  const namesAiBot = groups?.some((g) => g.agents.some((a) => a !== "*" && /bot|crawler|extended|spider|anthropic|openai|claude/i.test(a)));
+  const usefulLinks = String(headers?.link || "").match(/rel\s*=\s*["']?(?:sitemap|alternate|service-doc|service-desc|api-catalog)/gi)?.length;
+  const signals = terms?.signals?.length;
+  const { dnsAid, oauthDiscovery, authMd, commerce } = discovery ?? {};
+  const { mdNegotiation, apiCatalog, agentCard, webmcp } = agent ?? {};
+
   // Two probes, best-of: the conventional /sitemap.xml and whatever robots.txt
   // DECLARED, which is the authoritative location and often a different path.
   // Each is validated rather than trusted for answering 200 — see
   // lensSitemapVerdict for why a bare `ok` was manufacturing passes.
-  const sitemapCandidates = [
-    { probe: sitemap, verdict: lensSitemapVerdict(sitemap), declared: false },
-    { probe: sitemapDeclared, verdict: lensSitemapVerdict(sitemapDeclared), declared: true },
-  ].filter((c) => c.probe);
-  const sitemapHit = sitemapCandidates.find((c) => c.verdict.valid);
-  const sitemapCompressed = sitemapCandidates.find((c) => c.verdict.compressed);
-  const sitemapAnswered = sitemapCandidates.some((c) => c.probe.ok || c.probe.status === 404 || c.probe.status === 410);
-  items.sitemap = lensReadinessItem(
-    "sitemap",
-    sitemapHit ? "pass" : sitemapCompressed || !sitemapAnswered ? "unknown" : "fail",
-    sitemapHit
-      ? "sitemap answered with " +
-          sitemapHit.verdict.entries +
-          " URL entr" +
-          (sitemapHit.verdict.entries === 1 ? "y" : "ies") +
-          (sitemapHit.declared ? " (at the location robots.txt declares)" : "")
-      : sitemapCompressed
-        ? sitemapCompressed.verdict.reason
-        : sitemapCandidates.length
-          ? sitemapCandidates[sitemapCandidates.length - 1].verdict.reason
-          : "sitemap.xml was not found or did not answer",
-  );
-  items.linkHeaders = lensReadinessItem(
-    "linkHeaders",
-    usefulLinks ? "pass" : "fail",
-    usefulLinks ? usefulLinks + " agent-useful Link relation(s)" : "no agent-useful Link relations on the fetched response",
-  );
-  items.dnsAid = lensReadinessItem(
-    "dnsAid",
-    discovery && discovery.dnsAid && discovery.dnsAid.ok ? (discovery.dnsAid.found ? "pass" : "fail") : "unknown",
-    discovery && discovery.dnsAid && discovery.dnsAid.found ? "DNS-AID record found" : "no DNS-AID record found at the checked discovery names",
-  );
-  // A probe that never ran cannot be a "fail". lensProbeMdNego sets `note` ONLY when
-  // it produced no real answer ("probe failed", or "not probed (non-HTML target)");
-  // a genuine negative carries contentType/status and no note. Keying on the exact
-  // string "probe failed" let the not-probed case fall through to fail and then
-  // assert "Accept: text/markdown stayed non-markdown" about a request never sent —
-  // the same fabrication the agent-doors tier already refuses to make.
-  const mdNego = (agent && agent.mdNegotiation) || null;
-  items.markdownNegotiation = lensReadinessItem(
-    "markdownNegotiation",
-    mdNego && mdNego.supported ? "pass" : mdNego && mdNego.note ? "unknown" : "fail",
-    mdNego && mdNego.supported ? "same URL returned text/markdown" : mdNego && mdNego.note ? mdNego.note : "Accept: text/markdown stayed non-markdown",
-  );
-  items.robotsTxtAiRules = lensReadinessItem(
-    "robotsTxtAiRules",
-    robots && robots.ok ? (namedAiRules ? "pass" : "fail") : "unknown",
-    namedAiRules
-      ? "named AI bot rules found"
-      : robotsRules
-        ? "wildcard rules apply to crawlers, no AI crawler is named"
-        : "robots policy could not be evaluated",
-  );
-  items.contentSignals = lensReadinessItem(
-    "contentSignals",
-    terms && terms.robotsUnknown ? "unknown" : terms && terms.signals && terms.signals.length ? "pass" : "fail",
-    terms && terms.signals && terms.signals.length ? terms.signals.length + " Content-Signal directive(s)" : "no Content-Signal directive found",
-  );
-  items.webBotAuth = lensReadinessItem("webBotAuth", botAuth.status, botAuth.detail);
-  items.apiCatalog = lensReadinessItem(
-    "apiCatalog",
-    agent && agent.apiCatalog && agent.apiCatalog.present ? "pass" : agent && agent.apiCatalog && agent.apiCatalog.unknown ? "unknown" : "fail",
-    agent && agent.apiCatalog && agent.apiCatalog.present ? agent.apiCatalog.detail : "no valid API Catalog linkset",
-  );
-  items.oauthDiscovery = authorityItem(
-    "oauthDiscovery",
-    oauthOpen.status === "pass" || oauthServer.status === "pass"
-      ? "pass"
-      : oauthOpen.status === "unknown" || oauthServer.status === "unknown"
-        ? "unknown"
-        : "fail",
-    oauthOpen.status === "pass" || oauthServer.status === "pass" ? "OAuth or OIDC discovery metadata found" : "no valid OAuth/OIDC discovery document",
-  );
-  items.oauthProtectedResource = authorityItem("oauthProtectedResource", oauthResource.status, oauthResource.detail);
-  items.authMd = authorityItem(
-    "authMd",
-    discovery && discovery.authMd && discovery.authMd.ok && String(discovery.authMd.body || "").trim()
-      ? "pass"
-      : discovery && discovery.authMd && discovery.authMd.error
-        ? "unknown"
-        : "fail",
-    discovery && discovery.authMd && discovery.authMd.ok ? "auth.md answered" : "no auth.md registration guide",
-  );
-  items.mcpServerCard = lensReadinessItem("mcpServerCard", mcpCard.status, mcpCard.detail);
-  // Same unknown arm as apiCatalog above. lensJsonDoor has always marked an
-  // unanswered agent-card probe `unknown`, and this check read only `present`,
-  // so a refused probe was graded as a site with no card.
-  items.a2aAgentCard = lensReadinessItem(
-    "a2aAgentCard",
-    agent && agent.agentCard && agent.agentCard.present ? "pass" : agent && agent.agentCard && agent.agentCard.unknown ? "unknown" : "fail",
-    agent && agent.agentCard && agent.agentCard.present
-      ? agent.agentCard.detail
-      : agent && agent.agentCard && agent.agentCard.unknown
-        ? "the agent card probe did not answer"
-        : "no valid A2A Agent Card",
-  );
-  items.agentSkills = lensReadinessItem("agentSkills", skills.status, skills.detail);
-  items.webMcp = lensReadinessItem(
-    "webMcp",
-    agent && agent.webmcp && agent.webmcp.found ? "pass" : "fail",
-    agent && agent.webmcp && agent.webmcp.found
-      ? agent.webmcp.kind === "bridge"
-        ? "a CDN-injected bridge loads this origin's MCP tools into the page"
-        : "modelContext call sites in the page"
-      : "no WebMCP marker found in the fetched HTML",
-  );
-  items.x402 = lensReadinessItem(
-    "x402",
-    terms && terms.paid && terms.paid.http402 ? "pass" : "neutral",
-    terms && terms.paid && terms.paid.http402 ? "HTTP 402 payment requirement observed" : "not observed (optional; not scored)",
-  );
-  const openapiText = openapi && openapi.ok ? String(openapi.body || "") : "";
-  items.mpp = lensReadinessItem(
-    "mpp",
-    /x-payment-info|mpp/i.test(openapiText) ? "pass" : "neutral",
-    /x-payment-info|mpp/i.test(openapiText) ? "payment metadata found in OpenAPI" : "not observed (optional; not scored)",
-  );
-  items.ucp = lensReadinessItem(
-    "ucp",
-    ucp.status === "pass" ? "pass" : "neutral",
-    ucp.status === "pass" ? "UCP-shaped discovery metadata found" : "not observed (optional; not scored)",
-  );
-  items.acp = lensReadinessItem(
-    "acp",
-    acp.status === "pass" ? "pass" : "neutral",
-    acp.status === "pass" ? "ACP-shaped discovery metadata found" : "not observed (optional; not scored)",
-  );
-  items.ap2 = lensReadinessItem(
-    "ap2",
-    ap2.status === "pass" ? "pass" : "neutral",
-    ap2.status === "pass" ? "AP2-shaped discovery metadata found" : "not observed (optional; not scored)",
-  );
+  const sitemaps = [
+    { probe: sitemap, where: "" },
+    { probe: sitemapDeclared, where: " (at the location robots.txt declares)" },
+  ]
+    .filter(({ probe }) => probe)
+    .map(({ probe, where }) => ({ ...lensSitemapVerdict(probe), where, answered: probe.ok || probe.status === 404 || probe.status === 410 }));
+  const sitemapHit = sitemaps.find((s) => s.valid);
+  const sitemapCompressed = sitemaps.find((s) => s.compressed);
 
-  // Execution rides whatever agent-browser evidence this scan happens to hold.
-  // With none, both come back `neutral`: shown in the grid, excluded from the
-  // score. That is deliberate and is the opposite of how `unknown` is treated
-  // above. An unknown DECLARED check means we asked and the site did not
-  // answer, which is the site's fact. An unmeasured execution check means our
-  // browser budget was spent, which is OURS, and docking a stranger's score for
-  // our rate limit would make the number dishonest.
-  const exec = executionChecks(execution);
-  items.agentScripts = lensReadinessItem("agentScripts", exec.agentScripts.status, exec.agentScripts.detail);
-  items.agentMedia = lensReadinessItem("agentMedia", exec.agentMedia.status, exec.agentMedia.detail);
+  const oauth = new Set(
+    [oauthDiscovery?.openidConfiguration, oauthDiscovery?.oauthAuthorizationServer].map(
+      (probe) => lensJsonVerdict(probe, (j) => j.issuer || j.authorization_endpoint || j.token_endpoint).status,
+    ),
+  );
+  // A pass is still a pass: a keyless site that publishes OAuth anyway gets
+  // the credit. Anything else on a declared-keyless site is not applicable.
+  const keyless = lensKeylessDeclaration(openapi);
+  const authority = (verdict: Verdict): Verdict =>
+    keyless && verdict.status !== "pass" ? { status: "neutral", detail: "not applicable: " + keyless, notApplicable: true } : verdict;
+  const commerceDoor = (name: string, probe, fields: string[]) =>
+    ifObserved(lensJsonVerdict(probe, (j) => fields.some((field) => j[field])).status === "pass", name + "-shaped discovery metadata found");
 
-  const categories = LENS_READINESS_CATEGORIES.map((category) => {
-    const values = Object.values(items).filter((item) => item.category === category.key && item.countInScore && item.status !== "neutral");
-    const passed = values.filter((item) => item.status === "pass").length;
-    return {
-      key: category.key,
-      label: category.label,
-      score: values.length ? Math.round((passed / values.length) * 100) : 0,
-      passed,
-      total: values.length,
-      checkCount: Object.values(items).filter((item) => item.category === category.key).length,
-      countInScore: category.countInScore,
+  const verdicts: Record<string, Verdict> = {
+    robotsTxt: groups
+      ? pass(`valid response with ${groups.length} User-agent group(s)`)
+      : { status: robots?.status === 404 || robots?.status === 410 ? "fail" : "unknown", detail: "robots.txt did not return a readable 200" },
+    sitemap: sitemapHit
+      ? pass(`sitemap answered with ${sitemapHit.entries} URL entr${sitemapHit.entries === 1 ? "y" : "ies"}${sitemapHit.where}`)
+      : {
+          status: sitemapCompressed || !sitemaps.some((s) => s.answered) ? "unknown" : "fail",
+          detail: (sitemapCompressed ?? sitemaps.at(-1))?.reason ?? "sitemap.xml was not found or did not answer",
+        },
+    linkHeaders: usefulLinks ? pass(usefulLinks + " agent-useful Link relation(s)") : fail("no agent-useful Link relations on the fetched response"),
+    dnsAid: dnsAid?.found
+      ? pass("DNS-AID record found")
+      : { status: dnsAid?.ok ? "fail" : "unknown", detail: "no DNS-AID record found at the checked discovery names" },
+    // A probe that never ran cannot be a "fail". lensProbeMdNego sets `note` ONLY when
+    // it produced no real answer ("probe failed", or "not probed (non-HTML target)");
+    // a genuine negative carries contentType/status and no note. Keying on the exact
+    // string "probe failed" let the not-probed case fall through to fail and then
+    // assert "Accept: text/markdown stayed non-markdown" about a request never sent —
+    // the same fabrication the agent-doors tier already refuses to make.
+    markdownNegotiation: mdNegotiation?.supported
+      ? pass("same URL returned text/markdown")
+      : mdNegotiation?.note
+        ? unknown(mdNegotiation.note)
+        : fail("Accept: text/markdown stayed non-markdown"),
+    robotsTxtAiRules: namesAiBot
+      ? pass("named AI bot rules found")
+      : groups?.length
+        ? fail("wildcard rules apply to crawlers, no AI crawler is named")
+        : { status: groups ? "fail" : "unknown", detail: "robots policy could not be evaluated" },
+    contentSignals: signals
+      ? pass(signals + " Content-Signal directive(s)")
+      : { status: terms?.robotsUnknown ? "unknown" : "fail", detail: "no Content-Signal directive found" },
+    webBotAuth: lensJsonVerdict(discovery?.webBotAuth, (j) => Array.isArray(j.keys) && j.keys.length > 0),
+    apiCatalog: apiCatalog?.present ? pass(apiCatalog.detail) : { status: apiCatalog?.unknown ? "unknown" : "fail", detail: "no valid API Catalog linkset" },
+    oauthDiscovery: authority(
+      oauth.has("pass")
+        ? pass("OAuth or OIDC discovery metadata found")
+        : { status: oauth.has("unknown") ? "unknown" : "fail", detail: "no valid OAuth/OIDC discovery document" },
+    ),
+    oauthProtectedResource: authority(lensJsonVerdict(discovery?.oauthProtectedResource, (j) => j.resource || j.authorization_servers || j.scopes_supported)),
+    authMd: authority(
+      authMd?.ok
+        ? { status: String(authMd.body || "").trim() ? "pass" : authMd.error ? "unknown" : "fail", detail: "auth.md answered" }
+        : { status: authMd?.error ? "unknown" : "fail", detail: "no auth.md registration guide" },
+    ),
+    mcpServerCard: lensJsonVerdict(discovery?.mcpServerCard, (j) => j.serverInfo || j.server || j.name || j.capabilities),
+    a2aAgentCard: agentCard?.present
+      ? pass(agentCard.detail)
+      : agentCard?.unknown
+        ? unknown("the agent card probe did not answer")
+        : fail("no valid A2A Agent Card"),
+    agentSkills: lensJsonVerdict(discovery?.agentSkills, (j) => Array.isArray(j.skills)),
+    webMcp: webmcp?.found
+      ? pass(webmcp.kind === "bridge" ? "a CDN-injected bridge loads this origin's MCP tools into the page" : "modelContext call sites in the page")
+      : fail("no WebMCP marker found in the fetched HTML"),
+    x402: ifObserved(terms?.paid?.http402, "HTTP 402 payment requirement observed"),
+    mpp: ifObserved(openapi?.ok && /x-payment-info|mpp/i.test(openapi.body || ""), "payment metadata found in OpenAPI"),
+    ucp: commerceDoor("UCP", commerce?.ucp, ["protocol", "version", "services", "capabilities"]),
+    acp: commerceDoor("ACP", commerce?.acp, ["protocol", "api_base_url", "capabilities", "services"]),
+    ap2: commerceDoor("AP2", commerce?.ap2, ["protocol", "version", "capabilities"]),
+    // Execution rides whatever agent-browser evidence this scan happens to hold.
+    // With none, both come back `neutral`: shown in the grid, excluded from the
+    // score. That is deliberate and is the opposite of how `unknown` is treated
+    // above. An unknown DECLARED check means we asked and the site did not
+    // answer, which is the site's fact. An unmeasured execution check means our
+    // browser budget was spent, which is OURS, and docking a stranger's score for
+    // our rate limit would make the number dishonest.
+    ...executionChecks(execution),
+  } satisfies Record<keyof typeof LENS_READINESS_META, Verdict>;
+  const items: Record<string, LensReadinessCheck> = {};
+  for (const [key, meta] of Object.entries<{ category: string; label: string; optional?: boolean }>(LENS_READINESS_META)) {
+    const { status, detail, notApplicable } = verdicts[key];
+    const optional = !!meta.optional;
+    items[key] = {
+      key,
+      category: meta.category,
+      label: meta.label,
+      status,
+      detail,
+      optional,
+      countInScore: !optional,
+      ...(notApplicable && { notApplicable }),
     };
-  });
-  const counted = Object.values(items).filter((item) => item.countInScore && item.status !== "neutral");
-  const passed = counted.filter((item) => item.status === "pass").length;
-  const overall = counted.length ? Math.round((passed / counted.length) * 100) : 0;
-  const actionSurface = !!(agent && agent.strategy && agent.strategy.action && agent.strategy.action.length);
-  const strongPublishing = items.markdownNegotiation.status === "pass" && items.contentSignals.status === "pass" && items.linkHeaders.status === "pass";
-  const baseline = items.robotsTxt.status === "pass" || items.sitemap.status === "pass";
-  const ladder = actionSurface ? 5 : strongPublishing ? 3 : baseline ? 1 : 0;
+  }
+
+  const checks = Object.values(items);
+  const counted = checks.filter((item) => item.countInScore && item.status !== "neutral");
+  const share = (list: LensReadinessCheck[]) => {
+    const passed = list.filter((item) => item.status === "pass").length;
+    return { score: list.length ? Math.round((passed / list.length) * 100) : 0, passed, total: list.length };
+  };
+  const categories = LENS_READINESS_CATEGORIES.map(({ key, label, countInScore }) => ({
+    key,
+    label,
+    ...share(counted.filter((item) => item.category === key)),
+    checkCount: checks.filter((item) => item.category === key).length,
+    countInScore,
+  }));
+  const { score: overall, passed } = share(counted);
+  const passes = (key: keyof typeof LENS_READINESS_META) => verdicts[key].status === "pass";
+  const strongPublishing = passes("markdownNegotiation") && passes("contentSignals") && passes("linkHeaders");
+  const ladder = agent?.strategy?.action?.length ? 5 : strongPublishing ? 3 : passes("robotsTxt") || passes("sitemap") ? 1 : 0;
   // The ladder reads ONE signal per rung, and the score reads twenty. Left
   // alone the two contradict each other in public: github.com scored 13/100 and
   // was labelled Agent-Native, walmart.com 27/100 and the same, because a
@@ -2228,7 +2075,7 @@ export function lensReadiness({
   // ship the label with each action: LENS_READINESS_META already owns it, so the
   // client should render it off the envelope rather than keep a second copy that
   // silently wins and drifts when a label is renamed here.
-  const nextActions = Object.values(items)
+  const nextActions = checks
     .filter((item) => item.status === "fail" && item.countInScore)
     .slice(0, 5)
     .map((item) => ({ key: item.key, label: item.label }));

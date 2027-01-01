@@ -55,13 +55,7 @@ export function siteOf(hostname) {
   return parts.slice(twoLevelSuffix ? -3 : -2).join(".");
 }
 
-function hostOf(url) {
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
+const hostOf = (url) => URL.parse(url)?.hostname.toLowerCase() ?? "";
 
 // CDP resource types are Chrome's own vocabulary and there are ~20 of them. The
 // page's cost story needs about six, so the rest fold into "other" rather than
@@ -252,7 +246,8 @@ export function summariseWire(events, pageUrl) {
 function cdpClient(ws) {
   let nextId = 1;
   const pending = new Map();
-  const events = [];
+  const waiting = new Map(); // event method -> what to call when one arrives
+  const events: any[] = [];
   let closed = null;
 
   ws.addEventListener("message", (ev) => {
@@ -269,7 +264,10 @@ function cdpClient(ws) {
       else resolve(msg.result);
       return;
     }
-    if (msg.method) events.push(msg);
+    if (msg.method) {
+      events.push(msg);
+      waiting.get(msg.method)?.(msg);
+    }
   });
   // A socket that dies mid-navigation must reject every outstanding command
   // rather than let them all sit until their individual timeouts, which would
@@ -295,17 +293,9 @@ function cdpClient(ws) {
       }
       const id = nextId++;
       pending.set(id, { resolve, reject });
-      // sessionId is OPTIONAL on the wire: a browser-level command carries none,
-      // and a page-level one must. Declared so the conditional assign type-checks.
-      const frame: { id: number; method: string; params: unknown; sessionId?: string } = { id, method, params: params || {} };
-      if (sessionId) frame.sessionId = sessionId;
-      try {
-        ws.send(JSON.stringify(frame));
-      } catch (e) {
-        pending.delete(id);
-        reject(e);
-        return;
-      }
+      // A socket that refuses the frame throws here, which rejects this promise.
+      // A browser-level command has no sessionId, and JSON leaves the key out.
+      ws.send(JSON.stringify({ id, method, params: params || {}, sessionId }));
       setTimeout(() => {
         if (pending.delete(id)) reject(new Error(`CDP timeout: ${method}`));
       }, WIRE_TIMING.cdpCommandMs);
@@ -316,29 +306,10 @@ function cdpClient(ws) {
   // refusing to report it would throw away the observation we just paid for.
   const waitFor = (method, ms) =>
     new Promise((resolve) => {
+      waiting.set(method, resolve);
+      setTimeout(() => resolve(null), ms);
       const seen = events.find((e) => e.method === method);
-      if (seen) {
-        resolve(seen);
-        return;
-      }
-      const t = setTimeout(() => {
-        ws.removeEventListener("message", onMsg);
-        resolve(null);
-      }, ms);
-      function onMsg(ev) {
-        let m;
-        try {
-          m = JSON.parse(ev.data);
-        } catch {
-          return;
-        }
-        if (m.method === method) {
-          clearTimeout(t);
-          ws.removeEventListener("message", onMsg);
-          resolve(m);
-        }
-      }
-      ws.addEventListener("message", onMsg);
+      if (seen) resolve(seen);
     });
 
   return { send, waitFor, events };
@@ -359,23 +330,6 @@ export async function enableWireDomains(send: PageCdpSend) {
   await Promise.all([send("Network.enable", {}), send("Page.enable", {})]);
   const execution = await Promise.allSettled([send("Runtime.enable", {}), send("Log.enable", {})]);
   return execution.every((result) => result.status === "fulfilled");
-}
-
-// A minted CDP session as a resource, so `await using` owns its teardown. The
-// DELETE is awaited rather than fired and forgotten: a leaked session holds one
-// of three concurrent slots and blacks out every browser lens on the site.
-// A failed DELETE is swallowed, because a disposer that throws would replace
-// the run's own result or error with a cleanup failure.
-function cdpSession(env, sessionId: string) {
-  return {
-    async [Symbol.asyncDispose]() {
-      try {
-        await env.BROWSER.fetch(`${CDP_BASE}/${sessionId}`, { method: "DELETE" });
-      } catch (_e) {
-        // A failed DELETE leaves the session to Browser Run's idle timeout.
-      }
-    },
-  };
 }
 
 // What one session hands back: our own browser budget spent, a session that
@@ -415,18 +369,20 @@ export async function runWireSession(env, url): Promise<WireSession> {
   const created = await env.BROWSER.fetch(CDP_BASE, { method: "POST" });
   if (created.status === 429) return { budget: true };
   if (!created.ok) {
-    let detail = "";
-    try {
-      detail = (await created.text()).slice(0, 200);
-    } catch (_e) {
-      // An unreadable error body leaves detail empty; the status still goes in the report.
-    }
+    // An unreadable error body leaves detail empty; the status still goes in the report.
+    const detail = (await created.text().catch(() => "")).slice(0, 200);
     return { error: `Browser Run refused a CDP session (${created.status}).`, detail, status: created.status };
   }
   const { sessionId } = await created.json();
   if (!sessionId) return { error: "Browser Run returned no sessionId." };
 
-  await using _session = cdpSession(env, sessionId);
+  // The DELETE is awaited rather than fired and forgotten: a leaked session holds
+  // one of three concurrent slots and blacks out every browser lens on the site.
+  // A failed one is swallowed, because a disposer that throws would replace the
+  // run's own result or error; Browser Run's idle timeout ends that session.
+  await using _session = {
+    [Symbol.asyncDispose]: () => env.BROWSER.fetch(`${CDP_BASE}/${sessionId}`, { method: "DELETE" }).catch(() => {}),
+  };
 
   const wsRes = await env.BROWSER.fetch(`${CDP_BASE}/${sessionId}`, { headers: { Upgrade: "websocket" } });
   const ws = wsRes.webSocket;
@@ -459,16 +415,13 @@ export async function runWireSession(env, url): Promise<WireSession> {
   // so a binding that drops it should cost the honest UA string and not the
   // whole observation. `uaApplied` carries the fact into the payload instead of
   // letting the page silently claim an identity it did not send.
-  let uaApplied = true;
-  try {
-    await cdp.send("Network.setUserAgentOverride", { userAgent: BOT_UA }, pageSession);
-  } catch (_e) {
-    try {
-      await cdp.send("Emulation.setUserAgentOverride", { userAgent: BOT_UA }, pageSession);
-    } catch (_e2) {
-      uaApplied = false;
-    }
-  }
+  const asBot = (method: string) => cdp.send(method, { userAgent: BOT_UA }, pageSession);
+  const uaApplied = await asBot("Network.setUserAgentOverride")
+    .catch(() => asBot("Emulation.setUserAgentOverride"))
+    .then(
+      () => true,
+      () => false,
+    );
   // Runtime and Log carry the EXECUTION evidence, and both are enabled before
   // the navigation because an exception thrown during load is the interesting
   // case. This costs no extra browser instance and no extra minute: it is the
@@ -491,33 +444,42 @@ export async function runWireSession(env, url): Promise<WireSession> {
   // the load event would systematically under-report the thing being measured.
   await sleep(Math.min(WIRE_TIMING.settleAfterLoadMs, Math.max(0, WIRE_TIMING.hardCapMs - (Date.now() - t0))));
 
+  // What an in-page probe answered, or null: a probe that can't run costs its own
+  // checks, never the waterfall.
+  const evaluate = async (expression: string, awaitPromise: boolean) => {
+    if (!execDomains) return null;
+    try {
+      const r = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }, pageSession);
+      const value = asText(r?.result?.value);
+      return value === null ? null : JSON.parse(value);
+    } catch (_e) {
+      return null;
+    }
+  };
+
   // The census runs AFTER the settle window on purpose: an image that has not
   // finished loading yet reports naturalWidth 0 and is not broken, so probing
   // at the load event would invent failures. EXECUTION_PROBE only counts an
   // image once `complete` is true.
   let execution: WireExecution | null = null;
-  if (execDomains) {
-    try {
-      const r = await cdp.send("Runtime.evaluate", { expression: EXECUTION_PROBE, returnByValue: true, awaitPromise: false }, pageSession);
-      const raw = r && r.result && asText(r.result.value) !== null ? JSON.parse(r.result.value) : null;
-      if (raw && !raw.probeError) {
-        // Uncaught errors, counted off the events this session already
-        // collected. Runtime.exceptionThrown is the page's own throw;
-        // Log.entryAdded at error level catches what the console reports
-        // without an exception object, which is how Kitesurf reports a
-        // callback that threw inside requestAnimationFrame.
-        const thrown = cdp.events.filter((e) => e.method === "Runtime.exceptionThrown");
-        const logged = cdp.events.filter((e) => e.method === "Log.entryAdded" && e.params && e.params.entry && e.params.entry.level === "error");
-        const first = thrown[0]
-          ? String((thrown[0].params && thrown[0].params.exceptionDetails && thrown[0].params.exceptionDetails.text) || "").slice(0, 120)
-          : logged[0]
-            ? String(logged[0].params.entry.text || "").slice(0, 120)
-            : "";
-        execution = { ran: true, engine: "chromium-cdp", pageErrors: thrown.length, consoleErrors: logged.length, firstError: first || undefined, ...raw };
-      }
-    } catch (_e) {
-      execution = null;
-    }
+  const census = await evaluate(EXECUTION_PROBE, false);
+  if (census && !census.probeError) {
+    // Uncaught errors, counted off the events this session already
+    // collected. Runtime.exceptionThrown is the page's own throw;
+    // Log.entryAdded at error level catches what the console reports
+    // without an exception object, which is how Kitesurf reports a
+    // callback that threw inside requestAnimationFrame.
+    const thrown = cdp.events.filter((e) => e.method === "Runtime.exceptionThrown");
+    const logged = cdp.events.filter((e) => e.method === "Log.entryAdded" && e.params?.entry?.level === "error");
+    const first = thrown.length ? thrown[0].params?.exceptionDetails?.text : logged[0]?.params.entry.text;
+    execution = {
+      ran: true,
+      engine: "chromium-cdp",
+      pageErrors: thrown.length,
+      consoleErrors: logged.length,
+      firstError: String(first || "").slice(0, 120) || undefined,
+      ...census,
+    };
   }
 
   // The browser-local tool catalog, read from the SAME session. A page's
@@ -529,27 +491,15 @@ export async function runWireSession(env, url): Promise<WireSession> {
   // it the evaluate resolves to a pending Promise handle and the catalog reads
   // as empty on every origin, which is indistinguishable from a site that has
   // no tools.
-  let webmcp: ReturnType<typeof readWebmcpProbe> = null;
-  if (execDomains) {
-    try {
-      const w = await cdp.send("Runtime.evaluate", { expression: WEBMCP_PROBE, returnByValue: true, awaitPromise: true }, pageSession);
-      const value = w && w.result ? asText(w.result.value) : null;
-      webmcp = value === null ? null : readWebmcpProbe(JSON.parse(value));
-      // The engine label has to come from CDP rather than from the page. This
-      // route overrides navigator.userAgent to AadharshBot, so the in-page
-      // value is our own mask and would report the browser as a crawler.
-      if (webmcp) {
-        try {
-          const ver = await cdp.send("Browser.getVersion");
-          const product = ver && asText(ver.product);
-          if (product) webmcp = { ...webmcp, engine: product.slice(0, 120) };
-        } catch (_e) {
-          /* an engine we cannot name is still a result */
-        }
-      }
-    } catch (_e) {
-      webmcp = null;
-    }
+  let webmcp = readWebmcpProbe(await evaluate(WEBMCP_PROBE, true));
+  if (webmcp) {
+    // The engine label has to come from CDP rather than from the page. This
+    // route overrides navigator.userAgent to AadharshBot, so the in-page
+    // value is our own mask and would report the browser as a crawler. An
+    // engine we cannot name is still a result.
+    const version = await cdp.send("Browser.getVersion").catch(() => null);
+    const product = asText(version?.product);
+    if (product) webmcp = { ...webmcp, engine: product.slice(0, 120) };
   }
 
   return { events: cdp.events, navMs: Date.now() - t0, loadFired: Boolean(loaded), uaApplied, execution, webmcp, sessionId };
@@ -609,11 +559,11 @@ const LENS_WIRE = defineLens({
       // The execution evidence the readiness rubric's `execution` category
       // consumes. Null when the probe could not run, which keeps those checks
       // neutral rather than turning our own failure into the site's fail.
-      execution: out.execution || null,
+      execution: out.execution,
       // The browser-local tool catalog. Null when the probe could not run, and
       // `{present:false}` when it ran and the page registered nothing: those are
       // different claims and this surface must not collapse them.
-      webmcp: out.webmcp || null,
+      webmcp: out.webmcp,
       ...summary,
     };
 
@@ -642,6 +592,4 @@ const LENS_WIRE = defineLens({
   },
 });
 
-export function handleLensWire(request, env, ctx, url = new URL(request.url)) {
-  return LENS_WIRE.handle(request, env, ctx, url);
-}
+export const handleLensWire = LENS_WIRE.handle;

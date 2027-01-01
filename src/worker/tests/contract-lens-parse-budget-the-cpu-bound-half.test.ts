@@ -51,6 +51,21 @@ test("Lens shares body boundaries while preserving distinct text and Markdown ru
   assert.equal(lensMarkdown(html, "https://example.com/"), "A B & C ' A &lt;");
 });
 
+test("Lens reads a page's title, preview card and links with their entities decoded", async () => {
+  const { analyzeLensDocument } = await import("../lens-document.ts");
+  const html =
+    "<title>Bob&#39;s &lt;template&gt; &amp;amp; more</title>" +
+    '<meta property="og:image" content="/card?w=1&amp;h=2"><meta name="description" content="A &amp; B">' +
+    '<link rel="alternate" type="application/rss+xml" title="Bob&apos;s feed" href="/feed?a=1&amp;b=2">';
+  const { structured } = await analyzeLensDocument(html, "https://example.com/", html.length);
+  assert.equal(structured.title, "Bob's <template> &amp; more");
+  assert.deepEqual(structured.og, { image: "/card?w=1&h=2" });
+  assert.deepEqual(structured.meta, { description: "A & B" });
+  assert.deepEqual(structured.relLinks, [
+    { rel: "alternate", href: "https://example.com/feed?a=1&b=2", type: "application/rss+xml", title: "Bob's feed", hreflang: "" },
+  ]);
+});
+
 test("Lens counts only the displayed text and caps the raw preview independently", async () => {
   const { lensTextPreview } = await import("../lens-document.ts");
   const raw = "x".repeat(80001);

@@ -224,7 +224,7 @@ export const LENS_GLOSSARY: Record<string, { label: string; plain: string; more?
   },
   "user-agent": {
     label: "user agent",
-    // The page's own prose spells it hyphenated everywhere ("six representative
+    // The page's own prose spells it hyphenated everywhere ("representative
     // crawler user-agents"), so the unhyphenated label alone never once matched
     // and this definition had been unreachable since it was written.
     alt: ["user-agents", "user-agent"],

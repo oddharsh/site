@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // lens-warm.ts — fill /lens's browser caches before a demo.
 //
 // WHY THIS EXISTS. Browser Run on the free plan allows 6 calls a minute
@@ -17,9 +17,9 @@
 // RUN IT WITHIN 6 HOURS OF THE DEMO. Entries expire, and an expired warm is
 // the same as no warm.
 //
-//   node tools/lens-warm.ts                 # the 7 seeded chips, production
-//   node tools/lens-warm.ts <url> [url...]  # specific URLs instead
-//   node tools/lens-warm.ts --origin http://localhost:8796
+//   bun tools/lens-warm.ts                 # the 7 examples on /lens, production
+//   bun tools/lens-warm.ts <url> [url...]  # specific URLs instead
+//   bun tools/lens-warm.ts --origin http://localhost:8796
 //
 // THERE IS DELIBERATELY NO --check MODE. A cache hit costs nothing and a cache
 // MISS costs a full render, so any probe that reports "is this warm?" warms it
@@ -30,7 +30,7 @@
 //
 // Exit code is 0 when every target ended up cached, 1 otherwise.
 
-import { lensChipTargets } from "./lib/lens-chips.ts";
+import { LENS_EXAMPLES } from "../src/worker/lens.ts";
 
 const args = process.argv.slice(2);
 const valueOf = (name, fallback) => {
@@ -40,13 +40,9 @@ const valueOf = (name, fallback) => {
 
 const ORIGIN = (valueOf("--origin", "https://aadhar.sh") || "").replace(/\/+$/, "");
 
-// The seeded chips on /lens, which is what a demo actually clicks. Read out of
-// the shell renderer rather than pasted here: this list used to carry a "keep in
-// sync" comment, and a comment is not a mechanism. The reader throws if its
-// pattern stops matching, so a moved chip fails loudly instead of warming
-// nothing and reporting a clean run.
-const urls = args.filter((a) => /^https?:\/\//.test(a));
-const targets = urls.length ? urls : lensChipTargets();
+// The examples on /lens are what a demo actually clicks.
+const urls = args.filter((a, at) => /^https?:\/\//.test(a) && args[at - 1] !== "--origin");
+const targets = urls.length ? urls : LENS_EXAMPLES.map(([, url]) => url);
 
 // The binding mints at most one new browser every 10 seconds on this plan, and
 // the per-IP ceilings are tighter still (/lens/shot 3/min, /lens/browser 3/min,

@@ -183,6 +183,15 @@ export async function fetchFollowingPublicRedirects(
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder("utf-8");
 
+/** Free a body nobody will read. One that is closed, locked or errored has nothing left to free. */
+export async function discardBody(response: Response | null | undefined) {
+  try {
+    await response?.body?.cancel();
+  } catch {
+    // Nothing to free.
+  }
+}
+
 export const DEFAULT_CRAWL_BODY_CAP = 200 * 1024;
 
 // Read at most maxBytes from a response stream. A second read after the cap

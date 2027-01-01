@@ -2,9 +2,10 @@
 // DNS-AID/ECH probes, bot-view sampling, and agent-door synthesis for /lens.
 
 import { BOT_UA } from "./lib/botauth.ts";
-import { CANONICAL_HOST } from "./lib/const.ts";
+import { isCanonicalHost } from "./lib/const.ts";
 import { dispatchesToSelf, outboundRead } from "./lib/outbound.ts";
-import { readResponseCapped } from "./lib/crawl.ts";
+import type { OutboundIdentity } from "./lib/outbound.ts";
+import { discardBody, readResponseCapped } from "./lib/public-fetch.ts";
 import { asRecord } from "./lib/parse.ts";
 import { subrequestLimitIn } from "./lib/budget.ts";
 import { VIEW_SAMPLE } from "./lens-walls.ts";
@@ -12,13 +13,7 @@ import type { DiscoveryPayload } from "./lens.ts";
 
 // hostname only, never the full URL: a span attribute is the wrong place for a
 // third party's query string, which can carry their tokens and identifiers.
-export function safeHost(raw) {
-  try {
-    return new URL(raw).hostname.toLowerCase();
-  } catch {
-    return undefined;
-  }
-}
+export const safeHost = (raw) => URL.parse(raw)?.hostname.toLowerCase();
 
 // Combine a per-probe timeout with an optional incoming Request.signal so an
 // abandoned /lens scan stops its read-only fan-out immediately while global
@@ -27,34 +22,58 @@ export function probeSignal(timeoutMs: number, parent?: AbortSignal): AbortSigna
   return parent ? AbortSignal.any([parent, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
 }
 
-export async function lensFetch(targetUrl, env, signal?, accept?, opts: { postQuantum?: boolean } = {}) {
-  env = env || {};
-  const baseHeaders = {
-    "user-agent": BOT_UA,
-    "accept": accept || "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.7",
-    "accept-language": "en-US,en;q=0.9",
-  };
+/**
+ * Asks one question of a stranger under its own deadline. A probe that never got
+ * an answer resolves to `unanswered` with the reason on it as `error`, which is
+ * the field subrequestLimitIn (lib/budget.ts) reads: three probes once dropped it,
+ * so a discovery blob full of refused probes could be cached as an origin's answer.
+ */
+export async function askProbe<T, U extends object>(
+  timeoutMs: number,
+  parent: AbortSignal | undefined,
+  unanswered: U,
+  ask: (signal: AbortSignal) => Promise<T>,
+) {
+  if (parent?.aborted) return { ...unanswered, error: "aborted" };
+  try {
+    return await ask(probeSignal(timeoutMs, parent));
+  } catch (e) {
+    return { ...unanswered, error: String((e && e.message) || e) };
+  }
+}
+
+// Self or network is lib/outbound.ts's decision. This origin dispatches
+// in-process and unsigned; anything else is signed and robots-gated per hop.
+async function readAs(identity: OutboundIdentity, userAgent: string, targetUrl, env, signal, accept?) {
   // An unparseable target is a caller bug and throws, as it always has.
   if (!URL.canParse(targetUrl)) throw new TypeError("Invalid URL");
-  // Self or network is lib/outbound.ts's decision. This origin dispatches
-  // in-process and unsigned; anything else is signed and robots-gated per hop.
   const read = await outboundRead(targetUrl, env, {
     method: "GET",
-    headers: baseHeaders,
+    headers: {
+      "user-agent": userAgent,
+      "accept": accept || "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.7",
+      "accept-language": "en-US,en;q=0.9",
+    },
     signal,
-    identity: { as: "aadharshbot", postQuantum: opts.postQuantum },
+    identity,
     maxHops: 4,
   });
   if (read.ok) return read.response;
-  // This function's callers catch the robots refusal as a BotPolicyError.
+  // Callers catch the robots refusal as a BotPolicyError.
   if (read.reason === "robots") throw read.cause;
   return new Response(null, { status: 502, statusText: "Blocked redirect" });
 }
 
-// read a response body but stop at `max` bytes so a giant page can't blow memory.
-export async function lensReadCapped(res, max) {
-  const result = await readResponseCapped(res, max);
-  return { text: result.text, truncated: result.truncated };
+/** An honest, identified fetch: AadharshBot's user agent, signed for any target but this site. */
+export function lensFetch(targetUrl, env, signal?, accept?, opts: { postQuantum?: boolean } = {}) {
+  return readAs({ as: "aadharshbot", postQuantum: opts.postQuantum }, BOT_UA, targetUrl, env, signal, accept);
+}
+
+/** The same request under another crawler's user agent, and deliberately NOT
+ *  signed. It still validates every hop and still obeys AadharshBot's robots
+ *  opt-out, so comparing user agents can't be a back door around our own. */
+export function lensFetchAsBot(targetUrl, env, signal, userAgent) {
+  return readAs({ as: "unsigned-probe" }, userAgent, targetUrl, env, signal);
 }
 
 // The "wire" counterfactuals in the Delta lab are transport properties, not task
@@ -121,30 +140,28 @@ export function svcbHasEch(dataStr) {
   }
   return { ech: false, parsed: true };
 }
-export async function lensProbeEch(hostname, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) return { observed: false, recordPresent: false, parsed: false, error: "aborted" };
-  const deadline = probeSignal(4500, parentSignal);
-  try {
-    const url = "https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(hostname) + "&type=HTTPS&do=1";
-    const res = await fetch(url, { headers: { accept: "application/dns-json" }, signal: deadline, cf: { cacheTtl: 0 } });
-    const body = await res.json<{ Answer?: any[]; AD?: boolean }>();
-    const answers = Array.isArray(body.Answer) ? body.Answer : [];
+
+async function dnsOverHttps(name: string, type: "HTTPS" | "SVCB", signal: AbortSignal) {
+  const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}&do=1`;
+  const res = await fetch(url, { headers: { accept: "application/dns-json" }, signal, cf: { cacheTtl: 0 } });
+  const body = await res.json<{ Answer?: any[]; AD?: boolean }>();
+  const answers = Array.isArray(body.Answer) ? body.Answer : [];
+  return { status: res.status, dnssecValidated: body.AD === true, answers };
+}
+
+export function lensProbeEch(hostname, parentSignal?: AbortSignal) {
+  return askProbe(4500, parentSignal, { observed: false, recordPresent: false, parsed: false }, async (signal) => {
+    const { answers, dnssecValidated } = await dnsOverHttps(hostname, "HTTPS", signal);
     const https = answers.filter((a) => a.type === 65).map((a) => svcbHasEch(a.data));
     return {
       observed: https.some((r) => r.ech),
       recordPresent: https.length > 0,
       parsed: https.length === 0 || https.some((r) => r.parsed), // false only when a record exists but no answer parsed
-      dnssecValidated: body.AD === true,
+      dnssecValidated,
     };
-  } catch (e) {
-    return { observed: false, recordPresent: false, parsed: false, error: (e && e.message) || String(e) };
-  }
+  });
 }
 
-// DNS-AID is a DNS surface, not an HTTP file. Query the three discovery names
-// the scanner recognizes through Cloudflare's DNS-over-HTTPS endpoint and keep
-// the result deliberately small: Lens is showing whether a door exists, not
-// pretending to be a full DNS debugger.
 // ── origin-level discovery, cached ────────────────────────────────────────
 // The 26 probes that depend on the ORIGIN and not on which page you scanned.
 //
@@ -160,7 +177,7 @@ export async function lensProbeEch(hostname, parentSignal?: AbortSignal) {
 //
 // Six hours because these files change on the order of deploys, not requests,
 // and a stale llms.txt is a far smaller error than a lens nobody can afford to
-// run. `fresh` bypasses for a caller that needs the live answer.
+// run.
 //
 // That reasoning holds for every origin except THIS one, where "on the order of
 // deploys" is the problem rather than the justification: our own deploys are
@@ -208,13 +225,7 @@ const discoveryKey = (origin, scope) =>
  * a stale entry in .wrangler/state is a documented way to lose an afternoon.
  */
 export function discoveryScope(origin, env) {
-  let host;
-  try {
-    host = new URL(origin).hostname.toLowerCase();
-  } catch {
-    return { scope: null, cacheable: true };
-  }
-  if (host !== CANONICAL_HOST) return { scope: null, cacheable: true };
+  if (!isCanonicalHost(safeHost(origin))) return { scope: null, cacheable: true };
   const version = env?.CF_VERSION_METADATA?.id;
   return version ? { scope: version, cacheable: true } : { scope: null, cacheable: false };
 }
@@ -293,7 +304,7 @@ export function discoveryBoard(sides: readonly string[]) {
 }
 
 export type OriginDiscovery = DiscoveryPayload & { cached: boolean; shared?: boolean; refused?: boolean };
-export type DiscoveryOpts = { fresh?: boolean; signal?: AbortSignal };
+export type DiscoveryOpts = { signal?: AbortSignal };
 
 // Two signatures, because only a board can defer: every caller that passes no
 // board (doors.ts, the single scan) always gets a payload back, and the type
@@ -316,7 +327,7 @@ export async function runOriginDiscovery(
   const { scope, cacheable } = discoveryScope(origin, env);
   const key = discoveryKey(origin, scope);
 
-  if (cache && cacheable && !opts.fresh) {
+  if (cache && cacheable) {
     try {
       const hit = await cache.match(key);
       if (hit) {
@@ -384,25 +395,22 @@ export async function runOriginDiscovery(
   return refused ? { ...result, cached: false, refused: true } : { ...result, cached: false };
 }
 
-export async function lensProbeDnsAid(hostname, parentSignal?: AbortSignal) {
+// DNS-AID is a DNS surface, not an HTTP file. Query the three discovery names
+// the scanner recognizes through Cloudflare's DNS-over-HTTPS endpoint and keep
+// the result deliberately small: Lens is showing whether a door exists, not
+// pretending to be a full DNS debugger.
+export function lensProbeDnsAid(hostname, parentSignal?: AbortSignal) {
   const names = ["_index._agents.", "_a2a._agents.", "_mcp._agents."].map((prefix) => prefix + hostname);
-  if (parentSignal?.aborted) return { ok: false, found: false, names, error: "aborted" };
-  try {
+  return askProbe(4500, parentSignal, { ok: false, found: false, names }, async (signal) => {
     const rows = await Promise.all(
       names.map(async (name) => {
-        const deadline = probeSignal(4500, parentSignal);
-        const url = "https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(name) + "&type=SVCB&do=1";
-        const res = await fetch(url, { headers: { accept: "application/dns-json" }, signal: deadline, cf: { cacheTtl: 0 } });
-        const body = await res.json<{ Answer?: any[]; AD?: boolean }>();
-        const answers = Array.isArray(body.Answer) ? body.Answer : [];
-        return { name, status: res.status, dnssecValidated: body.AD === true, answers: answers.filter((a) => a.type === 64 || a.type === 65).length };
+        const { answers, ...reply } = await dnsOverHttps(name, "SVCB", signal);
+        return { name, ...reply, answers: answers.filter((a) => a.type === 64 || a.type === 65).length };
       }),
     );
     const records = rows.filter((r) => r.answers > 0);
     return { ok: true, found: records.length > 0, dnssecValidated: records.some((r) => r.dnssecValidated), names, records: rows };
-  } catch (e) {
-    return { ok: false, found: false, names, error: (e && e.message) || String(e) };
-  }
+  });
 }
 
 // These are representative request identities, not claims about the exact
@@ -443,89 +451,30 @@ export const LENS_BOT_VIEWS = [
   { key: "Claude-User", label: "Claude-User", owner: "Anthropic", role: "answers", ua: "Claude-User/1.0" },
 ];
 
-// The bot-views tier: lensFetch's browser-shaped headers under another
-// crawler's user agent.
-export async function lensFetchAsBot(targetUrl, env, signal, userAgent) {
-  const headers = new Headers({
-    "user-agent": userAgent,
-    accept: "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.7",
-    "accept-language": "en-US,en;q=0.9",
-  });
-  if (!URL.canParse(targetUrl)) throw new TypeError("Invalid URL");
-  // The same self-or-network boundary as lensFetch, with this profile's UA and
-  // deliberately NO signature: "unsigned-probe" sends these headers verbatim.
-  // It still validates every hop (a refused hop reads as an unreachable target,
-  // which is what it is) and still obeys AadharshBot's robots opt-out, so a
-  // diagnostic UA comparison cannot be a back door around our own.
-  const read = await outboundRead(targetUrl, env, {
-    method: "GET",
-    headers,
-    signal,
-    identity: { as: "unsigned-probe" },
-    maxHops: 4,
-  });
-  if (read.ok) return read.response;
-  if (read.reason === "robots") throw read.cause;
-  return new Response(null, { status: 502, statusText: "Blocked redirect" });
-}
-
-async function lensProbeBotView(targetUrl, env, profile, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) {
+function lensProbeBotView(targetUrl, env, profile: (typeof LENS_BOT_VIEWS)[number], parentSignal?: AbortSignal) {
+  const { ua: userAgent, ...identity } = profile;
+  const unanswered = { ...identity, userAgent, status: null, contentType: "", sampleBytes: 0, blocked: false, challenge: false };
+  return askProbe(4500, parentSignal, unanswered, async (signal) => {
+    const res = await lensFetchAsBot(targetUrl, env, signal, userAgent);
+    const { text } = await readResponseCapped(res, 2048);
+    const challenge = res.headers.get("cf-mitigated") === "challenge" || /challenge-platform|<title>Just a moment/i.test(text);
     return {
-      key: profile.key,
-      label: profile.label,
-      owner: profile.owner,
-      role: profile.role || "train",
-      userAgent: profile.ua,
-      status: null,
-      contentType: "",
-      sampleBytes: 0,
-      blocked: false,
-      challenge: false,
-      error: "aborted",
-    };
-  }
-  const deadline = probeSignal(4500, parentSignal);
-  try {
-    const res = await lensFetchAsBot(targetUrl, env, deadline, profile.ua);
-    const contentType = (res.headers.get("content-type") || "").split(";")[0].trim();
-    const cap = await lensReadCapped(res, 2048);
-    const challenge = res.headers.get("cf-mitigated") === "challenge" || /challenge-platform|<title>Just a moment/i.test(cap.text);
-    const view = {
-      key: profile.key,
-      label: profile.label,
-      owner: profile.owner,
-      role: profile.role || "train",
-      userAgent: profile.ua,
+      ...identity,
+      userAgent,
       status: res.status,
-      contentType,
-      sampleBytes: cap.text.length,
+      contentType: mediaTypeOf(res),
+      sampleBytes: text.length,
       blocked: challenge || [401, 403, 406, 429, 451].includes(res.status),
       challenge,
       // res.url is "" for a same-origin response built inside the worker (SELF_FETCH /
       // ASSETS), so `res.url !== targetUrl` reported redirected:true for every bot on any
       // aadhar.sh scan. Fall back to targetUrl, matching lensInspect's `res.url || targetUrl`.
       redirected: (res.url || targetUrl) !== targetUrl,
+      // The sample rides on a symbol key so it never reaches JSON (lens-walls.ts),
+      // and classifyWalls reads it to ask whether a 2xx was really the site.
+      [VIEW_SAMPLE]: text,
     };
-    // The sample rides on a symbol key so it never reaches JSON (lens-walls.ts),
-    // and classifyWalls reads it to ask whether a 2xx was really the site.
-    view[VIEW_SAMPLE] = cap.text;
-    return view;
-  } catch (e) {
-    return {
-      key: profile.key,
-      label: profile.label,
-      owner: profile.owner,
-      role: profile.role || "train",
-      userAgent: profile.ua,
-      status: null,
-      contentType: "",
-      sampleBytes: 0,
-      blocked: false,
-      challenge: false,
-      error: (e && e.message) || String(e),
-    };
-  }
+  });
 }
 
 export function lensProbeBotViews(targetUrl, env, parentSignal?: AbortSignal) {
@@ -540,32 +489,35 @@ export const FAN_OUT = { postQuantum: false } as const;
 // `accept` is optional and forwards to lensFetch, which has always taken one.
 // lib/doors.ts needs it to ask a page for its Markdown twin at the page's own
 // URL; every existing caller omits it and gets the previous default.
-export async function lensProbe(url, env, accept?, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) return { ok: false, error: "aborted", url };
-  try {
-    const deadline = probeSignal(5000, parentSignal);
-    const res = await lensFetch(url, env, deadline, accept, FAN_OUT);
+export function lensProbe(url, env, accept?, parentSignal?: AbortSignal): Promise<ProbeAnswer> {
+  return askProbe(5000, parentSignal, { ok: false, error: "", url }, async (signal) => {
+    const res = await lensFetch(url, env, signal, accept, FAN_OUT);
+    // `headers` exists for dict.ts, whose whole subject is the response headers
+    // rather than the body. Flattened to a plain object so the audit can be a
+    // pure function of it and therefore testable without a fetch.
+    const headers = Object.fromEntries(res.headers);
     if (!res.ok) {
-      try {
-        await res.body?.cancel();
-      } catch (_e) {
-        // Cancel only frees a body nobody reads; one already closed has nothing to free.
-      }
-      const headers = {};
-      for (const [key, value] of res.headers) headers[key.toLowerCase()] = value;
+      await discardBody(res);
       return { ok: false, status: res.status, url, headers };
     }
-    const cap = await lensReadCapped(res, 256 * 1024);
-    // `headers` is additive and exists for dict.ts, whose whole subject is the
-    // response headers rather than the body. Flattened to a plain object so the
-    // audit can be a pure function of it and therefore testable without a fetch.
-    const headers = {};
-    for (const [key, value] of res.headers) headers[key.toLowerCase()] = value;
+    const cap = await readResponseCapped(res, 256 * 1024);
     return { ok: true, status: res.status, url, contentType: res.headers.get("content-type") || "", headers, body: cap.text, truncated: cap.truncated };
-  } catch (e) {
-    return { ok: false, error: (e && e.message) || String(e), url };
-  }
+  });
 }
+
+type ProbeAnswer = {
+  ok: boolean;
+  url: string;
+  error?: string;
+  status?: number;
+  headers?: Record<string, string>;
+  contentType?: string;
+  body?: string;
+  truncated?: boolean;
+};
+
+/** `text/html` out of `text/html; charset=utf-8`. */
+export const mediaTypeOf = (res: Response) => (res.headers.get("content-type") || "").split(";")[0].trim();
 
 // AGENTS.md / agents.md — the 2025 convention for telling an agent how to work
 // with a codebase or service (the CLI wave's answer to "where's the contract").
@@ -610,55 +562,33 @@ export async function lensProbeAgentsMd(origin, env, parentSignal?: AbortSignal)
 // human page? The research question behind the whole machine-internet thread
 // (publish-for-agents vs drive-the-human-web), probed live per site.
 
-// The reason a probe never answered, kept on the result as `error`. Three probes
-// below dropped it and said only "probe failed", which is honest to a reader and
-// blind to the one caller that matters: subrequestLimitIn (lib/budget.ts) walks
-// a result for an `error` naming the platform's ceiling, and a refusal with no
-// error on it is a refusal nothing can tell from a timeout. That is how a
-// discovery blob full of refused probes could be cached as an origin's answer.
-export function probeErrorText(e) {
-  return (e && e.message) || String(e);
-}
-
 // /mcp — Streamable HTTP MCP servers answer a GET with SSE, a JSON-RPC error,
 // 401 + WWW-Authenticate (OAuth-protected), or a POST-only 4xx in JSON. A SPA
 // answering 200 text/html is a router fallback, not a server.
-export async function lensProbeMcp(origin, env, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) return { verdict: "unknown", detail: "probe failed", error: "aborted" };
-  try {
-    const deadline = probeSignal(5000, parentSignal);
-    const res = await lensFetch(origin + "/mcp", env, deadline, "application/json, text/event-stream", FAN_OUT);
-    const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
+export function lensProbeMcp(origin, env, parentSignal?: AbortSignal) {
+  return askProbe(5000, parentSignal, { verdict: "unknown", detail: "probe failed" }, async (signal) => {
+    const res = await lensFetch(origin + "/mcp", env, signal, "application/json, text/event-stream", FAN_OUT);
+    const ct = mediaTypeOf(res);
     const www = res.headers.get("www-authenticate") || "";
-    const head = (await lensReadCapped(res, 2048)).text;
+    const head = (await readResponseCapped(res, 2048)).text;
     if (/^text\/event-stream$/i.test(ct)) return { verdict: "yes", detail: "SSE stream at /mcp" };
     if (/jsonrpc/i.test(head)) return { verdict: "yes", detail: "JSON-RPC answer at /mcp (HTTP " + res.status + ")" };
     if (res.status === 401 && www) return { verdict: "likely", detail: "401 + WWW-Authenticate at /mcp (OAuth-protected server)" };
     if ([400, 405, 406].includes(res.status) && /json/i.test(ct))
       return { verdict: "maybe", detail: "HTTP " + res.status + " " + ct + " at /mcp (POST-only server?)" };
     return { verdict: "no", detail: res.status === 404 ? "no /mcp" : "HTTP " + res.status + (ct ? " " + ct : "") };
-  } catch (e) {
-    return { verdict: "unknown", detail: "probe failed", error: probeErrorText(e) };
-  }
+  });
 }
 
 // Accept: text/markdown — Cloudflare-style content negotiation: the same URL,
 // re-served for machines. Supported iff the content-type actually flips.
-export async function lensProbeMdNego(pageUrl, env, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) return { supported: false, note: "probe failed", error: "aborted" };
-  try {
-    const deadline = probeSignal(5000, parentSignal);
-    const res = await lensFetch(pageUrl, env, deadline, "text/markdown", FAN_OUT);
-    const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
-    try {
-      await res.body?.cancel();
-    } catch (_e) {
-      // Cancel only frees a body nobody reads; one already closed has nothing to free.
-    }
-    return { supported: /^text\/markdown$/i.test(ct), contentType: ct, status: res.status };
-  } catch (e) {
-    return { supported: false, note: "probe failed", error: probeErrorText(e) };
-  }
+export function lensProbeMdNego(pageUrl, env, parentSignal?: AbortSignal) {
+  return askProbe(5000, parentSignal, { supported: false, note: "probe failed" }, async (signal) => {
+    const res = await lensFetch(pageUrl, env, signal, "text/markdown", FAN_OUT);
+    const contentType = mediaTypeOf(res);
+    await discardBody(res);
+    return { supported: /^text\/markdown$/i.test(contentType), contentType, status: res.status };
+  });
 }
 
 // WebMCP is a page-level JS API, so the marker lives in the HTML we already

@@ -59,9 +59,9 @@ promote the label in `src/worker/lens-render.ts` to a bare `kitesurf` and record
 and outputs at the control. Ration it: the account has 10 free browser-minutes a
 day and `--render` spends from the same budget `/lens/browser` does.
 
-Read which engine actually answered, and the shape it measured:
+Read which engine actually answered, and what it counted:
 ```bash
-curl -s 'https://aadhar.sh/lens/browser?url=https://react.dev/' | jaq '.engine, .shape'
+curl -s 'https://aadhar.sh/lens/browser?url=https://react.dev/' | jaq '.engine, .tally'
 ```
 
 ## Warm the /lens browser caches before a demo
@@ -77,7 +77,7 @@ EARLIER rather than asking for a bigger one. Run this within 6 hours of the
 demo, because an expired warm is the same as no warm:
 
 ```bash
-bun tools/lens-warm.ts                 # the seeded /lens chips, production
+bun tools/lens-warm.ts                 # the 7 examples on /lens, production
 bun tools/lens-warm.ts https://foo/    # specific URLs instead
 ```
 
@@ -128,9 +128,8 @@ captured waterfall does not announce itself there the way the Browser pane does.
 That is true of a real `chromium-cdp` capture too, so it is a pre-existing gap
 rather than something this introduces, and the field is in the JSON either way.
 
-Both scripts take their target list from `tools/lib/lens-chips.ts`, which
-reads the chips out of the shell renderer in `src/worker/lens.ts`. Adding a
-chip there is all it takes; nothing needs updating here.
+Both scripts take their targets from `LENS_EXAMPLES` in `src/worker/lens.ts`,
+the list /lens draws its links from, so an example added there is warmed too.
 
 The TTL is a day rather than a week on purpose. A stale local capture outliving
 the outage it covered is the failure to avoid, and the site returns to live

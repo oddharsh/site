@@ -2,7 +2,7 @@
 // Loaded only when the owner asks for the rendered-browser comparison, so the
 // ordinary HTTP/Human Lens path does not pay for this optional view.
 
-import { asRecord, bytes, esc, kvTable, pre, section } from "./lens-kit.js";
+import { asRecord, bytes, esc, kvTable, lensJson, pre, section } from "./lens-kit.js";
 
 // Mirrors fmtTok in lens.js. A bare 87381 reads as noise in a table beside
 // "1.20 MB"; the pane's other magnitudes are all rounded, so this one is too.
@@ -26,12 +26,8 @@ function treeNodes(tree) {
 function webmcp(webmcp, data) {
   var source = data.agent && data.agent.webmcp && data.agent.webmcp.found ? "a source marker" : "no source marker";
   var inner =
-    '<div class="lx-cap">The HTTP scan found ' +
-    source +
-    ". Browser Run runtime discovery is a separate observation.</div>" +
-    '<div class="lx-none">' +
-    esc((webmcp && webmcp.detail) || "No runtime WebMCP tools were observed.") +
-    "</div>";
+    `<div class="lx-cap">The HTTP scan found ${source}. Browser Run runtime discovery is a separate observation.</div>` +
+    `<div class="lx-none">${esc((webmcp && webmcp.detail) || "No runtime WebMCP tools were observed.")}</div>`;
   return section("Runtime WebMCP", { text: "lab required", kind: "warn" }, "What a browser session can discover after the page runs.", inner);
 }
 // The pane's whole promise is disagreement ("reveals a JS dependency"), so
@@ -48,54 +44,14 @@ function pct(rawWords, renWords) {
   if (!renWords) return null; // absent, never 0%
   return Math.min(100, Math.round((rawWords / renWords) * 100));
 }
-function structural(tally, a) {
-  var rows: any[] = [];
-  if (tally.jsonld != null) rows.push([tally.jsonld, "JSON-LD block"]);
-  if (tally.headings != null) rows.push([tally.headings, "heading"]);
-  if (tally.links != null) rows.push([tally.links, "link"]);
-  return rows
-    .map((r) => {
-      return r[0] + " " + r[1] + (r[0] === 1 ? "" : "s");
-    })
-    .join(" &middot; ");
-}
 function deltaStrip(snapshot, data) {
   var a = data && data.anatomy;
   if (!a || a.rawBytes == null) return "";
-  var renBytes = (snapshot.content || "").length;
   var rawWords = a.wordCount || 0;
+  // The server counts the tally from the FULL rendered body before truncating
+  // the `content` field, so a capped snapshot still yields honest word counts.
   var tally = snapshot.tally;
-
-  // A snapshot can arrive without a `tally`: one cached before the server
-  // started counting, or one cached under the old `shape` key before that
-  // rename. Both drain on the 6h TTL. Fall back to parsing the delivered
-  // body, which is what this did for its whole life, and keep the truncation
-  // bail with it, because a capped DOM compared against a full HTTP body
-  // produced confident nonsense (stripe: "1874 -> 139 words" off a 120KB slice).
-  if (!tally) {
-    if (snapshot.contentTruncated) {
-      return (
-        '<div class="lx-browser-delta"><b>HTTP vs rendered:</b> ' +
-        esc(bytes(a.rawBytes)) +
-        " &rarr; &ge;" +
-        esc(bytes(renBytes)) +
-        " (the rendered body hit the capture cap). A word-level comparison needs the full body, so Lens leaves it uncounted.</div>"
-      );
-    }
-    tally = {
-      words: (snapshot.content || "")
-        .replace(/<(script|style|noscript|template|svg)[\s\S]*?<\/\1>/gi, " ")
-        .replace(/<[^>]+>/g, " ")
-        .split(/\s+/)
-        .filter(Boolean).length,
-    };
-  }
-
-  // The cap no longer silences the comparison. The server counts the tally
-  // from the FULL rendered body before truncating the `content` field, so a
-  // capped snapshot still yields honest word counts — which is exactly the
-  // case the old bail existed to refuse.
-  var renWords = tally.words || 0;
+  var renWords = tally.words;
   var share = pct(rawWords, renWords);
   var headline;
   if (share === null) {
@@ -105,27 +61,19 @@ function deltaStrip(snapshot, data) {
   } else if (renWords < rawWords) {
     headline = "Rendering SHRANK this page: the HTTP fetch already carried more words than the browser ended up showing.";
   } else {
-    headline =
-      "A crawler that doesn't run JavaScript sees <b>" + share + "%</b> of this page: " + rawWords + " of the " + renWords + " words a browser ends up with.";
+    headline = `A crawler that doesn't run JavaScript sees <b>${share}%</b> of this page: ${rawWords} of the ${renWords} words a browser ends up with.`;
   }
 
-  var extra = structural(tally, a);
+  var structure = [
+    [tally.jsonld, "JSON-LD block"],
+    [tally.headings, "heading"],
+    [tally.links, "link"],
+  ].map(([n, noun]) => n + " " + noun + (n === 1 ? "" : "s"));
+  const rendered = esc(bytes((snapshot.content || "").length)) + (snapshot.contentTruncated ? "+" : "");
   return (
-    '<div class="lx-browser-delta"><b>HTTP vs rendered:</b> ' +
-    headline +
-    '<div class="lx-cap">' +
-    esc(bytes(a.rawBytes)) +
-    " &rarr; " +
-    esc(bytes(renBytes)) +
-    (snapshot.contentTruncated ? "+" : "") +
-    " &middot; " +
-    rawWords +
-    " &rarr; " +
-    renWords +
-    " words" +
-    (extra ? " &middot; after render: " + extra : "") +
-    (snapshot.engine ? " &middot; engine: " + esc(snapshot.engine) : "") +
-    "</div></div>"
+    `<div class="lx-browser-delta"><b>HTTP vs rendered:</b> ${headline}<div class="lx-cap">${esc(bytes(a.rawBytes))} &rarr; ${rendered}` +
+    ` &middot; ${rawWords} &rarr; ${renWords} words &middot; after render: ${structure.join(" &middot; ")}` +
+    `${snapshot.engine ? " &middot; engine: " + esc(snapshot.engine) : ""}</div></div>`
   );
 }
 
@@ -140,10 +88,8 @@ var RECIPES = [
   { id: "consent", label: "Remove the consent overlay", claim: "Removes large fixed overlays worded like a consent or newsletter wall. Presses nothing." },
 ];
 
-// Rendered only alongside a plain snapshot, because that snapshot IS the
-// before. Running a recipe first would spend a render to produce an after with
-// nothing to measure it against, so the control simply does not exist yet
-// rather than sitting there disabled.
+const recipeChip = (r) => `<button class="lx-chip lx-do-chip" type="button" data-do="${esc(r.id)}" title="${esc(r.claim)}">${esc(r.label)}</button>`;
+
 // What the recipe actually did, said plainly. Every branch here is a real
 // observation and none of them is a failure, which is why none of them is
 // styled or worded as one.
@@ -164,18 +110,18 @@ function interactionStrip(after, before, data) {
   } else if (it.note === "threw") {
     head = "The script ran and threw inside this page, so Lens is not claiming it changed anything.";
   } else if (!it.acted) {
-    head = "Nothing to do here. Lens examined <b>" + (it.scanned || 0) + "</b> candidate" + (it.scanned === 1 ? "" : "s") + " and none matched.";
+    head = `Nothing to do here. Lens examined <b>${it.scanned || 0}</b> candidate${it.scanned === 1 ? "" : "s"} and none matched.`;
   } else {
     var n = it.acted,
       noun = n + " element" + (n === 1 ? "" : "s");
-    var aw = (after.tally && after.tally.words) || 0;
+    var aw = after.tally.words;
     // The client's own plain snapshot wins over the server's `it.before`, and
     // that order is deliberate rather than accidental. Both are the same
     // documentTally() of the same URL, but the server's copy came from a KV
     // read that can miss (eventual consistency, or a plain run that was never
     // cached) while the pane is still holding the real thing in memory. So
     // beforeSource can honestly say "none" while a delta is still shown.
-    var bw = before && before.tally ? before.tally.words : it.before ? it.before.words : null;
+    var bw = before ? before.tally.words : it.before ? it.before.words : null;
     if (bw == null) {
       head = "<b>" + noun + "</b> changed. Lens has no plain snapshot to measure this against, so it is not claiming a delta.";
     } else if (aw <= bw) {
@@ -184,15 +130,8 @@ function interactionStrip(after, before, data) {
     } else {
       var share = Math.min(100, Math.round(((aw - bw) / aw) * 100));
       head =
-        "<b>" +
-        noun +
-        "</b> changed, and the page went from <b>" +
-        bw +
-        "</b> to <b>" +
-        aw +
-        "</b> words: <b>" +
-        share +
-        "%</b> of what a machine can now read was behind something it cannot click.";
+        `<b>${noun}</b> changed, and the page went from <b>${bw}</b> to <b>${aw}</b> words: ` +
+        `<b>${share}%</b> of what a machine can now read was behind something it cannot click.`;
     }
   }
   var facts: any[] = [];
@@ -200,13 +139,7 @@ function interactionStrip(after, before, data) {
   if (after.engine) facts.push("engine: " + esc(after.engine));
   facts.push(after.fromCache ? "KV cache" : "fresh Browser Run");
   return (
-    '<div class="lx-browser-delta"><b>After &ldquo;' +
-    esc(it.label) +
-    "&rdquo;:</b> " +
-    head +
-    '<div class="lx-cap">' +
-    facts.join(" &middot; ") +
-    "</div>" +
+    `<div class="lx-browser-delta"><b>After &ldquo;${esc(it.label)}&rdquo;:</b> ${head}<div class="lx-cap">${facts.join(" &middot; ")}</div>` +
     (it.id === "consent" && it.acted
       ? '<div class="lx-cap">Lens removed the overlay from its own copy of the page. It did not accept, refuse, or record any consent choice. If this was a paywall, you are looking at a page the publisher did not intend to show you, and Lens will not fetch anything further.</div>'
       : "") +
@@ -222,14 +155,8 @@ function beforeAfter(before, after) {
     "Before and after",
     { text: "PNG", kind: "ok" },
     "The same page, rendered twice: once as delivered, once after the script ran.",
-    '<div class="lx-shot-pair">' +
-      '<figure><img class="lx-browser-shot" src="' +
-      esc(before.screenshot) +
-      '" alt="Before the interaction"><figcaption>as delivered</figcaption></figure>' +
-      '<figure><img class="lx-browser-shot" src="' +
-      esc(after.screenshot) +
-      '" alt="After the interaction"><figcaption>after the script</figcaption></figure>' +
-      "</div>",
+    `<div class="lx-shot-pair"><figure><img class="lx-browser-shot" src="${esc(before.screenshot)}" alt="Before the interaction"><figcaption>as delivered</figcaption></figure>` +
+      `<figure><img class="lx-browser-shot" src="${esc(after.screenshot)}" alt="After the interaction"><figcaption>after the script</figcaption></figure></div>`,
   );
 }
 
@@ -245,15 +172,10 @@ function beforeAfter(before, after) {
 function unavailable(error, data) {
   var msg = (error && error.message) || String(error || "unknown");
   var budget = /rate-limit|budget/i.test(msg);
-  var out =
-    '<div class="lx-fallback-note">' +
-    esc(
-      budget
-        ? "No rendered snapshot right now: the shared Browser Run budget is spent. Everything below came from the HTTP fetch and is unaffected."
-        : "Browser Run could not render this URL: " + msg,
-    ) +
-    "</div>" +
-    '<button class="lx-browser-run" type="button" id="lx-browser-run">Try again</button>';
+  const why = budget
+    ? "No rendered snapshot right now: the shared Browser Run budget is spent. Everything below came from the HTTP fetch and is unaffected."
+    : "Browser Run could not render this URL: " + msg;
+  var out = `<div class="lx-fallback-note">${esc(why)}</div><button class="lx-browser-run" type="button" id="lx-browser-run">Try again</button>`;
   if (!data) return out;
   var a = data.anatomy || {};
   var st = data.structured || {};
@@ -340,16 +262,6 @@ function summary(snapshot, data) {
     );
   return out;
 }
-function wireChips(body, onRun) {
-  var nodes = body.querySelectorAll(".lx-do-chip");
-  for (var i = 0; i < nodes.length; i++) {
-    ((node) => {
-      node.addEventListener("click", () => {
-        onRun(node.getAttribute("data-do"));
-      });
-    })(nodes[i]);
-  }
-}
 function mount(body, data, snapshot, onRun, recipeSnapshot) {
   if (!data) {
     body.innerHTML = '<div class="lx-empty">Paste a URL above, then ask Browser Run to render it here.</div>';
@@ -358,19 +270,17 @@ function mount(body, data, snapshot, onRun, recipeSnapshot) {
   if (snapshot) {
     // The plain snapshot stays the body of the pane. An interaction result is
     // an ADDITION above it, so the reader never loses the baseline they are
-    // being asked to compare against.
+    // being asked to compare against. The chips need that snapshot too, because
+    // it IS the before: a recipe run first would spend a render on an after with
+    // nothing to measure it against.
     body.innerHTML =
       (recipeSnapshot ? interactionStrip(recipeSnapshot, snapshot, data) : "") +
       '<div class="lx-browser-do"><b>After interaction:</b>' +
       '<div class="lx-cap">Lens runs one fixed, published script in its own copy of the page, then re-reads it. Each click spends one of your three renders a minute.</div>' +
-      '<div class="lx-chips">' +
-      RECIPES.map((r) => {
-        return '<button class="lx-chip lx-do-chip" type="button" data-do="' + esc(r.id) + '" title="' + esc(r.claim) + '">' + esc(r.label) + "</button>";
-      }).join("") +
-      "</div></div>" +
+      `<div class="lx-chips">${RECIPES.map(recipeChip).join("")}</div></div>` +
       (recipeSnapshot ? beforeAfter(snapshot, recipeSnapshot) : "") +
       summary(snapshot, data);
-    wireChips(body, onRun);
+    for (const chip of body.querySelectorAll(".lx-do-chip")) chip.addEventListener("click", () => onRun(chip.getAttribute("data-do")));
     return;
   }
   body.innerHTML =
@@ -383,34 +293,12 @@ function mount(body, data, snapshot, onRun, recipeSnapshot) {
 function run(body, data, done, onError, onRun, recipeId) {
   body.innerHTML =
     '<div class="lx-spin">Cloudflare Browser Run is opening a rendered session' + (recipeId ? " and running the published script" : "") + "&hellip;</div>";
-  fetch("/lens/browser?url=" + encodeURIComponent(data.finalUrl || data.url) + (recipeId ? "&do=" + encodeURIComponent(recipeId) : ""))
-    .then((response) => {
-      // Read as text and parse by hand. /lens/browser answers JSON on every
-      // path it controls, so a non-JSON body means something ANSWERED FOR IT:
-      // a Cloudflare 1101/1102/524 page, which is HTML. Calling .json() on
-      // that surfaces V8's "Unexpected token '<', \"<!DOCTYPE \"..." to the
-      // reader, which names the parser rather than the failure.
-      return response.text().then((text) => {
-        var json: any = null;
-        try {
-          json = JSON.parse(text);
-        } catch (_e) {
-          // A body that isn't JSON leaves json null, and the branch below reports it.
-        }
-        if (!json) {
-          throw new Error(
-            "the server answered with " +
-              (response.headers.get("content-type") || "an unknown body") +
-              " instead of a snapshot (HTTP " +
-              response.status +
-              "). That is the edge or the runtime failing the route, not the target page.",
-          );
-        }
-        if (!response.ok || !json.ok) throw new Error(json.error || "Browser Run returned " + response.status);
-        return json;
-      });
+  const recipe = recipeId ? "&do=" + encodeURIComponent(recipeId) : "";
+  lensJson("/lens/browser?url=" + encodeURIComponent(data.finalUrl || data.url) + recipe, "the server", "a snapshot")
+    .then((json) => {
+      if (!json.ok) throw new Error(json.error || "no reason given");
+      done(json);
     })
-    .then(done)
     .catch((error: unknown) => {
       // The shell answers false when this run belongs to a scan it has moved
       // past, and the pane already shows the newer one.

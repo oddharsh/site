@@ -1,5 +1,5 @@
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
-import { renderLensShell } from "../lens.ts";
+import { LENS_EXAMPLES, renderLensShell } from "../lens.ts";
 
 test("Lens examples expose their scan targets as real links", async () => {
   const page = await (await renderLensShell()).text();
@@ -12,4 +12,7 @@ test("Lens examples expose their scan targets as real links", async () => {
     assert.equal(url.searchParams.get("url"), first);
     assert.equal(url.searchParams.get("vs"), kind === "vs-pair" ? second : null);
   }
+  // tools/lens-warm.ts and tools/lens-seed.ts fill the caches for LENS_EXAMPLES only.
+  const warmed = new Set(LENS_EXAMPLES.map(([, address]) => address));
+  assert.deepEqual(new Set(examples.flatMap(([, , target]) => target.split("|"))), warmed, "a demo would click an address nobody warmed");
 });

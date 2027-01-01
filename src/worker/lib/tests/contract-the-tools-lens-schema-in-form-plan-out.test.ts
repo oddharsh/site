@@ -114,6 +114,18 @@ test("a blank optional is omitted from the frame, never sent as an empty string"
   ]);
 });
 
+test("a tool with no schema says why its raw arguments can't be sent", () => {
+  const { _frame, _validate, _plan } = loadLensTools();
+  const plan = _plan(undefined);
+  assert.equal(plan.freeform, true);
+  const unread = { __parseError: "Unexpected end of JSON input" };
+  assert.deepEqual(_validate(plan, unread), [{ at: "arguments", why: "invalid JSON: Unexpected end of JSON input" }]);
+  assert.equal(_frame("t", unread).params.arguments, undefined);
+  assert.deepEqual(_validate(plan, 5), [{ at: "arguments", why: "must be a JSON object" }]);
+  assert.deepEqual(_validate(plan, { q: 1 }), []);
+  assert.deepEqual(_validate(plan, undefined), [], "an empty box sends no arguments, which is a legal call");
+});
+
 test("the Tools pane builds foreign strings as NODES, never as markup", () => {
   // Tool names, descriptions and enum labels all come from a stranger's server.
   // This test makes the nodes-only rule checkable, because the failure is a
@@ -125,7 +137,11 @@ test("the Tools pane builds foreign strings as NODES, never as markup", () => {
   assert.ok(start >= 0, "lens-tools.js lost buildField; point this test at the form builders");
   const forms = src.slice(start);
   assert.ok(!/\.innerHTML\s*=/.test(forms), "the form builders must not assign innerHTML");
-  assert.ok(/createElement/.test(src) && /textContent/.test(src), "the builders create nodes and set text");
+  assert.match(
+    src,
+    /import \{[^}]*\bmk\b[^}]*\} from "\.\/lens-kit\.js"/,
+    "the builders create nodes with the kit's mk(), whose own test is in contract-the-markdown-lens-replays-what-agents-send",
+  );
 });
 
 test("the Tools lens reads a catalogue and has NO path to calling a tool", () => {

@@ -183,7 +183,7 @@ test("lens-readiness renders composite, mirror, level note, and fix copy", () =>
 });
 
 test("lens-delta chains stages and lens-vs renders both columns with deferred state", () => {
-  const delta = deltaViewBody({
+  const lab = {
     data: {
       status: 200,
       anatomy: { wordCount: 200 },
@@ -194,13 +194,12 @@ test("lens-delta chains stages and lens-vs renders both columns with deferred st
       wire: { dictionary: { observed: true }, ech: { observed: false } },
     },
     counterfactuals: { markdown: false, semantic: true, contract: false, authority: false, receipt: false, dictionary: false, ech: false },
-    cfObserved: () => false,
-    cfNotApplicable: () => false,
-    cfUnknown: () => false,
-    cfSatisfied: (s) => s.observed || !!s.na || s.key === "semantic",
     kit,
-  });
+  };
+  const delta = deltaViewBody({ ...lab, published: () => "no" });
   assert.ok(delta.includes("reaches understand, stops at act"), "flipped semantic switch advances route to Act");
+  const keyless = deltaViewBody({ ...lab, published: (key) => (key === "authority" ? "n/a" : "yes") });
+  assert.ok(keyless.includes("reaches authorize, stops at confirm"), "a stage that doesn't apply doesn't break the chain");
   assert.ok(delta.includes("advertised"), "observed compression dictionary renders as advertised");
 
   const vs = renderVsHtml(
@@ -244,8 +243,8 @@ test("lens-delta chains stages and lens-vs renders both columns with deferred st
 });
 
 // lens.ts is one IIFE over the DOM, so this runs the island loaders lifted out
-// of it, with import() and renderMachine() stubbed. renderMachine() calls
-// agentTrace() as the Machine view does.
+// of it, with import() and renderMachine() stubbed. renderMachine() draws the
+// agent trace as the Machine view does.
 test("a failed island import stops re-requesting until the visitor picks a view or tab", async () => {
   const client = readFileSync("./src/client/lens.ts", "utf8");
   const lift = (name: string) => {
@@ -253,16 +252,15 @@ test("a failed island import stops re-requesting until the visitor picks a view 
     assert.ok(found, `${name}() is where this test reads it`);
     return found;
   };
-  const loaders = client.match(/^ {2}var panelsMod:[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
+  const loaders = client.match(/^ {2}function lazyScript[\s\S]*?(?=^ {2}const CHECKED_SWITCHES)/m)?.[0];
   assert.ok(loaders, "the island loaders are where this test reads them");
   const source = browserJavaScript(
-    `var data = {}, lens = "anatomy", view = "machine", readerData = null, wireData = null, uiKit = {};
+    `var data = {}, lens = "anatomy", view = "machine", optIn = { reader: { script: {} }, wire: {} }, uiKit = {};
      function esc(s) { return s; }
-     function renderMachine() { onRender(); agentTrace(); webmcpSection(); }
+     function renderMachine() { onRender(); panelPiece("agentTrace"); panelPiece("webmcpSection"); }
      ${loaders.replace(/\bimport\(/g, "fakeImport(")}
-     ${lift("webmcpSection")}
      ${lift("retryFailedIslands")}
-     globalThis.__lensIslands = { loadPanels, renderMachine, panelPending, retryFailedIslands };`,
+     globalThis.__lensIslands = { panels, renderMachine, panelTab, retryFailedIslands };`,
     "islands.ts",
   );
   const requested: string[] = [];
@@ -284,22 +282,114 @@ test("a failed island import stops re-requesting until the visitor picks a view 
   delete scope.__lensIslands;
 
   islands.renderMachine();
-  // loadPanels() hands back the request already in flight, which settles after
-  // its own handler has re-rendered.
-  let inFlight = islands.loadPanels();
+  // ask() hands back the request already in flight, which settles after its own
+  // redraw.
+  let inFlight = islands.panels.ask();
   await inFlight;
   assert.deepEqual(requested, ["/lens-panels.js"], "one failure is one request");
   assert.equal(renders, 2, "the first render, then one to show the failure");
-  assert.match(islands.panelPending("Terms"), /Could not load Terms/);
+  assert.match(islands.panelTab("lensTerms", "Terms"), /Could not load Terms/);
 
   online = true;
   islands.retryFailedIslands();
-  assert.match(islands.panelPending("Terms"), /Loading Terms/);
-  inFlight = islands.loadPanels();
+  assert.match(islands.panelTab("lensTerms", "Terms"), /Loading Terms/);
+  inFlight = islands.panels.ask();
   await inFlight;
   assert.deepEqual(requested, ["/lens-panels.js", "/lens-panels.js"], "picking a tab asks once more");
 
   const retry = lift("retryFailedIslands");
-  for (const flag of ["panelsFailed", "readinessFailed", "deltaFailed"]) assert.ok(retry.includes(flag), `${flag} is cleared`);
+  for (const flag of ["panels.failed", "readinessView.failed", "deltaLab.failed", "optIn.reader.script.failed"])
+    assert.ok(retry.includes(flag), `${flag} is cleared`);
   assert.match(lift("selectPane"), /^ {4}retryFailedIslands\(\);$/m, "picking a view or tab retries");
+});
+
+test("Back to another scan picks its view and tab before it scans, and keeps its switches", () => {
+  const handler = readFileSync("./src/client/lens.ts", "utf8").match(/^ {2}window\.addEventListener\("popstate"[\s\S]*?^ {2}\}\);$/m)?.[0];
+  assert.ok(handler, "the Back handler is where this test reads it");
+  const goBack = (state: object, vsMode = false) =>
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
+    new Function(
+      "state",
+      "vsMode",
+      browserJavaScript(
+        `var calls = [], activeScan = null, counterfactuals = {}, data = { url: "https://b.test/" };
+         var window = { addEventListener: (type, listener) => listener() }, urlInput = {}, humanBody = {}, statusBar = {}, IDLE_STATUS = "";
+         var readUrlState = () => state, clearScanResults = () => calls.push(["clear"]), exitVs = () => calls.push(["exitVs"]);
+         var selectPane = (view, lens, write) => calls.push(["selectPane", view, lens, write]);
+         var run = (url) => calls.push(["run", url, data, counterfactuals]), runVs = (...args) => calls.push(["runVs", ...args]);
+         ${handler}`,
+        "back.ts",
+      ) + "; return calls;",
+    )(state, vsMode);
+
+  const terms = { url: "https://a.test/", vs: "", view: "machine", lens: "terms", counterfactuals: { markdown: true } };
+  assert.deepEqual(goBack(terms), [["clear"], ["selectPane", "machine", "terms", false], ["run", "https://a.test/", null, { markdown: true }]]);
+  assert.deepEqual(goBack({ ...terms, url: "https://b.test/" }), [["selectPane", "machine", "terms", false]], "the scan on screen stays");
+  assert.deepEqual(goBack({ ...terms, url: "" }, true), [["exitVs"], ["clear"], ["selectPane", "machine", "terms", false]], "a bare /lens scans nothing");
+  assert.deepEqual(goBack({ ...terms, vs: "https://c.test/" }), [["runVs", "https://a.test/", "https://c.test/", false]]);
+});
+
+test("a copy button copies its own text, says so, and gets its name back after a second press", async () => {
+  const handler = readFileSync("./src/client/lens.ts", "utf8").match(/^ {2}function copyTextFor[\s\S]*?(?=^ {2}function lensReadiness)/m)?.[0];
+  assert.ok(handler, "the copy handler is where this test reads it");
+  class Element {
+    className: string;
+    textContent: string;
+    dataset: Record<string, string>;
+    previousElementSibling = { textContent: "curl -sS 'https://x.test/mcp'" };
+    constructor(className: string, label = "", dataset = {}) {
+      this.className = className;
+      this.textContent = label;
+      this.dataset = dataset;
+    }
+    matches = (selector: string) => selector === "." + this.className;
+    closest = (selector: string) => (selector.split(", ").some(this.matches) ? this : null);
+  }
+  const failed = [{}, { label: "llms.txt", fix: "Publish it" }, { label: "DNS", fix: "Sign it" }].map(
+    (dataset) => new Element("lx-readiness-check", "", dataset),
+  );
+  let press = (_event: { target: unknown }) => {};
+  const machineBody = {
+    querySelectorAll: (selector: string) => failed.filter((row) => row.dataset.fix || !selector.endsWith("[data-fix]")),
+    addEventListener: (_type: string, listener: typeof press) => void (press = listener),
+  };
+  const copied: string[] = [];
+  let refuse = false;
+  const clipboard = { writeText: async (text: string) => (refuse ? Promise.reject(new Error("denied")) : void copied.push(text)) };
+  const timers: Array<() => void> = [];
+  const status = { textContent: "" };
+  const settled = () =>
+    new Promise<void>((done) => {
+      setImmediate(done);
+    });
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
+  new Function("Element", "machineBody", "navigator", "setTimeout", "copyStatus", "data", browserJavaScript(handler, "copy.ts"))(
+    Element,
+    machineBody,
+    { clipboard },
+    (restore: () => void) => timers.push(restore),
+    status,
+    { url: "https://x.test/", finalUrl: "https://x.test/en" },
+  );
+
+  const fix = new Element("lx-copy-fix", "Copy fix", { fix: "Publish it" });
+  press({ target: fix });
+  await settled();
+  assert.deepEqual([copied, fix.textContent, status.textContent], [["Publish it"], "Copied", "Copied"]);
+  press({ target: fix });
+  await settled();
+  assert.equal(status.textContent, "Copied\u00A0", "the same words again, changed enough to be read out");
+  for (const restore of timers.splice(0)) restore();
+  assert.equal(fix.textContent, "Copy fix");
+
+  copied.length = 0;
+  press({ target: new Element("lx-copy-all", "Copy all fixes") });
+  press({ target: new Element("lx-tool-copy", "Copy curl") });
+  press({ target: new Element("lx-tab", "Terms") });
+  assert.deepEqual(copied, ["Lens readiness fixes for https://x.test/en\n\n- llms.txt: Publish it\n- DNS: Sign it", "curl -sS 'https://x.test/mcp'"]);
+
+  refuse = true;
+  press({ target: fix });
+  await settled();
+  assert.deepEqual([fix.textContent, status.textContent], ["Copy failed", "Copy failed"]);
 });

@@ -15,6 +15,17 @@ export interface LensPanelsContext {
   kit: LensUiKit;
 }
 
+/** Every JSON-LD @type the page declares, once each. */
+const entityTypes = (s: any): string[] => [...new Set<string>((s.jsonld || []).flatMap((b: any) => b.types || []))];
+
+/** How many JSON-LD blocks, microdata types and RDFa types the page declares. */
+const typedCounts = (s: any) => ({ jsonld: s.jsonld?.length ?? 0, micro: s.microdata?.itemtypes?.length ?? 0, rdfa: s.rdfa?.typeof?.length ?? 0 });
+
+const strategyBadge = (st: any) => ({
+  text: st.verdict || "unknown",
+  kind: st.verdict === "agent-native" ? "ok" : st.verdict === "agent-readable" ? "" : "warn",
+});
+
 export function lensFocus(ctx: LensPanelsContext): string {
   const { data, lens, readerData, wireData, kit } = ctx;
   const { bytes, fmtTok, has, httpText, section, kvTable, tags } = kit;
@@ -24,17 +35,9 @@ export function lensFocus(ctx: LensPanelsContext): string {
   const st = ag.strategy || {};
   const d = data.discovery || {};
   const t = data.terms || {};
-  const jsonld = s.jsonld ? s.jsonld.length : 0;
-  const micro = s.microdata && s.microdata.itemtypes ? s.microdata.itemtypes.length : 0;
-  const rdfa = s.rdfa && s.rdfa.typeof ? s.rdfa.typeof.length : 0;
+  const { jsonld, micro, rdfa } = typedCounts(s);
   const mf = s.microformats ? s.microformats.length : 0;
-
-  const entityTypes: string[] = [];
-  (s.jsonld || []).forEach((b: any) => {
-    (b.types || []).forEach((x: string) => {
-      if (entityTypes.indexOf(x) < 0) entityTypes.push(x);
-    });
-  });
+  const types = entityTypes(s);
   let title: string;
   let badgeData: { text: string; kind?: string };
   let caption: string;
@@ -119,7 +122,7 @@ export function lensFocus(ctx: LensPanelsContext): string {
       "microformats": mf + " class signal" + (mf === 1 ? "" : "s"),
       "preview": has(s.og) ? "Open Graph card present" : "no Open Graph card",
     };
-    if (entityTypes.length) extra = tags(entityTypes.slice(0, 18));
+    if (types.length) extra = tags(types.slice(0, 18));
   } else if (lens === "ai") {
     const md = ag.mdNegotiation && ag.mdNegotiation.supported ? "negotiated text/markdown" : "HTML only";
     const markdownTier = ((data.cost && data.cost.tiers) || []).filter((x: any) => x.key === "markdown")[0];
@@ -156,7 +159,7 @@ export function lensFocus(ctx: LensPanelsContext): string {
     ).length;
     const maps = (d.llmsTxt && d.llmsTxt.ok ? 1 : 0) + (d.sitemapXml && d.sitemapXml.ok ? 1 : 0);
     title = "Discovery focus";
-    badgeData = { text: st.verdict || "unknown", kind: st.verdict === "agent-native" ? "ok" : st.verdict === "agent-readable" ? "" : "warn" };
+    badgeData = strategyBadge(st);
     caption = "What can an agent discover before it has to drive the human page?";
     rows = {
       "strategy": st.note || st.verdict || "unknown",
@@ -188,18 +191,7 @@ export function agentTrace(ctx: LensPanelsContext): string {
   const costNote = c ? " (~" + fmtTok(c.tokens) + " tok, " + fmtUsd((c.tokens / 1e6) * rate.usdPerMtok) + " at " + (rate.model || "Sonnet") + " rates)" : "";
   line(
     "ok",
-    "GET " +
-      (data.finalUrl || data.url) +
-      " as an agent → " +
-      data.status +
-      " " +
-      esc(httpText(data.status)) +
-      ", " +
-      (data.contentType || "?") +
-      ", " +
-      bytes(a.rawBytes) +
-      costNote +
-      ".",
+    `GET ${data.finalUrl || data.url} as an agent → ${data.status} ${esc(httpText(data.status))}, ${data.contentType || "?"}, ${bytes(a.rawBytes)}${costNote}.`,
   );
   const md = ag.mdNegotiation;
   if (md && md.supported) line("ok", "Asked for text/markdown → the site served a clean machine copy. No HTML tax.");
@@ -207,20 +199,10 @@ export function agentTrace(ctx: LensPanelsContext): string {
   // UNDERSTAND
   const jsonld = (s.jsonld || []).length;
   if (jsonld) {
-    const types: string[] = [];
-    (s.jsonld || []).forEach((b: any) => {
-      (b.types || []).forEach((x: string) => {
-        if (types.indexOf(x) < 0) types.push(x);
-      });
-    });
+    const types = entityTypes(s);
     line(
       "ok",
-      "Parsed structured data → " +
-        jsonld +
-        " JSON-LD block" +
-        (jsonld === 1 ? "" : "s") +
-        (types.length ? " (" + types.slice(0, 4).join(", ") + ")" : "") +
-        ". Entities without guessing.",
+      `Parsed structured data → ${jsonld} JSON-LD block${jsonld === 1 ? "" : "s"}${types.length ? " (" + types.slice(0, 4).join(", ") + ")" : ""}. Entities without guessing.`,
     );
   } else {
     line("warn", "Looked for a typed entity graph → none. Any structure must be inferred from the prose.");
@@ -268,15 +250,8 @@ export function agentTrace(ctx: LensPanelsContext): string {
   const body = lines
     .map((l) => {
       const glyph = l.kind === "ok" ? "✓" : l.kind === "no" ? "✗" : "•";
-      return (
-        '<div class="lx-trace-line ' +
-        l.kind +
-        '"><span class="lx-trace-g">' +
-        glyph +
-        "</span><span>" +
-        glossify(esc(l.text).replace(/&amp;times;/g, "&times;")) +
-        "</span></div>"
-      );
+      const text = glossify(esc(l.text).replace(/&amp;times;/g, "&times;"));
+      return `<div class="lx-trace-line ${l.kind}"><span class="lx-trace-g">${glyph}</span><span>${text}</span></div>`;
     })
     .join("");
   return section(
@@ -296,11 +271,13 @@ export function machineBrief(ctx: LensPanelsContext): string {
   const ag = data.agent || {};
   const st = ag.strategy || {};
   const t = data.terms || {};
-  const jsonldCount = s.jsonld ? s.jsonld.length : 0;
-  const microCount = s.microdata && s.microdata.itemtypes ? s.microdata.itemtypes.length : 0;
-  const rdfaCount = s.rdfa && s.rdfa.typeof ? s.rdfa.typeof.length : 0;
+  const { jsonld, micro, rdfa } = typedCounts(s);
+  const typed = jsonld || micro || rdfa;
   const relCount = s.relLinks ? s.relLinks.length : 0;
   const title = s.title || "(untitled)";
+  const action = (st.action || []).join(", ");
+  const siteFiles = (d.llmsTxt && d.llmsTxt.ok ? "llms.txt" : "") + (d.sitemapXml && d.sitemapXml.ok ? " + sitemap" : "");
+  const markdown = ag.mdNegotiation && ag.mdNegotiation.supported;
   const robots = d.robotsTxt && d.robotsTxt.ok ? "robots.txt answered" : d.robotsTxt && d.robotsTxt.error ? "robots.txt unknown" : "no robots.txt";
   const spectrum = t.spectrum && t.spectrum.tier ? t.spectrum.tier : "unknown";
   const facts = {
@@ -318,75 +295,29 @@ export function machineBrief(ctx: LensPanelsContext): string {
   out += section("Observed document", { text: "observed", kind: "ok" }, "The minimum contract a machine can recover from this response.", kvTable(facts));
   out += section(
     "Machine affordances",
-    { text: st.verdict || "unknown", kind: st.verdict === "agent-native" ? "ok" : st.verdict === "agent-readable" ? "" : "warn" },
+    strategyBadge(st),
     "A readable page, a declared action surface, and permission are separate signals.",
     briefTable([
       ["read", (data.contentType || "response") + ", " + bytes(a.rawBytes), "observed", "ok"],
-      [
-        "structure",
-        jsonldCount + " JSON-LD, " + microCount + " microdata, " + rdfaCount + " RDFa type(s)",
-        jsonldCount || microCount || rdfaCount ? "found" : "absent",
-        jsonldCount || microCount || rdfaCount ? "ok" : "off",
-      ],
-      [
-        "discover",
-        (d.llmsTxt && d.llmsTxt.ok ? "llms.txt" : "") + (d.sitemapXml && d.sitemapXml.ok ? " + sitemap" : "") || "site files not found",
-        (d.llmsTxt && d.llmsTxt.ok) || (d.sitemapXml && d.sitemapXml.ok) ? "found" : "absent",
-        (d.llmsTxt && d.llmsTxt.ok) || (d.sitemapXml && d.sitemapXml.ok) ? "ok" : "off",
-      ],
-      [
-        "action",
-        st.action && st.action.length ? st.action.join(", ") : "no declared action surface",
-        st.action && st.action.length ? "found" : "absent",
-        st.action && st.action.length ? "ok" : "off",
-      ],
+      ["structure", `${jsonld} JSON-LD, ${micro} microdata, ${rdfa} RDFa type(s)`, typed ? "found" : "absent", typed ? "ok" : "off"],
+      ["discover", siteFiles || "site files not found", siteFiles ? "found" : "absent", siteFiles ? "ok" : "off"],
+      ["action", action || "no declared action surface", action ? "found" : "absent", action ? "ok" : "off"],
       ["policy", robots + "; spectrum: " + spectrum, robots === "robots.txt answered" ? "observed" : "unknown", robots === "robots.txt answered" ? "" : "warn"],
-      [
-        "markdown",
-        ag.mdNegotiation && ag.mdNegotiation.supported ? "same URL serves text/markdown" : "HTML response stays HTML",
-        ag.mdNegotiation && ag.mdNegotiation.supported ? "supported" : "absent",
-        ag.mdNegotiation && ag.mdNegotiation.supported ? "ok" : "off",
-      ],
+      ["markdown", markdown ? "same URL serves text/markdown" : "HTML response stays HTML", markdown ? "supported" : "absent", markdown ? "ok" : "off"],
     ]),
   );
-  const briefText =
-    "# observed\n" +
-    "url       " +
-    data.finalUrl +
-    "\n" +
-    "title     " +
-    title +
-    "\n" +
-    "response  " +
-    data.status +
-    " " +
-    httpText(data.status) +
-    "\n" +
-    "read      " +
-    (data.contentType || "unknown") +
-    " · " +
-    bytes(a.rawBytes) +
-    "\n" +
-    "structure " +
-    jsonldCount +
-    " JSON-LD · " +
-    microCount +
-    " microdata · " +
-    rdfaCount +
-    " RDFa\n" +
-    "action    " +
-    (st.action && st.action.length ? st.action.join(", ") : "none observed") +
-    "\n\n" +
-    "# boundaries\n" +
-    "identity  " +
-    (data.fetchedBy || "identified fetch") +
-    "\n" +
-    "policy    " +
-    robots +
-    " · " +
-    spectrum +
-    "\n" +
-    "sidefx    Lens inspected; it submitted no forms or tools";
+  const briefText = `# observed
+url       ${data.finalUrl}
+title     ${title}
+response  ${data.status} ${httpText(data.status)}
+read      ${data.contentType || "unknown"} · ${bytes(a.rawBytes)}
+structure ${jsonld} JSON-LD · ${micro} microdata · ${rdfa} RDFa
+action    ${action || "none observed"}
+
+# boundaries
+identity  ${data.fetchedBy || "identified fetch"}
+policy    ${robots} · ${spectrum}
+sidefx    Lens inspected; it submitted no forms or tools`;
   out += section(
     "Copyable machine brief",
     { text: "plain text" },
@@ -406,61 +337,50 @@ export function machineBrief(ctx: LensPanelsContext): string {
   return out;
 }
 
+// The Tools tab's OTHER catalogue, and the reason it sits there rather than
+// under "What it costs" where its data is fetched: both answer "what does this
+// site let an agent do". They just come from different places. /mcp is a SERVER
+// catalogue anything can POST to; these are tools the page registers into
+// document.modelContext with its own JavaScript, so nothing you can fetch will
+// ever reveal them and an origin whose whole agent surface is browser-local
+// reads as having none. Seeing them means running the page, which is what the
+// Wire tab's CDP session already does.
 export function webmcpSection(ctx: LensPanelsContext): string {
   const { wireData, kit } = ctx;
   const { esc, section } = kit;
   const w = wireData && wireData.webmcp;
   const head = "Tools the PAGE registers";
+  const say = (text: string, caption: string, inner: string) => section(head, { text }, caption, `<div class="lx-wmcp-intro">${inner}</div>`);
   if (!wireData) {
-    return section(
-      head,
-      { text: "not read" },
+    return say(
+      "not read",
       "Browser-local tools only exist once the page has run.",
-      '<div class="lx-wmcp-intro">A site can hand an agent tools that live in the document rather than on the server. ' +
-        "Reading them means rendering the page, so this fills in when you run <b>What it costs</b>.</div>",
+      "A site can hand an agent tools that live in the document rather than on the server. " +
+        "Reading them means rendering the page, so this fills in when you run <b>What it costs</b>.",
     );
   }
   if (w && w.supported === false) {
-    return section(
-      head,
-      { text: "unmeasurable" },
+    return say(
+      "unmeasurable",
       "The rendering engine has no WebMCP, so no catalogue could be read.",
-      '<div class="lx-wmcp-intro">This says <b>nothing</b> about whether the site registers tools. ' +
-        'The render happened in <span class="lx-wmcp-k">' +
-        esc(w.engine || "an engine that does not implement it") +
-        "</span>, which has no <code>document.modelContext</code> to ask.</div>",
+      "This says <b>nothing</b> about whether the site registers tools. " +
+        `The render happened in <span class="lx-wmcp-k">${esc(w.engine || "an engine that does not implement it")}</span>, which has no <code>document.modelContext</code> to ask.`,
     );
   }
   if (!w || w.present === null) {
-    return section(
-      head,
-      { text: "unreadable" },
+    return say(
+      "unreadable",
       "The render happened; the catalogue could not be read.",
-      '<div class="lx-wmcp-intro">' +
-        (w && w.error ? esc(w.error) : "The probe did not return a catalogue.") +
-        " This says nothing about whether the site has tools.</div>",
+      (w && w.error ? esc(w.error) : "The probe did not return a catalogue.") + " This says nothing about whether the site has tools.",
     );
   }
   if (!w.present) {
-    return section(
-      head,
-      { text: "none" },
-      "The page ran and registered no browser-local tools.",
-      '<div class="lx-wmcp-intro">Its agent surface, if any, is whatever the server publishes above.</div>',
-    );
+    return say("none", "The page ran and registered no browser-local tools.", "Its agent surface, if any, is whatever the server publishes above.");
   }
   const split =
-    '<div class="lx-wmcp-intro"><b>' +
-    w.count +
-    "</b> tool" +
-    (w.count === 1 ? "" : "s") +
-    " registered into <code>document.modelContext</code>" +
-    " \u00b7 <b>" +
-    (w.read || 0) +
-    "</b> read \u00b7 <b>" +
-    (w.write || 0) +
-    "</b> write" +
-    (w.unstated ? " \u00b7 <b>" + w.unstated + "</b> unstated" : "") +
+    `<div class="lx-wmcp-intro"><b>${w.count}</b> tool${w.count === 1 ? "" : "s"} registered into <code>document.modelContext</code>` +
+    ` · <b>${w.read || 0}</b> read · <b>${w.write || 0}</b> write` +
+    (w.unstated ? ` · <b>${w.unstated}</b> unstated` : "") +
     (w.truncated ? " (list truncated)" : "") +
     '<br><span class="lx-wmcp-k">Chrome keeps only <code>readOnlyHint</code> across registration, so read-versus-write is the whole safety story a page can tell your agent. ' +
     (w.unstated ? "An unstated tool has not claimed to be safe; it has said nothing." : "Every tool here stated one.") +
@@ -475,15 +395,11 @@ export function webmcpSection(ctx: LensPanelsContext): string {
             : '<span class="lx-wmcp-k">unstated</span>';
       const args = (t.params || []).map((a: any) => "<code>" + esc(a.name) + (a.required ? "*" : "") + "</code>").join(" ");
       return (
-        '<div class="lx-wmcp-row"><div><b>' +
-        esc(t.name || "?") +
-        "</b> " +
-        kind +
+        `<div class="lx-wmcp-row"><div><b>${esc(t.name || "?")}</b> ${kind}` +
         (t.untrustedContent === true ? ' <span class="lx-wmcp-k">untrusted content</span>' : "") +
         "</div>" +
-        (t.description ? "<div>" + esc(t.description) + "</div>" : "") +
-        (args ? '<div class="lx-wmcp-k">takes ' + args + "</div>" : '<div class="lx-wmcp-k">takes no arguments</div>') +
-        "</div>"
+        (t.description ? `<div>${esc(t.description)}</div>` : "") +
+        `<div class="lx-wmcp-k">takes ${args || "no arguments"}</div></div>`
       );
     })
     .join("");
@@ -529,13 +445,7 @@ export function lensStructured(ctx: LensPanelsContext): string {
   if (s.jsonld && s.jsonld.length) {
     const blocks = s.jsonld
       .map((b: any) => {
-        if (b.valid) {
-          const types =
-            b.types && b.types.length
-              ? '<div class="lx-tags">' + b.types.map((t: string) => '<span class="lx-tag">' + esc(t) + "</span>").join("") + "</div>"
-              : "";
-          return types + pre(b.json, true);
-        }
+        if (b.valid) return (b.types && b.types.length ? tags(b.types) : "") + pre(b.json, true);
         return '<div class="lx-badge warn">invalid JSON</div> ' + esc(b.error) + pre(b.raw, true);
       })
       .join('<div style="height:8px"></div>');
@@ -554,23 +464,23 @@ export function lensStructured(ctx: LensPanelsContext): string {
     );
   }
 
-  out += section(
+  // Both put types and properties on ordinary tags, so both are drawn as the types, then the first 40 properties.
+  const inline = (title: string, caption: string, types: string[], props: string[]) =>
+    section(
+      title,
+      types.length ? { text: types.length + " types" } : { text: "absent", kind: "off" },
+      caption,
+      types.length || props.length
+        ? tags(types) + (props.length ? '<div style="height:5px"></div>' + tags(props.slice(0, 40)) : "")
+        : '<div class="lx-none">none</div>',
+    );
+  out += inline(
     "Microdata",
-    s.microdata && s.microdata.itemtypes.length ? { text: s.microdata.itemtypes.length + " types" } : { text: "absent", kind: "off" },
     "HTML microdata, 2009 W3C. Schema.org expressed inline as itemscope/itemprop attributes.",
-    s.microdata && (s.microdata.itemtypes.length || s.microdata.props.length)
-      ? tags(s.microdata.itemtypes) + (s.microdata.props.length ? '<div style="height:5px"></div>' + tags(s.microdata.props.slice(0, 40)) : "")
-      : '<div class="lx-none">none</div>',
+    s.microdata?.itemtypes ?? [],
+    s.microdata?.props ?? [],
   );
-
-  out += section(
-    "RDFa",
-    s.rdfa && s.rdfa.typeof.length ? { text: s.rdfa.typeof.length + " types" } : { text: "absent", kind: "off" },
-    "RDFa, 2008 W3C. The semantic-web vision of embedding RDF triples in any tag.",
-    s.rdfa && (s.rdfa.typeof.length || s.rdfa.properties.length)
-      ? tags(s.rdfa.typeof) + (s.rdfa.properties.length ? '<div style="height:5px"></div>' + tags(s.rdfa.properties.slice(0, 40)) : "")
-      : '<div class="lx-none">none</div>',
-  );
+  out += inline("RDFa", "RDFa, 2008 W3C. The semantic-web vision of embedding RDF triples in any tag.", s.rdfa?.typeof ?? [], s.rdfa?.properties ?? []);
 
   out += section(
     "Microformats",
@@ -595,21 +505,9 @@ function econSection(ctx: LensPanelsContext): string {
     const usd = (t.tokens / 1e6) * rate.usdPerMtok;
     const mult = t !== base && t.tokens > 0 ? Math.round(base.tokens / t.tokens) : 0;
     rows +=
-      "<tr><td>" +
-      esc(t.label) +
-      '<br><span class="who">' +
-      esc(t.note) +
-      '</span></td><td class="num">' +
-      bytes(t.chars) +
-      '</td><td class="num">' +
-      fmtTok(t.tokens) +
-      '</td><td class="num">' +
-      fmtUsd(usd) +
-      '</td><td class="num">' +
-      fmtUsd(usd * 1000) +
-      "</td><td>" +
-      (mult > 1 ? '<span class="lx-mult">&times;' + mult + " cheaper</span>" : "") +
-      "</td></tr>";
+      `<tr><td>${esc(t.label)}<br><span class="who">${esc(t.note)}</span></td>` +
+      `<td class="num">${bytes(t.chars)}</td><td class="num">${fmtTok(t.tokens)}</td><td class="num">${fmtUsd(usd)}</td><td class="num">${fmtUsd(usd * 1000)}</td>` +
+      `<td>${mult > 1 ? `<span class="lx-mult">&times;${mult} cheaper</span>` : ""}</td></tr>`;
   });
   let summary = "";
   if (c.tiers.length > 1) {
@@ -619,15 +517,10 @@ function econSection(ctx: LensPanelsContext): string {
     summary =
       '<div class="lx-cap" style="margin-top:6px">' +
       (multAll > 1
-        ? "A naive read pays &times;" +
-          multAll +
-          " what the " +
-          esc(cheapest.label) +
-          " costs. The semantic web asked publishers to do this work up front; models just pay the difference on every read. "
+        ? `A naive read pays &times;${multAll} what the ${esc(cheapest.label)} costs. ` +
+          "The semantic web asked publishers to do this work up front; models just pay the difference on every read. "
         : "") +
-      "1,000 naive reads of this page &asymp; <b>" +
-      per1k +
-      '</b> of inference; the publisher collects $0.00 (<a href="/ledger">the ledger</a>).</div>';
+      `1,000 naive reads of this page &asymp; <b>${per1k}</b> of inference; the publisher collects $0.00 (<a href="/ledger">the ledger</a>).</div>`;
   }
   const others = (c.rates || [])
     .slice(1)
@@ -636,17 +529,7 @@ function econSection(ctx: LensPanelsContext): string {
   return section(
     "Context economics",
     { text: "~" + fmtTok(base.tokens) + " tok" },
-    "What reading this page costs a machine. Priced at " +
-      rate.model +
-      " input, $" +
-      rate.usdPerMtok +
-      "/Mtok (" +
-      others +
-      ", checked " +
-      (c.checked || "") +
-      "); tokens are " +
-      c.tokenizer +
-      ".",
+    `What reading this page costs a machine. Priced at ${rate.model} input, $${rate.usdPerMtok}/Mtok (${others}, checked ${c.checked || ""}); tokens are ${c.tokenizer}.`,
     '<table class="lx-bots">' + rows + "</table>" + summary,
   );
 }
@@ -736,17 +619,8 @@ export function lensTerms(ctx: LensPanelsContext): string {
       why2 = "no group matches, so allowed by default";
     }
     rows +=
-      '<tr><td class="ua">' +
-      esc(b.ua) +
-      "</td><td>" +
-      esc(b.owner) +
-      '<br><span class="who">' +
-      esc(b.note) +
-      "</span></td><td>" +
-      badgeHtml +
-      '</td><td class="rule">' +
-      esc(why2) +
-      "</td></tr>";
+      `<tr><td class="ua">${esc(b.ua)}</td><td>${esc(b.owner)}<br><span class="who">${esc(b.note)}</span></td>` +
+      `<td>${badgeHtml}</td><td class="rule">${esc(why2)}</td></tr>`;
   });
   const sbBadge = t.robotsUnknown
     ? { text: "unknown", kind: "warn" }
@@ -773,13 +647,7 @@ export function lensTerms(ctx: LensPanelsContext): string {
             return '<span class="lx-badge ' + kind + '">' + k + "=" + esc(v || "unset") + "</span>";
           })
           .join(" ");
-        return (
-          '<div style="margin:0 0 7px"><span class="lx-tag">User-agent: ' +
-          esc(s.agents.join(", ")) +
-          '</span><div style="height:4px"></div>' +
-          chips +
-          "</div>"
-        );
+        return `<div style="margin:0 0 7px"><span class="lx-tag">User-agent: ${esc(s.agents.join(", "))}</span><div style="height:4px"></div>${chips}</div>`;
       })
       .join("");
   } else {
@@ -822,7 +690,7 @@ export function lensTerms(ctx: LensPanelsContext): string {
       ". Policy here is enforced, at least against bots that announce themselves.</div>";
   else enfInner = '<div class="lx-none">our identified fetch went through (HTTP ' + enf.status + "): no wall between the policy and the content</div>";
   enfInner +=
-    '<div class="lx-cap" style="margin-top:6px">Honesty note: this enforcement verdict reports only what happened to AadharshBot\'s own signed fetch. The Readiness lens does send six representative crawler user-agents for read-only GET sampling (to observe response differences), but Lens never impersonates a bot to defeat a wall, and the scoreboard above reports published policy, not spoofed probes.</div>';
+    '<div class="lx-cap" style="margin-top:6px">Honesty note: this enforcement verdict reports only what happened to AadharshBot\'s own signed fetch. The Readiness lens does send representative crawler user-agents for read-only GET sampling (to observe response differences), but Lens never impersonates a bot to defeat a wall, and the scoreboard above reports published policy, not spoofed probes.</div>';
   out += section(
     "Enforcement",
     { text: enf.challenged ? "challenge" : enf.blocked ? "blocked" : "none seen", kind: enf.challenged || enf.blocked ? "warn" : "off" },
@@ -866,101 +734,52 @@ function doorsSection(ctx: LensPanelsContext): string {
   const { esc, section } = kit;
   const ag = data.agent;
   if (!ag) return "";
-  let rows = "";
-  const row = (name: string, note: string, badgeText: string, kind: string, detail?: string) => {
-    rows +=
-      '<tr><td class="ua">' +
-      esc(name) +
-      "</td><td>" +
-      esc(note) +
-      '</td><td><span class="lx-badge ' +
-      kind +
-      '">' +
-      esc(badgeText) +
-      '</span></td><td class="rule">' +
-      esc(detail || "") +
-      "</td></tr>";
-  };
-  const mcp = ag.mcp || {};
-  row(
-    "/mcp",
-    "MCP endpoint (2024): tools for models, at run time",
-    mcp.verdict === "yes"
-      ? "found"
-      : mcp.verdict === "likely"
-        ? "likely"
-        : mcp.verdict === "maybe"
-          ? "maybe"
-          : mcp.verdict === "unknown"
-            ? "no answer"
-            : "absent",
-    mcp.verdict === "yes" || mcp.verdict === "likely" ? "ok" : mcp.verdict === "maybe" || mcp.verdict === "unknown" ? "warn" : "off",
-    mcp.detail,
-  );
-  const nl = ag.nlweb || {};
-  row(
-    "/ask",
-    "NLWeb (Microsoft, 2025): the site as a natural-language endpoint",
-    nl.verdict === "likely" ? "likely" : nl.verdict === "maybe" ? "NLWeb-shaped" : nl.verdict === "unknown" ? "no answer" : "absent",
-    nl.verdict === "likely" ? "ok" : nl.verdict === "maybe" || nl.verdict === "unknown" ? "warn" : "off",
-    nl.detail,
-  );
-  const wm = ag.webmcp || {};
-  row(
-    "WebMCP",
-    "in-page tools for browser agents (Chrome/W3C draft)",
-    wm.found ? (wm.kind === "bridge" ? "CDN bridge" : "markers found") : "absent",
-    wm.found ? "ok" : "off",
-    wm.kind === "bridge" ? "an injected loader proxies this origin's MCP server into the page: " + wm.marker : wm.marker,
-  );
-  const card = ag.agentCard || {};
-  row(
-    ".well-known/agent-card.json",
-    "A2A agent card: who this agent is, what it offers",
-    card.present ? "found" : card.unknown ? "no answer" : "absent",
-    card.present ? "ok" : card.unknown ? "warn" : "off",
-    card.detail || card.note,
-  );
-  const mn = ag.mdNegotiation || {};
-  row(
-    "Accept: text/markdown",
-    "content negotiation: the same URL, re-served for machines",
-    mn.supported ? "supported" : mn.error ? "no answer" : "no",
-    mn.supported ? "ok" : mn.error ? "warn" : "off",
-    mn.supported ? "content-type flips to " + mn.contentType : mn.note || (mn.contentType ? "stays " + mn.contentType : ""),
-  );
-  const oa = ag.openapi || {};
-  row(
-    "/openapi.json",
-    "OpenAPI: the build-time API contract",
-    oa.present ? "found" : oa.unknown ? "no answer" : "absent",
-    oa.present ? "ok" : oa.unknown ? "warn" : "off",
-    oa.detail || oa.note,
-  );
-  const cat = ag.apiCatalog || {};
-  row(
-    ".well-known/api-catalog",
-    "RFC 9264 linkset: a catalog of the site's APIs",
-    cat.present ? "found" : cat.unknown ? "no answer" : "absent",
-    cat.present ? "ok" : cat.unknown ? "warn" : "off",
-    cat.detail || cat.note,
-  );
-  if (ag.aiPlugin && ag.aiPlugin.present) {
-    row(".well-known/ai-plugin.json", "OpenAI plugin manifest (2023, retired): the fossil record", "found", "ok", ag.aiPlugin.detail);
-  }
-  const st = ag.strategy || {};
-  const stBadge =
-    st.verdict === "agent-native"
-      ? { text: "agent-native", kind: "ok" }
-      : st.verdict === "agent-readable"
-        ? { text: "agent-readable", kind: "" }
-        : { text: "human-only", kind: "warn" };
+  // What a probe found, as the badge's text and colour.
+  const FOUND = ["found", "ok"];
+  const NO_ANSWER = ["no answer", "warn"];
+  const ABSENT = ["absent", "off"];
+  const VERDICTS: Record<string, string[]> = { yes: FOUND, likely: ["likely", "ok"], maybe: ["maybe", "warn"], unknown: NO_ANSWER };
+  const verdict = (door: any) => VERDICTS[door.verdict] || ABSENT;
+  const file = (door: any) => (door.present ? FOUND : door.unknown ? NO_ANSWER : ABSENT);
+  const { mcp, nlweb, webmcp, agentCard, mdNegotiation: md, openapi, apiCatalog, aiPlugin, strategy } = ag;
+  const bridge = webmcp.kind === "bridge";
+  const doors: Array<[string, string, string[], string | undefined]> = [
+    ["/mcp", "MCP endpoint (2024): tools for models, at run time", verdict(mcp), mcp.detail],
+    [
+      "/ask",
+      "NLWeb (Microsoft, 2025): the site as a natural-language endpoint",
+      nlweb.verdict === "maybe" ? ["NLWeb-shaped", "warn"] : verdict(nlweb),
+      nlweb.detail,
+    ],
+    [
+      "WebMCP",
+      "in-page tools for browser agents (Chrome/W3C draft)",
+      webmcp.found ? [bridge ? "CDN bridge" : "markers found", "ok"] : ABSENT,
+      bridge ? "an injected loader proxies this origin's MCP server into the page: " + webmcp.marker : webmcp.marker,
+    ],
+    [".well-known/agent-card.json", "A2A agent card: who this agent is, what it offers", file(agentCard), agentCard.detail || agentCard.note],
+    [
+      "Accept: text/markdown",
+      "content negotiation: the same URL, re-served for machines",
+      md.supported ? ["supported", "ok"] : md.error ? NO_ANSWER : ["no", "off"],
+      md.supported ? "content-type flips to " + md.contentType : md.note || (md.contentType ? "stays " + md.contentType : ""),
+    ],
+    ["/openapi.json", "OpenAPI: the build-time API contract", file(openapi), openapi.detail || openapi.note],
+    [".well-known/api-catalog", "RFC 9264 linkset: a catalog of the site's APIs", file(apiCatalog), apiCatalog.detail || apiCatalog.note],
+  ];
+  if (aiPlugin?.present) doors.push([".well-known/ai-plugin.json", "OpenAI plugin manifest (2023, retired): the fossil record", FOUND, aiPlugin.detail]);
+  const rows = doors
+    .map(
+      ([name, note, [text, kind], detail]) =>
+        `<tr><td class="ua">${esc(name)}</td><td>${esc(note)}</td><td><span class="lx-badge ${kind}">${esc(text)}</span></td><td class="rule">${esc(detail || "")}</td></tr>`,
+    )
+    .join("");
   return section(
     "Agent doors",
-    stBadge,
+    strategyBadge(strategy),
     "Does this site publish surfaces for agents, or must they drive the human page? The semantic web's open question, asked live.",
     '<div class="lx-cap" style="margin:0 0 6px">' +
-      esc(st.note || "") +
+      esc(strategy.note) +
       '</div><table class="lx-bots"><tr><th>door</th><th>what it is</th><th>status</th><th>evidence</th></tr>' +
       rows +
       "</table>",
