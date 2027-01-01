@@ -12,7 +12,6 @@ import { documentTally, runBrowserAction } from "./lens-render.ts";
 import { LensArgsRefusal, defineLens, lensErrorText, lensSha256Hex, lensStatusPayload, policyHeaders } from "./lens-pipeline.ts";
 import { lensRecipe, lensRecipeCatalog, lensRecipeIds, lensRecipeNonce, lensRecipeReceipt, lensRecipeScript } from "./lens-recipes.ts";
 import { EXECUTION_META, executionChecks } from "./lib/agent-execution.ts";
-import type { ReadinessStatus } from "./lib/readiness-status.ts";
 import { asRecord, asText } from "./lib/parse.ts";
 import { analyzeLensDocument, lensText, lensTextPreview } from "./lens-document.ts";
 export { lensBody, lensReplaceElements, LENS_ELEMENTS, lensMarkdown, lensText } from "./lens-document.ts";
@@ -1920,14 +1919,14 @@ const LENS_READINESS_META = {
   oauthProtectedResource: { category: "discovery", label: "OAuth Protected Resource" },
   authMd: { category: "discovery", label: "Auth.md" },
   mcpServerCard: { category: "discovery", label: "MCP Server Card" },
-  a2aAgentCard: { category: "discovery", label: "A2A Agent Card", optional: true, countInScore: false },
+  a2aAgentCard: { category: "discovery", label: "A2A Agent Card", optional: true },
   agentSkills: { category: "discovery", label: "Agent Skills" },
   webMcp: { category: "discovery", label: "WebMCP" },
-  x402: { category: "commerce", label: "x402", optional: true, countInScore: false },
-  mpp: { category: "commerce", label: "MPP", optional: true, countInScore: false },
-  ucp: { category: "commerce", label: "UCP", optional: true, countInScore: false },
-  acp: { category: "commerce", label: "ACP", optional: true, countInScore: false },
-  ap2: { category: "commerce", label: "AP2", optional: true, countInScore: false },
+  x402: { category: "commerce", label: "x402", optional: true },
+  mpp: { category: "commerce", label: "MPP", optional: true },
+  ucp: { category: "commerce", label: "UCP", optional: true },
+  acp: { category: "commerce", label: "ACP", optional: true },
+  ap2: { category: "commerce", label: "AP2", optional: true },
   // The EXECUTION half, imported so the CLI check and this rubric cannot drift
   // into two different definitions of the same two questions.
   ...EXECUTION_META,
@@ -1947,20 +1946,7 @@ const LENS_READINESS_CATEGORIES = [
   { key: "execution", label: "Execution in an agent browser", countInScore: true },
 ];
 
-function lensReadinessItem(key, status: ReadinessStatus, detail, notApplicable = false): LensReadinessCheck {
-  const meta = LENS_READINESS_META[key];
-  const item: LensReadinessCheck = {
-    key,
-    category: meta.category,
-    label: meta.label,
-    status,
-    detail,
-    optional: !!meta.optional,
-    countInScore: meta.countInScore !== false && !meta.optional,
-  };
-  if (notApplicable) item.notApplicable = true;
-  return item;
-}
+type Verdict = Pick<LensReadinessCheck, "status" | "detail" | "notApplicable">;
 
 // EVERY FIELD IS OPTIONAL, which is what the body already assumed: each one is
 // read behind a truthiness guard, and `execution` is legitimately null whenever
@@ -1990,222 +1976,154 @@ export function lensReadiness({
   botViews?: any;
   execution?: any;
 }) {
-  // Keyed by check name, valued by whatever lensReadinessItem produces. Derived
-  // from the producer rather than hand-written, so adding a field there cannot
-  // leave a second copy here describing the old shape. Without it Object.values
-  // below yields unknown[] and every `item.status` read fails.
-  const items: Record<string, ReturnType<typeof lensReadinessItem>> = {};
-  const robotsParsed = robots && robots.ok ? lensParseRobots(robots.body || "") : null;
-  const robotsRules = robotsParsed && (robotsParsed ? robotsParsed.groups.length : 0) > 0;
-  // Gate the "AI bot rules" STATUS on actually-named agents. Keying it on
-  // robotsRules (= "any User-agent group exists") passed a robots.txt carrying
-  // nothing but `User-agent: *` on a check whose own fix copy says to declare
-  // explicit GPTBot/ClaudeBot/CCBot rules — this site scored that unearned pass on
-  // its own scan. The predicate already existed; it just lived in the detail string.
-  const namedAiRules = !!(
-    robotsRules && robotsParsed.groups.some((g) => g.agents.some((a) => a !== "*" && /bot|crawler|extended|spider|anthropic|openai|claude/i.test(a)))
-  );
-  const link = String((headers && headers.link) || "");
-  const usefulLinks = (link.match(/rel\s*=\s*["']?(?:sitemap|alternate|service-doc|service-desc|api-catalog)/gi) || []).length;
-  const botAuth = lensJsonVerdict(discovery && discovery.webBotAuth, (j) => Array.isArray(j.keys) && j.keys.length > 0);
-  const oauthOpen = lensJsonVerdict(
-    discovery && discovery.oauthDiscovery && discovery.oauthDiscovery.openidConfiguration,
-    (j) => !!(j.issuer || j.authorization_endpoint || j.token_endpoint),
-  );
-  const oauthServer = lensJsonVerdict(
-    discovery && discovery.oauthDiscovery && discovery.oauthDiscovery.oauthAuthorizationServer,
-    (j) => !!(j.issuer || j.token_endpoint || j.authorization_endpoint),
-  );
-  const oauthResource = lensJsonVerdict(discovery && discovery.oauthProtectedResource, (j) => !!(j.resource || j.authorization_servers || j.scopes_supported));
-  const mcpCard = lensJsonVerdict(discovery && discovery.mcpServerCard, (j) => !!(j.serverInfo || j.server || j.name || j.capabilities));
-  const skills = lensJsonVerdict(discovery && discovery.agentSkills, (j) => Array.isArray(j.skills));
-  const ucp = lensJsonVerdict(discovery && discovery.commerce && discovery.commerce.ucp, (j) => !!(j.protocol || j.version || j.services || j.capabilities));
-  const acp = lensJsonVerdict(
-    discovery && discovery.commerce && discovery.commerce.acp,
-    (j) => !!(j.protocol || j.api_base_url || j.capabilities || j.services),
-  );
-  const ap2 = lensJsonVerdict(discovery && discovery.commerce && discovery.commerce.ap2, (j) => !!(j.protocol || j.version || j.capabilities));
-  // A pass is still a pass: a keyless site that publishes OAuth anyway gets
-  // the credit. Anything else on a declared-keyless site is not applicable.
-  const keyless = lensKeylessDeclaration(openapi);
-  const authorityItem = (key, status: ReadinessStatus, detail) =>
-    keyless && status !== "pass" ? lensReadinessItem(key, "neutral", "not applicable: " + keyless, true) : lensReadinessItem(key, status, detail);
+  const pass = (detail: string): Verdict => ({ status: "pass", detail });
+  const fail = (detail: string): Verdict => ({ status: "fail", detail });
+  const unknown = (detail: string): Verdict => ({ status: "unknown", detail });
+  const ifObserved = (observed: boolean, detail: string): Verdict =>
+    observed ? pass(detail) : { status: "neutral", detail: "not observed (optional; not scored)" };
 
-  items.robotsTxt = lensReadinessItem(
-    "robotsTxt",
-    robots && robots.ok ? "pass" : robots && (robots.status === 404 || robots.status === 410) ? "fail" : "unknown",
-    robots && robots.ok
-      ? "valid response with " + (robotsParsed ? robotsParsed.groups.length : 0) + " User-agent group(s)"
-      : "robots.txt did not return a readable 200",
-  );
+  // Null when robots.txt couldn't be read, which is a different answer from no groups.
+  const groups = robots?.ok ? lensParseRobots(robots.body || "").groups : null;
+  // Gate the "AI bot rules" STATUS on actually-named agents. Keying it on
+  // "any User-agent group exists" passed a robots.txt carrying nothing but
+  // `User-agent: *` on a check whose own fix copy says to declare explicit
+  // GPTBot/ClaudeBot/CCBot rules, and this site scored that unearned pass on its
+  // own scan.
+  const namesAiBot = groups?.some((g) => g.agents.some((a) => a !== "*" && /bot|crawler|extended|spider|anthropic|openai|claude/i.test(a)));
+  const usefulLinks = String(headers?.link || "").match(/rel\s*=\s*["']?(?:sitemap|alternate|service-doc|service-desc|api-catalog)/gi)?.length;
+  const signals = terms?.signals?.length;
+  const { dnsAid, oauthDiscovery, authMd, commerce } = discovery ?? {};
+  const { mdNegotiation, apiCatalog, agentCard, webmcp } = agent ?? {};
+
   // Two probes, best-of: the conventional /sitemap.xml and whatever robots.txt
   // DECLARED, which is the authoritative location and often a different path.
   // Each is validated rather than trusted for answering 200 — see
   // lensSitemapVerdict for why a bare `ok` was manufacturing passes.
-  const sitemapCandidates = [
-    { probe: sitemap, verdict: lensSitemapVerdict(sitemap), declared: false },
-    { probe: sitemapDeclared, verdict: lensSitemapVerdict(sitemapDeclared), declared: true },
-  ].filter((c) => c.probe);
-  const sitemapHit = sitemapCandidates.find((c) => c.verdict.valid);
-  const sitemapCompressed = sitemapCandidates.find((c) => c.verdict.compressed);
-  const sitemapAnswered = sitemapCandidates.some((c) => c.probe.ok || c.probe.status === 404 || c.probe.status === 410);
-  items.sitemap = lensReadinessItem(
-    "sitemap",
-    sitemapHit ? "pass" : sitemapCompressed || !sitemapAnswered ? "unknown" : "fail",
-    sitemapHit
-      ? "sitemap answered with " +
-          sitemapHit.verdict.entries +
-          " URL entr" +
-          (sitemapHit.verdict.entries === 1 ? "y" : "ies") +
-          (sitemapHit.declared ? " (at the location robots.txt declares)" : "")
-      : sitemapCompressed
-        ? sitemapCompressed.verdict.reason
-        : sitemapCandidates.length
-          ? sitemapCandidates[sitemapCandidates.length - 1].verdict.reason
-          : "sitemap.xml was not found or did not answer",
-  );
-  items.linkHeaders = lensReadinessItem(
-    "linkHeaders",
-    usefulLinks ? "pass" : "fail",
-    usefulLinks ? usefulLinks + " agent-useful Link relation(s)" : "no agent-useful Link relations on the fetched response",
-  );
-  items.dnsAid = lensReadinessItem(
-    "dnsAid",
-    discovery && discovery.dnsAid && discovery.dnsAid.ok ? (discovery.dnsAid.found ? "pass" : "fail") : "unknown",
-    discovery && discovery.dnsAid && discovery.dnsAid.found ? "DNS-AID record found" : "no DNS-AID record found at the checked discovery names",
-  );
-  // A probe that never ran cannot be a "fail". lensProbeMdNego sets `note` ONLY when
-  // it produced no real answer ("probe failed", or "not probed (non-HTML target)");
-  // a genuine negative carries contentType/status and no note. Keying on the exact
-  // string "probe failed" let the not-probed case fall through to fail and then
-  // assert "Accept: text/markdown stayed non-markdown" about a request never sent —
-  // the same fabrication the agent-doors tier already refuses to make.
-  const mdNego = (agent && agent.mdNegotiation) || null;
-  items.markdownNegotiation = lensReadinessItem(
-    "markdownNegotiation",
-    mdNego && mdNego.supported ? "pass" : mdNego && mdNego.note ? "unknown" : "fail",
-    mdNego && mdNego.supported ? "same URL returned text/markdown" : mdNego && mdNego.note ? mdNego.note : "Accept: text/markdown stayed non-markdown",
-  );
-  items.robotsTxtAiRules = lensReadinessItem(
-    "robotsTxtAiRules",
-    robots && robots.ok ? (namedAiRules ? "pass" : "fail") : "unknown",
-    namedAiRules
-      ? "named AI bot rules found"
-      : robotsRules
-        ? "wildcard rules apply to crawlers, no AI crawler is named"
-        : "robots policy could not be evaluated",
-  );
-  items.contentSignals = lensReadinessItem(
-    "contentSignals",
-    terms && terms.robotsUnknown ? "unknown" : terms && terms.signals && terms.signals.length ? "pass" : "fail",
-    terms && terms.signals && terms.signals.length ? terms.signals.length + " Content-Signal directive(s)" : "no Content-Signal directive found",
-  );
-  items.webBotAuth = lensReadinessItem("webBotAuth", botAuth.status, botAuth.detail);
-  items.apiCatalog = lensReadinessItem(
-    "apiCatalog",
-    agent && agent.apiCatalog && agent.apiCatalog.present ? "pass" : agent && agent.apiCatalog && agent.apiCatalog.unknown ? "unknown" : "fail",
-    agent && agent.apiCatalog && agent.apiCatalog.present ? agent.apiCatalog.detail : "no valid API Catalog linkset",
-  );
-  items.oauthDiscovery = authorityItem(
-    "oauthDiscovery",
-    oauthOpen.status === "pass" || oauthServer.status === "pass"
-      ? "pass"
-      : oauthOpen.status === "unknown" || oauthServer.status === "unknown"
-        ? "unknown"
-        : "fail",
-    oauthOpen.status === "pass" || oauthServer.status === "pass" ? "OAuth or OIDC discovery metadata found" : "no valid OAuth/OIDC discovery document",
-  );
-  items.oauthProtectedResource = authorityItem("oauthProtectedResource", oauthResource.status, oauthResource.detail);
-  items.authMd = authorityItem(
-    "authMd",
-    discovery && discovery.authMd && discovery.authMd.ok && String(discovery.authMd.body || "").trim()
-      ? "pass"
-      : discovery && discovery.authMd && discovery.authMd.error
-        ? "unknown"
-        : "fail",
-    discovery && discovery.authMd && discovery.authMd.ok ? "auth.md answered" : "no auth.md registration guide",
-  );
-  items.mcpServerCard = lensReadinessItem("mcpServerCard", mcpCard.status, mcpCard.detail);
-  // Same unknown arm as apiCatalog above. lensJsonDoor has always marked an
-  // unanswered agent-card probe `unknown`, and this check read only `present`,
-  // so a refused probe was graded as a site with no card.
-  items.a2aAgentCard = lensReadinessItem(
-    "a2aAgentCard",
-    agent && agent.agentCard && agent.agentCard.present ? "pass" : agent && agent.agentCard && agent.agentCard.unknown ? "unknown" : "fail",
-    agent && agent.agentCard && agent.agentCard.present
-      ? agent.agentCard.detail
-      : agent && agent.agentCard && agent.agentCard.unknown
-        ? "the agent card probe did not answer"
-        : "no valid A2A Agent Card",
-  );
-  items.agentSkills = lensReadinessItem("agentSkills", skills.status, skills.detail);
-  items.webMcp = lensReadinessItem(
-    "webMcp",
-    agent && agent.webmcp && agent.webmcp.found ? "pass" : "fail",
-    agent && agent.webmcp && agent.webmcp.found
-      ? agent.webmcp.kind === "bridge"
-        ? "a CDN-injected bridge loads this origin's MCP tools into the page"
-        : "modelContext call sites in the page"
-      : "no WebMCP marker found in the fetched HTML",
-  );
-  items.x402 = lensReadinessItem(
-    "x402",
-    terms && terms.paid && terms.paid.http402 ? "pass" : "neutral",
-    terms && terms.paid && terms.paid.http402 ? "HTTP 402 payment requirement observed" : "not observed (optional; not scored)",
-  );
-  const openapiText = openapi && openapi.ok ? String(openapi.body || "") : "";
-  items.mpp = lensReadinessItem(
-    "mpp",
-    /x-payment-info|mpp/i.test(openapiText) ? "pass" : "neutral",
-    /x-payment-info|mpp/i.test(openapiText) ? "payment metadata found in OpenAPI" : "not observed (optional; not scored)",
-  );
-  items.ucp = lensReadinessItem(
-    "ucp",
-    ucp.status === "pass" ? "pass" : "neutral",
-    ucp.status === "pass" ? "UCP-shaped discovery metadata found" : "not observed (optional; not scored)",
-  );
-  items.acp = lensReadinessItem(
-    "acp",
-    acp.status === "pass" ? "pass" : "neutral",
-    acp.status === "pass" ? "ACP-shaped discovery metadata found" : "not observed (optional; not scored)",
-  );
-  items.ap2 = lensReadinessItem(
-    "ap2",
-    ap2.status === "pass" ? "pass" : "neutral",
-    ap2.status === "pass" ? "AP2-shaped discovery metadata found" : "not observed (optional; not scored)",
-  );
+  const sitemaps = [
+    { probe: sitemap, where: "" },
+    { probe: sitemapDeclared, where: " (at the location robots.txt declares)" },
+  ]
+    .filter(({ probe }) => probe)
+    .map(({ probe, where }) => ({ ...lensSitemapVerdict(probe), where, answered: probe.ok || probe.status === 404 || probe.status === 410 }));
+  const sitemapHit = sitemaps.find((s) => s.valid);
+  const sitemapCompressed = sitemaps.find((s) => s.compressed);
 
-  // Execution rides whatever agent-browser evidence this scan happens to hold.
-  // With none, both come back `neutral`: shown in the grid, excluded from the
-  // score. That is deliberate and is the opposite of how `unknown` is treated
-  // above. An unknown DECLARED check means we asked and the site did not
-  // answer, which is the site's fact. An unmeasured execution check means our
-  // browser budget was spent, which is OURS, and docking a stranger's score for
-  // our rate limit would make the number dishonest.
-  const exec = executionChecks(execution);
-  items.agentScripts = lensReadinessItem("agentScripts", exec.agentScripts.status, exec.agentScripts.detail);
-  items.agentMedia = lensReadinessItem("agentMedia", exec.agentMedia.status, exec.agentMedia.detail);
+  const oauth = new Set(
+    [oauthDiscovery?.openidConfiguration, oauthDiscovery?.oauthAuthorizationServer].map(
+      (probe) => lensJsonVerdict(probe, (j) => j.issuer || j.authorization_endpoint || j.token_endpoint).status,
+    ),
+  );
+  // A pass is still a pass: a keyless site that publishes OAuth anyway gets
+  // the credit. Anything else on a declared-keyless site is not applicable.
+  const keyless = lensKeylessDeclaration(openapi);
+  const authority = (verdict: Verdict): Verdict =>
+    keyless && verdict.status !== "pass" ? { status: "neutral", detail: "not applicable: " + keyless, notApplicable: true } : verdict;
+  const commerceDoor = (name: string, probe, fields: string[]) =>
+    ifObserved(lensJsonVerdict(probe, (j) => fields.some((field) => j[field])).status === "pass", name + "-shaped discovery metadata found");
 
-  const categories = LENS_READINESS_CATEGORIES.map((category) => {
-    const values = Object.values(items).filter((item) => item.category === category.key && item.countInScore && item.status !== "neutral");
-    const passed = values.filter((item) => item.status === "pass").length;
-    return {
-      key: category.key,
-      label: category.label,
-      score: values.length ? Math.round((passed / values.length) * 100) : 0,
-      passed,
-      total: values.length,
-      checkCount: Object.values(items).filter((item) => item.category === category.key).length,
-      countInScore: category.countInScore,
+  const verdicts: Record<string, Verdict> = {
+    robotsTxt: groups
+      ? pass(`valid response with ${groups.length} User-agent group(s)`)
+      : { status: robots?.status === 404 || robots?.status === 410 ? "fail" : "unknown", detail: "robots.txt did not return a readable 200" },
+    sitemap: sitemapHit
+      ? pass(`sitemap answered with ${sitemapHit.entries} URL entr${sitemapHit.entries === 1 ? "y" : "ies"}${sitemapHit.where}`)
+      : {
+          status: sitemapCompressed || !sitemaps.some((s) => s.answered) ? "unknown" : "fail",
+          detail: (sitemapCompressed ?? sitemaps.at(-1))?.reason ?? "sitemap.xml was not found or did not answer",
+        },
+    linkHeaders: usefulLinks ? pass(usefulLinks + " agent-useful Link relation(s)") : fail("no agent-useful Link relations on the fetched response"),
+    dnsAid: dnsAid?.found
+      ? pass("DNS-AID record found")
+      : { status: dnsAid?.ok ? "fail" : "unknown", detail: "no DNS-AID record found at the checked discovery names" },
+    // A probe that never ran cannot be a "fail". lensProbeMdNego sets `note` ONLY when
+    // it produced no real answer ("probe failed", or "not probed (non-HTML target)");
+    // a genuine negative carries contentType/status and no note. Keying on the exact
+    // string "probe failed" let the not-probed case fall through to fail and then
+    // assert "Accept: text/markdown stayed non-markdown" about a request never sent —
+    // the same fabrication the agent-doors tier already refuses to make.
+    markdownNegotiation: mdNegotiation?.supported
+      ? pass("same URL returned text/markdown")
+      : mdNegotiation?.note
+        ? unknown(mdNegotiation.note)
+        : fail("Accept: text/markdown stayed non-markdown"),
+    robotsTxtAiRules: namesAiBot
+      ? pass("named AI bot rules found")
+      : groups?.length
+        ? fail("wildcard rules apply to crawlers, no AI crawler is named")
+        : { status: groups ? "fail" : "unknown", detail: "robots policy could not be evaluated" },
+    contentSignals: signals
+      ? pass(signals + " Content-Signal directive(s)")
+      : { status: terms?.robotsUnknown ? "unknown" : "fail", detail: "no Content-Signal directive found" },
+    webBotAuth: lensJsonVerdict(discovery?.webBotAuth, (j) => Array.isArray(j.keys) && j.keys.length > 0),
+    apiCatalog: apiCatalog?.present ? pass(apiCatalog.detail) : { status: apiCatalog?.unknown ? "unknown" : "fail", detail: "no valid API Catalog linkset" },
+    oauthDiscovery: authority(
+      oauth.has("pass")
+        ? pass("OAuth or OIDC discovery metadata found")
+        : { status: oauth.has("unknown") ? "unknown" : "fail", detail: "no valid OAuth/OIDC discovery document" },
+    ),
+    oauthProtectedResource: authority(lensJsonVerdict(discovery?.oauthProtectedResource, (j) => j.resource || j.authorization_servers || j.scopes_supported)),
+    authMd: authority(
+      authMd?.ok
+        ? { status: String(authMd.body || "").trim() ? "pass" : authMd.error ? "unknown" : "fail", detail: "auth.md answered" }
+        : { status: authMd?.error ? "unknown" : "fail", detail: "no auth.md registration guide" },
+    ),
+    mcpServerCard: lensJsonVerdict(discovery?.mcpServerCard, (j) => j.serverInfo || j.server || j.name || j.capabilities),
+    a2aAgentCard: agentCard?.present
+      ? pass(agentCard.detail)
+      : agentCard?.unknown
+        ? unknown("the agent card probe did not answer")
+        : fail("no valid A2A Agent Card"),
+    agentSkills: lensJsonVerdict(discovery?.agentSkills, (j) => Array.isArray(j.skills)),
+    webMcp: webmcp?.found
+      ? pass(webmcp.kind === "bridge" ? "a CDN-injected bridge loads this origin's MCP tools into the page" : "modelContext call sites in the page")
+      : fail("no WebMCP marker found in the fetched HTML"),
+    x402: ifObserved(terms?.paid?.http402, "HTTP 402 payment requirement observed"),
+    mpp: ifObserved(openapi?.ok && /x-payment-info|mpp/i.test(openapi.body || ""), "payment metadata found in OpenAPI"),
+    ucp: commerceDoor("UCP", commerce?.ucp, ["protocol", "version", "services", "capabilities"]),
+    acp: commerceDoor("ACP", commerce?.acp, ["protocol", "api_base_url", "capabilities", "services"]),
+    ap2: commerceDoor("AP2", commerce?.ap2, ["protocol", "version", "capabilities"]),
+    // Execution rides whatever agent-browser evidence this scan happens to hold.
+    // With none, both come back `neutral`: shown in the grid, excluded from the
+    // score. That is deliberate and is the opposite of how `unknown` is treated
+    // above. An unknown DECLARED check means we asked and the site did not
+    // answer, which is the site's fact. An unmeasured execution check means our
+    // browser budget was spent, which is OURS, and docking a stranger's score for
+    // our rate limit would make the number dishonest.
+    ...executionChecks(execution),
+  } satisfies Record<keyof typeof LENS_READINESS_META, Verdict>;
+  const items: Record<string, LensReadinessCheck> = {};
+  for (const [key, meta] of Object.entries<{ category: string; label: string; optional?: boolean }>(LENS_READINESS_META)) {
+    const { status, detail, notApplicable } = verdicts[key];
+    const optional = !!meta.optional;
+    items[key] = {
+      key,
+      category: meta.category,
+      label: meta.label,
+      status,
+      detail,
+      optional,
+      countInScore: !optional,
+      ...(notApplicable && { notApplicable }),
     };
-  });
-  const counted = Object.values(items).filter((item) => item.countInScore && item.status !== "neutral");
-  const passed = counted.filter((item) => item.status === "pass").length;
-  const overall = counted.length ? Math.round((passed / counted.length) * 100) : 0;
-  const actionSurface = !!(agent && agent.strategy && agent.strategy.action && agent.strategy.action.length);
-  const strongPublishing = items.markdownNegotiation.status === "pass" && items.contentSignals.status === "pass" && items.linkHeaders.status === "pass";
-  const baseline = items.robotsTxt.status === "pass" || items.sitemap.status === "pass";
-  const ladder = actionSurface ? 5 : strongPublishing ? 3 : baseline ? 1 : 0;
+  }
+
+  const checks = Object.values(items);
+  const counted = checks.filter((item) => item.countInScore && item.status !== "neutral");
+  const share = (list: LensReadinessCheck[]) => {
+    const passed = list.filter((item) => item.status === "pass").length;
+    return { score: list.length ? Math.round((passed / list.length) * 100) : 0, passed, total: list.length };
+  };
+  const categories = LENS_READINESS_CATEGORIES.map(({ key, label, countInScore }) => ({
+    key,
+    label,
+    ...share(counted.filter((item) => item.category === key)),
+    checkCount: checks.filter((item) => item.category === key).length,
+    countInScore,
+  }));
+  const { score: overall, passed } = share(counted);
+  const passes = (key: keyof typeof LENS_READINESS_META) => verdicts[key].status === "pass";
+  const strongPublishing = passes("markdownNegotiation") && passes("contentSignals") && passes("linkHeaders");
+  const ladder = agent?.strategy?.action?.length ? 5 : strongPublishing ? 3 : passes("robotsTxt") || passes("sitemap") ? 1 : 0;
   // The ladder reads ONE signal per rung, and the score reads twenty. Left
   // alone the two contradict each other in public: github.com scored 13/100 and
   // was labelled Agent-Native, walmart.com 27/100 and the same, because a
@@ -2232,7 +2150,7 @@ export function lensReadiness({
   // ship the label with each action: LENS_READINESS_META already owns it, so the
   // client should render it off the envelope rather than keep a second copy that
   // silently wins and drifts when a label is renamed here.
-  const nextActions = Object.values(items)
+  const nextActions = checks
     .filter((item) => item.status === "fail" && item.countInScore)
     .slice(0, 5)
     .map((item) => ({ key: item.key, label: item.label }));
