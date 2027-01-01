@@ -74,7 +74,7 @@ export async function cf(args: string[], { maxBuffer = 64 * 1024 * 1024 } = {}) 
       maxBuffer,
     }));
   } catch (e: any) {
-    // stderr's first real lines, colour codes off.
+    // stderr's first real lines.
     const said = cliErrorLines(e).join("\n    ");
     throw new Error(`cf ${args.slice(0, 3).join(" ")} failed:\n    ${said}`, { cause: e });
   }

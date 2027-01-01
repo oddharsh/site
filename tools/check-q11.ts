@@ -42,13 +42,9 @@
 // is not byte-identical is still counted and named, because a re-encode
 // somewhere is worth seeing.
 //
-// AGAINST A LOCAL WORKER, PASS `--accept-encoding br`. wrangler's harness puts
-// miniflare's asset layer in front of the Worker, and offered the browser's
-// `gzip, deflate, br, zstd` it re-encodes every compressible response to gzip,
-// including ones the Worker already sent as br: measured 2026-09-26, 464 of 522
-// twins arrived as gzip that way, and all 522 arrived as the twin's exact bytes
-// with `br` alone. Production passes origin brotli through, which is the claim
-// the default header is here to test, so the default stays the browser's.
+// THE HEADER IS A BROWSER'S. Production passes origin brotli through, which is
+// the claim it's here to test. A local Worker re-encodes nothing, so all 463
+// twins arrived as the twin's exact bytes there on 2026-12-31.
 //
 // Raw bytes come through node:http(s), never fetch: undici and bun's fetch both
 // decode br on the way in, which hides the one thing this measures. Both
@@ -150,14 +146,14 @@ export const atQ11 = (v: Verdict) => v.verdict === "q11" || v.verdict === "q11-s
 
 type Got = { status: number; encoding: string | null; body: Buffer };
 
-function get(base: string, path: string, acceptEncoding: string): Promise<Got> {
+function get(base: string, path: string): Promise<Got> {
   const url = new URL(path, base);
   const request = url.protocol === "http:" ? httpRequest : httpsRequest;
   return new Promise((resolve, reject) => {
     const req = request(
       url,
       {
-        headers: { "accept-encoding": acceptEncoding, accept: "*/*", "user-agent": "aadhar.sh q11:check" },
+        headers: { "accept-encoding": BROWSER_ACCEPT_ENCODING, accept: "*/*", "user-agent": "aadhar.sh q11:check" },
         timeout: 20_000,
       },
       (res) => {
@@ -184,11 +180,9 @@ async function main() {
     options: {
       url: { type: "string", default: "https://aadhar.sh" },
       concurrency: { type: "string", default: "8" },
-      "accept-encoding": { type: "string", default: BROWSER_ACCEPT_ENCODING },
     },
   });
   const base = values.url.replace(/\/$/, "");
-  const ae = values["accept-encoding"];
   const concurrency = Math.max(1, Number(values.concurrency) || 8);
 
   if (!existsSync(BUILT)) {
@@ -211,7 +205,7 @@ async function main() {
 
   let live: Got;
   try {
-    live = await get(base, LIVE_CONTROL, ae);
+    live = await get(base, LIVE_CONTROL);
   } catch (e) {
     console.log(`CONTROL live: ${LIVE_CONTROL} unreachable at ${base} (${e instanceof Error ? e.message : e})`);
     process.exit(2);
@@ -234,7 +228,7 @@ async function main() {
         const path = urlForTwin(rel);
         const row: Row = { rel, path, kind: kindOfTwin(rel), status: 0 };
         try {
-          const got = await get(base, path, ae);
+          const got = await get(base, path);
           row.status = got.status;
           if (got.status === 200) row.v = classify(got.encoding, got.body);
         } catch (e) {
@@ -256,7 +250,7 @@ async function main() {
   const absent = rows.filter((r) => r.status === 404);
   const other = rows.filter((r) => !r.v && r.status !== 404);
 
-  console.log(`\n${base}, Accept-Encoding: ${ae}`);
+  console.log(`\n${base}, Accept-Encoding: ${BROWSER_ACCEPT_ENCODING}`);
   for (const kind of ["shell", "page", "text"]) {
     const of = served.filter((r) => r.kind === kind);
     const ok = of.filter((r) => atQ11(r.v));
