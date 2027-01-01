@@ -48,54 +48,14 @@ function pct(rawWords, renWords) {
   if (!renWords) return null; // absent, never 0%
   return Math.min(100, Math.round((rawWords / renWords) * 100));
 }
-function structural(tally, a) {
-  var rows: any[] = [];
-  if (tally.jsonld != null) rows.push([tally.jsonld, "JSON-LD block"]);
-  if (tally.headings != null) rows.push([tally.headings, "heading"]);
-  if (tally.links != null) rows.push([tally.links, "link"]);
-  return rows
-    .map((r) => {
-      return r[0] + " " + r[1] + (r[0] === 1 ? "" : "s");
-    })
-    .join(" &middot; ");
-}
 function deltaStrip(snapshot, data) {
   var a = data && data.anatomy;
   if (!a || a.rawBytes == null) return "";
-  var renBytes = (snapshot.content || "").length;
   var rawWords = a.wordCount || 0;
+  // The server counts the tally from the FULL rendered body before truncating
+  // the `content` field, so a capped snapshot still yields honest word counts.
   var tally = snapshot.tally;
-
-  // A snapshot can arrive without a `tally`: one cached before the server
-  // started counting, or one cached under the old `shape` key before that
-  // rename. Both drain on the 6h TTL. Fall back to parsing the delivered
-  // body, which is what this did for its whole life, and keep the truncation
-  // bail with it, because a capped DOM compared against a full HTTP body
-  // produced confident nonsense (stripe: "1874 -> 139 words" off a 120KB slice).
-  if (!tally) {
-    if (snapshot.contentTruncated) {
-      return (
-        '<div class="lx-browser-delta"><b>HTTP vs rendered:</b> ' +
-        esc(bytes(a.rawBytes)) +
-        " &rarr; &ge;" +
-        esc(bytes(renBytes)) +
-        " (the rendered body hit the capture cap). A word-level comparison needs the full body, so Lens leaves it uncounted.</div>"
-      );
-    }
-    tally = {
-      words: (snapshot.content || "")
-        .replace(/<(script|style|noscript|template|svg)[\s\S]*?<\/\1>/gi, " ")
-        .replace(/<[^>]+>/g, " ")
-        .split(/\s+/)
-        .filter(Boolean).length,
-    };
-  }
-
-  // The cap no longer silences the comparison. The server counts the tally
-  // from the FULL rendered body before truncating the `content` field, so a
-  // capped snapshot still yields honest word counts — which is exactly the
-  // case the old bail existed to refuse.
-  var renWords = tally.words || 0;
+  var renWords = tally.words;
   var share = pct(rawWords, renWords);
   var headline;
   if (share === null) {
@@ -109,21 +69,25 @@ function deltaStrip(snapshot, data) {
       "A crawler that doesn't run JavaScript sees <b>" + share + "%</b> of this page: " + rawWords + " of the " + renWords + " words a browser ends up with.";
   }
 
-  var extra = structural(tally, a);
+  var structure = [
+    [tally.jsonld, "JSON-LD block"],
+    [tally.headings, "heading"],
+    [tally.links, "link"],
+  ].map(([n, noun]) => n + " " + noun + (n === 1 ? "" : "s"));
   return (
     '<div class="lx-browser-delta"><b>HTTP vs rendered:</b> ' +
     headline +
     '<div class="lx-cap">' +
     esc(bytes(a.rawBytes)) +
     " &rarr; " +
-    esc(bytes(renBytes)) +
+    esc(bytes((snapshot.content || "").length)) +
     (snapshot.contentTruncated ? "+" : "") +
     " &middot; " +
     rawWords +
     " &rarr; " +
     renWords +
-    " words" +
-    (extra ? " &middot; after render: " + extra : "") +
+    " words &middot; after render: " +
+    structure.join(" &middot; ") +
     (snapshot.engine ? " &middot; engine: " + esc(snapshot.engine) : "") +
     "</div></div>"
   );
@@ -140,10 +104,6 @@ var RECIPES = [
   { id: "consent", label: "Remove the consent overlay", claim: "Removes large fixed overlays worded like a consent or newsletter wall. Presses nothing." },
 ];
 
-// Rendered only alongside a plain snapshot, because that snapshot IS the
-// before. Running a recipe first would spend a render to produce an after with
-// nothing to measure it against, so the control simply does not exist yet
-// rather than sitting there disabled.
 // What the recipe actually did, said plainly. Every branch here is a real
 // observation and none of them is a failure, which is why none of them is
 // styled or worded as one.
@@ -168,14 +128,14 @@ function interactionStrip(after, before, data) {
   } else {
     var n = it.acted,
       noun = n + " element" + (n === 1 ? "" : "s");
-    var aw = (after.tally && after.tally.words) || 0;
+    var aw = after.tally.words;
     // The client's own plain snapshot wins over the server's `it.before`, and
     // that order is deliberate rather than accidental. Both are the same
     // documentTally() of the same URL, but the server's copy came from a KV
     // read that can miss (eventual consistency, or a plain run that was never
     // cached) while the pane is still holding the real thing in memory. So
     // beforeSource can honestly say "none" while a delta is still shown.
-    var bw = before && before.tally ? before.tally.words : it.before ? it.before.words : null;
+    var bw = before ? before.tally.words : it.before ? it.before.words : null;
     if (bw == null) {
       head = "<b>" + noun + "</b> changed. Lens has no plain snapshot to measure this against, so it is not claiming a delta.";
     } else if (aw <= bw) {
@@ -340,16 +300,6 @@ function summary(snapshot, data) {
     );
   return out;
 }
-function wireChips(body, onRun) {
-  var nodes = body.querySelectorAll(".lx-do-chip");
-  for (var i = 0; i < nodes.length; i++) {
-    ((node) => {
-      node.addEventListener("click", () => {
-        onRun(node.getAttribute("data-do"));
-      });
-    })(nodes[i]);
-  }
-}
 function mount(body, data, snapshot, onRun, recipeSnapshot) {
   if (!data) {
     body.innerHTML = '<div class="lx-empty">Paste a URL above, then ask Browser Run to render it here.</div>';
@@ -358,7 +308,9 @@ function mount(body, data, snapshot, onRun, recipeSnapshot) {
   if (snapshot) {
     // The plain snapshot stays the body of the pane. An interaction result is
     // an ADDITION above it, so the reader never loses the baseline they are
-    // being asked to compare against.
+    // being asked to compare against. The chips need that snapshot too, because
+    // it IS the before: a recipe run first would spend a render on an after with
+    // nothing to measure it against.
     body.innerHTML =
       (recipeSnapshot ? interactionStrip(recipeSnapshot, snapshot, data) : "") +
       '<div class="lx-browser-do"><b>After interaction:</b>' +
@@ -370,7 +322,7 @@ function mount(body, data, snapshot, onRun, recipeSnapshot) {
       "</div></div>" +
       (recipeSnapshot ? beforeAfter(snapshot, recipeSnapshot) : "") +
       summary(snapshot, data);
-    wireChips(body, onRun);
+    for (const chip of body.querySelectorAll(".lx-do-chip")) chip.addEventListener("click", () => onRun(chip.getAttribute("data-do")));
     return;
   }
   body.innerHTML =
