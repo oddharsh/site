@@ -1,5 +1,5 @@
-// lens-readiness.js — the Agent-ready? tab renderer and copy-fix bindings,
-// loaded lazily by lens.js when the visitor opens the Readiness tab.
+// lens-readiness.js — the Agent-ready? tab renderer, loaded lazily by lens.js
+// when the visitor opens the Readiness tab.
 import type { LensUiKit } from "./lens-kit.js";
 
 // "Who actually reads this" — the mid-2026 consumption reality behind each
@@ -332,50 +332,4 @@ export function lensReadinessBody(ctx: LensReadinessContext): string {
       '<button class="lx-copy-all" type="button">Copy all fixes</button>' + next + checkHtml,
     )
   );
-}
-
-function copyText(text: string, button: Element | null): void {
-  const live = document.getElementById("lx-copy-status");
-  const say = (msg: string) => {
-    if (live) live.textContent = live.textContent === msg ? msg + "\u00A0" : msg;
-    if (!button) return;
-    const old = button.textContent;
-    button.textContent = msg;
-    setTimeout(() => {
-      button.textContent = old;
-    }, 1400);
-  };
-  const done = () => say("Copied");
-  if (navigator.clipboard && navigator.clipboard.writeText) void navigator.clipboard.writeText(text).then(done, () => say("Copy failed"));
-  else {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand("copy");
-      done();
-    } catch {
-      // execCommand throws where clipboard access is blocked; done() never runs, so the button keeps its label.
-    }
-    ta.remove();
-  }
-}
-
-export function bindReadinessActions(machineBody: HTMLElement, data: any): void {
-  machineBody.querySelectorAll(".lx-copy-fix").forEach((button) => {
-    button.addEventListener("click", () => {
-      copyText(button.getAttribute("data-fix") || "", button);
-    });
-  });
-  const all = machineBody.querySelector(".lx-copy-all");
-  if (all)
-    all.addEventListener("click", () => {
-      const fixes = Array.from(machineBody.querySelectorAll(".lx-readiness-check[data-status='fail']"), (row) => {
-        return "- " + row.getAttribute("data-label") + ": " + row.getAttribute("data-fix");
-      });
-      copyText("Lens readiness fixes for " + (data.finalUrl || data.url) + "\n\n" + fixes.join("\n"), all);
-    });
 }

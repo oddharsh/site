@@ -303,3 +303,68 @@ test("a failed island import stops re-requesting until the visitor picks a view 
     assert.ok(retry.includes(flag), `${flag} is cleared`);
   assert.match(lift("selectPane"), /^ {4}retryFailedIslands\(\);$/m, "picking a view or tab retries");
 });
+
+test("a copy button copies its own text, says so, and gets its name back after a second press", async () => {
+  const handler = readFileSync("./src/client/lens.ts", "utf8").match(/^ {2}function copyTextFor[\s\S]*?(?=^ {2}function lensReadiness)/m)?.[0];
+  assert.ok(handler, "the copy handler is where this test reads it");
+  class Element {
+    className: string;
+    textContent: string;
+    dataset: Record<string, string>;
+    previousElementSibling = { textContent: "curl -sS 'https://x.test/mcp'" };
+    constructor(className: string, label = "", dataset = {}) {
+      this.className = className;
+      this.textContent = label;
+      this.dataset = dataset;
+    }
+    matches = (selector: string) => selector === "." + this.className;
+    closest = (selector: string) => (selector.split(", ").some(this.matches) ? this : null);
+  }
+  const failed = [{}, { label: "llms.txt", fix: "Publish it" }, { label: "DNS", fix: "Sign it" }].map(
+    (dataset) => new Element("lx-readiness-check", "", dataset),
+  );
+  let press = (_event: { target: unknown }) => {};
+  const machineBody = {
+    querySelectorAll: (selector: string) => failed.filter((row) => row.dataset.fix || !selector.endsWith("[data-fix]")),
+    addEventListener: (_type: string, listener: typeof press) => void (press = listener),
+  };
+  const copied: string[] = [];
+  let refuse = false;
+  const clipboard = { writeText: async (text: string) => (refuse ? Promise.reject(new Error("denied")) : void copied.push(text)) };
+  const timers: Array<() => void> = [];
+  const status = { textContent: "" };
+  const settled = () =>
+    new Promise<void>((done) => {
+      setImmediate(done);
+    });
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
+  new Function("Element", "machineBody", "navigator", "setTimeout", "copyStatus", "data", browserJavaScript(handler, "copy.ts"))(
+    Element,
+    machineBody,
+    { clipboard },
+    (restore: () => void) => timers.push(restore),
+    status,
+    { url: "https://x.test/", finalUrl: "https://x.test/en" },
+  );
+
+  const fix = new Element("lx-copy-fix", "Copy fix", { fix: "Publish it" });
+  press({ target: fix });
+  await settled();
+  assert.deepEqual([copied, fix.textContent, status.textContent], [["Publish it"], "Copied", "Copied"]);
+  press({ target: fix });
+  await settled();
+  assert.equal(status.textContent, "Copied\u00A0", "the same words again, changed enough to be read out");
+  for (const restore of timers.splice(0)) restore();
+  assert.equal(fix.textContent, "Copy fix");
+
+  copied.length = 0;
+  press({ target: new Element("lx-copy-all", "Copy all fixes") });
+  press({ target: new Element("lx-tool-copy", "Copy curl") });
+  press({ target: new Element("lx-tab", "Terms") });
+  assert.deepEqual(copied, ["Lens readiness fixes for https://x.test/en\n\n- llms.txt: Publish it\n- DNS: Sign it", "curl -sS 'https://x.test/mcp'"]);
+
+  refuse = true;
+  press({ target: fix });
+  await settled();
+  assert.deepEqual([fix.textContent, status.textContent], ["Copy failed", "Copy failed"]);
+});

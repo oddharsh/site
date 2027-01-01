@@ -1116,16 +1116,46 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     };
   }
 
-  // Copy feedback live region, shared with lens-tools.js and lens-readiness.js.
+  // Every copy button in the machine pane, whichever script drew it: 1 fix, all
+  // of them, or a tool's curl. The live region tells a screen reader how it
+  // went, and the button's own label tells everyone else.
   var copyStatus = document.createElement("span");
   copyStatus.id = "lx-copy-status";
   copyStatus.setAttribute("role", "status");
   Object.assign(copyStatus.style, { position: "absolute", width: "1px", height: "1px", overflow: "hidden", clipPath: "inset(50%)", whiteSpace: "nowrap" });
   document.body.appendChild(copyStatus);
 
-  function bindReadinessActions() {
-    if (readinessView.mod) readinessView.mod.bindReadinessActions(machineBody, data);
+  function copyTextFor(button: HTMLElement) {
+    if (button.matches(".lx-copy-fix")) return button.dataset.fix || "";
+    if (button.matches(".lx-tool-copy")) return button.previousElementSibling?.textContent || "";
+    // The need score draws its failed checks in the same rows, with no fix to copy.
+    var fixes = Array.from(
+      machineBody.querySelectorAll<HTMLElement>(".lx-readiness-check[data-status='fail'][data-fix]"),
+      (row) => "- " + row.dataset.label + ": " + row.dataset.fix,
+    );
+    return "Lens readiness fixes for " + (data.finalUrl || data.url) + "\n\n" + fixes.join("\n");
   }
+  let restoreLabel = () => {};
+  machineBody.addEventListener("click", (e) => {
+    const button = e.target instanceof Element ? e.target.closest<HTMLElement>(".lx-copy-fix, .lx-copy-all, .lx-tool-copy") : null;
+    if (!button) return;
+    // Or a second press would take "Copied" for the button's own name.
+    restoreLabel();
+    const label = button.textContent;
+    const restore = () => {
+      button.textContent = label;
+    };
+    restoreLabel = restore;
+    const say = (msg: string) => {
+      copyStatus.textContent = copyStatus.textContent === msg ? msg + "\u00A0" : msg;
+      button.textContent = msg;
+      setTimeout(restore, 1400);
+    };
+    navigator.clipboard.writeText(copyTextFor(button)).then(
+      () => say("Copied"),
+      () => say("Copy failed"),
+    );
+  });
 
   function lensReadiness() {
     var r = data.readiness;
@@ -1191,7 +1221,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // block that changed starting directly under it.
     if (machineScroll) machineScroll.scrollTop = 0;
     if (view === "delta") bindCounterfactuals();
-    if (lens === "readiness") bindReadinessActions();
     if (optIn[lens]) bindOptIn(lens);
     // The strip sits in machineTop in Machine view and inside the body in every
     // other one, so look in both rather than in whichever was true last week.
