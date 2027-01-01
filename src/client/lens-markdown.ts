@@ -61,8 +61,10 @@ function paneHtml(s) {
       "What agents get",
       { text: "unreadable", kind: "warn" },
       s.error || "",
-      '<div class="lx-md-note">The origin did not answer a plain browser request, so nothing below could be ' +
-        "measured. This is not evidence that it refuses Markdown.</div>",
+      // Only an answer about the site names its host. Our own rate limit never asked it.
+      `<div class="lx-md-note">${s.host ? "The origin did not answer a plain browser request" : "The check did not run"}, so nothing below could be ` +
+        "measured. This is not evidence that it refuses Markdown.</div>" +
+        '<div class="lx-md-run"><button class="lx-browser-run" type="button" id="lx-md-run">Check again</button></div>',
     );
 
   var r = s.reach;

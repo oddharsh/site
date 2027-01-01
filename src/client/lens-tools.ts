@@ -491,14 +491,15 @@ function intro(state) {
   if (!state.ok) {
     // Locked, unreadable and shut are three findings, kept apart the way the
     // NLWeb pane keeps them (lens-nlweb.ts, shutPane).
+    var isUnread = state.unreadable !== false;
     var why = state.gated
       ? "The origin answered and asked for credentials, so an MCP door is there and its tool list is behind sign-in."
-      : state.unreadable
+      : isUnread
         ? "The probe never reached a server, so this says nothing about whether one is there."
         : "The origin answered, and the answer was not a tool list.";
     return section(
       "What it accepts",
-      { text: state.gated ? "locked" : state.unreadable ? "unreadable" : "no catalogue", kind: "warn" },
+      { text: state.gated ? "locked" : isUnread ? "unreadable" : "no catalogue", kind: "warn" },
       why,
       `<div class="lx-tools-fail">${esc(state.error || "no detail")}</div><button class="lx-browser-run" id="lx-tools-run" type="button">Try again</button>`,
     );
