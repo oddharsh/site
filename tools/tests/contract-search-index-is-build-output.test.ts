@@ -241,7 +241,8 @@ test("a failed corpus load can recover on the next request", () =>
         },
       },
     };
-    for (let i = 0; i < 4; i++) assert.equal((await searchSite(env, "recovered")).total, 0);
+    const failures = [/temporary asset failure/, /JSON|Unexpected/, /holds no records/, /answered 503/];
+    for (const failure of failures) await assert.rejects(searchSite(env, "recovered"), (error: Error) => failure.test(String(error.cause)));
     assert.equal((await searchSite(env, "recovered")).results[0].url, "/recovered");
     assert.equal(reads, 5);
   }));

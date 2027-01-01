@@ -134,7 +134,7 @@ export const SCHEMAS: Record<string, Schema> = {
       _meta: obj({ version: str(), response_type: str(undefined, { const: "failure" }) }, ["version", "response_type"]),
       error: obj(
         {
-          code: str("An NLWeb 0.55 failure code.", { enum: ["INVALID_QUERY", "UNSUPPORTED_MODE", "TOKEN_LIMIT"] }),
+          code: str("An NLWeb 0.55 failure code.", { enum: ["INVALID_QUERY", "UNSUPPORTED_MODE", "TOKEN_LIMIT", "INTERNAL_ERROR"] }),
           message: str("A sentence describing what went wrong."),
         },
         ["code", "message"],
