@@ -197,7 +197,7 @@ const PANES = {
   },
   async reading(env, ctx, request) {
     const payload = asRecord(await getCuriusCached(request, env, ctx).catch(() => null));
-    const links = asList(payload?.links)
+    const links = asList(payload?.items)
       .slice(0, 200)
       .flatMap((l): Record<string, unknown>[] => {
         const link = asRecord(l);
@@ -213,17 +213,17 @@ const PANES = {
     const pid = await currentPlaylistId(env);
     const payload = await getTracksSWR(env, ctx, pid, { buildOnMiss: true }).catch(() => null);
     const tracks = Array.isArray(payload?.tracks) ? payload.tracks : [];
-    return { tracks, payload, list: tracks.map((t, i) => ({ id: String(i), label: t.name || "", meta: (t.artists || []).map((a) => a.name).join(", ") })) };
+    return { tracks, payload, list: tracks.map((t, i) => ({ id: String(i), label: t.title, meta: t.artists_text })) };
   },
   async photos(env) {
     return { facets: await photoFacets(env), list: [] };
   },
   async around(env) {
     const changes = (await readAroundChanges(env, 40).catch(() => null)) as {
-      changes?: { host?: string; url?: string; kind?: string; ts?: string; observedAt?: string; detail?: string; summary?: string }[];
+      changes?: { target: string; name: string; observedAt: string; changes: { field: string; before?: unknown; after?: unknown; detail?: string }[] }[];
     } | null;
     const rowsOut = Array.isArray(changes?.changes) ? changes.changes : [];
-    return { changes: rowsOut, list: rowsOut.map((c, i) => ({ id: String(i), label: c.host || c.url || "", meta: c.kind || "" })) };
+    return { changes: rowsOut, list: rowsOut.map((c, i) => ({ id: String(i), label: c.name, meta: c.changes.map((edit) => edit.field).join(", ") })) };
   },
   async coffee(env, ctx) {
     return { availability: await getPublicAvailability(env, ctx).catch(() => null), list: [] };
@@ -329,13 +329,7 @@ function renderListening(data, state) {
   if (state.open) {
     const track = data.tracks[Number(state.open)];
     if (!track) return ["no such track."];
-    return [
-      ...wrap(track.name || "", INNER),
-      "",
-      kv("artists", (track.artists || []).map((a) => a.name).join(", "), INNER),
-      kv("album", track.album?.name || track.album, INNER),
-      kv("listen", track.url || track.external_url, INNER),
-    ];
+    return [...wrap(track.title || "", INNER), "", kv("artists", track.artists_text, INNER), kv("listen", track.song_link_url, INNER)];
   }
   return listBody(data.list, state, { empty: "nothing playing.", metaWidth: 26 });
 }
@@ -363,14 +357,15 @@ function renderAround(data, state) {
     const change = data.changes[Number(state.open)];
     if (!change) return ["no such observation."];
     return [
-      kv("host", change.host || change.url, INNER),
-      kv("kind", change.kind, INNER),
-      kv("seen", change.ts || change.observedAt, INNER),
+      ...wrap(change.name, INNER),
       "",
-      ...wrap(change.detail || change.summary || "", INNER),
+      kv("url", change.target, INNER),
+      kv("seen", change.observedAt, INNER),
+      "",
+      ...change.changes.flatMap(({ field, detail, before, after }) => wrap(`${field}: ${detail ?? `${before ?? "—"} → ${after ?? "—"}`}`, INNER)),
     ];
   }
-  return listBody(data.list, state, { empty: "quiet neighborhood.", metaWidth: 18 });
+  return listBody(data.list, state, { empty: "quiet neighborhood.", metaWidth: 26 });
 }
 
 function renderCoffee(data) {

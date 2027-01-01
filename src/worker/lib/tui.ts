@@ -115,9 +115,12 @@ export type Frame = { title: string; body: string[]; status: string | string[] }
 /**
  * A frame as the text curl, MCP, and the contract tests all read: a title, a
  * blank line, and indented content. Trailing whitespace goes, since it carries
- * no information and is what makes a diff of two frames noisy.
+ * no information and is what makes a diff of two frames noisy. A control character
+ * is replaced one for one, so the columns hold: a frame prints other people's
+ * titles, where a terminal obeys an escape sequence and a line break forges a row.
  */
 export function frameText({ title, body, status }: Frame) {
   const lines = [title, "", ...[...body, "", ...[status].flat()].map((line) => "  " + line)];
-  return lines.map((line) => line.replace(/[ \t]+$/, "")).join("\n");
+  const plain = (line: string) => line.replace(/[\t\n\r]/g, " ").replace(/\p{Cc}/gu, "\ufffd");
+  return lines.map((line) => plain(line).replace(/ +$/, "")).join("\n");
 }

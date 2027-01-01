@@ -60,6 +60,79 @@ test("no frame line runs past 80 columns, and none of them draws a box", async (
   }
 });
 
+// A pane that reads a field its producer never writes draws blank rows, or none, and
+// no other test here notices. Listening, reading and around all did on 2026-12-26, so
+// each one gets what is really stored here. Its columns come back split on "|".
+const paneRows = async (path, bindings) =>
+  (await (await handleTool(terminalReq(path), { ...terminalEnv(), ...bindings }, context())).text())
+    .split("\n")
+    .map((row) => row.trim().replace(/ {2,}/g, " | "));
+const stored = (value) => ({ RN_KV: { get: async () => null, getWithMetadata: async () => ({ value, metadata: { t: Date.now() } }) } });
+
+test("the listening pane prints a stored playlist", async () => {
+  // scrapePlaylistTracks's track, in rn.ts.
+  const track = {
+    id: "7x",
+    title: "A song",
+    artists_text: "One, Two",
+    spotify_url: "https://open.spotify.com/track/7x",
+    song_link_url: "https://song.link/s/7x",
+    artists: [],
+  };
+  const list = await paneRows("/finger?pane=listening", stored({ tracks: [track] }));
+  assert.deepEqual(list.slice(2, 4), ["▶ A song | One, Two", ""]);
+  const open = await paneRows("/finger?pane=listening&open=0", stored({ tracks: [track] }));
+  assert.deepEqual(open.slice(2, 7), ["A song", "", "artists | One, Two", "listen | https://song.link/s/7x", ""]);
+});
+
+test("the reading pane prints the stored Curius links", async () => {
+  // fetchCuriusLinks's item, in reading.ts. A link Curius has no date for stores null.
+  const link = {
+    title: "Lattices",
+    link: "https://a.example/1",
+    domain: "a.example",
+    snippet: "",
+    favorite: false,
+    created: "2026-11-02T09:00:00Z",
+    highlights: [],
+  };
+  const links = stored({ items: [link, { ...link, title: "Undated", created: null }], fetchedAt: "2026-11-02T10:00:00.000Z" });
+  const list = await paneRows("/finger?pane=reading", links);
+  assert.deepEqual(list.slice(3, 6), ["▶ Lattices | a.example", "Undated | a.example", ""]);
+  const open = await paneRows("/finger?pane=reading&open=0", links);
+  assert.deepEqual(open.slice(2, 8), ["Lattices", "", "domain | a.example", "url | https://a.example/1", "saved | 2026-11-02T09:00:00Z", ""]);
+  const undated = await paneRows("/finger?pane=reading&open=1", links);
+  assert.equal(undated[6], "saved | —");
+});
+
+test("the around pane prints the changes readAroundChanges finds", async () => {
+  // Two days of one site as the query returns them, newest first, with D1's NULLs.
+  const day = (observed_at, title, body_hash) => ({
+    target: "https://a.example/",
+    name: "A Ventures",
+    observed_at,
+    status: 200,
+    title,
+    body_hash,
+    description: null,
+    error: null,
+  });
+  const RESTORE_DB = { prepare: () => ({ all: async () => ({ results: [day(Date.UTC(2026, 10, 2), "New", "b"), day(Date.UTC(2026, 10, 1), null, "a")] }) }) };
+  const list = await paneRows("/finger?pane=around", { RESTORE_DB });
+  assert.deepEqual(list.slice(2, 4), ["▶ A Ventures | title, content", ""]);
+  const open = await paneRows("/finger?pane=around&open=0", { RESTORE_DB });
+  assert.deepEqual(open.slice(2, 10), [
+    "A Ventures",
+    "",
+    "url | https://a.example/",
+    "seen | 2026-11-02T00:00:00.000Z",
+    "",
+    "title: — → New",
+    "content: bounded response sample changed",
+    "",
+  ]);
+});
+
 test("a tool frame never emits an escape byte, in any mode", async () => {
   // There is no colour mode left to get wrong. The audience for these routes is
   // curl and a model, and an escape sequence in a context window is noise the
@@ -73,6 +146,20 @@ test("a tool frame never emits an escape byte, in any mode", async () => {
   const a = await (await terminalGet("/finger?plain=1")).text();
   const b = await (await terminalGet("/finger")).text();
   assert.equal(a, b, "plain=1 and the default must be the same bytes now");
+});
+
+test("an escape sequence in someone else's title arrives as text", async () => {
+  // ESC, BEL and the one-byte CSI are what a terminal acts on. A page title, a saved
+  // link and a search all reach a frame without a filter of their own.
+  const link = { title: "\x1b[31mRed\x07\x9b tail", link: "https://a.example/1", domain: "a.example", created: null };
+  const list = await paneRows("/finger?pane=reading", stored({ items: [link], fetchedAt: "2026-11-02T10:00:00.000Z" }));
+  assert.equal(list[3], "▶ \ufffd[31mRed\ufffd\ufffd tail | a.example");
+  const search = await (await terminalGet("/finger?pane=search&q=%1B%5B31mlattice")).text();
+  assert.match(search, /\ufffd\[31mlattice/);
+  assert.ok(!search.includes("\x1b"));
+  // A line break in one would start a row of its own, and a frame's last row is its state.
+  const broken = await (await terminalGet("/finger?pane=search&q=lattice%0Astate%20/coffee")).text();
+  assert.match(broken, /^ {2}\d+ match(?:es)? for "lattice state \/coffee"$/m);
 });
 
 test("a frame's printed state is a URL that reproduces it", async () => {
