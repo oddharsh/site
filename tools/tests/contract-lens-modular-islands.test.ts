@@ -314,7 +314,7 @@ test("Back to another scan picks its view and tab before it scans, and keeps its
       "vsMode",
       browserJavaScript(
         `var calls = [], activeScan = null, counterfactuals = {}, data = { url: "https://b.test/" };
-         var window = { addEventListener: (type, listener) => listener() }, urlInput = {}, humanBody = {}, statusBar = {};
+         var window = { addEventListener: (type, listener) => listener() }, urlInput = {}, humanBody = {}, statusBar = {}, IDLE_STATUS = "";
          var readUrlState = () => state, clearScanResults = () => calls.push(["clear"]), exitVs = () => calls.push(["exitVs"]);
          var selectPane = (view, lens, write) => calls.push(["selectPane", view, lens, write]);
          var run = (url) => calls.push(["run", url, data, counterfactuals]), runVs = (...args) => calls.push(["runVs", ...args]);

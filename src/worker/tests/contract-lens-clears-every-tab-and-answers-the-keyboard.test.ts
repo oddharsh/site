@@ -32,7 +32,7 @@ function shell() {
      function section() { return "not run"; }
      function renderMachine() { drawn(); box = null; }
      ${lift("  function lazyScript<T>", "  const panels = ")}
-     ${lift("  function optInTab(", "  function runCloudflareScore() {")}
+     ${lift("  function optInTab(", "  async function runCloudflareScore() {")}
      ${lift("  function ensureReadinessSources() {", "  function lensAnatomy() {")}
      ${lift("  function retryFailedIslands() {", "  // Commit a view and tab together.")}
      ${lift("  function clearScanResults() {", "  function showError(")}

@@ -55,8 +55,8 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   var form = document.getElementById("lx-form");
   if (!form) return; // not the /lens page
 
-  // The /lens shell renders every element below. The ones read without a null
-  // check come through need(), so a shell missing one stops here with its id.
+  // The /lens shell renders every element below and names this script by its hash,
+  // so neither meets another release's. A shell missing one stops here with its id.
   function need<T extends HTMLElement>(id: string, kind: { new (): T; prototype: T }): T {
     var el = document.getElementById(id);
     if (el instanceof kind) return el;
@@ -64,25 +64,25 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   }
   var urlInput = need("lx-url", HTMLInputElement);
   var panes = need("lx-panes", HTMLElement);
+  var humanH = need("lx-human-h", HTMLElement);
   var humanBody = need("lx-human-body", HTMLElement);
-  var machineBody = need("lx-machine-body", HTMLElement);
-  var machineTop = document.getElementById("lx-machine-top");
-  // The machine pane's single scroller, wrapping the static block, the tab
-  // strip and the lens report. Null on any older cached shell, which every use
-  // guards for.
-  var machineScroll = document.getElementById("lx-machine-scroll");
-  var browserBody = need("lx-browser-body", HTMLElement);
   var machineH = need("lx-machine-h", HTMLElement);
-  var humanH = document.getElementById("lx-human-h");
-  var modeNote = document.getElementById("lx-mode-note");
+  // The machine pane's single scroller, wrapping the static block, the tab
+  // strip and the lens report.
+  var machineScroll = need("lx-machine-scroll", HTMLElement);
+  var machineTop = need("lx-machine-top", HTMLElement);
+  var machineBody = need("lx-machine-body", HTMLElement);
+  var browserBody = need("lx-browser-body", HTMLElement);
+  var modeNote = need("lx-mode-note", HTMLElement);
   var statusBar = need("lx-status", HTMLElement);
-  var toolbar = document.getElementById("lx-toolbar");
-  var vsRow = document.getElementById("lx-addr-vs");
-  var vsInputEl = document.getElementById("lx-url-vs");
-  var vsInput = vsInputEl instanceof HTMLInputElement ? vsInputEl : null;
-  var vsToggle = document.getElementById("lx-vs-toggle");
-  var vsCloseBtn = document.getElementById("lx-vs-close");
+  var toolbar = need("lx-toolbar", HTMLElement);
+  var deltaCount = need("lx-delta-n", HTMLElement);
   var vsSection = need("lx-vs", HTMLElement);
+  var vsRow = need("lx-addr-vs", HTMLElement);
+  var vsInput = need("lx-url-vs", HTMLInputElement);
+  var vsToggle = need("lx-vs-toggle", HTMLElement);
+  var vsCloseBtn = need("lx-vs-close", HTMLElement);
+  var aboutDialog = need("lx-abt-dialog", HTMLDialogElement);
 
   var data: any = null; // last successful HTTP envelope
 
@@ -173,15 +173,17 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // it so the native tip never stacks on top of the XP one.
   var hoistLive = false;
 
+  function abbr(key, html) {
+    return `<abbr class="lx-term" data-t="${esc(key)}"${hoistLive ? "" : ` title="${esc(GLOSS[key].plain)}"`}>${html}</abbr>`;
+  }
+
   // Hand-placed term, for strings that are ASSEMBLED HTML rather than escaped
   // text. glossify() must never be pointed at those: it inserts tags by regex and
   // is only safe because esc() has already removed every < and > from its input.
   // Give it a string containing <b> and a future edit adding an attribute puts a
   // match inside a tag. So: glossify() for escaped text, term() for markup.
   function term(key, text) {
-    var g = GLOSS[key];
-    if (!g) return esc(text);
-    return '<abbr class="lx-term" data-t="' + esc(key) + '"' + (hoistLive ? "" : ' title="' + esc(g.plain) + '"') + ">" + esc(text) + "</abbr>";
+    return GLOSS[key] ? abbr(key, esc(text)) : esc(text);
   }
 
   // Boundary rules mirror glossify() in _worker.js/lens.js, including the two
@@ -215,15 +217,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       }
       if (!best) break;
       seen[best.key] = 1;
-      out +=
-        src.slice(pos, best.at) +
-        '<abbr class="lx-term" data-t="' +
-        esc(best.key) +
-        '"' +
-        (hoistLive ? "" : ' title="' + esc(GLOSS[best.key].plain) + '"') +
-        ">" +
-        best.text +
-        "</abbr>";
+      out += src.slice(pos, best.at) + abbr(best.key, best.text);
       pos = best.at + best.text.length;
     }
     return out + src.slice(pos);
@@ -235,13 +229,8 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // hover-capable pointer, same bargain the homepage strikes with tooltip.js —
   // a touch visitor never fetches an engine that would return a dead surface.
   // The <abbr title> stays the honest fallback for everyone else.
-  var coarsePointer = false;
-  try {
-    coarsePointer = matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches;
-  } catch (e) {
-    coarsePointer = false;
-  }
-  if (!coarsePointer) {
+  const isTouch = () => matchMedia("(hover: none), (pointer: coarse)").matches;
+  if (!isTouch()) {
     import("/hoist.js")
       .then((h) => {
         var node = document.getElementById("lx-tip");
@@ -307,15 +296,11 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // number is the click target that opens it (renderMachine binds it).
     var score =
       field && field.overall != null
-        ? '<button class="lx-verdict-score" type="button" title="Lens field evidence: open Agent-ready?">' + esc(field.overall) + "<span>/100</span></button>"
+        ? `<button class="lx-verdict-score" type="button" title="Lens field evidence: open Agent-ready?">${esc(field.overall)}<span>/100</span></button>`
         : "";
     if (!c || !c.tiers || c.tiers.length < 2) {
       return score
-        ? '<div class="lx-verdict">' +
-            score +
-            "Lens observed <b>" +
-            esc(field.overall) +
-            "/100</b> field access. The independent Cloudflare and Readability inputs sit under <b>Agent-ready?</b>.</div>"
+        ? `<div class="lx-verdict">${score}Lens observed <b>${esc(field.overall)}/100</b> field access. The independent Cloudflare and Readability inputs sit under <b>Agent-ready?</b>.</div>`
         : "";
     }
     var rate = (c.rates && c.rates[0]) || { usdPerMtok: 3 };
@@ -324,35 +309,19 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // not the headings-only outline — an outline of a heading-light page yields an
     // absurd ×1000+ that reads as hyperbole. Phrase it as "a clean markdown copy"
     // without claiming the site does or doesn't publish one (some, like this one, do).
-    var clean =
-      c.tiers.filter((t) => {
-        return t.key === "markdown";
-      })[0] ||
-      c.tiers.filter((t) => {
-        return t.key === "text";
-      })[0] ||
-      c.tiers[c.tiers.length - 1];
+    var clean = c.tiers.find((t) => t.key === "markdown") || c.tiers.find((t) => t.key === "text") || c.tiers[c.tiers.length - 1];
     var per1 = (base.tokens / 1e6) * rate.usdPerMtok;
-    var per1k = per1 * 1000;
-    var mult = clean && clean.tokens && clean !== base ? Math.round(base.tokens / clean.tokens) : 0;
+    var mult = clean.tokens && clean !== base ? Math.round(base.tokens / clean.tokens) : 0;
     // Sentence order is deliberate. The multiplier used to sit mid-sentence,
     // between the token count and the 1,000-read total, which is the one spot a
     // reader's eye skips. It is the punchline — the whole "this is waste, not
     // cost" argument — so it now ends its own sentence, in the stress position.
     // The free/paid contrast opens, because that is the part that needs no setup.
-    var line =
-      "A person reads this page for free. A machine pays <b>" +
-      fmtUsd(per1) +
-      "</b> for the same words, because it chews through " +
-      fmtTok(base.tokens) +
-      " " +
-      term("token", "tokens") +
-      " of raw HTML" +
-      (mult > 1 ? ". As clean text it would cost <b>&times;" + mult + "</b> less" : "") +
-      ". At 1,000 reads that is <b>" +
-      fmtUsd(per1k) +
-      "</b> of inference, and the publisher collects <b>$0.00</b>.";
-    return '<div class="lx-verdict">' + score + line + "</div>";
+    return (
+      `<div class="lx-verdict">${score}A person reads this page for free. A machine pays <b>${fmtUsd(per1)}</b> for the same words, because it chews through ` +
+      `${fmtTok(base.tokens)} ${term("token", "tokens")} of raw HTML${mult > 1 ? `. As clean text it would cost <b>&times;${mult}</b> less` : ""}. ` +
+      `At 1,000 reads that is <b>${fmtUsd(per1 * 1000)}</b> of inference, and the publisher collects <b>$0.00</b>.</div>`
+    );
   }
 
   function readInitialData() {
@@ -416,7 +385,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // head-to-head state is url + vs, nothing else: view/lens/cf describe the
     // single-scan chrome, which vs mode hides, and a share link that carried
     // them would restore a state the reader cannot see.
-    if (vsMode && vsInput && vsInput.value.trim()) {
+    if (vsMode && vsInput.value.trim()) {
       u.searchParams.set("vs", vsInput.value.trim());
     } else {
       if (view !== "both") u.searchParams.set("view", view);
@@ -432,24 +401,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       (push ? history.pushState : history.replaceState).call(history, null, "", next);
     } catch (e) {
       // History calls throw in sandboxed frames and past Safari's rate limit; the view still changes, only the URL lags.
-    }
-  }
-
-  // The "state of the machine web" exhibit is the cold-start argument. The four
-  // headline numbers ride in the rail under the lede, always visible and costing
-  // nothing to ignore; the sourced cards stay in an XP dialog so they don't push
-  // the panes below the fold. showModal() gives the native focus trap, Esc, and
-  // inert-page for free, and returning focus to whichever "?" opened it. Opened
-  // only on a click now: the panel used to pop itself open once a session, which
-  // meant the tool greeted you with something to dismiss. No-op with no dialog.
-  function openStateWeb() {
-    var d = document.querySelector<HTMLDialogElement>("#lx-sow-dialog");
-    if (d && !d.open && d.showModal) {
-      try {
-        d.showModal();
-      } catch (e) {
-        // showModal throws on a dialog that's already open or detached; the click then does nothing.
-      }
     }
   }
 
@@ -482,7 +433,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     data = null;
     clearScanResults();
     machineBody.innerHTML = '<div class="lx-empty">' + esc(msg) + "</div>";
-    if (machineTop) machineTop.innerHTML = "";
+    machineTop.innerHTML = "";
     humanBody.innerHTML = '<div class="lx-empty">No page to show.</div>';
     renderBrowser();
     if (!vsMode) statusBar.innerHTML = '<span class="err">Failed:</span> <span>' + esc(msg) + "</span>";
@@ -518,7 +469,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // history stack, so Back still leaves /lens cleanly. Pairs with the ?url= autorun
     // at the bottom: open or share /lens?url=<site> and it re-runs the same scan.
     data = null;
-    if (machineTop) machineTop.innerHTML = "";
+    machineTop.innerHTML = "";
     syncUrl(false);
     humanBody.innerHTML = '<div class="lx-spin">Fetching as AadharshBot&hellip;</div>';
     machineBody.innerHTML = '<div class="lx-spin">Reading the markup&hellip;</div>';
@@ -594,13 +545,12 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   }
 
   function setVsChrome(on) {
-    vsMode = !!on;
-    [toolbar, modeNote, panes].forEach((el) => {
-      if (el) el.classList.toggle("lx-off", vsMode);
-    });
-    if (vsSection) vsSection.classList.toggle("lx-off", !vsMode);
-    if (vsRow) vsRow.classList.toggle("lx-off", !vsMode && !(vsInput && vsInput.value.trim()));
-    if (vsToggle) vsToggle.setAttribute("aria-expanded", vsRow && !vsRow.classList.contains("lx-off") ? "true" : "false");
+    vsMode = on;
+    for (const el of [toolbar, modeNote, panes]) el.classList.toggle("lx-off", vsMode);
+    vsSection.classList.toggle("lx-off", !vsMode);
+    const isRowShown = vsMode || !!vsInput.value.trim();
+    vsRow.classList.toggle("lx-off", !isRowShown);
+    vsToggle.setAttribute("aria-expanded", String(isRowShown));
   }
 
   function runVs(left, right, push?: any) {
@@ -612,8 +562,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     comparison = request;
     vsData = null;
     urlInput.value = left;
-    if (vsInput) vsInput.value = right;
-    if (vsRow) vsRow.classList.remove("lx-off");
+    vsInput.value = right;
     setVsChrome(true);
     syncUrl(push !== false);
     vsSection.innerHTML = '<div class="lx-spin">Scanning both sites as AadharshBot&hellip;</div>';
@@ -645,17 +594,18 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return request;
   }
 
+  const IDLE_STATUS = "<span>Idle. Nothing is fetched until you ask, and then just once, server-side, with no logging.</span>";
   function exitVs(writeHistory) {
     comparison?.abort();
     comparison = null;
     vsData = null;
     urlInput.value = activeScan?.url || data?.url || data?.finalUrl || "";
-    if (vsInput) vsInput.value = "";
+    vsInput.value = "";
     setVsChrome(false);
     if (writeHistory !== false) syncUrl(true);
     if (data || humanPage) renderStatus(data || humanPage);
     else if (activeScan) statusBar.textContent = "Fetching " + activeScan.url;
-    else statusBar.innerHTML = "<span>Idle. Nothing is fetched until you ask, and then just once, server-side, with no logging.</span>";
+    else statusBar.innerHTML = IDLE_STATUS;
   }
 
   // ---- human pane: a live browser window --------------------------------
@@ -663,8 +613,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // a real tab). Site that forbids framing → a server-side Browser Run
   // screenshot. Neither available → the readable-text reader as a last resort.
   function setHumanH(badge, sub) {
-    var el = document.getElementById("lx-human-h");
-    if (el) el.innerHTML = 'Human view <span class="lx-mode">' + esc(badge) + '</span> <span class="lx-mode-sub">' + esc(sub) + "</span>";
+    humanH.innerHTML = `Human view <span class="lx-mode">${esc(badge)}</span> <span class="lx-mode-sub">${esc(sub)}</span>`;
   }
   function bleed(on) {
     humanBody.classList.toggle("is-bleed", !!on);
@@ -791,11 +740,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   function maybeAutoRunBrowser() {
     if (browserData || browserBusy || !data) return;
     if (view !== "both" && view !== "browser") return;
-    try {
-      if (matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches) return;
-    } catch (e) {
-      // Without matchMedia the device counts as a desktop, so the browser pane auto-runs.
-    }
+    if (isTouch()) return;
     void runBrowser();
   }
 
@@ -1190,9 +1135,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   LENS_FN.markdown = () => optInPane("markdown");
 
   function renderMachine() {
-    // Header no longer repeats the lens name: the tab strip inside the pane
-    // carries it. Must match machineHeader in _worker.js/lens.js renderLensShell.
-    machineH.innerHTML = view === "delta" ? "Delta view &middot; What changes" : "Machine view";
     updateDeltaCount();
     // Everything ABOVE the tab strip is what no tab changes, as one continuous
     // block: the score and the dollar line (one claim about the whole URL), the
@@ -1204,7 +1146,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // the body in every OTHER view, so switching to Machine dropped the /100
     // the Compare pane had just shown. This runs BEFORE the no-data bail so a
     // reset cannot leave the last scan's verdict pinned over an empty pane.
-    if (machineTop) machineTop.innerHTML = data && view === "machine" ? verdictStrip() + panelPiece("agentTrace") + panelPiece("machineBrief") : "";
+    machineTop.innerHTML = data && view === "machine" ? verdictStrip() + panelPiece("agentTrace") + panelPiece("machineBrief") : "";
     if (!data) {
       return;
     }
@@ -1219,16 +1161,11 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     // view, where the wrapper defers to the window's own scrollport, and that is
     // deliberate: the strip is sticky there, so a tab switch already leaves the
     // block that changed starting directly under it.
-    if (machineScroll) machineScroll.scrollTop = 0;
+    machineScroll.scrollTop = 0;
     if (view === "delta") bindCounterfactuals();
     if (optIn[lens]) bindOptIn(lens);
-    // The strip sits in machineTop in Machine view and inside the body in every
-    // other one, so look in both rather than in whichever was true last week.
-    var scoreBtn = machineBody.querySelector(".lx-verdict-score") || (machineTop && machineTop.querySelector(".lx-verdict-score"));
-    if (scoreBtn)
-      scoreBtn.addEventListener("click", () => {
-        selectPane(view, "readiness");
-      });
+    // The strip sits in machineTop in Machine view and inside the body in every other one.
+    machineScroll.querySelector(".lx-verdict-score")?.addEventListener("click", () => selectPane(view, "readiness"));
     if (lens === "readiness" && view !== "delta") setTimeout(ensureReadinessSources, 0);
   }
 
@@ -1363,33 +1300,23 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     renderMachine();
   }
 
-  function runCloudflareScore() {
+  async function runCloudflareScore() {
     if (cloudflareBusy || !data) return;
     const owner = data;
-    var targetUrl = data.finalUrl || data.url;
     cloudflareBusy = true;
     renderMachine();
-    fetch("/lens/fetch?mode=cloudflare&url=" + encodeURIComponent(targetUrl))
-      .then((response) => {
-        return response.json();
-      })
-      .then((json) => {
-        if (data !== owner) return;
-        cloudflareBusy = false;
-        cloudflareData = json && json.ok ? json : { available: false, error: (json && json.error) || "Cloudflare's scanner is unavailable." };
-        renderMachine();
-      })
-      .catch(() => {
-        if (data !== owner) return;
-        cloudflareBusy = false;
-        cloudflareData = { available: false, error: "Cloudflare's scanner is unavailable." };
-        renderMachine();
-      });
+    const json = await fetch("/lens/fetch?mode=cloudflare&url=" + encodeURIComponent(owner.finalUrl || owner.url))
+      .then((response) => response.json())
+      .catch(() => null);
+    if (data !== owner) return;
+    cloudflareBusy = false;
+    cloudflareData = json?.ok ? json : { available: false, error: json?.error || "Cloudflare's scanner is unavailable." };
+    renderMachine();
   }
 
   function ensureReadinessSources() {
     if (!data || lens !== "readiness" || view === "delta") return;
-    if (!cloudflareBusy && !cloudflareData) runCloudflareScore();
+    if (!cloudflareBusy && !cloudflareData) void runCloudflareScore();
     if (!optIn.reader.busy && !optIn.reader.state && !optIn.reader.script.failed) void runTab("reader");
   }
 
@@ -1536,7 +1463,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     };
     var p = primers[lens] || primers.anatomy;
     // No scan, no verdict: the slot above the tabs must not outlive its data.
-    if (machineTop) machineTop.innerHTML = "";
+    machineTop.innerHTML = "";
     machineBody.innerHTML =
       '<div class="lx-idle-lens"><div class="lx-idle-kicker">Selected machine lens</div>' +
       // The primer is the FIRST prose a cold visitor reads on a tab, and it was
@@ -1572,30 +1499,25 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // segment shows how many counterfactuals are currently flipped on — the state
   // survives view switches and would otherwise be invisible from outside Delta.
   function updateDeltaCount() {
-    var el = document.getElementById("lx-delta-n");
-    if (!el) return;
-    var n = activeSwitches().length;
-    el.textContent = n ? String(n) : "";
+    deltaCount.textContent = String(activeSwitches().length || "");
   }
 
   function updateModeUi() {
-    if (modeNote) modeNote.textContent = MODE_NOTE[view] || MODE_NOTE.both;
+    modeNote.textContent = MODE_NOTE[view];
     // Keep the toolbar's view-class current to match the SSR class. The lens
     // tabs live inside the Machine pane now, so no CSS hangs off this beyond
     // the class itself staying truthful.
-    if (toolbar) toolbar.className = "lx-toolbar is-" + view;
+    toolbar.className = "lx-toolbar is-" + view;
     [].forEach.call(document.querySelectorAll(".lx-seg"), (b) => {
       var active = b.getAttribute("data-view") === view;
       b.classList.toggle("is-on", active);
       b.setAttribute("aria-checked", active ? "true" : "false");
     });
     updateDeltaCount();
-    if (humanH && !humanPage) {
-      humanH.innerHTML = view === "delta" ? "Human view &middot; baseline" : "Human view &middot; the live page";
-    }
-    if (machineH && !data) {
-      machineH.innerHTML = view === "delta" ? "Delta view &middot; What changes" : "Machine view";
-    }
+    if (!humanPage) humanH.innerHTML = view === "delta" ? "Human view &middot; baseline" : "Human view &middot; the live page";
+    // Neither header repeats the lens name: the tab strip inside the pane carries
+    // it. Must match humanHeader and machineHeader in _worker.js/lens.js renderLensShell.
+    machineH.innerHTML = view === "delta" ? "Delta view &middot; What changes" : "Machine view";
   }
 
   // A script that failed to load stays failed across renders, because its own
@@ -1637,7 +1559,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     e.preventDefault();
     // A visible, filled vs row turns Go into a head-to-head; otherwise Go
     // scans one site, exactly as before the row existed.
-    var second = vsRow && !vsRow.classList.contains("lx-off") && vsInput ? vsInput.value.trim() : "";
+    var second = vsRow.classList.contains("lx-off") ? "" : vsInput.value.trim();
     if (second && urlInput.value.trim()) runVs(urlInput.value, second);
     else run(urlInput.value);
   });
@@ -1656,19 +1578,12 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       }
     });
   });
-  if (vsToggle) {
-    var toggle = vsToggle;
-    toggle.addEventListener("click", () => {
-      if (!vsRow) return;
-      var hidden = vsRow.classList.toggle("lx-off");
-      toggle.setAttribute("aria-expanded", hidden ? "false" : "true");
-      if (!hidden && vsInput) vsInput.focus();
-    });
-  }
-  if (vsCloseBtn)
-    vsCloseBtn.addEventListener("click", () => {
-      exitVs(true);
-    });
+  vsToggle.addEventListener("click", () => {
+    var hidden = vsRow.classList.toggle("lx-off");
+    vsToggle.setAttribute("aria-expanded", hidden ? "false" : "true");
+    if (!hidden) vsInput.focus();
+  });
+  vsCloseBtn.addEventListener("click", () => exitVs(true));
   [].forEach.call(document.querySelectorAll(".lx-seg"), (b) => {
     b.addEventListener("click", () => {
       selectPane(b.getAttribute("data-view"), lens);
@@ -1719,35 +1634,24 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   if (lensGroup) lensGroup.addEventListener("keydown", arrowKeys(".lx-tab"));
 
   // Hide broken OG preview images without inline onerror attributes (CSP).
-  if (machineBody) {
-    machineBody.addEventListener(
-      "error",
-      (e) => {
-        var t = e.target;
-        if (t instanceof HTMLElement && t.matches(".lx-ogcard img")) t.style.display = "none";
-      },
-      true,
-    );
-  }
+  machineBody.addEventListener(
+    "error",
+    (e) => {
+      var t = e.target;
+      if (t instanceof HTMLElement && t.matches(".lx-ogcard img")) t.style.display = "none";
+    },
+    true,
+  );
 
   // Fallback modal openers where Invoker Commands (commandfor="...") are not yet
   // supported; closing is handled natively by <form method="dialog"> everywhere.
-  var abtDialog = document.querySelector<HTMLDialogElement>("#lx-abt-dialog");
   if (!("commandForElement" in HTMLButtonElement.prototype)) {
-    [].forEach.call(document.querySelectorAll("[data-sow-open]"), (b) => {
-      b.addEventListener("click", openStateWeb);
-    });
-    [].forEach.call(document.querySelectorAll("[data-abt-open]"), (b) => {
-      b.addEventListener("click", () => {
-        if (abtDialog && !abtDialog.open && abtDialog.showModal) {
-          try {
-            abtDialog.showModal();
-          } catch (e) {
-            // showModal throws on a dialog that's already open or detached; the click then does nothing.
-          }
-        }
+    for (const opener of document.querySelectorAll("[data-sow-open], [data-abt-open]")) {
+      const dialog = need(opener.getAttribute("commandfor") || "", HTMLDialogElement);
+      opener.addEventListener("click", () => {
+        if (!dialog.open) dialog.showModal();
       });
-    });
+    }
   }
 
   // Light dismiss for both dialogs where closedby="any" is missing (Safari, per
@@ -1772,7 +1676,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   }
   [].forEach.call(document.querySelectorAll(".lx-goto"), (b) => {
     b.addEventListener("click", () => {
-      if (abtDialog && abtDialog.open) abtDialog.close();
+      if (aboutDialog.open) aboutDialog.close();
       var toLens = b.getAttribute("data-goto-lens");
       var toView = b.getAttribute("data-goto-view");
       if (toLens) {
@@ -1814,7 +1718,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       // bare /lens reads exactly like arriving at one
       humanBody.innerHTML =
         '<div class="lx-empty">Paste any URL above.<span>You get the page a person sees, the raw file a machine gets instead, and what that difference costs.</span></div>';
-      statusBar.innerHTML = "<span>Idle. Nothing is fetched until you ask, and then just once, server-side, with no logging.</span>";
+      statusBar.innerHTML = IDLE_STATUS;
     }
     selectPane(state.view, state.lens, false);
     if (isNewUrl && state.url) run(state.url);
@@ -1911,7 +1815,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
       machineTab: lens,
       machineTabAnswers: LENS_LABEL[lens] || lens,
       agentReadyScore: field && field.overall != null ? field.overall : null,
-      comparing: vsMode ? { left: urlInput.value || null, right: vsInput ? vsInput.value : null, loaded: !!vsData } : null,
+      comparing: vsMode ? { left: urlInput.value || null, right: vsInput.value, loaded: !!vsData } : null,
       deltaSwitchesOn: activeSwitches(),
       // Which opt-in panes actually hold a result. An agent that skips this asks
       // for a reading the person has not paid for yet.
