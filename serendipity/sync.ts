@@ -5,7 +5,7 @@ import { setAttributes, span } from "../src/worker/lib/trace.ts";
 import type { SpanAttrs } from "../src/worker/lib/span-vocabulary.ts";
 import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { db } from "./queries.ts";
-import { SERENDIPITY_SYNC_LIMITS, syncEvents, GUEST_SYNC_KEY, syncGuests, syncDescriptions } from "./luma.ts";
+import { SERENDIPITY_SYNC_LIMITS, cookieJar, syncEvents, GUEST_SYNC_KEY, syncGuests, syncDescriptions } from "./luma.ts";
 import { enrichBatchLimit } from "./enrichment.ts";
 import { adminRefusal } from "./admin.ts";
 
@@ -19,7 +19,7 @@ export async function handleSyncDescriptions(request, env, d) {
   // any enabled cookie can read public event detail; use the first available.
   const set = await d.prepare("SELECT user_key, cookies_json, label FROM user_cookies WHERE enabled = 1 LIMIT 1").get();
   if (!set) return jsonResponse({ ok: false, error: "no enabled cookies" }, 400);
-  const r = await syncDescriptions(d, set.user_key, set.cookies_json, limit);
+  const r = await syncDescriptions(d, set.user_key, cookieJar(set.cookies_json), limit);
   return jsonResponse({ ok: !r.error, via: set.label, ...r });
 }
 
@@ -40,8 +40,8 @@ export async function handleSync(request, env, d) {
   // lib/budget.ts exists for ended on exactly that call.
   const budget = createBudget(SUBREQUEST_CAP_FREE, { reserve: CRON_BUDGET_HEADROOM });
   for (const s of sets) {
-    if (eventId) out.push({ label: s.label, event: eventId, ...(await syncGuests(d, eventId, s.user_key, s.cookies_json, budget)) });
-    else out.push({ label: s.label, ...(await syncEvents(d, s.user_key, s.cookies_json)) });
+    if (eventId) out.push({ label: s.label, event: eventId, ...(await syncGuests(d, eventId, s.user_key, cookieJar(s.cookies_json), budget)) });
+    else out.push({ label: s.label, ...(await syncEvents(d, s.user_key, cookieJar(s.cookies_json))) });
   }
   return jsonResponse({ ok: true, results: out });
 }
@@ -469,10 +469,13 @@ export async function cronSerendipity(env, selfFetch: EnrichFetch | null = null)
       } else {
         // One budget for the whole sweep, so no single roster can spend the tick.
         const sweep = createBudget(guestSweepBudget(enabled.length));
-        for (const c of enabled) out.events.push({ label: c.label, ...(await syncEvents(d, c.user_key, c.cookies_json)) });
+        for (const c of enabled) out.events.push({ label: c.label, ...(await syncEvents(d, c.user_key, cookieJar(c.cookies_json))) });
         // Re-read the sets before the guest pass: if syncEvents absorbed a rotation,
         // the pass after it must send what Luma just issued, never the old snapshot.
-        const fresh = await d.prepare("SELECT user_key, cookies_json, label FROM user_cookies WHERE enabled = 1").all();
+        // From here one jar per set serves every event and the descriptions, because
+        // any of those responses can rotate the key again.
+        const rows = await d.prepare("SELECT user_key, cookies_json, label FROM user_cookies WHERE enabled = 1").all();
+        const fresh = rows.map((row) => ({ userKey: row.user_key, jar: cookieJar(row.cookies_json) }));
         if (!fresh.length) halt = "cookie sets were disabled mid-sync";
         else {
           budget = sweep;
@@ -485,13 +488,13 @@ export async function cronSerendipity(env, selfFetch: EnrichFetch | null = null)
             // try, and a restricted list falls through to the next set rather than dying.
             let r: { error?: string; synced?: number; skipped?: string } = { error: "no readable cookie set" };
             for (const c of fresh) {
-              r = await syncGuests(d, ev.id, c.user_key, c.cookies_json, sweep);
+              r = await syncGuests(d, ev.id, c.userKey, c.jar, sweep);
               if (!r.error) break;
             }
             if (r.skipped) out.skipped.push(ev.id);
             else out.guests.push({ event: ev.id, ...r });
           }
-          out.descriptions = await syncDescriptions(d, fresh[0].user_key, fresh[0].cookies_json, CRON_DESC_LIMIT);
+          out.descriptions = await syncDescriptions(d, fresh[0].userKey, fresh[0].jar, CRON_DESC_LIMIT);
           // last, and each in its own invocation: see dispatchEnrich and dispatchAiPass.
           out.enrich = await dispatchEnrich(env, selfFetch);
           // after descriptions on purpose: an event is only owed a tag once its
