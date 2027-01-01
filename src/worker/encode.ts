@@ -23,7 +23,7 @@
 // quantization tables — and every "quality: 82" any tool prints is an inference
 // from those tables. The method is named in the output so the number can be
 // argued with rather than believed.
-import { COLS, blank, fit, kv, rows, rule, s, wrap } from "./lib/tui.ts";
+import { COLS, fit, kv, rule, wrap } from "./lib/tui.ts";
 
 const INNER = COLS - 4;
 
@@ -343,27 +343,25 @@ export function judgeEncode(info, byteLength) {
   return { findings, warns: findings.filter((f) => f.verdict === "warn") };
 }
 
-export function encodeReadout(info, byteLength) {
+export function encodeReadout(info, byteLength): string[] {
   const { findings, warns } = judgeEncode(info, byteLength);
   const MARK = { ok: "  ok  ", warn: " warn " };
-  return rows(
-    kv("format", info.format, INNER, { gutter: 14 }),
-    kv("dimensions", info.width ? `${info.width} x ${info.height}` : null, INNER, { gutter: 14 }),
-    kv("bytes", byteLength.toLocaleString(), INNER, { gutter: 14 }),
-    info.truncated ? [s("  (read the first 1 MB; scan count is a floor, not a total)", "warn")] : blank(),
-    blank(),
+  return [
+    kv("format", info.format, INNER, 14),
+    kv("dimensions", info.width ? `${info.width} x ${info.height}` : null, INNER, 14),
+    kv("bytes", byteLength.toLocaleString(), INNER, 14),
+    info.truncated ? "  (read the first 1 MB; scan count is a floor, not a total)" : "",
+    "",
     rule(INNER, "what the encoder did"),
-    ...findings.map((f) => [s(MARK[f.verdict] || "  ??  ", f.verdict === "warn" ? "warn" : "ok"), ...fit([s(f.id, "strong")], 12), s(f.detail, "dim")]),
-    blank(),
-    warns.length
-      ? [s(`  ${warns.length} thing${warns.length === 1 ? "" : "s"} worth changing, above.`, "warn")]
-      : [s("  Nothing here is leaving bytes on the table.", "ok")],
-    blank(),
+    ...findings.map((f) => (MARK[f.verdict] || "  ??  ") + fit(f.id, 12) + f.detail),
+    "",
+    warns.length ? `  ${warns.length} thing${warns.length === 1 ? "" : "s"} worth changing, above.` : "  Nothing here is leaving bytes on the table.",
+    "",
     ...wrap(
       "No pixels were decoded. Every fact above comes from the container (quantization tables, the scan script, component sampling factors, the av1C record), which is why this runs in a Worker at all.",
       INNER,
-    ).map((row) => [s(row, "dim")]),
-  );
+    ),
+  ];
 }
 
 /**

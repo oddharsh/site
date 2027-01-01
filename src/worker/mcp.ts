@@ -6,7 +6,8 @@ import { imageCompare, imageInspect, imageTransform, photoRecipe } from "./image
 import { DATA_TOOLS, DATA_TOOL_NAMES, callDataTool, sharedSchema } from "./lib/tools.ts";
 import { arr, bool, int, nullStr, obj, str } from "./lib/public-api.ts";
 import { captureRepresentation, compareRepresentation, readRepresentation } from "./representation.ts";
-import { frameText, terminalToolFrame } from "./terminal.ts";
+import { terminalToolFrame } from "./terminal.ts";
+import { frameText } from "./lib/tui.ts";
 import { radarFrame, readSamples } from "./radar.ts";
 import { AGENT_SURFACES } from "./lib/site-manifest.ts";
 import { CACHE_EMPTY, CACHE_LIVE, CACHE_STATIC, mcpBatchRefusal, mcpCorsHeaders, mcpError, mcpHttpStatus, mcpRequest, mcpServer } from "./lib/mcp-protocol.ts";

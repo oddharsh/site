@@ -24,8 +24,8 @@
 //
 // The bands are findphone's, because they are field-calibrated rather than
 // derived: -45 arm's reach, -60 same table, -72 same room.
-import { COLS, SPARK, blank, fit, kv, rightTo, rows, rule, s, wrap } from "./lib/tui.ts";
-import type { SpanStyle } from "./lib/tui.ts";
+import { COLS, SPARK, fit, kv, rightTo, rule, wrap } from "./lib/tui.ts";
+import type { Frame } from "./lib/tui.ts";
 
 const INNER = COLS - 4;
 
@@ -47,16 +47,15 @@ export type PlacedSample = RadarSample & { marker: string };
 export type RadarBand = {
   max: number;
   label: string;
-  style: SpanStyle;
 };
 
 // dBm bands. Ordered strongest first; the first match wins.
 export const BANDS: readonly RadarBand[] = [
-  { max: -45, label: "arm's reach", style: "ok" },
-  { max: -60, label: "same table", style: "ok" },
-  { max: -72, label: "same room", style: "warn" },
-  { max: -85, label: "next room", style: "warn" },
-  { max: -200, label: "far / noise", style: "bad" },
+  { max: -45, label: "arm's reach" },
+  { max: -60, label: "same table" },
+  { max: -72, label: "same room" },
+  { max: -85, label: "next room" },
+  { max: -200, label: "far / noise" },
 ];
 
 export const bandOf = (rssi: number): RadarBand => BANDS.find((band) => rssi >= band.max) || BANDS[BANDS.length - 1];
@@ -159,23 +158,23 @@ export function ringPlot(samples: RadarSample[], { height = 17 } = {}) {
   });
 
   const pad = Math.max(0, Math.floor((INNER - width) / 2));
-  const lines = grid.map((row) => [s(" ".repeat(pad) + row.join("").replace(/\s+$/, ""), "dim")]);
+  const lines = grid.map((row) => " ".repeat(pad) + row.join("").replace(/\s+$/, ""));
   return { lines, placed };
 }
 
-export function radarFrame(samples: RadarSample[], { source = "" } = {}) {
+export function radarFrame(samples: RadarSample[], { source = "" } = {}): Frame {
   if (!samples.length) {
     return {
       title: "radar - no signal",
-      body: rows(
+      body: [
         ...wrap(
           "No usable readings in that payload. Each sample needs a name and an rssi in dBm (negative). Nothing is stored here, so send the whole set each time.",
           INNER,
-        ).map((row) => [s(row)]),
-        blank(),
-        [s('  {"samples":[{"name":"Kitchen AP","rssi":-58,"kind":"wifi"}]}', "accent")],
-      ),
-      status: [],
+        ),
+        "",
+        '  {"samples":[{"name":"Kitchen AP","rssi":-58,"kind":"wifi"}]}',
+      ],
+      status: "",
     };
   }
 
@@ -183,39 +182,34 @@ export function radarFrame(samples: RadarSample[], { source = "" } = {}) {
   const strongest = placed[0];
 
   const meter = (item) => {
-    const band = bandOf(item.rssi);
     const filled = Math.round((1 - radius(item.rssi)) * 18);
-    const trend = sparkline(item.history);
     return [
-      s(` ${item.marker} `, "key"),
-      ...fit([s(item.name, "strong"), s(item.kind ? `  ${item.kind}` : "", "dim")], 26),
-      s("▇".repeat(filled), band.style),
-      s("▁".repeat(Math.max(0, 18 - filled)), "dim"),
-      ...rightTo([s(` ${item.rssi} dBm`, band.style)], 10),
-      s("  "),
-      ...fit([s(band.label, "label")], 12),
-      s(trend, "dim"),
-    ];
+      ` ${item.marker} `,
+      fit(item.name + (item.kind ? `  ${item.kind}` : ""), 26),
+      "▇".repeat(filled),
+      "▁".repeat(Math.max(0, 18 - filled)),
+      rightTo(` ${item.rssi} dBm`, 10),
+      "  ",
+      fit(bandOf(item.rssi).label, 12),
+      sparkline(item.history),
+    ].join("");
   };
 
   return {
     title: `radar - ${placed.length} source${placed.length === 1 ? "" : "s"}`,
-    body: rows(
-      lines,
-      blank(),
+    body: [
+      ...lines,
+      "",
       // Stated on the frame, not only in the source. Somebody reading this over
       // a shoulder will otherwise assume the angles point somewhere.
-      [s("  rings are signal strength. ANGLES ARE DECORATIVE: RSSI has no bearing.", "dim")],
-      blank(),
+      "  rings are signal strength. ANGLES ARE DECORATIVE: RSSI has no bearing.",
+      "",
       rule(INNER, "sources, strongest first"),
       ...placed.map(meter),
-      blank(),
-      kv("closest", `${strongest.name} at ${strongest.rssi} dBm (${bandOf(strongest.rssi).label})`, INNER, { gutter: 12 }),
-      source ? kv("sampled by", source, INNER, { gutter: 12 }) : blank(),
-    ),
-    status: [
-      [s("bands ", "label"), s("-45 arm's reach · -60 same table · -72 same room", "dim")],
-      [s("nothing is stored; post the full set each time", "dim")],
+      "",
+      kv("closest", `${strongest.name} at ${strongest.rssi} dBm (${bandOf(strongest.rssi).label})`, INNER, 12),
+      source ? kv("sampled by", source, INNER, 12) : "",
     ],
+    status: ["bands -45 arm's reach · -60 same table · -72 same room", "nothing is stored; post the full set each time"],
   };
 }
