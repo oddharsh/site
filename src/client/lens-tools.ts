@@ -185,6 +185,12 @@ function validate(plan, values) {
     }
   }
   walk(plan.fields, values, "");
+  // A tool with no schema to read gets 1 raw box, and its whole value is the arguments.
+  if (plan.freeform && values !== undefined) {
+    const raw = asRecord(values);
+    if (!raw) problems.push({ at: "arguments", why: "must be a JSON object" });
+    else if (raw.__parseError) problems.push({ at: "arguments", why: "invalid JSON: " + raw.__parseError });
+  }
   return problems;
 }
 
