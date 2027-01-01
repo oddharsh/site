@@ -880,12 +880,8 @@ const LENS_SHOT = defineLens({
       };
     }
     if (!r.ok || !ctype.startsWith("image/")) {
-      let detail = "";
-      try {
-        detail = (await r.text()).slice(0, 300);
-      } catch (_e) {
-        // An unreadable error body leaves detail empty; the status still goes in the report.
-      }
+      // An unreadable error body leaves detail empty; the status still goes in the report.
+      const detail = (await r.text().catch(() => "")).slice(0, 300);
       s.setAttribute("http.response.status_code", r.status);
       return { ok: false, status: 502, outcome: "not_an_image", payload: { ok: false, error: "Browser Run returned " + r.status + ".", detail } };
     }
@@ -922,24 +918,22 @@ async function plainTally(env, plainKey) {
 // the only reason the number is claimable. An in-page innerText count and
 // stripped() are different counters, and comparing two incompatible counters is
 // the bug deltaStrip already carries a bail for.
-function buildInteraction(recipe, receipt, before) {
-  const base = { id: recipe.id, label: recipe.label, claim: recipe.claim, before, beforeSource: before ? "kv" : "none" };
+const buildInteraction = (recipe, receipt, before) => ({
+  id: recipe.id,
+  label: recipe.label,
+  claim: recipe.claim,
+  before,
+  beforeSource: before ? "kv" : "none",
   // No receipt at all: the script never ran. Common and expected — a page
   // serving `script-src 'self'` refuses an inline injection and Quick Actions
   // expose no bypass. The client says so using the CSP it already scanned.
-  if (!receipt) return { ...base, ran: false, acted: 0, scanned: 0, note: "no-receipt", outcome: "no-receipt" };
-  if (receipt.note === "forged-receipt") return { ...base, ...receipt, outcome: "forged-receipt" };
-  const outcome = receipt.note === "threw" ? "threw" : receipt.note === "none-found" ? "nothing-found" : receipt.note === "acted" ? "ran" : receipt.note;
-  return { ...base, ...receipt, outcome };
-}
+  ...(receipt ?? { ran: false, acted: 0, scanned: 0, note: "no-receipt" }),
+});
 
-// `outcome` exists for the span, where it has to stay separable from
-// `lens.outcome` ("the render failed") so that "the render succeeded and the
-// recipe found nothing" is still a group-by rather than a filter. The response
-// carries `note` and does not need a second spelling of it.
-function interactionPayload({ outcome: _outcome, ...rest }) {
-  return rest;
-}
+// A receipt's note as the span words it, separable there from `lens.outcome`
+// ("the render failed") so that "the render succeeded and the recipe found
+// nothing" is still a group-by rather than a filter.
+const RECIPE_OUTCOMES = { acted: "ran", "none-found": "nothing-found" };
 
 // /lens/browser?url=… → opt-in rendered evidence for the third Lens pane.
 // This deliberately stays separate from /lens/fetch: the normal scan is an
@@ -1037,12 +1031,8 @@ const LENS_BROWSER = defineLens({
       };
     }
     if (!response.ok) {
-      let detail = "";
-      try {
-        detail = (await response.text()).slice(0, 500);
-      } catch (_e) {
-        // An unreadable error body leaves detail empty; the status still goes in the report.
-      }
+      // An unreadable error body leaves detail empty; the status still goes in the report.
+      const detail = (await response.text().catch(() => "")).slice(0, 500);
       s.setAttribute("http.response.status_code", response.status);
       return { ok: false, status: 502, outcome: "upstream_not_ok", payload: { ok: false, error: "Browser Run returned " + response.status + ".", detail } };
     }
@@ -1066,7 +1056,7 @@ const LENS_BROWSER = defineLens({
     // The "before" is read out of the PLAIN snapshot's cache entry, whose key is
     // this lens's own prefix over the bare URL.
     const interaction = recipe ? buildInteraction(recipe, settled.receipt, await plainTally(env, "lens:browser:" + (await lensSha256Hex(target)))) : null;
-    if (recipe) s.setAttribute("lens.recipe_outcome", interaction.outcome);
+    if (interaction) s.setAttribute("lens.recipe_outcome", RECIPE_OUTCOMES[interaction.note] ?? interaction.note);
     // Every other field on this snapshot is capped; the screenshot was not, and a
     // fullPage PNG has no natural ceiling. Measured 2026-08-04 against production:
     // en.wikipedia.org/wiki/World_War_II returned 24.3 MB of base64 in one
@@ -1112,7 +1102,7 @@ const LENS_BROWSER = defineLens({
     // response it saw before. `shape` above stays the AFTER; the before lives
     // inside here, next to the count of what the recipe actually touched. Set
     // before `elapsedMs` so the key order of the JSON is what it always was.
-    if (interaction) output.interaction = interactionPayload(interaction);
+    if (interaction) output.interaction = interaction;
     output.elapsedMs = Date.now() - started;
     s.setAttribute("lens.content_bytes", rawContent.length);
     s.setAttribute("lens.has_screenshot", !!output.screenshot);
@@ -1133,20 +1123,14 @@ export async function handleLensBrowser(request, env, ctx, url = new URL(request
   return LENS_BROWSER.handle(request, env, ctx, url);
 }
 
-// X-Frame-Options / CSP frame-ancestors → can a browser embed this live?
-function lensFramable(headers) {
-  const xfo = (headers["x-frame-options"] || "").toLowerCase();
-  if (xfo.includes("deny") || xfo.includes("sameorigin") || xfo.includes("allow-from")) {
-    return { framable: false, reason: "X-Frame-Options: " + xfo.trim() };
-  }
-  const csp = headers["content-security-policy"] || "";
-  const m = csp.match(/frame-ancestors([^;]*)/i);
-  if (m) {
-    const val = m[1].toLowerCase();
-    if (/'none'/.test(val)) return { framable: false, reason: "CSP frame-ancestors 'none'" };
-    if (!/\*/.test(val)) return { framable: false, reason: "CSP frame-ancestors restricts embedding" };
-  }
-  return { framable: true, reason: null };
+// Why a browser can't embed this page live (X-Frame-Options, CSP
+// frame-ancestors), or null when it can.
+function frameRefusal(headers: Record<string, string>) {
+  const xfo = (headers["x-frame-options"] ?? "").toLowerCase();
+  if (/deny|sameorigin|allow-from/.test(xfo)) return "X-Frame-Options: " + xfo.trim();
+  const ancestors = headers["content-security-policy"]?.match(/frame-ancestors([^;]*)/i)?.[1].toLowerCase();
+  if (ancestors?.includes("'none'")) return "CSP frame-ancestors 'none'";
+  return ancestors === undefined || ancestors.includes("*") ? null : "CSP frame-ancestors restricts embedding";
 }
 
 // The target allowlist lives in lib/public-fetch.ts, beside the host floor it
@@ -1241,41 +1225,31 @@ export function lensObservationSummary(result) {
 const LENS_DEFERRED_NOTE =
   "This side's origin discovery was deferred so the comparison stays inside the 50 subrequests one Workers Free invocation allows. Compare again and it runs live or comes from cache.";
 
+const LENS_COMPARED = {
+  status: "status",
+  finalUrl: "final URL",
+  contentType: "content type",
+  title: "title",
+  wordCount: "word count",
+  bytes: "bytes",
+  readiness: "readiness",
+  level: "readiness level",
+  tier: "spectrum tier",
+  doors: "agent doors",
+};
 // The fields a side only has once its discovery ran. Comparing them across a
 // side that never measured them would report "doors 3 -> null" as a change.
 const LENS_DISCOVERY_FIELDS = new Set(["readiness", "level", "tier", "doors"]);
 
 function compareLensObservations(left, right) {
-  const bothMeasured = left?.phases?.discovery !== false && right?.phases?.discovery !== false;
-  const fields = [
-    ["status", "status"],
-    ["finalUrl", "final URL"],
-    ["contentType", "content type"],
-    ["title", "title"],
-    ["wordCount", "word count"],
-    ["bytes", "bytes"],
-    ["readiness", "readiness"],
-    ["level", "readiness level"],
-    ["tier", "spectrum tier"],
-    ["doors", "agent doors"],
-  ].filter(([key]) => bothMeasured || !LENS_DISCOVERY_FIELDS.has(key));
-  const changes = fields
-    .filter(([key]) => left?.[key] !== right?.[key])
-    .map(([key, label]) => ({
-      field: key,
-      label,
-      before: left?.[key] ?? null,
-      after: right?.[key] ?? null,
-    }));
+  const bothMeasured = left.phases.discovery !== false && right.phases.discovery !== false;
+  const changes = Object.entries(LENS_COMPARED)
+    .filter(([field]) => (bothMeasured || !LENS_DISCOVERY_FIELDS.has(field)) && left[field] !== right[field])
+    .map(([field, label]) => ({ field, label, before: left[field], after: right[field] }));
   if (!bothMeasured) return changes;
-  for (const key of ["llms", "markdown", "mcp", "agentCard", "apiCatalog"]) {
-    if (left?.surfaces?.[key] !== right?.surfaces?.[key])
-      changes.push({
-        field: `surfaces.${key}`,
-        label: `surface: ${key}`,
-        before: !!left?.surfaces?.[key],
-        after: !!right?.surfaces?.[key],
-      });
+  for (const [key, before] of Object.entries(left.surfaces)) {
+    const after = right.surfaces[key];
+    if (before !== after) changes.push({ field: `surfaces.${key}`, label: `surface: ${key}`, before, after });
   }
   return changes;
 }
@@ -1369,16 +1343,9 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   const started = Date.now();
   const parentSignal: AbortSignal | undefined = opts.signal;
   const deadline = probeSignal(LENS_FETCH_TIMEOUT_MS, parentSignal);
-  let res,
-    body = "",
-    truncated = false,
-    ct = "",
-    isTextual = false,
-    isHtml = false,
-    undecodable = "";
-  ({ res, body, truncated, ct, isTextual, isHtml, undecodable } = await span("lens.inspect.fetch", async (s) => {
-    const r0 = await lensFetch(targetUrl, env, deadline);
-    const ct0 = r0.headers.get("content-type") || "";
+  const { res, body, truncated, contentType, isTextual, isHtml, undecodable } = await span("lens.inspect.fetch", async (s) => {
+    const res = await lensFetch(targetUrl, env, deadline);
+    const contentType = res.headers.get("content-type") || "";
     // A SURVIVING content-encoding means nobody decoded this body, and we cannot.
     // The runtime decodes what it fetches over the wire and strips the header on
     // the way in, so for an external target this is always absent — which is why
@@ -1391,31 +1358,25 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // is here because the failure it guards is SILENT — the bug it was written
     // for shipped mojibake on this site's own front page while every third-party
     // URL looked perfect. Refusing to parse says so; decoding anyway does not.
-    const enc0 = (r0.headers.get("content-encoding") || "").trim().toLowerCase();
-    const undecodable0 = enc0 && enc0 !== "identity" ? enc0 : "";
-    const ct0Textual = ct0 === "" || /text|html|xml|json|javascript|\+xml|\+json/i.test(ct0);
-    const isTextual0 = ct0Textual && !undecodable0;
-    const isHtml0 = /html/i.test(ct0) && !undecodable0;
-    let body0 = "",
-      truncated0 = false;
+    const encoding = (res.headers.get("content-encoding") || "").trim().toLowerCase();
+    const undecodable = encoding === "identity" ? "" : encoding;
+    const isTextual = !undecodable && (contentType === "" || /text|html|xml|json|javascript|\+xml|\+json/i.test(contentType));
+    const isHtml = !undecodable && /html/i.test(contentType);
     // read the body inside the same deadline. Clearing a timer before the read
     // (as this once did) left a slow-drip response unbounded in wall time, and
     // AbortSignal.timeout covers headers and body by construction.
-    if (isTextual0) {
-      const r = await readResponseCapped(r0, 2 * 1024 * 1024);
-      body0 = r.text;
-      truncated0 = r.truncated;
-    } else if (undecodable0) {
-      await discardBody(r0);
+    const { text: body, truncated } = isTextual ? await readResponseCapped(res, 2 * 1024 * 1024) : { text: "", truncated: false };
+    if (undecodable) {
+      await discardBody(res);
+      s.setAttribute("lens.undecodable_encoding", undecodable);
     }
-    if (undecodable0) s.setAttribute("lens.undecodable_encoding", undecodable0);
-    s.setAttribute("http.response.status_code", r0.status);
-    s.setAttribute("lens.content_type", ct0 || undefined);
-    s.setAttribute("lens.body_bytes", body0.length);
-    s.setAttribute("lens.body_truncated", truncated0);
-    s.setAttribute("lens.redirected", (r0.url || targetUrl) !== targetUrl);
-    return { res: r0, body: body0, truncated: truncated0, ct: ct0, isTextual: isTextual0, isHtml: isHtml0, undecodable: undecodable0 };
-  }));
+    s.setAttribute("http.response.status_code", res.status);
+    s.setAttribute("lens.content_type", contentType || undefined);
+    s.setAttribute("lens.body_bytes", body.length);
+    s.setAttribute("lens.body_truncated", truncated);
+    s.setAttribute("lens.redirected", (res.url || targetUrl) !== targetUrl);
+    return { res, body, truncated, contentType, isTextual, isHtml, undecodable };
+  });
   sInspect.setAttribute("http.response.status_code", res.status);
   sInspect.setAttribute("lens.is_html", isHtml);
 
@@ -1436,7 +1397,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     finalUrl,
     redirected: finalUrl !== targetUrl,
     status: res.status,
-    contentType: ct,
+    contentType,
     binary: !isTextual,
     truncated,
     elapsedMs: Date.now() - started,
@@ -1450,9 +1411,9 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
 
   // can the browser embed this URL live in an <iframe>, or does the site
   // forbid framing (so the Human view must fall back to a screenshot)?
-  var fr = lensFramable(headers);
-  out.framable = fr.framable;
-  out.frameReason = fr.reason;
+  const frameReason = frameRefusal(headers);
+  out.framable = !frameReason;
+  out.frameReason = frameReason;
 
   // The parse phase is the one part of a scan that is pure compute: an
   // HTMLRewriter pass over up to 2MB, a full-text extraction, a markdown
