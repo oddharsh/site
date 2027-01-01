@@ -240,16 +240,6 @@ test("a browser gets the same text a terminal does, not a second layout", async 
   }
 });
 
-test("an unknown program 404s and names the ones that exist", async () => {
-  const res = await terminalGet("/nope");
-  assert.equal(res.status, 404);
-  const body = await res.text();
-  // The index frame is the 404 body: every real program, at its own path.
-  for (const tool of ["/finger", "/photos", "/lens", "/dict", "/cache", "/encode", "/agent-ready", "/radar"]) {
-    assert.ok(body.includes(`  ${tool}\n`) || body.includes(`  ${tool} `), `the 404 body does not list ${tool}`);
-  }
-});
-
 test("every frame tool the MCP server lists is one the server can actually call", async () => {
   // tools/list is a promise. A tool advertised but not dispatched fails only
   // when a client believes the list and calls it — which is exactly the caller

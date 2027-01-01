@@ -205,7 +205,6 @@ const PANES = {
       });
     return {
       links,
-      stale: !!payload?.stale,
       list: links.map((l, i) => ({ id: String(i), label: asText(l.title) ?? undefined, meta: asText(l.domain) || "" })),
     };
   },
@@ -319,9 +318,9 @@ function renderReading(data, state) {
   if (state.open) {
     const link = data.links[Number(state.open)];
     if (!link) return ["no such saved link."];
-    return [...wrap(link.title || "", INNER), "", kv("domain", link.domain, INNER), kv("url", link.link, INNER), kv("saved", link.created || link.date, INNER)];
+    return [...wrap(link.title || "", INNER), "", kv("domain", link.domain, INNER), kv("url", link.link, INNER), kv("saved", link.created, INNER)];
   }
-  return [data.stale ? "(showing a cached snapshot; Curius did not answer)" : "", ...listBody(data.list, state, { empty: "no saved links.", metaWidth: 22 })];
+  return ["", ...listBody(data.list, state, { empty: "no saved links.", metaWidth: 22 })];
 }
 
 function renderListening(data, state) {
@@ -374,7 +373,7 @@ function renderCoffee(data) {
   if (!avail.available) return ["CLOSED: the calendar could not be read, so no slot is offered."];
   const slots = (avail.slots || []).slice(0, 12);
   return [
-    kv("timezone", avail.timezone || avail.tz, INNER),
+    kv("timezone", avail.timezone, INNER),
     kv("open slots", String((avail.slots || []).length), INNER),
     "",
     ...(slots.length
@@ -1072,61 +1071,7 @@ export async function encodeFrame(env, request, state, ctx): Promise<Frame> {
   };
 }
 
-// ── the index frame ───────────────────────────────────────────────────────
-function indexFrame(): Frame {
-  const app = (name, line) => [`  /${name}`, ...wrap(line, INNER - 4).map((row) => "    " + row), ""];
-  return {
-    title: "aadhar.sh - terminal utilities",
-    body: [
-      ...wrap(
-        "Three programs, drawn as terminal frames. Each one answers a plain GET, so curl works and so does an agent with nothing but an HTTP client. The same frames are callable over MCP at /mcp.",
-        INNER,
-      ),
-      "",
-      rule(INNER, "programs"),
-      "",
-      ...app(
-        "finger",
-        "Who runs this host: writing, reading, listening, photographs, neighborhood, availability, deploy log, and a search over all of it. Drivable: send keys, get the next frame.",
-      ),
-      ...app(
-        "photos",
-        "The photo archive, filterable by film simulation, body, lens, and caption. Opening a frame shows its exposure and the in-camera recipe it was shot with.",
-      ),
-      ...app("lens", "Inspect any public URL the way a machine does: readability, agent doors, and what one scan of it costs to read."),
-      ...app(
-        "cache",
-        "Does your ETag ever actually 304? Fetches twice, replays the validator, and reports what the origin DID, the failure header-reading graders cannot see.",
-      ),
-      ...app(
-        "encode",
-        "What did your encoder actually do? Reads a JPEG or AVIF container (quantization tables, scan script, subsampling, bit depth) and says where bytes are being left on the table. No pixels decoded.",
-      ),
-      ...app("agent-ready", "How much of an origin can a machine actually use, and what this one cost to build. Doors are counted, never scored."),
-      ...app(
-        "dict",
-        "Will a browser ever actually use the compression dictionary you are serving? The registration rules are undocumented, unguessable, and fail in total silence. This encodes them, measured.",
-      ),
-      ...app(
-        "radar",
-        "An instrument with no antenna: POST signal readings from a machine that has one and it draws them as bands, meters and trends. The sensor is yours; the display is here.",
-      ),
-      rule(INNER, "driving"),
-      ...wrap(
-        "?k=<one key> or ?keys=<up to 32>. Named keys: <cr> <esc> <tab> <sp>. Every frame prints the URL that produced it, so state is a link rather than a session. Add ?plain=1 to drop the ANSI colour.",
-        INNER,
-      ),
-    ],
-    status: keyHints([
-      ["/finger", "start here"],
-      ["?", "help inside any app"],
-    ]),
-  };
-}
-
 // ── HTTP ──────────────────────────────────────────────────────────────────
-const TERMINAL_APPS = new Set(["finger", "photos", "lens", "radar", "dict", "cache", "agent-ready", "encode"]);
-
 async function buildFrame(name, request, env, ctx, url) {
   const tokens = tokenizeKeys(url.searchParams.get("keys") ?? url.searchParams.get("k") ?? "");
   const state = readState(url, name);
@@ -1138,7 +1083,7 @@ async function buildFrame(name, request, env, ctx, url) {
   if (name === "cache") return cacheFrame(env, request, state, ctx);
   if (name === "agent-ready") return agentReadyRoute(env, request, state, ctx);
   if (name === "encode") return encodeFrame(env, request, state, ctx);
-  return null;
+  throw new Error(`no terminal program is called ${name}`);
 }
 
 // ── a tool asked for HTML ─────────────────────────────────────────────────
@@ -1173,7 +1118,7 @@ function toolPage(frame, path) {
 //   /dict.txt                                      -> the frame, explicitly
 //
 // Exactly the markdown-twin contract this site already runs on.
-export const TOOL_NAMES = TERMINAL_APPS;
+export const TOOL_NAMES = new Set(["finger", "photos", "lens", "radar", "dict", "cache", "agent-ready", "encode"]);
 
 /** Shared by every tool route. */
 async function serveFrame(name, request, env, ctx, url: URL, { explicitText = false } = {}) {
@@ -1198,7 +1143,6 @@ async function serveFrame(name, request, env, ctx, url: URL, { explicitText = fa
   }
 
   const frame = await buildFrame(name, request, env, ctx, url);
-  if (!frame) return new Response("not found\n", { status: 404 });
   const wantsHtml = !explicitText && (request.headers.get("accept") || "").includes("text/html") && !url.searchParams.has("plain");
 
   if (wantsHtml) return toolPage(frame, url.pathname);
@@ -1216,20 +1160,10 @@ async function serveFrame(name, request, env, ctx, url: URL, { explicitText = fa
   });
 }
 
-/** Every tool in TOOL_NAMES, and its .txt representation. */
+/** Every tool in TOOL_NAMES, and its .txt representation. index.ts routes each by its exact path. */
 export async function handleTool(request, env, ctx, url = new URL(request.url)) {
-  const raw = url.pathname.replace(/^\//, "").replace(/(?<!\/)\/+$/, "");
-  const explicitText = raw.endsWith(".txt");
-  const name = raw.replace(/\.txt$/, "");
-  if (!TOOL_NAMES.has(name)) {
-    // The index frame IS the 404 body: a wrong name gets every right one, with a
-    // sentence each.
-    return new Response(`no such tool: ${name}\n\n${frameText(indexFrame())}\n`, {
-      status: 404,
-      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
-    });
-  }
-  return serveFrame(name, request, env, ctx, url, { explicitText });
+  const name = url.pathname.slice(1).replace(/\.txt$/, "");
+  return serveFrame(name, request, env, ctx, url, { explicitText: url.pathname.endsWith(".txt") });
 }
 
 /** The MCP entry point: a frame as plain text, never coloured. */
@@ -1239,6 +1173,5 @@ export async function terminalToolFrame(app, args, request, env, ctx) {
     if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, asScalarText(value).slice(0, 512));
   }
   const frame = await buildFrame(app, request, env, ctx, url);
-  if (!frame) return { _error: `unknown tui program: ${app}` };
   return { frame: frameText(frame), url: url.pathname + url.search };
 }
