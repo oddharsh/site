@@ -555,6 +555,20 @@ export async function streamLensShell(
   return new Response(body, { status: shell.status, headers: shell.headers });
 }
 
+// The "Try:" links under the address bar, each a label and the page it scans.
+// tools/lens-warm.ts and tools/lens-seed.ts fill the caches for these before a
+// demo, so the pair the last link compares has to be on the list too.
+export const LENS_EXAMPLES = [
+  ["aadhar.sh", "https://aadhar.sh/"],
+  ["a hand-built blog", "https://daringfireball.net/"],
+  ["a modern marketing site", "https://stripe.com/"],
+  ["a Wikipedia article", "https://en.wikipedia.org/wiki/Semantic_Web"],
+  ["a publisher with AI terms", "https://www.nytimes.com/"],
+  ["a bot paywall (x402)", "https://aadhar.sh/llms-full.txt"],
+  ["the bare minimum", "https://example.com/"],
+];
+const LENS_COMPARE_EXAMPLE = ["https://stripe.com/", "https://aadhar.sh/"];
+
 export function renderLensShell(initial?, state?, inputValue?, compare?, holes?: LensFill) {
   // defaults must match the client (lens.js) and lensState(), or a plain /lens
   // SSRs one tab and the deferred script silently flips to another on hydrate.
@@ -570,16 +584,6 @@ export function renderLensShell(initial?, state?, inputValue?, compare?, holes?:
   // them; #lx-vs holds the head-to-head fragment in their place.
   const vsActive = !!(compare && compare.vsValue);
   const vsValue = (compare && compare.vsValue) || "";
-  const examples = [
-    ["aadhar.sh", "https://aadhar.sh/"],
-    ["a hand-built blog", "https://daringfireball.net/"],
-    ["a modern marketing site", "https://stripe.com/"],
-    ["a Wikipedia article", "https://en.wikipedia.org/wiki/Semantic_Web"],
-    ["a publisher with AI terms", "https://www.nytimes.com/"],
-    ["a bot paywall (x402)", "https://aadhar.sh/llms-full.txt"],
-    ["the bare minimum", "https://example.com/"],
-  ];
-  const compareExamples = ["https://stripe.com/", "https://aadhar.sh/"];
   // Delta is the one stateful view (it holds flipped switches), so its segment
   // carries an amber count of the switches currently on. The client keeps the
   // same span current via updateDeltaCount().
@@ -665,8 +669,8 @@ export function renderLensShell(initial?, state?, inputValue?, compare?, holes?:
     </div>
     <div class="lx-chips">
       <span class="lx-chips-label">Try:</span>
-      ${examples.map(([label, target]) => `<a class="lx-chip" data-url="${esc(target)}" href="/lens?${esc(new URLSearchParams({ url: target }).toString())}">${esc(label)}</a>`).join("")}
-      <a class="lx-chip" data-vs-pair="${esc(compareExamples.join("|"))}" href="/lens?${esc(new URLSearchParams({ url: compareExamples[0], vs: compareExamples[1] }).toString())}">stripe.com vs aadhar.sh</a>
+      ${LENS_EXAMPLES.map(([label, target]) => `<a class="lx-chip" data-url="${esc(target)}" href="/lens?${esc(new URLSearchParams({ url: target }).toString())}">${esc(label)}</a>`).join("")}
+      <a class="lx-chip" data-vs-pair="${esc(LENS_COMPARE_EXAMPLE.join("|"))}" href="/lens?${esc(new URLSearchParams({ url: LENS_COMPARE_EXAMPLE[0], vs: LENS_COMPARE_EXAMPLE[1] }).toString())}">stripe.com vs aadhar.sh</a>
     </div>
 
     <div class="lx-toolbar is-${state.view}${vsActive ? " lx-off" : ""}" id="lx-toolbar">
