@@ -80,8 +80,8 @@ impl Orientation {
     }
 
     /// The same transform in halflight's terms. Both enums number the eight
-    /// cases as EXIF does and map a stored pixel identically, which zenc:bench
-    /// gates on real photos byte for byte.
+    /// cases as EXIF does and map a stored pixel identically, which zenc-bench.ts
+    /// (in git history) checked on real photos byte for byte.
     fn halflight(self) -> halflight::Orientation {
         halflight::Orientation::from_exif(self as u8).expect("Orientation admits exactly EXIF 1-8")
     }
@@ -339,7 +339,7 @@ pub fn orient(f: Frame, orientation: Orientation) -> Frame {
     // inside the resample (scale_oriented, halflight::resample_oriented), which
     // skips the copy this still makes. `resize` and `frame` use it. Output is
     // byte-identical, since this moves the same values to the same places, and
-    // zenc:bench gates that on real photos.
+    // zenc-bench.ts (in git history) checked that on real photos.
     //
     // The channel count is a const generic so each pixel copy compiles to a
     // fixed-size move.

@@ -10,13 +10,10 @@
 import { createHoist, hoverCapable, ANCHOR_OK } from "/hoist.js";
 
 // The local parse layer. Client scripts here have no shared module graph, so
-// they cannot import _worker.js/lib/parse.js; redeclaring a couple of
-// coercions is the same trade these files already make for esc().
+// they cannot import _worker.js/lib/parse.js; redeclaring this coercion is the
+// same trade these files already make for esc().
 /* oxlint-disable no-restricted-syntax -- a hand-rolled parser is made
    of typeof; keeping the checks here rather than at each use is the point. */
-function asNumber(v) {
-  return typeof v === "number" && isFinite(v) ? v : null;
-}
 function asRecord(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v) ? v : null;
 }
@@ -59,10 +56,9 @@ export function start(initial) {
     // Fuji EXIF format ("YYYY:MM:DD HH:MM:SS" from exiftool). output is the
     // site convention: MM-DD-YYYY, HH:MM.
     // EXIF capture time is a WALL CLOCK with no zone — `new Date()` would
-    // reinterpret it in the viewer's timezone and shift it. So we use
-    // Temporal.PlainDateTime (shows it exactly as recorded, everywhere), and
-    // even the no-Temporal fallback parses the parts directly rather than via
-    // Date. Upload timestamps ARE instants → shown in the viewer's local zone.
+    // reinterpret it in the viewer's timezone and shift it, so its parts print
+    // as recorded. Upload timestamps ARE instants → shown in the viewer's local
+    // zone, through Date for the reason nav.ts's clock gives.
     if (!raw) return "";
     const s = String(raw)
       .trim()
@@ -71,29 +67,9 @@ export function start(initial) {
     const p2 = (n) => String(n).padStart(2, "0");
     const isInstant = /[zZ]|[+-]\d{2}:?\d{2}$/.test(s);
     if (isInstant) {
-      try {
-        // Bare global, only typeof can ask.
-        // oxlint-disable-next-line no-restricted-syntax
-        if (typeof Temporal !== "undefined") {
-          const z = Temporal.Instant.from(s).toZonedDateTimeISO(Temporal.Now.timeZoneId());
-          return `${p2(z.month)}-${p2(z.day)}-${z.year}, ${p2(z.hour)}:${p2(z.minute)}`;
-        }
-      } catch (e) {
-        // A string Temporal rejects falls through to the Date parse below.
-      }
       const d = new Date(s);
       if (isNaN(d.getTime())) return "";
       return `${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${d.getFullYear()}, ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-    }
-    try {
-      // Bare global, only typeof can ask.
-      // oxlint-disable-next-line no-restricted-syntax
-      if (typeof Temporal !== "undefined") {
-        const t = Temporal.PlainDateTime.from(s);
-        return `${p2(t.month)}-${p2(t.day)}-${t.year}, ${p2(t.hour)}:${p2(t.minute)}`;
-      }
-    } catch (e) {
-      // A string Temporal rejects falls through to the Date parse below.
     }
     const m = s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     return m ? `${m[2]}-${m[3]}-${m[1]}, ${m[4]}:${m[5]}` : "";
@@ -185,19 +161,19 @@ export function start(initial) {
   const histFor = (stem, slot) => histFromSlot(stem, slot) || (metaMap[stem] && metaMap[stem].hi) || null;
   // EXIF is NOT inlined on the uncacheable homepage. It arrives in two tiers.
   //
-  // TEXT: one shared /images/exif.json for all 158 photos, 2.6KB brotli,
+  // TEXT: one shared /images/exif.json for every photo, 2.8KB brotli,
   // immutable and busted by ?mv. This used to be 12 per-photo fetches warmed
   // for the current selection, on the reasoning that a repeat visit would
-  // replay them from cache. The homepage draws a fresh RANDOM 12 of 158 per
-  // request, so a given slot repeats about 7.6% of the time and that cache
+  // replay them from cache. The homepage draws a fresh RANDOM 12 of 165 per
+  // request, so a given slot repeats about 7.3% of the time and that cache
   // almost never hit: a cache-off capture showed ~8.9KB across 12 cold
   // requests, and the next visit paid it again. The whole-library index is
   // smaller than that on the FIRST visit (11 fewer sets of response headers,
-  // and 158 records compress against each other) and free on every visit
+  // and the records compress against each other) and free on every visit
   // after, whatever the draw.
   //
   // BARS: the four 64-bin channels stay OUT of that index, because they are
-  // 623 of a meta file's ~977 bytes and would take it from 2.6KB to 24KB for
+  // 623 of a meta file's ~977 bytes and would take it from 2.8KB to 24KB for
   // bars most visitors never see. They now ride on the TILE instead
   // (data-hist for the six topmost tiles), which is the same argument reaching
   // a different answer once the set is six rather than the whole library.
@@ -210,7 +186,7 @@ export function start(initial) {
   // file landed. The per-photo fetch below stays as the fallback.
   const metaMap = Object.create(null); // stem → exif object (may lack .hi) | absent
   const inFlight = new Set(); // stems with a per-photo fetch open
-  const META_V = "mv=7"; // bump when metadata is regenerated (7: empty lens is null, so `ln` is absent rather than "" on 11 frames)
+  const META_V = "mv=8"; // bump when metadata is regenerated (8: `dr` is 100, 200 or 400, and `ap` is absent when the lens reported none)
   const fetchMeta = (stem, priority?: any) => {
     const have = metaMap[stem];
     if (have && have.hi) return; // text + bars both in hand
@@ -363,10 +339,12 @@ export function start(initial) {
     const w = exif.w,
       h = exif.h;
     const dims = w && h ? `${w} × ${h}` : "";
-    const evStr = asNumber(exif.ev) !== null && exif.ev !== 0 ? (exif.ev > 0 ? "+" : "") + exif.ev + " EV" : "";
+    const ev = Number(exif.ev); // the record writes a positive one as the string "+0.33"
+    const evStr = ev ? (ev > 0 ? "+" : "") + ev + " EV" : "";
     // The rounded size carries its byte count for hold-Alt (nav.js initExact).
     const bytes = Number(slot.dataset.size) || 0;
-    const sizeHtml = bytes ? `<data value="${esc(bytes.toLocaleString("en-US"))} bytes">${esc(fmtBytes(bytes))}</data>` : "";
+    // Commas by regex: toLocaleString would load ICU on the first photo hovered, 5 ms (gotcha 92).
+    const sizeHtml = bytes ? `<data value="${String(bytes).replace(/\B(?=(\d{3})+$)/g, ",")} bytes">${esc(fmtBytes(bytes))}</data>` : "";
     const metaStrip = [esc(evStr), esc(dims), sizeHtml].filter(Boolean).join(" · ");
 
     // Fuji recipe rows — only the populated/non-default ones
@@ -388,7 +366,9 @@ export function start(initial) {
       ["Body", exif.cm],
       ["Lens", [exif.ln, fmtFocal(exif.fl)].filter(Boolean).join(" · ")],
       ["Film", filmVal],
-      ["Dyn range", exif.dr],
+      // A browser that stored exif.json before it held numbers still has "Standard" here,
+      // and /images/* is kept for a year, so only a number is printed.
+      ["Dyn range", exif.dr > 0 ? "DR" + exif.dr : ""],
       ["White bal", exif.wb === "Kelvin" && exif.ct ? exif.ct + "K" : exif.wb],
       ["Chrome FX", chromeParts.join(" · ")],
       ["Grain", grainVal],
