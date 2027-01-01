@@ -940,7 +940,7 @@ export async function handleMcp(request, _env, d) {
         // A failed tool is a RESULT with isError, never a JSON-RPC error: the
         // call succeeded and the model is meant to read the text.
         if (out && out._error) return MCP.result(id, { content: [{ type: "text", text: out._error }], isError: true });
-        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: out });
+        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out) }], structuredContent: out });
       }
       return mcpError(id, -32601, "Method not found: " + m);
     } catch (e) {

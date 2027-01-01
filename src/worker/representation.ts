@@ -25,47 +25,60 @@ const PROFILES = {
   identity: { accept: "*/*", userAgent: "aadhar.sh representation vault", identity: true },
 };
 
-const TABLE = `
-CREATE TABLE IF NOT EXISTS http_representation_vault (
-  id TEXT PRIMARY KEY,
-  url TEXT NOT NULL,
-  profile TEXT NOT NULL,
-  observed_at INTEGER NOT NULL,
-  final_url TEXT,
-  status INTEGER,
-  content_type TEXT,
-  content_encoding TEXT,
-  content_length INTEGER,
-  cache_control TEXT,
-  vary TEXT,
-  etag TEXT,
-  last_modified TEXT,
-  server TEXT,
-  age TEXT,
-  cf_cache_status TEXT,
-  body_bytes INTEGER,
-  body_hash TEXT,
-  truncated INTEGER NOT NULL DEFAULT 0,
-  title TEXT,
-  word_count INTEGER
-);`;
+// The vault's columns, in order. The schema, the insert, the fields a compare reads
+// and the names a tool answers with are all read off this record. Add a column to the
+// production table (ALTER TABLE) before a deploy writes it: CREATE TABLE IF NOT EXISTS
+// leaves the table that's there alone, and the insert would name a column it lacks.
+const COLUMNS = {
+  id: "TEXT PRIMARY KEY",
+  url: "TEXT NOT NULL",
+  profile: "TEXT NOT NULL",
+  observed_at: "INTEGER NOT NULL",
+  final_url: "TEXT",
+  status: "INTEGER",
+  content_type: "TEXT",
+  content_encoding: "TEXT",
+  content_length: "INTEGER",
+  cache_control: "TEXT",
+  vary: "TEXT",
+  etag: "TEXT",
+  last_modified: "TEXT",
+  server: "TEXT",
+  age: "TEXT",
+  cf_cache_status: "TEXT",
+  body_bytes: "INTEGER",
+  body_hash: "TEXT",
+  truncated: "INTEGER NOT NULL DEFAULT 0",
+  title: "TEXT",
+  word_count: "INTEGER",
+};
+const NAMES = Object.keys(COLUMNS);
+const TABLE = `CREATE TABLE IF NOT EXISTS http_representation_vault (${NAMES.map((name) => `${name} ${COLUMNS[name]}`).join(", ")})`;
+const INSERT = `INSERT OR REPLACE INTO http_representation_vault (${NAMES.join(",")}) VALUES (${NAMES.map(() => "?").join(",")})`;
+// Which capture a row is; every other column is something the capture observed.
+const IDENTITY = new Set(["id", "url", "profile", "observed_at"]);
+
+const PERSISTENCE = "normalized headers, metadata, and body digests only";
+const UNCONFIGURED = "representation vault is not configured on this deployment";
 
 function error(message) {
   return { _error: String(message).slice(0, 400) };
 }
 
-function database(env) {
-  return env.RESTORE_DB || null;
-}
-
-async function ensureTable(db) {
-  await db.prepare(TABLE).run();
+const ensureTable = (db) => db.prepare(TABLE).run();
+const storeStatement = (db, row) => db.prepare(INSERT).bind(...NAMES.map((name) => row[name]));
+async function readRow(db, id) {
+  const { results } = await db
+    .prepare("SELECT * FROM http_representation_vault WHERE id = ? LIMIT 1")
+    .bind(String(id || ""))
+    .all();
+  return results?.[0];
 }
 
 function profileNames(value) {
   const names = Array.isArray(value) && value.length ? value : ["browser", "markdown", "identity"];
   const unique = [...new Set(names.map((name) => String(name)))];
-  return unique.length <= 4 && unique.every((name) => PROFILES[name]) ? unique : null;
+  return unique.length <= 4 && unique.every((name) => Object.hasOwn(PROFILES, name)) ? unique : null;
 }
 
 export function wordCount(text) {
@@ -137,67 +150,10 @@ async function fetchProfile(url, profile, env) {
   };
 }
 
+// content_type is contentType to a tool's caller, and so on down the row.
 function rowForOutput(row) {
-  if (!row) return null;
-  return {
-    id: row.id,
-    url: row.url,
-    profile: row.profile,
-    observedAt: new Date(row.observed_at).toISOString(),
-    finalUrl: row.final_url,
-    status: row.status,
-    contentType: row.content_type,
-    contentEncoding: row.content_encoding,
-    contentLength: row.content_length,
-    cacheControl: row.cache_control,
-    vary: row.vary,
-    etag: row.etag,
-    lastModified: row.last_modified,
-    server: row.server,
-    age: row.age,
-    cfCacheStatus: row.cf_cache_status,
-    bodyBytes: row.body_bytes,
-    bodyHash: row.body_hash,
-    truncated: !!row.truncated,
-    title: row.title,
-    wordCount: row.word_count,
-  };
-}
-
-function storeStatement(db, row) {
-  return db
-    .prepare(
-      `INSERT OR REPLACE INTO http_representation_vault
-    (id,url,profile,observed_at,final_url,status,content_type,content_encoding,content_length,cache_control,vary,etag,last_modified,server,age,cf_cache_status,body_bytes,body_hash,truncated,title,word_count)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    )
-    .bind(
-      row.id,
-      row.url,
-      row.profile,
-      row.observed_at,
-      row.final_url,
-      row.status,
-      row.content_type,
-      row.content_encoding,
-      row.content_length,
-      row.cache_control,
-      row.vary,
-      row.etag,
-      row.last_modified,
-      row.server,
-      row.age,
-      row.cf_cache_status,
-      row.body_bytes,
-      row.body_hash,
-      row.truncated,
-      row.title,
-      row.word_count,
-    );
-}
-
-async function store(db, row) {
-  await storeStatement(db, row).run();
+  const named = NAMES.map((name) => [name.replace(/_(\w)/g, (_, letter) => letter.toUpperCase()), row[name]]);
+  return { ...Object.fromEntries(named), observedAt: new Date(row.observed_at).toISOString(), truncated: !!row.truncated };
 }
 
 export async function captureRepresentation(args, env) {
@@ -205,80 +161,44 @@ export async function captureRepresentation(args, env) {
   if (!target.ok) return error(target.error);
   const profiles = profileNames(args.profiles);
   if (!profiles) return error("profiles must contain up to four of browser, bot, markdown, or identity");
-  const db = database(env);
-  if (!db) return error("representation vault is not configured on this deployment");
+  const db = env.RESTORE_DB;
+  if (!db) return error(UNCONFIGURED);
   // Comparing profiles is explicit caller intent, but four simultaneous reads
   // would be an impolite burst at somebody else's origin. Two workers halve the
   // waterfall while preserving input order and a tight concurrency ceiling.
   // Only the batch write below needs the table, so its DDL rides beside them.
   const [, fetched] = await Promise.all([ensureTable(db), mapWithConcurrency(profiles, 2, (profile) => fetchProfile(target.url, profile, env))]);
-  const rows: any[] = [];
-  const successful: any[] = [];
-  for (let index = 0; index < profiles.length; index++) {
-    const profile = profiles[index];
-    const row = fetched[index];
-    if (row.error) rows.push({ url: target.url, profile, error: row.error });
-    else {
-      successful.push(row);
-      rows.push(rowForOutput(row));
-    }
-  }
+  const successful = fetched.filter((row) => !row.error);
+  const snapshots = fetched.map((row, index) => (row.error ? { url: target.url, profile: profiles[index], error: row.error } : rowForOutput(row)));
   // D1 batch is one transactional subrequest rather than one write round trip
   // per successful profile. Four is the public profile ceiling above.
   if (successful.length) await db.batch(successful.map((row) => storeStatement(db, row)));
-  return { url: target.url, profiles, persistence: "normalized headers, metadata, and body digests only", snapshots: rows };
+  return { url: target.url, profiles, persistence: PERSISTENCE, snapshots };
 }
 
 export async function readRepresentation(args, env) {
-  const db = database(env);
-  if (!db) return error("representation vault is not configured on this deployment");
+  const db = env.RESTORE_DB;
+  if (!db) return error(UNCONFIGURED);
   await ensureTable(db);
-  const result = await db
-    .prepare("SELECT * FROM http_representation_vault WHERE id = ? LIMIT 1")
-    .bind(String(args.snapshot_id || ""))
-    .all();
-  const row = result.results?.[0];
-  return row ? { snapshot: rowForOutput(row), persistence: "normalized headers, metadata, and body digests only" } : error("snapshot_id was not found");
+  const row = await readRow(db, args.snapshot_id);
+  return row ? { snapshot: rowForOutput(row), persistence: PERSISTENCE } : error("snapshot_id was not found");
 }
 
-const COMPARE_FIELDS = [
-  "final_url",
-  "status",
-  "content_type",
-  "content_encoding",
-  "content_length",
-  "cache_control",
-  "vary",
-  "etag",
-  "last_modified",
-  "server",
-  "age",
-  "cf_cache_status",
-  "body_bytes",
-  "body_hash",
-  "truncated",
-  "title",
-  "word_count",
-];
-
 export async function compareRepresentation(args, env) {
-  const db = database(env);
-  if (!db) return error("representation vault is not configured on this deployment");
+  const db = env.RESTORE_DB;
+  if (!db) return error(UNCONFIGURED);
   await ensureTable(db);
-  const result = await db
-    .prepare("SELECT * FROM http_representation_vault WHERE id = ? LIMIT 1")
-    .bind(String(args.snapshot_id || ""))
-    .all();
-  const before = result.results?.[0];
+  const before = await readRow(db, args.snapshot_id);
   if (!before) return error("snapshot_id was not found");
   const target = validateLensTarget(args.url || before.url);
   if (!target.ok) return error(target.error);
   const current = await fetchProfile(target.url, before.profile, env);
   if (current.error) return error(`current representation could not be fetched: ${current.error}`);
-  await store(db, current);
+  await storeStatement(db, current).run();
   const changes = {};
-  for (const field of COMPARE_FIELDS)
-    if ((before[field] ?? null) !== (current[field] ?? null)) changes[field] = { before: before[field] ?? null, after: current[field] ?? null };
+  for (const field of NAMES)
+    if (!IDENTITY.has(field) && (before[field] ?? null) !== (current[field] ?? null))
+      changes[field] = { before: before[field] ?? null, after: current[field] ?? null };
   return {
     url: target.url,
     profile: before.profile,
@@ -288,6 +208,6 @@ export async function compareRepresentation(args, env) {
     changes,
     before: rowForOutput(before),
     after: rowForOutput(current),
-    persistence: "normalized headers, metadata, and body digests only",
+    persistence: PERSISTENCE,
   };
 }

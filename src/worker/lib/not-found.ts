@@ -94,6 +94,13 @@ const TEXT_TOOLS = new Set(AGENT_SURFACES.filter((s) => s.mimeType === "text/pla
 const PROBE =
   /\.(?:php\d?|env|git|ya?ml|cgi|sql|bak|zip|tar|gz|ini|cfg|conf|pem|key|asp|aspx|jsp)\b|\/wp-|\/\.(?:aws|ssh|docker|config|s3cfg|zshrc|bash|anthropic)|%25|\/etc\/|credentials|composer\.json|appsettings|phpinfo|cgi-bin/i;
 
+// No page lives at these, so there's nothing to respell and nothing close to
+// offer. Agents asking for /.well-known/ files this site doesn't have were 1,814
+// of the 8,307 404s in the week to 2026-12-26 and 49% of their CPU, and reading
+// the sitemap to score its 64 pages was about 40% of a cold one. None of the 51
+// paths they tried was close to a page.
+const neverAPage = (path: string): boolean => PROBE.test(path) || path.startsWith("/.well-known/");
+
 export function missBucket(path: string): string {
   if (path.startsWith("/a/")) return "stale-asset";
   if (path.startsWith("/i/")) return "stale-photo";
@@ -243,7 +250,7 @@ export async function resolveMiss(url: URL, env: AssetsEnv): Promise<{ location:
 
   if (DISCOVERY_ALIASES[path]) return { location: DISCOVERY_ALIASES[path], rule: "discovery-alias" };
 
-  if (PROBE.test(path)) return null;
+  if (neverAPage(path)) return null;
   const page = canonicalPage(path, await sitemapPaths(env));
   return page ? { location: page, rule: "canonical-page" } : null;
 }
@@ -363,7 +370,7 @@ export async function recoverNotFound(request: Request, env: AssetsEnv, response
     // this does what to say.
     const body = request.method === "HEAD" ? "" : await response.clone().text();
     if (/^(?:not found)?$/i.test(body.trim())) {
-      const near = bucket === "probe" ? { section: null, pages: [] } : nearestPages(url.pathname, await sitemapPaths(env));
+      const near = neverAPage(url.pathname) ? { section: null, pages: [] } : nearestPages(url.pathname, await sitemapPaths(env));
       // The body follows Accept the way the pages do (lib/http.ts): an agent
       // that asked for Markdown or JSON gets it, an API-shaped path gets JSON
       // unless HTML was named, a caller that named HTML gets the page, and

@@ -85,53 +85,9 @@ function representationD1() {
           return {
             async run() {
               if (/INSERT OR REPLACE INTO http_representation_vault/i.test(sql)) {
-                const [
-                  id,
-                  url,
-                  profile,
-                  observed_at,
-                  final_url,
-                  status,
-                  content_type,
-                  content_encoding,
-                  content_length,
-                  cache_control,
-                  vary,
-                  etag,
-                  last_modified,
-                  server,
-                  age,
-                  cf_cache_status,
-                  body_bytes,
-                  body_hash,
-                  truncated,
-                  title,
-                  word_count,
-                ] = args;
-                const row = {
-                  id,
-                  url,
-                  profile,
-                  observed_at,
-                  final_url,
-                  status,
-                  content_type,
-                  content_encoding,
-                  content_length,
-                  cache_control,
-                  vary,
-                  etag,
-                  last_modified,
-                  server,
-                  age,
-                  cf_cache_status,
-                  body_bytes,
-                  body_hash,
-                  truncated,
-                  title,
-                  word_count,
-                };
-                const index = rows.findIndex((existing) => existing.id === id);
+                const names = sql.slice(sql.indexOf("(") + 1, sql.indexOf(")")).split(",");
+                const row = Object.fromEntries(names.map((name, column) => [name.trim(), args[column]]));
+                const index = rows.findIndex((existing) => existing.id === row.id);
                 if (index >= 0) rows[index] = row;
                 else rows.push(row);
               }
