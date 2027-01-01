@@ -56,7 +56,8 @@ import {
   cancelledPage,
   errorPage,
 } from "./templates.ts";
-import type { BookingAnswers } from "./templates.ts";
+import type { Booking } from "./booking.ts";
+import type { BookingAnswers, MailOutcome } from "./templates.ts";
 import { cappedRequestBody, jsonResponse } from "../../src/worker/lib/http.ts";
 import { ISLAND_CSP, ISLAND_MARKER } from "../../src/worker/lib/island.ts";
 import { asRecord, asScalarText } from "../../src/worker/lib/parse.ts";
@@ -272,10 +273,10 @@ async function route_book(req, env, ctx) {
   const declineUrl = `${base}/decline?t=${booking.id}&sig=${declineSig}`;
   const locationUrl = `${base}/location?t=${booking.id}&sig=${locationSig}`;
 
-  ctx.waitUntil(sendApprovalRequest(env, booking, approveUrl, declineUrl, locationUrl));
+  const mail = sendMail(ctx, booking, sendApprovalRequest(env, booking, approveUrl, declineUrl, locationUrl));
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env))); // slot now held: drop the stale slot list
 
-  return htmlPage(successPage(env));
+  return htmlPage(successPage(env, await mail));
 }
 
 async function route_approve(req, env, ctx, url) {
@@ -306,9 +307,25 @@ async function route_approve(req, env, ctx, url) {
   // Two sends, two events: the guest gets an invitation and the host gets a
   // plain PUBLISH copy they own outright. See buildICS in email.ts. The links
   // ride the host copy because it is the mail the host keeps.
-  ctx.waitUntil(mailBooking(env, confirmed, "confirmed", links));
+  const mail = sendMail(ctx, confirmed, mailBooking(env, confirmed, "confirmed", links));
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env))); // pending slot resolved
-  return htmlPage(confirmedPage(confirmed, env, /*already=*/ false, links.location, links));
+  return htmlPage(confirmedPage(confirmed, env, await mail, links.location, links));
+}
+
+// The booking has already changed, so a failed mail can't undo anything: each
+// route waits for the outcome and its page reports it. Until 2027-01-01 every
+// page said "sent" before Resend had answered. waitUntil as well, because a
+// reader who closes the tab cancels whatever the response was waiting for.
+function sendMail(ctx, booking: Booking, mail: Promise<unknown>): Promise<MailOutcome> {
+  const outcome = mail.then(
+    (): MailOutcome => "sent",
+    (error: unknown): MailOutcome => {
+      console.error(`coffee: mail for booking ${booking.id} failed`, error);
+      return "failed";
+    },
+  );
+  ctx.waitUntil(outcome);
+  return outcome;
 }
 
 async function hostLink(req, env, id: string, action: "location" | "reschedule" | "cancel") {
@@ -395,9 +412,8 @@ async function route_location_save(req, env, ctx) {
   // A pending booking has no invite out yet, so there is nothing to update and
   // the address simply rides the first one. Mailing here would tell a guest
   // where to meet before telling them the meeting is happening.
-  const mailed = updated.status === "confirmed";
-  if (mailed) ctx.waitUntil(mailBooking(env, updated, "updated", await hostLinks(req, env, id)));
-  return htmlPage(locationSavedPage(updated, env, mailed));
+  const mail = updated.status === "confirmed" ? await sendMail(ctx, updated, mailBooking(env, updated, "updated", await hostLinks(req, env, id))) : "none";
+  return htmlPage(locationSavedPage(updated, env, mail));
 }
 
 async function route_reschedule_form(req, env, ctx, url) {
@@ -444,19 +460,16 @@ async function route_reschedule_save(req, env, ctx) {
   // same move finds the booking already there (`same-slot`) and mails nobody.
   const answer = await reschedule(env, id, slot);
   if (!answer.changed) {
-    if (answer.why === "same-slot") return htmlPage(rescheduledPage(answer.booking, env, false));
+    if (answer.why === "same-slot") return htmlPage(rescheduledPage(answer.booking, env, "none"));
     if (answer.why === "taken" || answer.why === "cap") return failPage(env, 409, "that slot was taken or expired. pick another.");
     return changedUnderfoot(env);
   }
   const moved = answer.booking;
 
-  const mailed = moved.status === "confirmed";
-  if (mailed) {
-    ctx.waitUntil(mailBooking(env, moved, "moved", await hostLinks(req, env, id)));
-  }
   // Both slots changed state, so the cached index is wrong in two directions.
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env)));
-  return htmlPage(rescheduledPage(moved, env, mailed));
+  const mail = moved.status === "confirmed" ? await sendMail(ctx, moved, mailBooking(env, moved, "moved", await hostLinks(req, env, id))) : "none";
+  return htmlPage(rescheduledPage(moved, env, mail));
 }
 
 async function route_cancel_form(req, env, ctx, url) {
@@ -483,9 +496,9 @@ async function route_cancel_apply(req, env, ctx) {
   const answer = await decide(env, id, { from: "confirmed", to: "cancelled" });
   if (!answer.changed) return changedUnderfoot(env);
   const cancelled = answer.booking;
-  ctx.waitUntil(mailBooking(env, cancelled, "cancelled"));
+  const mail = sendMail(ctx, cancelled, mailBooking(env, cancelled, "cancelled"));
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env)));
-  return htmlPage(cancelledPage(cancelled, env));
+  return htmlPage(cancelledPage(cancelled, env, await mail));
 }
 
 async function route_decline(req, env, ctx, url) {
@@ -506,9 +519,9 @@ async function route_decline(req, env, ctx, url) {
     return htmlPage(settledPage(answer.booking, env));
   }
   const declined = answer.booking;
-  ctx.waitUntil(sendDecline(env, declined));
+  const mail = sendMail(ctx, declined, sendDecline(env, declined));
   ctx.waitUntil(caches.default.delete(calSlotsKey(req, env))); // slot freed again
-  return htmlPage(declinedPage(declined, env, /*already=*/ false));
+  return htmlPage(declinedPage(declined, env, await mail));
 }
 
 // A host action whose first read found the booking live, but whose write found
