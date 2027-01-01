@@ -12,12 +12,11 @@
 // So the COVERAGE TABLE leads and the results follow. Reversing that would make
 // this a search box pointed at somebody else's site, which is not a lens.
 //
-// Every string below came from a stranger's server. The rows are built with
-// createElement and textContent for the same reason lens-tools.js builds its
-// controls that way, and the raw schema.org object is rendered into a <pre> as
-// text rather than as markup.
+// Every string below came from a stranger's server. The rows are built as nodes
+// with mk() for the same reason lens-tools.js builds its controls that way, and
+// the raw schema.org object is rendered into a <pre> as text rather than as markup.
 
-import { esc, section, trim } from "./lens-kit.js";
+import { esc, mk, section, trim } from "./lens-kit.js";
 
 var FIELDS = ["url", "name", "site", "score", "description", "schema_object"];
 // What each field is FOR, in the reader's terms. A coverage table of six bare
@@ -153,63 +152,32 @@ function paneHtml(s) {
 
 /** One result row, built as nodes because every string in it is foreign. */
 function resultNode(item, index) {
-  var row = document.createElement("div");
-  row.className = "lx-nlweb-row";
-
-  var head = document.createElement("div");
-  head.className = "lx-nlweb-head";
-  var n = document.createElement("span");
-  n.className = "lx-nlweb-idx";
-  n.textContent = String(index + 1);
-  head.appendChild(n);
-
-  var name = document.createElement("span");
-  name.className = "lx-nlweb-name";
-  name.textContent = item.name || "(no name)";
-  head.appendChild(name);
-
-  // The route already parsed this: it sets `score` only when the foreign value
-  // was a finite number, so a finite check here reads the domain value rather
-  // than re-narrowing the representation.
-  if (Number.isFinite(item.score)) {
-    var score = document.createElement("span");
-    score.className = "lx-badge";
-    score.textContent = "score " + item.score;
-    head.appendChild(score);
-  }
-  row.appendChild(head);
-
-  if (item.url) {
-    var link = document.createElement("div");
-    link.className = "lx-nlweb-url";
-    link.textContent = item.url;
-    row.appendChild(link);
-  }
-  if (item.description) {
-    var desc = document.createElement("div");
-    desc.className = "lx-nlweb-desc";
-    desc.textContent = trim(item.description, 300);
-    row.appendChild(desc);
-  }
-
-  var schema = document.createElement("div");
-  schema.className = "lx-nlweb-schema";
-  if (item.schema_object) {
-    var pre = document.createElement("pre");
-    // textContent, so a schema.org object carrying markup is shown rather
-    // than rendered. It is a stranger's JSON on our page.
-    pre.textContent = JSON.stringify(item.schema_object, null, 1);
-    schema.appendChild(pre);
-  } else if (item.schemaOversize) {
-    schema.textContent =
-      "schema_object was " + item.schemaOversize + " bytes and was dropped whole rather than truncated: half a schema describes something that does not exist.";
-    schema.className += " lx-nlweb-missing";
-  } else {
-    schema.textContent = "no schema_object: this result is a link with prose on it.";
-    schema.className += " lx-nlweb-missing";
-  }
-  row.appendChild(schema);
-  return row;
+  const schema = item.schema_object
+    ? mk("div", "lx-nlweb-schema", mk("pre", null, JSON.stringify(item.schema_object, null, 1)))
+    : mk(
+        "div",
+        "lx-nlweb-schema lx-nlweb-missing",
+        item.schemaOversize
+          ? `schema_object was ${item.schemaOversize} bytes and was dropped whole rather than truncated: half a schema describes something that does not exist.`
+          : "no schema_object: this result is a link with prose on it.",
+      );
+  return mk(
+    "div",
+    "lx-nlweb-row",
+    mk(
+      "div",
+      "lx-nlweb-head",
+      mk("span", "lx-nlweb-idx", String(index + 1)),
+      mk("span", "lx-nlweb-name", item.name || "(no name)"),
+      // The route already parsed this: it sets `score` only when the foreign value
+      // was a finite number, so a finite check here reads the domain value rather
+      // than re-narrowing the representation.
+      Number.isFinite(item.score) ? mk("span", "lx-badge", "score " + item.score) : null,
+    ),
+    item.url ? mk("div", "lx-nlweb-url", item.url) : null,
+    item.description ? mk("div", "lx-nlweb-desc", trim(item.description, 300)) : null,
+    schema,
+  );
 }
 
 export const LensNlweb = {

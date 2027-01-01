@@ -23,7 +23,7 @@
 //     so the form is built with createElement and textContent, never innerHTML,
 //     and depth, property count and option count are all capped.
 
-import { asNumber, asRecord, asText, esc, section, trim } from "./lens-kit.js";
+import { asNumber, asRecord, asText, esc, mk, section, trim } from "./lens-kit.js";
 
 type PlannedField = {
   name: string;
@@ -238,12 +238,6 @@ function toCurl(endpoint, frame) {
 
 // ── the renderer: a plan in, DOM plus a read() closure out ────────────────
 var uid = 0;
-function mk(tag, className?: any, text?: any) {
-  var node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined && text !== null) node.textContent = String(text);
-  return node;
-}
 function readNumber(raw, integer) {
   var text = raw.trim();
   if (text === "") return undefined;
@@ -272,19 +266,17 @@ function jsonBox(rows, placeholder) {
 }
 
 function buildField(field, onChange) {
-  var wrap = mk("div", "lx-tf");
-  var row = mk("div", "lx-tf-head");
-  var label = mk("label", "lx-tf-label");
+  const label = mk("label", "lx-tf-label", mk("span", "lx-tf-name", field.name), field.required ? mk("span", "lx-tf-req", "required") : null);
   label.id = "lxt" + ++uid;
-  label.appendChild(mk("span", "lx-tf-name", field.name));
-  if (field.required) label.appendChild(mk("span", "lx-tf-req", "required"));
-  // The kind badge is a SIBLING of the label. Inside it, the accessible name
-  // of every control came out as "q required text".
-  row.appendChild(label);
-  row.appendChild(mk("span", "lx-tf-kind", field.kind));
-  wrap.appendChild(row);
-  if (field.description) wrap.appendChild(mk("div", "lx-tf-desc", field.description));
-  if (field.constraints && field.constraints.length) wrap.appendChild(mk("div", "lx-tf-cons", field.constraints.join(" · ")));
+  const wrap = mk(
+    "div",
+    "lx-tf",
+    // The kind badge is a SIBLING of the label. Inside it, the accessible name
+    // of every control came out as "q required text".
+    mk("div", "lx-tf-head", label, mk("span", "lx-tf-kind", field.kind)),
+    field.description ? mk("div", "lx-tf-desc", field.description) : null,
+    field.constraints?.length ? mk("div", "lx-tf-cons", field.constraints.join(" · ")) : null,
+  );
 
   // A <label> with no `for` names nothing. Single-control fields get a real
   // association; composite ones get role=group plus aria-labelledby, since
@@ -306,7 +298,7 @@ function buildField(field, onChange) {
 
   if (field.kind === "text" || field.kind === "textarea") {
     var input = mk(field.kind === "textarea" ? "textarea" : "input", "lx-tf-input");
-    if (field.kind === "textarea") input.rows = 3;
+    if (input instanceof HTMLTextAreaElement) input.rows = 3;
     else input.type = field.format === "uri" ? "url" : field.format === "email" ? "email" : "text";
     wrap.appendChild(bind(name(input)));
     return { el: wrap, read: () => (input.value.trim() === "" ? undefined : input.value) };

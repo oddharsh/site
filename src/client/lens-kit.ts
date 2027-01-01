@@ -96,6 +96,19 @@ export function pre(text: Printable, light?: boolean): string {
   return '<pre class="lx-pre' + (light ? " lx-pre-light" : "") + '">' + esc(text) + "</pre>";
 }
 
+// An element, its class and what goes inside it. A string goes in as a text
+// node, so markup in a stranger's string shows and never runs.
+export function mk<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string | null,
+  ...inside: (Node | string | null | undefined)[]
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...inside.filter((one) => one != null));
+  return node;
+}
+
 // What one of Lens's own routes answered, or { ok: false, error }. The body is
 // read as text and parsed by hand: these routes answer JSON on every path they
 // control, so a body that isn't JSON means something ANSWERED FOR THEM, a

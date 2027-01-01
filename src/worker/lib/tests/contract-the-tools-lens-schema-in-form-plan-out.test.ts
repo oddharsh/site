@@ -125,7 +125,11 @@ test("the Tools pane builds foreign strings as NODES, never as markup", () => {
   assert.ok(start >= 0, "lens-tools.js lost buildField; point this test at the form builders");
   const forms = src.slice(start);
   assert.ok(!/\.innerHTML\s*=/.test(forms), "the form builders must not assign innerHTML");
-  assert.ok(/createElement/.test(src) && /textContent/.test(src), "the builders create nodes and set text");
+  assert.match(
+    src,
+    /import \{[^}]*\bmk\b[^}]*\} from "\.\/lens-kit\.js"/,
+    "the builders create nodes with the kit's mk(), whose own test is in contract-the-markdown-lens-replays-what-agents-send",
+  );
 });
 
 test("the Tools lens reads a catalogue and has NO path to calling a tool", () => {
