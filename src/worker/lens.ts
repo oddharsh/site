@@ -1,7 +1,7 @@
 import { LENS_FETCH_TIMEOUT_MS } from "./lib/api-limits.ts";
 import { BOT_UA, withBotPolicyCache } from "./lib/botauth.ts";
 import { cachedRender } from "./lib/cache.ts";
-import { CANONICAL_HOST } from "./lib/const.ts";
+import { CANONICAL_HOST, isCanonicalHost } from "./lib/const.ts";
 import { discardBody, privateHostBlocked, readResponseCapped, validateLensTarget } from "./lib/public-fetch.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { lensParseRobots, lensPathMatch, lensRobotsVerdict } from "./lib/robots.ts";
@@ -732,7 +732,7 @@ export function renderLensShell(initial?, state?, inputValue?, compare?, holes?:
 // /lens/fetch?url=… → the stable machine-facing JSON contract.
 export async function handleLensFetch(request, env, ctx, url = new URL(request.url)) {
   if (url.searchParams.get("mode") === "cloudflare") {
-    return handleLensCloudflareScore(request, env, ctx, url);
+    return LENS_CLOUDFLARE_SCORE.handle(request, env, ctx, url);
   }
   const result = await inspectLensRequest(request, env, ctx, url);
   return jsonResponse(result.payload, result.status, result.headers ?? {});
@@ -785,10 +785,6 @@ const LENS_CLOUDFLARE_SCORE = defineLens({
   },
   onThrow: () => ({ status: 200, payload: { ok: true, available: false, error: "Cloudflare's scanner is unavailable right now." } }),
 });
-
-function handleLensCloudflareScore(request, env, ctx, url = new URL(request.url)) {
-  return LENS_CLOUDFLARE_SCORE.handle(request, env, ctx, url);
-}
 
 // How long a render waits for the page to settle, shared by /lens/shot and
 // /lens/browser so the two cannot drift into disagreeing about what "rendered"
@@ -899,9 +895,7 @@ const LENS_SHOT = defineLens({
   },
 });
 
-export function handleLensShot(request, env, ctx, url = new URL(request.url)) {
-  return LENS_SHOT.handle(request, env, ctx, url);
-}
+export const handleLensShot = LENS_SHOT.handle;
 
 // Base64 chars, so roughly 4.5 MB of PNG. Chosen to keep the whole snapshot an
 // order of magnitude clear of both the KV value cap and the isolate's memory,
@@ -1552,29 +1546,16 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   // re-validate the FINAL url before probing its origin: the input allowlist only
   // vetted the url the user typed, but redirect:"follow" could have landed us on a
   // private/link-local host. a blocked final host skips discovery entirely.
-  const origin = (() => {
-    try {
-      const u = new URL(finalUrl);
-      return privateHostBlocked(u.hostname.toLowerCase()) ? null : u.origin;
-    } catch {
-      return null;
-    }
-  })();
-  if (origin) {
+  const landed = URL.parse(finalUrl);
+  if (landed && !privateHostBlocked(landed.hostname.toLowerCase())) {
+    const { origin, hostname } = landed;
     // Scanning our OWN /lens route is a fan-out trap. SELF_FETCH dispatches each probe
     // back through route() into handleLens, and every one of those re-runs a COMPLETE
     // inspection of the inner ?url= target: the main fetch, plus markdown negotiation,
     // plus ten bot identities = 12 full nested scans inside one invocation. SELF_FETCH
     // nulls itself one level down, so DEPTH was already bounded; this bounds the WIDTH.
     // Neither probe says anything meaningful about the lens itself anyway.
-    const selfLens = (() => {
-      try {
-        const u = new URL(finalUrl);
-        return u.hostname.toLowerCase() === CANONICAL_HOST && /^\/lens(\/|$)/.test(u.pathname);
-      } catch {
-        return false;
-      }
-    })();
+    const selfLens = isCanonicalHost(hostname) && /^\/lens(\/|$)/.test(landed.pathname);
     // THE fan-out: 28 concurrent probes, and `botViews` is 10 fetches on its own,
     // so a full scan of an HTML target makes on the order of 37 outbound requests
     // after the one the visitor asked for. None of it was measured before —
@@ -1591,7 +1572,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // the genuinely per-URL pair stays live: Markdown negotiation, which is a
     // property of the document rather than the site, and the bot-view sampling,
     // which refetches THIS url as ten identities (eight crawlers, two controls).
-    const disco = await originDiscovery(origin, new URL(finalUrl).hostname, env, { board: opts.board, side: opts.side, signal: parentSignal });
+    const disco = await originDiscovery(origin, hostname, env, { board: opts.board, side: opts.side, signal: parentSignal });
     // Only a board can defer, and only compareLensTargets passes one. The page
     // phase is complete, so this returns exactly what a page-only scan returns,
     // with the reason on it: discovery was not measured in this invocation.

@@ -2,7 +2,7 @@
 // DNS-AID/ECH probes, bot-view sampling, and agent-door synthesis for /lens.
 
 import { BOT_UA } from "./lib/botauth.ts";
-import { CANONICAL_HOST } from "./lib/const.ts";
+import { isCanonicalHost } from "./lib/const.ts";
 import { dispatchesToSelf, outboundRead } from "./lib/outbound.ts";
 import type { OutboundIdentity } from "./lib/outbound.ts";
 import { discardBody, readResponseCapped } from "./lib/public-fetch.ts";
@@ -13,13 +13,7 @@ import type { DiscoveryPayload } from "./lens.ts";
 
 // hostname only, never the full URL: a span attribute is the wrong place for a
 // third party's query string, which can carry their tokens and identifiers.
-export function safeHost(raw) {
-  try {
-    return new URL(raw).hostname.toLowerCase();
-  } catch {
-    return undefined;
-  }
-}
+export const safeHost = (raw) => URL.parse(raw)?.hostname.toLowerCase();
 
 // Combine a per-probe timeout with an optional incoming Request.signal so an
 // abandoned /lens scan stops its read-only fan-out immediately while global
@@ -231,13 +225,7 @@ const discoveryKey = (origin, scope) =>
  * a stale entry in .wrangler/state is a documented way to lose an afternoon.
  */
 export function discoveryScope(origin, env) {
-  let host;
-  try {
-    host = new URL(origin).hostname.toLowerCase();
-  } catch {
-    return { scope: null, cacheable: true };
-  }
-  if (host !== CANONICAL_HOST) return { scope: null, cacheable: true };
+  if (!isCanonicalHost(safeHost(origin))) return { scope: null, cacheable: true };
   const version = env?.CF_VERSION_METADATA?.id;
   return version ? { scope: version, cacheable: true } : { scope: null, cacheable: false };
 }

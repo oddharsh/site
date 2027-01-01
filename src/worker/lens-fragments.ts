@@ -127,13 +127,7 @@ export const LENS_VS_SURFACES = [
   ["apiCatalog", "an API catalog"],
 ];
 
-export function lensVsHost(u) {
-  try {
-    return new URL(u).hostname.replace(/^www\./, "");
-  } catch {
-    return String(u || "");
-  }
-}
+export const lensVsHost = (u) => URL.parse(u)?.hostname.replace(/^www\./, "") ?? String(u || "");
 
 export function lensVsBytes(n) {
   if (n == null) return "?";

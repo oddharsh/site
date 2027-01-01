@@ -409,14 +409,8 @@ function lensTagAttr(tag, name) {
   return m ? (m[2] ?? m[3] ?? m[4] ?? "") : "";
 }
 
-function lensAbs(href, base) {
-  if (!href) return href;
-  try {
-    return new URL(href, base).toString();
-  } catch {
-    return href;
-  }
-}
+// An address that won't resolve is shown as the page wrote it.
+const lensAbs = (href, base) => (href ? (URL.parse(href, base)?.toString() ?? href) : href);
 
 const entities = { lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…" };
 
