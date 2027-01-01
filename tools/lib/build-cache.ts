@@ -30,8 +30,8 @@ export const BUILD_CACHE_DIR = "node_modules/.cache/aadhar-build";
 // The digest of a module and of every relative module it imports, for a memo
 // key named by its code: a helper the module imports later changes the key
 // without anyone remembering to add it. A package import throws, since its
-// bytes live outside the repo; key on the package version instead (toolVersion
-// in build.ts).
+// bytes live outside the repo; key on the package's own file instead (resolveFromTools
+// in tools/build/context.ts).
 export function sourceDigest(entry: string): string {
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   const h = createHash("sha256");
