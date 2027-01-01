@@ -25,7 +25,6 @@
     "av2:build": "bash node_modules/av2-tone/encoder/build.sh --tuned",
     "av2:wasm": "DEST=public/garage/av2 bash node_modules/av2-tone/wasm/build.sh",
     "histograms:check": "bun tools/photos/check-histograms.ts",
-    "archive:gate": "bun tools/photos/archive-gate.ts",
     "captions": "bun tools/photos/gen-alt-text.ts",
     "perf-budget": "bun tools/perf-budget.ts",
     "minify:pick": "bun tools/minify-pick.ts",

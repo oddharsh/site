@@ -6,8 +6,7 @@
 // "Chrome paints nothing until every channel has started" section of
 // /garage/encoding). So the gate is readable from marker headers alone, without
 // decoding anything, and from a PREFIX of the file: parsing stops the moment the
-// set completes, which is what lets `archive:gate` sweep 258 archives of ~20 MB
-// each by fetching 3 MB apiece.
+// set completes.
 //
 // Pure: bytes in, verdict out. No I/O, so the contract suite can pin it against
 // the committed /garage/enc fixtures whose gates that page quotes.
