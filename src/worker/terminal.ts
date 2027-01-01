@@ -162,8 +162,10 @@ export function stateUrl(state, extra = {}) {
   for (const [key, value] of Object.entries(extra)) put(key, value);
   const qs = params.toString();
   // The tool's own root path, because that is where it lives. This string is
-  // the resumable state a caller sends back, so it has to be the real URL.
-  return `/${state.app}${qs ? `?${qs}` : ""}`;
+  // the resumable state a caller sends back, so it has to be the real URL:
+  // /photos and /lens answer with pages of their own, so their frames are at .txt.
+  const path = state.app === "photos" || state.app === "lens" ? `/${state.app}.txt` : `/${state.app}`;
+  return `${path}${qs ? `?${qs}` : ""}`;
 }
 
 /**
@@ -297,7 +299,7 @@ function renderWriting(data, state) {
       rule(INNER, post.title || post.slug),
       kv("slug", post.slug, INNER),
       kv("date", post.date, INNER),
-      kv("read", `https://aadhar.sh/writing/${post.slug}`, INNER),
+      kv("read", `https://aadhar.sh/writing/${post.slug}.txt`, INNER),
       "",
       // The note's TEXT is deliberately not inlined. /writing/<slug>.txt already
       // serves it as plain text with no chrome at all, which is strictly better
@@ -538,8 +540,8 @@ function helpBody() {
     "  curl aadhar.sh/finger",
     "  curl 'aadhar.sh/finger?keys=2jj<cr>'",
     "  curl 'aadhar.sh/finger?pane=search&q=lattice'",
-    "  curl 'aadhar.sh/photos?film=acros'",
-    "  curl 'aadhar.sh/lens?url=https://example.com'",
+    "  curl 'aadhar.sh/photos.txt?film=acros'",
+    "  curl 'aadhar.sh/lens.txt?url=https://example.com'",
   ];
 }
 
@@ -753,7 +755,7 @@ export async function lensFrame(env, request, state, ctx): Promise<Frame> {
       body: [
         ...wrap("Inspect any public URL the way a machine does: what it returns, how much of it is readable, and which agent doors it leaves open.", INNER),
         "",
-        "  curl 'aadhar.sh/lens?url=https://example.com'",
+        "  curl 'aadhar.sh/lens.txt?url=https://example.com'",
         "",
         ...wrap(
           `Private, local, and non-HTTP targets are refused. Lookups are rate-limited to ${LENS_BUDGETS.inspect.max}/min per address, shared with /lens/fetch, so knocking on the cheaper door does not buy a second budget.`,

@@ -1,10 +1,10 @@
 // ── the terminal programs (/finger, /photos, /lens, /dict, /cache, /encode, ...) ──
-import { MODERN_META, assert, context, mcpPost, schemaViolations, staticAssets, test } from "../../../tools/tests/contract-shared.ts";
+import { MODERN_META, assert, context, mcpPost, readFileSync, schemaViolations, staticAssets, test } from "../../../tools/tests/contract-shared.ts";
 import { _resetPhotoCaches } from "../photos.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 import { TERMINAL_ASSETS, terminalEnv, terminalGet, terminalReq } from "../../../tools/tests/contract-terminal.ts";
 import { handleSiteMcp } from "../mcp.ts";
-import { handleTool, tokenizeKeys } from "../terminal.ts";
+import { handleTool, stateUrl, tokenizeKeys } from "../terminal.ts";
 
 // The renderer is pure and the apps are readers, so these run with stub assets
 // and no network. What they pin is the handful of properties a frame stops
@@ -167,14 +167,23 @@ test("a frame's printed state is a URL that reproduces it", async () => {
   // object, so a frame that prints a URL which does NOT come back to the same
   // frame has broken resume, fork, and every "pass the url back" instruction in
   // the MCP tool descriptions — while still looking completely correct.
-  for (const path of ["/finger?pane=writing&keys=jj", "/finger?pane=deploys&keys=G", "/photos?film=acros&keys=j"]) {
+  // terminalGet calls handleTool itself, so this checks the route too: /photos
+  // and /lens printed their pages' own URLs until 2026-12-27.
+  const frames = new Set([...readFileSync(new URL("../index.ts", import.meta.url), "utf8").matchAll(/"(\/[\w.-]+)": handleTool,/g)].map((m) => m[1]));
+  assert.ok(frames.has("/finger") && !frames.has("/photos"));
+  for (const path of ["/finger?pane=writing&keys=jj", "/finger?pane=deploys&keys=G", "/photos.txt?film=acros&keys=j"]) {
     const first = await (await terminalGet(`${path}&plain=1`)).text();
-    const printed = first.match(/state (\/[a-z]+(?:\?[^\s│║]*)?)/)?.[1];
+    const printed = first.match(/state (\/[a-z.]+(?:\?[^\s│║]*)?)/)?.[1];
     assert.ok(printed, `${path} printed no state URL`);
+    assert.ok(frames.has(printed.split("?")[0]), `${path} printed ${printed}, which index.ts answers with a page`);
     // Replay the printed state with NO keys: same frame, minus the keystrokes.
     const replayed = await (await terminalGet(printed + (printed.includes("?") ? "&" : "?") + "plain=1")).text();
     assert.equal(replayed, first, `${path} does not reproduce from the URL it printed`);
   }
+  assert.equal(stateUrl({ app: "lens", url: "https://example.com/" }), "/lens.txt?url=https%3A%2F%2Fexample.com%2F");
+  const help = (await (await terminalGet("/finger?keys=%3F")).text()) + (await (await terminalGet("/lens.txt")).text());
+  const examples = [...help.matchAll(/curl '?aadhar\.sh(\/[\w.-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(examples, ["/finger", "/finger", "/finger", "/photos.txt", "/lens.txt", "/lens.txt"]);
 });
 
 test("key sequences are bounded and named keys parse", () => {
