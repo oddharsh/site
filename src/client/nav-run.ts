@@ -29,9 +29,10 @@ export function createRun(options) {
 
   // pull the photo manifest (for /images/full/<file> paths) + alt captions (labels)
   var photosPromise: Promise<RunItem[]> | null = null;
+  type Photo = { stem: string; full: string; thumb_small?: string; thumb_avif?: string };
   function loadPhotos() {
-    var read = (url, none) => fetch(url).then((r) => (r.ok ? r.json() : none)).catch(() => none);
-    return (photosPromise ||= Promise.all([read("/images/manifest.json", {}), read("/images/alt.json", {})]).then(([man, alt]) =>
+    var read = <T,>(url: string, none: T): Promise<T> => fetch(url).then((r) => (r.ok ? r.json() : none)).catch(() => none);
+    return (photosPromise ||= Promise.all([read<{ photos?: Photo[] }>("/images/manifest.json", {}), read<Record<string, string>>("/images/alt.json", {})]).then(([man, alt]) =>
       (man.photos || []).map((p) => tag("photo", {
         label: p.stem,
         path: "/images/full/" + encodeURI(p.full),

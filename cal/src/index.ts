@@ -316,7 +316,7 @@ async function route_approve(req, env, ctx, url) {
 // route waits for the outcome and its page reports it. Until 2027-01-01 every
 // page said "sent" before Resend had answered. waitUntil as well, because a
 // reader who closes the tab cancels whatever the response was waiting for.
-function sendMail(ctx, booking: Booking, mail: Promise<unknown>): Promise<MailOutcome> {
+function sendMail(ctx: Pick<ExecutionContext, "waitUntil">, booking: Booking, mail: Promise<unknown>): Promise<MailOutcome> {
   const outcome = mail.then(
     (): MailOutcome => "sent",
     (error: unknown): MailOutcome => {

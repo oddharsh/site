@@ -48,12 +48,13 @@
     "types": [],
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    // All programs enable null checks separately from full strictness. The
-    // initial noImplicitAny probe found 7,197 missing annotations repo-wide;
-    // enabling it alongside null checks would have buried the actionable work.
-    // Current debt lives in ts-baseline.json, checked by `bun run typecheck`.
-    // The per-file baseline may only shrink.
+    // All programs enable null checks and noImplicitAny separately from full
+    // strictness. noImplicitAny went on 2026-12-31 with its debt recorded in
+    // ts-baseline.json's own `implicitAny` section, so the untyped spots don't
+    // bury the null errors. `bun run typecheck` holds both, and neither per-file
+    // count may rise.
     "strictNullChecks": true,
+    "noImplicitAny": true,
     "strict": false
   },
   // Paths are relative to THIS file, which lives in config/ — hence the `../`.

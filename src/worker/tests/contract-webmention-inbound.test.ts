@@ -313,3 +313,18 @@ test("absoluteHttpUrl accepts only what a machine could have sent", () => {
     assert.equal(absoluteHttpUrl(bad), false, JSON.stringify(bad));
   }
 });
+
+// A multipart body can send a file where a URL belongs. String() turned one
+// into "[object File]" and carried on with it (found 2026-12-31, when
+// noImplicitAny gave the form a type and the lint could see it).
+test("a file sent as source or target reads as missing", async () => {
+  for (const field of ["source", "target"]) {
+    const body = new FormData();
+    body.set("source", "https://notes.example/a");
+    body.set("target", "https://aadhar.sh/garage/chunks");
+    body.set(field, new File(["x"], "a.txt"));
+    const res = await handleWebmention(new Request("https://aadhar.sh/webmention", { method: "POST", body }), wmEnv(fakeD1()), deferredContext());
+    assert.equal(res.status, 400);
+    assert.match(await res.text(), /Both source and target are required/, field);
+  }
+});

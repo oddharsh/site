@@ -475,7 +475,7 @@ export async function cronSerendipity(env, selfFetch: EnrichFetch | null = null)
         // From here one jar per set serves every event and the descriptions, because
         // any of those responses can rotate the key again.
         const rows = await d.prepare("SELECT user_key, cookies_json, label FROM user_cookies WHERE enabled = 1").all();
-        const fresh = rows.map((row) => ({ userKey: row.user_key, jar: cookieJar(row.cookies_json) }));
+        const fresh = rows.map((row: { user_key: string; cookies_json: string }) => ({ userKey: row.user_key, jar: cookieJar(row.cookies_json) }));
         if (!fresh.length) halt = "cookie sets were disabled mid-sync";
         else {
           budget = sweep;

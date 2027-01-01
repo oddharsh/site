@@ -63,11 +63,11 @@ test("no frame line runs past 80 columns, and none of them draws a box", async (
 // A pane that reads a field its producer never writes draws blank rows, or none, and
 // no other test here notices. Listening, reading and around all did on 2026-12-26, so
 // each one gets what is really stored here. Its columns come back split on "|".
-const paneRows = async (path, bindings) =>
+const paneRows = async (path: string, bindings: Record<string, unknown>) =>
   (await (await handleTool(terminalReq(path), { ...terminalEnv(), ...bindings }, context())).text())
     .split("\n")
     .map((row) => row.trim().replace(/ {2,}/g, " | "));
-const stored = (value) => ({ RN_KV: { get: async () => null, getWithMetadata: async () => ({ value, metadata: { t: Date.now() } }) } });
+const stored = (value: unknown) => ({ RN_KV: { get: async () => null, getWithMetadata: async () => ({ value, metadata: { t: Date.now() } }) } });
 
 test("an open note prints the whole address it tells the reader to fetch", async () => {
   // The longest published slug. A labelled row cut its address to "….t…".
@@ -115,7 +115,7 @@ test("the reading pane prints the stored Curius links", async () => {
 
 test("the around pane prints the changes readAroundChanges finds", async () => {
   // Two days of one site as the query returns them, newest first, with D1's NULLs.
-  const day = (observed_at, title, body_hash) => ({
+  const day = (observed_at: number, title: string | null, body_hash: string | null) => ({
     target: "https://a.example/",
     name: "A Ventures",
     observed_at,
