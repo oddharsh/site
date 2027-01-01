@@ -34,8 +34,7 @@ const LENS_BOTS = [
 ];
 
 // robots.txt parsing + RFC 9309 evaluation live in lib/robots.ts (a second caller,
-// /around, OBEYS these on the crawl). Imported above for local use here and
-// re-exported so every lens caller and the public export surface stay identical.
+// /around, OBEYS these on the crawl).
 
 // "search=yes,ai-input=yes,ai-train=no" → { search: "yes", ... }
 export function lensParseContentSignal(raw) {

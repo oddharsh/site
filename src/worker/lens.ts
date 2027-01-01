@@ -266,9 +266,9 @@ export async function handleLens(request, env, ctx, url = new URL(request.url)) 
 }
 
 // One label per lens, shared by the SSR tabs, the SSR machine header, and the
-// client (LENS_LABEL in lens.js must match). These are phrased as the question
+// client, which reads them from the buttons. These are phrased as the question
 // each lens answers, not practitioner nouns, so a first-time visitor can read
-// the tab row as a menu of questions. The client reads these labels from the buttons.
+// the tab row as a menu of questions.
 const LENS_TAB_LABELS = {
   readiness: "Agent-ready?",
   anatomy: "Raw response",
@@ -288,7 +288,7 @@ const LENS_TAB_LABELS = {
 // `reader` sits second on purpose — it is one reader-mode extractor's opinion of
 // the very bytes the tab before it just showed, and the pairing is what makes
 // the gap between them legible. The tab strip renders from this array, so the
-// order lives in one place rather than in eight hand-written buttons.
+// order lives in one place.
 //
 // `tools` sits directly after `discovery` for the same pairing reason: discovery
 // KNOCKS on /mcp and infers a verdict from a status code, and tools walks
@@ -1048,7 +1048,7 @@ const LENS_BROWSER = defineLens({
     const meta = envelope && envelope.meta ? envelope.meta : {};
     // Strip the receipt FIRST. Everything downstream — documentTally, the 120KB
     // cap, the body the reader sees — has to run on a document that no longer
-    // carries our own injected node. Count before stripping and `shape` counts our
+    // carries our own injected node. Count before stripping and `tally` counts our
     // script; cap before stripping and the receipt falls off the end of a large
     // page and the run reports as "never happened".
     const settled = recipe ? lensRecipeReceipt(String(result.content || ""), nonce) : { receipt: null, html: String(result.content || "") };
@@ -1099,7 +1099,7 @@ const LENS_BROWSER = defineLens({
       tallyTruncated: rawContent.length > 120000,
     };
     // Absent entirely on a plain run, so every existing consumer sees the exact
-    // response it saw before. `shape` above stays the AFTER; the before lives
+    // response it saw before. `tally` above stays the AFTER; the before lives
     // inside here, next to the count of what the recipe actually touched. Set
     // before `elapsedMs` so the key order of the JSON is what it always was.
     if (interaction) output.interaction = interaction;
@@ -1690,13 +1690,6 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   return out;
 }
 
-// honest, identified fetch — AadharshBot UA + a required Web Bot Auth
-// signature for external targets, the same identity the rest of the site
-// crawls under. Self-dispatch stays local and therefore has no wire signature.
-// `accept` override: the md-negotiation and MCP probes speak different Accepts.
-// `opts.postQuantum: false` drops sig2 on fan-out probes (botauth.ts has the
-// measurement); the page being scanned keeps both labels.
-
 export async function originDiscovery(origin, hostname, env, opts?: DiscoveryOpts): Promise<OriginDiscovery>;
 export async function originDiscovery(origin, hostname, env, opts: DiscoveryOpts & { board?: DiscoveryBoard; side?: string }): Promise<OriginDiscovery | null>;
 export async function originDiscovery(
@@ -1772,7 +1765,7 @@ async function discoveryFanOut(origin, hostname, env, signal?: AbortSignal): Pro
         // Count first, then TRIM. This whole result is cached as one JSON blob
         // under DISCOVERY_MAX_BYTES, and a large sitemap kept whole would push
         // the blob over that ceiling — which does not error, it just stops
-        // caching, so the site silently pays 28 probes on every future scan.
+        // caching, so the site silently pays 26 probes on every future scan.
         // The shape check only needs the head of the document.
         if (probe.ok && asText(probe.body) !== null) {
           probe.entries = (probe.body.match(/<url>|<sitemap>/gi) || []).length;

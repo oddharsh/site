@@ -59,9 +59,9 @@ promote the label in `src/worker/lens-render.ts` to a bare `kitesurf` and record
 and outputs at the control. Ration it: the account has 10 free browser-minutes a
 day and `--render` spends from the same budget `/lens/browser` does.
 
-Read which engine actually answered, and the shape it measured:
+Read which engine actually answered, and what it counted:
 ```bash
-curl -s 'https://aadhar.sh/lens/browser?url=https://react.dev/' | jaq '.engine, .shape'
+curl -s 'https://aadhar.sh/lens/browser?url=https://react.dev/' | jaq '.engine, .tally'
 ```
 
 ## Warm the /lens browser caches before a demo

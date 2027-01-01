@@ -7,7 +7,7 @@
 // block explorer turns an ABI into one. What it will not do is call anything.
 // The product is the exact JSON-RPC frame a call would carry, plus a curl the
 // visitor can run themselves; the long argument for that lives at the top of
-// _worker.js/lens-tools.js.
+// src/worker/lib/doors.ts.
 //
 // THREE RULES decide every judgement call in the planner below.
 //

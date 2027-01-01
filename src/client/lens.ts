@@ -93,7 +93,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
 
   var browserRecipeData: any = null;
   var view = "both"; // both | human | machine | browser | delta
-  var lens = "anatomy"; // default = the raw observation; must match lensState() in _worker.js/lens.js
+  var lens = "anatomy"; // default = the raw observation; must match lensState() in src/worker/lens.ts
   function emptySwitches() {
     return { markdown: false, semantic: false, contract: false, authority: false, receipt: false, dictionary: false, ech: false };
   }
@@ -164,7 +164,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return b[1].length - a[1].length;
   });
 
-  // Mirrors glossify() in _worker.js/lens.js. Input MUST already be escaped:
+  // Mirrors glossify() in src/worker/lens.ts. Input MUST already be escaped:
   // this inserts real tags, and only esc() having removed every < and > makes
   // that safe. First occurrence per term per string.
   // hoistLive flips once the rich surface is wired. While it is false (touch, no
@@ -187,7 +187,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return GLOSS[key] ? abbr(key, esc(text)) : esc(text);
   }
 
-  // Boundary rules mirror glossify() in _worker.js/lens.js, including the two
+  // Boundary rules mirror glossify() in src/worker/lens.ts, including the two
   // trailing lookaheads: (?![\w-]) alone rejected "robots.txt." at the end of a
   // sentence, so the second one lets a bare period through while still refusing
   // llms.txtfoo and sitemap.xml.gz.
@@ -340,7 +340,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
 
   // Mode notes coach, they don't caption: each asks for a prediction the pane
   // then confirms or corrects. Keep byte-identical to the modeNote strings in
-  // _worker.js/lens.js or the note visibly rewrites on hydrate.
+  // src/worker/lens.ts or the note visibly rewrites on hydrate.
   var MODE_NOTE = {
     both: "Compare puts Human, HTTP Machine, and Browser Run side by side. Predict the machine pane; the miss is the lesson.",
     human: "Human is the page as a person receives it. Every other view subtracts the person.",
@@ -1467,7 +1467,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     updateDeltaCount();
     if (!humanPage) humanH.innerHTML = view === "delta" ? "Human view &middot; baseline" : "Human view &middot; the live page";
     // Neither header repeats the lens name: the tab strip inside the pane carries
-    // it. Must match humanHeader and machineHeader in _worker.js/lens.js renderLensShell.
+    // it. Must match humanHeader and machineHeader in src/worker/lens.ts renderLensShell.
     machineH.innerHTML = view === "delta" ? "Delta view &middot; What changes" : "Machine view";
   }
 
