@@ -32,6 +32,6 @@ test("control: a lockfile the command skips, or names wrongly, reads as one", as
   const skipped = toml.replace(/\s*--lockfile tools\/photos\/jixel-enc\/Cargo\.lock/, "");
   assert.deepEqual(unscanned(skipped, ["bun.lock", "tools/photos/jixel-enc/Cargo.lock"]), {
     missing: ["tools/photos/jixel-enc/Cargo.lock"],
-    stale: ["lens-reader/bun.lock", "tools/photos/zenc/Cargo.lock", "tools/photos/photo-metrics/Cargo.lock"],
+    stale: ["lens-reader/bun.lock", "tools/photos/zenc/Cargo.lock", "tools/photos/photo-metrics/Cargo.lock", "tools/photos/zensim-score/Cargo.lock"],
   });
 });

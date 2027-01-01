@@ -8,6 +8,12 @@ import type { Entry, Pin } from "../lib/whats-new.ts";
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
 
+test("an absent pin file contributes no pins, but malformed TOML still fails", () => {
+  assert.deepEqual(parsePins("tools/photos/example/Cargo.lock", null), []);
+  assert.deepEqual(parsePins("package.json", null), []);
+  assert.throws(() => parsePins("Cargo.lock", "{}"), /toml:/);
+});
+
 test("each file that holds a pin gives it up", () => {
   const manifest = JSON.stringify({
     devDependencies: { cf: "1.2.0", wrangler: "catalog:", timbrado: `github:oddharsh/timbrado#${SHA_A}` },

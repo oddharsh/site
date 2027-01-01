@@ -9,6 +9,7 @@
 #     --lockfile lens-reader/bun.lock \
 #     --lockfile tools/photos/zenc/Cargo.lock \
 #     --lockfile tools/photos/photo-metrics/Cargo.lock \
+#     --lockfile tools/photos/zensim-score/Cargo.lock \
 #     --lockfile tools/photos/jixel-enc/Cargo.lock
 #
 # Exit 0 is clean, 1 is findings (advisory), and anything else means the scan

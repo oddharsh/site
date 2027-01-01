@@ -173,7 +173,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 const base = args.from ?? git("merge-base", "origin/main", args.to);
 const paths = git("diff", "--name-only", base, args.to).split("\n").filter(isPinFile);
-const pinsAt = (ref: string) => paths.flatMap((path) => parsePins(path, showAt(ref, path) ?? "{}"));
+const pinsAt = (ref: string) => paths.flatMap((path) => parsePins(path, showAt(ref, path)));
 const moves = pinMoves(pinsAt(base), pinsAt(args.to));
 
 // The runtime and the date this repo runs at the newer commit: a workerd bump
