@@ -27,7 +27,7 @@
 # leave blank when it doesn't say. never guess.
 #
 # core EXIF (works on every body):
-#   camera          - "<Make> <Model>"  e.g. "FUJIFILM X-T50"
+#   camera          - "<Make> <Model>"  e.g. "FUJIFILM X-T50" (a Leica's Model alone, which names it)
 #   lens            - LensModel         e.g. "XF35mmF1.4 R"
 #   aperture        - FNumber           e.g. "f/2.8"
 #   shutter         - ExposureTime      e.g. "1/120"
@@ -50,7 +50,8 @@
 #
 # Fuji-specific film recipe (silently null on Leica/iPhone shots):
 #   film         - FilmMode               e.g. "Classic Negative"
-#   dr           - DynamicRange           e.g. "100%" / "200%" / "Auto"
+#   dr           - DynamicRange           "Standard" / "Wide"
+#   dr_value     - DevelopmentDynamicRange, the DR100, DR200 or DR400 the tooltip prints
 #   chrome       - ColorChromeEffect      "Off" / "Weak" / "Strong"
 #   chrome_blue  - ColorChromeFXBlue      same scale
 #   grain        - GrainEffectRoughness   "Off" / "Weak" / "Strong"

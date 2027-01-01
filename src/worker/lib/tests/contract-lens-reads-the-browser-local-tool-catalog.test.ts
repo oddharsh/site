@@ -21,7 +21,7 @@ async function wireRun(refuse = "") {
     queueMicrotask(() => {
       for (const listener of listeners) listener({ data: JSON.stringify(message) });
     });
-  const answers = {
+  const answers: Record<string, unknown> = {
     "Target.getTargets": { targetInfos: [{ type: "page", targetId: "t" }] },
     "Target.attachToTarget": { sessionId: "p" },
     "Browser.getVersion": { product: "Chrome/159.0.0.0" },

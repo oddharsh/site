@@ -238,6 +238,15 @@ test("photo_recipe only claims exact archive identities", async () => {
   assert.equal(exactBody.result.structuredContent.matched, true);
   assert.equal(exactBody.result.structuredContent.photo.stem, stem);
   assert.equal("gps" in exactBody.result.structuredContent.photo.metadata, false);
+  // The tool takes back every address it hands out, as a URL and as the bytes behind it.
+  const tiers: Record<string, string> = { avif: "a", jpg: "j", small: "s", xs: "x" };
+  assert.deepEqual(Object.keys(exactBody.result.structuredContent.photo.thumb), Object.keys(tiers));
+  for (const [name, address] of Object.entries<string>(exactBody.result.structuredContent.photo.thumb)) {
+    const byUrl = (await photoRecipe({ source_url: `https://aadhar.sh${address}` }, env)) as { photo?: { stem: string; matchedTier: string } };
+    assert.deepEqual([byUrl.photo?.stem, byUrl.photo?.matchedTier], [stem, tiers[name]], address);
+    const byFile = (await photoRecipe({ image_data: readFileSync(`public${address}`).toString("base64") }, env)) as typeof byUrl;
+    assert.deepEqual([byFile.photo?.stem, byFile.photo?.matchedTier], [stem, tiers[name]], `the bytes of ${address}`);
+  }
   const jpgPath = `public/i/${stem}.${hashes[stem].j}.jpg`;
   const bytes = readFileSync(jpgPath).toString("base64");
   const byBytes = await handleSiteMcp(
@@ -307,6 +316,30 @@ test("photo_recipe fetches only the indexes its lookup can use, without a serial
   assert.ok("matched" in miss);
   assert.equal(miss.matched, false);
   assert.deepEqual(paths, ["/images/fingerprints.json"], "a byte miss should not load an unused projection");
+});
+
+test("a snapshot under a profile the vault doesn't define is refused before any fetch", async () => {
+  using _fetch = routeFetch({});
+  // Every object inherits "constructor", so a plain lookup found it and stored a row under that name.
+  for (const name of ["mobile", "constructor"]) {
+    const response = await handleSiteMcp(
+      new Request("https://aadhar.sh/mcp", {
+        method: "POST",
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "representation_capture", arguments: { url: "https://example.com/page", profiles: [name] } },
+        }),
+        headers: { "content-type": "application/json" },
+      }),
+      { RESTORE_DB: representationD1() },
+      context(),
+    );
+    const { result } = await response.json();
+    assert.equal(result.isError, true, name);
+    assert.equal(result.content[0].text, "profiles must contain up to four of browser, bot, markdown, or identity", name);
+  }
 });
 
 test("representation vault stores normalized snapshots and compares digests", async () => {

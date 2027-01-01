@@ -76,7 +76,11 @@ test("a glossary term still carries its definition once the hover script has loa
     "terms.ts",
   );
   const attributes: Record<string, string> = { title: "A guide for models." };
-  const served = { title: attributes.title, setAttribute: (name, value) => (attributes[name] = value), removeAttribute: (name) => delete attributes[name] };
+  const served = {
+    title: attributes.title,
+    setAttribute: (name: string, value: string) => (attributes[name] = value),
+    removeAttribute: (name: string) => delete attributes[name],
+  };
   const document = { getElementById: () => ({}), querySelectorAll: () => [served] };
   const fakeImport = async () => ({ createHoist: () => {} });
   // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source

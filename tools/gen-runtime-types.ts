@@ -79,7 +79,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateTypes } from "@cloudflare/config";
-import { parseJsonc } from "./lib/jsonc.ts";
 import { startWorkerd } from "./lib/workerd-boot.ts";
 import { workerdBin } from "./lib/workerd-serve.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
@@ -140,21 +139,11 @@ const cfGarageKey = () =>
 // allowed to be a function.
 type Surface = { compatibilityDate: string; compatibilityFlags: string[] };
 async function runtimeFields(config: string): Promise<Surface> {
-  let date: string | null;
-  let flags: unknown[];
-  if (config.endsWith(".ts")) {
-    const worker = asRecord(asRecord((await import(join(REPO, config))).default)?.worker);
-    if (!worker) throw new Error(`gen-runtime-types: ${config} does not default-export a config object with a \`worker\``);
-    date = asText(worker.compatibilityDate);
-    flags = asList(worker.compatibilityFlags);
-  } else {
-    const source = readFileSync(join(REPO, config), "utf8");
-    const parsed = config.endsWith(".toml") ? Bun.TOML.parse(source) : parseJsonc(source);
-    date = asText(parsed.compatibility_date);
-    flags = asList(parsed.compatibility_flags);
-  }
+  const worker = asRecord(asRecord((await import(join(REPO, config))).default)?.worker);
+  if (!worker) throw new Error(`gen-runtime-types: ${config} does not default-export a config object with a \`worker\``);
+  const date = asText(worker.compatibilityDate);
   if (!date) throw new Error(`gen-runtime-types: no compatibility date read from ${config}`);
-  return { compatibilityDate: date, compatibilityFlags: flags.map((flag) => String(flag)) };
+  return { compatibilityDate: date, compatibilityFlags: asList(worker.compatibilityFlags).map((flag) => String(flag)) };
 }
 
 // ── the runtime half, from workerd's own types worker ──────────────────────

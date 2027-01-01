@@ -70,3 +70,19 @@ test("the shell script every page runs touches no Intl API", () => {
     "format by hand in nav.ts, or move the work into an island that loads on demand",
   );
 });
+
+// An island that prints a number loads the same ICU data on the reader's first
+// hover or click. toLocaleString("en-US") on a byte count was 5.4 of the 15 ms
+// that the first photo hovered on / costs, and 22 of the 106 ms of the first
+// Filmstrip on /photos under 4x CPU throttle (medians of 8 paired runs,
+// 2026-12-26).
+test("no client script groups a number's digits through Intl", () => {
+  const GROUPED = /\.toLocaleString\(|\bIntl\.NumberFormat\b/;
+  assert.match(code('label.textContent = bytes.toLocaleString("en-US");'), GROUPED, "the scan must see the call in code");
+  assert.match(code('var commas = new Intl.NumberFormat("en-US");'), GROUPED, "by either name");
+  assert.doesNotMatch(code("// bytes.toLocaleString() loads ICU\nvar f = 1;"), GROUPED, "and must not read it out of a comment");
+  const files = repoFiles(["src/client"]).filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts"));
+  assert.ok(files.length > 30, `only ${files.length} client scripts to read; the census lost some`);
+  const callers = files.filter((f) => GROUPED.test(code(readFileSync(new URL(f, ROOT), "utf8"))));
+  assert.deepEqual(callers, [], 'group the digits with .replace(/\\B(?=(\\d{3})+$)/g, ","), as tooltip.ts does');
+});

@@ -77,6 +77,7 @@ test("ingest and rerender both use one HEIF pixel source and one JPEG click obje
       if (input.endsWith("hIf")) {
         assert.ok((await read("trace")).includes(`-Orientation ${root}/source/frame.hIf`));
         assert.doesNotMatch(await read("trace"), /-Orientation .*frame\.jpg/);
+        assert.match(await read("trace"), /^zenc --orient 8$/m, "the tiles are turned the way the camera was held");
       }
     }
     await put("trace", "");

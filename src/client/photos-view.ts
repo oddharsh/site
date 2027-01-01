@@ -9,7 +9,7 @@
 // dismiss, Esc and a second press on View closing it are all the platform's.
 // The keyboard model is ours, as in notepad.js: arrow keys, Home/End and
 // typeahead inside the menu, and focus back on View before the menu hides
-// (nav-tray.js says why the order matters).
+// (hoist.js's focusin listener says why the order matters).
 //
 // The views fetch what they show on first use and never before: manifest.json
 // for each photo's size, exif.json for the camera fields, and
@@ -40,7 +40,7 @@
 
   // Must match tooltip.ts's META_V, since the URL is the cache key both share.
   // contract-the-photos-view-menu fails when the two disagree.
-  var META_V = "mv=7";
+  var META_V = "mv=8";
 
   type Exif = { cm?: string; ln?: string; ap?: string; sp?: string; is?: number; fl?: string; dt?: string; w?: number; h?: number };
   type Hist = { l: number[]; r?: number[]; g?: number[]; b?: number[] };
@@ -112,7 +112,7 @@
   }
   // XP's Size column: whole KB, rounded up, with a thousands separator.
   function fmtSize(bytes?: number) {
-    return bytes ? Math.ceil(bytes / 1024).toLocaleString("en-US") + " KB" : "";
+    return bytes ? String(Math.ceil(bytes / 1024)).replace(/\B(?=(\d{3})+$)/g, ",") + " KB" : "";
   }
   function fmtDims(e?: Exif) {
     return e && e.w && e.h ? e.w + " x " + e.h : "";

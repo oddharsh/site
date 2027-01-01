@@ -37,8 +37,7 @@ async function outside(proxy: string): Promise<{ http: string; https: string }> 
   }
 }
 
-const needs = typeof Bun === "undefined" && "the boot bundles its Worker with Bun.build";
-test("workerd sends every outside fetch to the proxy it is booted with", { skip: needs }, async () => {
+test("workerd sends every outside fetch to the proxy it is booted with", async () => {
   const seen: string[] = [];
   const proxy = createServer((req, res) => {
     seen.push(`${req.method} ${req.url}`);

@@ -211,14 +211,11 @@ export function responseRebuilds(src) {
       carries = /\bencodeBody\b/.test(init);
     } else if (/^[A-Za-z_$][\w$]*$/.test(init)) {
       // Scope BOTH lookups to the nearest declaration before this call, never to
-      // the whole file. security.ts has two rebuild sites that both name their
-      // init `init`, so a file-wide search lets one site's carry vouch for the
-      // other: deleting the flag from one of them left this test green, which is
-      // precisely the regression it is here to catch.
-      // The type annotation is optional in the pattern because #494 (2026-08-20)
-      // typed both security.ts inits `: ResponseInit`. The old pattern then
-      // matched neither, read both as a Response init, and passed a dropped
-      // carry for 70 days (the encodebody-dropped-at-a-call-site control).
+      // the whole file: two rebuild sites in one file can both name their init
+      // `init`, and a file-wide search lets one site's carry vouch for the other.
+      // The type annotation is optional in the pattern because a typed
+      // `const init: ResponseInit = {` once matched nothing, read as a Response
+      // init, and passed a dropped carry for 70 days.
       const decl = new RegExp(`(?:const|let|var)\\s+${init}\\s*(?::[^=;]+)?=\\s*\\{`, "g");
       let declAt = -1,
         m;
@@ -322,8 +319,7 @@ test("every Response rebuilt from another response's body either preserves encod
     [],
     "a Response rebuilt from another response's body with an object init drops " +
       "encodeBody. Either pass the response itself as init (and mutate headers on the " +
-      "result), set encodeBody when a content-encoding is present the way security.ts " +
-      "does, or add an entry to RECORDED above saying why this path cannot carry one.",
+      "result), or add an entry to RECORDED above saying why this path cannot carry one.",
   );
 
   // A stale entry is the other direction: if a file stops having these sites, the
@@ -524,6 +520,12 @@ test("the hashed policy REPLACES the asset layer's generic stamp, and never a be
     });
     const kept = await withSecurityHeaders(framed, "/probe");
     assert.equal(kept.headers.get("content-security-policy"), bespoke, "a route that set its own policy keeps it");
+
+    // A browser copies a 304 onto the page it stored, so a 304 has to name the
+    // hashes too. A redirect stays bare.
+    const answer = (status: number) => new Response(null, { status, headers: { "content-type": "text/html", "content-security-policy": LOOSE } });
+    assert.match(withSecurityHeaders(answer(304), "/probe").headers.get("content-security-policy"), /'sha256-AAAA'/, "a 304 must not loosen the stored page");
+    assert.equal(withSecurityHeaders(answer(301), "/probe").headers.get("content-security-policy"), LOOSE, "a redirect is left as it came");
   } finally {
     for (const k of Object.keys(mod.PAGE_SCRIPT_HASHES)) delete mod.PAGE_SCRIPT_HASHES[k];
     Object.assign(mod.PAGE_SCRIPT_HASHES, original);

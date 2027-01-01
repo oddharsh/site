@@ -26,11 +26,11 @@ import { asRecord, asText } from "./lib/parse.ts";
 //
 // Exported because the published server card is a PROJECTION of this server,
 // not a second hand-maintained description of it. tools/gen-mcp-cards.ts
-// imports these three, so the card cannot claim an identity the Worker does not
+// imports these two, so the card cannot claim an identity the Worker does not
 // report at `initialize`.
 export const SITE_MCP_SERVER_INFO = { name: "aadhar.sh", title: "Aadharsh Site", version: "2.1.0" };
 export const SITE_MCP_CAPABILITIES = { tools: {}, resources: {} };
-export const SITE_MCP_INSTRUCTIONS =
+const SITE_MCP_INSTRUCTIONS =
   "Bounded public utilities for aadhar.sh: search, music, photos, coffee availability, Change Radar, Lens, ephemeral image inspection/transforms, exact published-photo recipe matching, and an HTTP representation vault. Image inputs are not persisted; the vault stores normalized headers, metadata, and body digests only. resources/list enumerates the site's public pages; resources/read fetches one. No private data is exposed.";
 
 const MCP = mcpServer({
@@ -711,8 +711,11 @@ async function callTool(name, args, request, env, ctx): Promise<ToolOutcome> {
 export async function handleSiteMcp(request, env, ctx) {
   const cors = mcpCorsHeaders();
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  // Compact here and in the text blocks below, because a program or a model reads
+  // them. Indenting takes tools/list from 66,110 bytes to 145,696 and makes the text
+  // of 21 tool calls 30% longer (2026-12-26).
   const respond = (body, status = 200) =>
-    body === null ? new Response(null, { status, headers: cors }) : jsonResponse(body, status, { ...cors, "cache-control": "no-store" });
+    body === null ? new Response(null, { status, headers: cors }) : jsonResponse(body, status, { ...cors, "cache-control": "no-store" }, { pretty: false });
   if (request.method !== "POST") return respond({ error: "Use POST with JSON-RPC 2.0." }, 405);
 
   const capped = await cappedRequestBody(request);
@@ -765,7 +768,7 @@ export async function handleSiteMcp(request, env, ctx) {
         // the call itself succeeded, and the model is supposed to read the text.
         if (out?._error) return MCP.result(id, { content: [{ type: "text", text: out._error }], isError: true });
         if (out?._mcp) return MCP.result(id, { content: out._mcp.content, structuredContent: out._mcp.structured });
-        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: out });
+        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out) }], structuredContent: out });
       }
       return mcpError(id, -32601, `Method not found: ${msg.method}`);
     } catch (error) {

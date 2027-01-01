@@ -1792,6 +1792,18 @@ that changes the Worker's size.
 what it found on 2026-10-30, and the planted-fault half that is still waiting
 on the owner.
 
+```bash
+bun run fresh:check                # how old is each feed production serves?
+```
+
+A feed whose source died still answers 200 with its last good copy, so neither
+logs nor Issues see it. `production-browser.yml` runs this every night at 10:23
+UTC and opens one issue per old feed, titled `Production data: <path> is
+stale`. It says nothing more while that issue is open. Close the issue when the
+feed is back: one closed early is filed again the next night. The feeds and
+their limits are in [`tools/lib/feed-age.ts`](../tools/lib/feed-age.ts); a feed
+you retire comes off that list.
+
 ### Route Workers Issues to GitHub
 
 Workers Issues groups production errors into one record per bug. A Claude Code

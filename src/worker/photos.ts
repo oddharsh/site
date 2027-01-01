@@ -295,18 +295,13 @@ export const CURATED_POOL = curatedPool(PHOTO_POOL);
 // AI alt text (tools/photos/gen-alt-text.ts) generated offline into the static
 // asset /images/alt.json {stem: alt}, loaded once per isolate and cached in a
 // module var rather than bundled with the pool. Only the alt strings for the
-// rendered slots ship per page.
+// rendered slots ship per page. Like every memo here it keeps only a good read:
+// until 2027-01-01 one failed read left every photo without its alt text until
+// that isolate died.
 export let _altMap;
 
 export async function getAltMap(env) {
-  if (_altMap) return _altMap;
-  try {
-    const r = await env.ASSETS.fetch("https://assets.local/images/alt.json");
-    _altMap = r.ok ? await r.json() : {};
-  } catch {
-    _altMap = {};
-  }
-  return _altMap;
+  return (_altMap ??= await readStaticPhotoJson(env, "images/alt.json")) ?? {};
 }
 
 // Packed histograms {stem: four modulo-delta channels x 64 bins}, written
@@ -324,14 +319,7 @@ export async function getAltMap(env) {
 export let _histograms;
 
 export async function getHistogramMap(env) {
-  if (_histograms) return _histograms;
-  try {
-    const r = await env.ASSETS.fetch("https://assets.local/images/histograms.json");
-    _histograms = r.ok ? await r.json() : {};
-  } catch {
-    _histograms = {};
-  }
-  return _histograms;
+  return (_histograms ??= await readStaticPhotoJson(env, "images/histograms.json")) ?? {};
 }
 
 // content-hash map {stem: {a,j,s}} written by tools/photos/hash-thumbnails.sh at
@@ -348,14 +336,7 @@ export async function getHistogramMap(env) {
 export let _thumbHashes;
 
 export async function getThumbHashes(env) {
-  if (_thumbHashes) return _thumbHashes;
-  try {
-    const r = await env.ASSETS.fetch("https://assets.local/images/hashes.json");
-    _thumbHashes = r.ok ? await r.json() : {};
-  } catch {
-    _thumbHashes = {};
-  }
-  return _thumbHashes;
+  return (_thumbHashes ??= await readStaticPhotoJson(env, "images/hashes.json")) ?? {};
 }
 
 // Test seam, never called by the worker. These memos are cached per ISOLATE,
@@ -751,8 +732,10 @@ export function imagesManifestJson(photos: ReturnType<typeof derivePhotoPool>): 
 
 // /sitemap-images.xml: every published photo, under the page that shows it, so
 // Google Images can find the library at all. /photos and each album are their
-// own <url>, matching how the pages split the pool. The image is the full
-// JPEG the tile opens (`fullUrl`), the best copy Google can be handed; the
+// own <url>, matching how the pages split the pool. The image is the 600px
+// JPEG each tile's own <img> names. Its original is JPEG XL, which Google
+// Images doesn't index (checked 2026-12-26,
+// https://developers.google.com/search/docs/appearance/google-images). The
 // tiles' alt text lives on the pages, since Google stopped reading
 // image:caption and image:title from sitemaps in 2022. Build output only
 // (build.ts step 1e), from the same bundled pool as the pages beside it.
@@ -760,10 +743,7 @@ export function imageSitemapXml(photos: ReturnType<typeof derivePhotoPool>, albu
   const xml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const page = (path: string, members: ReturnType<typeof derivePhotoPool>) =>
     `  <url>\n    <loc>https://aadhar.sh${path}</loc>\n` +
-    members
-      .filter((p) => p.full)
-      .map((p) => `    <image:image><image:loc>${xml(`https://aadhar.sh${fullUrl(p.full)}`)}</image:loc></image:image>\n`)
-      .join("") +
+    members.map((p) => `    <image:image><image:loc>${xml(`https://aadhar.sh${p.thumb_jpg}`)}</image:loc></image:image>\n`).join("") +
     `  </url>\n`;
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +

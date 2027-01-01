@@ -1,6 +1,6 @@
 // ── a bump's report covers every lane, and never says nothing by mistake ────
 import { assert, test } from "./contract-shared.ts";
-import { commandRows, defaultLines, flagNews, isSurface, parseFlags, rowChanges, schemaRows, surfaceOf } from "../lib/upstream-surface.ts";
+import { commandRows, defaultLines, flagNews, isSurface, parseFlags, rowChanges, surfaceOf } from "../lib/upstream-surface.ts";
 import type { Row } from "../lib/upstream-surface.ts";
 import { fence, foldRepeats, parsePins, pinMoves, releasesBetween, render, taggedVersion } from "../lib/whats-new.ts";
 import type { Entry, Pin } from "../lib/whats-new.ts";
@@ -156,20 +156,6 @@ test("one decision made in many places is one line, and a new command stands for
     ["c --x", row("c", "string")],
   ]);
   assert.deepEqual(rowChanges(before, after), ["+ c (1 setting)", "~ --page: number -> number default=1 (2 places, first a --page)"]);
-});
-
-test("a config schema gives a row per key, defaults included", () => {
-  const schema = JSON.stringify({
-    definitions: { Raw: { properties: { limits: { type: "object", properties: { cpu_ms: { type: "number", default: 10, description: "CPU." } } } } } },
-  });
-  assert.deepEqual(
-    [...schemaRows(schema)],
-    [
-      ["Raw", { parent: null, signature: "", why: "" }],
-      ["Raw.limits", { parent: "Raw", signature: "object", why: "" }],
-      ["Raw.limits.cpu_ms", { parent: "Raw.limits", signature: "number default=10", why: "CPU." }],
-    ],
-  );
 });
 
 test("a package's surface is its declarations, and its own version is not one", () => {

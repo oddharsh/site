@@ -7,8 +7,6 @@ import { ROOT, assert, test } from "./contract-shared.ts";
 import { DEFAULT_ROUTES, GATE_MS, judgeWorkerdSweep } from "../lib/cpu-sweep-workerd-gate.ts";
 import type { WorkerdBudget, WorkerdReport } from "../lib/cpu-sweep-workerd-gate.ts";
 
-const BUN = process.versions.bun ? process.execPath : "bun";
-
 const EPYC = "AMD EPYC 7763 64-Core Processor";
 
 function makeReport(overrides: Partial<WorkerdReport> = {}): WorkerdReport {
@@ -149,17 +147,21 @@ test("CLI --replay --gate emits CI annotations on failure and exits 0 when withi
     writeFileSync(recPath, JSON.stringify(makeReport()));
     writeFileSync(budgetPath, JSON.stringify(makeBudget()));
 
-    const pass = spawnSync(BUN, ["tools/cpu-sweep-workerd.ts", "--replay", recPath, "--budget", budgetPath, "--out", outPath, "--gate", "--markdown"], {
-      cwd: ROOT,
-      encoding: "utf8",
-      env: { ...process.env, GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: "" },
-    });
+    const pass = spawnSync(
+      process.execPath,
+      ["tools/cpu-sweep-workerd.ts", "--replay", recPath, "--budget", budgetPath, "--out", outPath, "--gate", "--markdown"],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: { ...process.env, GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: "" },
+      },
+    );
     assert.equal(pass.status, 0, pass.stderr + pass.stdout);
     assert.match(pass.stdout, /### CPU per request, cold isolate \(workerd\)/);
 
     const tightBudget = makeBudget({ routes: { ...makeBudget().routes, "/finger": { ceilingMs: 5, why: "tight" } } });
     writeFileSync(budgetPath, JSON.stringify(tightBudget));
-    const fail = spawnSync(BUN, ["tools/cpu-sweep-workerd.ts", "--replay", recPath, "--budget", budgetPath, "--out", outPath, "--gate"], {
+    const fail = spawnSync(process.execPath, ["tools/cpu-sweep-workerd.ts", "--replay", recPath, "--budget", budgetPath, "--out", outPath, "--gate"], {
       cwd: ROOT,
       encoding: "utf8",
       env: { ...process.env, GITHUB_ACTIONS: "true", GITHUB_STEP_SUMMARY: "" },

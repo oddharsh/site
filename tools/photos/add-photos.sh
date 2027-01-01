@@ -4,12 +4,8 @@
 # per source file, this script:
 #   1. generates the grid thumbnails at public/images/<stem>.{jpg,avif} +
 #      <stem>-<SQ_SM>.avif — PRE-CROPPED CENTER SQUARES (what the grid shows:
-#      aspect-ratio:1 + object-fit:cover), metadata-stripped. mirrors
-#      reencode-thumbnails.sh exactly (keep the two encode paths in sync).
-#      One `zenc square` decodes the source once, orients it, and writes all
-#      three tiers from that same linear-light frame, so each output is ONE
-#      JPEG encode away from the source rather than three, and the 400 and 200
-#      tiers are no longer resamples of the 600.
+#      aspect-ratio:1 + object-fit:cover), metadata-stripped, through
+#      encode-tiles.sh, which reencode-thumbnails.sh sources too.
 #   2. prepares the browser-renderable full-resolution JPEG. An existing JPEG
 #      (the requested source or a HEIF's same-folder companion) is rearranged
 #      to progressive with lossless jpegtran, preserving EXIF. A HEIF without
@@ -198,21 +194,6 @@ run_parallel() {  # run_parallel <worker-fn> [limit]
   echo "$idx" > "$ST_ROOT/launched"
 }
 
-# square thumbnail edges (px). the file IS the displayed pixels (center square),
-# so no off-square bytes ship. MUST match reencode-thumbnails.sh and the
-# -400/-200 .avif suffixes src/worker/photos.ts builds /i/ URLs with. override
-# per run with SQ=/SQ_SM=.
-SQ="${SQ:-600}"        # desktop square edge (the 184px tile at DPR-3)
-SQ_SM="${SQ_SM:-400}"  # DPR-2 square edge
-SQ_XS="${SQ_XS:-200}"  # DPR-1 square edge
-
-# The three edges are the srcset candidates src/worker/lib/photo-grid.ts emits
-# against a fixed 184px tile: 184, 368 and 552 device pixels at DPR 1, 2 and 3.
-# Before the 200px tier existed every visitor got the 400px file, which is 2.3x
-# what a 1x display can show (measured over a 12-photo draw: 113.3 KiB served
-# against 42.5 KiB displayable) while a DPR-3 phone got a 400px file for a 552px
-# need.
-
 # preconditions
 if [ $# -eq 0 ]; then
   echo "usage: $0 <file-or-dir>..." >&2
@@ -232,24 +213,18 @@ fi
 # gotcha 3 measures.
 ZENC_DIR="$(cd "$(dirname "$0")/zenc" && pwd)"
 ZENC="$ZENC_DIR/target/release/zenc"
-ZENC_Q=84   # The linear-light geometry preserves high-frequency energy that sips'
-            # gamma-incorrect average destroyed, so correct pixels compress worse
-            # and the quality knob had to be chosen rather than inherited.
-            #
-            # Measured over 181 photos and all four tiers, q80/avif-58 against
-            # q84/avif-63: jpg 600 +14.3%, avif 600 +21.8%, avif 400 +20.2%,
-            # avif 200 +19.4%, tier total +17.6% or +2.39 MiB. So q84 is not free.
-            #
-            # It is kept anyway, because the alternative traded encoder quality
-            # DOWN while trading geometry UP: the old corpus was sips geometry at
-            # q84/63, and q80/58 would have been better pixels with more
-            # quantization. q84/63 changes one variable instead of two, so the
-            # corpus is strictly better than what it replaced rather than better
-            # on one axis and worse on another.
 
 if [ ! -f "$PROJECT_DIR/node_modules/cf/bin/cf" ]; then
   echo "error: pinned cf not found at $PROJECT_DIR/node_modules/cf/bin/cf" >&2
   echo "  run: bun install --frozen-lockfile" >&2
+  exit 1
+fi
+# Phase 3 uploads each original after encoding it, about 9 minutes a HIF, and
+# throws the file away if the upload fails, so ask for the bucket first.
+# `cf auth whoami` can't stand in: it exits 0 logged out (1.4.0).
+if [ "${REMOTE_RENDER_ONLY:-0}" != "1" ] && ! bun "$CF" r2 buckets get aadhar-photos >/dev/null; then
+  echo "error: cf can't reach the aadhar-photos bucket (its reason is above), and every upload needs it" >&2
+  echo "  if the login ran out, run: bun run cf auth login" >&2
   exit 1
 fi
 # cjxl and djxl make and check each original's JPEG XL upload in phase 3, and
@@ -273,6 +248,7 @@ done
 
 source "$SCRIPT_DIR/require-exif-sooc.sh"
 source "$SCRIPT_DIR/require-zenc.sh"
+source "$SCRIPT_DIR/encode-tiles.sh"
 require_zenc_avif "$ZENC_DIR"
 
 mkdir -p "$DEST" "$TMP"
@@ -292,7 +268,7 @@ INTER="$TMP/inter"; mkdir -p "$INTER"
 st_init "$TMP/status1"
 thumb_one() {  # thumb_one <source-file> <index>
   local f="$1" idx="$2"
-  local base stem jpg avif smavif xsavif tif input o file current stage
+  local base stem file current stage
   base=$(basename "$f"); stem="${base%.*}"
   current=1
   for file in "$DEST/$stem.jpg" "$DEST/$stem.avif" "$DEST/$stem-${SQ_SM}.avif" "$DEST/$stem-${SQ_XS}.avif"; do
@@ -304,64 +280,9 @@ thumb_one() {  # thumb_one <source-file> <index>
   # Failed metadata or tier generation must not leave a fresh partial set for
   # the next run to mistake for a cached success. Publish only completed tiers.
   stage="$INTER/$idx"; mkdir -p "$stage"
-  jpg="$stage/${stem}.jpg"; avif="$stage/${stem}.avif"
-  smavif="$stage/${stem}-${SQ_SM}.avif"; xsavif="$stage/${stem}-${SQ_XS}.avif"
-  # HEIF uses a lossless TIFF decode; tier pixels stay inside zenc.
-  tif="$INTER/${stem}.tif"
-
-  # 1-3. decode → orient → all three tiers, ONE zenc invocation, in linear light.
-  # The full argument lives at the twin site in reencode-thumbnails.sh; short
-  # form: the `sips -Z 2000` first reduction was itself a gamma-incorrect
-  # resample (+27.5 ssimulacra2 mean when removed, measured against a
-  # linear-light ground truth — the earlier decline recorded here used a weaker
-  # instrument and was wrong), jpegtran's DCT rotation silently garbled
-  # non-iMCU-aligned frames (XT507876 shipped damaged), the smaller tiers were
-  # resamples of the 600 tier, and a 10-bit HIF was quantised to 8 bits before
-  # anything else happened. zenc --orient re-indexes samples in f32 (exact at
-  # any dimensions) and --transfer g22 linearises the Monochrom's Gray Gamma
-  # 2.2 with the curve its profile declares instead of sRGB.
-  input="$f"
-  case "${f##*.}" in
-    [Hh][Ii][Ff]|[Hh][Ee][Ii][Cc]|[Hh][Ee][Ii][Ff])
-      if ! sips -s format tiff "$f" --out "$tif" >/dev/null 2>&1; then mark fail "$idx"; printf "✗"; return; fi
-      input="$tif" ;;
-  esac
-  o=$(exif-sooc -s -s -s -n -Orientation "$f" 2>/dev/null) || o=""
-  case "$o" in [1-8]) ;; *) o=1 ;; esac
-  # The transfer curve is zenc's to decide, from the file's own ICC, since
-  # 2026-08-26. This used to be `sips -g profile` plus a literal match on
-  # "Gray Gamma 2.2": a 123ms process per photo whose failure direction was
-  # silent, because any other spelling falls back to sRGB and sRGB on Monochrom
-  # data is wrong by up to 4 codes in the shadows. Classification is unchanged
-  # on this corpus (2 g22, 179 srgb) and the outputs are byte-identical.
-  if ! "$ZENC" square "$input" --orient "$o" --filter box \
-      --size "$SQ" --avif-out "$avif" --jpeg-out "$jpg" --jpeg-quality "$ZENC_Q" \
-      --size "$SQ_SM" --avif-out "$smavif" --size "$SQ_XS" --avif-out "$xsavif" >/dev/null 2>&1; then
-    rm -f "$tif"; mark fail "$idx"; printf "✗"; return
+  if ! encode_tiles "$f" "$stem" "$stage" || ! mv "${TILES[@]}" "$DEST/"; then
+    mark fail "$idx"; printf "✗"; return
   fi
-  # Deleted per photo rather than by the EXIT trap: a full-res TIFF is ~311MB
-  # (326,474,696 B for a 7728x5152 HIF, 16-bit RGBA).
-  #
-  # `-s formatOptions lzw` is NOT the way to shrink that, and it reads like it
-  # should be: `sips -H` documents `[lzw|packbits]` for TIFF. Measured 2026-08-27
-  # on sips-316, the bare and lzw writes are BYTE-IDENTICAL at 326,474,696 B and
-  # the result reports `formatOptions: default`. Two controls say the property
-  # itself works and the BIT DEPTH is what it will not do: on an 8-bit source lzw
-  # takes a 587,544 B TIFF to 320,258 B (packbits does nothing there either), and
-  # on JPEG output low/normal/best give 29,264/57,595/397,722 B. Timing is a wash,
-  # 473-695ms bare against 450-752ms lzw over 5 alternating trials, and zenc's
-  # three tiers plus the q84 encode are byte-identical from either TIFF. A bogus
-  # value is accepted silently too, so nothing errors in any direction. Dropping
-  # to 8 bits to buy the compression is the thing this door exists to avoid.
-  rm -f "$tif"
-  # 4. desktop square JPG was emitted with the AVIF above (zenc: zenjpeg hybrid+scan, q84 ≈ old jpegli q82) + strip
-  #    any residual metadata (sips can leave a grayscale ICC on B&W frames; keep
-  #    formats consistent / sRGB).
-  if ! exif-sooc -all= -overwrite_original "$jpg" >/dev/null; then mark fail "$idx"; printf "✗"; return; fi
-  for file in "$jpg" "$avif" "$smavif" "$xsavif"; do
-    if [ ! -s "$file" ]; then mark fail "$idx"; printf "✗"; return; fi
-  done
-  if ! mv "$jpg" "$avif" "$smavif" "$xsavif" "$DEST/"; then mark fail "$idx"; printf "✗"; return; fi
   mark ok "$idx"; printf "."
 }
 run_parallel thumb_one

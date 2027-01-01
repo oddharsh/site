@@ -359,6 +359,13 @@ export function createHoist(o: {
       document.addEventListener("focusin", (e) => {
         const target = findTarget(e.target);
         if (!target) return;
+        // Focus that a closing popover hands back opens no tip. It lands in the
+        // middle of that popover's hide, where showPopover() throws
+        // InvalidStateError (Chrome 159, Firefox 159 and WebKit 27, 2026-12-26).
+        if (e.relatedTarget instanceof Element && e.relatedTarget.closest("[popover]:not(:popover-open)")) {
+          cancelOpen(); // a dwell that began before the popover opened ends with it
+          return;
+        }
         try {
           if (!target.matches(":focus-visible")) return;
         } catch (_) {

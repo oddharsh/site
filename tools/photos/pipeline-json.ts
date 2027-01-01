@@ -409,7 +409,16 @@ export function main(argv: string[]): number {
       const dropped: string[] = [];
       // Insertion order is preserved, as jaq preserves it: this file is not -S.
       for (const [k, v] of Object.entries(record)) Object.hasOwn(published, k) ? (kept[k] = v) : dropped.push(k);
-      fs.writeFileSync(need(args, "--out"), pretty(kept));
+      // A lens with no contacts leaves FNumber 0/0, which exif-sooc prints as f/undef,
+      // and a photo editor can write f/0. Neither is an aperture. A Leica M whose lens
+      // wasn't picked in its menu reports "not selected".
+      for (const fields of Object.values(kept)) {
+        if (!isJsonObject(fields)) continue;
+        if (fields.aperture === "f/undef" || fields.aperture === "f/0") fields.aperture = null;
+        if (fields.lens === "not selected") fields.lens = null;
+      }
+      // A Leica's Model names the maker already, so its Make is dropped.
+      fs.writeFileSync(need(args, "--out"), pretty(kept).replaceAll('"Leica Camera AG LEICA', '"LEICA'));
       // `keys - ...` in jaq sorts; the dropped list is a notice, so it sorts too.
       for (const k of dropped.sort(byCodePoint)) process.stdout.write(`${k}\n`);
       return 0;

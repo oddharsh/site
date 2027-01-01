@@ -84,8 +84,6 @@ export type AvifInfo = {
   truncated?: boolean;
 };
 
-export type ImageInfo = JpegInfo | AvifInfo;
-
 export type FetchImageResult =
   { ok: true; bytes: Uint8Array; type: string; truncated: boolean; declaredLength: number } | { ok: false; unreadable?: boolean; why: string };
 

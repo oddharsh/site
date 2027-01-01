@@ -444,7 +444,7 @@ does not make a failed write safe to ignore.
   to 146. `config/retired.json` has the record, and
   `contract-nothing-runs-wrangler` fails if a manifest, lockfile, script or
   runbook names it again. cf brings the one Miniflare left.
-- workerd 1.20261227.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261229.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test
@@ -634,10 +634,10 @@ does not make a failed write safe to ignore.
   program's diagnostics only from its own tree; imported Worker source is
   checked by its Worker program.
 
-  Every program enables `strictNullChecks`. Worker, browser, and tools debt is
-  recorded per file in `config/ts-baseline.json`; `tools/typecheck.ts` rejects
-  increases and requires reductions to be recorded. The other
-  programs have no diagnostic baseline. Full `strict` remains a separate
+  Every program enables `strictNullChecks` and `noImplicitAny`. What's still
+  owed is recorded per file in `config/ts-baseline.json`, with implicit `any`
+  in its own section; `tools/typecheck.ts` rejects increases and requires
+  reductions to be recorded. A new file starts at zero. Full `strict` remains a separate
   migration, as `config/tsconfig.json` explains.
 
   **@cloudflare/workers-types left on 2026-09-02.** The Worker programs now

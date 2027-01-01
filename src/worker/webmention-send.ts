@@ -307,13 +307,11 @@ async function fetchOwnPage(url, env) {
 }
 
 // ── the citation filter ────────────────────────────────────────────────────
-// Strip the shell before looking for links: the desktop chrome (icons, taskbar,
-// tray) is injected into every page between markers and is where every one of my
-// own profile links lives. What survives is the page's own content.
+// Drop what a reader never sees (head, scripts, styles, comments) before looking
+// for links. The desktop icons stay in, and SELF_LINK_HOSTS drops the profile
+// links they carry.
 export function contentOf(html) {
   return String(html)
-    .replace(/<!-- axp:shell -->[\s\S]*?<!-- \/axp:shell -->/g, " ")
-    .replace(/<!-- axp:desktop -->[\s\S]*?<!-- \/axp:desktop -->/g, " ")
     .replace(/<head\b[\s\S]*?<\/head\b[^>]*>/i, " ")
     .replace(/<script(?=[\t\n\f\r />])[\s\S]*?<\/script(?=[\t\n\f\r />])[^>]*>/gi, " ")
     .replace(/<style(?=[\t\n\f\r />])[\s\S]*?<\/style(?=[\t\n\f\r />])[^>]*>/gi, " ")
@@ -327,7 +325,7 @@ export function citationsIn(html, origin) {
   for (const m of contentOf(html).matchAll(/<a\b[^>]*>/gi)) {
     const tag = m[0];
     // An anchor whose job is to open a hover card is chrome, not a citation:
-    // same reasoning as stripping the desktop shell, one level down. The car
+    // same reasoning as dropping the desktop's profile links, one level down. The car
     // references are the whole population here — `interestfor` (Interest
     // Invoker) on the garage pages, `class="car-link"` on the homepage — and
     // they point at Google SEARCH URLs, so telling google.com/search?q=Singer

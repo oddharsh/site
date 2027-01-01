@@ -2267,7 +2267,7 @@ ctx.drawElementImage(el, 0, 0);            // el is a drawable child of canvas
       </ul>
 
       <details name="sketch">
-        <summary class="note" style="cursor:pointer">how it&apos;d slot into the &lt;picture&gt; ladder (a 4th, top-priority source)</summary>
+        <summary class="note" style="cursor:pointer">the &lt;picture&gt; a photo tile would need, with JXL on top</summary>
 <pre>&lt;!-- add jxl ABOVE avif; browser picks the first type it claims to support.
      Safari, Chrome and Firefox take jxl, older ones skip to avif, ancient takes the jpg src. --&gt;
 &lt;picture&gt;
@@ -2276,19 +2276,19 @@ ctx.drawElementImage(el, 0, 0);            // el is a drawable child of canvas
   &lt;img src="/images/&lt;stem&gt;.jpg?v=11" loading="lazy" decoding="async"&gt;
 &lt;/picture&gt;
 
-# pipeline: one more encode step after the jpegli stage in add-photos.sh
+# pipeline: one more encode step after zenc in add-photos.sh
 cjxl --lossless_jpeg=1 &lt;stem&gt;.jpg &lt;stem&gt;.jxl   # byte-reversible re-wrap
 # OR re-encode from the 1200px source for max ratio:
 cjxl -q 90 -e 7 &lt;stem&gt;.png &lt;stem&gt;.jxl</pre>
       </details>
 
       <p class="replaces">
-        On the site: JXL would sit as a 3rd tier above AVIF in every photo-grid
-        <code>&lt;picture&gt;</code>. That adds 1 <code>cjxl</code> step in
-        <code>add-photos.sh</code> and 3 formats across 120 stems in
-        <code>public/i/</code>. Older Chrome and Firefox builds still skip
-        <code>image/jxl</code>, so the <code>&lt;picture&gt;</code> fallback
-        rules in CLAUDE.md still apply.
+        On the site: a tile on the homepage is a plain <code>&lt;img&gt;</code>
+        whose <code>srcset</code> lists 3 AVIF widths. JXL would need a
+        <code>&lt;picture&gt;</code> around it, as the tiles on /photos have, plus
+        1 <code>cjxl</code> step in <code>add-photos.sh</code> and a 3rd format for
+        all 165 photos in <code>public/i/</code>. Older Chrome and Firefox builds
+        would skip <code>image/jxl</code> and take the AVIF.
       </p>
       <p class="replaces">
         Safari has decoded JXL by default since version&nbsp;17. Chrome removed
@@ -3280,11 +3280,12 @@ navigation.addEventListener("navigate", (e) =&gt; {
          ═════════════════════════════════════════════════════════════════ -->
 
     <!-- ───────────────────── img sizes=auto ───────────────────── -->
-    <section class="demo" id="sizes-auto" data-cap="sizes-auto">
+    <section class="demo shipped" id="sizes-auto" data-cap="sizes-auto">
       <h2>
         <span>sizes=&quot;auto&quot; <span class="mono">on lazy images</span></span>
         <span class="stat cross">Chrome 126 &middot; FF 150 &middot; Safari 27</span>
       </h2>
+      <p class="ship-tag">✓ shipped on the site</p>
       <p class="note">
         With a normal <code>sizes</code> attribute, you have to guess an image's
         rendered width with media queries before layout runs.
@@ -3293,18 +3294,15 @@ navigation.addEventListener("navigate", (e) =&gt; {
         real box width and picks from <code>srcset</code> against that number.
       </p>
       <p class="replaces">
-        On the site: the photo grid picks its tier by viewport via
-        <code>&lt;source media="(max-width: 560px)"&gt;</code>, swapping the 600px
-        square for the 400px mobile AVIF. That breakpoint assumes a fixed tile width
-        in a 3&times;3 contact sheet. It misses resized desktop windows, the Run
-        palette's photo preview, and portrait tablets.
+        On the site: every lazy tile on <a href="/photos">/photos</a> has used it
+        since 2026-11-24. Each one lists 3 AVIF widths with
+        <code>sizes="auto, 400px"</code>, so the same markup serves the fluid grid and
+        the filmstrip, where a tile has a different width.
       </p>
       <p class="replaces">
-        Width descriptors with <code>sizes="auto"</code> let the browser pick from the
-        measured width. With only 2 tiers, the byte savings are small, so accuracy is
-        the main gain. Engines that ignore <code>sizes</code> fall back to the
-        existing <code>&lt;source&gt;</code> ladder, so this is the closest graduation
-        candidate on the page.
+        An engine that doesn't know <code>auto</code> skips that entry and uses
+        <code>400px</code>. Only lazy images may use <code>auto</code>, so the 1st
+        tile and the homepage's 12, which load eagerly, name a fixed size.
       </p>
       <p class="unsupported">
         The chip above always reads &quot;no&quot; because <code>img.sizes</code>

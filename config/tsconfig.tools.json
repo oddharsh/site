@@ -15,6 +15,7 @@
     // rejects regressions and improvements whose baseline was not updated.
     // Full strictness is a separate migration; see tsconfig.json.
     "strictNullChecks": true,
+    "noImplicitAny": true,
     "strict": false,
     "noEmit": true,
     // Node type-strips tools/ directly (test:workerd, cpu-sweep, test:node), and

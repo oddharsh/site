@@ -67,7 +67,7 @@ type Allocator = {
   read: (text: string) => Map<string, string>;
 };
 
-const CONFIG = /(^|\/)(cloudflare|wrangler)\.config\.ts$/;
+const CONFIG = /(^|\/)cloudflare\.config\.ts$/;
 
 export const ALLOCATORS: Allocator[] = [
   {
@@ -255,7 +255,7 @@ export async function collisions(root: string, self: { label: string; files: str
   // Cron slots are a budget, not a key space: any new schedule past the cap collides.
   const [claimants, cronLines] = await Promise.all([
     Promise.all(sources.map(async (s) => ({ label: s.label, alloc: await allocationsOf(root, s.head, s.files) }))),
-    tryGit(root, ["grep", "-hE", "triggers\\.scheduled\\(", BASE, "--", "*cloudflare.config.ts", "*wrangler.config.ts"]),
+    tryGit(root, ["grep", "-hE", "triggers\\.scheduled\\(", BASE, "--", "*cloudflare.config.ts"]),
   ]);
 
   const byKey = new Map<string, { a: Allocator; key: string; claims: ({ label: string } & Claim)[] }>();

@@ -59,7 +59,7 @@ var TOO_DEEP = "nesting deeper than " + PLAN_LIMITS.depth + " levels";
 // a union rendered as its first arm is exactly the silent lie rule 1 bans.
 function typeOf(schema) {
   if (!Array.isArray(schema.type)) return { type: schema.type, nullable: false, union: "" };
-  var all = schema.type.filter((t) => t !== "null");
+  var all = schema.type.filter((t: unknown) => t !== "null");
   return { type: all[0], nullable: schema.type.includes("null"), union: all.length > 1 ? all.join(" | ") : "" };
 }
 
@@ -85,14 +85,14 @@ function constraintsOf(schema) {
   return out;
 }
 
-function optionsOf(values) {
+function optionsOf(values: unknown[]) {
   return values.slice(0, PLAN_LIMITS.options).map((value) => ({ value, label: asText(value) ?? JSON.stringify(value) }));
 }
 
 function planField(name, schema, required, depth): PlannedField {
   var base: PlannedField = { name, required: !!required, description: "", constraints: [] };
   // Rule 1's way out: a raw box that says why no control fits.
-  var json = (why) => ({ ...base, kind: "json", why });
+  var json = (why: string) => ({ ...base, kind: "json", why });
   if (!asRecord(schema)) return json("no schema for this property");
   base.description = trim(schema.description, PLAN_LIMITS.desc);
   base.constraints = constraintsOf(schema);
@@ -180,7 +180,7 @@ function validate(plan, values) {
       }
       if (f.maxItems !== undefined && value && value.length > f.maxItems) problems.push({ at: at, why: "more than " + f.maxItems + " items" });
       if (f.kind === "group" && asRecord(value)) walk(f.fields, value, at);
-      if (f.kind === "table") value.forEach((row, j) => walk(f.columns, row, at + "[" + j + "]"));
+      if (f.kind === "table") value.forEach((row: unknown, j: number) => walk(f.columns, row, at + "[" + j + "]"));
       if (f.kind === "json" && value && value.__parseError) problems.push({ at: at, why: "invalid JSON: " + value.__parseError });
     }
   }
@@ -194,7 +194,7 @@ function validate(plan, values) {
   return problems;
 }
 
-function strip(value) {
+function strip(value): unknown {
   // A field whose JSON did not parse contributes NOTHING to the frame. The
   // problem list says why the key is absent; inventing a placeholder would put
   // a byte on the wire the real call would never carry.
@@ -253,7 +253,7 @@ function readNumber(raw, integer) {
 }
 
 // A box for raw JSON. Text that doesn't parse reads back as the reason why.
-function jsonBox(rows, placeholder) {
+function jsonBox(rows: number, placeholder: string) {
   var el = mk("textarea", "lx-tf-input lx-tf-json");
   el.rows = rows;
   el.placeholder = placeholder;
@@ -452,7 +452,7 @@ function buildGroup(fields, onChange) {
 function renderForm(plan, onChange) {
   var root = mk("form", "lx-tf-form");
   root.addEventListener("submit", (e) => e.preventDefault());
-  plan.notes.forEach((note) => root.appendChild(mk("div", "lx-tf-note", note)));
+  plan.notes.forEach((note: string) => root.appendChild(mk("div", "lx-tf-note", note)));
   if (plan.freeform) {
     var raw = jsonBox(3, "raw JSON arguments");
     raw.el.addEventListener("input", onChange);
@@ -545,7 +545,7 @@ function paneHtml(state) {
 }
 
 export const LensTools = {
-  run: (targetUrl) =>
+  run: (targetUrl: string) =>
     fetch("/lens/tools?url=" + encodeURIComponent(targetUrl), { headers: { accept: "application/json" } })
       .then((r) => r.json())
       .then((json) => {
@@ -562,7 +562,7 @@ export const LensTools = {
     function mountTool(details) {
       if (details.dataset.mounted) return;
       details.dataset.mounted = "1";
-      var tool = state.tools.findLast((t) => t.name === details.dataset.tool);
+      var tool = state.tools.findLast((t: { name: string }) => t.name === details.dataset.tool);
       var mount = details.querySelector(".lx-tool-form");
       var body = mount.parentNode;
       var problems = body.querySelector(".lx-tool-problems");

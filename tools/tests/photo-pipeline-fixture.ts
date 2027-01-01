@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, readFile, realpath, writeFile, chmod, rm, utimes } from
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { repoFiles } from "../lib/repo-files.ts";
 
@@ -79,7 +80,7 @@ export async function fixture(run) {
       `
 case "$1" in
   --version) echo version >> "$TRACE"; printf '%s\\n' "\${SOOC_VERSION:-exif-sooc 0.4.0}"; exit "\${SOOC_STATUS:-0}" ;;
-  -s) echo "orientation $*" >> "$TRACE"; echo 1 ;;
+  -s) echo "orientation $*" >> "$TRACE"; echo 8 ;;
   *) echo "metadata $*" >> "$TRACE"
      [ "\${FAIL_METADATA:-0}" != 1 ] || { echo "metadata write failed" >&2; exit 7; }
      case "$*" in *r800.jpg*) [ "\${FAIL_METADATA:-0}" != resolution ] || exit 7 ;; esac ;;
@@ -105,6 +106,7 @@ case "$1" in
   square|resize)
     while [ "$#" -gt 0 ]; do
       case "$1" in
+        --orient) shift; echo "zenc --orient $1" >> "$TRACE" ;;
         --out|--jpeg-out|--avif-out)
           shift
           case "$1" in *-400.avif) tier=sm ;; *-200.avif) tier=xs ;; *.avif) tier=sq ;; *) tier=other ;; esac
@@ -179,7 +181,19 @@ printf encoded > "$last"`,
   }
 }
 
-export async function uploadFixture(run) {
+type Upload = { event: string; key: string; body: string; failed: boolean; [field: string]: unknown };
+type Env = Record<string, string | undefined>;
+type UploadTools = {
+  root: string;
+  command: (file: string, body: string) => Promise<void>;
+  shell: (file: string, args?: string[], env?: Env) => SpawnSyncReturns<string>;
+  put: (file: string, text: string) => Promise<void>;
+  read: (file: string) => Promise<string>;
+  ingest: (args?: string[], env?: Env) => SpawnSyncReturns<string>;
+  uploads: () => Promise<Upload[]>;
+};
+
+export async function uploadFixture(run: (tools: UploadTools) => Promise<void>) {
   await fixture(async (f) => {
     await f.put("uploads", "");
     await f.put("progressive-paths", "");
@@ -188,6 +202,7 @@ export async function uploadFixture(run) {
       `
 import { appendFileSync, existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
+if (args.join(' ') === 'r2 buckets get aadhar-photos') process.exit(process.env.LOGGED_OUT ? 1 : 0);
 const flag = name => args[args.indexOf('--' + name) + 1];
 const key = flag('bucket-name') + '/' + args[3];
 const file = flag('file');

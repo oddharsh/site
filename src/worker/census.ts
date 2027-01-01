@@ -458,7 +458,7 @@ const sparkline = (scores: number[]) => scores.map((score) => SPARK[Math.max(0, 
 const SURFACE_CHIPS = { llms: "llms.txt", md: "markdown", mcp: "MCP", agents: "AGENTS.md", jsonld: "JSON-LD", webBotAuth: "WebBotAuth" };
 
 /** A surfaces column that won't parse reads as no surfaces. */
-function surfacesOf(row): Partial<Record<string, unknown>> {
+function surfacesOf(row: { surfaces?: string | null }): Partial<Record<string, unknown>> {
   try {
     return JSON.parse(row.surfaces || "{}");
   } catch {
@@ -466,9 +466,9 @@ function surfacesOf(row): Partial<Record<string, unknown>> {
   }
 }
 
-const TIER_KIND = { open: "ok", signaled: "", enforced: "warn", paid: "warn", [REFUSED]: "warn", unknown: "off" };
+const TIER_KIND: Record<string, string> = { open: "ok", signaled: "", enforced: "warn", paid: "warn", [REFUSED]: "warn", unknown: "off" };
 
-function censusTable(meta, rows) {
+function censusTable(meta: string, rows: string) {
   return (
     `<div class="cx-meta">${meta}</div><div class="cx-scroll"><table class="cx-table"><thead><tr>` +
     "<th>site</th><th>terms</th><th>readiness</th><th>level</th><th>doors</th><th>score trend</th><th>surfaces published</th>" +

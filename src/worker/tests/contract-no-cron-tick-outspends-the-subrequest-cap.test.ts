@@ -115,9 +115,18 @@ test("the /around crawl stays inside its ledger and still writes its history", a
 
   // Resolving at all is half the point: it used to reject. Said in words, so a
   // rejection reads as this pin failing and not as a crash in the code under test.
-  await cronAround(env).catch((err: unknown) =>
-    assert.fail(`cronAround rejected (${err instanceof Error ? err.message : String(err)}): one neighbor's refused subrequest must not reject the whole crawl`),
-  );
+  const logged: string[] = [];
+  const { error } = console;
+  console.error = (line) => logged.push(String(line));
+  await cronAround(env)
+    .catch((err: unknown) =>
+      assert.fail(
+        `cronAround rejected (${err instanceof Error ? err.message : String(err)}): one neighbor's refused subrequest must not reject the whole crawl`,
+      ),
+    )
+    .finally(() => {
+      console.error = error;
+    });
 
   assert.ok(net.seen.length <= AROUND_SUBREQUEST_LIMIT, `the crawl made ${net.seen.length} requests against a ledger of ${AROUND_SUBREQUEST_LIMIT}`);
   // The control: this network really does ask for more than the ledger holds,
@@ -129,9 +138,12 @@ test("the /around crawl stays inside its ledger and still writes its history", a
   const report = JSON.parse(kv.get("around:report") ?? "null");
   assert.ok(report, "the snapshot was not published, though some neighbors answered at once");
   assert.equal(report.results.length, NEIGHBORS.length, "every neighbor gets a row, refused or not");
-  assert.ok(
-    report.results.some((r) => r.error === "subrequest budget spent, not crawled"),
-    "a neighbor the ledger refused should say so on its row",
+  const refused = report.results.filter((r) => r.error === "subrequest budget spent, not crawled");
+  assert.ok(refused.length > 0, "a neighbor the ledger refused should say so on its row");
+  assert.deepEqual(
+    logged,
+    refused.map(() => "around: the crawl ran out of requests before its last neighbor; look for NEIGHBORS that redirect"),
+    "each refused neighbor should log the one error line that opens an issue",
   );
   assert.ok(
     report.results.some((r) => !r.error && !r.skipped),

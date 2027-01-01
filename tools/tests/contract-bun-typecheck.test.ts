@@ -4,7 +4,8 @@ import { chmodSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { baselineProblems, checkProgram, coverageProblems, programFiles } from "../typecheck.ts";
+import { baselineProblems, checkProgram, coverageProblems, overBaseline, programFiles } from "../typecheck.ts";
+import { parseJsonc } from "../lib/jsonc.ts";
 
 const BUN = process.versions.bun ? process.execPath : "bun";
 const OPTIONS = { noEmit: true, target: "esnext", module: "esnext", moduleResolution: "bundler", strict: true, types: [], lib: ["esnext"] };
@@ -113,4 +114,71 @@ test("Reader's partial baseline update preserves errors owed by other programs",
   });
   const checked = spawnSync(BUN, [join(root, "tools/typecheck.ts"), "config/tsconfig.lens-reader.json"], { cwd: root, encoding: "utf8" });
   assert.equal(checked.status, 0, `${checked.stdout}\n${checked.stderr}`);
+});
+
+// noImplicitAny's debt sits beside strictNullChecks' (2026-12-31). One shared
+// count would let a typed parameter pay for a new null error. TS7030 is in the
+// same TS7xxx range and is a missing return, so the code number can't sort them.
+test("implicit any is counted apart from every other error", async (t) => {
+  const { root, write } = fixture(t);
+  write("tsconfig.json", { compilerOptions: { ...OPTIONS, noImplicitReturns: true }, files: ["main.ts"] });
+  write("main.ts", 'export function f(a) { if (a) return 1; }\nexport const n: number = "x";\n');
+  const checked = await checkProgram(root, "tsconfig.json", ["main.ts"], BUN);
+  assert.deepEqual(checked.implicitAny, { "main.ts": 1 });
+  assert.deepEqual(checked.counts, { "main.ts": 2 });
+});
+
+test("the errors shown are the ones in the section that went up", () => {
+  const any = "a.ts(1,1): error TS7006: Parameter 'x' implicitly has an 'any' type.";
+  const nul = "a.ts(2,1): error TS18047: 'y' is possibly 'null'.";
+  const actual = { files: { "a.ts": 1 }, implicitAny: { "a.ts": 1 } };
+  assert.deepEqual(overBaseline(actual, { files: { "a.ts": 1 }, implicitAny: {} }, [any, nul]), [any]);
+  assert.deepEqual(overBaseline(actual, { files: {}, implicitAny: { "a.ts": 1 } }, [any, nul]), [nul]);
+  assert.deepEqual(overBaseline(actual, actual, [any, nul]), []);
+});
+
+test("every program turns noImplicitAny on", () => {
+  const root = new URL("../../", import.meta.url);
+  const { references } = parseJsonc(readFileSync(new URL("tsconfig.json", root), "utf8")) as { references: { path: string }[] };
+  assert.ok(references.length >= 10, `expected the 10 programs, got ${references.length}`);
+  for (const { path } of references) {
+    const config = parseJsonc(readFileSync(new URL(path, root), "utf8")) as { compilerOptions: Record<string, unknown> };
+    assert.equal(config.compilerOptions.noImplicitAny, true, `${path} must set noImplicitAny`);
+  }
+});
+
+// The hook half of format-hook.ts, against a small checkout that carries the
+// real checker, so a changed flag or exit code breaks here.
+test("the edit hook hands back a new type error in the edited file, and nothing else", (t) => {
+  const { root, write } = fixture(t);
+  for (const file of ["tools/typecheck.ts", "tools/lib/jsonc.ts", "tools/lib/repo-files.ts", "src/worker/lib/parse.ts"]) {
+    write(file, readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"));
+  }
+  write("bunfig.toml", "");
+  write("tools/gen-runtime-types.ts", "");
+  write("tsconfig.json", { files: [], references: [{ path: "config/tsconfig.json" }] });
+  write("config/tsconfig.json", { compilerOptions: { ...OPTIONS, allowImportingTsExtensions: true }, include: ["../cal/*.ts"] });
+  write("config/ts-baseline.json", { files: {}, implicitAny: { "cal/old.ts": 1 } });
+  write("cal/old.ts", "export const old = (a) => a;\n");
+  write("cal/user.ts", 'import { count } from "./fresh.ts";\nexport const n: number = count;\n');
+  const edit = (file: string, code: string) => {
+    write(file, code);
+    const input = JSON.stringify({ cwd: root, tool_input: { file_path: join(root, file) } });
+    const hook = new URL("../format-hook.ts", import.meta.url).pathname;
+    return spawnSync(BUN, [hook], { input, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+  };
+
+  const untyped = edit("cal/fresh.ts", "export const count = 1;\nexport const f = (a) => a;\n");
+  assert.equal(untyped.status, 2, untyped.stderr);
+  assert.match(untyped.stderr, /cal\/fresh\.ts\(2,\d+\): error TS7006: Parameter 'a' implicitly has an 'any' type/);
+
+  assert.equal(edit("cal/fresh.ts", "export const count = 1;\nexport const f = (a: number) => a;\n").status, 0, "typed code passes");
+  assert.equal(edit("cal/old.ts", "export const old = (a) => a; // edited\n").status, 0, "recorded debt passes");
+  assert.equal(edit("cal/old.ts", "export const old = (a, b) => [a, b];\n").status, 2, "debt that grew doesn't");
+  write("cal/old.ts", "export const old = (a) => a;\n");
+  assert.equal(edit("cal/fresh.ts", 'export const count = "one";\n').status, 0, "an error in a caller is for the push gate");
+  write("config/ts-baseline.json", "not json");
+  const broken = edit("cal/fresh.ts", "export const f = (a) => a;\n");
+  assert.equal(broken.status, 0, "a checker that can't run says nothing");
+  assert.equal(broken.stderr, "");
 });

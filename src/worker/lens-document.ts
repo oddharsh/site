@@ -46,7 +46,7 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
 
 // HTMLRewriter hands an attribute back as the page spelled it, so a title kept
 // its &#39; and an address with 2 parameters its &amp;.
-const lensAttr = (el, name: string) => lensDecode(el.getAttribute(name) || "");
+const lensAttr = (el: Pick<Element, "getAttribute">, name: string) => lensDecode(el.getAttribute(name) || "");
 
 // HTMLRewriter pass for the attribute-driven extraction it's robust at:
 // meta/OG/Twitter, JSON-LD script bodies, rel-links, img alt coverage,
@@ -416,7 +416,7 @@ function lensTagAttr(tag, name) {
 }
 
 // An address that won't resolve is shown as the page wrote it.
-const lensAbs = (href, base) => (href ? (URL.parse(href, base)?.toString() ?? href) : href);
+const lensAbs = (href: string, base: string) => (href ? (URL.parse(href, base)?.toString() ?? href) : href);
 
 const entities = { lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…" };
 

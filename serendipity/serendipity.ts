@@ -24,20 +24,19 @@ import { CACHE_EMPTY, CACHE_STATIC, mcpBatchRefusal, mcpCorsHeaders, mcpError, m
 import { previewToolRefusal } from "../src/worker/lib/preview.ts";
 import { attendeeScore } from "./attendees.ts";
 import { db, dashboardUpcoming, dashboardPast, dashboardCounts, queryEvent, queryEventAttendees, queryContributors, countContributors } from "./queries.ts";
-import { LIST_CAP, syncEvents, addEventsByLink } from "./luma.ts";
+import { LIST_CAP, cookieJar, syncEvents, addEventsByLink } from "./luma.ts";
 import { handleTag, extractCompanies, classifyRoles, handleBioPass, handleEnrich } from "./enrichment.ts";
 import { handleSyncDescriptions, handleSync, readSyncHealth, syncHealthLine } from "./sync.ts";
 import { MCP_TOOLS, mcpCallTool } from "./mcp-tools.ts";
 
 // Preserve the entry point used by the Worker, build tools and contract tests.
-export { ROLE_TIERS, roleTier, rolePoints, attendeeScore } from "./attendees.ts";
-export { type CompanySource, withCompanies, type RoleSource, withRoles } from "./queries.ts";
+export { rolePoints, attendeeScore } from "./attendees.ts";
+export { withCompanies, withRoles } from "./queries.ts";
 export { cookieJar, SERENDIPITY_SYNC_LIMITS, fetchEventGuests, mayPruneRoster, parseGuestSyncMark, staleGuestIds } from "./luma.ts";
 export { ATTENDEE_BIO_INDEX_DDL, tagEvents, extractCompanies, classifyRoles, enrichBatchLimit } from "./enrichment.ts";
 export { adminRefusal } from "./admin.ts";
 export {
   guestSweepBudget,
-  type EnrichFetch,
   dispatchEnrich,
   dispatchAiPass,
   selectCronGuestEvents,
@@ -674,7 +673,7 @@ async function handleCookies(form: FormData, d, uid) {
     ON CONFLICT(user_key) DO UPDATE SET cookies_json=excluded.cookies_json,luma_user_id=excluded.luma_user_id,label=COALESCE(?,user_cookies.label),updated_at=datetime('now')`,
     )
     .run(uid, parsed.cookiesJson, parsed.lumaUserId, label, label);
-  const r = await syncEvents(d, uid, parsed.cookiesJson);
+  const r = await syncEvents(d, uid, cookieJar(parsed.cookiesJson));
   if (r.error) return contributionRedirect("Saved, but the Luma sync failed: " + r.error);
   return contributionRedirect(`Synced ${r.synced} events. Thanks for contributing!`, true);
 }
@@ -874,7 +873,7 @@ async function handleCover(request, env, ctx) {
 // to be reported by a client author rather than by us.
 export const SERENDIPITY_MCP_SERVER_INFO = { name: "serendipity", title: "Serendipity", version: "2.0.0" };
 export const SERENDIPITY_MCP_CAPABILITIES = { tools: {} };
-export const SERENDIPITY_MCP_INSTRUCTIONS =
+const SERENDIPITY_MCP_INSTRUCTIONS =
   "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people, or match X handles with lookup_handles. Public data only.";
 
 const MCP = mcpServer({
@@ -940,7 +939,7 @@ export async function handleMcp(request, _env, d) {
         // A failed tool is a RESULT with isError, never a JSON-RPC error: the
         // call succeeded and the model is meant to read the text.
         if (out && out._error) return MCP.result(id, { content: [{ type: "text", text: out._error }], isError: true });
-        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: out });
+        return MCP.result(id, { content: [{ type: "text", text: JSON.stringify(out) }], structuredContent: out });
       }
       return mcpError(id, -32601, "Method not found: " + m);
     } catch (e) {
