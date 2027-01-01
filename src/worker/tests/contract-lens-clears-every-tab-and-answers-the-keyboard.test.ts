@@ -14,15 +14,16 @@ import { LENS_TAB_ORDER, renderLensShell } from "../lens.ts";
 
 const client = readFileSync("./src/client/lens.ts", "utf8");
 
+const lift = (from: string, to: string) => {
+  const start = client.indexOf(from);
+  const end = client.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, `${from.trim()} is where this test reads it`);
+  return client.slice(start, end);
+};
+
 // The shell is one IIFE over the DOM, so this runs its opt-in tabs lifted out of
 // it. fakeImport() hands back a script whose run() answers when the test says so.
 function shell() {
-  const lift = (from: string, to: string) => {
-    const start = client.indexOf(from);
-    const end = client.indexOf(to, start);
-    assert.ok(start >= 0 && end > start, `${from.trim()} is where this test reads it`);
-    return client.slice(start, end);
-  };
   const source = browserJavaScript(
     `var data = null, nlwebQuery = "", box = null, activeScan = null, snapshot = null, humanPage = null, lastShotUrl = null;
      var browserData = null, browserRecipeData = null, browserBusy = false, cloudflareData = null, cloudflareBusy = false;
@@ -63,6 +64,28 @@ function shell() {
   const lens = new Function("fakeImport", "drawn", source)(fakeImport, () => draws++);
   return { ...lens, asked, draws: () => draws, imports: () => imports, connect: (on: boolean) => void (online = on) };
 }
+
+// Until 2026-12 the definition left the page with the title once the hover script
+// loaded, and a term takes no focus, so only a mouse could reach it.
+test("a glossary term still carries its definition once the hover script has loaded", async () => {
+  const source = browserJavaScript(
+    `const esc = String, GLOSS = { "llms-txt": { label: "llms.txt", plain: "A guide for models." } };
+     ${lift("  var hoistLive = false;", "  // Hand-placed term")}
+     ${lift("  const isTouch = ", "  function bytes(n) {")}
+     return () => abbr("llms-txt", "llms.txt");`.replace(/\bimport\(/g, "fakeImport("),
+    "terms.ts",
+  );
+  const attributes: Record<string, string> = { title: "A guide for models." };
+  const served = { title: attributes.title, setAttribute: (name, value) => (attributes[name] = value), removeAttribute: (name) => delete attributes[name] };
+  const document = { getElementById: () => ({}), querySelectorAll: () => [served] };
+  const fakeImport = async () => ({ createHoist: () => {} });
+  // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
+  const drawn = new Function("document", "matchMedia", "fakeImport", source)(document, () => ({ matches: false }), fakeImport);
+  assert.equal(drawn(), '<abbr class="lx-term" data-t="llms-txt" title="A guide for models.">llms.txt</abbr>');
+  await setImmediate();
+  assert.equal(drawn(), '<abbr class="lx-term" data-t="llms-txt" aria-description="A guide for models.">llms.txt</abbr>');
+  assert.deepEqual(attributes, { "aria-description": "A guide for models." }, "the terms the server drew keep theirs too");
+});
 
 test("a new scan, an error and Back clear every tab's result and busy flag", () => {
   const reset = client.match(/function clearScanResults\(\) \{([\s\S]*?)\n {2}\}/);

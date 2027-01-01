@@ -10,8 +10,8 @@ h1 { font-size:var(--text-lg); margin:0 0 2px; }
    since IE rendered <abbr> that way, so the affordance is both period-correct
    and the one a modern reader still knows. text-decoration rather than a border
    so it wraps with the word. The surface is hover-only (hoist.js bails on touch),
-   which is why the markup is <abbr>: the title attribute is the honest fallback
-   and screen readers announce it either way. */
+   which is why the markup is <abbr>: the title attribute is the honest fallback,
+   and lens.js moves it to aria-description once the surface is live. */
 .lx-term { text-decoration:underline dotted oklch(60% 0.09 258); text-underline-offset:2px; text-decoration-thickness:1px; cursor:help; }
 
 /* the definition surface. XP's info tip: pale yellow, hairline black border, one

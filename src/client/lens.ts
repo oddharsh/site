@@ -169,12 +169,13 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // that safe. First occurrence per term per string.
   // hoistLive flips once the rich surface is wired. While it is false (touch, no
   // module support, hoist.js failed to load) every term carries a title, which is
-  // the browser's own tooltip and the honest fallback. Once true, new markup omits
-  // it so the native tip never stacks on top of the XP one.
+  // the browser's own tooltip and the honest fallback. Once true, the definition
+  // sits in aria-description instead: a term takes no focus, so that is where a
+  // screen reader finds it, and the native tip never stacks on top of the XP one.
   var hoistLive = false;
 
   function abbr(key, html) {
-    return `<abbr class="lx-term" data-t="${esc(key)}"${hoistLive ? "" : ` title="${esc(GLOSS[key].plain)}"`}>${html}</abbr>`;
+    return `<abbr class="lx-term" data-t="${esc(key)}" ${hoistLive ? "aria-description" : "title"}="${esc(GLOSS[key].plain)}">${html}</abbr>`;
   }
 
   // Hand-placed term, for strings that are ASSEMBLED HTML rather than escaped
@@ -250,10 +251,12 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
         });
         hoistLive = true;
         // The shell was server-rendered before this file ran, so its terms already
-        // carry the fallback title. Retire those now that the real surface exists;
-        // everything rendered from here on is emitted without one.
-        var pre = document.querySelectorAll(".lx-term[title]");
-        for (var i = 0; i < pre.length; i++) pre[i].removeAttribute("title");
+        // carry the fallback title. Move those now that the real surface exists, the
+        // way everything rendered from here on is emitted.
+        for (const served of document.querySelectorAll<HTMLElement>(".lx-term[title]")) {
+          served.setAttribute("aria-description", served.title);
+          served.removeAttribute("title");
+        }
       })
       .catch(() => {});
   }

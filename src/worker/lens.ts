@@ -155,8 +155,8 @@ export function glossify(escaped, only?: readonly string[]) {
     const best = { at: pos + m.index + m[1].length, key, text: m[2] };
     seen.add(best.key);
     // The title is the no-JS / touch fallback and what a screen reader reads.
-    // On a hover-capable pointer the client strips it the moment the richer
-    // surface is live, so the two tips never stack on one word.
+    // On a hover-capable pointer the client moves it to aria-description the
+    // moment the richer surface is live, so the two tips never stack on one word.
     out +=
       src.slice(pos, best.at) +
       '<abbr class="lx-term" data-t="' +
