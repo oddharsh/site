@@ -12,7 +12,7 @@
 
 import { asList, asRecord, asScalarText, asText } from "../../src/worker/lib/parse.ts";
 
-/** One setting a catalogue declares: a command, an option, a config key. */
+/** One setting a catalogue declares: a command or an option. */
 export type Row = {
   /** the setting this one belongs to, so a new command can stand for its options */
   parent: string | null;
@@ -54,30 +54,6 @@ export function commandRows(json: string): Map<string, Row> {
       const label = option.position === undefined ? `--${oneLine(option.name)}` : `<${oneLine(option.name)}>`;
       rows.set(`${name} ${label}`, { parent: name, signature: signatureOf(option.type, option), why: oneLine(option.description) });
     }
-  }
-  return rows;
-}
-
-/** Every property in a JSON Schema, keyed by the definition that owns it. */
-export function schemaRows(json: string): Map<string, Row> {
-  const rows = new Map<string, Row>();
-  const visit = (node: unknown, parent: string | null) => {
-    const schema = asRecord(node);
-    if (!schema) return;
-    for (const [name, raw] of Object.entries(asRecord(schema.properties) ?? {})) {
-      const property = asRecord(raw) ?? {};
-      const key = parent === null ? name : `${parent}.${name}`;
-      const type = property.type ?? property.$ref ?? (property.enum ? `one of ${JSON.stringify(property.enum)}` : "union");
-      rows.set(key, { parent, signature: signatureOf(type, property), why: oneLine(property.description ?? property.markdownDescription) });
-      visit(property, key);
-      visit(property.items, `${key}[]`);
-    }
-  };
-  const root = asRecord(JSON.parse(json));
-  visit(root, null);
-  for (const [name, node] of Object.entries(asRecord(root?.definitions ?? root?.$defs) ?? {})) {
-    rows.set(name, { parent: null, signature: "", why: oneLine(asRecord(node)?.description) });
-    visit(node, name);
   }
   return rows;
 }
@@ -144,7 +120,6 @@ export function surfaceOf(archivePath: string, read: () => string): (Surface & {
   if (/(^|\/)(node_modules|tests?|benches|examples|templates)\//.test(path)) return null;
   if (/^CHANGELOG\.md$/i.test(path)) return { path, kind: "notes", text: read() };
   if (/^dist\/_meta\/(hand-written-)?commands\.json$/.test(path)) return { path, kind: "settings", rows: someRows(commandRows(read()), path) };
-  if (path === "config-schema.json") return { path, kind: "settings", rows: someRows(schemaRows(read()), path) };
   if (/^action\.ya?ml$/.test(path) || /^[^/]+\.capnp$/.test(path)) return { path, kind: "api", text: read() };
   if (path === "package.json") return { path, kind: "api", text: manifestText(read()) };
   if (path === "Cargo.toml" || path === "README.md" || /\.d\.[cm]?ts$/.test(path)) return { path, kind: "api", text: read() };

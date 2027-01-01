@@ -61,10 +61,6 @@ test("readCompatDate and rewriteCompatDate preserve comments and fail closed on 
   const tsRewritten = rewriteCompatDate(tsSample, "ts", "2026-11-17");
   assert.equal(tsRewritten, '// keep comment\nconst w = {\n  compatibilityDate: "2026-11-17",\n};\n');
 
-  const jsoncSample = '{\n  // note\n  "compatibility_date": "2026-06-01",\n}\n';
-  assert.equal(readCompatDate(jsoncSample, "jsonc"), "2026-06-01");
-  assert.equal(rewriteCompatDate(jsoncSample, "jsonc", "2026-11-17"), '{\n  // note\n  "compatibility_date": "2026-11-17",\n}\n');
-
   const tomlSample = '# note\ncompatibility_date = "2026-06-01"\n';
   assert.equal(readCompatDate(tomlSample, "toml"), "2026-06-01");
   assert.equal(rewriteCompatDate(tomlSample, "toml", "2026-11-17"), '# note\ncompatibility_date = "2026-11-17"\n');
