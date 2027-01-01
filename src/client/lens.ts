@@ -223,12 +223,13 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return out + src.slice(pos);
   }
 
-  // The hover surface rides the site's shared engine (hoist.js): top-layer
-  // popover, cursor-following, gap-hop dismissal, keyboard-focus anchoring, and
-  // the scroll model all come for free. Loaded dynamically and ONLY on a
-  // hover-capable pointer, same bargain the homepage strikes with tooltip.js —
-  // a touch visitor never fetches an engine that would return a dead surface.
-  // The <abbr title> stays the honest fallback for everyone else.
+  // The hover surface rides the site's shared engine (hoist.js): a top-layer
+  // popover that follows the cursor, its gap-hop dismissal and its scroll model.
+  // (Its keyboard path needs a target that takes focus, and a term doesn't.)
+  // Loaded dynamically and ONLY on a hover-capable pointer, same bargain the
+  // homepage strikes with tooltip.js: a touch visitor never fetches an engine that
+  // would return a dead surface. The <abbr title> stays the honest fallback for
+  // everyone else.
   const isTouch = () => matchMedia("(hover: none), (pointer: coarse)").matches;
   if (!isTouch()) {
     import("/hoist.js")
@@ -237,7 +238,6 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
         if (!node) return;
         h.createHoist({
           node: node,
-          anchorName: "--lx-tip",
           findTarget: (el: Element) => {
             return el && el.closest ? el.closest(".lx-term") : null;
           },

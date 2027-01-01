@@ -13,7 +13,6 @@ h1 { font-size:var(--text-lg); margin:0 0 2px; }
    which is why the markup is <abbr>: the title attribute is the honest fallback
    and screen readers announce it either way. */
 .lx-term { text-decoration:underline dotted oklch(60% 0.09 258); text-underline-offset:2px; text-decoration-thickness:1px; cursor:help; }
-.lx-term:focus-visible { outline:1px dotted var(--link); outline-offset:2px; }
 
 /* the definition surface. XP's info tip: pale yellow, hairline black border, one
    hard offset shadow. Cursor-following, so it hard-snaps (no transition on the
@@ -25,11 +24,7 @@ h1 { font-size:var(--text-lg); margin:0 0 2px; }
   font:11px/1.5 var(--font-ui); color:var(--ink); background:var(--row-hover); border:1px solid oklch(15% 0 0); box-shadow:2px 2px 0 oklch(15% 0 0 / .15); }
 .lx-tip b { display:block; margin-bottom:2px; font-family:var(--font-caption); font-size:11.5px; color:oklch(33% 0.10 263); }
 .lx-tip i { display:block; margin-top:4px; font-style:normal; color:var(--grey-42); }
-.lx-tip.anchored { position-anchor:--lx-tip; position-area:bottom span-right; top:auto; left:auto; transform:none; margin:6px 0 0; position-try-fallbacks:flip-block,flip-inline; }
 .lx-tip:popover-open { display:block; }
-.lx-tip.anchored:popover-open { transition:opacity var(--xp-transition-fade); }
-@starting-style { .lx-tip.anchored:popover-open { opacity:0; } }
-@media (prefers-reduced-motion:reduce){ .lx-tip.anchored:popover-open { transition:none; } }
 
 /* IE6 address bar */
 .lx-addr { display:flex; align-items:center; gap:6px; background:var(--surface-desktop); border:1px solid oklch(72% 0.03 250); border-radius:3px; padding:5px 6px; }
@@ -195,7 +190,6 @@ h1 { font-size:var(--text-lg); margin:0 0 2px; }
 .lx-wmcp-intro b { color:oklch(35% 0.11 300); }
 .lx-wmcp-intro code, .lx-wmcp-row code { font-family:var(--font-mono); font-size:var(--text-micro); }
 .lx-wmcp-row { padding:7px 9px; border:1px solid oklch(88% 0.01 265); border-top:0; font-size:var(--text-xs); line-height:1.45; }
-.lx-wmcp-row:first-of-type { border-top:1px solid oklch(88% 0.01 265); }
 .lx-wmcp-read { color:oklch(48% 0.14 145); font-weight:bold; }
 .lx-wmcp-write { color:oklch(52% 0.19 27); font-weight:bold; }
 .lx-wmcp-k { color:oklch(52% 0.02 265); }
@@ -326,7 +320,6 @@ textarea.lx-tf-input { field-sizing:content; }
 .lx-h-title { font-family:var(--font-caption); font-size:var(--text-lg); font-weight:bold; color:oklch(30% 0.06 255); margin:0 0 8px; }
 .lx-h-text { font-size:var(--text-ui); line-height:1.55; color:var(--grey-28); white-space:pre-wrap; }
 .lx-h-outline { margin:0 0 12px; padding:8px 10px; background:oklch(98% 0.01 250); border:1px solid oklch(90% 0.02 250); border-radius:3px; font-size:var(--text-xs); }
-.lx-h-outline a { color:var(--link); text-decoration:none; }
 .lx-pre { font-family:var(--font-mono); font-size:var(--text-micro); line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; background:oklch(20% 0.02 255); color:oklch(92% 0.02 150); padding:9px 10px; border-radius:3px; overflow:auto; max-height:520px; }
 .lx-pre-light { background:oklch(98.5% 0.008 250); color:oklch(25% 0.02 255); border:1px solid oklch(90% 0.02 250); }
 .lx-sec { margin:0 0 15px; }
