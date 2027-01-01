@@ -49,11 +49,11 @@ import { cappedRequestBody, esc } from "./lib/http.ts";
 import { AGENT_SURFACES } from "./lib/site-manifest.ts";
 import { COLS, fit, frameText, keys as keyHints, kv, meter, rule, table, wrap } from "./lib/tui.ts";
 import type { Frame } from "./lib/tui.ts";
-import { photoCount, photoFacets, queryPhotos } from "./photos.ts";
+import { PHOTO_POOL, photoFacets, queryPhotos } from "./photos.ts";
 import { currentPlaylistId, getTracksSWR } from "./rn.ts";
 import { getCuriusCached } from "./reading.ts";
 import { SEARCH_FAILED, SearchUnavailable, searchSite } from "./search.ts";
-import { readCheckpoints } from "./updates.ts";
+import checkpoints from "./checkpoints.json" with { type: "json" };
 import { readPosts } from "./writing.ts";
 
 // The frame is 80 columns because that is what a terminal is, and because an
@@ -188,8 +188,7 @@ const PANES = {
     // Every source here is a bundled file or an asset read, deliberately: the
     // first frame of the flagship app should not wait on Spotify, Curius, or a
     // calendar. Those load on the pane that shows them, and nowhere else.
-    const [posts, total, checkpoints] = await Promise.all([readPosts(env), photoCount(env), readCheckpoints(env)]);
-    return { posts, photoCount: total, checkpoints, list: [] };
+    return { posts: await readPosts(env), list: [] };
   },
   async writing(env) {
     const posts = await readPosts(env);
@@ -218,19 +217,15 @@ const PANES = {
     return { facets: await photoFacets(env), list: [] };
   },
   async around(env) {
-    const changes = (await readAroundChanges(env, 40).catch(() => null)) as {
-      changes?: { target: string; name: string; observedAt: string; changes: { field: string; before?: unknown; after?: unknown; detail?: string }[] }[];
-    } | null;
-    const rowsOut = Array.isArray(changes?.changes) ? changes.changes : [];
-    return { changes: rowsOut, list: rowsOut.map((c, i) => ({ id: String(i), label: c.name, meta: c.changes.map((edit) => edit.field).join(", ") })) };
+    const rowsOut = (await readAroundChanges(env, 40).catch(() => null))?.changes ?? [];
+    return { changes: rowsOut, list: rowsOut.map((c, i) => ({ id: String(i), label: String(c.name), meta: c.changes.map((edit) => edit.field).join(", ") })) };
   },
   async coffee(env, ctx) {
     return { availability: await getPublicAvailability(env, ctx).catch(() => null), list: [] };
   },
-  async deploys(env) {
-    const { points } = await readCheckpoints(env);
-    const recent = [...(points || [])].reverse().slice(0, 60);
-    return { points: recent, list: recent.map((p) => ({ id: String(p.vnum), label: p.title || p.slug || "", meta: p.ymd || "" })) };
+  async deploys() {
+    const recent = checkpoints.slice(-60).reverse();
+    return { points: recent, list: recent.map((p) => ({ id: String(p.vnum), label: p.title, meta: p.ymd })) };
   },
   async search(env, _ctx, _request, state) {
     if (!state.q.trim()) return { results: [], list: [] };
@@ -270,8 +265,8 @@ function listBody(list, state, { empty = "nothing here yet.", metaWidth = 16 } =
 }
 
 function renderOverview(data) {
-  const { posts, photoCount, checkpoints } = data;
-  const latest = (checkpoints.points || [])[checkpoints.points.length - 1];
+  const { posts } = data;
+  const latest = checkpoints[checkpoints.length - 1];
   return [
     rule(INNER, "identity"),
     kv("login", "aadharsh", INNER),
@@ -287,10 +282,10 @@ function renderOverview(data) {
     "",
     rule(INNER, "what this host knows"),
     kv("writing", `${posts.length} note${posts.length === 1 ? "" : "s"}`, INNER),
-    kv("photographs", `${photoCount} published`, INNER),
+    kv("photographs", `${PHOTO_POOL.length} published`, INNER),
     kv("public surfaces", `${AGENT_SURFACES.length} listed for agents`, INNER),
-    kv("deploys logged", `${(checkpoints.points || []).length}`, INNER),
-    latest ? kv("last shipped", `${latest.ymd || ""}: ${latest.title || latest.slug || ""}`, INNER) : "",
+    kv("deploys logged", `${checkpoints.length}`, INNER),
+    kv("last shipped", `${latest.ymd}: ${latest.title}`, INNER),
   ];
 }
 
@@ -407,7 +402,7 @@ function renderSearch(data, state) {
       ...wrap("Searches the public pages, writing, garage notes, and utility descriptions. The same index /search serves.", INNER),
     ];
   }
-  if (data.failed) return wrap(SEARCH_FAILED, INNER).map((row) => [s(row, "dim")]);
+  if (data.failed) return wrap(SEARCH_FAILED, INNER);
   if (state.open) {
     const hit = data.results[Number(state.open)];
     if (!hit) return ["no such result."];
