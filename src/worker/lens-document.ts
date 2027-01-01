@@ -28,7 +28,9 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
     imgNoAlt: attrs.imgNoAlt,
   };
   const structured = {
-    title: (lensElements(parseable, LENS_ELEMENTS.title).next().value?.inner ?? "").replace(/\s+/g, " ").trim(),
+    title: lensDecode(lensElements(parseable, LENS_ELEMENTS.title).next().value?.inner ?? "")
+      .replace(/\s+/g, " ")
+      .trim(),
     meta: attrs.meta,
     og: attrs.og,
     twitter: attrs.twitter,
@@ -41,6 +43,10 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
   };
   return { anatomy, structured, markdown: markdownFromBody(body, finalUrl), textLength: fullText.length };
 }
+
+// HTMLRewriter hands an attribute back as the page spelled it, so a title kept
+// its &#39; and an address with 2 parameters its &amp;.
+const lensAttr = (el, name: string) => lensDecode(el.getAttribute(name) || "");
 
 // HTMLRewriter pass for the attribute-driven extraction it's robust at:
 // meta/OG/Twitter, JSON-LD script bodies, rel-links, img alt coverage,
@@ -67,9 +73,9 @@ async function lensExtractAttrs(html) {
   const rw = new HTMLRewriter()
     .on("meta", {
       element(el) {
-        const name = (el.getAttribute("name") || "").toLowerCase();
-        const prop = (el.getAttribute("property") || "").toLowerCase();
-        const content = el.getAttribute("content") || "";
+        const name = lensAttr(el, "name").toLowerCase();
+        const prop = lensAttr(el, "property").toLowerCase();
+        const content = lensAttr(el, "content");
         if (prop.startsWith("og:")) acc.og[prop.slice(3)] = content;
         else if (/^(article|product|book|profile|video|music):/.test(prop)) acc.og[prop] = content;
         else if (name.startsWith("twitter:")) acc.twitter[name.slice(8)] = content;
@@ -79,7 +85,7 @@ async function lensExtractAttrs(html) {
     })
     .on("script", {
       element(el) {
-        jbuf = (el.getAttribute("type") || "").toLowerCase() === "application/ld+json" ? [] : null;
+        jbuf = lensAttr(el, "type").toLowerCase() === "application/ld+json" ? [] : null;
       },
       text(t) {
         if (jbuf) {
@@ -93,14 +99,14 @@ async function lensExtractAttrs(html) {
     })
     .on("link", {
       element(el) {
-        const rel = (el.getAttribute("rel") || "").toLowerCase();
+        const rel = lensAttr(el, "rel").toLowerCase();
         if (!rel || acc.relLinks.length >= 80) return;
         acc.relLinks.push({
           rel,
-          href: el.getAttribute("href") || "",
-          type: el.getAttribute("type") || "",
-          title: el.getAttribute("title") || "",
-          hreflang: el.getAttribute("hreflang") || "",
+          href: lensAttr(el, "href"),
+          type: lensAttr(el, "type"),
+          title: lensAttr(el, "title"),
+          hreflang: lensAttr(el, "hreflang"),
         });
       },
     })
