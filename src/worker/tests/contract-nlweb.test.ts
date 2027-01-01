@@ -393,6 +393,19 @@ test("the NLWeb lens sends the cheapest mode and never a caller's own script", a
   assert.equal((source.match(/params\.get\(/g) || []).length, 2, "only `url` and `q` may be read from the caller");
 });
 
+// section() escapes its caption, so a caption escaped by its caller too printed
+// the visitor's own quotes as &quot; until 2026-12.
+test("a pane's caption prints a question and an error as they were written", async () => {
+  const { LensNlweb } = await import("../../client/lens-nlweb.ts");
+  const { LensMarkdown } = await import("../../client/lens-markdown.ts");
+  const caption = (html: string) => html.match(/<div class="lx-cap">([^<]*)<\/div>/)?.[1];
+  const endpoint = "https://x.test/ask";
+  const answered = { ok: true, endpoint, query: 'what does "R&D" mean?', total: 0, shown: 0, coverage: {}, framing: "json" };
+  assert.equal(caption(LensNlweb.render(answered)), "https://x.test/ask · asked “what does &quot;R&amp;D&quot; mean?” · 0 results · one JSON body");
+  assert.equal(caption(LensNlweb.render({ ok: false, endpoint, error: 'said "no"' })), "https://x.test/ask · said &quot;no&quot;");
+  assert.equal(caption(LensMarkdown.render({ ok: false, error: 'said "no"' })), "said &quot;no&quot;");
+});
+
 test("discovery caching is scoped by Worker version for THIS origin only", async () => {
   // Pure and tested directly, the way classifyDoor (lib/doors.ts) is. The whole claim is which
   // origin gets version-scoped and which does not, and driving it through the

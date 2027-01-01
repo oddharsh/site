@@ -60,7 +60,7 @@ function paneHtml(s) {
     return section(
       "What agents get",
       { text: "unreadable", kind: "warn" },
-      esc(s.error || ""),
+      s.error || "",
       '<div class="lx-md-note">The origin did not answer a plain browser request, so nothing below could be ' +
         "measured. This is not evidence that it refuses Markdown.</div>",
     );
@@ -76,7 +76,7 @@ function paneHtml(s) {
           ? { text: r.reached + " of " + r.of, kind: "warn" }
           : { text: "none of " + r.of, kind: "bad" };
 
-  var caption = esc(s.host || "") + " · " + s.responses.length + " requests" + (s.fromCache ? " · cached" : "");
+  var caption = (s.host || "") + " · " + s.responses.length + " requests" + (s.fromCache ? " · cached" : "");
 
   var deltaHtml = s.delta
     ? `<div class="lx-md-delta"><b>${esc(String(s.delta.ratio))}×</b> smaller: ${esc(bytes(s.delta.htmlBytes))} of HTML against ` +

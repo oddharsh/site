@@ -38,7 +38,7 @@ function shutPane(s) {
   var why = s.unreadable
     ? "The door is there and we did not get to look through it, so this is not evidence that the endpoint is missing."
     : "Nothing at this origin answered as an NLWeb endpoint.";
-  return section("What it answers", badge, esc(s.endpoint || "") + " · " + esc(s.error || ""), '<div class="lx-nlweb-shut">' + esc(why) + "</div>");
+  return section("What it answers", badge, (s.endpoint || "") + " · " + (s.error || ""), '<div class="lx-nlweb-shut">' + esc(why) + "</div>");
 }
 
 function coverageTable(s) {
@@ -87,7 +87,7 @@ function paneHtml(s) {
   // how current its implementation is.
   var how = s.framing === "sse" ? "streamed" + (s.dialect === "v0.55" ? " as named v0.55 events" : " as legacy message_type frames") : "one JSON body";
   const results = s.total + (s.total === 1 ? " result" : " results") + (s.shown < s.total ? ` (${s.shown} shown)` : "");
-  const caption = `${esc(s.endpoint)} · asked “${esc(s.query)}” · ${results} · ${how}${s.fromCache ? " · cached" : ""}`;
+  const caption = `${s.endpoint} · asked “${s.query}” · ${results} · ${how}${s.fromCache ? " · cached" : ""}`;
 
   const named = (s.schemaTypes || []).map((t) => `<code>${esc(t.name)}</code>&nbsp;${t.count}`).join(", ");
   const types = named

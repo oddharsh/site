@@ -532,7 +532,7 @@ function paneHtml(state) {
     .join("");
 
   const count = state.count + (state.count === 1 ? " tool" : " tools") + (state.shown < state.count ? `, ${state.shown} shown` : "");
-  const caption = `${count} · ${state.withSchema} with an argument schema · ${esc(state.endpoint)}`;
+  const caption = `${count} · ${state.withSchema} with an argument schema · ${state.endpoint}`;
   return section("What it accepts", { text: state.count + " tools", kind: "ok" }, caption, '<div class="lx-tools-list">' + rows + "</div>");
 }
 
