@@ -474,6 +474,24 @@ test("our own rate limit never reads as a verdict on the site, and a failed tab 
   assert.match(LensTools.render({ ok: false, unreadable: false, gated: false }), /The origin answered, and the answer was not a tool list/);
 });
 
+test("a question our own rate limit turned away is still in the box to ask again", async () => {
+  const { LensNlweb } = await import("../../client/lens-nlweb.ts");
+  const boxes: (string | undefined)[] = [];
+  const ask = async (question: string) => boxes.push(LensNlweb.render(await LensNlweb.run("https://x.test/", question)).match(/<input [^>]*>/)?.[0]);
+  const box = (value: string) =>
+    `<input type="text" id="lx-nlweb-q" maxlength="200" value="${value}" placeholder="what is this site about" aria-label="the question to ask this origin">`;
+  {
+    using _fetch = routeFetch({ "https://aadhar.sh/lens/nlweb?": () => Response.json({ ok: false, error: "rate-limited" }, { status: 429 }) });
+    await ask(`who "runs" it?`);
+    await ask("");
+  }
+  {
+    using _fetch = routeFetch({ "https://aadhar.sh/lens/nlweb?": () => Response.json({ ok: false, unreadable: false, query: "what is this site about" }) });
+    await ask("");
+  }
+  assert.deepEqual(boxes, [box("who &quot;runs&quot; it?"), box(""), box("what is this site about")]);
+});
+
 test("discovery caching is scoped by Worker version for THIS origin only", async () => {
   // Pure and tested directly, the way classifyDoor (lib/doors.ts) is. The whole claim is which
   // origin gets version-scoped and which does not, and driving it through the

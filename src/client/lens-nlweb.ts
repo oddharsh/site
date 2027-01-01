@@ -31,9 +31,9 @@ var FIELD_NOTE = {
 };
 
 // The question box, in every state that can ask again.
-function askForm(attribute, label) {
+function askForm(question, label) {
   return (
-    `<form class="lx-nlweb-ask" id="lx-nlweb-form"><input type="text" id="lx-nlweb-q" maxlength="200" ${attribute}` +
+    `<form class="lx-nlweb-ask" id="lx-nlweb-form"><input type="text" id="lx-nlweb-q" maxlength="200" value="${esc(question)}" placeholder="what is this site about"` +
     ` aria-label="the question to ask this origin"><button class="lx-browser-run" type="submit" id="lx-nlweb-run">${label}</button></form>`
   );
 }
@@ -51,7 +51,7 @@ function shutPane(s) {
       ? "We never got an answer to read, so this is not evidence that the endpoint is missing."
       : "Nothing at this origin answered as an NLWeb endpoint.";
   const caption = [s.endpoint, s.error].filter(Boolean).join(" · ");
-  return section("What it answers", badge, caption, `<div class="lx-nlweb-shut">${esc(why)}</div>${askForm(`value="${esc(s.query)}"`, "Ask again")}`);
+  return section("What it answers", badge, caption, `<div class="lx-nlweb-shut">${esc(why)}</div>${askForm(s.query, "Ask again")}`);
 }
 
 function coverageTable(s) {
@@ -78,7 +78,7 @@ function paneHtml(s) {
       '<div class="lx-tools-intro"><b>Agent doors knocks. This walks through.</b> ' +
         "A door that answers 200 can still answer with nothing an agent can use, and the field that decides it is " +
         "<code>schema_object</code>." +
-        askForm('placeholder="what is this site about"', "Ask it") +
+        askForm("", "Ask it") +
         '<div class="lx-cap">One request, cached for an hour. Asking somebody else’s retrieval endpoint a question ' +
         "costs them a lookup, so this sends <code>mode=list</code> and never fires on its own.</div></div>",
     );
@@ -119,7 +119,7 @@ function paneHtml(s) {
     badge,
     caption,
     `<div class="lx-nlweb-verdict">${esc(verdict)}</div>${coverageTable(s)}${types}<div class="lx-nlweb-results" id="lx-nlweb-results"></div>` +
-      askForm(`value="${esc(s.query)}"`, "Ask again"),
+      askForm(s.query, "Ask again"),
   );
 }
 
@@ -157,7 +157,9 @@ export const LensNlweb = {
   run: (targetUrl, query) =>
     fetch("/lens/nlweb?url=" + encodeURIComponent(targetUrl) + (query ? "&q=" + encodeURIComponent(query) : ""), { headers: { accept: "application/json" } })
       .then((r) => r.json())
-      .catch(() => ({ ok: false, unreadable: true, error: "the /ask request did not complete" })),
+      .catch(() => ({ ok: false, unreadable: true, error: "the /ask request did not complete" }))
+      // A refusal of our own names no question, and the form still has to show the one asked.
+      .then((answer) => ({ query, ...answer })),
   render: paneHtml,
   // Called after the pane's HTML lands, exactly like LensTools.bind. The rows
   // are built here rather than in the string above because they carry foreign
