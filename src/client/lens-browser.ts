@@ -2,7 +2,7 @@
 // Loaded only when the owner asks for the rendered-browser comparison, so the
 // ordinary HTTP/Human Lens path does not pay for this optional view.
 
-import { asRecord, bytes, esc, kvTable, pre, section } from "./lens-kit.js";
+import { asRecord, bytes, esc, kvTable, lensJson, pre, section } from "./lens-kit.js";
 
 // Mirrors fmtTok in lens.js. A bare 87381 reads as noise in a table beside
 // "1.20 MB"; the pane's other magnitudes are all rounded, so this one is too.
@@ -383,34 +383,12 @@ function mount(body, data, snapshot, onRun, recipeSnapshot) {
 function run(body, data, done, onError, onRun, recipeId) {
   body.innerHTML =
     '<div class="lx-spin">Cloudflare Browser Run is opening a rendered session' + (recipeId ? " and running the published script" : "") + "&hellip;</div>";
-  fetch("/lens/browser?url=" + encodeURIComponent(data.finalUrl || data.url) + (recipeId ? "&do=" + encodeURIComponent(recipeId) : ""))
-    .then((response) => {
-      // Read as text and parse by hand. /lens/browser answers JSON on every
-      // path it controls, so a non-JSON body means something ANSWERED FOR IT:
-      // a Cloudflare 1101/1102/524 page, which is HTML. Calling .json() on
-      // that surfaces V8's "Unexpected token '<', \"<!DOCTYPE \"..." to the
-      // reader, which names the parser rather than the failure.
-      return response.text().then((text) => {
-        var json: any = null;
-        try {
-          json = JSON.parse(text);
-        } catch (_e) {
-          // A body that isn't JSON leaves json null, and the branch below reports it.
-        }
-        if (!json) {
-          throw new Error(
-            "the server answered with " +
-              (response.headers.get("content-type") || "an unknown body") +
-              " instead of a snapshot (HTTP " +
-              response.status +
-              "). That is the edge or the runtime failing the route, not the target page.",
-          );
-        }
-        if (!response.ok || !json.ok) throw new Error(json.error || "Browser Run returned " + response.status);
-        return json;
-      });
+  const recipe = recipeId ? "&do=" + encodeURIComponent(recipeId) : "";
+  lensJson("/lens/browser?url=" + encodeURIComponent(data.finalUrl || data.url) + recipe, "the server", "a snapshot")
+    .then((json) => {
+      if (!json.ok) throw new Error(json.error || "no reason given");
+      done(json);
     })
-    .then(done)
     .catch((error: unknown) => {
       // The shell answers false when this run belongs to a scan it has moved
       // past, and the pane already shows the newer one.

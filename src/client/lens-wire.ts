@@ -9,7 +9,7 @@
 // who wrote none of it. So the third-party share leads, the itemised rows come
 // last, and every panel says what its number is worth.
 
-import { bytes, esc, kvTable, num, section } from "./lens-kit.js";
+import { bytes, esc, kvTable, lensJson, num, section } from "./lens-kit.js";
 
 var CREDIT =
   '<div class="lx-cap lx-wire-credit">Recorded over the Chrome DevTools Protocol in a Cloudflare Browser Run instance, ' +
@@ -261,34 +261,7 @@ function render(d) {
 }
 
 function run(targetUrl) {
-  return fetch("/lens/wire?url=" + encodeURIComponent(targetUrl))
-    .then((response) => {
-      // Read as text and parse by hand, same reasoning as lens-reader.js: a
-      // non-JSON body means the edge or the runtime answered for us with an
-      // HTML error page, and .json() would surface a V8 parser message naming
-      // the parser rather than the failure.
-      return response.text().then((text) => {
-        var json: any = null;
-        try {
-          json = JSON.parse(text);
-        } catch (_e) {
-          // A body that isn't JSON leaves json null, and the branch below reports it.
-        }
-        if (!json) {
-          return {
-            ok: false,
-            error:
-              "the wire lens answered with " +
-              (response.headers.get("content-type") || "an unknown body") +
-              " instead of a trace (HTTP " +
-              response.status +
-              "). That is the edge or the Worker failing, not the target page.",
-          };
-        }
-        return json;
-      });
-    })
-    .catch((error: unknown) => ({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) }));
+  return lensJson("/lens/wire?url=" + encodeURIComponent(targetUrl), "the wire lens", "a trace");
 }
 
 export const LensWire = { render: render, run: run };

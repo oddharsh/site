@@ -8,7 +8,7 @@
 // guessing. So the gap leads, the prose comes last, and every panel says whose
 // opinion it is reporting.
 
-import { bytes, esc, kvTable, num, pre, section } from "./lens-kit.js";
+import { bytes, esc, kvTable, lensJson, num, pre, section } from "./lens-kit.js";
 
 var CREDIT =
   '<div class="lx-cap lx-reader-credit">Extraction by <a href="https://github.com/mozilla/readability" rel="noopener">Readability</a> ' +
@@ -203,34 +203,7 @@ function render(d) {
 }
 
 function run(targetUrl) {
-  return fetch("/lens/read?url=" + encodeURIComponent(targetUrl))
-    .then((response) => {
-      // Read as text and parse by hand, same reasoning as lens-browser.js: a
-      // non-JSON body means the edge or the runtime answered for us with an
-      // HTML error page, and .json() would surface a V8 parser message that
-      // names the parser rather than the failure.
-      return response.text().then((text) => {
-        var json: any = null;
-        try {
-          json = JSON.parse(text);
-        } catch (_e) {
-          // A body that isn't JSON leaves json null, and the branch below reports it.
-        }
-        if (!json) {
-          return {
-            ok: false,
-            error:
-              "the reader answered with " +
-              (response.headers.get("content-type") || "an unknown body") +
-              " instead of an extraction (HTTP " +
-              response.status +
-              "). That is the edge or the Worker failing, not the target page.",
-          };
-        }
-        return json;
-      });
-    })
-    .catch((error: unknown) => ({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) }));
+  return lensJson("/lens/read?url=" + encodeURIComponent(targetUrl), "the reader", "an extraction");
 }
 
 export const LensReader = { render: render, run: run };

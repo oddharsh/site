@@ -95,3 +95,31 @@ export function kvTable(obj: Record<string, Printable>): string {
 export function pre(text: Printable, light?: boolean): string {
   return '<pre class="lx-pre' + (light ? " lx-pre-light" : "") + '">' + esc(text) + "</pre>";
 }
+
+// What one of Lens's own routes answered, or { ok: false, error }. The body is
+// read as text and parsed by hand: these routes answer JSON on every path they
+// control, so a body that isn't JSON means something ANSWERED FOR THEM, a
+// Cloudflare 1101/1102/524 page, which is HTML. Calling .json() on that surfaces
+// V8's "Unexpected token '<', \"<!DOCTYPE \"..." to the reader, which names the
+// parser rather than the failure.
+export async function lensJson(url: string, who: string, what: string) {
+  let status: number, headers: Headers, text: string;
+  try {
+    const response = await fetch(url);
+    ({ status, headers } = response);
+    text = await response.text();
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+  try {
+    const json = JSON.parse(text);
+    if (json) return json;
+  } catch (_e) {
+    // The error below says what came instead.
+  }
+  const type = headers.get("content-type") || "an unknown body";
+  return {
+    ok: false,
+    error: `${who} answered with ${type} instead of ${what} (HTTP ${status}). That is the edge or the Worker failing, not the target page.`,
+  };
+}
