@@ -4,7 +4,6 @@
 // handler answers with a 302. Works with scripting disabled, invokers missing,
 // or dialog unsupported — the palette's own footer links here.
 
-import { cachedRender } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { esc } from "./lib/http.ts";
@@ -143,20 +142,14 @@ ${options}
   });
 }
 
-export async function handleRun(request, env, ctx, url = new URL(request.url)) {
-  const cmd = url.searchParams.get("cmd");
-
-  if (cmd) {
-    const dest = await resolve(cmd, env);
-    if (dest) {
-      const location = /^https?:\/\//.test(dest) ? dest : url.origin + dest;
-      return new Response(null, { status: 302, headers: { "location": location, "cache-control": "no-store" } });
-    }
-    // the classic Run error, as a page (200: the form is the content)
-    return renderRun({ cmd, notFound: true });
+// A command only: the bare page is the built file (index.ts routeRun).
+export async function handleRun(request, env, url = new URL(request.url)) {
+  const cmd = url.searchParams.get("cmd") || "";
+  const dest = await resolve(cmd, env);
+  if (dest) {
+    const location = /^https?:\/\//.test(dest) ? dest : url.origin + dest;
+    return new Response(null, { status: 302, headers: { "location": location, "cache-control": "no-store" } });
   }
-
-  // bare /run is static-shaped: edge-cache it. Query variants never enter this
-  // branch, so the 302/error paths can't be masked by a cached bare page.
-  return cachedRender(request, env, ctx, "/run", () => renderRun());
+  // the classic Run error, as a page (200: the form is the content)
+  return renderRun({ cmd, notFound: true });
 }

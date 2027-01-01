@@ -1,6 +1,6 @@
 {
   "L1000069_3": {
-    "camera": "Leica Camera AG LEICA M MONOCHROM (Typ 246)",
+    "camera": "LEICA M MONOCHROM (Typ 246)",
     "lens": "Summilux-M 1:1.4/35 ASPH.",
     "aperture": "f/2.8",
     "shutter": "1/60",
@@ -34,8 +34,8 @@
     "saturation": null
   },
   "L1009919_2": {
-    "camera": "Leica Camera AG LEICA M MONOCHROM (Typ 246)",
-    "lens": "not selected",
+    "camera": "LEICA M MONOCHROM (Typ 246)",
+    "lens": null,
     "aperture": "f/3.4",
     "shutter": "1/45",
     "iso": 6400,
@@ -68,8 +68,8 @@
     "saturation": null
   },
   "L1009920": {
-    "camera": "Leica Camera AG LEICA M MONOCHROM (Typ 246)",
-    "lens": "not selected",
+    "camera": "LEICA M MONOCHROM (Typ 246)",
+    "lens": null,
     "aperture": null,
     "shutter": "1/90",
     "iso": 6400,
@@ -3395,7 +3395,7 @@
   "XT508320": {
     "camera": "FUJIFILM X-T50",
     "lens": "Pentax",
-    "aperture": "f/0",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 12800,
     "focal": "75 mm",
@@ -6528,7 +6528,7 @@
   "XT509488": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 1250,
     "focal": "48 mm",
@@ -6578,7 +6578,7 @@
   "XT509491": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 500,
     "focal": "75 mm",
@@ -6628,7 +6628,7 @@
   "XT509500": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 800,
     "focal": "75 mm",
@@ -6678,7 +6678,7 @@
   "XT509509": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/500",
     "iso": 640,
     "focal": "75 mm",
@@ -6728,7 +6728,7 @@
   "XT509534": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 2500,
     "focal": "48 mm",
@@ -6778,7 +6778,7 @@
   "XT509535": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 3200,
     "focal": "48 mm",
@@ -6828,7 +6828,7 @@
   "XT509540": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 3200,
     "focal": "48 mm",
@@ -6878,7 +6878,7 @@
   "XT509554": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/180",
     "iso": 125,
     "focal": "48 mm",
@@ -6928,7 +6928,7 @@
   "XT509698": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/800",
     "iso": 800,
     "focal": "48 mm",
@@ -6978,7 +6978,7 @@
   "XT509720": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/800",
     "iso": 2500,
     "focal": "48 mm",
@@ -7028,7 +7028,7 @@
   "XT509721": {
     "camera": "FUJIFILM X-T50",
     "lens": null,
-    "aperture": "f/undef",
+    "aperture": null,
     "shutter": "1/800",
     "iso": 2500,
     "focal": "48 mm",

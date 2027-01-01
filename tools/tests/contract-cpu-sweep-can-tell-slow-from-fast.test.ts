@@ -23,8 +23,6 @@ import { test } from "node:test";
 const ROOT = new URL("../../", import.meta.url);
 // relative to the repo root, the sweep's cwd: a relative --bundle has to name a file
 const BUNDLE = "tools/fixtures/cpu-sweep/worker.mjs";
-// node, whatever runs this test: the sweep times V8, workerd's engine
-const node = process.versions.bun ? "node" : process.execPath;
 const MODEL = cpus()[0]?.model.trim() ?? "unknown";
 const UNCALIBRATED = { machines: {}, routes: {} };
 const atFactor = (factor, routes: Record<string, any> = {}) => ({ machines: { [MODEL]: { factor, runs: 1 } }, routes });
@@ -42,7 +40,8 @@ function sweepIn(env, routes, budget, ...flags: any[]) {
     writeFileSync(file, JSON.stringify(budget));
     if (typeof routes !== "string") writeFileSync(recorded, JSON.stringify(routes.replay));
     const what = typeof routes === "string" ? ["--routes", routes] : ["--replay", recorded];
-    const run = spawnSync(node, ["tools/cpu-sweep.ts", "--bundle", BUNDLE, ...what, "--budget", file, "--out", out, ...flags], {
+    // node, because the sweep times V8, workerd's engine
+    const run = spawnSync("node", ["tools/cpu-sweep.ts", "--bundle", BUNDLE, ...what, "--budget", file, "--out", out, ...flags], {
       cwd: ROOT,
       encoding: "utf8",
       timeout: 110_000,

@@ -2,13 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { pidCpuMs } from "../lib/pid-cpu.ts";
 
-test("pidCpuMs measures kernel CPU work and ignores idle sleep", async (t) => {
-  if (!process.versions.bun) {
-    t.skip("pid-cpu.ts uses bun:ffi");
-    return;
-  }
-  const { pidCpuMs } = await import("../lib/pid-cpu.ts");
+test("pidCpuMs measures kernel CPU work and ignores idle sleep", async () => {
   const c0 = pidCpuMs(process.pid);
   let sink = 0;
   for (let i = 0; i < 15_000_000; i++) sink += Math.imul(i, 2654435761) >>> 0;

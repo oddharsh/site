@@ -1,4 +1,4 @@
-// The paint-gate parser behind `bun run archive:gate`, pinned to the committed
+// The paint-gate parser (tools/lib/jpeg-paint-gate.ts), pinned to the committed
 // /garage/enc fixtures whose gates that page quotes. The zenc q84 fixture is the
 // case the page measured in Chromium 152 (Cr DC data at byte 13,763); its two
 // twins hold the same coefficients in libjpeg's script and in one baseline scan.

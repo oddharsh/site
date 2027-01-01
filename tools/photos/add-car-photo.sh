@@ -47,7 +47,7 @@ fi
 # once and got two of them wrong: it wrote a LOSSY intermediate that both
 # encoders below then re-encoded, and it resampled in gamma space, which the
 # 2026-08-26 ingest rewrite took out of every other path here (+27.5 mean
-# ssimulacra2 over 10 frames, `bun run onestep:probe`).
+# ssimulacra2 over 10 frames).
 input="$SRC"
 case "$(printf '%s' "${SRC##*.}" | /usr/bin/tr '[:upper:]' '[:lower:]')" in
   jpg|jpeg|png|tif|tiff) ;;

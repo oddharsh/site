@@ -88,6 +88,15 @@ for (const server of ["site", "serendipity"]) {
     assert.equal(calls, 3, "valid notifications still execute exactly once each");
   });
 
+  test(`${server} MCP answers tools/list in compact JSON`, async () => {
+    const { handleMcp } = await import("../../../serendipity/serendipity.ts");
+    const request = new Request("https://aadhar.sh/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+    const text = await (server === "site" ? await handleSiteMcp(request, {}, context()) : await handleMcp(request, {}, {})).text();
+    const body = JSON.parse(text);
+    assert.ok(body.result.tools.length > 5, "the control: this is a real catalog");
+    assert.equal(text, JSON.stringify(body));
+  });
+
   test(`${server} MCP validates notifications before dispatch and never replies to them`, async () => {
     const { handleMcp } = await import("../../../serendipity/serendipity.ts");
     let calls = 0;

@@ -550,7 +550,7 @@
 
     <h2>Shipped encoding pipeline</h2>
     <ul class="enc-ships">
-      <li><b>AVIF primary</b> (<code>q63</code>, <code>4:4:4</code> color / <code>4:0:0</code> gray) plus <b>zenc JPEG q84</b> (zenjpeg hybrid trellis + scan search) as the fallback inside <code>&lt;picture&gt;</code>.</li>
+      <li><b>AVIF primary</b> (<code>q63</code>, <code>4:4:4</code> color / <code>4:0:0</code> gray) plus <b>zenc JPEG q84</b> (zenjpeg hybrid trellis + scan search) for a browser that can&apos;t decode AVIF.</li>
       <li><b>Pre-cropped 600, 400, and 200px squares</b> with metadata stripped, so each file holds only the displayed pixels and 0 EXIF bytes.</li>
       <li><b>4:4:4 over 4:2:0</b> for color since 2026-09-26, because downscaled tiles keep full color and 4:4:4 scores higher at equal bytes.
         Shipping at <code>q63</code> makes tiles ~6% heavier across the library (+5.6%, +6.5%, and +7.0% at 600, 400, and 200px) and raises SSIMULACRA2 by 1.3 to 1.7 points.
@@ -660,8 +660,8 @@
           "why": "AVIF beats JPEG at every quality in the showdown and holds a 34% to 36% lead at all 3 sizes in the resolution table."
         },
         {
-          "t": "zenc encodes both AVIF and JPEG, so 1 Rust binary handles both halves of the picture element.",
-          "why": "zenc (zenjpeg) outputs JPEG only. Separate tools build the pair, with avifenc producing the AVIF primary."
+          "t": "JPEG decodes faster than AVIF, so the photo grid asks for the JPEG first.",
+          "why": "The grid lists only AVIF files. A script on the page swaps in the JPEG after an AVIF fails to decode."
         },
         {
           "t": "macOS sips strips EXIF fields that the photo grid's hover tooltips need to display.",

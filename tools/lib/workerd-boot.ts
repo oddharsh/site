@@ -210,19 +210,9 @@ export async function writeConfig(
   for (const ownerName of new Set(bindings.map((b) => b.owner))) {
     const ownerDir = OWNER_DIRS.get(ownerName);
     if (ownerDir === undefined) throw new Error(`workerd-boot: a script_name binding to ${ownerName}, which OWNER_DIRS does not name`);
-    // Keyed on the FILE, like siteWranglerArgs: paint:diff and parity:diff boot
-    // a merge base, and one from before 2026-12-07 still has counter/wrangler.jsonc.
-    // The projection's `main` is root-relative; the jsonc's is relative to its dir.
-    let owner: Record<string, unknown> | null;
-    let main: string;
-    if (existsSync(join(root, ownerDir, "cloudflare.config.ts"))) {
-      const config: typeof SiteConfig = await import(join(root, "tools/lib/site-config.ts"));
-      owner = asRecord(await config.counterConfig());
-      main = join(root, asText(owner?.main, `${ownerDir}/src/index.ts`));
-    } else {
-      owner = asRecord(Bun.JSONC.parse(readFileSync(join(root, ownerDir, "wrangler.jsonc"), "utf8")));
-      main = join(root, ownerDir, asText(owner?.main, "src/index.ts"));
-    }
+    const config: typeof SiteConfig = await import(join(root, "tools/lib/site-config.ts"));
+    const owner = asRecord(await config.counterConfig());
+    const main = join(root, asText(owner?.main, `${ownerDir}/src/index.ts`));
     const module = `${ownerName}.js`;
     // Bun.build rather than wrangler's esbuild: the counter is one class and its
     // imports, so the bundler is not the variable here.

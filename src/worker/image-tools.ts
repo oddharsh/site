@@ -216,9 +216,7 @@ function imageReceipt(input: ImageInput, info, output: TransformedImage | null) 
 function mcpOutput(receipt, images: TransformedImage[] = []) {
   // MCP content is a union of block shapes; without the annotation the array
   // infers as text-only off its first element and refuses the image blocks.
-  const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [
-    { type: "text", text: JSON.stringify(receipt, null, 2) },
-  ];
+  const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [{ type: "text", text: JSON.stringify(receipt) }];
   for (const image of images) content.push({ type: "image", data: image.bytes.toBase64(), mimeType: image.mime });
   return { _mcp: { structured: receipt, content } };
 }
@@ -312,12 +310,11 @@ function archiveStemFromUrl(rawUrl, hashes) {
     // `jpeg`: a link from before the original moved to JPEG XL still names its photo.
     for (const [stem, entry] of Object.entries(photoIndex))
       if (entry.full === full || (entry as { jpeg?: string }).jpeg === full) return { stem, kind: "archive-url" };
-    const match = url.pathname.match(/^\/i\/([A-Za-z0-9_-]+?)(-400)?\.([a-f0-9]{8})\.(avif|jpg)$/i);
-    if (match && hashes[match[1]]) {
-      const entry = hashes[match[1]];
-      const tier = match[2] ? "s" : match[4].toLowerCase() === "jpg" ? "j" : "a";
-      if ((tier === "j" && entry.j === match[3]) || (tier === "a" && entry.a === match[3]) || (tier === "s" && entry.s === match[3]))
-        return { stem: match[1], kind: "archive-url", tier };
+    const match = url.pathname.match(/^\/i\/([A-Za-z0-9_-]+?)(-400|-200)?\.([a-f0-9]{8})\.(avif|jpg)$/i);
+    if (match) {
+      const [, stem, size, hash, type] = match;
+      const tier = size === "-400" ? "s" : size === "-200" ? "x" : type.toLowerCase() === "jpg" ? "j" : "a";
+      if (hashes[stem]?.[tier] === hash) return { stem, kind: "archive-url", tier };
     }
   } catch {
     // A URL that won't parse or decode names no archive photo, so it falls to the null below.
@@ -377,14 +374,9 @@ export async function photoRecipe(args, env) {
     // our own build artifact, and tools/photos/check-photo-pipeline.ts is what
     // proves their shape.
     const hit = Object.hasOwn(fingerprints, inputSha256) ? String(fingerprints[inputSha256]) : "";
-    const cut = hit.lastIndexOf(":");
-    const hitStem = cut > 0 ? hit.slice(0, cut) : "";
-    const hitTier = cut > 0 ? hit.slice(cut + 1) : "";
-    if (!hitStem || !["a", "j", "s"].includes(hitTier))
-      return { matched: false, inputSha256, reason: "No exact published thumbnail match. Arbitrary originals are not treated as recipe matches." };
-    stem = hitStem;
+    if (!hit) return { matched: false, inputSha256, reason: "No exact published thumbnail match. Arbitrary originals are not treated as recipe matches." };
+    [stem, tier] = hit.split(":");
     kind = "published-thumbnail";
-    tier = hitTier;
   }
 
   if (!stem && !args.source_url) return error("provide a published stem, archive URL, or exact bytes from a published thumbnail");

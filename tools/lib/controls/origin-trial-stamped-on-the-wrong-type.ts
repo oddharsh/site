@@ -11,8 +11,8 @@ export const control: ControlFile = ({ contract }) => ({
   mutations: [
     {
       file: "src/worker/lib/security.ts",
-      find: '  if (ct.startsWith("text/html")) {\n    const served = (headers.get("origin-trial")',
-      replace: '  if (ct.startsWith("application/json")) {\n    const served = (headers.get("origin-trial")',
+      find: '  if (!ct.startsWith("text/html")) return response;',
+      replace: '  if (!ct.startsWith("application/json")) return response;',
     },
   ],
   run: ["sh", "-c", "bun run perf-budget && bun run routes:check"],

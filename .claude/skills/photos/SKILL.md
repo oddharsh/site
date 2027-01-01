@@ -70,10 +70,9 @@ HEIF stays local and the photo joins the site-wide pool.
 uses and FAILS the build on an album with no members, so declare the album and
 run the pipeline in the same PR. `check-photo-pipeline.ts` refuses an `album`
 the registry does not declare and a `heif` key that is not the stem's own.
-The `aadhar-photos` bucket has to stay inside R2's 10 GB free tier once every
-JPEG original has its JPEG XL twin, so count an album's R2 cost before adding
-it: each photo is its JPEG original, about 0.92x that again as a twin, and its
-HEIF if one goes up.
+The `aadhar-photos` bucket has to stay inside R2's 10 GB free tier, so count an
+album's R2 cost before adding it: each photo is 1 JPEG XL original, 18 MB at the
+median (165 held 3.06 GB on 2026-12-26), and its HEIF if one goes up.
 
 ## Regenerate just the EXIF metadata (photos already uploaded)
 ```bash

@@ -15,10 +15,16 @@ test("a template-built property name fails the build", () => {
   assert.throws(check("<script>el.style.cssText=`--${k}:1`</script>"), /built at runtime/);
 });
 
+test("a property name joined from pieces fails the build", () => {
+  assert.throws(check('<script>getComputedStyle(el).getPropertyValue("--"+name)</script>'), /built at runtime[\s\S]*page\.html: --"\+name/);
+  assert.throws(check('<script>const c="var(--f-" + fmt + ")"</script>'), /built at runtime/);
+});
+
 test("a literal name in a script passes, since the rename rewrites it", () => {
   assert.doesNotThrow(check('<script>const LCOL={jxl:"var(--f-jxl)",avif:`var(--f-avif)`}</script>'));
   // a template that only interpolates the VALUE is fine: the name is whole
   assert.doesNotThrow(check("<script>const s=`--ink:${v}`</script>"));
+  assert.doesNotThrow(check('<script>const s="--ink:"+v,t=getComputedStyle(el).getPropertyValue("--ink")+v</script>'));
 });
 
 test("the setProperty rule still holds beside it", () => {

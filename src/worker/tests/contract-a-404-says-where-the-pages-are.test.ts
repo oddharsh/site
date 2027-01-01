@@ -155,6 +155,24 @@ test("an empty 404 names the closest pages in its own section, and the sitemap",
   assert.equal(await head.response.text(), "", "HEAD carries no body");
 });
 
+test("a miss under /.well-known/ is answered without reading the sitemap", async () => {
+  const e = env();
+  const read: string[] = [];
+  const counted = {
+    ASSETS: {
+      fetch(input: string) {
+        read.push(input);
+        return e.ASSETS.fetch(input);
+      },
+    },
+  };
+  const card = await recover("/.well-known/agent.json", counted);
+  assert.deepEqual([card.response.status, card.bucket, card.outcome], [404, "discovery", "404"]);
+  assert.deepEqual(read, []);
+  await recover("/garage/resampe", counted);
+  assert.deepEqual(read, ["https://assets.local/sitemap.xml"], "the control: a page-shaped miss reads it");
+});
+
 test("an agent that asks for Markdown gets the same 404 as Markdown", async () => {
   const md = await recover("/garage/resampe", env(), { headers: { accept: "text/markdown, text/html, */*" } });
   assert.equal(md.response.status, 404, "the status never changes with the body");

@@ -721,8 +721,10 @@ export function imagesManifestJson(photos: ReturnType<typeof derivePhotoPool>): 
 
 // /sitemap-images.xml: every published photo, under the page that shows it, so
 // Google Images can find the library at all. /photos and each album are their
-// own <url>, matching how the pages split the pool. The image is the full
-// JPEG the tile opens (`fullUrl`), the best copy Google can be handed; the
+// own <url>, matching how the pages split the pool. The image is the 600px
+// JPEG each tile's own <img> names. Its original is JPEG XL, which Google
+// Images doesn't index (checked 2026-12-26,
+// https://developers.google.com/search/docs/appearance/google-images). The
 // tiles' alt text lives on the pages, since Google stopped reading
 // image:caption and image:title from sitemaps in 2022. Build output only
 // (build.ts step 1e), from the same bundled pool as the pages beside it.
@@ -730,10 +732,7 @@ export function imageSitemapXml(photos: ReturnType<typeof derivePhotoPool>, albu
   const xml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const page = (path: string, members: ReturnType<typeof derivePhotoPool>) =>
     `  <url>\n    <loc>https://aadhar.sh${path}</loc>\n` +
-    members
-      .filter((p) => p.full)
-      .map((p) => `    <image:image><image:loc>${xml(`https://aadhar.sh${fullUrl(p.full)}`)}</image:loc></image:image>\n`)
-      .join("") +
+    members.map((p) => `    <image:image><image:loc>${xml(`https://aadhar.sh${p.thumb_jpg}`)}</image:loc></image:image>\n`).join("") +
     `  </url>\n`;
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +

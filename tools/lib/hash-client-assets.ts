@@ -55,8 +55,7 @@ export async function hashClientAssets(root: string, opts: { assets?: readonly C
   }
   // Targets for the ATTRIBUTE loaders: every served HTML file, the Worker's tag
   // emitters, cal's SSR templates and the serendipity shell. NOT the top-level
-  // scripts or luna.css (nav.js carries its own /luna.css fallback string, which
-  // must stay plain), and NOT the readable *.src.html twin, which stays
+  // scripts or luna.css, and NOT the readable *.src.html twin, which stays
   // byte-identical to its source for perf-budget's twin check.
   const attrTargets = ["serendipity/serendipity.ts"];
   for (const rel of await under("cal/src", false)) if (rel.endsWith(".ts")) attrTargets.push(`cal/src/${rel}`);

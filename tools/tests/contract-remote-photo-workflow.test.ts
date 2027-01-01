@@ -150,6 +150,7 @@ test("re-encoding refuses partial tiers and empty selections before downstream h
     await put("tools/photos/reencode-thumbnails.sh", source);
     await put("tools/photos/require-exif-sooc.sh", await readFile(new URL("../photos/require-exif-sooc.sh", import.meta.url), "utf8"));
     await put("tools/photos/require-zenc.sh", await readFile(new URL("../photos/require-zenc.sh", import.meta.url), "utf8"));
+    await put("tools/photos/encode-tiles.sh", await readFile(new URL("../photos/encode-tiles.sh", import.meta.url), "utf8"));
     await command("bin/cargo", "exit 0");
     await command("bin/pkg-config", "exit 0");
     await put("tools/photos/photo-inputs.ts", await readFile(new URL("../photos/photo-inputs.ts", import.meta.url), "utf8"));

@@ -316,11 +316,8 @@ export function contractSuiteGate(exe: string, root: string, timeoutMs = 15 * 60
   };
 }
 
-// Cal's suite boots wrangler's own harness under bun, which is the one
-// runtime-sensitive thing in the tree the contract suite never touches:
-// oven-sh/bun#39247 is a hang in exactly that harness (the undici shim ignores
-// the `dispatcher` init option miniflare passes), and a fix that lands or a
-// regression that returns shows up here first. The timeout is what makes a
+// Cal's suite, which the contract suite never runs: cal's routes run in bun
+// against KV and a Durable Object in bare workerd. The timeout is what makes a
 // hang a verdict rather than a stuck job.
 export function calSuiteGate(exe: string, root: string, timeoutMs = 5 * 60_000): Gate {
   const out = run(exe, ["run", "--filter", "cal-aadhar-sh", "test"], { cwd: root, timeout: timeoutMs });
@@ -329,9 +326,9 @@ export function calSuiteGate(exe: string, root: string, timeoutMs = 5 * 60_000):
   const { pass, fail } = counts;
   const timedOut = out.signal === "SIGTERM";
   return {
-    name: "cal suite passes under the candidate (wrangler harness)",
+    name: "cal suite passes under the candidate",
     ok: !timedOut && fail === 0 && pass > 0 && out.status === 0,
-    detail: timedOut ? `hung past ${timeoutMs / 1000}s, which is the shape of oven-sh/bun#39247` : suiteCountsText(counts),
+    detail: timedOut ? `hung past ${timeoutMs / 1000}s` : suiteCountsText(counts),
     notes: text
       .split("\n")
       .filter((l) => l.includes("(fail)"))

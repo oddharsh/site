@@ -43,12 +43,12 @@ full playlist on Spotify.
 
 ## Photographs
 
-A random nine photos from a curated pool of ~146 are rendered on each page
-load. Thumbnails dual-encoded as AVIF (primary, via `<picture>`) and JPG
-(universal fallback) at `/images/<stem>.{avif,jpg}`; full-resolution SOOC
-originals at `/images/full/<name>.<ext>` via worker-proxied R2. The whole
-archive is browsable at `/photos`, and machine-readable at
-`/images/manifest.json` (+ `alt.json` captions, `metadata.json` EXIF).
+Each page load draws 12 photos at random from the whole archive. A tile's
+`srcset` lists 3 AVIF widths, and a JPG covers a browser that can't decode AVIF;
+both are at `/images/<stem>.{avif,jpg}`. Full-resolution SOOC originals are at
+`/images/full/<name>.<ext>` via worker-proxied R2. The whole archive is
+browsable at `/photos`, and machine-readable at `/images/manifest.json` (+
+`alt.json` captions, `metadata.json` EXIF).
 
 ## Links
 
