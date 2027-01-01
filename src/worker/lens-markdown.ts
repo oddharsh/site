@@ -39,7 +39,7 @@
 // which is why it is opt-in, cached for an hour, and rate-limited on its own
 // budget rather than the shared browser ceiling.
 import { mapWithConcurrency } from "./lib/crawl.ts";
-import { FAN_OUT, lensFetch } from "./lens.ts";
+import { FAN_OUT, askProbe, lensFetch } from "./lens-probes.ts";
 import { defineLens } from "./lens-pipeline.ts";
 
 const MARKDOWN_CACHE_SECONDS = 3600;
@@ -282,11 +282,9 @@ async function readCounting(res, keepBytes, maxBytes) {
   return { bytes, head: head.slice(0, keepBytes), truncated };
 }
 
-async function probeOnce(targetUrl, env, accept, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) return { ok: false, accept, error: "aborted" };
-  const deadline = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(PROBE_TIMEOUT_MS)]) : AbortSignal.timeout(PROBE_TIMEOUT_MS);
-  try {
-    const res = await lensFetch(targetUrl, env, deadline, accept, FAN_OUT);
+function probeOnce(targetUrl, env, accept, parentSignal?: AbortSignal) {
+  return askProbe(PROBE_TIMEOUT_MS, parentSignal, { ok: false, accept }, async (signal) => {
+    const res = await lensFetch(targetUrl, env, signal, accept, FAN_OUT);
     const body = await readCounting(res, BODY_SAMPLE, MAX_BODY_BYTES);
     return {
       ok: true,
@@ -301,9 +299,7 @@ async function probeOnce(targetUrl, env, accept, parentSignal?: AbortSignal) {
       bytes: body.truncated ? null : body.bytes,
       sample: body.head,
     };
-  } catch (e) {
-    return { ok: false, accept, error: (e && e.message) || String(e) };
-  }
+  });
 }
 
 // The caller influences exactly one thing, which URL. The pipeline validates it

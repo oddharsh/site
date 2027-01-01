@@ -2,7 +2,7 @@ import { LENS_FETCH_TIMEOUT_MS } from "./lib/api-limits.ts";
 import { BOT_UA, withBotPolicyCache } from "./lib/botauth.ts";
 import { cachedRender } from "./lib/cache.ts";
 import { CANONICAL_HOST } from "./lib/const.ts";
-import { privateHostBlocked, validateLensTarget } from "./lib/public-fetch.ts";
+import { discardBody, privateHostBlocked, readResponseCapped, validateLensTarget } from "./lib/public-fetch.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { lensParseRobots, lensPathMatch, lensRobotsVerdict } from "./lib/robots.ts";
 import { lunaPage } from "./lib/chrome.ts";
@@ -37,6 +37,7 @@ const ENCODER = new TextEncoder();
 import { lensCost, lensTdmrep, lensTerms } from "./lens-terms.ts";
 import {
   FAN_OUT,
+  askProbe,
   discoveryBoard,
   discoveryScope,
   lensAgentDoors,
@@ -51,8 +52,7 @@ import {
   lensProbeEch,
   lensProbeMcp,
   lensProbeMdNego,
-  lensReadCapped,
-  probeErrorText,
+  mediaTypeOf,
   probeSignal,
   runOriginDiscovery,
   safeHost,
@@ -91,7 +91,6 @@ export {
   lensProbe,
   lensProbeDnsAid,
   lensProbeMcp,
-  lensReadCapped,
   lensRobotsVerdict,
   lensSitemapDeclared,
   lensSitemapVerdict,
@@ -770,7 +769,7 @@ const LENS_CLOUDFLARE_SCORE = defineLens({
       }),
       signal: AbortSignal.timeout(CLOUDFLARE_SCORE_TIMEOUT_MS),
     });
-    const capped = await lensReadCapped(response, CLOUDFLARE_SCORE_BODY_CAP);
+    const capped = await readResponseCapped(response, CLOUDFLARE_SCORE_BODY_CAP);
     const parsed = response.ok && !capped.truncated ? lensParseCloudflareAgentScore(capped.text, response.headers.get("content-type") || "") : null;
     if (!parsed) {
       return {
@@ -1409,15 +1408,11 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
     // (as this once did) left a slow-drip response unbounded in wall time, and
     // AbortSignal.timeout covers headers and body by construction.
     if (isTextual0) {
-      const r = await lensReadCapped(r0, 2 * 1024 * 1024);
+      const r = await readResponseCapped(r0, 2 * 1024 * 1024);
       body0 = r.text;
       truncated0 = r.truncated;
     } else if (undecodable0) {
-      try {
-        await r0.body?.cancel();
-      } catch (_e) {
-        // Cancel only frees a body nobody reads; one already closed has nothing to free.
-      }
+      await discardBody(r0);
     }
     if (undecodable0) s.setAttribute("lens.undecodable_encoding", undecodable0);
     s.setAttribute("http.response.status_code", r0.status);
@@ -1431,8 +1426,7 @@ async function lensInspectInner(targetUrl, env, opts, sInspect) {
   sInspect.setAttribute("lens.is_html", isHtml);
 
   const finalUrl = res.url || targetUrl;
-  const headers: Record<string, string> = {};
-  for (const [k, val] of res.headers) headers[k] = val;
+  const headers: Record<string, string> = Object.fromEntries(res.headers);
 
   // ASSEMBLED IN STAGES, which is why the type is open rather than the literal
   // tsc would infer. What follows attaches a dozen optional tiers as each one
@@ -1851,13 +1845,11 @@ async function discoveryFanOut(origin, hostname, env, signal?: AbortSignal): Pro
 
 // /ask — NLWeb's REST convention. A real instance answers JSON (usually an
 // error asking for a query); we never send one, so nothing runs on their side.
-export async function lensProbeNlweb(origin, env, parentSignal?: AbortSignal) {
-  if (parentSignal?.aborted) return { verdict: "unknown", detail: "probe failed", error: "aborted" };
-  try {
-    const deadline = probeSignal(5000, parentSignal);
-    const res = await lensFetch(origin + "/ask", env, deadline, "application/json", FAN_OUT);
-    const ct = (res.headers.get("content-type") || "").split(";")[0].trim();
-    const head = (await lensReadCapped(res, 1024)).text.trim();
+export function lensProbeNlweb(origin, env, parentSignal?: AbortSignal) {
+  return askProbe(5000, parentSignal, { verdict: "unknown", detail: "probe failed" }, async (signal) => {
+    const res = await lensFetch(origin + "/ask", env, signal, "application/json", FAN_OUT);
+    const ct = mediaTypeOf(res);
+    const head = (await readResponseCapped(res, 1024)).text.trim();
     if (res.status === 404 || /html/i.test(ct)) return { verdict: "no", detail: res.status === 404 ? "no /ask" : "HTML at /ask (a page, not an endpoint)" };
     const json = /json/i.test(ct) || head.startsWith("{");
     // A door has to ANSWER before it counts as one. This accepted ANY non-404
@@ -1895,9 +1887,7 @@ export async function lensProbeNlweb(origin, env, parentSignal?: AbortSignal) {
     // `unknown` is what the doors tier already renders as "never answered".
     if (res.status >= 500) return { verdict: "unknown", detail: "HTTP " + res.status + " at /ask: origin did not answer" };
     return { verdict: "no", detail: "HTTP " + res.status + (ct ? " " + ct : "") };
-  } catch (e) {
-    return { verdict: "unknown", detail: "probe failed", error: probeErrorText(e) };
-  }
+  });
 }
 
 // ── agent readiness rubric -------------------------------------------------
