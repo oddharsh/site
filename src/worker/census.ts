@@ -4,7 +4,7 @@ import { PENDING, isPending, island, islandResponse, islandScript } from "./lib/
 import { esc, jsonResponse, secretMatches } from "./lib/http.ts";
 import { subrequestLimitIn } from "./lib/budget.ts";
 import { compareCodepoints } from "./lib/text.ts";
-import { lensInspect } from "./lens.ts";
+import { lensDoorCount, lensInspect } from "./lens.ts";
 import { span } from "./lib/trace.ts";
 import { BotPolicyError } from "./lib/botauth.ts";
 import { CENSUS_TABLE_URL } from "./routes.ts";
@@ -130,8 +130,6 @@ function censusMetrics(site, r, ts, ymd) {
   const readiness = (r && r.readiness) || {};
   const ag = (r && r.agent) || {};
   const d = (r && r.discovery) || {};
-  const doorList = [ag.mcp, ag.nlweb, ag.webmcp, ag.agentCard, ag.openapi, ag.apiCatalog];
-  const doors = doorList.filter((x) => x && (x.verdict === "yes" || x.verdict === "likely" || x.verdict === "maybe" || x.present || x.found)).length;
   const surfaces = {
     llms: !!(d.llmsTxt && d.llmsTxt.ok),
     md: !!(ag.mdNegotiation && ag.mdNegotiation.supported),
@@ -148,73 +146,22 @@ function censusMetrics(site, r, ts, ymd) {
     tier: (terms.spectrum && terms.spectrum.tier) || "unknown",
     score: readiness.overall == null ? null : readiness.overall,
     level: readiness.level == null ? null : readiness.level,
-    doors,
+    doors: lensDoorCount(ag),
     verdict: (ag.strategy && ag.strategy.verdict) || "unknown",
     surfaces: JSON.stringify(surfaces),
   };
 }
 
-// The weekly job, in three pieces below: a per-host scan, a Workflow instance
-// that runs exactly one of them, and a dispatcher that creates sixteen.
+// The weekly job is three pieces: a scan of one host, a Workflow instance that
+// runs exactly one of them, and a dispatcher that creates sixteen.
 //
-// A counter of rows written against roster size was tried first, and the
-// roster still read 3 of 16 for six straight weeks. It could not have shown
-// the worse half anyway. Four concurrent scans spent ~128 subrequests against a ceiling of 50, and because every probe in
-// lens.ts swallows its own error into `{ ok: false }`, the hosts that DID write
-// wrote a refusal as a score. Twelve missing rows is a gap you can see; three
-// deflated rows is a time series that looks healthy and is wrong.
-//
-// So the shape changed rather than the reporting. One host per invocation is
-// under the ceiling by construction, censusCapHit refuses to publish a row the
-// platform refused to measure, and censusScanOne rethrows instead of counting.
-// Traced throughout, because this is a TIME SERIES and the whole claim of
-// /lens/census is that it is citable evidence about where the web is going.
-/**
- * Did the PLATFORM refuse to look, rather than the site refuse to answer?
- *
- * THE BUG THIS EXISTS FOR, and it is the one /lens must never commit. Every
- * probe in lens.ts catches its own errors and returns `{ ok: false, error }`
- * (lensProbe's last line), which downstream reads as "this door is absent".
- * That is right for a 404 and catastrophically wrong for `Too many
- * subrequests`: the door may be wide open and we never knocked. The census then
- * stored the refusal as a score.
- *
- * Measured on the rows this replaced. Against a live single-host scan of the
- * same three sites through the same code:
- *
- *   host          census stored     one host per invocation
- *   stripe.com    0  / 0 doors      20 / 1 door
- *   shopify.com   0  / 0 doors      20 / 1 door   (three straight weeks at 0)
- *   vercel.com    13 -> 7 / 0       47 / 2 doors, tier `signaled`
- *
- * The only host that ever scored honestly was aadhar.sh, whose probes
- * self-dispatch and so spend no subrequests. Everything that cost budget was
- * published deflated.
- *
- * A GENERIC WALK rather than a list of probe fields, because a list of fields
- * is the thing that rots: the next probe added to originDiscovery is covered by
- * existing.
- *
- * The walk itself lives in lib/budget.ts as `subrequestLimitIn`, since
- * 2026-09-30, because lens.ts needs the same question answered before it
- * writes a discovery blob to cache, and two copies of a walker disagree
- * about depth the day somebody edits one.
- */
-export function censusCapHit(result: unknown, maxDepth = 6): boolean {
-  return subrequestLimitIn(result, maxDepth);
-}
+// It used to scan 4 hosts at once inside the cron, about 128 subrequests against
+// a ceiling of 50. Every probe in lens.ts turns its own error into
+// `{ ok: false }`, which is right for a 404 and wrong for a probe the platform
+// refused to send. For six weeks 12 of the 16 hosts got no row, and 3 of the 4
+// that did stored refusals as scores: shopify.com read 0 where a scan of its own
+// read 20 (contract-census-never-publishes-a-refused-check has the rest).
 
-/**
- * Scan ONE roster host and upsert its row. This is the unit of work a Workflow
- * instance performs, and one host is the unit for a measured reason: a cold
- * origin costs 29 subrequests in originDiscovery alone (25 to the origin, 4
- * DNS-over-HTTPS, counted offline against a stubbed fetch), plus the page
- * fetch, the markdown-negotiation probe and this D1 write. Call it ~32 against
- * a ceiling of 50 per invocation on Workers Free. Two hosts do not fit, and the
- * sweep this replaces ran FOUR concurrently.
- *
- * `ts` and `ymd` come from the dispatcher (census-workflow.ts says why).
- */
 // One row per host per census day; a same-day re-scan overwrites it.
 const CENSUS_ROW_UPSERT =
   "INSERT INTO lens_census (ts, ymd, host, url, tier, score, level, doors, verdict, surfaces) VALUES (?,?,?,?,?,?,?,?,?,?) " +
@@ -224,6 +171,17 @@ const CENSUS_ROW_UPSERT =
 // would have measured. Score, level and doors stay null: nothing was read.
 export const REFUSED = "refused";
 
+/**
+ * Scan ONE roster host and upsert its row. This is the unit of work a Workflow
+ * instance performs, and one host is the unit for a measured reason: a cold
+ * origin costs 29 subrequests in originDiscovery alone (25 to the origin, 4
+ * DNS-over-HTTPS, counted offline against a stubbed fetch), plus the page
+ * fetch, the markdown-negotiation probe, 3 for the robots.txt gate, 2 for the
+ * discovery cache and this D1 write. That's 37 against a ceiling of 50 per
+ * invocation on Workers Free. Two hosts do not fit.
+ *
+ * `ts` and `ymd` come from the dispatcher (census-workflow.ts says why).
+ */
 export async function censusScanOne(env, site, ts, ymd) {
   return span("census.host", async (s) => {
     s.setAttribute("census.host", site.label || site.url);
@@ -233,7 +191,7 @@ export async function censusScanOne(env, site, ts, ymd) {
       // Refuse to publish a refused check as a negative result. This is the
       // guard that stays correct even if the budget arithmetic above is wrong
       // one day, which is the point of having it as well as the split.
-      if (censusCapHit(r)) {
+      if (subrequestLimitIn(r)) {
         s.setAttribute("census.outcome", "cap");
         await recordScan(env, ymd, site.label, "cap", "subrequest cap reached; not published");
         return { ok: false, host: site.label, reason: "subrequest cap reached; not published" };
@@ -494,45 +452,40 @@ export async function fetchCensusLastSweep(env) {
   return summarizeCensusRuns(results || []);
 }
 
-function sparkline(series) {
-  if (!series || !series.length) return "";
-  if (series.length === 1) return SPARK[Math.min(7, Math.round((series[0] / 100) * 7))];
-  return series.map((v) => SPARK[Math.max(0, Math.min(7, Math.round(((v || 0) / 100) * 7)))]).join("");
+const sparkline = (scores: number[]) => scores.map((score) => SPARK[Math.max(0, Math.min(7, Math.round((score / 100) * 7)))]).join("");
+
+// Each surface the sweep records, and the name its chip carries.
+const SURFACE_CHIPS = { llms: "llms.txt", md: "markdown", mcp: "MCP", agents: "AGENTS.md", jsonld: "JSON-LD", webBotAuth: "WebBotAuth" };
+
+/** A surfaces column that won't parse reads as no surfaces. */
+function surfacesOf(row): Partial<Record<string, unknown>> {
+  try {
+    return JSON.parse(row.surfaces || "{}");
+  } catch {
+    return {};
+  }
 }
 
 const TIER_KIND = { open: "ok", signaled: "", enforced: "warn", paid: "warn", [REFUSED]: "warn", unknown: "off" };
 
+function censusTable(meta, rows) {
+  return (
+    `<div class="cx-meta">${meta}</div><div class="cx-scroll"><table class="cx-table"><thead><tr>` +
+    "<th>site</th><th>terms</th><th>readiness</th><th>level</th><th>doors</th><th>score trend</th><th>surfaces published</th>" +
+    `</tr></thead><tbody>${rows}</tbody></table></div>`
+  );
+}
+
 // The roster-shaped table both the placeholder and the empty state draw, so the
 // swap between them can't change the page's height (island rule 1).
 function rosterShell(meta, site, cell) {
+  const numbers = `<td class="cx-num">${cell}</td>`.repeat(3);
   const rows = CENSUS_ROSTER.map(
     (r) =>
-      '<tr aria-hidden="true"><td class="cx-site">' +
-      site(r) +
-      "</td><td>" +
-      cell +
-      '</td><td class="cx-num">' +
-      cell +
-      '</td><td class="cx-num">' +
-      cell +
-      '</td><td class="cx-num">' +
-      cell +
-      '</td><td class="cx-spark">' +
-      cell +
-      '</td><td class="cx-surfs">' +
-      cell +
-      "</td></tr>",
-  ).join("");
-  return (
-    '<div class="cx-meta">' +
-    meta +
-    "</div>" +
-    '<div class="cx-scroll"><table class="cx-table"><thead><tr>' +
-    "<th>site</th><th>terms</th><th>readiness</th><th>level</th><th>doors</th><th>score trend</th><th>surfaces published</th>" +
-    "</tr></thead><tbody>" +
-    rows +
-    "</tbody></table></div>"
+      `<tr aria-hidden="true"><td class="cx-site">${site(r)}</td><td>${cell}</td>${numbers}` +
+      `<td class="cx-spark">${cell}</td><td class="cx-surfs">${cell}</td></tr>`,
   );
+  return censusTable(meta, rows.join(""));
 }
 
 // The shared exhibit renderer: the full per-site trend table. Used by the
@@ -552,92 +505,40 @@ export function censusExhibitHtml(grouped) {
       "—",
     );
   }
-  const rows = grouped.hosts
-    .map((h) => {
-      const last = h.last;
-      const tier = last.tier || "unknown";
-      const scoreTxt = last.score == null ? "—" : last.score;
-      const refused = tier === REFUSED;
-      const arrow = refused
-        ? ""
-        : h.delta > 0
-          ? '<span class="cx-up">▲' + h.delta + "</span>"
-          : h.delta < 0
-            ? '<span class="cx-down">▼' + Math.abs(h.delta) + "</span>"
-            : h.series.length > 1
-              ? '<span class="cx-flat">•</span>'
-              : "";
-      // The stored column is JSON of whatever the sweep recorded, so the shape is
-      // declared here rather than inferred from an empty initializer.
-      let surf: Partial<Record<"llms" | "md" | "mcp" | "agents" | "jsonld" | "webBotAuth", unknown>> = {};
-      try {
-        surf = JSON.parse(last.surfaces || "{}");
-      } catch (_e) {
-        // A surfaces column that won't parse renders as no chips.
-      }
-      const chips = [
-        surf.llms ? "llms.txt" : "",
-        surf.md ? "markdown" : "",
-        surf.mcp ? "MCP" : "",
-        surf.agents ? "AGENTS.md" : "",
-        surf.jsonld ? "JSON-LD" : "",
-        surf.webBotAuth ? "WebBotAuth" : "",
-      ]
-        .filter(Boolean)
-        .map((c) => '<span class="cx-surf">' + esc(c) + "</span>")
-        .join("");
-      return (
-        "<tr>" +
-        '<td class="cx-site"><a href="/lens?url=' +
-        esc(encodeURIComponent(h.url)) +
-        '">' +
-        esc(h.host) +
-        "</a></td>" +
-        '<td><span class="lx-badge ' +
-        (TIER_KIND[tier] || "off") +
-        '">' +
-        esc(tier) +
-        "</span></td>" +
-        '<td class="cx-num"><b>' +
-        esc(scoreTxt) +
-        "</b>" +
-        (scoreTxt === "—" ? "" : "<span>/100</span>") +
-        " " +
-        arrow +
-        "</td>" +
-        '<td class="cx-num">' +
-        (last.level == null ? "—" : "L" + last.level) +
-        "</td>" +
-        '<td class="cx-num">' +
-        (last.doors == null ? "—" : last.doors) +
-        "</td>" +
-        '<td class="cx-spark" title="' +
-        esc(h.scoreSeries.join(" → ")) +
-        '">' +
-        esc(sparkline(h.scoreSeries)) +
-        "</td>" +
-        '<td class="cx-surfs">' +
-        (refused ? '<span class="cx-none">robots.txt refuses AadharshBot</span>' : chips || '<span class="cx-none">none</span>') +
-        "</td>" +
-        "</tr>"
-      );
-    })
-    .join("");
+  const rows = grouped.hosts.map((h) => {
+    const last = h.last;
+    const tier = last.tier || "unknown";
+    const refused = tier === REFUSED;
+    const arrow = refused
+      ? ""
+      : h.delta > 0
+        ? `<span class="cx-up">▲${h.delta}</span>`
+        : h.delta < 0
+          ? `<span class="cx-down">▼${Math.abs(h.delta)}</span>`
+          : h.series.length > 1
+            ? '<span class="cx-flat">•</span>'
+            : "";
+    const surfaces = surfacesOf(last);
+    const chips = Object.entries(SURFACE_CHIPS)
+      .filter(([key]) => surfaces[key])
+      .map(([, name]) => `<span class="cx-surf">${name}</span>`)
+      .join("");
+    return (
+      `<tr><td class="cx-site"><a href="/lens?url=${esc(encodeURIComponent(h.url))}">${esc(h.host)}</a></td>` +
+      `<td><span class="lx-badge ${TIER_KIND[tier] || "off"}">${esc(tier)}</span></td>` +
+      `<td class="cx-num"><b>${esc(last.score ?? "—")}</b>${last.score == null ? "" : "<span>/100</span>"} ${arrow}</td>` +
+      `<td class="cx-num">${last.level == null ? "—" : "L" + last.level}</td>` +
+      `<td class="cx-num">${last.doors ?? "—"}</td>` +
+      `<td class="cx-spark" title="${esc(h.scoreSeries.join(" → "))}">${sparkline(h.scoreSeries)}</td>` +
+      `<td class="cx-surfs">${refused ? '<span class="cx-none">robots.txt refuses AadharshBot</span>' : chips || '<span class="cx-none">none</span>'}</td></tr>`
+    );
+  });
   const span =
     grouped.firstYmd === grouped.lastYmd
       ? "one snapshot, " + esc(grouped.firstYmd)
       : grouped.snapshots + " snapshots, " + esc(grouped.firstYmd) + " → " + esc(grouped.lastYmd);
   return (
-    '<div class="cx-meta">' +
-    grouped.hosts.length +
-    " sites &middot; " +
-    span +
-    " &middot; re-scanned weekly, honestly, as AadharshBot</div>" +
-    '<div class="cx-scroll"><table class="cx-table"><thead><tr>' +
-    "<th>site</th><th>terms</th><th>readiness</th><th>level</th><th>doors</th><th>score trend</th><th>surfaces published</th>" +
-    "</tr></thead><tbody>" +
-    rows +
-    "</tbody></table></div>" +
+    censusTable(`${grouped.hosts.length} sites &middot; ${span} &middot; re-scanned weekly, honestly, as AadharshBot`, rows.join("")) +
     '<div class="cx-foot">Readiness is the same transparent rubric the <a href="/lens">Readiness lens</a> runs, minus bot-view sampling. Score trend is one mark per weekly snapshot. A site whose robots.txt refuses AadharshBot is listed as refused and not scanned. Machine-readable twin: <a href="/lens/census.json">/lens/census.json</a>.</div>'
   );
 }
@@ -792,13 +693,7 @@ export async function handleCensusJson(request, env) {
         doors: h.last.doors,
         verdict: h.last.verdict,
         delta: h.delta,
-        surfaces: (() => {
-          try {
-            return JSON.parse(h.last.surfaces || "{}");
-          } catch (_e) {
-            return {};
-          }
-        })(),
+        surfaces: surfacesOf(h.last),
         series: h.series.map((s) => ({ ymd: s.ymd, score: s.score, tier: s.tier, doors: s.doors })),
       })),
     },

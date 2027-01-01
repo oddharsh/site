@@ -1160,7 +1160,7 @@ function lensFramable(headers) {
 // here because every existing caller and contract test names it on this module.
 export { validateLensTarget };
 
-function lensDoorCount(agent) {
+export function lensDoorCount(agent) {
   return ["mcp", "nlweb", "webmcp", "agentCard", "openapi", "apiCatalog"]
     .map((key) => agent?.[key])
     .filter((door) => door && (door.verdict === "yes" || door.verdict === "likely" || door.verdict === "maybe" || door.present || door.found)).length;
