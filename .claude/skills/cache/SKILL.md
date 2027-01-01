@@ -43,9 +43,8 @@ order, as run on 2026-09-27 for the 208 scan-order rewrites:
    `src/worker/photo-index.json`, then ramp it to 100%.
 3. Purge Everything once, after the ramp, so no request mid-purge re-fills the
    CDN tier from the old version's cache.
-4. Verify on the wire. `bun run archive:gate -- --stems <stems>` reads each
-   archive's scan order from production, and a bare `curl -sI` should show the
-   new `etag` (R2's MD5 of the new bytes).
+4. Verify on the wire. A bare `curl -sI` should show the new `etag` (R2's MD5
+   of the new bytes).
 
 Browsers that already hold a copy keep it for up to a year. That is harmless
 when the rewrite is lossless, as a scan reorder is, and it is the reason to

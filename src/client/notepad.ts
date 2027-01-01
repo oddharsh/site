@@ -104,8 +104,8 @@
       if (!previous) return;
       settle(previous);
       // Focus leaves the drop before it hides, so the platform has no focus to
-      // restore mid-operation (the same InvalidStateError trap nav-tray.js
-      // documents for the tray balloon).
+      // restore mid-operation (hoist.js's focusin listener says what that
+      // breaks).
       if (restore) previous.btn.focus();
       if (HAS_POPOVER && previous.drop.matches(":popover-open")) previous.drop.hidePopover();
       previous.drop.remove();

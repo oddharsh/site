@@ -2,6 +2,11 @@ import { BOT_UA } from "../src/worker/lib/botauth.ts";
 import { isSubrequestLimit } from "../src/worker/lib/budget.ts";
 import type { Budget } from "../src/worker/lib/budget.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
+import type { db } from "./queries.ts";
+
+type Db = ReturnType<typeof db>;
+type LumaCookie = { name: string; value: string; [field: string]: unknown };
+type LumaJar = NonNullable<ReturnType<typeof cookieJar>>;
 
 // ════════════════════════════════════════════════════════════════════════════
 // Luma client + sync — ported from the Next app's lib/{luma,luma-auth,sync},
@@ -31,9 +36,11 @@ function selfIdFrom(cookiesJson) {
 // rotate or extend, so a client that keeps replaying the frozen snapshot
 // eventually presents a key Luma no longer honours. That is how the deployed
 // sync died where local dev (cookies pasted minutes earlier) never did.
-// cookieJar() is one sync pass's live view of the session: header() renders
-// the request Cookie, absorb() folds any rotated luma.* values back in and
-// marks the jar dirty so the caller persists what Luma last issued.
+// cookieJar() is one contributor's live view of the session for a whole
+// invocation: header() renders the request Cookie, absorb() folds any rotated
+// luma.* values back in and marks the jar dirty so persistJar() stores what
+// Luma last issued. Passes that follow each other share one jar, since a second
+// jar opened on the same row text would send a key the first already replaced.
 //
 // Only luma.* cookies are kept, on load and on absorb. A whole-domain browser
 // export drags in Cloudflare edge cookies — __cf_bm is a 30-minute, IP-bound
@@ -41,19 +48,28 @@ function selfIdFrom(cookiesJson) {
 // reads as a scraper — plus Stripe/analytics noise. None of it authenticates
 // anything, so load strips it and marks the jar dirty, healing pre-existing
 // rows the first time they sync.
-export function cookieJar(cookiesJson) {
+export function cookieJar(cookiesJson: string) {
   // exported for contract-the-luma-session-jar.test.ts
-  let cookies;
+  let cookies: LumaCookie[], dirty: boolean, stored: string;
+  const load = (json: string) => {
+    const all: LumaCookie[] = JSON.parse(json).cookies || [];
+    dirty = all.some((c) => !c.name.startsWith("luma."));
+    cookies = all.filter((c) => c.name.startsWith("luma."));
+    stored = json;
+  };
   try {
-    cookies = JSON.parse(cookiesJson).cookies || [];
+    load(cookiesJson);
   } catch {
     return null;
   }
-  let dirty = cookies.some((c) => !c.name.startsWith("luma."));
-  cookies = cookies.filter((c) => c.name.startsWith("luma."));
   return {
+    load,
+    // the row text this jar was loaded from, which persistJar() writes against
+    get stored() {
+      return stored;
+    },
     header: () => cookies.map((c) => `${c.name}=${c.value}`).join("; "),
-    absorb(res) {
+    absorb(res: Pick<Response, "headers">) {
       for (const line of res.headers.getSetCookie?.() || []) {
         const semi = line.indexOf(";");
         const pair = (semi === -1 ? line : line.slice(0, semi)).trim();
@@ -109,10 +125,22 @@ export function cookieJar(cookiesJson) {
 
 // Write a rotated jar back so the NEXT sync sends what Luma last issued.
 // Called on failure paths too: a rotation absorbed before the failure is
-// still the freshest key we hold.
-async function persistJar(d, userKey, jar) {
-  if (!jar || !jar.dirty) return;
-  await d.prepare(`UPDATE user_cookies SET cookies_json = ?, updated_at = datetime('now') WHERE user_key = ?`).run(jar.json(), userKey);
+// still the freshest key we hold. Returns whether the row took the write.
+//
+// The write lands only on the row text the jar was loaded from. A row that
+// changed since holds cookies the owner pasted mid-sync (handleCookies) or
+// another sync stored, so it wins, and the jar loads it for the passes still to
+// come. The SELECT rides the same batch, so finding out costs no extra D1 call.
+async function persistJar(d: Db, userKey: string, jar: LumaJar) {
+  if (!jar.dirty) return false;
+  const next = jar.json();
+  const [, row] = await d.batch([
+    d.stmt(`UPDATE user_cookies SET cookies_json = ?, updated_at = datetime('now') WHERE user_key = ? AND cookies_json = ?`, next, userKey, jar.stored),
+    d.stmt(`SELECT cookies_json FROM user_cookies WHERE user_key = ?`, userKey),
+  ]);
+  const held = row?.results?.[0]?.cookies_json;
+  if (held) jar.load(held);
+  return held === next;
 }
 
 // auth is a cookieJar on the authenticated sync paths, or a plain Cookie
@@ -508,12 +536,11 @@ export const UPSERT_EVENT = `INSERT INTO events (id,name,description,start_at,en
 // the fetched events were new costs no extra D1 call. `jarWritten` says the
 // stored jar changed: Luma rotated a key (the session staying warm) or a legacy
 // row shed its non-luma cookies on load.
-export async function syncEvents(d, userKey, cookiesJson) {
-  const jar = cookieJar(cookiesJson);
+export async function syncEvents(d: Db, userKey: string, jar: LumaJar | null) {
   if (!jar || !jar.header()) return { error: "bad cookie json" };
   const walked = { pages: 0 };
   try {
-    const selfId = selfIdFrom(cookiesJson);
+    const selfId = selfIdFrom(jar.stored);
     const events = await fetchMyEvents(jar, selfId, walked);
     const count = () => d.stmt(`SELECT COUNT(*) AS n FROM events`);
     const S: any[] = [count()];
@@ -535,7 +562,7 @@ export async function syncEvents(d, userKey, cookiesJson) {
     for (const e of events) S.push(...eventStatements(d, e, userKey, selfId));
     S.push(count());
     const results = await d.batch(S);
-    await persistJar(d, userKey, jar);
+    const jarWritten = await persistJar(d, userKey, jar);
     const before = poolCount(results[0]),
       after = poolCount(results[results.length - 1]);
     // Undefined rather than guessed when either count is unreadable: a span
@@ -543,10 +570,10 @@ export async function syncEvents(d, userKey, cookiesJson) {
     // to what this pass fetched, since a link-add landing between the two
     // counts would otherwise be credited to the sync.
     const added = before === null || after === null ? undefined : Math.min(events.length, Math.max(0, after - before));
-    return { synced: events.length, new: added, pages: walked.pages, jarWritten: jar.dirty, statements: S.length };
+    return { synced: events.length, new: added, pages: walked.pages, jarWritten, statements: S.length };
   } catch (err) {
-    await persistJar(d, userKey, jar).catch(() => {});
-    return { error: err instanceof Error ? err.message : String(err), pages: walked.pages, jarWritten: jar.dirty };
+    const jarWritten = await persistJar(d, userKey, jar).catch(() => false);
+    return { error: err instanceof Error ? err.message : String(err), pages: walked.pages, jarWritten };
   }
 }
 function poolCount(result): number | null {
@@ -691,8 +718,7 @@ async function markGuestSync(d, eventId, value) {
 // Sync one event's guest list (batched writes), paced by the invocation's fetch
 // budget. Returns {synced,...}, {error}, or {skipped} when there was no budget
 // left to try. A skip deliberately writes NO marker: see the catch below.
-export async function syncGuests(d, eventId, userKey, cookiesJson, budget: Budget | null = null) {
-  const jar = cookieJar(cookiesJson);
+export async function syncGuests(d: Db, eventId: string, userKey: string, jar: LumaJar | null, budget: Budget | null = null) {
   if (!jar || !jar.header()) return { error: "bad cookie json" };
   // Ahead of the row lookup, so a skip costs nothing at all.
   if (budget && budget.left <= 0) return { skipped: "budget" };
@@ -710,7 +736,7 @@ export async function syncGuests(d, eventId, userKey, cookiesJson, budget: Budge
   // no ticket_key gate: events you HOST/manage (and link-added ones) have no
   // ticket_key of your own, but the list still loads over the auth session.
   // fetchEventGuests omits a missing key rather than sending null (which 403s).
-  const selfId = selfIdFrom(cookiesJson);
+  const selfId = selfIdFrom(jar.stored);
   const { cursor: resume, seen: alreadySeen } = parseGuestSyncMark(ev.mark);
   try {
     const page = await fetchEventGuests(eventId, ev.ticket_key, jar, { budget, cursor: resume });
@@ -774,8 +800,7 @@ export async function syncGuests(d, eventId, userKey, cookiesJson, budget: Budge
 // detail for every event in one go would blow the per-invocation subrequest cap,
 // so each call fills up to `limit` events (one Luma fetch each) and reports how
 // many remain — re-run until remaining hits 0. Returns {scanned,filled,remaining}.
-export async function syncDescriptions(d, userKey, cookiesJson, limit) {
-  const jar = cookieJar(cookiesJson);
+export async function syncDescriptions(d: Db, userKey: string, jar: LumaJar | null, limit: number) {
   if (!jar || !jar.header()) return { error: "bad cookie json" };
   try {
     // only events we haven't attempted yet (desc_synced_at marks the attempt, so

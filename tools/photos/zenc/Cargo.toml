@@ -51,9 +51,10 @@ zenjpeg = { version = "0.8.4", features = ["trellis"] }
 # moving this rev.
 #
 # Moved 2026-09-22 to 871487e for resample_oriented, which square now calls so
-# no upright copy of a full frame is built. `bun run zenc:bench` is that A/B
-# now: all 24 square outputs and 258 histograms byte-identical, and the
-# histograms regenerated from this build matched the committed file. Pin the
+# no upright copy of a full frame is built. That A/B, run by zenc-bench.ts (in
+# git history, deleted 2026-10-04): all 24 square outputs and 258 histograms
+# byte-identical, and the histograms regenerated from this build matched the
+# committed file. Pin the
 # rev to halflight's branch commit and merge that PR with a merge commit (not a
 # squash), as #1 was, so this sha stays reachable from halflight's main.
 halflight = { git = "https://github.com/oddharsh/halflight.git", rev = "871487e15be16dae0da39ddd882d94d188a5dc5f" }

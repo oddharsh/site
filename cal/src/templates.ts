@@ -760,7 +760,28 @@ function shareCard(env) {
 `;
 }
 
-export function successPage(env) {
+/** What became of the mail a page reports: "none" when this request owed none. */
+export type MailOutcome = "sent" | "failed" | "none";
+
+const mailto = (email: string) => `<a href="mailto:${esc(encodeURIComponent(email.toWellFormed()).replace("%40", "@"))}">${esc(email)}</a>`;
+
+// The change is saved and only the mail failed, so the host has to pass it on.
+const unsent = (booking: Booking, news: string) =>
+  `<div class="banner warn"><div>${news}, but the mail to ${mailto(booking.email)} failed, so they may not know yet. write to them yourself.</div></div>`;
+
+export function successPage(env, mail: MailOutcome = "sent") {
+  if (mail === "failed")
+    return shell(
+      "Request saved",
+      `
+    <h1>Request saved</h1>
+    <div class="banner warn">
+      <div>your request is saved and the slot is held, but the mail that tells <strong>${esc(env.HOST_NAME)}</strong>
+        about it failed. write to ${mailto(env.HOST_EMAIL)} so it gets seen.</div>
+    </div>
+  `,
+      env,
+    );
   const body = `
     <h1>Request sent</h1>
     <div class="banner success">
@@ -778,14 +799,19 @@ export function successPage(env) {
   return shell("Request sent", body, env);
 }
 
-export function confirmedPage(booking, env, already, locationUrl?: string, manage: { reschedule?: string; cancel?: string } = {}) {
+export function confirmedPage(booking, env, mail: MailOutcome, locationUrl?: string, manage: { reschedule?: string; cancel?: string } = {}) {
+  const already = mail === "none";
   const title = already ? "Already confirmed" : "Confirmed";
   const body = `
     <h1>${title}</h1>
     ${bookingBox(booking, whenOf(booking, env), note("topic:", booking.topic))}
-    <div class="banner success">
+    ${
+      mail === "failed"
+        ? unsent(booking, "it's confirmed")
+        : `<div class="banner success">
       <div>${already ? "you've already approved this booking." : "invite sent to the requester. you've been cc'd."}</div>
-    </div>
+    </div>`
+    }
     ${
       locationUrl
         ? `<p>${
@@ -852,20 +878,24 @@ export function locationPage(booking, env, action, sig) {
   return shell(booking.location ? "Change the spot" : "Set the spot", body, env);
 }
 
-export function locationSavedPage(booking, env, mailed) {
+export function locationSavedPage(booking, env, mail: MailOutcome) {
   const body = `
     <h1>Saved</h1>
     <div class="xp-group">
       <span class="legend">Where</span>
       <p><strong>${esc(booking.location)}</strong></p>
     </div>
-    <div class="banner success">
+    ${
+      mail === "failed"
+        ? unsent(booking, "the new spot is saved")
+        : `<div class="banner success">
       <div>${
-        mailed
+        mail === "sent"
           ? `update sent to ${esc(booking.email)}. their calendar entry moves itself; you've been cc'd.`
           : "stored. it goes out with the invite when you approve this booking."
       }</div>
-    </div>
+    </div>`
+    }
   `;
   return shell("Saved", body, env);
 }
@@ -930,20 +960,26 @@ export function reschedulePage(booking, env, action, sig, slots) {
   return shell("Move it", body, env);
 }
 
-export function rescheduledPage(booking, env, mailed) {
+export function rescheduledPage(booking, env, mail: MailOutcome) {
   const body = `
     <h1>Moved</h1>
     <div class="xp-group">
       <span class="legend">New time</span>
       <p>${whenOf(booking, env)}</p>
     </div>
-    <div class="banner success">
+    ${
+      mail === "failed"
+        ? unsent(booking, "the new time is saved and the old slot is open again")
+        : `<div class="banner success">
       <div>${
-        mailed
+        mail === "sent"
           ? `update sent to ${esc(booking.email)}. their entry moves itself, and the old slot is open again.`
-          : "stored. it goes out with the invite when you approve this booking."
+          : booking.status === "confirmed"
+            ? "it was already at this time, so nothing was mailed."
+            : "stored. it goes out with the invite when you approve this booking."
       }</div>
-    </div>
+    </div>`
+    }
   `;
   return shell("Moved", body, env);
 }
@@ -971,26 +1007,35 @@ export function cancelPage(booking, env, action, sig) {
   return shell("Cancel this?", body, env);
 }
 
-export function cancelledPage(booking, env) {
+export function cancelledPage(booking, env, mail: MailOutcome) {
   const body = `
     <h1>Cancelled</h1>
     ${bookingBox(booking)}
-    <div class="banner">
+    ${
+      mail === "failed"
+        ? unsent(booking, "it's cancelled and the slot is open again")
+        : `<div class="banner">
       <div>withdrawn and mailed to ${esc(booking.email)}. the slot is open again.
            your own copy may need deleting by hand.</div>
-    </div>
+    </div>`
+    }
   `;
   return shell("Cancelled", body, env);
 }
 
-export function declinedPage(booking, env, already) {
+export function declinedPage(booking, env, mail: MailOutcome) {
+  const already = mail === "none";
   const title = already ? "Already declined" : "Declined";
   const body = `
     <h1>${title}</h1>
     ${bookingBox(booking)}
-    <div class="banner">
+    ${
+      mail === "failed"
+        ? unsent(booking, "it's declined and the slot is free again")
+        : `<div class="banner">
       <div>${already ? "you've already declined this booking." : "polite decline sent. the slot is free again."}</div>
-    </div>
+    </div>`
+    }
   `;
   return shell(title, body, env);
 }
@@ -1000,9 +1045,9 @@ export function declinedPage(booking, env, already) {
 export function settledPage(booking: Booking, env, locationUrl?: string, manage: { reschedule?: string; cancel?: string } = {}) {
   switch (booking.status) {
     case "confirmed":
-      return confirmedPage(booking, env, /*already=*/ true, locationUrl, manage);
+      return confirmedPage(booking, env, "none", locationUrl, manage);
     case "declined":
-      return declinedPage(booking, env, /*already=*/ true);
+      return declinedPage(booking, env, "none");
     case "expired":
       return shell(
         "Expired",

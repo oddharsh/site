@@ -218,7 +218,7 @@ test("every frame tool the MCP server lists is one the server can actually call"
         schemaViolations(schema, { frame: "sample" }).some((violation) => violation.includes(continuationField)),
         name,
       );
-      assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent, name);
+      assert.equal(result.content[0].text, JSON.stringify(result.structuredContent), name);
       // lens cannot complete its read here, so it is allowed to come back as a
       // rendered failure; what it may NOT do is come back unknown.
       const frame = result.structuredContent?.frame ?? "";

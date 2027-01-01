@@ -9,7 +9,6 @@ import { brotliCompress, brotliDecompressSync, constants as zlibConstants, zstdD
 import { minifyHtml as shaveHtml, minifyJs as shaveJs, shaveVersion } from "spokeshave/shave";
 import { transport } from "spokeshave/transport";
 import { DCZ_ZSTD_LEVEL } from "../../src/worker/lib/dictionary-names.ts";
-import { asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { sourceDigest } from "../lib/build-cache.ts";
 import type { buildCache } from "../lib/build-cache.ts";
 import { readDocument } from "../lib/html-to-md.ts";
@@ -44,13 +43,6 @@ export function compressQ11(bytes: Buffer): Promise<Buffer> {
 
 export function digestFile(path: string): string {
   return hash("sha256", readFileSync(path), "hex");
-}
-
-export function toolVersion(pkg: string): string {
-  const pkgPath = requireFromTools.resolve(`${pkg}/package.json`);
-  const version = asText(asRecord(JSON.parse(readFileSync(pkgPath, "utf8")))?.version);
-  if (version === null) throw new Error(`${pkgPath}: version must be a non-empty string`);
-  return `${pkg}@${version}`;
 }
 
 export function resolveFromTools(spec: string): string {

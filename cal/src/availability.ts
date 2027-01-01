@@ -141,7 +141,11 @@ async function refreshBusy(env, ctx) {
     signal: AbortSignal.timeout(CAL_DEADLINE_MS),
   });
   if (!r.ok) throw new Error(`ICS ${r.status}`);
-  const busy = parseICS(await r.text());
+  const ics = (await r.text()).trim();
+  // parseICS finds no events in a login page or an empty body, and no events
+  // means every working slot is open. Only a whole calendar may say that.
+  if (!ics.startsWith("BEGIN:VCALENDAR") || !ics.endsWith("END:VCALENDAR")) throw new Error("ICS feed answered 200 without a whole calendar");
+  const busy = parseICS(ics);
   const snap = { busy, ts: Date.now() };
   if (env.BOOKINGS) {
     const write = Promise.resolve(env.BOOKINGS.put(BUSY_KEY, JSON.stringify(snap))).catch(() => {});

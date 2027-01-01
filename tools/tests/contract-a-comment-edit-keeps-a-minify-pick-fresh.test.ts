@@ -62,7 +62,7 @@ test("a pick made as a script is stale once its row becomes a module, and the re
   assert.equal(freshness({ ...pick, module: true }, BASE, versions, true).kind, "fresh");
 });
 
-const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(minifyInput("nav.js")) && "needs a build";
+const needs = !existsSync(minifyInput("nav.js")) && "needs a build";
 
 test("on every built twin, a seeded comment edit keeps the digest and its pipeline's bytes", { skip: needs }, async () => {
   const { runPipeline } = await import("spokeshave");

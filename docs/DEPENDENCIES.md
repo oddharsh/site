@@ -444,7 +444,7 @@ does not make a failed write safe to ignore.
   to 146. `config/retired.json` has the record, and
   `contract-nothing-runs-wrangler` fails if a manifest, lockfile, script or
   runbook names it again. cf brings the one Miniflare left.
-- workerd 1.20261227.1 is the exact root pin the bare-workerd lane boots
+- workerd 1.20261229.1 is the exact root pin the bare-workerd lane boots
   (`tools/lib/workerd-serve.ts`) and `compat:pin` reads
   (`tools/lib/compat-date.ts`). Until 2026-12-07 both resolved workerd through
   wrangler's Miniflare, so a wrangler pin bump changed the runtime under test

@@ -99,6 +99,18 @@ test("prune reproduces the committed metadata byte for byte when every stem is p
     kept,
     all.filter((k) => k !== gone),
   );
+  // An aperture or a lens the camera didn't report is null. f/0.95 is an aperture.
+  const readings = path.join(dir, "metadata.json");
+  const leica = { camera: "Leica Camera AG LEICA M MONOCHROM (Typ 246)", lens: "not selected" };
+  await writeFile(readings, JSON.stringify({ A: { aperture: "f/undef" }, B: { aperture: "f/0" }, C: { aperture: "f/0.95" }, D: leica }));
+  await writeFile(partial, JSON.stringify({ A: {}, B: {}, C: {}, D: {} }));
+  run("prune", readings, "--published", partial, "--out", out);
+  assert.deepEqual(JSON.parse(await fsReadFile(out, "utf8")), {
+    A: { aperture: null },
+    B: { aperture: null },
+    C: { aperture: "f/0.95" },
+    D: { camera: "LEICA M MONOCHROM (Typ 246)", lens: null },
+  });
 });
 
 test("meta-split writes jaq -c's shape through the one key map that ships", async () => {
@@ -111,6 +123,8 @@ test("meta-split writes jaq -c's shape through the one key map that ships", asyn
   const short = JSON.parse(text);
   assert.equal(short.cm, meta[stem].camera);
   assert.ok(!("hi" in short), "the histogram channel is zenc's to add, not the split's");
+  // The record's own `dr` reads "Standard" for this photo, taken at DR400.
+  assert.equal(JSON.parse(await fsReadFile(path.join(dir, "XT500010.json"), "utf8")).dr, 400);
   assert.ok(
     Object.values(short).every((v) => v !== null),
     "nulls are dropped, never written",

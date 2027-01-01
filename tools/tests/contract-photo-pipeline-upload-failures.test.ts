@@ -169,9 +169,24 @@ test("the encoder width defaults to the cores other work leaves free, and JOBS o
   });
 });
 
+test("a cf that can't reach the bucket stops ingest before anything is encoded", async () => {
+  await uploadFixture(async ({ ingest, uploads, read }) => {
+    const refused = ingest(["source/frame.jpg"], { LOGGED_OUT: "1" });
+    assert.equal(refused.status, 1, refused.stderr + refused.stdout);
+    assert.match(refused.stderr, /run: bun run cf auth login/);
+    assert.doesNotMatch(await read("trace"), /sips|zenc|cjxl/);
+    assert.deepEqual(await uploads(), []);
+    // Control: the same photo with a working login is encoded and uploaded.
+    const good = ingest(["source/frame.jpg"]);
+    assert.equal(good.status, 23, good.stderr + good.stdout);
+    assert.match(await read("trace"), /zenc[\s\S]*cjxl/);
+    assert.equal((await uploads()).length, 2);
+  });
+});
+
 test("remote-render-only mode performs no uploads even if the upload CLI would fail", async () => {
   await uploadFixture(async ({ ingest, uploads }) => {
-    const result = ingest(["source/frame.jpg"], { REMOTE_RENDER_ONLY: "1", FAIL_UPLOAD: "all" });
+    const result = ingest(["source/frame.jpg"], { REMOTE_RENDER_ONLY: "1", FAIL_UPLOAD: "all", LOGGED_OUT: "1" });
     assert.equal(result.status, 23, result.stderr + result.stdout);
     assert.deepEqual(await uploads(), []);
   });

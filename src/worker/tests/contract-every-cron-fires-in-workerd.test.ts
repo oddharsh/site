@@ -37,9 +37,9 @@
 // The fixture also answers the test's seeds and reads under RECORD_PATH, since
 // nothing outside the isolate holds its env.
 // The fixture imports the real src/worker/index.ts (and re-exports its classes,
-// so the Durable Object and both Workflows bind), which is why gotcha 16 holds:
-// `cloudflare:workers` is still imported by index.ts alone. The generated config
-// is cloudflare.config.ts with main, assets and the build step swapped, so bindings,
+// so CachedPages and the Workflow bind), which is why gotcha 16 holds: only
+// index.ts and census-workflow.ts import `cloudflare:workers`. The generated config
+// is cloudflare.config.ts with main, assets and vars swapped, so bindings,
 // crons, flags and compatibility date stay production's.
 //
 // NOTHING LEAVES THE MACHINE. Bindings are workerd's local ones (KV, D1, the
@@ -73,7 +73,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readdirSync, readFileSync } from "node:fs";
 import { parseJsonc } from "../../../tools/lib/jsonc.ts";
-import { REMOTE_ONLY_KEYS } from "../../../tools/lib/site-config.ts";
 import { bootWorker } from "../../../tools/lib/workerd-boot.ts";
 import { linkServedTree, planServedTree } from "../../../tools/lib/served-tree.ts";
 import { CENSUS_ROSTER } from "../census.ts";
@@ -444,20 +443,12 @@ test("every configured cron reaches its job, completes, and makes no request no 
     const config = {
       ...site,
       main: join(dir, "worker.js"),
-      minify: false,
       assets: { ...site.assets, directory: assets },
       // Secrets are text bindings, as vars are. SYNC_SECRET gates the serendipity
       // self-dispatches on both ends: the cron only sends one with it set, and
       // the handler checks the header.
       vars: { ...site.vars, RN_SIGNING_KEY_JWK: JSON.stringify(jwk), SYNC_SECRET: "cron-test-sync" },
     };
-    delete config.build;
-    delete config.no_bundle; // worker.js imports the TypeScript source, which wrangler must bundle
-    delete config.secrets;
-    // CI holds no Cloudflare credential, and the Workers AI and Analytics SQL
-    // bindings cannot boot without one (REMOTE_ONLY_KEYS in
-    // tools/lib/site-config.ts has the measurements).
-    for (const key of REMOTE_ONLY_KEYS) delete config[key];
 
     // aadhar-counter boots beside the site, since COUNTER binds it
     // (counter/cloudflare.config.ts) and workerd refuses a binding to an undefined service.

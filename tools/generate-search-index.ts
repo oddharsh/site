@@ -64,7 +64,7 @@ const ROOTS = [
 // made late sections undiscoverable through /search, MCP, and /ask. The text
 // stays in a lazy-loaded static asset; only descriptions and result snippets
 // are shortened. The twin parser supplies the same prose boundary and metadata.
-const SKIP_DIRS = new Set(["images", "i", "meta", "full", ".wrangler", "og", "cars", "dict", "a", "node_modules"]);
+const SKIP_DIRS = new Set(["images", "i", "meta", "full", "og", "cars", "dict", "a", "node_modules"]);
 
 // Worker-rendered utilities the source-tree walk below can't see (no static
 // file), injected from the surface registry so search and the shell share one

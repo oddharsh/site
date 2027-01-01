@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { digestOf, hashInputs, project, record, relock, resolveInputs, verify } from "../lib/derive.ts";
 import { SHELL_FLOOR, WRITER_FLOOR, declaredBy, findShellTouchers, findWriters } from "../lib/derive-writers.ts";
+import { repoFiles } from "../lib/repo-files.ts";
 import type { Derivation } from "../lib/derive.ts";
 
 const root = fileURLToPath(ROOT);
@@ -461,20 +462,21 @@ test("census: the standalone re-encode path points at derive:check", async () =>
 // sandbox. A wider version would need to resolve expressions, and a heuristic that
 // fires on temp-dir writes would be muted within a week.
 test("census: no test hands the repo root to a write-shaped call", async () => {
-  const fs = await import("node:fs/promises");
-  const dir = path.join(root, "tools");
   const offenders: any[] = [];
-  for (const name of (await fs.readdir(dir)).filter((f) => f.includes(".test."))) {
+  let read = 0;
+  for (const name of repoFiles(["*.test.ts"])) {
     // Comment lines are stripped FIRST, because the note explaining this guard
     // names the very call it forbids, and a test that fails on its own
     // explanation can only be fixed by deleting the explanation. The JSDoc-tag
     // contract learned this the same way.
-    const src = (await fs.readFile(path.join(dir, name), "utf8"))
+    const src = (await readFile(path.join(root, name), "utf8"))
       .split("\n")
       .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
       .join("\n");
     if (!/const root = fileURLToPath\(ROOT\)/.test(src)) continue;
+    read++;
     for (const m of src.matchAll(/\b(write\w*)\s*\(\s*root\s*[,)]/g)) offenders.push(`${name}: ${m[1]}(root, ...)`);
   }
+  assert.ok(read >= 5, `only ${read} tests take root from ROOT; did they move?`);
   assert.deepEqual(offenders, [], `a test writes through the repo root: ${offenders.join(", ")}`);
 });

@@ -730,7 +730,7 @@ function routeRun(request: SiteRequest, env: Env, ctx: ExecutionContext, url: UR
   // A command answers with its own redirect; the bare page is noindex.
   return serveBuiltPage(request, env, url, {
     headers: { ...UTILITY_SHELL_HEADERS, "x-robots-tag": "noindex" },
-    divert: () => (url.searchParams.get("cmd") ? handleRun(request, env, ctx, url) : null),
+    divert: () => (url.searchParams.get("cmd") ? handleRun(request, env, url) : null),
   });
 }
 

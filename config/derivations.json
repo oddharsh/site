@@ -169,7 +169,7 @@
       "covers": "public/images/semantics.json",
       "regenerate": "bun tools/photos/gen-photo-semantics.ts   # add --vision for the model tier",
       "recorded": {
-        "inputs": "70af9b2bfc0bdfc85521b856d797b3f501252edc67f8bbae9a57a6231e550d13",
+        "inputs": "0a20fc89022ecc174d3b0694dfc7fd2987db1ecda6bb3852a90cca142bd207d3",
         "count": 167
       }
     },
@@ -209,7 +209,7 @@
       },
       "regenerate": "bun tools/gen-llms-api.ts",
       "recorded": {
-        "inputs": "12beef5d4c0623a8e8e99c35b3e8f8bd27ccf3347244814302a0a6cf43d1aea8",
+        "inputs": "830e4a5b560dc1a9b876cdeb2b823734c5e9c64f25bc8bc6e1b0eb8ec3191094",
         "count": 2
       }
     },
@@ -230,7 +230,7 @@
       },
       "regenerate": "bun tools/gen-tool-schemas.ts",
       "recorded": {
-        "inputs": "b34304763df6747286193447c76231716bcaffd830680c76ac933a012263cacb",
+        "inputs": "7c713bd0ef8ada6c2c9c1dd58629b1750d154f3564b07b348825f1699b1bc13c",
         "count": 4
       }
     },

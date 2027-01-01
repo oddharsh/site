@@ -17,7 +17,7 @@ import { minifiedScripts, minifyInput } from "../lib/client-assets.ts";
 import { dashTokens, enoughFresh, freshness, readPicks, renamePick, replayPick } from "../lib/minify-picks.ts";
 import type { Freshness } from "../lib/minify-picks.ts";
 
-const needs = typeof Bun === "undefined" ? "spokeshave's engines need Bun" : !existsSync(minifyInput("nav.js")) && "needs a build";
+const needs = !existsSync(minifyInput("nav.js")) && "needs a build";
 
 test("every client script has a pick, and the picks name no other file", () => {
   const rows = minifiedScripts()

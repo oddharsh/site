@@ -46,9 +46,10 @@
 import { CANONICAL_HOST } from "./lib/const.ts";
 import { ASK_LIMITS } from "./lib/api-limits.ts";
 import { cappedRequestBody, jsonResponse } from "./lib/http.ts";
+import { noteFailure } from "./lib/failure-note.ts";
 import { asRecord } from "./lib/parse.ts";
 import { span } from "./lib/trace.ts";
-import { SEARCH_TERM_MAX, answerPassages, searchCorpusFor, searchSiteRanked } from "./search.ts";
+import { SEARCH_FAILED, SEARCH_TERM_MAX, SearchUnavailable, answerPassages, searchCorpusFor, searchSiteRanked } from "./search.ts";
 import { ASK_BUDGET, ASK_DEADLINE_MS, ASK_FLOOR, MAX_OPTIONS, clefRank } from "./ask-rank.ts";
 import { overBudget } from "./lib/ratelimit.ts";
 
@@ -436,7 +437,14 @@ export async function handleAsk(request, env, _ctx?, url = new URL(request.url))
     s.setAttribute("nlweb.dialect", params.structured ? "v0.55" : "legacy");
     if (params.prev.length) s.setAttribute("nlweb.prev_count", params.prev.length);
 
-    const payload = await nlwebAsk(env, params, request);
+    let payload: Awaited<ReturnType<typeof nlwebAsk>>;
+    try {
+      payload = await nlwebAsk(env, params, request);
+    } catch (error) {
+      if (!(error instanceof SearchUnavailable)) throw error;
+      noteFailure(request, "search_index_unreadable", error.cause);
+      return askFailure(503, { code: "INTERNAL_ERROR", message: SEARCH_FAILED });
+    }
     s.setAttribute("nlweb.ranking", payload._meta.ranking);
     s.setAttribute("nlweb.results", payload.results.length);
     s.setAttribute("nlweb.total", payload.total);
