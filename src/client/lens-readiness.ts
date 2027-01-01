@@ -51,11 +51,6 @@ export function readinessCopy(itemOrKey: any): { label: string; fix: string } {
   return { label, fix: READINESS_FIX[key] || "Inspect this surface and publish the expected machine-readable contract." };
 }
 
-function readinessPolicy(data: any, bot: any) {
-  const rows = (data.terms && data.terms.scoreboard) || [];
-  return rows.filter((r: any) => r.ua === bot.key)[0] || null;
-}
-
 function readinessBotState(bot: any): { text: string; kind: string } {
   if (bot.error) return { text: "unknown", kind: "warn" };
   if (bot.challenge) return { text: bot.wall && bot.wall.p != null ? "wall (Clef " + bot.wall.p.toFixed(2) + ")" : "challenge", kind: "warn" };
@@ -64,24 +59,17 @@ function readinessBotState(bot: any): { text: string; kind: string } {
   return { text: String(bot.status || "unknown"), kind: "warn" };
 }
 
-function readinessSource(esc: LensUiKit["esc"], index: number, title: string, value: string, caption: string, details: string[], state: string): string {
+function readinessSource(index: number, title: string, value: string, caption: string, state: string, details: string[] = []): string {
+  const list = details.length ? "<ul>" + details.map((detail) => "<li>" + detail + "</li>").join("") + "</ul>" : "";
   return (
-    '<div class="lx-composite-source ' +
-    esc(state || "") +
-    '">' +
-    '<div class="lx-composite-source-top"><span>0' +
-    index +
-    "</span><b>" +
-    title +
-    "</b><strong>" +
-    value +
-    "</strong></div>" +
-    '<div class="lx-composite-caption">' +
-    caption +
-    "</div>" +
-    (details && details.length ? "<ul>" + details.map((detail) => "<li>" + detail + "</li>").join("") + "</ul>" : "") +
-    "</div>"
+    `<div class="lx-composite-source ${state}"><div class="lx-composite-source-top"><span>0${index}</span><b>${title}</b><strong>${value}</strong></div>` +
+    `<div class="lx-composite-caption">${caption}</div>${list}</div>`
   );
+}
+
+/** One pool of checks: how many passed, and what they scored. */
+function poolCard(label: string, passed: string, score: string, isSkipped = false): string {
+  return `<div class="lx-readiness-cat${isSkipped ? " is-skipped" : ""}"><div><b>${label}</b><span>${passed}</span></div><strong>${score}</strong></div>`;
 }
 
 export interface LensReadinessContext {
@@ -107,16 +95,13 @@ function compositeReadiness(ctx: LensReadinessContext, r: any): string {
   const complete = cfScore != null && fieldScore != null && recoveryScore != null;
   const overall = complete ? Math.round((cfScore + fieldScore + recoveryScore) / 3) : null;
 
-  const cloudflareValue = cloudflareBusy ? "checking…" : cfScore == null ? "—" : esc(cfScore) + "<span>/100</span>";
+  const of100 = (score: number | null) => (score == null ? "—" : esc(score) + "<span>/100</span>");
+  const sourceState = (busy: boolean, score: number | null) => (busy ? "is-waiting" : score == null ? "is-missing" : "is-ready");
   const cloudflareCaption = cloudflareBusy
     ? "Asking Cloudflare's public scanner for its independent standards level."
     : cfScore == null
       ? esc((cloudflareData && cloudflareData.error) || "Cloudflare's independent score is unavailable.")
-      : '<a href="' +
-        esc(cloudflareData.sourceUrl || "https://isitagentready.com/") +
-        '" rel="noopener">Cloudflare Agent Readiness</a> · Level ' +
-        esc(cloudflareData.level) +
-        "/5" +
+      : `<a href="${esc(cloudflareData.sourceUrl || "https://isitagentready.com/")}" rel="noopener">Cloudflare Agent Readiness</a> · Level ${esc(cloudflareData.level)}/5` +
         (cloudflareData.levelName ? " · " + esc(cloudflareData.levelName) : "");
   const fieldDetails = (field.components || []).map(
     (component: any) => "<b>" + esc(component.label) + ":</b> " + (Number.isFinite(component.score) ? esc(component.score) + "/100" : "unknown"),
@@ -125,55 +110,33 @@ function compositeReadiness(ctx: LensReadinessContext, r: any): string {
 
   const sources =
     '<div class="lx-composite-sources">' +
+    readinessSource(1, "Cloudflare standards", cloudflareBusy ? "checking…" : of100(cfScore), cloudflareCaption, sourceState(cloudflareBusy, cfScore)) +
     readinessSource(
-      esc,
-      1,
-      "Cloudflare standards",
-      cloudflareValue,
-      cloudflareCaption,
-      [],
-      cloudflareBusy ? "is-waiting" : cfScore == null ? "is-missing" : "is-ready",
-    ) +
-    readinessSource(
-      esc,
       2,
       "Lens field evidence",
-      fieldScore == null ? "—" : esc(fieldScore) + "<span>/100</span>",
+      of100(fieldScore),
       "Observed here: an identified fetch, six named bot samples, a usable body, and a machine door.",
+      sourceState(false, fieldScore),
       fieldDetails,
-      fieldScore == null ? "is-missing" : "is-ready",
     ) +
     readinessSource(
-      esc,
       3,
       "Readability content recovery",
-      readerBusy ? "extracting…" : recoveryScore == null ? "—" : esc(recoveryScore) + "<span>/100</span>",
+      readerBusy ? "extracting…" : of100(recoveryScore),
       readerBusy
         ? "Readability is re-reading the page in the separate Reader Worker."
         : recoveryScore == null
           ? esc((readerData && readerData.error) || "The extraction result is unavailable.")
           : 'Lens’s transparent checks over <a href="https://github.com/mozilla/readability" rel="noopener">Readability</a> output; Readability does not publish this score.',
+      sourceState(readerBusy, recoveryScore),
       recoveryDetails,
-      readerBusy ? "is-waiting" : recoveryScore == null ? "is-missing" : "is-ready",
     ) +
     "</div>";
-  const formula =
-    '<div class="lx-composite-formula"><b>' +
-    (cfScore == null ? "?" : esc(cfScore)) +
-    "</b> + <b>" +
-    (fieldScore == null ? "?" : esc(fieldScore)) +
-    "</b> + <b>" +
-    (recoveryScore == null ? "?" : esc(recoveryScore)) +
-    "</b> <span>÷ 3</span> = <strong>" +
-    (overall == null ? "unfinished" : esc(overall) + "/100") +
-    "</strong></div>";
+  const thirds = [cfScore, fieldScore, recoveryScore].map((score) => `<b>${score == null ? "?" : esc(score)}</b>`).join(" + ");
+  const formula = `<div class="lx-composite-formula">${thirds} <span>÷ 3</span> = <strong>${overall == null ? "unfinished" : esc(overall) + "/100"}</strong></div>`;
   const hero =
-    '<div class="lx-readiness-hero lx-composite-hero"><div class="lx-readiness-number">' +
-    (overall == null ? "—" : esc(overall)) +
-    "<span>/100</span></div>" +
-    '<div><div class="lx-readiness-kicker">Composite agent access</div><div class="lx-readiness-level"><b>' +
-    (complete ? "Three independent views agree to make this number." : "Waiting for all three independent views.") +
-    "</b></div>" +
+    `<div class="lx-readiness-hero lx-composite-hero"><div class="lx-readiness-number">${overall == null ? "—" : esc(overall)}<span>/100</span></div>` +
+    `<div><div class="lx-readiness-kicker">Composite agent access</div><div class="lx-readiness-level"><b>${complete ? "Three independent views agree to make this number." : "Waiting for all three independent views."}</b></div>` +
     '<div class="lx-cap">Equal thirds. If one source fails, the score stays unfinished.</div></div></div>';
   return hero + sources + formula;
 }
@@ -194,50 +157,24 @@ function needReadiness(kit: LensUiKit, need: any): string {
     checks
       .map(
         (c) =>
-          '<div class="lx-readiness-check" data-status="' +
-          esc(c.status) +
-          '"><div class="lx-readiness-check-top"><b>' +
-          glossify(esc(c.label)) +
-          "</b>" +
-          state(c) +
-          '</div><div class="lx-readiness-detail">' +
-          glossify(esc(c.detail || "")) +
-          "</div></div>",
+          `<div class="lx-readiness-check" data-status="${esc(c.status)}"><div class="lx-readiness-check-top"><b>${glossify(esc(c.label))}</b>${state(c)}</div>` +
+          `<div class="lx-readiness-detail">${glossify(esc(c.detail || ""))}</div></div>`,
       )
       .join("") +
     "</div>";
   const e = need.essential;
   const rc = need.recommended;
   const b = need.bonus;
+  const earned = (pool: any) => `${esc(pool.earned)}<span>/${esc(pool.available)}</span>`;
   const pools =
     '<div class="lx-readiness-cats">' +
-    '<div class="lx-readiness-cat"><div><b>Essential</b><span>' +
-    e.passing +
-    "/" +
-    e.total +
-    "</span></div><strong>" +
-    esc(e.earned) +
-    "<span>/" +
-    esc(e.available) +
-    "</span></strong></div>" +
-    '<div class="lx-readiness-cat' +
-    (rc.total ? "" : " is-skipped") +
-    '"><div><b>Recommended here</b><span>' +
-    (rc.total ? rc.passing + "/" + rc.total : "none apply") +
-    "</span></div><strong>" +
-    (rc.total ? esc(rc.earned) + "<span>/" + esc(rc.available) + "</span>" : "—") +
-    "</strong></div>" +
-    '<div class="lx-readiness-cat"><div><b>Emerging doors</b><span>' +
-    b.signals.length +
-    " present</span></div><strong>+" +
-    esc(b.points) +
-    "<span>/" +
-    esc(b.cap) +
-    "</span></strong></div>" +
+    poolCard("Essential", e.passing + "/" + e.total, earned(e)) +
+    poolCard("Recommended here", rc.total ? rc.passing + "/" + rc.total : "none apply", rc.total ? earned(rc) : "—", !rc.total) +
+    poolCard("Emerging doors", b.signals.length + " present", `+${esc(b.points)}<span>/${esc(b.cap)}</span>`) +
     "</div>";
   const surfaces =
     '<ul class="lx-why">' +
-    need.surfaces.map((s: any) => "<li>" + (s.applies ? "&#10003; " : "&#8211; ") + "<b>" + esc(s.label) + "</b>: " + esc(s.why) + "</li>").join("") +
+    need.surfaces.map((s: any) => `<li>${s.applies ? "&#10003;" : "&#8211;"} <b>${esc(s.label)}</b>: ${esc(s.why)}</li>`).join("") +
     "</ul>";
   const past = (need.beyondNeed || []).concat(need.skip || []);
   const pastHtml = past.length
@@ -246,15 +183,8 @@ function needReadiness(kit: LensUiKit, need: any): string {
       "</div>"
     : '<div class="lx-none">Nothing here is built past need.</div>';
   const head =
-    '<div class="lx-local-mirror"><b>' +
-    (need.overall == null ? "—" : esc(need.overall)) +
-    '/100</b> <span>need-weighted, after <a href="' +
-    esc(need.source.url) +
-    '" rel="noopener">' +
-    esc(need.source.name) +
-    "</a> (checked " +
-    esc(need.source.checked) +
-    ")</span></div>";
+    `<div class="lx-local-mirror"><b>${need.overall == null ? "—" : esc(need.overall)}/100</b> ` +
+    `<span>need-weighted, after <a href="${esc(need.source.url)}" rel="noopener">${esc(need.source.name)}</a> (checked ${esc(need.source.checked)})</span></div>`;
   return (
     section(
       "What this site needs",
@@ -275,7 +205,6 @@ export function lensReadinessBody(ctx: LensReadinessContext): string {
   const { data, levelWhy, projection, readinessStatus, kit } = ctx;
   const { esc, section, badge, glossify } = kit;
   const r = data.readiness;
-  if (!r) return '<div class="lx-empty">Readiness checks were unavailable for this origin.</div>';
   const skipped: Record<string, string> = Object.create(null);
   ((r.need && r.need.skip) || []).forEach((s: any) => {
     skipped[s.key] = s.why;
@@ -288,17 +217,7 @@ export function lensReadinessBody(ctx: LensReadinessContext): string {
     (r.categories || [])
       .map((c: any) => {
         const isSkipped = c.total === 0 && c.checkCount > 0;
-        return (
-          '<div class="lx-readiness-cat' +
-          (isSkipped ? " is-skipped" : "") +
-          '"><div><b>' +
-          esc(c.label) +
-          "</b><span>" +
-          (c.countInScore ? c.passed + "/" + c.total : "optional") +
-          "</span></div><strong>" +
-          (isSkipped ? "—" : c.score) +
-          "</strong></div>"
-        );
+        return poolCard(esc(c.label), c.countInScore ? c.passed + "/" + c.total : "optional", isSkipped ? "—" : c.score, isSkipped);
       })
       .join("") +
     "</div>";
@@ -310,54 +229,25 @@ export function lensReadinessBody(ctx: LensReadinessContext): string {
       .map((item: any, i: number) => {
         const state = readinessStatus(item);
         const copy = readinessCopy(item);
-        const fix = copy.fix;
+        const label = esc(copy.label);
+        const fix = esc(copy.fix);
+        const detail = `<div class="lx-readiness-detail">${glossify(esc(item.detail || ""))}</div>`;
         if ((item.status === "fail" || item.status === "unknown") && skipped[item.key]) {
           return (
-            '<div class="lx-readiness-check" data-status="skip" data-label="' +
-            esc(copy.label) +
-            '"><div class="lx-readiness-check-top"><b>' +
-            glossify(esc(copy.label)) +
-            "</b>" +
-            badge("not needed here", "off") +
-            '</div><div class="lx-readiness-detail">' +
-            glossify(esc(item.detail || "")) +
-            '</div><div class="lx-readiness-consume">Skip it: ' +
-            esc(skipped[item.key]) +
-            "</div></div>"
+            `<div class="lx-readiness-check" data-status="skip" data-label="${label}">` +
+            `<div class="lx-readiness-check-top"><b>${glossify(label)}</b>${badge("not needed here", "off")}</div>${detail}` +
+            `<div class="lx-readiness-consume">Skip it: ${esc(skipped[item.key])}</div></div>`
           );
         }
-        const consume = CONSUMPTION[item.key] ? '<div class="lx-readiness-consume">Who reads it: ' + glossify(esc(CONSUMPTION[item.key])) + "</div>" : "";
+        const consume = CONSUMPTION[item.key] ? `<div class="lx-readiness-consume">Who reads it: ${glossify(esc(CONSUMPTION[item.key]))}</div>` : "";
+        const copyFix =
+          item.status === "fail"
+            ? `<div class="lx-readiness-fix"><span>${glossify(fix)}</span>` +
+              `<button class="lx-copy-fix" type="button" id="lx-fix-${i}" aria-labelledby="lx-fix-${i} lx-check-${i}" data-fix="${fix}">Copy fix</button></div>`
+            : "";
         return (
-          '<div class="lx-readiness-check" data-status="' +
-          esc(item.status) +
-          '" data-label="' +
-          esc(copy.label) +
-          '" data-fix="' +
-          esc(fix) +
-          '"><div class="lx-readiness-check-top"><b id="lx-check-' +
-          i +
-          '">' +
-          glossify(esc(copy.label)) +
-          "</b>" +
-          badge(state.text, state.kind) +
-          '</div><div class="lx-readiness-detail">' +
-          glossify(esc(item.detail || "")) +
-          "</div>" +
-          consume +
-          (item.status === "fail"
-            ? '<div class="lx-readiness-fix"><span>' +
-              glossify(esc(fix)) +
-              '</span><button class="lx-copy-fix" type="button" id="lx-fix-' +
-              i +
-              '" aria-labelledby="lx-fix-' +
-              i +
-              " lx-check-" +
-              i +
-              '" data-fix="' +
-              esc(fix) +
-              '">Copy fix</button></div>'
-            : "") +
-          "</div>"
+          `<div class="lx-readiness-check" data-status="${esc(item.status)}" data-label="${label}" data-fix="${fix}">` +
+          `<div class="lx-readiness-check-top"><b id="lx-check-${i}">${glossify(label)}</b>${badge(state.text, state.kind)}</div>${detail}${consume}${copyFix}</div>`
         );
       })
       .join("") +
@@ -374,7 +264,7 @@ export function lensReadinessBody(ctx: LensReadinessContext): string {
       bots
         .map((bot: any) => {
           const isControl = bot.role === "control";
-          const policy = isControl ? null : readinessPolicy(data, bot);
+          const policy = isControl ? null : data.terms?.scoreboard?.find((r: any) => r.ua === bot.key);
           const actual = readinessBotState(bot);
           const implication = isControl
             ? bot.blocked
@@ -388,21 +278,9 @@ export function lensReadinessBody(ctx: LensReadinessContext): string {
                   ? "It can retrieve this response; parsing and action are separate."
                   : "Access is uncertain from this sample.";
           return (
-            "<tr" +
-            (isControl ? ' class="control"' : "") +
-            '><td class="ua"><b>' +
-            esc(bot.label) +
-            "</b>" +
-            (isControl ? '<span class="tag">control</span>' : "") +
-            '<br><span class="who">' +
-            esc(bot.owner) +
-            "</span></td><td>" +
-            (isControl ? '<span class="na">n/a</span>' : badge(policy ? policy.verdict : "not scored", policy && policy.verdict === "allow" ? "ok" : "warn")) +
-            "</td><td>" +
-            badge(actual.text, actual.kind) +
-            '</td><td class="rule">' +
-            esc(implication) +
-            "</td></tr>"
+            `<tr${isControl ? ' class="control"' : ""}><td class="ua"><b>${esc(bot.label)}</b>${isControl ? '<span class="tag">control</span>' : ""}<br><span class="who">${esc(bot.owner)}</span></td>` +
+            `<td>${isControl ? '<span class="na">n/a</span>' : badge(policy ? policy.verdict : "not scored", policy && policy.verdict === "allow" ? "ok" : "warn")}</td>` +
+            `<td>${badge(actual.text, actual.kind)}</td><td class="rule">${esc(implication)}</td></tr>`
           );
         })
         .join("") +
@@ -425,21 +303,12 @@ export function lensReadinessBody(ctx: LensReadinessContext): string {
       nextActions
         .map((a: any) => {
           const copy = readinessCopy(a);
-          return "<div><b>" + esc(copy.label) + "</b><span>" + esc(copy.fix) + "</span></div>";
+          return `<div><b>${esc(copy.label)}</b><span>${esc(copy.fix)}</span></div>`;
         })
         .join("") +
       "</div>"
     : '<div class="lx-none">No scored fixes are waiting.</div>';
-  let localMirror =
-    '<div class="lx-local-mirror"><b>' +
-    esc(r.overall) +
-    "/100</b> " +
-    badge("Level " + r.level, levelKind) +
-    " <span>" +
-    esc(r.levelName) +
-    "</span></div>" +
-    levelWhy +
-    cats;
+  let localMirror = `<div class="lx-local-mirror"><b>${esc(r.overall)}/100</b> ${badge("Level " + r.level, levelKind)} <span>${esc(r.levelName)}</span></div>${levelWhy}${cats}`;
   if (projection)
     localMirror +=
       '<div class="lx-projection"><b>Local standards projection:</b> ' +
