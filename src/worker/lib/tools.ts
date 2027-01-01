@@ -15,7 +15,7 @@ import type { LensOutcome } from "../lens-pipeline.ts";
 import { queryPhotos } from "../photos.ts";
 import { currentPlaylistId, getTracksSWR } from "../rn.ts";
 import { NLWEB_MODES, nlwebAsk, parseAskRequest } from "../nlweb.ts";
-import { searchSiteWithPassages } from "../search.ts";
+import { SEARCH_FAILED, SearchUnavailable, searchSiteWithPassages } from "../search.ts";
 import { mcpTool } from "./mcp-tools.ts";
 import type { ToolDefinition } from "./mcp-tools.ts";
 import { ASK_LIMITS, CHANGE_RADAR_LIMITS, PHOTO_QUERY_LIMITS, SEARCH_LIMITS } from "./api-limits.ts";
@@ -38,6 +38,13 @@ import TOOL_SCHEMAS from "./tool-schemas.json" with { type: "json" };
 export function toolError(message) {
   return { _error: String(message).slice(0, 400) };
 }
+
+// MCP answers 200 whatever a tool did, so this line is the only report.
+const searchFailed = (error: unknown) => {
+  if (!(error instanceof SearchUnavailable)) throw error;
+  console.error("mcp: search index unreadable", error.cause);
+  return toolError(SEARCH_FAILED);
+};
 
 // The MCP encoder over a lens outcome (lens-pipeline.ts). The lens tools run the
 // same spec as their HTTP twins, so validation, the budget and the refusal
@@ -329,9 +336,9 @@ export async function callDataTool(name, args, request, env, ctx): Promise<Recor
     // specifies them together.
     const parsed = parseAskRequest(new URL("https://aadhar.sh/ask"), args);
     if (!parsed.ok) return toolError(parsed.error.message);
-    return nlwebAsk(env, parsed.params, request);
+    return nlwebAsk(env, parsed.params, request).catch(searchFailed);
   }
-  if (name === "search_site") return searchSiteWithPassages(env, args.q, args.limit);
+  if (name === "search_site") return searchSiteWithPassages(env, args.q, args.limit).catch(searchFailed);
   if (name === "photo_query") return queryPhotos(env, args, ctx);
   if (name === "coffee_availability") return getPublicAvailability(env, ctx);
   if (name === "change_radar") {

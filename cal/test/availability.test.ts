@@ -101,6 +101,30 @@ describe("fetchBusySWR — stale GET behavior", () => {
     expect(env.BOOKINGS.put).toHaveBeenCalledTimes(1);
   });
 
+  // parseICS reads all 3 as a calendar with nothing on it, which until
+  // 2027-01-01 opened every working slot and overwrote the good snapshot.
+  for (const [what, body] of [
+    ["a login page", "<!doctype html><title>Sign in</title>"],
+    ["an empty body", ""],
+    ["a calendar cut off mid-event", "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20270104T150000Z\r\n"],
+  ]) {
+    it(`keeps the last good snapshot when the feed answers 200 with ${what}`, async () => {
+      const snapshot = { busy: [{ start: 100, end: 200 }], ts: Date.now() - CAL_FRESH_MS - 1 };
+      const env = {
+        BOOKINGS: { get: mock(async (): Promise<typeof snapshot | null> => snapshot), put: mock(() => undefined) },
+        ICAL_URL: "https://calendar.test/availability.ics",
+      };
+      fetchRoutes = routeFetch({ [env.ICAL_URL]: () => new Response(body, { status: 200 }) });
+
+      expect(await fetchBusySWR(env, null)).toMatchObject({ busy: snapshot.busy, source: "stale" });
+      expect(env.BOOKINGS.put).not.toHaveBeenCalled();
+
+      // With nothing stored, booking is refused rather than offered blind.
+      env.BOOKINGS.get = mock(async () => null);
+      expect(await fetchBusySWR(env, null)).toMatchObject({ busy: [], ok: false, source: "none" });
+    });
+  }
+
   it("keeps a live snapshot write off the response path when a context can own it", async () => {
     let finishWrite;
     const write = new Promise((resolve) => {

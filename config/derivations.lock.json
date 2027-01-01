@@ -995,9 +995,9 @@
     "public/images/alt.json": "d7b22babe37bf87eab5ebe3ed0d7852797b3cdf02d04d7d64e2b9e6778b2e666",
     "public/images/metadata.json": "c9e711ac252a6cf693fa565e2f298c0e60f75f3704796629d05eba62c179fe8a",
     "src/worker/lib/api-limits.ts": "48c457553d7ba4f2ea8e31c544656ad9cefa1a71ab32f4da3c956ebdca9f3247",
-    "src/worker/lib/openapi.ts": "8ef8d519850ab3cd3b7c1e30dc7ccf0d5dd37f09f1cc380be4737157901237c9",
-    "src/worker/lib/public-api.ts": "9e3129013b41165f342fc89f12425e34394d08e7fb3fea2e83f61d04f643b2e6",
-    "src/worker/lib/tools.ts": "9cc9b70182ca226bd1c0c773250edf13aa954abb1a6257f14bb42edd18dca7ad",
+    "src/worker/lib/openapi.ts": "f5e419a7ae76abe5e1482883edcff9eca089d4828ff4cc178439059f2feb415a",
+    "src/worker/lib/public-api.ts": "83630dbb18dff2936c856acc2f0b04f5282b8da4fe9d318db822bd558a0cb430",
+    "src/worker/lib/tools.ts": "9304e9d5a5ef2792340ecd199a7374e14481a14722789c206758c04c7ef61ed6",
     "tools/photos/shell-data.ts": "e2a3dad3d5092f98e60a3b675c537617c204133fec838bbc020c0de1407bc2b9"
   }
 }

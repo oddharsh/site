@@ -74,9 +74,13 @@ export type BookingChange = "confirmed" | "updated" | "moved" | "cancelled";
 const firstName = (name: string) => name.split(" ")[0] || name;
 
 // Every change to a confirmed booking mails the guest and the host's own copy,
-// so the route names the change once and this sends both.
-export function mailBooking(env, booking, change: BookingChange, links: HostLinks = {}) {
-  return Promise.all([guestMail(env, booking, change), hostCopy(env, booking, change, links)]);
+// so the route names the change once and this sends both. It rejects when the
+// guest's mail failed: the host is reading the page that reports it, and a lost
+// copy of theirs is only logged.
+export async function mailBooking(env, booking, change: BookingChange, links: HostLinks = {}) {
+  const [guest, copy] = await Promise.allSettled([guestMail(env, booking, change), hostCopy(env, booking, change, links)]);
+  if (copy.status === "rejected") console.error(`coffee: the host's copy for booking ${booking.id} failed`, copy.reason);
+  if (guest.status === "rejected") throw guest.reason;
 }
 
 // Re-send the SAME event at a higher SEQUENCE. RFC 5545 says a calendar client
@@ -186,8 +190,7 @@ export async function hostCopy(env, booking, change: BookingChange, links: HostL
     </blockquote>
     ${
       change === "cancelled"
-        ? `<p>cancelled. ${esc(first)} has been told and the
-           slot is open again.</p>
+        ? `<p>cancelled, and the slot is open again.</p>
          <p>the attachment withdraws the entry, and it is best-effort here
             because the copy on your calendar is <em>yours</em>: a client is
             free to ignore a withdrawal from an outside organiser. if it is
@@ -244,6 +247,8 @@ export async function resendSend(env, payload) {
       "content-type": "application/json",
     },
     body: JSON.stringify(payload),
+    // The booking routes wait for this before they answer.
+    signal: AbortSignal.timeout(10_000),
   });
   if (!r.ok) {
     const body = await r.text();
@@ -364,8 +369,7 @@ function foldLine(line) {
 }
 // base64 of the UTF-8 bytes. plain btoa() throws on any code point > 255, so a
 // booking topic/name with an emoji or non-Latin char would otherwise make
-// guestMail throw — and since it runs in ctx.waitUntil, the confirmation email
-// would silently never send.
+// guestMail throw, and the confirmation email would never send.
 function utf8ToBase64(str) {
   return ENCODER.encode(str).toBase64();
 }

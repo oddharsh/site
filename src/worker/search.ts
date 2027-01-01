@@ -6,6 +6,7 @@ import { SEARCH_LIMITS, clampParam } from "./lib/api-limits.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { unsafeHtml } from "./lib/html.ts";
 import { esc, publicJsonResponse } from "./lib/http.ts";
+import { noteFailure } from "./lib/failure-note.ts";
 import { unpackSearchIndex } from "./lib/search-pack.ts";
 import type { SearchIndexFile, SearchPack } from "./lib/search-pack.ts";
 import { pickPassages, readPassagePack } from "./lib/passages.ts";
@@ -32,9 +33,17 @@ type PreparedRecord = {
 // the JSON. lib/search-pack.ts says why the two always agree.
 type Corpus = { records: PreparedRecord[]; bodiesMatching: (term: string) => (record: number) => boolean };
 
-const EMPTY: Corpus = { records: [], bodiesMatching: () => () => false };
-
 let indexCache: Corpus | null = null;
+
+/** What every door says when the corpus can't be read. */
+export const SEARCH_FAILED = "the search index couldn't be read, so nothing was searched; try again in a minute";
+
+/** Thrown for that alone, so a bug in scoring or ranking still surfaces as itself. */
+export class SearchUnavailable extends Error {
+  constructor(cause: unknown) {
+    super(SEARCH_FAILED, { cause });
+  }
+}
 
 // Test seam, never called by the worker, like _resetPhotoCaches in photos.ts.
 // The corpus is cached per ISOLATE, which is right in production and becomes
@@ -50,7 +59,7 @@ export function _resetSearchIndex() {
 // The pack where the build wrote one (lib/search-pack.ts says what it saves),
 // and the JSON it was packed from where it did not. A pack that is missing or
 // will not unpack costs one extra read; the JSON answers either way.
-async function readSearchIndex(env): Promise<SearchPack | { index: SearchIndexFile | null; bodiesMatching: null }> {
+async function readSearchIndex(env): Promise<SearchPack | { index: SearchIndexFile; bodiesMatching: null }> {
   const pack = await env.ASSETS.fetch("https://assets.local/search-index.pack");
   if (pack.ok) {
     try {
@@ -64,49 +73,54 @@ async function readSearchIndex(env): Promise<SearchPack | { index: SearchIndexFi
     await pack.body?.cancel();
   }
   const response = await env.ASSETS.fetch("https://assets.local/search-index.json");
-  return { index: response.ok ? await response.json() : null, bodiesMatching: null };
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`search-index.json answered ${response.status}`);
+  }
+  return { index: await response.json(), bodiesMatching: null };
 }
 
+// Throws when the corpus can't be read. It answered an empty one until
+// 2027-01-01, and every door then said "0 results", cacheable, for a page that
+// exists. Each door says the search failed instead. Nothing is kept from a
+// failed read, so the next request tries again.
 async function getSearchIndex(env): Promise<Corpus> {
   if (indexCache) return indexCache;
-  try {
-    const { index: payload, bodiesMatching } = await readSearchIndex(env);
-    if (!payload || !Array.isArray(payload.records)) return EMPTY;
-    // The complete corpus is immutable for this Worker version. Normalize its
-    // scoring fields once, after the lazy read, rather than allocating and
-    // lowercasing every article for every query. Keep only completed data here:
-    // an in-flight ASSETS promise belongs to the request that started it.
-    //
-    // Lowercasing the title and description is the only per-record pass. A
-    // whitespace collapse used to run here too, on text the generator already
-    // collapsed, and it was the most expensive line on the route: `\s+` matches
-    // every single space, so it rebuilt all 590 KB of body text, 5.6-6.9ms of a
-    // cold isolate's CPU (2026-10-07). snippet() collapses the 220 characters it
-    // returns instead.
-    //
-    // The body text isn't lowercased either. It's 686 KB of the index's 705 KB
-    // (63 records, 2026-10-09), and lowercasing it took 0.87-0.92 ms of a cold
-    // isolate's prepare, against 0.21 ms to search it once lowercased. A
-    // case-insensitive regex searches the original in about the same time, so
-    // the copy only cost the cold request. bodyMatchers builds those per query.
-    const prepared: PreparedRecord[] = payload.records.map((record: SearchRecord) => ({
-      record,
-      fields: [record.title, record.description].map((value) => String(value || "").toLowerCase()),
-    }));
-    indexCache = {
-      records: prepared,
-      bodiesMatching:
-        bodiesMatching ??
-        ((term) => {
-          const [matcher] = bodyMatchers([term]);
-          return (at) => Boolean(prepared[at].record.text) && matcher.test(prepared[at].record.text);
-        }),
-    };
-    return indexCache;
-  } catch {
-    // A transient read/parse failure must not pin an empty corpus to an isolate.
-    return EMPTY;
-  }
+  const { index: payload, bodiesMatching } = await readSearchIndex(env).catch((cause: unknown) => {
+    throw new SearchUnavailable(cause);
+  });
+  if (!Array.isArray(payload?.records)) throw new SearchUnavailable("search-index.json holds no records");
+  // The complete corpus is immutable for this Worker version. Normalize its
+  // scoring fields once, after the lazy read, rather than allocating and
+  // lowercasing every article for every query. Keep only completed data here:
+  // an in-flight ASSETS promise belongs to the request that started it.
+  //
+  // Lowercasing the title and description is the only per-record pass. A
+  // whitespace collapse used to run here too, on text the generator already
+  // collapsed, and it was the most expensive line on the route: `\s+` matches
+  // every single space, so it rebuilt all 590 KB of body text, 5.6-6.9ms of a
+  // cold isolate's CPU (2026-10-07). snippet() collapses the 220 characters it
+  // returns instead.
+  //
+  // The body text isn't lowercased either. It's 686 KB of the index's 705 KB
+  // (63 records, 2026-10-09), and lowercasing it took 0.87-0.92 ms of a cold
+  // isolate's prepare, against 0.21 ms to search it once lowercased. A
+  // case-insensitive regex searches the original in about the same time, so
+  // the copy only cost the cold request. bodyMatchers builds those per query.
+  const prepared: PreparedRecord[] = payload.records.map((record: SearchRecord) => ({
+    record,
+    fields: [record.title, record.description].map((value) => String(value || "").toLowerCase()),
+  }));
+  indexCache = {
+    records: prepared,
+    bodiesMatching:
+      bodiesMatching ??
+      ((term) => {
+        const [matcher] = bodyMatchers([term]);
+        return (at) => Boolean(prepared[at].record.text) && matcher.test(prepared[at].record.text);
+      }),
+  };
+  return indexCache;
 }
 
 // One case-insensitive matcher per query term, for the body text. Terms are
@@ -266,20 +280,31 @@ export async function searchSiteWithPassages(env, query: string, limit: string |
 export async function handleSearchJson(request, env, _ctx?, url = new URL(request.url)) {
   const query = url.searchParams.get("q") || "";
   if (!query.trim()) return publicJsonResponse({ ok: false, error: "q is required", results: [] }, 400, { noindex: true });
-  const payload = await searchSite(env, query, url.searchParams.get("limit"));
-  return publicJsonResponse(payload, 200, { noindex: true });
+  try {
+    return publicJsonResponse(await searchSite(env, query, url.searchParams.get("limit")), 200, { noindex: true });
+  } catch (error) {
+    if (!(error instanceof SearchUnavailable)) throw error;
+    noteFailure(request, "search_index_unreadable", error.cause);
+    return publicJsonResponse({ ok: false, error: SEARCH_FAILED, results: [] }, 503, { noindex: true });
+  }
 }
 
 export async function handleSearch(request, env, ctx, url = new URL(request.url)) {
   const query = url.searchParams.get("q") || "";
-  const results = query.trim() ? await searchSite(env, query, url.searchParams.get("limit")) : { query: "", total: 0, returned: 0, results: [] };
-  const render = () => renderSearchPage(query, results);
   // Query-specific HTML must never share the blank/search result cache key.
-  return query.trim() ? render() : cachedRender(request, env, ctx, "/search", render);
+  if (!query.trim()) return cachedRender(request, env, ctx, "/search", () => renderSearchPage());
+  try {
+    return renderSearchPage(query, await searchSite(env, query, url.searchParams.get("limit")));
+  } catch (error) {
+    if (!(error instanceof SearchUnavailable)) throw error;
+    noteFailure(request, "search_index_unreadable", error.cause);
+    return renderSearchPage(query, null);
+  }
 }
 
-export function renderSearchPage(query = "", results: Awaited<ReturnType<typeof searchSite>> = { query: "", total: 0, returned: 0, results: [] }) {
-  const rows = results.results
+/** The /search page; null results say the corpus couldn't be read. */
+export function renderSearchPage(query = "", results: Awaited<ReturnType<typeof searchSite>> | null = { query: "", total: 0, returned: 0, results: [] }) {
+  const rows = (results?.results ?? [])
     .map(
       (result) =>
         `<li><a href="${esc(result.url)}"><b>${esc(result.title)}</b></a><small>${esc(result.kind)} · ${esc(result.url)}</small><p>${esc(result.snippet || result.description)}</p></li>`,
@@ -287,7 +312,13 @@ export function renderSearchPage(query = "", results: Awaited<ReturnType<typeof 
     .join("\n");
   const body = `<h1>Search aadhar.sh</h1>
 <form method="get" action="/search" class="search-form"><label for="search-q">Find something</label><input id="search-q" name="q" value="${esc(query)}" maxlength="160" autofocus title="Titles and body text across every public page here. One word usually beats a sentence."><button type="submit">Search</button></form>
-${query.trim() ? `<p class="summary">${results.total} result${results.total === 1 ? "" : "s"} for <b>${esc(query)}</b>.</p>${rows ? `<ol class="results">${rows}</ol>` : "<p>No matching public page.</p>"}` : '<p class="hint">Search the public pages, writing, garage notes, and utility descriptions.</p>'}`;
+${
+  !query.trim()
+    ? '<p class="hint">Search the public pages, writing, garage notes, and utility descriptions.</p>'
+    : !results
+      ? `<p class="summary">The search for <b>${esc(query)}</b> didn't run: its index couldn't be read. Try it again in a minute.</p>`
+      : `<p class="summary">${results.total} result${results.total === 1 ? "" : "s"} for <b>${esc(query)}</b>.</p>${rows ? `<ol class="results">${rows}</ol>` : "<p>No matching public page.</p>"}`
+}`;
   return lunaPage({
     title: "aadhar.sh/search",
     path: "aadhar.sh/search",
@@ -295,6 +326,8 @@ ${query.trim() ? `<p class="summary">${results.total} result${results.total === 
     width: 760,
     description: "Search the public pages and writing on aadhar.sh.",
     robots: "noindex",
+    status: results ? 200 : 503,
+    cache: results ? undefined : "no-store",
     css: `/*min*/.search-form{display:flex;align-items:center;gap:7px;margin:12px 0}.search-form label{white-space:nowrap;color:var(--ink-quiet);font-size:var(--text-xs)}.search-form input{flex:1;min-width:0;font:var(--text-ui) var(--font-ui);padding:5px 7px;border:1px solid oklch(55% .04 250);box-shadow:inset 1px 1px 2px var(--grey-70)}.search-form button{font:var(--text-xs) var(--font-ui);padding:5px 12px}.summary,.hint{color:var(--grey-48);font-size:var(--text-xs)}.results{padding-left:22px}.results li{padding:7px 0;border-bottom:1px solid var(--slate-88)}.results a{color:oklch(40% .13 255);text-decoration:none}.results a:hover{text-decoration:underline}.results small{display:block;color:oklch(55% 0 0);font:var(--text-2xs) var(--font-mono)}.results p{margin:3px 0 0;color:oklch(35% .02 255);font-size:var(--text-xs)}`,
     body: unsafeHtml(body),
   });

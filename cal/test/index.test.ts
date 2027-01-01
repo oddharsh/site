@@ -4,12 +4,13 @@
 // intercepts its outbound calls. The calendar feed and Resend are both stubbed
 // below. The KV binding, the ledger's Durable Object and the working-hours
 // vars come from wrangler.test.toml through the harness (see harness.ts).
-import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll } from "bun:test";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, spyOn } from "bun:test";
 import { bootCal, createExecutionContext, waitOnExecutionContext } from "./harness.ts";
 import { routeFetch } from "../../tools/lib/fetch-routes.ts";
 import worker from "../src/index.ts";
 import { sign } from "../../src/worker/lib/sign.ts";
 import { bookSlot, getBooking, listHeld } from "../src/booking.ts";
+import { rescheduledPage } from "../src/templates.ts";
 import type { CalEnv } from "./harness.ts";
 
 const SECRET = "integration-signing-secret";
@@ -125,6 +126,14 @@ const slotsOf = async (res: Response): Promise<{ slots: { start: number; end: nu
 const firstSlot = async () => {
   const { slots } = await slotsOf(await dispatch("/slots"));
   return slots[Math.floor(slots.length / 2)];
+};
+const twoSlots = async () => {
+  const { slots } = await slotsOf(await dispatch("/slots"));
+  const mid = Math.floor(slots.length / 2);
+  // A later day, so the day's own cap and the buffer can't refuse the move.
+  const later = slots.find((s) => s.start > slots[mid].start + 36 * 3_600_000);
+  if (!later) throw new Error("no open slot 36 hours after the middle one");
+  return [slots[mid], later];
 };
 const statusOf = async (id) => (await getBooking(env, id))?.status;
 // the host's approval email carries the only handle to the booking id (t=<id>):
@@ -446,6 +455,89 @@ describe("book → approve / decline lifecycle", () => {
     // which is what makes it editable on the host's calendar.
     expect(hostMail().body.to).toEqual(["coffee@aadhar.sh"]);
     expect(icsOf(hostMail())).toContain("METHOD:PUBLISH");
+  });
+
+  // Until 2027-01-01 each page said the mail went out before Resend answered.
+  const REFUSED = new Error("connection refused");
+  for (const [how, answer] of [
+    ["answers 403", () => new Response("{}", { status: 403 })],
+    ["refuses the connection", () => Promise.reject(REFUSED)],
+  ] as const) {
+    it(`every page says so when the mail service ${how}, and the booking still changes`, async () => {
+      const [taken, moveTo] = await twoSlots();
+      const first = await bookSlot(env, { name: "Ida", email: "ida@x.dev", topic: "hi", created: Date.now(), start: taken.start, end: taken.end });
+      if (!first.changed) throw new Error(first.why);
+      const id = first.booking.id;
+      const logged = spyOn(console, "error").mockImplementation(() => {});
+      fetchRoutes[Symbol.dispose]();
+      fetchRoutes = routeFetch({ [env.ICAL_URL]: () => new Response(EMPTY_ICS), "https://api.resend.com/emails": answer });
+      const signed = async (action: string, fields: Record<string, string> = {}) => {
+        const params = new URLSearchParams({ t: id, sig: await sign(`${id}|${action}`, SECRET), ...fields });
+        if (action === "approve" || action === "decline") return dispatch(`/${action}?${params}`);
+        return dispatch(`/${action}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: params.toString() });
+      };
+      const TOLD = `but the mail to <a href="mailto:ida@x.dev">ida@x.dev</a> failed, so they may not know yet.`;
+      try {
+        for (const [action, fields, news] of [
+          ["approve", {}, "it's confirmed"],
+          ["location", { location: "Sey Coffee" }, "the new spot is saved"],
+          ["reschedule", { start: String(moveTo.start) }, "the new time is saved and the old slot is open again"],
+          ["cancel", {}, "it's cancelled and the slot is open again"],
+        ] as const) {
+          const res = await signed(action, fields);
+          expect(res.status).toBe(200);
+          expect(await res.text()).toContain(`${news}, ${TOLD}`);
+        }
+        expect(await getBooking(env, id)).toMatchObject({ status: "cancelled", location: "Sey Coffee", start: moveTo.start });
+
+        const asked = await postBook({ name: "Jo", email: "jo@x.dev", topic: "hi", start: taken.start });
+        expect(asked.status).toBe(200);
+        expect(await asked.text()).toContain(`write to <a href="mailto:${env.HOST_EMAIL}">${env.HOST_EMAIL}</a> so it gets seen`);
+        expect(await listHeld(env)).toContainEqual({ start: taken.start, end: taken.end });
+        expect(logged.mock.calls.filter(([line]) => line === `coffee: mail for booking ${id} failed`)).toHaveLength(4);
+      } finally {
+        logged.mockRestore();
+      }
+    });
+  }
+
+  it("a double-submitted move promises a mail only while the booking is pending", () => {
+    const at = { start: Date.parse("2027-01-12T16:00:00Z"), end: Date.parse("2027-01-12T16:30:00Z") };
+    expect(rescheduledPage({ ...at, status: "confirmed" }, env, "none")).toContain("it was already at this time, so nothing was mailed.");
+    expect(rescheduledPage({ ...at, status: "pending" }, env, "none")).toContain("it goes out with the invite when you approve this booking.");
+  });
+
+  it("a failed decline note is reported too", async () => {
+    const slot = await firstSlot();
+    await postBook({ name: "Kay", email: "kay@x.dev", topic: "hi", start: slot.start });
+    const id = lastBookingId();
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    fetchRoutes[Symbol.dispose]();
+    fetchRoutes = routeFetch({ [env.ICAL_URL]: () => new Response(EMPTY_ICS), "https://api.resend.com/emails": () => new Response("{}", { status: 403 }) });
+    const page = await (await dispatch(`/decline?t=${id}&sig=${await sign(`${id}|decline`, SECRET)}`)).text();
+    logged.mockRestore();
+    expect(page).toContain("it's declined and the slot is free again, but the mail to");
+    expect(await statusOf(id)).toBe("declined");
+  });
+
+  it("a lost host copy is logged, and the page still says the guest was told", async () => {
+    const slot = await firstSlot();
+    await postBook({ name: "Lu", email: "lu@x.dev", topic: "hi", start: slot.start });
+    const id = lastBookingId();
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    fetchRoutes[Symbol.dispose]();
+    fetchRoutes = routeFetch({
+      [env.ICAL_URL]: () => new Response(EMPTY_ICS),
+      "https://api.resend.com/emails": async (request) => {
+        const body = await request.json<{ attachments: { filename: string }[] }>();
+        return body.attachments[0].filename === "coffee-host.ics" ? new Response("{}", { status: 403 }) : Response.json({ id: "m" });
+      },
+    });
+    const page = await (await dispatch(`/approve?t=${id}&sig=${await sign(`${id}|approve`, SECRET)}`)).text();
+    const lines = logged.mock.calls.map(([line]) => line);
+    logged.mockRestore();
+    expect(page).toContain("invite sent to the requester");
+    expect(lines).toContain(`coffee: the host's copy for booking ${id} failed`);
   });
 
   // ── /location ────────────────────────────────────────────────────────

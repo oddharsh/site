@@ -52,7 +52,7 @@ import type { Line, SpanStyle } from "./lib/tui.ts";
 import { photoCount, photoFacets, queryPhotos } from "./photos.ts";
 import { currentPlaylistId, getTracksSWR } from "./rn.ts";
 import { getCuriusCached } from "./reading.ts";
-import { searchSite } from "./search.ts";
+import { SEARCH_FAILED, SearchUnavailable, searchSite } from "./search.ts";
 import { readCheckpoints } from "./updates.ts";
 import { readPosts } from "./writing.ts";
 
@@ -332,9 +332,14 @@ const PANES = {
   },
   async search(env, _ctx, _request, state) {
     if (!state.q.trim()) return { results: [], list: [] };
-    const found = await searchSite(env, state.q, 30).catch(() => null);
-    const results = found?.results || [];
-    return { results, total: found?.total ?? 0, list: results.map((r, i) => ({ id: String(i), label: r.title, meta: r.kind || "" })) };
+    const found = await searchSite(env, state.q, 30).catch((error: unknown) => {
+      if (!(error instanceof SearchUnavailable)) throw error;
+      console.error("finger: search index unreadable", error.cause);
+      return null;
+    });
+    if (!found) return { failed: true, list: [] };
+    const results = found.results;
+    return { results, total: found.total, list: results.map((r, i) => ({ id: String(i), label: r.title, meta: r.kind || "" })) };
   },
   async plan() {
     return { list: [] };
@@ -567,6 +572,7 @@ function renderSearch(data, state) {
       ]),
     );
   }
+  if (data.failed) return wrap(SEARCH_FAILED, INNER).map((row) => [s(row, "dim")]);
   if (state.open) {
     const hit = data.results[Number(state.open)];
     if (!hit) return [[s("no such result.", "dim")]];

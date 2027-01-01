@@ -295,18 +295,13 @@ export const CURATED_POOL = curatedPool(PHOTO_POOL);
 // AI alt text (tools/photos/gen-alt-text.ts) generated offline into the static
 // asset /images/alt.json {stem: alt}, loaded once per isolate and cached in a
 // module var rather than bundled with the pool. Only the alt strings for the
-// rendered slots ship per page.
+// rendered slots ship per page. Like every memo here it keeps only a good read:
+// until 2027-01-01 one failed read left every photo without its alt text until
+// that isolate died.
 export let _altMap;
 
 export async function getAltMap(env) {
-  if (_altMap) return _altMap;
-  try {
-    const r = await env.ASSETS.fetch("https://assets.local/images/alt.json");
-    _altMap = r.ok ? await r.json() : {};
-  } catch {
-    _altMap = {};
-  }
-  return _altMap;
+  return (_altMap ??= await readStaticPhotoJson(env, "images/alt.json")) ?? {};
 }
 
 // Packed histograms {stem: four modulo-delta channels x 64 bins}, written
@@ -324,14 +319,7 @@ export async function getAltMap(env) {
 export let _histograms;
 
 export async function getHistogramMap(env) {
-  if (_histograms) return _histograms;
-  try {
-    const r = await env.ASSETS.fetch("https://assets.local/images/histograms.json");
-    _histograms = r.ok ? await r.json() : {};
-  } catch {
-    _histograms = {};
-  }
-  return _histograms;
+  return (_histograms ??= await readStaticPhotoJson(env, "images/histograms.json")) ?? {};
 }
 
 // content-hash map {stem: {a,j,s}} written by tools/photos/hash-thumbnails.sh at
@@ -348,14 +336,7 @@ export async function getHistogramMap(env) {
 export let _thumbHashes;
 
 export async function getThumbHashes(env) {
-  if (_thumbHashes) return _thumbHashes;
-  try {
-    const r = await env.ASSETS.fetch("https://assets.local/images/hashes.json");
-    _thumbHashes = r.ok ? await r.json() : {};
-  } catch {
-    _thumbHashes = {};
-  }
-  return _thumbHashes;
+  return (_thumbHashes ??= await readStaticPhotoJson(env, "images/hashes.json")) ?? {};
 }
 
 // Test seam, never called by the worker. These memos are cached per ISOLATE,

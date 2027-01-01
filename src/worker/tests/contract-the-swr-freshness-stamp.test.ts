@@ -5,8 +5,9 @@
 // operation COUNTS, because the whole change is invisible to a test that only
 // checks the value that comes back, and they pin the legacy path, which is the
 // one that runs on the first request after the deploy.
+import { spyOn } from "bun:test";
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
-import { deleteSWRKV, swrKV } from "../lib/cache.ts";
+import { swrKV } from "../lib/cache.ts";
 import { handleHit } from "../counter.ts";
 
 // A KV fake that records ops and stores metadata beside each value, so a test
@@ -117,15 +118,32 @@ test("a transient empty rebuild still cannot clobber a good stale value", async 
   assert.deepEqual(JSON.parse(kv.store.get("k")!.value), { items: [1] });
 });
 
-test("deleteSWRKV drops the value key, and leaves a legacy sentinel to expire", async () => {
-  const kv = fakeKV([entry({ n: 1 }, 0), ["k:fresh", { value: "1", metadata: null }]]);
-  await deleteSWRKV({ RN_KV: kv }, "k");
-
-  assert.equal(kv.ops.delete, 1, "the stamp dies with the value, so there is one key to drop");
-  // Every sentinel was written with expirationTtl, so KV reaps the last of them
-  // within one ttl of the deploy. Deleting one here would be a write against a
-  // key nothing reads.
-  assert.deepEqual([...kv.store.keys()], ["k:fresh"]);
+// Until 2027-01-01 a bust deleted the value and then rebuilt, so busting a feed
+// whose source was down lost the only copy.
+test("a bust replaces the value only with a rebuild worth storing", async () => {
+  const kv = fakeKV([entry({ items: [1] }, 0)]);
+  const { ctx } = collector();
+  const bust = (build: () => { items: number[] }) =>
+    swrKV({ RN_KV: kv }, ctx, "k", 60, build, { bust: true, shouldStore: (p) => Boolean(p && p.items.length > 0) });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    assert.deepEqual(await bust(() => ({ items: [] })), { items: [1] });
+    assert.deepEqual(
+      await bust(() => {
+        throw new Error("source down");
+      }),
+      { items: [1] },
+    );
+    assert.deepEqual([kv.ops.put, kv.ops.delete, logged.mock.calls.length], [0, 0, 2]);
+    assert.deepEqual(await bust(() => ({ items: [2] })), { items: [2] }, "a fresh value is rebuilt too");
+    assert.deepEqual(JSON.parse(kv.store.get("k")!.value), { items: [2] });
+    kv.put = async () => {
+      throw new Error("KV down");
+    };
+    assert.deepEqual(await bust(() => ({ items: [3] })), { items: [3] }, "a failed write still shows the owner the rebuild");
+  } finally {
+    logged.mockRestore();
+  }
 });
 
 // ── the visit mirror, which is the same shape by hand ────────────────

@@ -29,6 +29,8 @@ type SwrOptions<T> = {
   shouldStore?: (value: T | null) => boolean;
   buildOnMiss?: boolean;
   cacheTtl?: number;
+  /** Rebuild now and wait for it, whatever the stamp says: an owner's ?bust=. */
+  bust?: boolean;
 };
 
 // An entry with no metadata reads as STALE on purpose: it serves instantly and
@@ -89,6 +91,23 @@ export async function swrKV<T>(env, ctx, key, ttl, buildFn: () => T | Promise<T>
     }
 
     if (isValid(value)) {
+      // A bust replaces the value and never deletes it first. Until 2027-01-01
+      // it did, so busting /reading while Curius answered 404 would have
+      // dropped the only copy of the list and stored nothing in its place.
+      if (opts.bust) {
+        let reason: unknown = "the rebuild came back empty";
+        try {
+          const next = await buildFn();
+          if (shouldStore(next)) {
+            await store(next).catch((e: unknown) => console.error(`${key}: bust rebuilt it but couldn't store it`, e));
+            return next;
+          }
+        } catch (e) {
+          reason = e;
+        }
+        console.error(`${key}: bust kept the stored copy`, reason);
+        return value;
+      }
       if (!fresh && ctx) {
         ctx.waitUntil(
           Promise.resolve()
@@ -136,13 +155,6 @@ export function deadline(promise, ms, fallback, onTimeout) {
       }, ms);
     }),
   ]);
-}
-
-// One key to drop, since the freshness stamp is metadata on the value and dies
-// with it.
-export async function deleteSWRKV(env, key) {
-  if (!env || !env.RN_KV) return;
-  await env.RN_KV.delete(key);
 }
 
 // The cache key folds in the deployed worker VERSION (CF_VERSION_METADATA.id),
