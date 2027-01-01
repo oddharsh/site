@@ -3,7 +3,7 @@
 
 import { BOT_NAME, signedFetch } from "./lib/botauth.ts";
 import { serveBuiltPage } from "./lib/built-page.ts";
-import { cachedRender, deleteSWRKV, edgeKey, swrKV, withWeakEtag } from "./lib/cache.ts";
+import { cachedRender, edgeKey, swrKV, withWeakEtag } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { PAGE_CACHE_CONTROL } from "./lib/const.ts";
 import { html, unsafeHtml } from "./lib/html.ts";
@@ -84,25 +84,23 @@ export async function fetchCuriusLinks(env) {
 // crawl except the true first run.
 async function buildCuriusPayload(env) {
   const items = await fetchCuriusLinks(env);
-  return { items, fetchedAt: new Date().toISOString() };
+  // No links means no sync happened, so the bar may not claim one.
+  return { items, fetchedAt: items.length ? new Date().toISOString() : null };
 }
 
 export async function getCuriusCached(request, env, ctx) {
-  if ((await isOwnerBust(request, env)) && env.RN_KV) {
-    // drop the value itself, since the persistent key is what a rebuild is gated on.
-    await deleteSWRKV(env, CURIUS_CACHE_KEY);
-  }
-  // no cached value at all — true first run or right after a bust — builds inline.
+  // no cached value at all (the true first run) builds inline.
   // non-empty guard: a transient Curius failure must not blank a good stale list.
   //
   // cacheTtl 900, beside rn's 1800 and dyno's 300: it adds 15 minutes to a list
   // that already refreshes every 6 hours, so 4% on its own window. It has to
   // clear 300 to do anything, because handleReadingList sits behind cachedRender
   // at max-age=300 and this read only runs on an edge miss. The
-  // bust is unaffected for whoever runs it: ?bust= deletes both keys and rebuilds
-  // inline in the same request, and evicts that colo's edge entry too.
+  // bust is unaffected for whoever runs it: ?bust= rebuilds inline in the same
+  // request, and overwrites that colo's edge entry too.
   return swrKV(env, ctx, CURIUS_CACHE_KEY, CURIUS_TTL, () => buildCuriusPayload(env), {
     cacheTtl: 900,
+    bust: await isOwnerBust(request, env),
     isValid: (p) => p && Array.isArray(p.items),
     shouldStore: (p) => p && Array.isArray(p.items) && p.items.length > 0,
   });
@@ -140,7 +138,7 @@ const PENDING_MODEL = {
 // nothing stale to fall back on, and it gets a minute rather than five.
 async function readReadingList(request, env, ctx): Promise<{ response: Response; ok: boolean }> {
   const [payload, hn] = await Promise.all([
-    getCuriusCached(request, env, ctx).catch(() => ({ items: [], fetchedAt: new Date().toISOString() })),
+    getCuriusCached(request, env, ctx).catch(() => ({ items: [], fetchedAt: null })),
     // Promise.resolve, because with no store bound the ternary is a bare null
     // and `.then` on it threw.
     Promise.resolve(env?.RN_KV ? env.RN_KV.get(HN_MAP_KEY, { type: "json", cacheTtl: 900 }) : null).then(readHnMap, () => ({})),
@@ -151,8 +149,8 @@ async function readReadingList(request, env, ctx): Promise<{ response: Response;
 
 // The owner's force-refresh, on the island now because the page is a static file
 // and cannot take a query (around.ts's refreshAroundSnapshot is the same shape).
-// A valid ?bust=SECRET makes getCuriusCached drop the KV payload and re-crawl
-// inline, and the fresh fragment OVERWRITES this colo's cached copy, awaited, so
+// A valid ?bust=SECRET makes getCuriusCached re-crawl inline and replace the KV
+// payload if the crawl found links, and the fresh fragment OVERWRITES this colo's cached copy, awaited, so
 // the owner's own next load reads the new list. Anything else is null.
 export async function refreshReadingList(request, env, ctx, url = new URL(request.url)) {
   if (!(await isOwnerBust(request, env))) return null;

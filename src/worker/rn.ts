@@ -1,7 +1,7 @@
 import { signedFetch } from "./lib/botauth.ts";
 import { SUBREQUEST_CAP_FREE, createBudget, recordBudget } from "./lib/budget.ts";
 import type { Budget } from "./lib/budget.ts";
-import { deleteSWRKV, swrKV } from "./lib/cache.ts";
+import { swrKV } from "./lib/cache.ts";
 import { lunaPage } from "./lib/chrome.ts";
 import { mapWithConcurrency } from "./lib/crawl.ts";
 import { EMPTY, html, joinHtml, unsafeHtml } from "./lib/html.ts";
@@ -551,20 +551,15 @@ async function loadRnTracksInner(request, env, ctx, s) {
   }
   s.setAttribute("rn.playlist_id", playlistId);
 
-  const cacheKey = `tracks:${playlistId}`;
-
-  // optional bust: drop the value, whose metadata carries the freshness stamp.
-  if (await isOwnerBust(request, env)) {
-    s.setAttribute("rn.busted", true);
-    await span("rn.tracks.bust", () => deleteSWRKV(env, cacheKey));
-  }
+  const bust = await isOwnerBust(request, env);
+  if (bust) s.setAttribute("rn.busted", true);
 
   // SWR (same shape as the photo manifest): stale serves instantly, a lapsed
   // stamp refreshes in the background. only a true cold start (or a bust)
   // pays the 3-tier Spotify scrape inline.
   let payload;
   try {
-    payload = await span("rn.tracks.swr", () => getTracksSWR(env, ctx, playlistId, { buildOnMiss: true }));
+    payload = await span("rn.tracks.swr", () => getTracksSWR(env, ctx, playlistId, { buildOnMiss: true, bust }));
   } catch (e) {
     // the reason is otherwise swallowed entirely — the 502 body says only
     // "scrape failed", and this catch is the last place the actual error exists.
@@ -792,15 +787,16 @@ function fmtDuration(ms) {
 // write time the freshness window is measured from. lapsed stamp, so serve
 // stale now and rescrape on ctx.waitUntil. used by /rn/tracks, /rn.md, the
 // terminal and the MCP tools, so whichever gets hit keeps the payload warm.
-export async function getTracksSWR(env, ctx, pid, opts: { buildOnMiss?: boolean } = {}) {
+export async function getTracksSWR(env, ctx, pid, opts: { buildOnMiss?: boolean; bust?: boolean } = {}) {
   // cacheTtl 1800: this is the homepage's slowest TTFB-gating read (204ms cold on
   // 2026-07-27), and the key is write-rarely by construction. A playlist swap
   // mints a whole new `tracks:<pid>` key, so a rollover never waits on this one
   // going stale. The half hour is only spendable because the one manual bust
-  // (/rn/tracks?bust=) is a convenience: it clears the colo that served it right
+  // (/rn/tracks?bust=) is a convenience: it refreshes the colo that served it right
   // away, and every other colo catches up as its own cacheTtl lapses.
   return swrKV(env, ctx, `tracks:${pid}`, RN_TRACKS_TTL, () => scrapePlaylistTracks(pid, env, ctx), {
     cacheTtl: 1800,
+    bust: opts.bust === true,
     buildOnMiss: opts.buildOnMiss === true,
     isValid: (p) => p && Array.isArray(p.tracks),
     shouldStore: (p) => p && Array.isArray(p.tracks) && p.tracks.length > 0,

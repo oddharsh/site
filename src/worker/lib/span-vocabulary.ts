@@ -51,7 +51,6 @@ export type SpanName =
   // The three-tier Spotify scrape and the cover-enrichment cron.
   | "rn.tracks.swr"
   | "rn.tracks.load"
-  | "rn.tracks.bust"
   | "rn.tracks.playlist_id"
   | "rn.scrape.playlist"
   | "rn.scrape.meta"

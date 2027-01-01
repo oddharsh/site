@@ -112,3 +112,10 @@ test("the owner's bust refuses a wrong or unconfigured secret", async () => {
     "no secret configured means no bust",
   );
 });
+
+test("a read that got no links claims no sync date", async () => {
+  await withColdCache(async () => {
+    const res = await handleReadingList(new Request("https://aadhar.sh" + LIST_URL), NO_BINDINGS, { waitUntil() {} });
+    assert.doesNotMatch(await res.text(), /last synced/);
+  });
+});
