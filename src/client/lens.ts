@@ -1796,22 +1796,17 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   selectPane(view, lens, false);
 
   window.addEventListener("popstate", () => {
-    var state = readUrlState();
-    view = state.view;
-    lens = state.lens;
-    counterfactuals = state.counterfactuals;
-    // head-to-head first: a vs URL re-runs the comparison; leaving one restores
-    // the single-scan chrome before the normal view/lens handling below.
+    const state = readUrlState();
+    // head-to-head first: a vs URL re-runs the comparison, and says nothing about
+    // the single-scan view it hides.
     if (state.url && state.vs) {
       runVs(state.url, state.vs, false);
       return;
     }
     if (vsMode) exitVs(false);
-    if (state.url && state.url !== (activeScan?.url || data?.url || data?.finalUrl)) {
-      run(state.url);
-      return;
-    }
-    if (!state.url && (data || activeScan)) {
+    counterfactuals = state.counterfactuals;
+    const isNewUrl = state.url !== (activeScan?.url || data?.url || data?.finalUrl || "");
+    if (isNewUrl) {
       urlInput.value = "";
       data = null;
       clearScanResults();
@@ -1821,7 +1816,8 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
         '<div class="lx-empty">Paste any URL above.<span>You get the page a person sees, the raw file a machine gets instead, and what that difference costs.</span></div>';
       statusBar.innerHTML = "<span>Idle. Nothing is fetched until you ask, and then just once, server-side, with no logging.</span>";
     }
-    selectPane(view, lens, false);
+    selectPane(state.view, state.lens, false);
+    if (isNewUrl && state.url) run(state.url);
   });
 
   // deep link: /lens?url=… autoruns. Speculation safety: an autorun fires a

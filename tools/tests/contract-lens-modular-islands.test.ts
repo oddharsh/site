@@ -304,6 +304,32 @@ test("a failed island import stops re-requesting until the visitor picks a view 
   assert.match(lift("selectPane"), /^ {4}retryFailedIslands\(\);$/m, "picking a view or tab retries");
 });
 
+test("Back to another scan picks its view and tab before it scans, and keeps its switches", () => {
+  const handler = readFileSync("./src/client/lens.ts", "utf8").match(/^ {2}window\.addEventListener\("popstate"[\s\S]*?^ {2}\}\);$/m)?.[0];
+  assert.ok(handler, "the Back handler is where this test reads it");
+  const goBack = (state: object, vsMode = false) =>
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
+    new Function(
+      "state",
+      "vsMode",
+      browserJavaScript(
+        `var calls = [], activeScan = null, counterfactuals = {}, data = { url: "https://b.test/" };
+         var window = { addEventListener: (type, listener) => listener() }, urlInput = {}, humanBody = {}, statusBar = {};
+         var readUrlState = () => state, clearScanResults = () => calls.push(["clear"]), exitVs = () => calls.push(["exitVs"]);
+         var selectPane = (view, lens, write) => calls.push(["selectPane", view, lens, write]);
+         var run = (url) => calls.push(["run", url, data, counterfactuals]), runVs = (...args) => calls.push(["runVs", ...args]);
+         ${handler}`,
+        "back.ts",
+      ) + "; return calls;",
+    )(state, vsMode);
+
+  const terms = { url: "https://a.test/", vs: "", view: "machine", lens: "terms", counterfactuals: { markdown: true } };
+  assert.deepEqual(goBack(terms), [["clear"], ["selectPane", "machine", "terms", false], ["run", "https://a.test/", null, { markdown: true }]]);
+  assert.deepEqual(goBack({ ...terms, url: "https://b.test/" }), [["selectPane", "machine", "terms", false]], "the scan on screen stays");
+  assert.deepEqual(goBack({ ...terms, url: "" }, true), [["exitVs"], ["clear"], ["selectPane", "machine", "terms", false]], "a bare /lens scans nothing");
+  assert.deepEqual(goBack({ ...terms, vs: "https://c.test/" }), [["runVs", "https://a.test/", "https://c.test/", false]]);
+});
+
 test("a copy button copies its own text, says so, and gets its name back after a second press", async () => {
   const handler = readFileSync("./src/client/lens.ts", "utf8").match(/^ {2}function copyTextFor[\s\S]*?(?=^ {2}function lensReadiness)/m)?.[0];
   assert.ok(handler, "the copy handler is where this test reads it");
