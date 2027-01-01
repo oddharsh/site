@@ -18,8 +18,7 @@ const env = {
       }),
   },
 };
-const ctx = { waitUntil() {} };
-const run = (cmd) => handleRun(new Request(`https://aadhar.sh/run?cmd=${encodeURIComponent(cmd)}`), env, ctx);
+const run = (cmd) => handleRun(new Request(`https://aadhar.sh/run?cmd=${encodeURIComponent(cmd)}`), env);
 const opens = async (cmd) => {
   const r = await run(cmd);
   return r.status === 302 ? r.headers.get("location") : null;

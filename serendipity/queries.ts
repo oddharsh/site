@@ -65,7 +65,7 @@ export const withCompanies = (read: (c: CompanySource) => Promise<any>) => withT
 // The kind of work Clef read out of the bio (serendipity/roles.ts), which
 // rolePoints ranks by. Only the roster reads ask for it.
 const WITH_ROLES = { role: "ar.role AS clef_role", join: "LEFT JOIN attendee_roles ar ON ar.attendee_id = a.id" };
-export type RoleSource = typeof WITH_ROLES;
+type RoleSource = typeof WITH_ROLES;
 export const withRoles = (read: (r: RoleSource) => Promise<any>) => withTable("attendee_roles", WITH_ROLES, { role: "NULL AS clef_role", join: "" }, read);
 
 const contributors = `(SELECT GROUP_CONCAT(label, char(31)) FROM (

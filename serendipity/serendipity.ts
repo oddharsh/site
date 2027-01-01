@@ -30,14 +30,13 @@ import { handleSyncDescriptions, handleSync, readSyncHealth, syncHealthLine } fr
 import { MCP_TOOLS, mcpCallTool } from "./mcp-tools.ts";
 
 // Preserve the entry point used by the Worker, build tools and contract tests.
-export { ROLE_TIERS, roleTier, rolePoints, attendeeScore } from "./attendees.ts";
-export { type CompanySource, withCompanies, type RoleSource, withRoles } from "./queries.ts";
+export { rolePoints, attendeeScore } from "./attendees.ts";
+export { withCompanies, withRoles } from "./queries.ts";
 export { cookieJar, SERENDIPITY_SYNC_LIMITS, fetchEventGuests, mayPruneRoster, parseGuestSyncMark, staleGuestIds } from "./luma.ts";
 export { ATTENDEE_BIO_INDEX_DDL, tagEvents, extractCompanies, classifyRoles, enrichBatchLimit } from "./enrichment.ts";
 export { adminRefusal } from "./admin.ts";
 export {
   guestSweepBudget,
-  type EnrichFetch,
   dispatchEnrich,
   dispatchAiPass,
   selectCronGuestEvents,
@@ -874,7 +873,7 @@ async function handleCover(request, env, ctx) {
 // to be reported by a client author rather than by us.
 export const SERENDIPITY_MCP_SERVER_INFO = { name: "serendipity", title: "Serendipity", version: "2.0.0" };
 export const SERENDIPITY_MCP_CAPABILITIES = { tools: {} };
-export const SERENDIPITY_MCP_INSTRUCTIONS =
+const SERENDIPITY_MCP_INSTRUCTIONS =
   "Read-only access to the Serendipity event pool: community-curated events and who's going. Start with stats or list_events, drill in with get_event, find people with search_people, or match X handles with lookup_handles. Public data only.";
 
 const MCP = mcpServer({

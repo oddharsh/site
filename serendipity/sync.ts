@@ -110,7 +110,7 @@ export function guestSweepBudget(setCount, cap = SUBREQUEST_CAP_FREE) {
 // Declaring what this actually READS rather than `typeof fetch`: the full type
 // drags in `preconnect`, which no caller here implements and no test should
 // have to stub. The narrow shape is also the honest contract.
-export type EnrichFetch = (url: string, init?: any) => Promise<{ ok: boolean; status?: number; json: () => Promise<any> }>;
+type EnrichFetch = (url: string, init?: any) => Promise<{ ok: boolean; status?: number; json: () => Promise<any> }>;
 
 export async function dispatchEnrich(env, fetchImpl: EnrichFetch | null) {
   if (!env || !env.SYNC_SECRET) return { skipped: "no SYNC_SECRET" };
