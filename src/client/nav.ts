@@ -17,7 +17,7 @@
 // colors, 1px bevels, squared corners, instant motion. honesty: every entry resolves
 // to a real destination; nothing decorative pretends to be interactive.
 (() => {
-  var W = window as Window & typeof globalThis & { __axpNav?: boolean; webkitAudioContext?: typeof AudioContext };
+  var W = window as Window & typeof globalThis & { __axpNav?: boolean };
   if (W.__axpNav) return;
   W.__axpNav = true;
   var D = document;
@@ -69,129 +69,47 @@
   var IS_MAC = /Mac|iPhone|iPad|iPod/i.test((uaData && uaData.platform) || navigator.platform || navigator.userAgent || "");
   var KBD = IS_MAC ? "Cmd K" : "Ctrl K";
 
-  // Run destinations and profiles live in /nav-run.js, transferred only when
-  // someone opens the palette. Section artwork lives only in shell-data.ts;
-  // the compiler already projected it into each taskbar pin's sprite image.
-  var WRITING = null as any[] | null; // lazy: [{ label, path, hint, kind:'writing' }]
-  var photosPromise = null as Promise<any> | null,
-    writingPromise = null as Promise<any> | null;
-
-  function tag(kind, o) {
-    o.kind = kind;
-    return o;
+  // Runs `load` on the first call and hands every later caller the same promise.
+  // A failure is forgotten, so the next hover or click tries again.
+  function once<T>(load: () => Promise<T>): () => Promise<T> {
+    var promise: Promise<T> | null = null;
+    return () =>
+      (promise ||= load().catch((e: unknown) => {
+        promise = null;
+        throw e;
+      }));
   }
 
-  // pull the photo manifest (for /images/full/<file> paths) + alt captions (labels)
-  function loadPhotos() {
-    if (photosPromise) return photosPromise;
-    photosPromise = Promise.all([
-      fetch("/images/manifest.json")
-        .then((r) => {
-          return r.ok ? r.json() : null;
-        })
-        .catch(() => {
-          return null;
-        }),
-      fetch("/images/alt.json")
-        .then((r) => {
-          return r.ok ? r.json() : {};
-        })
-        .catch(() => {
-          return {};
-        }),
-    ]).then((res) => {
-      var man = res[0],
-        alt = res[1] || {};
-      var photos = ((man && man.photos) || []).map((p) => {
-        return tag("photo", {
-          label: p.stem,
-          path: "/images/full/" + encodeURI(p.full),
-          hint: alt[p.stem] || "full-resolution photo",
-          // the 400px AVIF tier the mobile grid already ships (~12KB), reused
-          // by the Run preview card. Absolute + content-hashed in the manifest.
-          thumb: p.thumb_small || p.thumb_avif || "",
-        });
-      });
-      return photos;
-    });
-    return photosPromise;
-  }
-
-  // writing posts (for /writing/<slug> entries) — same lazy pattern as photos
-  function loadWriting() {
-    if (writingPromise) return writingPromise;
-    writingPromise = fetch("/writing/posts.json")
-      .then((r) => {
-        return r.ok ? r.json() : [];
-      })
-      .catch(() => {
-        return [];
-      })
-      .then((posts) => {
-        WRITING = (posts || []).map((p) => {
-          return tag("writing", { label: p.title || p.slug, path: "/writing/" + p.slug, hint: p.date ? "note · " + p.date : "note" });
-        });
-        return WRITING;
-      });
-    return writingPromise;
-  }
-
-  // ── styles: /luna.css (the Bliss SVG + every shell rule moved there) ────────
-
-  // the shell's CSS lives in /luna.css now (readable, cacheable, present at
-  // parse time — see the shell-rewrite phase A). Pages link it at the end of
-  // <head>; this fallback only covers stale cached HTML from before the
-  // extraction, injecting the same <link> so the desktop still dresses itself.
-  // Guard matches BOTH the plain /luna.css and the build's hashed
-  // /a/luna.<hash>.css (substring "luna."), so a hashed page is never double-linked.
-  function ensureLunaCss() {
-    if (D.querySelector('link[href*="luna."]') || D.getElementById("axp-css")) return;
-    var l = D.createElement("link");
-    l.rel = "stylesheet";
-    l.href = "/luna.css";
-    (D.head || D.documentElement).appendChild(l);
-  }
+  // The writing posts, for Run's /writing/<slug> rows and the infotips' newest
+  // note. Everything else Run lists lives in /nav-run.js.
+  var loadWriting = once(() =>
+    fetch("/writing/posts.json")
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => [])
+      .then((posts) =>
+        (posts || []).map((p) => ({
+          kind: "writing",
+          label: p.title || p.slug,
+          path: "/writing/" + p.slug,
+          hint: p.date ? "note · " + p.date : "note",
+        })),
+      ),
+  );
 
   // ── interaction islands + shared state ───────────────────────────────────────
-  var runPromise = null as Promise<any> | null,
-    runApi: any = null;
-  // Shared readers back both the lazy tray island and the lazy infotips.
-  var sysData: any = null,
-    updData: any = null;
-  var trayPromise = null as Promise<any> | null,
+  var runApi: any = null,
     accZ = 40;
-
-  function el(html): HTMLElement {
-    var t = D.createElement("template");
-    t.innerHTML = html.trim();
-    var node = t.content.firstElementChild;
-    if (!(node instanceof HTMLElement)) throw new Error("Shell template must produce an element");
-    return node;
-  }
 
   // ── XP-flavored sound: synthesized via Web Audio in /nav-sound.js, loaded
   // lazily only once sound is enabled and a chime actually plays. Default OFF
   // so there is never surprise audio; the choice persists in localStorage.
   var AXP_SND = (() => {
-    var on = false,
-      mod: { play: (name: string) => void } | null = null,
-      loading: Promise<{ play: (name: string) => void } | null> | null = null;
+    var on = false;
+    var load = once(() => import("/nav-sound.js"));
     try {
       on = localStorage.getItem("axp-sound") === "on";
     } catch (e) {
       // Storage throws in private mode and when blocked; sound stays off.
-    }
-    function load() {
-      if (!loading) {
-        loading = import("/nav-sound.js").then(
-          (m) => (mod = m),
-          () => {
-            loading = null;
-            return null;
-          },
-        );
-      }
-      return loading;
     }
     return {
       on: () => on,
@@ -204,12 +122,12 @@
         }
       },
       play: (name) => {
-        if (!on) return;
-        if (mod) mod.play(name);
-        else
-          void load().then((m) => {
-            if (m && on) m.play(name);
-          });
+        // A failed load plays nothing, and the next sound tries again.
+        if (on)
+          load().then(
+            (m) => on && m.play(name),
+            () => {},
+          );
       },
     };
   })();
@@ -217,15 +135,15 @@
   function front(win) {
     win.style.zIndex = ++accZ;
   }
-  // luna.css's SAFE AREAS insets in px: sa-t, sa-r, sa-b, sa-l, and taskbar-h (the bar
+  // luna.css's SAFE AREAS in px: the inset at the top, and the taskbar's height (the bar
   // plus the home-indicator strip under it). They're registered as <length>, so the
   // computed value is resolved pixels; unregistered or absent reads 0, and the taskbar 30.
-  function inset(name) {
-    var v = parseFloat(getComputedStyle(D.documentElement).getPropertyValue("--" + name));
-    return v > 0 ? v : 0;
+  // The build renames both, so each is spelled whole (gotcha 86).
+  function insetTop() {
+    return parseFloat(getComputedStyle(D.documentElement).getPropertyValue("--sa-t")) || 0;
   }
   function taskbarH() {
-    return inset("taskbar-h") || 30;
+    return parseFloat(getComputedStyle(D.documentElement).getPropertyValue("--taskbar-h")) || 30;
   }
   function initRaise() {
     D.addEventListener(
@@ -262,35 +180,44 @@
     return stylePromises[name];
   }
 
-  function loadRun() {
-    if (!runPromise) {
-      runPromise = Promise.all([loadStyle("nav-run"), import("/nav-run.js")]).then((loaded) => {
-        var m = loaded[1];
-        runApi = m.createRun({
+  var loadRun = once(() =>
+    Promise.all([import("/nav-run.js"), loadStyle("nav-run")]).then(
+      ([m]) =>
+        (runApi = m.createRun({
           kbd: KBD,
           sound: AXP_SND,
-          loadPhotos: loadPhotos,
           loadWriting: loadWriting,
           front: front,
-          inset: inset,
+          insetTop: insetTop,
+          taskbarH: taskbarH,
           saver: runSaver,
           tips: () => {
             openTips(false).catch(() => {});
           },
-        });
-        return runApi;
-      });
-    }
-    return runPromise;
+        })),
+    ),
+  );
+  // Async so that a box that throws rejects too, and the caller goes to /run. A page
+  // can get the last release's nav-run.js while a deploy spreads or after a rollback.
+  // Once it has loaded, the box still opens inside the key event: Firefox gives
+  // Start its focus ring back on Esc only then (Firefox 159, measured 2026-12-26).
+  async function toggleRun(viaKeyboard) {
+    if (!runApi) (await loadRun()).open(viaKeyboard);
+    else if (runApi.isOpen()) runApi.close();
+    else runApi.open(viaKeyboard);
   }
-  function toggleRun(viaKeyboard) {
-    if (runApi) {
-      if (runApi.isOpen()) runApi.close();
-      else runApi.open(viaKeyboard);
-      return Promise.resolve();
-    }
-    return loadRun().then((api) => {
-      api.open(viaKeyboard);
+
+  // Goes to the control's own page when its box won't load. WebKit and Firefox
+  // also fail a pending import() when the visitor follows a link, and visiting the
+  // fallback then would replace the page they chose (measured 2026-12-26). A
+  // #hash link or pushState stays on this page, so the fallback still applies.
+  function orVisit(href: string, opening: Promise<unknown>) {
+    var leaving = false;
+    window.navigation?.addEventListener?.("navigate", (e) => {
+      if (!e.destination.sameDocument) leaving = true;
+    });
+    opening.catch(() => {
+      if (!leaving) location.assign(href);
     });
   }
 
@@ -310,27 +237,21 @@
         e.preventDefault(); // the href is the JS-off floor; JS gets the palette
         // detail === 0 means the click came from the keyboard (Enter/Space on the
         // focused orb) rather than a pointer, so the ring is still wanted here.
-        toggleRun(e.detail === 0).catch(() => {
-          location.assign(startHref); // preserve the real /run fallback
-        });
+        orVisit(startHref, toggleRun(e.detail === 0));
       });
       // Warm the island on hover intent, the same signal the homepage tooltip
       // loader binds to. The dwell before a click covers the fetch, so the
-      // palette opens from memory instead of from the network. loadRun()
-      // memoizes and toggleRun() awaits the same promise, so the click path is
-      // unchanged and there is no captured event to replay. The catch resets it
-      // so a failed warm leaves the click free to retry rather than inheriting a
-      // permanently rejected promise. ⌘K deliberately gets nothing here: there
-      // is no hover on the keyboard path, and warming on modifier-keydown would
-      // fire for every ⌘R/⌘T/⌘C. Touch fires a synthetic pointerover while
-      // scrolling past the taskbar (gotcha 10), so only a real hover counts.
+      // palette opens from memory instead of from the network. toggleRun()
+      // awaits the same promise, so there is no captured event to replay, and
+      // once() forgets a failed warm, so the click tries again. ⌘K deliberately
+      // gets nothing here: there is no hover on the keyboard path, and warming on
+      // modifier-keydown would fire for every ⌘R/⌘T/⌘C. Touch fires a synthetic
+      // pointerover while scrolling past the taskbar (gotcha 10), so only a real
+      // hover counts.
       start.addEventListener(
         "pointerover",
         (e) => {
-          if (e.pointerType !== "touch")
-            loadRun().catch(() => {
-              runPromise = null;
-            });
+          if (e.pointerType !== "touch") loadRun().catch(() => {});
         },
         { passive: true },
       );
@@ -357,7 +278,9 @@
       sndBtn.title = on ? "Sounds on (click to mute)" : "Sounds off (click to unmute)";
       sndBtn.setAttribute("aria-label", sndBtn.title);
       sndBtn.setAttribute("aria-pressed", String(!on));
-      if (sndImg && sndBase) sndImg.setAttribute("src", sndBase + (on ? "#tray-sound-on" : "#tray-sound-off"));
+      // "?on" gives the second picture its own address. Safari goes on drawing the
+      // old one when only an <img>'s #fragment changes (macOS 27.4 beta, 2026-12-26).
+      if (sndImg && sndBase) sndImg.setAttribute("src", sndBase + (on ? "?on#tray-sound-on" : "#tray-sound-off"));
     }
     if (sndBtn) {
       sndBtn.addEventListener("click", () => {
@@ -377,9 +300,7 @@
       ic.addEventListener("click", (e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return; // let the browser navigate
         e.preventDefault();
-        toggleTray(ic.getAttribute("data-kind"), ic).catch(() => {
-          location.assign(ic.href); // a failed island load falls back to the real page
-        });
+        orVisit(ic.href, toggleTray(ic.getAttribute("data-kind"), ic));
       });
       // same hover warm as the Start orb, for the same reason. Unlike /run these
       // icons keep their page prerenders: each balloon carries a "full page"
@@ -387,10 +308,7 @@
       ic.addEventListener(
         "pointerover",
         (e) => {
-          if (e.pointerType !== "touch")
-            loadTray().catch(() => {
-              trayPromise = null;
-            });
+          if (e.pointerType !== "touch") loadTray().catch(() => {});
         },
         { passive: true },
       );
@@ -521,40 +439,24 @@
 
   // Data is cached per page load. Keeping these readers in the core lets a tray
   // click and a later live infotip share one fetch without shipping render code.
-  function loadSys(cb) {
-    if (sysData) {
-      cb(sysData);
-      return;
-    }
-    fetch("/whoareyou.json", { headers: { accept: "application/json" } })
-      .then((r) => {
-        return r.ok ? r.json() : null;
-      })
-      .then((j) => {
-        if (j && j.groups) sysData = j;
-        cb(sysData);
-      })
-      .catch(() => {
-        cb(null);
-      });
+  // Only an answer carrying `key` is kept, so a failed read is tried again.
+  function cachedJson(url: string, key: string) {
+    var data: any = null;
+    return (cb) => {
+      if (data) return cb(data);
+      fetch(url, { headers: { accept: "application/json" } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (j && j[key]) data = j;
+          cb(data);
+        })
+        .catch(() => {
+          cb(null);
+        });
+    };
   }
-  function loadUpd(cb) {
-    if (updData) {
-      cb(updData);
-      return;
-    }
-    fetch("/updates.json", { headers: { accept: "application/json" } })
-      .then((r) => {
-        return r.ok ? r.json() : null;
-      })
-      .then((j) => {
-        if (j && j.items) updData = j;
-        cb(updData);
-      })
-      .catch(() => {
-        cb(null);
-      });
-  }
+  var loadSys = cachedJson("/whoareyou.json", "groups"),
+    loadUpd = cachedJson("/updates.json", "items");
   // Is there ANY ModelContext to register into? Bare truthiness only, on both
   // hosts: `document` is where the spec and Chrome 152+ put it, `navigator` is
   // the older shape and the one a polyfill or a readiness scanner shims into a
@@ -581,15 +483,11 @@
       },
     );
   }
-  function loadTray() {
-    if (!trayPromise) {
-      trayPromise = Promise.all([loadStyle("nav-tray"), import("/nav-tray.js")]).then((loaded) => {
-        var m = loaded[1];
-        return m.createTray({ sound: AXP_SND, loadSys: loadSys, loadUpd: loadUpd, loadWebmcp: loadWebmcp });
-      });
-    }
-    return trayPromise;
-  }
+  var loadTray = once(() =>
+    Promise.all([import("/nav-tray.js"), loadStyle("nav-tray")]).then(([m]) =>
+      m.createTray({ sound: AXP_SND, loadSys: loadSys, loadUpd: loadUpd, loadWebmcp: loadWebmcp }),
+    ),
+  );
   function toggleTray(kind, ic) {
     return loadTray().then((tray) => {
       tray.toggle(kind, ic);
@@ -609,7 +507,7 @@
   var saverLast = 0,
     saverTimer = 0,
     saverOn = false;
-  var saverPromise = null as Promise<any> | null;
+  var loadPipes = once(() => import("/nav-pipes.js"));
   function saverPoke() {
     saverLast = performance.now();
   }
@@ -635,26 +533,16 @@
   function runSaver() {
     if (saverOn) return;
     saverOn = true;
-    if (!saverPromise)
-      saverPromise = import("/nav-pipes.js").catch((e: unknown) => {
-        saverPromise = null;
-        throw e;
-      });
-    saverPromise
+    var onExit = () => {
+      saverOn = false;
+      saverPoke();
+      saverArm(SAVER_WAIT);
+    };
+    loadPipes()
       .then((m) => {
-        m.startPipes({
-          onExit: () => {
-            saverOn = false;
-            saverPoke();
-            saverArm(SAVER_WAIT);
-          },
-        });
+        m.startPipes({ onExit: onExit });
       })
-      .catch(() => {
-        saverOn = false;
-        saverPoke();
-        saverArm(SAVER_WAIT);
-      });
+      .catch(onExit);
   }
   function initSaver() {
     ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"].forEach((t) => {
@@ -676,19 +564,11 @@
   // stylesheet. Automation reports navigator.webdriver, so the OG card
   // captures and the perf probes never photograph a tip over the page.
   var TIPS_KEY = "axp-tips";
-  var tipsPromise = null as Promise<any> | null;
+  var loadTips = once(() =>
+    Promise.all([import("/nav-tips.js"), loadStyle("nav-tray")]).then(([m]) => m.createTips({ key: TIPS_KEY, kbd: KBD, sound: AXP_SND })),
+  );
   function openTips(auto) {
-    if (!tipsPromise) {
-      tipsPromise = Promise.all([loadStyle("nav-tray"), import("/nav-tips.js")])
-        .then((loaded) => {
-          return loaded[1].createTips({ key: TIPS_KEY, kbd: KBD, sound: AXP_SND });
-        })
-        .catch((e: unknown) => {
-          tipsPromise = null;
-          throw e;
-        });
-    }
-    return tipsPromise.then((tips) => {
+    return loadTips().then((tips) => {
       tips.open(auto);
     });
   }
@@ -720,9 +600,7 @@
   D.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && (e.key === "k" || e.key === "K")) {
       e.preventDefault();
-      toggleRun(true).catch(() => {
-        location.assign("/run");
-      });
+      orVisit("/run", toggleRun(true));
     }
   });
 
@@ -802,7 +680,7 @@
       topLayer = w.matches(":popover-open");
       // read the walls once per drag, not per pointermove: the top one clears the
       // status bar on a notched phone, the bottom one is the taskbar's real height.
-      ceil = 8 + inset("sa-t");
+      ceil = 8 + insetTop();
       bar = taskbarH();
       w.classList.add("axp-dragging");
       win = w;
@@ -820,34 +698,25 @@
     });
   }
 
-  // The custom scrollbar widget retired in the phase-C follow-ups: luna.css
-  // now styles the REAL scrollbar (::-webkit-scrollbar bevels + arrow buttons
-  // in Chromium/WebKit; scrollbar-color in Firefox — the truthful thin
-  // rendering). Styling any ::-webkit-scrollbar part also opts macOS out of
-  // overlay bars, so the 16px XP bar is persistent exactly like the widget was.
-  function initScrollbars() {
-    // native bars are pure CSS now; the one JS job left is the scroll memory.
-    // It has to watch the element that actually scrolls. Every page scrolls
-    // .window>.content except serendipity, whose .body holds a fixed sidebar
-    // and scrolls its inner .content (luna.css names the same exception for
-    // the scrollbar), so that one is asked for first. A selector list alone
-    // would not do: querySelector returns the first match in DOCUMENT order,
-    // which is the .body around it.
-    var main = D.querySelector("body > .window > .body > .content") || D.querySelector("body > .window > .content, body > .window > .body");
-    if (!main) {
-      var npw = D.querySelector("body > .np-window");
-      if (npw) main = npw.querySelector(".np-text");
-    }
-    if (main) rememberScroll(main);
-  }
-
   // The OS model scrolls .content internally, which browsers don't reliably
   // restore on reload (the no-store homepage re-renders; the geometry is JS-aware).
   // So persist scrollTop per-path in sessionStorage (per tab, survives reload,
   // clears on close) and restore it — but ONLY on a reload. Fresh navigations
   // start at top, and back/forward is left to the browser's bfcache. Cheap:
   // scrollend (or a throttle) to write, one read on boot.
-  function rememberScroll(sc) {
+  function initScrollMemory() {
+    // It has to watch the element that actually scrolls. Every page scrolls
+    // .window>.content except serendipity, whose .body holds a fixed sidebar
+    // and scrolls its inner .content (luna.css names the same exception for
+    // the scrollbar), so that one is asked for first. A selector list alone
+    // would not do: querySelector returns the first match in DOCUMENT order,
+    // which is the .body around it. A standalone note scrolls its textarea; the
+    // notes on /writing are popovers with no <main> of their own, and get none.
+    const sc =
+      D.querySelector("body > .window > .body > .content") ||
+      D.querySelector("body > .window > .content, body > .window > .body") ||
+      D.querySelector("main > .np-text");
+    if (!sc) return;
     var key = "axp-scroll:" + location.pathname;
     var save = () => {
       try {
@@ -955,7 +824,7 @@
     });
   }
 
-  // ── back/forward, close-to-home, and a real maximize, injected site-wide ──
+  // ── back/forward, close-to-home, and a real maximize, wired site-wide ──
   // History buttons call history.back()/forward() so every hop rides bfcache:
   // instant, no white flash (the homepage stays no-cache, never no-store, for
   // exactly this). Maximize toggles in-page state, so no navigation and no view
@@ -965,7 +834,7 @@
     if (!win) return;
     var bar = win.querySelector(":scope > .title-bar, :scope > .np-titlebar");
     if (!bar) return;
-    var home = (location.pathname.replace(/\/+$/, "") || "/") === "/";
+    var path = location.pathname.replace(/\/+$/, "");
 
     // The maximize state and the back/forward buttons are styled in luna.css, so
     // their rules are in place at first paint rather than when this runs. They
@@ -974,7 +843,7 @@
 
     // close -> aadhar.sh on every non-home page. initCloseBack still upgrades the
     // click to history.back() when you actually arrived from home (bfcache, no flash).
-    if (!home) {
+    if (path) {
       var closeA = bar.querySelector("a.close");
       if (closeA instanceof HTMLAnchorElement) {
         closeA.setAttribute("href", "/");
@@ -986,42 +855,21 @@
     // back / forward, at the head of the title bar (excluded from title-bar drag
     // because they're <button>, which initDrag already skips).
     //
-    // The pair SHIPS IN THE HTML now (gen-desktop-partial.ts HISTNAV_HTML, baked
+    // The pair ships in the HTML (gen-desktop-partial.ts HISTNAV_HTML, baked
     // into static pages by gen:shell and into Worker pages by lunaPage), and this
-    // only wires it. It used to be created here, and since boot() runs two frames
-    // after the static paint on purpose, every windowed page painted its caption,
-    // then slid it ~50px right (65 of 65 pages under bun run cls). Creating it is
-    // kept as the fallback for a renderer that has not baked it, so a missing bake
-    // costs a layout shift rather than the buttons.
-    //
-    // A window may opt out with data-no-histnav; the /terminal console was the one that
-    // did. Back and Forward are BROWSER controls: on a document window they
-    // read as the window's own chrome, but on a console they read as a terminal
-    // running inside Internet Explorer, which is the opposite of the illusion.
-    // Opting out here rather than by giving that window a different title-bar
-    // class keeps drag, resize, maximize and close-to-home, which a console
-    // window still wants — those are OS chrome, not browser chrome.
-    var hn = bar.querySelector(":scope > .axp-histnav");
-    if (!hn && !win.hasAttribute("data-no-histnav")) {
-      hn = el(
-        '<span class="axp-histnav"><button type="button" class="axp-back" aria-label="Back" title="Back"></button><button type="button" class="axp-fwd" aria-label="Forward" title="Forward"></button></span>',
-      );
-      bar.insertBefore(hn, bar.firstChild);
-    }
-    if (hn) {
-      var bBtn = hn.querySelector(".axp-back"),
-        fBtn = hn.querySelector(".axp-fwd");
-      if (!(bBtn instanceof HTMLButtonElement) || !(fBtn instanceof HTMLButtonElement)) return;
-      var backButton = bBtn,
-        forwardButton = fBtn;
+    // only wires it. nav.js used to create it here, and since boot() runs two
+    // frames after the static paint on purpose, every windowed page painted its
+    // caption, then slid it ~50px right (65 of 65 pages under bun run cls).
+    const backButton = bar.querySelector(".axp-histnav > .axp-back"),
+      forwardButton = bar.querySelector(".axp-histnav > .axp-fwd");
+    if (backButton instanceof HTMLButtonElement && forwardButton instanceof HTMLButtonElement) {
       // Back's PARENT fallback: with no history behind this page (a cold
       // arrival, a shared link), Back walks UP the path instead of sitting
       // blank — /lwe/vigenere goes to /lwe/, /garage/wire to /garage/,
       // /around to /. Real history always wins (it rides bfcache, ~0ms);
       // the fallback only fires when there is nothing to go back TO. On
       // the homepage there is no parent, so Back stays disabled there.
-      var parentPath = location.pathname.replace(/\/+$/, "").replace(/[^/]+$/, "") || "/";
-      var atRoot = (location.pathname.replace(/\/+$/, "") || "/") === "/";
+      var parentPath = path.replace(/[^/]+$/, "");
       // CAPABILITY, not presence. Kitesurf, Cloudflare's agent browser, ships a
       // `navigation` stub carrying entries() and currentEntry and nothing else:
       // no canGoBack, no addEventListener. So every `if (window.navigation)`
@@ -1039,7 +887,7 @@
       };
       backButton.addEventListener("click", () => {
         if (realBack()) history.back();
-        else if (!atRoot) location.href = parentPath;
+        else if (parentPath) location.href = parentPath;
       });
       forwardButton.addEventListener("click", () => {
         history.forward();
@@ -1047,8 +895,8 @@
       var sync = () => {
         if (!navApi) return; // no Navigation API -> leave both enabled
         var rb = navApi.canGoBack;
-        backButton.disabled = !rb && atRoot; // parent fallback keeps it live elsewhere
-        backButton.title = rb || atRoot ? "Back" : "Back to " + parentPath;
+        backButton.disabled = !rb && !parentPath; // parent fallback keeps it live elsewhere
+        backButton.title = rb || !parentPath ? "Back" : "Back to " + parentPath;
         backButton.setAttribute("aria-label", backButton.title);
         forwardButton.disabled = !navApi.canGoForward;
       };
@@ -1066,10 +914,8 @@
     // the click. The two .max left as spans (a /writing popover note, and cal
     // on its standalone host, where nav.js never loads) are the ones nothing
     // wires, so a span is skipped rather than dressed up as a button.
-    var maxBtn = bar.querySelector(".max");
-    if (maxBtn instanceof HTMLButtonElement && !maxBtn.dataset.axpWired) {
-      var maximizeButton = maxBtn;
-      maximizeButton.dataset.axpWired = "1";
+    const maximizeButton = bar.querySelector(".max");
+    if (maximizeButton instanceof HTMLButtonElement) {
       maximizeButton.setAttribute("aria-label", "Maximize");
       maximizeButton.title = "Maximize";
       maximizeButton.addEventListener("click", () => {
@@ -1204,9 +1050,8 @@
   // Tooltips render while the key may already be down, so the observer swaps
   // whatever appears mid-hold, and it only exists for the length of the hold.
   function initExact() {
-    var held = false,
-      showed = false,
-      mo = null as MutationObserver | null;
+    var showed = false,
+      mo = null as MutationObserver | null; // watching means Alt is held
     var swap = (root) => {
       var list = root.querySelectorAll ? root.querySelectorAll("data[value]") : [];
       for (var i = 0; i < list.length; i++) {
@@ -1219,11 +1064,10 @@
       }
     };
     var set = (on) => {
-      if (on === held) return;
-      held = on;
-      if (on) showed = false;
+      if (on === !!mo) return;
       D.documentElement.classList.toggle("exact", on);
-      if (on) {
+      if (!mo) {
+        showed = false;
         swap(D);
         mo = new MutationObserver((recs) => {
           recs.forEach((r) =>
@@ -1235,10 +1079,8 @@
         mo.observe(D.body, { childList: true, subtree: true });
         return;
       }
-      if (mo) {
-        mo.disconnect();
-        mo = null;
-      }
+      mo.disconnect();
+      mo = null;
       var list = D.querySelectorAll<HTMLElement>("data[data-shown]");
       for (var i = 0; i < list.length; i++) {
         var d = list[i];
@@ -1248,10 +1090,10 @@
     };
     D.addEventListener("keydown", (e) => {
       if (e.key === "Alt" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.shiftKey) set(true);
-      else if (held && e.key !== "Alt") set(false);
+      else if (e.key !== "Alt") set(false);
     });
     D.addEventListener("keyup", (e) => {
-      if (e.key !== "Alt" || !held) return;
+      if (e.key !== "Alt" || !mo) return;
       var swallow = showed;
       set(false);
       // Firefox on Windows raises its menu bar when a bare Alt comes back up.
@@ -1317,12 +1159,11 @@
   function boot() {
     var bar = D.getElementById("axp-taskbar");
     if (!bar || !D.getElementById("axp-desktop")) return;
-    ensureLunaCss();
     wireTaskbar(bar);
     initDrag();
     initRaise();
     initIconDrag();
-    initScrollbars();
+    initScrollMemory();
     initResize();
     initCloseBack();
     initWindowControls();
@@ -1409,8 +1250,7 @@
   if ("requestIdleCallback" in window) requestIdleCallback(bootWebmcp, { timeout: 2000 });
   else setTimeout(bootWebmcp, 1200);
 
-  if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", bootAfterStaticPaint);
-  else bootAfterStaticPaint();
-  if (D.readyState === "loading") D.addEventListener("DOMContentLoaded", initIslands);
-  else initIslands();
+  // nav.js is a module script, so the document is parsed by the time this runs.
+  bootAfterStaticPaint();
+  initIslands();
 })();

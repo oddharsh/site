@@ -8,10 +8,10 @@ export function createRun(options) {
   var D = document;
   var kbd = options.kbd;
   var sound = options.sound;
-  var loadPhotos = options.loadPhotos;
   var loadWriting = options.loadWriting;
   var front = options.front;
-  var inset = options.inset || (() => 0);
+  var insetTop = options.insetTop || (() => 0);
+  var taskbarH = options.taskbarH || (() => 30);
   var run, input, list, results: any[] = [], sel = -1, lastQuery: string | null = null, semantic: { q: string; items: any[] } = { q: "", items: [] }, searchTimer: ReturnType<typeof setTimeout> | undefined;
   var preview: HTMLElement | null = null, previewHoist: any = null, previewLoading = false;
   var PHOTOS = (null as any[] | null), WRITING = (null as any[] | null);
@@ -27,6 +27,20 @@ export function createRun(options) {
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c; }); }
   function tag(kind, o) { o.kind = kind; return o; }
 
+  // pull the photo manifest (for /images/full/<file> paths) + alt captions (labels)
+  var photosPromise: Promise<RunItem[]> | null = null;
+  function loadPhotos() {
+    var read = (url, none) => fetch(url).then((r) => (r.ok ? r.json() : none)).catch(() => none);
+    return (photosPromise ||= Promise.all([read("/images/manifest.json", {}), read("/images/alt.json", {})]).then(([man, alt]) =>
+      (man.photos || []).map((p) => tag("photo", {
+        label: p.stem,
+        path: "/images/full/" + encodeURI(p.full),
+        hint: alt[p.stem] || "full-resolution photo",
+        // the 400px AVIF tier the mobile grid already ships (~12KB), reused
+        // by the Run preview card. Absolute + content-hashed in the manifest.
+        thumb: p.thumb_small || p.thumb_avif || ""
+      }))));
+  }
 
   var PAGES: RunItem[] = [
     { label: "Home", path: "/", hint: "aadhar.sh" },
@@ -416,7 +430,7 @@ export function createRun(options) {
     var n = Object.keys(ACC_OPEN).length;
     var win = el('<div class="axp-acc"><div class="tb"><span class="ic" aria-hidden="true">' + a.icon + '</span><span class="t">' + a.label + '</span><button type="button" class="x" title="Close" aria-label="Close">✕</button></div><div class="bd"></div></div>');
     win.style.left = Math.max(8, Math.min(innerWidth - 200, 86 + n * 24)) + "px";
-    win.style.top = Math.max(8, 64 + inset("sa-t") + n * 24) + "px";
+    win.style.top = Math.max(8, 64 + insetTop() + n * 24) + "px";
     D.body.appendChild(win);
     var bdFound = win.querySelector<HTMLElement & { _iv?: ReturnType<typeof setTimeout> }>(".bd");
     if (!bdFound) throw new Error("Accessory window is missing its body");
@@ -464,7 +478,7 @@ export function createRun(options) {
       if (e.target instanceof Element && e.target.closest(".x")) return;
       accFront(win);
       var r = win.getBoundingClientRect(), sx = e.clientX, sy = e.clientY, ox = r.left, oy = r.top;
-      var nx = ox, ny = oy, top = inset("sa-t"), floor = innerHeight - 36 - inset("sa-b");
+      var nx = ox, ny = oy, top = insetTop(), floor = innerHeight - 6 - taskbarH();
       try { tb.setPointerCapture(e.pointerId); } catch (er) { /* Capture throws if the pointer lifted before this ran; the drag works without it. */ }
       win.classList.add("axp-dragging");   // earn-it: will-change on for the gesture, off on drop
       function mv(ev) {
@@ -518,7 +532,7 @@ export function createRun(options) {
   function openRun(viaKeyboard) {
     if (!run) buildRun();
     if (run.open) return;
-    if (!PHOTOS) loadPhotos().then((items) => { PHOTOS = items; if (run.open) render(); });
+    if (!PHOTOS) void loadPhotos().then((items) => { PHOTOS = items; if (run.open) render(); });
     if (!WRITING) loadWriting().then((items) => { WRITING = items; if (run.open) render(); });
     // the hover engine is fetched on the FIRST Run open, never on page load:
     // a visitor who never opens the palette never pays for it.

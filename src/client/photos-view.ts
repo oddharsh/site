@@ -9,7 +9,7 @@
 // dismiss, Esc and a second press on View closing it are all the platform's.
 // The keyboard model is ours, as in notepad.js: arrow keys, Home/End and
 // typeahead inside the menu, and focus back on View before the menu hides
-// (nav-tray.js says why the order matters).
+// (hoist.js's focusin listener says why the order matters).
 //
 // The views fetch what they show on first use and never before: manifest.json
 // for each photo's size, exif.json for the camera fields, and

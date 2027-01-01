@@ -126,8 +126,8 @@ test("the idle Lens shell defers its full client without losing the first action
   assert.match(boot, /form\.requestSubmit\(submitter \|\| undefined\)/, "the first form action must be replayed with its original submitter");
 
   // The capture click handler calls stopImmediatePropagation, so its ROOT decides
-  // which buttons wait on a module they may not need. nav.js injects Back and
-  // Forward into every window title bar, outside .content, so a document-level
+  // which buttons wait on a module they may not need. Back and Forward ship in
+  // every window's title bar, outside .content, so a document-level
   // binding made the shell's own chrome pay for the Lens client. Assert the
   // negative too: the four listeners moving back to `document` is the exact
   // regression, and only the positive match would still pass if both existed.
