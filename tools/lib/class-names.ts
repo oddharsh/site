@@ -49,7 +49,7 @@ const fnv1a = (text: string): number => {
 // Classes the build's own later steps and perf tools look for in finished
 // pages, by their authored names. The census reads only what ships, so it
 // can't see these readers; they keep their names.
-//   fold                 critical-css.ts (the first fold holds first paint), parser-pause.ts
+//   fold                 critical-css.ts (the first fold holds first paint)
 //   window np-window max check-agent.ts (finds the window and its maximize button)
 //   content              lib/browser-readings.ts (measures the content box's overflow)
 // A reader inside build.ts itself looks the served name up instead (servedClass).

@@ -128,7 +128,7 @@
       Hover over any card to magnify compression artifacts with the loupe.
       <code>b/px</code> means bytes per pixel, the size metric that scales across dimensions.</p>
     <div class="enc-grid">
-        <figure class="enc-card"><img src="/garage/enc/c-png.png?v=2" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>PNG</b> lossless<span class="enc-sz"><data value="183,013 bytes">178.7 KB</data></span><span class="enc-bpp">1.72 b/px</span></figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/c-png.png?v=3" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>PNG</b> lossless<span class="enc-sz"><data value="165,427 bytes">161.5 KB</data></span><span class="enc-bpp">1.55 b/px</span></figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/c-sips82.jpg?v=2" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>JPG·sips</b> q82 · 4:2:0<span class="enc-sz"><data value="32,473 bytes">31.7 KB</data></span><span class="enc-bpp">0.31 b/px</span></figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/c-zc62.jpg?v=3" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>JPG·zenc</b> q62 · 4:2:0<span class="enc-sz"><data value="9,978 bytes">9.7 KB</data></span><span class="enc-bpp">0.09 b/px</span></figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/c-zc84.jpg?v=3" alt="" width="400" height="266" loading="lazy" decoding="async"><figcaption><b>JPG·zenc</b> q84 · 4:2:0 · <b>shipped</b><span class="enc-sz"><data value="16,234 bytes">15.9 KB</data></span><span class="enc-bpp">0.15 b/px</span></figcaption></figure>
@@ -221,13 +221,13 @@
 
     <h2>Grayscale: 4:0:0 luma only</h2>
     <p class="note">This black-and-white Leica frame (400&times;267px) carries no color data in its 2 chroma planes.
-      Encoding as AVIF <b>4:0:0</b> (luma only) prevents any faint color cast, though it trims only 98 bytes over 4:2:0 (10,880 to 10,782) because those planes were already empty.
+      Encoding as AVIF <b>4:0:0</b> (luma only) prevents any faint color cast, though it trims only 98 bytes over 4:2:0 (5,433 to 5,335) because those planes were already empty.
       The pipeline checks <code>sips -g space</code> for <code>Gray</code> and switches to <code>--yuv 400</code> for accurate grayscale output.</p>
     <div class="enc-grid">
-        <figure class="enc-card"><img src="/garage/enc/g-png.png" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>PNG</b> lossless<span class="enc-sz"><data value="52,273 bytes">51.0 KB</data></span><span class="enc-bpp">0.49 b/px</span></figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/g-png.png?v=2" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>PNG</b> lossless<span class="enc-sz"><data value="46,900 bytes">45.8 KB</data></span><span class="enc-bpp">0.44 b/px</span></figcaption></figure>
         <figure class="enc-card"><img src="/garage/enc/g-zc82.jpg" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>JPG·zenc</b> q84<span class="enc-sz"><data value="9,490 bytes">9.3 KB</data></span><span class="enc-bpp">0.09 b/px</span></figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/g-av63-420.avif" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>AVIF</b> q63 · 4:2:0<span class="enc-sz"><data value="10,880 bytes">10.6 KB</data></span><span class="enc-bpp">0.10 b/px</span></figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/g-av63-400.avif" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>AVIF</b> q63 · 4:0:0<span class="enc-sz"><data value="10,782 bytes">10.5 KB</data></span><span class="enc-bpp">0.10 b/px</span></figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/g-av63-420.avif?v=2" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>AVIF</b> q63 · 4:2:0<span class="enc-sz"><data value="5,433 bytes">5.3 KB</data></span><span class="enc-bpp">0.05 b/px</span></figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/g-av63-400.avif?v=2" alt="" width="400" height="267" loading="lazy" decoding="async"><figcaption><b>AVIF</b> q63 · 4:0:0<span class="enc-sz"><data value="5,335 bytes">5.2 KB</data></span><span class="enc-bpp">0.05 b/px</span></figcaption></figure>
     </div>
 
     <h2>Resolution and byte scaling</h2>
@@ -492,18 +492,18 @@
       Below are 2 crops of <code>XT509890</code> (160px each) at full resolution: the HIF reference, then each R2 file, with its error map amplified 32&times; underneath.
       Hover over any crop to inspect it with the loupe.</p>
     <div class="enc-grid jx-grid">
-        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-hif.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>HIF</b> the reference</figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-from-jpeg.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the JPEG</b> until 10-16<span class="enc-sz">17.6 MB</span></figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-from-hif.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the HIF</b> now<span class="enc-sz">16.0 MB</span></figcaption></figure>
-        <figure class="enc-card jx-err"><img src="/garage/enc/jx-scaffold-from-jpeg-err.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-from-hif-err.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-hif.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>HIF</b> the reference</figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-from-jpeg.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the JPEG</b> until 10-16<span class="enc-sz">17.6 MB</span></figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-from-hif.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the HIF</b> now<span class="enc-sz">16.0 MB</span></figcaption></figure>
+        <figure class="enc-card jx-err"><img src="/garage/enc/jx-scaffold-from-jpeg-err.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-scaffold-from-hif-err.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
     </div>
     <div class="enc-grid jx-grid">
-        <figure class="enc-card"><img src="/garage/enc/jx-paint-hif.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>HIF</b> the reference</figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/jx-paint-from-jpeg.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the JPEG</b> until 10-16<span class="enc-sz">17.6 MB</span></figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/jx-paint-from-hif.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the HIF</b> now<span class="enc-sz">16.0 MB</span></figcaption></figure>
-        <figure class="enc-card jx-err"><img src="/garage/enc/jx-paint-from-jpeg-err.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
-        <figure class="enc-card"><img src="/garage/enc/jx-paint-from-hif-err.png" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-paint-hif.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>HIF</b> the reference</figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-paint-from-jpeg.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the JPEG</b> until 10-16<span class="enc-sz">17.6 MB</span></figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-paint-from-hif.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>from the HIF</b> now<span class="enc-sz">16.0 MB</span></figcaption></figure>
+        <figure class="enc-card jx-err"><img src="/garage/enc/jx-paint-from-jpeg-err.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
+        <figure class="enc-card"><img src="/garage/enc/jx-paint-from-hif-err.webp" alt="" width="160" height="160" loading="lazy" decoding="async"><figcaption><b>error</b> &times;32</figcaption></figure>
     </div>
     <p class="note">On the scaffold crop, both files miss along the same color edges on each bar.
       On the yellow paint crop, the HIF encode shifts about the same red and green as the repack, while shifting more blue (2.10 steps RMS against 0.65).
@@ -675,11 +675,11 @@
         {
           "t": "Accuracy: removing the 2 chroma planes makes a faint color cast impossible.",
           "ok": true,
-          "why": "File size moves by 98 bytes between 4:2:0 (10.6 KB) and 4:0:0 (10.5 KB) because empty chroma planes compress to almost 0 bytes. It ships to prevent color casts."
+          "why": "File size moves by 98 bytes between 4:2:0 (5.3 KB) and 4:0:0 (5.2 KB) because empty chroma planes compress to almost 0 bytes. It ships to prevent color casts."
         },
         {
           "t": "Dropping 2 of the image's 3 color planes cuts the compressed AVIF file by about a third.",
-          "why": "The grayscale cards show 10.6 KB at 4:2:0 versus 10.5 KB at 4:0:0. Empty chroma planes already cost almost 0 bytes."
+          "why": "The grayscale cards show 5.3 KB at 4:2:0 versus 5.2 KB at 4:0:0. Empty chroma planes already cost almost 0 bytes."
         },
         {
           "t": "The encoder shifts the saved chroma bits into a visibly sharper luma channel.",

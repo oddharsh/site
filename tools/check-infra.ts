@@ -17,9 +17,9 @@
 //   dns   Public DoH plus live alias redirects. Proxied CNAME targets are
 //         flattened in public DNS and require a token with Zone Read and DNS Read.
 //   repo  no secrets.  GitHub repository rulesets, the branch half of the
-//                      release model. Public repo, public endpoint, so this
-//                      runs on every PR with no credential; GITHUB_TOKEN buys
-//                      rate-limit headroom alone.
+//                      release model. Public repo, public endpoint;
+//                      GITHUB_TOKEN buys rate-limit headroom, and one that can
+//                      edit the ruleset shows its bypass actors.
 //   edge  no secrets.  Zone settings that are load-bearing for something this
 //                      repo does, read as observed responses from production
 //                      rather than as dashboard toggles. A response needs no
@@ -27,7 +27,9 @@
 //                      overrides it for one path.
 //   api   needs a token. CLOUDFLARE_API_TOKEN, read-only scopes. Resources the
 //                      bindings point at, plus the Worker inventory. Skipped
-//                      when the token is absent, so CI stays secret-free.
+//                      when the token is absent.
+//
+// Run by hand from a workstation since 2026-09-28 (#1001), when it left CI.
 //
 // The edge tier tests PRODUCTION, not the branch under review, so a failure
 // there is not caused by the PR that surfaced it. Its findings are prefixed to
@@ -47,7 +49,7 @@
 // tools/lib/infra-compare.ts and never fetch. The adapters (DNS, edge,
 // Cloudflare, GitHub) are tools/lib/infra-ports.ts and never judge. The store
 // that redacts and renders is tools/lib/infra-report.ts. What stays here is
-// what reads this tree or this machine: the three file-walking tree checks,
+// what reads this tree or this machine: the two tree checks that read .github,
 // the openssl probe, and the manifest read behind the production Markdown sweep.
 
 import { execFile } from "node:child_process";
@@ -56,9 +58,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
 import { promisify } from "node:util";
-import { asRecord, asText } from "../src/worker/lib/parse.ts";
+import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { siteConfig } from "./lib/site-config.ts";
-import { auditActionPins } from "./lib/action-pins.ts";
 import { agentSurfaces } from "./lib/agent-representation.ts";
 import {
   AGENT_SURFACE_FLOOR,
@@ -269,7 +270,9 @@ const exists = (rel) =>
 const fetchEdge = edgeFetcher();
 
 // The config half of the tree tier is compareTree; this gathers the two local
-// observations it wants and then runs the three checks that walk files.
+// observations it wants and then runs the two checks that read .github. The
+// third, that every action is pinned to a commit, is
+// contract-every-action-reference-under-github-is-pinned, which CI runs.
 async function checkTree(infra, wrangler, aux: Map<string, string>) {
   const presentConsumers = new Set<string>();
   for (const record of infra.dns) {
@@ -279,113 +282,6 @@ async function checkTree(infra, wrangler, aux: Map<string, string>) {
 
   await checkCodeqlWorkflow(infra.repository);
   await checkTriageDeclaration(infra.repository);
-  await checkActionPinning(infra.repository);
-}
-
-// Every action reference under .github is pinned to a commit, asserted from
-// COMMITTED SOURCE. No network, no credential, so this runs on every pull
-// request beside the DNS tier rather than degrading to a note like the two API
-// halves of the same declaration.
-//
-// WHY IT IS THE HALF WORTH HAVING. `sha_pinning_required` is the same rule
-// enforced by GitHub, and it rejects at RUN time: the workflow starts, the step
-// fails, and you find out from a red check on a branch. This fails at REVIEW
-// time, in the diff that introduced the tag. It also holds while the setting is
-// off, which it is today, so the declaration above can run ahead of reality
-// without leaving the repo unguarded in the meantime.
-//
-// THE SCAN LIVES IN tools/lib/action-pins.ts AND FAILS CLOSED, which is the
-// repair for three shapes that walked past the first version of this check and
-// were each reported as "all 32 third-party action references are
-// commit-pinned": a flow-style step (`- {name: x, uses: attacker/evil@main}`),
-// a plain scalar on the line after `uses:`, and a nested or out-of-tree
-// composite reached through a local `./` ref the walk never opened. A reference
-// this scanner cannot read is now an ERROR naming the file, the line and the
-// text it could not classify.
-//
-// LOCAL `./` REFERENCES ARE RESOLVED RATHER THAN EXEMPTED, and the old
-// exemption is the lesson worth keeping. "A path reference has no upstream
-// owner" is true and is not the question: the file it points AT is a place a tag
-// can hide, at any depth and outside .github entirely, since GitHub resolves a
-// local ref against the repository root. A target that cannot be found fails.
-//
-// FLOOR, and what it is FOR is narrower than it looks. It catches a scan that
-// stopped matching, which is a real failure this repo has shipped: a pattern
-// that matches nothing reports a clean pass, and a control proved this one goes
-// to 0 of 24 when the matcher breaks. It CANNOT catch an evasion, because a
-// hidden unpinned ref moves the count by zero or one. Coverage is held by
-// failing closed above and by the contract test's fixtures, never by this
-// number.
-async function checkActionPinning(repo) {
-  const want = repo?.actions_permissions;
-  if (!want) return;
-  const before = hard.length;
-
-  // .github/workflows is a PRECONDITION and .github/actions is not. GitHub
-  // reads workflows at one level and requires none of them to be composites, so
-  // an absent actions directory is a repository with no composite actions
-  // rather than a walk that failed. Hard-failing on it (ENOENT from readdir)
-  // made a required check depend on a directory this repo happens to carry.
-  const io = {
-    read: (rel: string) =>
-      readFile(join(ROOT, rel), "utf8").then(
-        (s) => s,
-        () => null,
-      ),
-    async list(dir: string): Promise<string[]> {
-      const out: string[] = [];
-      let entries;
-      try {
-        entries = await readdir(join(ROOT, dir), { withFileTypes: true });
-      } catch {
-        return out;
-      }
-      for (const e of entries) {
-        if (e.isDirectory()) out.push(...(await io.list(`${dir}/${e.name}`)));
-        else if (e.isFile()) out.push(`${dir}/${e.name}`);
-      }
-      return out;
-    },
-  };
-
-  const audit = await auditActionPins(io);
-
-  if (!audit.files.some((f) => f.startsWith(".github/workflows/"))) {
-    fail(".github/workflows holds no .yml file, so this scan read nothing. Either every workflow is gone or the walk is broken, and both are worth a red line");
-    return;
-  }
-
-  // One sentence per CLASS, because the three findings want different fixes and
-  // a single template said "not pinned to a 40-character commit" about a local
-  // ref whose target was simply missing.
-  const TAIL =
-    "A tag is a mutable pointer owned by somebody else, so an unpinned ref grants that repository arbitrary code execution in CI with no diff here when they repoint it";
-  for (const p of audit.problems) {
-    const at = p.line ? `${p.file}:${p.line}` : p.file;
-    const why = p.why ? ` ${p.why[0].toUpperCase()}${p.why.slice(1).replace(/\.?$/, ".")}` : "";
-    if (p.kind === "local-missing") {
-      fail(
-        `${at} uses the local action \`${p.ref}\`, which resolves to nothing.${why} A local ref is followed and scanned here rather than exempted, because "it has no upstream owner" is true of the reference and false of the file it points at`,
-      );
-    } else if (p.kind === "unreadable") {
-      fail(
-        `${at} carries a \`uses:\` this scan could not classify${p.ref === null ? "" : `, \`${p.ref}\``}.${why} An unreadable reference FAILS rather than passing: a shape nobody recognised is how three unpinned actions got reported as a clean pass`,
-      );
-    } else {
-      fail(`${at} uses \`${p.ref}\`, which is not pinned to a 40-character commit.${why} ${TAIL}. Pin the commit and keep the version as a trailing comment`);
-    }
-  }
-
-  if (audit.remote < want.pinned_action_refs) {
-    fail(
-      `only ${audit.remote} third-party action reference(s) found across ${audit.files.length} file(s) under .github, expected at least ${want.pinned_action_refs}. This floor catches a scan that stopped matching, which reports a clean pass rather than an error; it cannot catch a hidden ref, and failing closed on an unreadable one is what covers that`,
-    );
-  }
-
-  if (hard.length > before) return;
-  pass(
-    `all ${audit.remote} third-party action reference(s) across ${audit.files.length} file(s) under .github are commit-pinned (${audit.paths.size} path(s) from ${audit.repos.size} repositor${audit.repos.size === 1 ? "y" : "ies"}, plus ${audit.local} local \`./\` ref(s), every one resolved and scanned)`,
-  );
 }
 
 // The triage declaration, asserted WITHOUT a network call. The live half (do
@@ -511,84 +407,31 @@ async function checkTriageDeclaration(repo) {
     );
   }
 
-  // Dependabot's own `labels:` lists, scanned the same way and for the opposite
-  // failure. It walks LINES rather than reaching for `Bun.YAML`, because the
-  // usage header above documents `node tools/check-infra.ts` and a bun global
-  // would delete that invocation to save a dozen lines. A `labels:` key takes
-  // either a flow sequence on its own line or the indented `- item` list
-  // beneath it, and comments and blanks between items are skipped.
-  //
-  // Cross-checked against a real parser rather than trusted, 2026-08-27:
-  // `Bun.YAML.parse` read the same 5 ecosystems and the same 1 label out of
-  // this file that the walk below finds. Re-run that if the shape changes.
-  //
-  // The FLOOR is STRUCTURAL rather than an inventory of ecosystems. A file with
-  // no `labels:` key anywhere is a legitimate state (the defaults apply), so
-  // counting labels would floor at zero and prove nothing; counting
-  // `package-ecosystem:` items asserts the scanner still recognises this file's
-  // shape. `- package-ecosystem:` matches the LIST-ITEM form on purpose, since
-  // the header comment discusses `package-ecosystem: bun` in prose.
+  // Dependabot's own `labels:` lists, for the opposite failure.
   const dbPath = triage.dependabot;
-  let dependabot;
+  let dependabot: string;
   try {
     dependabot = await readFile(join(ROOT, dbPath), "utf8");
   } catch {
     fail(`infra.json declares repository.triage.dependabot but ${dbPath} is missing, so no dependency update PR is labelled or checked`);
     return;
   }
-
-  // One YAML scalar: an inline `# comment` is stripped, a quoted value is taken
-  // whole so a `#` inside it survives.
-  const scalar = (raw) => {
-    const s = raw.trim();
-    const quoted = /^(['"])(.*?)\1/.exec(s);
-    return quoted ? quoted[2] : s.replace(/\s+#.*$/, "").trim();
-  };
-
-  const dbLines = dependabot.split("\n");
-  let ecosystems = 0;
-  let dbLabels = 0;
-  for (let i = 0; i < dbLines.length; i++) {
-    if (/^\s*-\s*package-ecosystem:/.test(dbLines[i])) ecosystems++;
-    const head = /^(\s*)labels:\s*(\S.*|)$/.exec(dbLines[i]);
-    if (!head) continue;
-
-    const listed: { name: string; line: number }[] = [];
-    const flow = head[2].trim();
-    if (flow.startsWith("[")) {
-      for (const part of flow
-        .replace(/^\[/, "")
-        .replace(/\]\s*$/, "")
-        .split(",")) {
-        if (part.trim()) listed.push({ name: scalar(part), line: i + 1 });
-      }
-    } else {
-      for (let j = i + 1; j < dbLines.length; j++) {
-        if (/^\s*(#|$)/.test(dbLines[j])) continue;
-        const item = /^(\s*)-\s*(\S.*|[^\S\n\r\u2028\u2029])$/.exec(dbLines[j]);
-        if (!item || item[1].length <= head[1].length) break;
-        listed.push({ name: scalar(item[2]), line: j + 1 });
-      }
+  const updates = asList(asRecord(Bun.YAML.parse(dependabot))?.updates).map(asRecord);
+  if (!updates.length) fail(`${dbPath} lists no \`updates\`, so Dependabot opens nothing`);
+  const dbLabels = updates.flatMap((update) =>
+    asList(update?.labels).map((name) => ({ name: String(name), ecosystem: String(update?.["package-ecosystem"]) })),
+  );
+  for (const { name, ecosystem } of dbLabels) {
+    if (!names.has(name)) {
+      fail(
+        `${dbPath} asks Dependabot to label ${ecosystem} updates \`${name}\`, which infra.json does not declare. That key REPLACES Dependabot's default labels and an unknown name is dropped in silence, so the symptom is a pull request MISSING a label rather than an error`,
+      );
     }
-
-    for (const { name, line } of listed) {
-      dbLabels++;
-      if (!names.has(name)) {
-        fail(
-          `${dbPath} line ${line} asks Dependabot for \`${name}\`, which infra.json does not declare. That key REPLACES Dependabot's default labels and an unknown name is dropped in silence, so the symptom is a pull request MISSING a label rather than an error`,
-        );
-      }
-    }
-  }
-  if (ecosystems < triage.dependabot_ecosystems) {
-    fail(
-      `only ${ecosystems} \`package-ecosystem:\` entr${ecosystems === 1 ? "y" : "ies"} found in ${dbPath}, expected at least ${triage.dependabot_ecosystems}. A line scanner that stops matching this file finds zero labels and reports a clean pass, which is what this floor exists to catch`,
-    );
   }
 
   if (hard.length > before) return;
   pass(
-    `triage declaration is consistent: ${triage.labels.length} labels, all routed or attributed, ${inline} inline flag(s) and ${dbLabels} dependabot label(s) declared across ${ecosystems} ecosystem(s)${triage.workflow ? `, ${triage.workflow} reads the assignee from here` : ""}`,
+    `triage declaration is consistent: ${triage.labels.length} labels, all routed or attributed, ${inline} inline flag(s) and ${dbLabels.length} dependabot label(s) declared across ${updates.length} update block(s)${triage.workflow ? `, ${triage.workflow} reads the assignee from here` : ""}`,
   );
 }
 
@@ -638,13 +481,6 @@ async function checkCodeqlWorkflow(repo) {
     );
   }
 
-  // A floating tag on a security scanner is a supply-chain hole with write
-  // access to security-events. Every other `uses:` in this repo is pinned.
-  for (const [, ref] of text.matchAll(/uses:\s*(\S+)/g)) {
-    if (!/@[0-9a-f]{40}$/.test(ref))
-      fail(`${want.workflow} uses an unpinned action ${JSON.stringify(ref)}; pin it to a full commit SHA like every other workflow here`);
-  }
-
   if (want.query_suite === "default" && /^\s*queries:/m.test(text)) {
     fail(
       `${want.workflow} sets \`queries:\` while infra.json declares the ${JSON.stringify(want.query_suite)} suite; extended is a large cost change and both must move together`,
@@ -657,9 +493,7 @@ async function checkCodeqlWorkflow(repo) {
   }
 
   if (hard.length > before) return;
-  pass(
-    `${want.workflow} matches: ${got.length} analysis job(s) (${got.join(", ")}), ${want.query_suite} suite, ${want.threat_model} threat model, actions SHA-pinned`,
-  );
+  pass(`${want.workflow} matches: ${got.length} analysis job(s) (${got.join(", ")}), ${want.query_suite} suite, ${want.threat_model} threat model`);
 }
 
 async function checkApi(infra, wrangler, token: string) {
@@ -797,7 +631,6 @@ if (OFFLINE) {
   }
   report.add(
     compareEdge(infra.edge, await readEdge(infra.edge, { fetchEdge, probeEarlyData, probeTls, probeChain }), {
-      hostedRunner: Boolean(process.env.GITHUB_ACTIONS),
       now: new Date(),
     }),
   );

@@ -652,14 +652,3 @@ files = ["cal/test/**"]
 [lint.overrides.rules]
 "typescript/await-thenable" = "off"
 
-# The minifier fixtures are frozen bytes: tools/lib/upstream-watches.ts measures
-# oxc-minify's brotli output on exactly these files against SWC's 5,786 B, so an
-# edit would move the number it compares. They're also JavaScript, where the
-# `: unknown` this rule asks for can't be written. no-empty is off for the same
-# frozen bytes: their 3 empty catches are copies of src/client code that carries
-# the reason.
-[[lint.overrides]]
-files = ["tools/fixtures/minify-parity/**"]
-[lint.overrides.rules]
-"typescript/use-unknown-in-catch-callback-variable" = "off"
-"no-empty" = "off"

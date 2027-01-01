@@ -38,12 +38,14 @@ function fakeD1({
   failOn = null as string | null,
 }: Record<string, any> = {}) {
   const settings = new Map();
+  const places: unknown[] = [];
   const pools = [...pool];
   const answer = (sql, args) => {
     if (failOn && sql.includes(failOn)) throw new Error(`D1 refused: ${failOn}`);
     if (/FROM user_cookies/.test(sql)) return { results: sets };
     if (/^SELECT COUNT\(\*\) AS n FROM events$/.test(sql.trim())) return { results: [{ n: pools.shift() ?? 0 }] };
     if (/COUNT\(\*\) AS n FROM events WHERE/.test(sql)) return { results: [{ n: 0 }] };
+    if (sql.startsWith("INSERT INTO events ")) places.push(args[5]);
     if (/^\s*INSERT INTO settings/.test(sql)) {
       settings.set(args[0], args[1]);
       return { results: [] };
@@ -63,6 +65,7 @@ function fakeD1({
   });
   return {
     settings,
+    places,
     SERENDIPITY_DB: {
       prepare: (sql) => stmt(sql),
       batch: async (stmts) => stmts.map((s) => answer(s.sql, s.args)),
@@ -130,6 +133,15 @@ test("a successful tick writes both records and a span with no undefined attribu
   } finally {
     installTracing(null);
   }
+});
+
+test("an event whose address Luma hides is stored with its city", async () => {
+  // 327 of the pool's 750 events showed no place on 2026-12-26.
+  const db = fakeD1();
+  const hosted = [{ city_state: "New York, New York" }, { full_address: "1 Main St, New York", city_state: "New York, New York" }, {}];
+  const entries = hosted.map((geo_address_info, i) => ({ api_id: `evt-${i}`, event: { name: "dinner", geo_address_info } }));
+  await withLuma(feed(entries), () => cronSerendipity(db));
+  assert.deepEqual(db.places.slice(0, 3), ["New York, New York", "1 Main St, New York", null]);
 });
 
 test("a thrown tick still writes the attempt, keeps the last success, and rethrows", async () => {

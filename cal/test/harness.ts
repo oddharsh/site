@@ -13,7 +13,7 @@
 // Miniflare hands back MAGIC PROXIES for them. Miniflare is a node layer
 // between the tests and workerd that production doesn't have (gotcha 38). Bare
 // workerd has no proxy, so harness-entry.ts carries a door of its own: POST
-// /kv/<method> for the 4 KV calls cal makes, and /do for the ledger's fetch.
+// /kv/<method> for the 3 KV calls this suite makes, and /do for the ledger's fetch.
 // Running the routes inside workerd instead was the other design; it would
 // move every fetch stub in index.test.ts behind a capnp outbound service, and
 // the door is the smaller change for the same bindings.
@@ -27,6 +27,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { startWorkerd } from "../../tools/lib/workerd-boot.ts";
+import { BUSY_KEY } from "../src/availability.ts";
 import { LEDGER_NAME } from "../src/ledger.ts";
 import { DOOR_FETCH } from "./preload.ts";
 
@@ -56,7 +57,6 @@ const VAR_NAMES = [
 export interface KvDoor {
   get(key: string, type?: "text" | "json"): Promise<any>;
   put(key: string, value: string): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
   delete(key: string): Promise<void>;
 }
 
@@ -68,20 +68,10 @@ export interface LedgerDoor {
 
 export type CalEnv = Record<(typeof VAR_NAMES)[number], string> & { BOOKINGS: KvDoor; COUNTER: LedgerDoor };
 
-// clearBookings bounds: 20 pages is 20,000 keys, past anything a test writes.
-const CLEAR_PAGES_MAX = 20;
-const CLEAR_DELETES_AT_ONCE = 50;
-// workerd's KV makes 1 fsync per put or delete. On ubuntu-latest's disk that
-// fsync took 0.33 to 2.53 ms, so booking.test.ts's 1001-key test (about 2,000
-// fsyncs) ran 0.7 to 5 s and crossed bun's 5 s clock; on /dev/shm it took
-// 0.016 ms (run 47905021047, 2026-12-07). macOS has no /dev/shm, and needs
-// none: its fsync skips the drive flush and took 0.07 ms. So a CI runner
-// without /dev/shm is an error here, and anywhere else uses the OS temp dir.
-const HAS_SHM = existsSync("/dev/shm");
-if (process.env.CI === "true" && !HAS_SHM) {
-  throw new Error("cal harness: CI has no /dev/shm, and workerd's KV on a runner disk times out booking.test.ts; run on a runner with tmpfs at /dev/shm");
-}
-const SCRATCH_ROOT = HAS_SHM ? "/dev/shm" : tmpdir();
+// workerd makes 1 fsync per KV write. That took 0.33 to 2.53 ms on
+// ubuntu-latest's disk and 0.016 ms on /dev/shm (run 47905021047, 2026-12-07).
+// macOS has no /dev/shm and needs none: its fsync took 0.07 ms.
+const SCRATCH_ROOT = existsSync("/dev/shm") ? "/dev/shm" : tmpdir();
 const CONFIG = fileURLToPath(new URL("../wrangler.test.toml", import.meta.url).href);
 
 // What `workerd serve` boots: the TOML's bindings and date, its `main` bundled
@@ -148,7 +138,6 @@ export async function bootCal() {
   const BOOKINGS: KvDoor = {
     get: (key, type) => kv("get", type === undefined ? [key] : [key, type]),
     put: (key, value) => kv("put", [key, value]),
-    list: (options) => kv("list", options === undefined ? [] : [options]),
     delete: (key) => kv("delete", [key]),
   };
   const COUNTER: LedgerDoor = {
@@ -175,24 +164,10 @@ export async function bootCal() {
     // file, and a stale pending booking from a prior test would hold a slot or
     // trip generateSlots' daily and weekly limits, so an assertion like "the
     // slot frees up again" would see it suppressed for an unrelated reason.
-    // list() answers at most 1000 keys a page, so it follows the cursor, and
-    // deletes go 50 at a time: 1000 at once reset the door socket (measured
-    // 2026-12-05, ECONNRESET). The ledger is wiped through the test-only route
-    // in harness-entry.ts, so it starts unseeded and imports whatever the test
-    // put in KV.
+    // KV holds one key, the calendar snapshot. The ledger is wiped through the
+    // test-only route in harness-entry.ts.
     clearBookings: async () => {
-      const names: string[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; ; page++) {
-        if (page === CLEAR_PAGES_MAX) throw new Error(`cal harness: BOOKINGS still listing after ${CLEAR_PAGES_MAX} pages`);
-        const listed = await env.BOOKINGS.list(cursor === undefined ? {} : { cursor });
-        names.push(...listed.keys.map((k) => k.name));
-        if (listed.list_complete) break;
-        cursor = listed.cursor;
-      }
-      for (let i = 0; i < names.length; i += CLEAR_DELETES_AT_ONCE) {
-        await Promise.all(names.slice(i, i + CLEAR_DELETES_AT_ONCE).map((name) => env.BOOKINGS.delete(name)));
-      }
+      await env.BOOKINGS.delete(BUSY_KEY);
       await env.COUNTER.get(env.COUNTER.idFromName(LEDGER_NAME)).fetch("https://do/__test/clear");
     },
   };

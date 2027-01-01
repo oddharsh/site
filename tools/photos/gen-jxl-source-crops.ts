@@ -19,8 +19,9 @@
 // WHAT. Check each file is the kind it claims (djxl -J rebuilds a JPEG from
 // the repack and refuses the direct file); decode the HIF and both files to
 // 16 bits; cut each crop from all three and write it, plus each file's
-// absolute error times GAIN, as 8-bit PNG. Nothing is encoded, so a rerun
-// reproduces the committed crops from the same three inputs.
+// absolute error times GAIN, as 8-bit lossless WebP (38.5% smaller than these
+// crops as PNG, 2026-12-26). No pixel is lost, so a rerun reproduces the
+// committed crops from the same three inputs.
 //
 // HOW, and the trap it avoids: sips decodes the HIF in sensor orientation,
 // while djxl applies the codestream's orientation. Each crop is cut from the
@@ -228,16 +229,17 @@ async function main(hif: string, repack: string, direct: string) {
     }
     if (!ref || best > 2) throw new Error(`no orientation lines the HIF up with its decodes (best mean error ${best.toFixed(2)}/255)`);
 
-    const report = CROPS.map((c, n) => {
+    const report: object[] = [];
+    for (const [n, c] of CROPS.entries()) {
       const ej = error(fromJpeg.outs[n], ref[n]),
         eh = error(fromHif.outs[n], ref[n]);
-      writePng(path.join(OUT, `jx-${c.name}-hif.png`), ref[n]);
-      writePng(path.join(OUT, `jx-${c.name}-from-jpeg.png`), fromJpeg.outs[n]);
-      writePng(path.join(OUT, `jx-${c.name}-from-hif.png`), fromHif.outs[n]);
-      writePng(path.join(OUT, `jx-${c.name}-from-jpeg-err.png`), ej.map);
-      writePng(path.join(OUT, `jx-${c.name}-from-hif-err.png`), eh.map);
-      return { crop: c.name, rmsFromJpeg: ej.rms, rmsFromHif: eh.rms };
-    });
+      const files = { hif: ref[n], "from-jpeg": fromJpeg.outs[n], "from-hif": fromHif.outs[n], "from-jpeg-err": ej.map, "from-hif-err": eh.map };
+      for (const [name, im] of Object.entries(files)) {
+        writePng(p("crop.png"), im);
+        await sh(["cwebp", "-quiet", "-lossless", "-z", "9", p("crop.png"), "-o", path.join(OUT, `jx-${c.name}-${name}.webp`)]);
+      }
+      report.push({ crop: c.name, rmsFromJpeg: ej.rms, rmsFromHif: eh.rms });
+    }
     console.log(
       JSON.stringify(
         {

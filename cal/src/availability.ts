@@ -155,14 +155,24 @@ async function refreshBusy(env, ctx) {
 }
 
 function parseICS(text) {
-  // unfold ICS line continuations (lines beginning with whitespace continue
-  // the previous one — RFC 5545 §3.1)
-  const unfolded = text.replace(/\r?\n[ \t]/g, "");
-  const lines = unfolded.split(/\r?\n/);
-
   const now = Date.now();
   const windowStart = now - 2 * 86_400_000; // catch an in-progress recurrence
   const windowEnd = now + RRULE_HORIZON_DAYS * 86_400_000;
+
+  // The feed keeps every meeting ever held, 1,700 intervals on 2026-12-26, and
+  // reading them all was most of the 20 ms of CPU a refresh added. A one-off that's
+  // over blocks nothing, so it goes before its lines are read. End dates sort as
+  // text, each in its event's own zone, which the extra day covers.
+  const oldest = new Date(windowStart - 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+  const live = text.split(/^(?=BEGIN:VEVENT)/m).filter((event) => {
+    const ended = /^DTEND[^:\r\n]*:(\d{8})/m.exec(event)?.[1];
+    return ended === undefined || ended >= oldest || /^RRULE/m.test(event);
+  });
+
+  // unfold ICS line continuations (lines beginning with whitespace continue
+  // the previous one — RFC 5545 §3.1)
+  const unfolded = live.join("").replace(/\r?\n[ \t]/g, "");
+  const lines = unfolded.split(/\r?\n/);
 
   const busy: Interval[] = [];
   let inEvent = false;

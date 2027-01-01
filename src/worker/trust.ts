@@ -51,7 +51,7 @@ const CSS = `/*min*/
   .lede { color: var(--ink-soft); font-size: var(--text-body); margin: 0 0 12px; }
   dl.fields { display: grid; grid-template-columns: 11em 1fr; gap: 1px; margin: 4px 0 14px; background: oklch(85.04% 0.0283 248.16); border: 1px solid var(--frame); border-top-color: var(--blue-45); border-left-color: var(--blue-45); font-size: var(--text-ui); }
   dl.fields dt { background: var(--surface-desktop); color: var(--blue-40); font-weight: bold; padding: 4px 8px; }
-  dl.fields dd { background: var(--window); margin: 0; padding: 4px 8px; word-break: break-word; }
+  dl.fields dd { background: var(--window); margin: 0; padding: 4px 8px; overflow-wrap: anywhere; }
   footer { text-align: center; font-size: var(--text-xs); color: var(--ink-quiet); margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--rule); }
 `;
 
@@ -339,10 +339,10 @@ export function renderPrivacyPage() {
 
     <h2>Cookies and browser storage</h2>
     <p>
-      The site sets one cookie, <code>${UID_COOKIE}</code>, and only on
-      <a href="/serendipity">/serendipity</a> pages when you open an event or contribute
-      one. It is a random id, <code>HttpOnly</code>, scoped to <code>/serendipity</code>,
-      and lasts ${years(UID_COOKIE_MAX_AGE_S)}. Some pages keep your preferences in your browser's own storage
+      The site sets one cookie, <code>${UID_COOKIE}</code>, and only when you send a form
+      on <a href="/serendipity/contribute">/serendipity/contribute</a>. It is a random id,
+      <code>HttpOnly</code>, scoped to <code>/serendipity</code>, and lasts
+      ${years(UID_COOKIE_MAX_AGE_S)}. Some pages keep your preferences in your browser's own storage
       (sound on or off, tooltips, the Lens view, quiz scores, scroll position). That never
       leaves your device. Pages load scripts, styles, fonts and images from this site
       only, so your browser talks to no third party while you read.

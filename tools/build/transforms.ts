@@ -16,11 +16,10 @@ import { HTML_MARKERS } from "../lib/html-markers.ts";
 import { asList, asNumber, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { RESERVED } from "../lib/mangle-custom-properties.ts";
 import { hash8 } from "../lib/page-family.ts";
-import { repauseAfterFirstFold } from "../lib/parser-pause.ts";
 import { extractQuizData, quizBase, quizReference } from "../lib/quiz-data.ts";
 import { renderQuizHtml } from "../lib/quiz-html.ts";
 import { parseSurfaces, SITE_MANIFEST } from "../lib/site-surfaces.ts";
-import { speculationRulesJson } from "../photos/gen-desktop-partial.ts";
+import { parserBlocker, speculationRulesJson } from "../photos/gen-desktop-partial.ts";
 import { digestFile, resolveFromTools } from "./context.ts";
 import type { BuildCache, BuildIO, CssMinifier } from "./context.ts";
 
@@ -370,8 +369,11 @@ export async function applyNonBlockingShellCss(out: string, toNonBlocking: ToNon
 
   for (const [i, rel] of pages.entries()) {
     const page = contents[i];
+    const blocker = parserBlocker(page);
+    if (blocker)
+      throw new Error(`${rel}: ${blocker} stops the parser before #axp-icons, so it holds the first frame (gotcha 118); defer it or link it from <head>`);
     if (!nonBlocking(rel, page)) continue;
-    const swapped = await toNonBlocking(repauseAfterFirstFold(page));
+    const swapped = await toNonBlocking(page);
     const brotli9 = brotliCompressSync(Buffer.from(swapped), { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 9 } }).length;
     if (!NON_BLOCKING_PAGES.includes(rel) && brotli9 > FIRST_WINDOW_BODY_BYTES * 1.08) {
       tooBig++;

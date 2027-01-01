@@ -234,7 +234,7 @@ function ask(name: string, args: Record<string, unknown>, signal?: AbortSignal):
   const pre = document.createElement("pre");
   pre.textContent = body;
   pre.style.cssText =
-    'margin:0 0 10px;padding:6px;background:#fff;border:1px solid #7f9db9;max-height:9rem;overflow:auto;font:11px var(--font-mono,"Courier New",monospace);white-space:pre-wrap;word-break:break-word';
+    'margin:0 0 10px;padding:6px;background:#fff;border:1px solid #7f9db9;max-height:9rem;overflow:auto;font:11px var(--font-mono,"Courier New",monospace);white-space:pre-wrap;overflow-wrap:anywhere';
   const row = document.createElement("form");
   row.method = "dialog";
   row.style.cssText = "display:flex;gap:6px;justify-content:flex-end";

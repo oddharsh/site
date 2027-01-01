@@ -44,6 +44,17 @@ async function busyStarts(...events: Event[]): Promise<string[]> {
   return (await busyIntervals(...events)).map((b) => new Date(b.start).toISOString()).sort();
 }
 
+describe("a one-off meeting", () => {
+  it("leaves the snapshot when the day it ended is more than 3 days back", async () => {
+    const starts = await busyStarts(
+      { start: "20261127T090000", end: "20261127T093000" },
+      { start: "20261128T090000", end: "20261128T093000" },
+      { start: "20261202T090000", end: "20261202T093000" },
+    );
+    expect(starts).toEqual(["2026-11-28T14:00:00.000Z", "2026-12-02T14:00:00.000Z"]);
+  });
+});
+
 describe("a recurrence keeps blocking however long ago it began", () => {
   it("a daily 9:00 standup from 2025-06-01 blocks 9:00 tomorrow", async () => {
     const starts = await busyStarts({ start: "20250601T090000", end: "20250601T093000", rule: "FREQ=DAILY" });

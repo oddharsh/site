@@ -24,7 +24,6 @@
 import { asNumber, asText } from "../src/worker/lib/parse.ts";
 import { runClef } from "../src/worker/lib/clef.ts";
 import type { ClefEnv, ClefModel } from "../src/worker/lib/clef.ts";
-import { tagInputHash } from "./event-tags.ts";
 
 export const COMPANY_MODEL: ClefModel = "clairic";
 
@@ -57,7 +56,7 @@ export type CompanyPrediction = { company: string | null; guess: string | null; 
 
 /** A prediction, or null for any response this parser does not understand.
  *  `company` is Clairic's own null-thresholded value; `guess` is the span it
- *  would have given, which companyAt() reads at other thresholds. */
+ *  would have given, which the pass stores. */
 export function parseCompanyAnswer(body: any): CompanyPrediction | null {
   const a = body?.answers?.company;
   if (!a || a.type !== "text") return null;
@@ -67,22 +66,12 @@ export function parseCompanyAnswer(body: any): CompanyPrediction | null {
   return { company: asText(a.value), guess: asText(a.guess), pNull, confidence };
 }
 
-/** The company at a stricter or looser null threshold than the one the call
- *  used: the guess when the chance of "none" is at or below `threshold`. */
-export function companyAt(p: CompanyPrediction, threshold: number): string | null {
-  return p.pNull <= threshold ? p.guess : null;
-}
-
 // The roster shows a company only when Clairic put the chance of "none" at or
 // under this. Measured 2026-10-30 on the held-out 60 bios: 0.1 gave 90%
 // precision and 85% recall, 0.3 gave 86% and 90%. A wrong company printed under
 // a named person costs more than a blank, so the stricter one. Every answer is
 // stored with its p_null, so moving this re-reads no bio.
 export const COMPANY_MAX_P_NULL = 0.1;
-
-/** sha256 over the whole request, as tagInputHash does for tags: the bio, the
- *  instructions and the model all invalidate a stored answer. */
-export const companyInputHash = (request: ReturnType<typeof buildCompanyRequest>) => tagInputHash(request);
 
 // Clairic's measured median was 313 ms; the deadline is CLEF_TIMEOUT_MS's, for
 // its reason: a slow answer is asked again next tick, never waited on.

@@ -412,16 +412,16 @@
   },
   "webmcp.js": {
     "pipeline": "shave",
-    "code_sha256": "faaff80f0d8d5f01f788dd33d04471c3d9399cfe06a5468e891ac3be73f3b19e",
+    "code_sha256": "b19fcaada62f21cdd939c8f32ac47875759707eed314e0ffa2afb13d8e63ece3",
     "module": true,
     "engines": {
       "shave": "f1f57660da9d65b9",
       "terser": "5.51.3"
     },
-    "renames": "t n - - e - a a a r a a a - - a r o c a r i c n - - - a - a r c t - r a r o c a r o c t a n - - e - - - - a a n o r a a r a r a i a a a r o r a r a r o c a a a a o c t a r o",
+    "renames": "- - - n - d s s s - s s s l - s - e - s - e - - - n d s - s - - - - - s - e - s - e - - s - - n - d - - - s s - e - s s - s - s - s s s - e - s - s - e - s s s s e - - s - e",
     "renamer": "0887eea8ad91b5d4d37830a2246571ad49fbde9b72474fcde7dd5ddfbb0901d5",
-    "brotli_oxc": 2257,
-    "brotli_pick": 2230
+    "brotli_oxc": 2253,
+    "brotli_pick": 2225
   },
   "whoareyou.js": {
     "pipeline": "shave",

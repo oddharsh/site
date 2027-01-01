@@ -57,7 +57,7 @@ sz()  { stat -f%z "$1"; }
 report() { local f="$1" b; b=$(sz "$f"); printf "  %-18s %8s B   %6s KB   %s b/px\n" "$(basename "$f")" "$b" "$(kb "$b")" "$(bpp "$b")"; }
 
 # ── color set ────────────────────────────────────────────────────────────────
-cp "$base" "$DEST/c-png.png"                                                   # lossless baseline
+"$ZENC" frame "$base" --out "$DEST/c-png.png" >/dev/null   # lossless baseline: sips copies the camera's EXIF and XMP into a PNG, zenc writes pixels only
 
 sips -s format jpeg --setProperty formatOptions 82 "$base" --out "$DEST/c-sips82.jpg" >/dev/null 2>&1
 # zenc quality ladder; q84 is the shipped thumbnail setting (≈ old jpegli q82).

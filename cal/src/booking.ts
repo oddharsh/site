@@ -5,18 +5,10 @@
 // decides from the ledger's answer and never from an earlier read of its own:
 // `changed` says whether this request is the one that moved the booking, and
 // only that request mails anyone.
-//
-// Before the ledger, bookings were KV records (`booking:<id>`) beside one
-// `held:<start>:<end>` key per held slot. The ledger starts UNSEEDED and
-// imports the live ones on the first write that reaches it (seedFromKv below).
-// Until then, getBooking answers from KV and listHeld answers empty, so a read
-// route, which preview URLs allow, never writes production state. Nothing
-// writes those keys any more; they expire on their own, a held key a day after
-// its slot and a record 90 days after its last change.
 
 import type { Interval } from "./availability.ts";
 import { bookingKeys } from "./availability.ts";
-import { current, isLedgerBooking, LEDGER_NAME, parseAnswer, parseIntervals } from "./ledger.ts";
+import { isLedgerBooking, LEDGER_NAME, parseAnswer, parseIntervals } from "./ledger.ts";
 import { asRecord } from "../../src/worker/lib/parse.ts";
 import type { Answer, BOOKING_STATUSES, LedgerBooking, Limits, Reply, Slot } from "./ledger.ts";
 
@@ -60,12 +52,6 @@ export type Booking = {
  *  answer 503 and write nothing. */
 export class LedgerUnavailable extends Error {}
 
-/** The most bookings the one-time import reads. Workers Free allows 50
- *  subrequests per invocation and KV calls count: the import makes 1 list and 2
- *  gets per booking, so 20 leaves room for the request's own calls. Past it the
- *  import refuses rather than seeding a partial ledger. */
-export const SEED_MAX = 20;
-
 // The ledger's reply, or null for anything else, parsed once here so the rest
 // of this file trusts the type.
 function asReply(value: unknown): Reply | null {
@@ -104,11 +90,16 @@ function result<T>(op: string, reply: Reply, parse: (value: unknown) => T | unde
   return parsed;
 }
 
-// A write seeds the ledger the first time, then asks again.
+// aadhar-counter deploys on its own, 2 to 3 minutes after the site (3 releases
+// on 2026-12-26). Its code before 2026-12-27 answers "unseeded" until it's sent
+// the bookings KV held, and KV held none. Delete this, its 2 uses and "unseeded"
+// in Reply once that Worker has deployed.
+const unseeded = (reply: Reply) => !reply.ok && reply.error === "unseeded";
+
 async function write(env, op: string, body: unknown): Promise<Answer> {
   let reply = await call(env, op, body);
-  if (!reply.ok && reply.error === "unseeded") {
-    await seedFromKv(env);
+  if (unseeded(reply)) {
+    await call(env, "seed", { bookings: [] });
     reply = await call(env, op, body);
   }
   return result(op, reply, (value) => parseAnswer(value) ?? undefined);
@@ -153,61 +144,12 @@ export async function setLocation(env, id: string, location: string): Promise<An
 
 /** One booking, for rendering a page about it. */
 export async function getBooking(env, id: string): Promise<Booking | null> {
-  const reply = await call(env, "get", { id });
-  if (!reply.ok && reply.error === "unseeded") {
-    // The same rule the ledger reads by, so a lapsed request reads as expired
-    // whichever store answers.
-    const raw = await legacyBooking(env, id);
-    return raw ? current(ledgered(env, raw), Date.now()) : null;
-  }
-  return result("get", reply, (value) => (value === null ? null : isLedgerBooking(value) ? value : undefined));
+  return result("get", await call(env, "get", { id }), (value) => (value === null ? null : isLedgerBooking(value) ? value : undefined));
 }
 
 /** Every held slot, for generateSlots. */
 export async function listHeld(env): Promise<Interval[]> {
   const reply = await call(env, "held", {});
-  // Unseeded means nothing is held. No `held:` key has been written since
-  // 2026-12-01 (#1939), and BOOKINGS held 1 key, `cal:busy`, on 2026-12-26.
-  // Skipping the KV list saves a slot read 19 ms at p50 and 98 ms at p90,
-  // computed from 106 production traces to 2026-12-26. If a key did exist, its
-  // slot would show as open and /book would answer 409: write() imports first.
-  if (!reply.ok && reply.error === "unseeded") return [];
+  if (unseeded(reply)) return [];
   return result("held", reply, (value) => parseIntervals(value) ?? undefined);
-}
-
-// ── before the ledger: the KV records, read-only ────────────────────────────────
-
-async function legacyBooking(env, id: string): Promise<Booking | null> {
-  const raw = await env.BOOKINGS.get(`booking:${id}`);
-  return raw ? JSON.parse(raw) : null;
-}
-
-// Every `held:` key, as its slot and the key name. start and end are encoded in
-// the name, so this is one list() with no per-key gets.
-async function legacyHeld(env): Promise<{ name: string; slot: Interval }[]> {
-  const held: { name: string; slot: Interval }[] = [];
-  let cursor;
-  do {
-    const page = await env.BOOKINGS.list({ prefix: "held:", cursor });
-    for (const k of page.keys) {
-      const [start, end] = k.name.slice("held:".length).split(":").map(Number);
-      if (Number.isFinite(start) && Number.isFinite(end)) held.push({ name: k.name, slot: { start, end } });
-    }
-    cursor = page.list_complete ? null : page.cursor;
-  } while (cursor);
-  return held;
-}
-
-// The import: each held key's value is the id of the booking holding it, so
-// these are exactly the bookings that were live in KV.
-async function seedFromKv(env) {
-  const held = await legacyHeld(env);
-  if (held.length > SEED_MAX) throw new LedgerUnavailable(`seed: ${held.length} held slots is over SEED_MAX (${SEED_MAX})`);
-  const bookings: LedgerBooking[] = [];
-  for (const { name } of held) {
-    const id = await env.BOOKINGS.get(name);
-    const booking = id ? await legacyBooking(env, id) : null;
-    if (booking) bookings.push(ledgered(env, booking));
-  }
-  result("seed", await call(env, "seed", { bookings }), (value) => value);
 }

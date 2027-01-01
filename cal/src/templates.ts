@@ -522,6 +522,45 @@ export function slotLabels(ms: number, tz: string | undefined) {
   };
 }
 
+/** "Tuesday, December 29 at 7:00 PM EST": how every mail and host page writes a
+ *  time. Intl, unlike the labels above: the zone's short name comes from ICU. */
+export function longWhen(ms: number, tz: string | undefined) {
+  return new Date(ms).toLocaleString("en-US", {
+    timeZone: tz,
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  });
+}
+
+// The box a host page opens with: whose booking, for when, and what that page adds.
+function bookingBox(booking, when = "", notes = "") {
+  return `<div class="xp-group">
+      <span class="legend">Booking</span>
+      <p><strong>${esc(booking.name)}</strong> &lt;${esc(booking.email)}&gt;${
+        when &&
+        `<br>
+         ${when}`
+      }</p>${notes}
+    </div>`;
+}
+const whenOf = (booking, env) => `<strong>${esc(longWhen(booking.start, env.HOST_TIMEZONE))}</strong>`;
+const note = (label: string, value) =>
+  value
+    ? `
+      <p class="xp-meta">${label} ${esc(value)}</p>`
+    : "";
+
+// Slots bucketed by day label, so the keys are dates the feed supplied.
+function slotsByDay(slots, env) {
+  const days: Record<string, any[]> = {};
+  for (const slot of slots) (days[slotLabels(slot.start, env.HOST_TIMEZONE).day] ??= []).push(slot);
+  return Object.entries(days);
+}
+
 type SlotModel = { pending: true } | { slots: { start: number; end: number }[]; picked?: number; invalid?: boolean };
 
 /** The slot listing, live or placeholder. The island body, and the inline list
@@ -533,13 +572,7 @@ export function renderSlotList(model: SlotModel, env) {
         <ul class="slots">${`<li><label class="slot-btn"><input type="radio" disabled><span>…</span></label></li>`.repeat(PENDING_PER_DAY)}</ul>`;
     return day.repeat(PENDING_DAYS);
   }
-  // Slots bucketed by day label, so the keys are dates the feed supplied.
-  const groups: Record<string, any[]> = {};
-  for (const s of model.slots) {
-    const dayKey = slotLabels(s.start, env.HOST_TIMEZONE).day;
-    (groups[dayKey] = groups[dayKey] || []).push(s);
-  }
-  if (Object.keys(groups).length === 0) {
+  if (model.slots.length === 0) {
     return `<p class="empty">no open slots in the next ${esc(env.MAX_LOOKAHEAD_DAYS)} days. try again next week, or write to <a href="mailto:${esc(env.HOST_EMAIL)}">${esc(env.HOST_EMAIL)}</a>.</p>`;
   }
   // A refused slot puts focus on the first radio, the way autofocus lands on
@@ -548,7 +581,7 @@ export function renderSlotList(model: SlotModel, env) {
   // Relabel #submit via CSS :has() when a slot is checked — works with JS off,
   // survives back-navigation bfcache, and injects zero inline script.
   const rules: string[] = [];
-  const listHtml = Object.entries(groups)
+  const listHtml = slotsByDay(model.slots, env)
     .map(
       ([day, list]) => `
         <div class="xp-day-label">${esc(day)}</div>
@@ -746,24 +779,10 @@ export function successPage(env) {
 }
 
 export function confirmedPage(booking, env, already, locationUrl?: string, manage: { reschedule?: string; cancel?: string } = {}) {
-  const when = new Date(booking.start).toLocaleString("en-US", {
-    timeZone: env.HOST_TIMEZONE,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
   const title = already ? "Already confirmed" : "Confirmed";
   const body = `
     <h1>${title}</h1>
-    <div class="xp-group">
-      <span class="legend">Booking</span>
-      <p><strong>${esc(booking.name)}</strong> &lt;${esc(booking.email)}&gt;<br>
-         <strong>${esc(when)}</strong></p>
-      <p class="xp-meta">topic: ${esc(booking.topic)}</p>
-    </div>
+    ${bookingBox(booking, whenOf(booking, env), note("topic:", booking.topic))}
     <div class="banner success">
       <div>${already ? "you've already approved this booking." : "invite sent to the requester. you've been cc'd."}</div>
     </div>
@@ -801,24 +820,10 @@ export function confirmedPage(booking, env, already, locationUrl?: string, manag
 // that could also move the clock would turn a low-stakes edit into one that
 // re-opens the negotiation.
 export function locationPage(booking, env, action, sig) {
-  const when = new Date(booking.start).toLocaleString("en-US", {
-    timeZone: env.HOST_TIMEZONE,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
   const live = booking.status === "confirmed";
   const body = `
     <h1>${booking.location ? "Change the spot" : "Set the spot"}</h1>
-    <div class="xp-group">
-      <span class="legend">Booking</span>
-      <p><strong>${esc(booking.name)}</strong> &lt;${esc(booking.email)}&gt;<br>
-         <strong>${esc(when)}</strong></p>
-      ${booking.area ? `<p class="xp-meta">they're around: ${esc(booking.area)}</p>` : ""}
-    </div>
+    ${bookingBox(booking, whenOf(booking, env), note("they're around:", booking.area))}
     <form class="book" method="POST" action="${esc(action)}">
       <input type="hidden" name="t" value="${esc(booking.id)}">
       <input type="hidden" name="sig" value="${esc(sig)}">
@@ -870,29 +875,14 @@ export function locationSavedPage(booking, env, mailed) {
 // ships no script, and a picker that needed one would render as a list of dead
 // buttons in the one place the host is least able to debug it.
 export function reschedulePage(booking, env, action, sig, slots) {
-  const when = new Date(booking.start).toLocaleString("en-US", {
-    timeZone: env.HOST_TIMEZONE,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
   const live = booking.status === "confirmed";
-
-  const groups: Record<string, any[]> = {};
-  for (const sl of slots) {
-    const dayKey = slotLabels(sl.start, env.HOST_TIMEZONE).day;
-    (groups[dayKey] = groups[dayKey] || []).push(sl);
-  }
 
   // The booking's CURRENT slot is held by this very booking, so it is absent
   // from the open list by construction and there is no same-slot no-op to guard.
   const picker =
-    Object.keys(groups).length === 0
+    slots.length === 0
       ? `<p class="empty">nothing open in the next ${esc(env.MAX_LOOKAHEAD_DAYS)} days. cancel instead, or wait for the window to roll forward.</p>`
-      : Object.entries(groups)
+      : slotsByDay(slots, env)
           .map(
             ([day, list]) => `
         <div class="xp-day-label">${esc(day)}</div>
@@ -912,12 +902,7 @@ export function reschedulePage(booking, env, action, sig, slots) {
 
   const body = `
     <h1>Move it</h1>
-    <div class="xp-group">
-      <span class="legend">Booking</span>
-      <p><strong>${esc(booking.name)}</strong> &lt;${esc(booking.email)}&gt;<br>
-         currently <strong>${esc(when)}</strong></p>
-      ${booking.location ? `<p class="xp-meta">at ${esc(booking.location)}</p>` : ""}
-    </div>
+    ${bookingBox(booking, `currently ${whenOf(booking, env)}`, note("at", booking.location))}
     <form class="book" method="POST" action="${esc(action)}">
       <input type="hidden" name="t" value="${esc(booking.id)}">
       <input type="hidden" name="sig" value="${esc(sig)}">
@@ -946,20 +931,11 @@ export function reschedulePage(booking, env, action, sig, slots) {
 }
 
 export function rescheduledPage(booking, env, mailed) {
-  const when = new Date(booking.start).toLocaleString("en-US", {
-    timeZone: env.HOST_TIMEZONE,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
   const body = `
     <h1>Moved</h1>
     <div class="xp-group">
       <span class="legend">New time</span>
-      <p><strong>${esc(when)}</strong></p>
+      <p>${whenOf(booking, env)}</p>
     </div>
     <div class="banner success">
       <div>${
@@ -977,24 +953,9 @@ export function rescheduledPage(booking, env, mailed) {
 // and changes nothing on its own, which is what makes a confirm step honest
 // rather than decorative: opening the link is safe.
 export function cancelPage(booking, env, action, sig) {
-  const when = new Date(booking.start).toLocaleString("en-US", {
-    timeZone: env.HOST_TIMEZONE,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZoneName: "short",
-  });
   const body = `
     <h1>Cancel this?</h1>
-    <div class="xp-group">
-      <span class="legend">Booking</span>
-      <p><strong>${esc(booking.name)}</strong> &lt;${esc(booking.email)}&gt;<br>
-         <strong>${esc(when)}</strong></p>
-      ${booking.location ? `<p class="xp-meta">at ${esc(booking.location)}</p>` : ""}
-      <p class="xp-meta">topic: ${esc(booking.topic)}</p>
-    </div>
+    ${bookingBox(booking, whenOf(booking, env), note("at", booking.location) + note("topic:", booking.topic))}
     <form class="book" method="POST" action="${esc(action)}">
       <input type="hidden" name="t" value="${esc(booking.id)}">
       <input type="hidden" name="sig" value="${esc(sig)}">
@@ -1013,10 +974,7 @@ export function cancelPage(booking, env, action, sig) {
 export function cancelledPage(booking, env) {
   const body = `
     <h1>Cancelled</h1>
-    <div class="xp-group">
-      <span class="legend">Booking</span>
-      <p><strong>${esc(booking.name)}</strong> &lt;${esc(booking.email)}&gt;</p>
-    </div>
+    ${bookingBox(booking)}
     <div class="banner">
       <div>withdrawn and mailed to ${esc(booking.email)}. the slot is open again.
            your own copy may need deleting by hand.</div>
@@ -1029,10 +987,7 @@ export function declinedPage(booking, env, already) {
   const title = already ? "Already declined" : "Declined";
   const body = `
     <h1>${title}</h1>
-    <div class="xp-group">
-      <span class="legend">Booking</span>
-      <p><strong>${esc(booking.name)}</strong> &lt;${esc(booking.email)}&gt;</p>
-    </div>
+    ${bookingBox(booking)}
     <div class="banner">
       <div>${already ? "you've already declined this booking." : "polite decline sent. the slot is free again."}</div>
     </div>

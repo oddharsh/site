@@ -15,6 +15,7 @@ import { repoFiles } from "../lib/repo-files.ts";
 import { agentRepresentation, agentSurfaces } from "../lib/agent-representation.ts";
 import {
   AGENT_SURFACE_FLOOR,
+  AUX_CONFIGS,
   compareAgentCoverage,
   compareD1Databases,
   compareDns,
@@ -29,6 +30,7 @@ import {
   compareRepository,
   compareRulesets,
   compareTokens,
+  compareTree,
   compareVersionAffinity,
   compareWorkerInventory,
   compareWorkersBuilds,
@@ -61,6 +63,7 @@ import {
   readZoneSetting,
 } from "../lib/infra-ports.ts";
 import { createReport } from "../lib/infra-report.ts";
+import { siteConfig } from "../lib/site-config.ts";
 import type { AgentSurface } from "../lib/agent-representation.ts";
 import type { AgentAnswer, EdgeObservation, Finding } from "../lib/infra-compare.ts";
 
@@ -172,6 +175,32 @@ const edgeServed = (res: Response) => {
   return res;
 };
 
+/** The tree tier over this checkout, with `edits` standing in for an auxiliary config's text. */
+async function treeFindings(declared = infra, edits: Record<string, string> = {}) {
+  const aux = new Map(AUX_CONFIGS.map(({ path }) => [path, edits[path] ?? readFileSync(path, "utf8")]));
+  const presentConsumers = new Set<string>(infra.dns.flatMap((record) => record.consumer ?? []));
+  return compareTree(declared, await siteConfig(), { aux, presentConsumers });
+}
+
+test("tree tier: the pass line counts every copy of the account id, and a drifted copy fails by name", async () => {
+  const { account_id } = await siteConfig();
+  const account = (findings) => passes(findings).filter((m) => m.startsWith("account "));
+  const clean = await treeFindings();
+  assert.deepEqual(fails(clean), []);
+  assert.deepEqual(account(clean), [
+    `account ${account_id} agrees across all 6 declarations (accountId + env.CF_ACCOUNT_ID in cloudflare.config.ts, the account pin on all 4 auxiliary Workers)`,
+  ]);
+  const drifted = await treeFindings(infra, { "counter/cloudflare.config.ts": 'accountId: "another"' });
+  assert.deepEqual(fails(drifted), [`counter/cloudflare.config.ts accountId ("another") disagrees with cloudflare.config.ts's accountId ("${account_id}")`]);
+  assert.deepEqual(account(drifted), []);
+});
+
+test("tree tier: a declared binding that no config binds fails, naming where bindings live", async () => {
+  const declared = clone(infra);
+  declared.resources.kv_namespaces.push({ binding: "GONE_KV", title: "gone" });
+  assert.deepEqual(fails(await treeFindings(declared)), ["infra.json declares binding GONE_KV (kv gone) that no cloudflare.config.ts binds"]);
+});
+
 test("the matching repository fixture is clean, so every drift below is the mutation's", () => {
   const findings = compareRepository(repo, matchingRepository(), anonymous);
   assert.deepEqual(fails(findings), []);
@@ -197,6 +226,24 @@ test("bypass actors are asserted EMPTY: no declaration can turn one green", () =
   const observed = matchingRepository();
   observed.core.value.details.main.value.bypass_actors = [actor];
   assert.equal(fails(compareRepository(declared, observed, anonymous)).length, 1);
+});
+
+// Without a token GitHub's answer has no bypass_actors key, and with one it's [] (both rulesets, 2026-12-27).
+test("bypass actors GitHub left out are an advisory, and the pass line claims nothing about them", () => {
+  const observed = matchingRepository();
+  for (const { name } of repo.rulesets) delete observed.core.value.details[name].value.bypass_actors;
+  const { findings } = compareRulesets(repo, observed.core, anonymous);
+  assert.deepEqual(passes(findings), [`${slug} is public and its 2 declared ruleset(s) match (unauthenticated read)`]);
+  assert.deepEqual(
+    warns(findings),
+    ["main", "production"].map(
+      (name) =>
+        `ruleset ${name}'s bypass actors could not be read: GitHub shows them only to a token that can edit the ruleset. Run \`GITHUB_TOKEN=$(gh auth token) bun run infra:check\``,
+    ),
+  );
+  assert.deepEqual(compareRulesets(repo, matchingRepository().core, { authenticated: true }).findings, [
+    { level: "pass", message: `${slug} is public and its 2 declared ruleset(s) match, with no bypass actors` },
+  ]);
 });
 
 test("a ruleset with enforcement disabled fails", () => {
@@ -238,8 +285,9 @@ test("a missing label fails by name; a stray label is an advisory", () => {
   const observed = matchingRepository();
   observed.labels = ok([...liveLabels().filter((l) => l.name !== gone), { name: "rust", color: "ffffff", description: "" }]);
   const findings = compareLabels(repo, observed.labels, anonymous);
-  assert.deepEqual(fails(findings).length, 1);
-  assert.ok(fails(findings)[0].startsWith(`${slug} has no label ${JSON.stringify(gone)}.`));
+  assert.deepEqual(fails(findings), [
+    `${slug} has no label ${JSON.stringify(gone)}. Run \`bun run labels:sync -- --confirm\`: until then any workflow passing it to \`gh --label\` fails outright`,
+  ]);
   assert.ok(warns(findings).some((m) => m.includes("1 undeclared label(s): rust")));
   assert.deepEqual(passes(findings), [], "a tier that found drift prints no summary pass beside it");
 });
@@ -254,6 +302,14 @@ test("a lost rule, a forbidden rule and an unpinned check each fail", () => {
   assert.ok(failed.some((m) => m === "ruleset main lost rule(s) non_fast_forward"));
   assert.ok(failed.some((m) => m.startsWith(`ruleset main's "validate" check is pinned to integration_id null, declared 15368`)));
   assert.ok(failed.some((m) => m.startsWith("ruleset production gained a pull_request rule, which it must not have.")));
+});
+
+test("PR creation switched off fails, and names no workflow that would stop", () => {
+  const observed = matchingRepository();
+  observed.actions.value.workflow.can_approve_pull_request_reviews = false;
+  assert.deepEqual(fails(compareRepository(repo, observed, anonymous)), [
+    'Actions can_approve_pull_request_reviews is false, declared true. That checkbox reads "create AND approve", so turning it off stops `gh pr create` on the default token. Every workflow here that opens a PR uses an App token',
+  ]);
 });
 
 test("CodeQL default setup switched on beside the committed workflow fails", () => {
@@ -515,7 +571,7 @@ const TEST_NOW = new Date("2026-12-04T00:00:00Z");
 // set is served from /cdn-cgi/, and that path is the discriminator.
 test("edge: the zone's speculation rules are a production drift; the Worker's own pass", () => {
   const check = edgeCheck("speed-brain-off");
-  const opts = { hostedRunner: false, now: TEST_NOW };
+  const opts = { now: TEST_NOW };
   const ours = '"/a/speculation.33b8f215.json"';
   assert.deepEqual(compareEdgeCheck(check, { kind: "response", headers: {} }, opts), [{ level: "pass", message: "edge speed-brain-off holds" }]);
   assert.deepEqual(compareEdgeCheck(check, { kind: "response", headers: { "speculation-rules": ours } }, opts), [
@@ -554,13 +610,11 @@ test("edge: Cloudflare's JS detection script on a post is a production drift, an
   };
 
   const clean = page("<html><body>post</body></html>");
-  assert.deepEqual(compareEdge(edge, await readEdge(edge, clean.port), { hostedRunner: false, now: TEST_NOW }), [
-    { level: "pass", message: "edge js-detections-off holds" },
-  ]);
+  assert.deepEqual(compareEdge(edge, await readEdge(edge, clean.port), { now: TEST_NOW }), [{ level: "pass", message: "edge js-detections-off holds" }]);
   assert.match(clean.sent[0]["user-agent"], /^Mozilla\/5\.0 .* Chrome\//);
 
   const injected = page('<html><body>post<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></body></html>');
-  const drift = compareEdge(edge, await readEdge(edge, injected.port), { hostedRunner: false, now: TEST_NOW });
+  const drift = compareEdge(edge, await readEdge(edge, injected.port), { now: TEST_NOW });
   assert.equal(drift.length, 1);
   assert.equal(drift[0].level, "fail");
   assert.ok(drift[0].message.startsWith('production edge: js-detections-off: response body contains "/cdn-cgi/challenge-platform"'), drift[0].message);
@@ -585,11 +639,11 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
     },
   });
 
-  const clean = compareEdge(edge, await readEdge(edge, portAnswering("text/html; charset=utf-8")), { hostedRunner: false, now: TEST_NOW });
+  const clean = compareEdge(edge, await readEdge(edge, portAnswering("text/html; charset=utf-8")), { now: TEST_NOW });
   assert.deepEqual(clean, [{ level: "pass", message: "edge markdown-for-agents-converts-nothing holds" }]);
   assert.deepEqual(seen.at(-1), { url: "https://aadhar.sh/writing/colophon", accept: "text/markdown" });
 
-  const converted = compareEdge(edge, await readEdge(edge, portAnswering("text/markdown; charset=utf-8")), { hostedRunner: false, now: TEST_NOW });
+  const converted = compareEdge(edge, await readEdge(edge, portAnswering("text/markdown; charset=utf-8")), { now: TEST_NOW });
   assert.equal(converted[0].level, "fail");
   assert.ok(
     converted[0].message.startsWith('production edge: markdown-for-agents-converts-nothing: content-type does not contain "text/html"'),
@@ -603,12 +657,12 @@ test("edge: Markdown for Agents converting a page with no twin is a drift; the p
     probeChain: async () => [],
     fetchEdge: async () => edgeServed(json([])),
   };
-  const unresolved = compareEdge(edge, await readEdge(edge, empty), { hostedRunner: false, now: TEST_NOW });
+  const unresolved = compareEdge(edge, await readEdge(edge, empty), { now: TEST_NOW });
   assert.equal(unresolved[0].level, "warn");
   assert.ok(unresolved[0].message.includes("could not resolve its target: posts.json carried no post slug"), unresolved[0].message);
 });
 
-test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift on any runner; the protocol_version alert passes", async () => {
+test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift; the protocol_version alert passes", async () => {
   const check = edgeCheck("tls-1-2-refused");
   const edge = { origin: "https://aadhar.sh", checks: [check] };
   const asked: string[][] = [];
@@ -622,13 +676,12 @@ test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift on any runner; t
   });
 
   const refused = compareEdge(edge, await readEdge(edge, portAnswering({ refusal: "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION" })), {
-    hostedRunner: true,
     now: TEST_NOW,
   });
   assert.deepEqual(refused, [{ level: "pass", message: "edge tls-1-2-refused: TLSv1.2 refused (ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION)" }]);
   assert.deepEqual(asked, [["aadhar.sh", "TLSv1.2"]]);
 
-  const completed = compareEdge(edge, await readEdge(edge, portAnswering({ negotiated: "TLSv1.2" })), { hostedRunner: true, now: TEST_NOW });
+  const completed = compareEdge(edge, await readEdge(edge, portAnswering({ negotiated: "TLSv1.2" })), { now: TEST_NOW });
   assert.deepEqual(completed, [
     {
       level: "fail",
@@ -639,7 +692,7 @@ test("tls-1-2-refused: a completed TLS 1.2 handshake is a drift on any runner; t
 
   // A network fault is unmeasured, never the refusal.
   const reset = { ...portAnswering(null), probeTls: async () => Promise.reject(new Error("read ECONNRESET")) };
-  assert.deepEqual(compareEdge(edge, await readEdge(edge, reset), { hostedRunner: false, now: TEST_NOW }), [
+  assert.deepEqual(compareEdge(edge, await readEdge(edge, reset), { now: TEST_NOW }), [
     { level: "warn", message: "edge check tls-1-2-refused could not run: read ECONNRESET" },
   ]);
 });
@@ -664,7 +717,7 @@ test("chain-no-p256-ca: a P-256 CA key warns before failFrom and fails from it; 
     { subject: "GTS Root R4", isCa: true, curve: "P-384" },
     { subject: "GlobalSign Root CA", isCa: true, curve: null },
   ];
-  const judge = async (certificates, now: Date) => compareEdge(edge, await readEdge(edge, portServing(certificates)), { hostedRunner: false, now });
+  const judge = async (certificates, now: Date) => compareEdge(edge, await readEdge(edge, portServing(certificates)), { now });
 
   assert.deepEqual(await judge(we1, TEST_NOW), [{ level: "warn", message: "edge check chain-no-p256-ca: CA WE1 has a P-256 key, a drift from 2027-02-15" }]);
   assert.deepEqual(asked, ["aadhar.sh"]);
@@ -694,31 +747,14 @@ test("chain-no-p256-ca: a P-256 CA key warns before failFrom and fails from it; 
   ]);
 });
 
-// Replaces a source-text assertion: the old test sliced check-infra.ts at
-// `if (want.earlyData)` and matched `process.env.GITHUB_ACTIONS) warn(` in the
-// slice. That passes on any code that merely SPELLS the split. Three spaced
-// rejections from GitHub's network have read as drift while the zone was fine
-// (2026-08-20, and twice on 2026-09-02); a workstation has never produced one.
-test("early data: a rejection is advisory on a hosted runner and a drift on a workstation", () => {
+test("early data: a rejection is a drift, and a machine that cannot probe has measured nothing", () => {
   const check = edgeCheck("tls-0rtt-on");
-
-  const rejected: EdgeObservation = { kind: "early-data", result: { accepted: false, attempts: 3 } };
-
-  const hosted = compareEdgeCheck(check, rejected, { hostedRunner: true, now: TEST_NOW });
-  assert.equal(hosted.length, 1);
-  assert.equal(hosted[0].level, "warn");
-  assert.ok(hosted[0].message.includes("rejected on 3 spaced resumptions from a hosted runner"));
-
-  const workstation = compareEdgeCheck(check, rejected, { hostedRunner: false, now: TEST_NOW });
-  assert.equal(workstation[0].level, "fail");
-  assert.ok(workstation[0].message.startsWith("production edge: tls-0rtt-on: TLS early data rejected on 3 spaced resumptions"));
-
-  assert.equal(
-    compareEdgeCheck(check, { kind: "early-data" as const, result: { accepted: true, attempts: 1 } }, { hostedRunner: true, now: TEST_NOW })[0].level,
-    "pass",
-  );
-  // A machine that cannot run the probe has measured nothing.
-  assert.equal(compareEdgeCheck(check, { kind: "early-data", result: { skip: "no openssl" } }, { hostedRunner: false, now: TEST_NOW })[0].level, "warn");
+  const judge = (result) => compareEdgeCheck(check, { kind: "early-data", result }, { now: TEST_NOW });
+  const [rejected] = judge({ accepted: false, attempts: 3 });
+  assert.equal(rejected.level, "fail");
+  assert.ok(rejected.message.startsWith("production edge: tls-0rtt-on: TLS early data rejected on 3 spaced resumptions"));
+  assert.equal(judge({ accepted: true, attempts: 1 })[0].level, "pass");
+  assert.equal(judge({ skip: "no openssl" })[0].level, "warn");
 });
 
 // The three "rejections" infra:check reported on 2026-12-19 were full
@@ -748,11 +784,11 @@ test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails w
   const twin = compareEdgeCheck(
     check,
     { kind: "response", headers: { "content-encoding": "br", "etag": 'W/"1e59175172b699000a54210f217055b8-br"' } },
-    { hostedRunner: false, now: TEST_NOW },
+    { now: TEST_NOW },
   );
   assert.deepEqual(twin, [{ level: "pass", message: "edge html-twin-reaches-the-wire holds" }]);
 
-  const reencoded = compareEdgeCheck(check, { kind: "response", headers: { "content-encoding": "br" } }, { hostedRunner: false, now: TEST_NOW });
+  const reencoded = compareEdgeCheck(check, { kind: "response", headers: { "content-encoding": "br" } }, { now: TEST_NOW });
   assert.equal(reencoded.length, 1);
   assert.equal(reencoded[0].level, "fail");
   assert.ok(
@@ -764,7 +800,7 @@ test("edge: html-twin-reaches-the-wire passes on the twin's -br etag and fails w
   const delta = compareEdgeCheck(
     check,
     { kind: "response", headers: { "content-encoding": "dcz", "etag": 'W/"1e59175172b699000a54210f217055b8-dcz"' } },
-    { hostedRunner: false, now: TEST_NOW },
+    { now: TEST_NOW },
   );
   assert.equal(delta[0].level, "fail");
 });
@@ -777,12 +813,12 @@ test("edge: an accepted drift warns until its date and fails from it", () => {
   assert.equal(check.accepted.until, "2027-03-19");
   const reencoded: EdgeObservation = { kind: "response", headers: { "content-encoding": "br" } };
 
-  const before = compareEdgeCheck(check, reencoded, { hostedRunner: false, now: new Date("2027-03-18T23:59:59Z") });
+  const before = compareEdgeCheck(check, reencoded, { now: new Date("2027-03-18T23:59:59Z") });
   assert.equal(before.length, 1);
   assert.equal(before[0].level, "warn");
   assert.ok(before[0].message.includes("(accepted until 2027-03-19: Search for Agents"), before[0].message);
 
-  const from = compareEdgeCheck(check, reencoded, { hostedRunner: false, now: new Date("2027-03-19T00:00:00Z") });
+  const from = compareEdgeCheck(check, reencoded, { now: new Date("2027-03-19T00:00:00Z") });
   assert.equal(from[0].level, "fail");
 
   // A held check still passes inside the window, and says its accepted block is
@@ -790,7 +826,7 @@ test("edge: an accepted drift warns until its date and fails from it", () => {
   const held = compareEdgeCheck(
     check,
     { kind: "response", headers: { "content-encoding": "br", "etag": 'W/"1e59175172b699000a54210f217055b8-br"' } },
-    { hostedRunner: false, now: new Date("2027-03-18T00:00:00Z") },
+    { now: new Date("2027-03-18T00:00:00Z") },
   );
   assert.deepEqual(held, [
     { level: "pass", message: "edge html-twin-reaches-the-wire holds" },
@@ -801,13 +837,10 @@ test("edge: an accepted drift warns until its date and fails from it", () => {
   ]);
 
   assert.throws(
-    () => compareEdgeCheck({ ...check, accepted: { until: "soon", reason: "x" } }, reencoded, { hostedRunner: false, now: TEST_NOW }),
+    () => compareEdgeCheck({ ...check, accepted: { until: "soon", reason: "x" } }, reencoded, { now: TEST_NOW }),
     /accepted\.until "soon" is not a date/,
   );
-  assert.throws(
-    () => compareEdgeCheck({ ...check, accepted: { until: "2027-03-19", reason: "" } }, reencoded, { hostedRunner: false, now: TEST_NOW }),
-    /accepted has no reason/,
-  );
+  assert.throws(() => compareEdgeCheck({ ...check, accepted: { until: "2027-03-19", reason: "" } }, reencoded, { now: TEST_NOW }), /accepted has no reason/);
 });
 
 test("edge: an observation of the wrong kind, a missing body and a missing check are advisories", () => {
@@ -815,12 +848,12 @@ test("edge: an observation of the wrong kind, a missing body and a missing check
 
   const unusable: (EdgeObservation | undefined)[] = [{ kind: "response", headers: {} }, { kind: "prefers", got: "br" }, undefined];
   for (const seen of unusable) {
-    const findings = compareEdgeCheck(body, seen, { hostedRunner: false, now: TEST_NOW });
+    const findings = compareEdgeCheck(body, seen, { now: TEST_NOW });
     assert.equal(findings.length, 1);
     assert.equal(findings[0].level, "warn", JSON.stringify(seen));
   }
   const compression = edgeCheck("compression-on");
-  const partial = compareEdgeCheck(compression, { kind: "compression", got: { zstd: "zstd" } }, { hostedRunner: false, now: TEST_NOW });
+  const partial = compareEdgeCheck(compression, { kind: "compression", got: { zstd: "zstd" } }, { now: TEST_NOW });
   assert.equal(partial[0].level, "warn", "an encoding nobody asked for cannot be reported as served");
 });
 
@@ -1113,7 +1146,7 @@ for (const [how, respond] of Object.entries(refusals)) {
       probeTls: () => Promise.reject(new Error("fixture has no TLS")),
       probeChain: async () => [],
     };
-    const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false, now: TEST_NOW });
+    const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { now: TEST_NOW });
     // Nothing here carries cf-ray, so no answer came from the edge.
     assert.deepEqual(fails(findings), []);
     assert.deepEqual(passes(findings), []);
@@ -1128,7 +1161,7 @@ for (const [how, respond] of Object.entries(refusals)) {
         probeTls: () => Promise.reject(new Error("fixture has no TLS")),
         probeChain: async () => [],
       };
-      const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { hostedRunner: false, now: TEST_NOW });
+      const findings = compareEdge(infra.edge, await readEdge(infra.edge, port), { now: TEST_NOW });
       // A 401 from production IS an observation: the edge answered, without the
       // headers the declaration requires. It must not read as "holds".
       assert.ok(fails(findings).some((m) => m.startsWith("production edge: hsts-preload: strict-transport-security is ")));
@@ -1157,7 +1190,7 @@ test("edge port: an egress proxy's 403 is unmeasured; the same bytes from the ed
     probeChain: async () => [],
   });
 
-  const blocked = compareEdge(edge, await readEdge(edge, port(proxy)), { hostedRunner: false, now: TEST_NOW });
+  const blocked = compareEdge(edge, await readEdge(edge, port(proxy)), { now: TEST_NOW });
   assert.deepEqual(passes(blocked), []);
   assert.deepEqual(fails(blocked), []);
   assert.equal(warns(blocked).length, edge.checks.length);
@@ -1172,7 +1205,7 @@ test("edge port: an egress proxy's 403 is unmeasured; the same bytes from the ed
       edge,
       port(() => edgeServed(proxy())),
     ),
-    { hostedRunner: false, now: TEST_NOW },
+    { now: TEST_NOW },
   );
   assert.deepEqual(passes(served).sort(), absences.map((id) => `edge ${id} holds`).sort());
   assert.ok(fails(served).some((m) => m.startsWith("production edge: hsts-preload: ")));

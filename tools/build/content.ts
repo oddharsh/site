@@ -8,9 +8,7 @@ import { buildFeeds, FEEDS, sitemapDates } from "../gen-feeds.ts";
 import { INDEXED_SECTIONS, readManifest as readTwinManifest, twinPath } from "../gen-md-twins.ts";
 import { asList, asRecord, asText } from "../../src/worker/lib/parse.ts";
 import { articleLd, articleLdScript, injectArticleLd } from "../lib/article-ld.ts";
-import { NON_BLOCKING_PAGES } from "../lib/critical-css.ts";
 import { objectNameOf } from "../lib/object-name.ts";
-import { pauseBelowFirstScreen } from "../lib/parser-pause.ts";
 import { parseSurfaces, SITE_MANIFEST } from "../lib/site-surfaces.ts";
 import { foldLongProse } from "../lib/prose-fold.ts";
 import { paneOffersTwin } from "../lib/twin-links.ts";
@@ -118,7 +116,6 @@ export async function installExplorerChrome(out: string, twinFiles: Map<string, 
       resultHtml = resultHtml.slice(0, at) + renderTwinRow(twin) + resultHtml.slice(at);
     }
     resultHtml = foldLongProse(resultHtml);
-    resultHtml = pauseBelowFirstScreen(resultHtml, { afterFirstFold: NON_BLOCKING_PAGES.includes(rel) });
     return { html: resultHtml, addedLink, addedChrome };
   };
 

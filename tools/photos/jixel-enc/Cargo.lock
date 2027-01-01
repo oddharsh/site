@@ -57,9 +57,9 @@ dependencies = [
 
 [[package]]
 name = "jixel"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f30d8fe123851c4db008f3d33858babb37a672f2de57796cfc1136df351906a4"
+checksum = "180225e1db9c53edf30fa50dc380a3a63430a7c995686ee46622f40567ccad70"
 dependencies = [
  "cvvdp-lite",
  "msssim-lite",

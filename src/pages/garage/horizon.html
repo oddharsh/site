@@ -894,7 +894,7 @@ div.ia-ac { font: var(--text-2xs)/1.4 var(--font-ui); border: 1px dashed var(--g
 .id-ctx-b { stroke: var(--go); }
 /* pointer pads: the left one leaves panning to the browser, the right one claims it */
 .id-pads { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.id-pad { flex: 1 1 140px; min-height: 96px; display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-dim); background: var(--row-alt); border: 1px dashed var(--grey-70); touch-action: auto; user-select: none; -webkit-user-select: none; }
+.id-pad { flex: 1 1 140px; min-height: 96px; display: flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-size: var(--text-2xs); color: var(--ink-dim); background: var(--row-alt); border: 1px dashed var(--grey-70); touch-action: auto; user-select: none; }
 .id-pad-none { touch-action: none; }
 .id-pad.id-live { border-style: solid; border-color: var(--blue-40); color: var(--ink); }
 /* createImageBitmap: 64px results shown at 2x, pixelated so the resampler shows */
@@ -1178,8 +1178,9 @@ window.__horizonCaps = (() => {
     "iter-2027": () => typeof Iterator !== "undefined" && typeof Iterator.zip === "function",
     "atomics-pause": () => typeof Atomics !== "undefined" && typeof Atomics.pause === "function",
     "focus-visible-opt": () => { let seen = false; document.createElement("button").focus({ get focusVisible() { seen = true; return false; } }); return seen; },
-    "paint-time": () => { const e = performance.getEntriesByType("paint")[0]; return !!(e && "paintTime" in e); },
-    "content-type-rt": () => { const e = performance.getEntriesByType("resource")[0]; return !!(e && "contentType" in e); },
+    // The prototype, because no entry exists yet while the head runs.
+    "paint-time": () => "paintTime" in PerformancePaintTiming.prototype,
+    "content-type-rt": () => "contentType" in PerformanceResourceTiming.prototype,
     "viewport-segments": () => !!(window.viewport && "segments" in window.viewport),
     "is-builtins": () => document.createElement("button", { is: "x-probe" }).outerHTML.includes("is="),
     "input-week": () => { const i = document.createElement("input"); i.type = "week"; return i.type === "week"; },

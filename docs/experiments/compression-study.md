@@ -98,8 +98,7 @@ when checked through GitHub's API. The repository's local harness returned:
 {"none":73,"good":73,"wrong":73}
 ```
 
-The pinned runtime still accepts and ignores `dictionary`. The existing wrangler canary
-watch already detects a change in this control. No additional watcher is needed.
+The pinned runtime still accepts and ignores `dictionary`.
 
 With Node 25.4.0's working encoder, these captured public responses produced the following
 sizes against the existing 64 KiB HTML family dictionary. Every measured frame decoded
@@ -191,7 +190,6 @@ The study's model and its test left the tree on 2026-10-24. Restore them with
 bun run build
 bun tools/measure-dictionary-preference.ts
 bun test tools/tests/contract-dictionary-preference-model.test.ts
-bun tools/workerd-zstd-probe.ts
 bun run dcz:check
 ```
 

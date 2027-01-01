@@ -1323,13 +1323,18 @@ skips it.
     needs its own input: the WASM mutation previously passed without a build
     because its only serving test skipped with the build-output test.
     Checked by: `tools/paint-diff.ts`, `src/worker/tests/contract-static-text-assets-ship-their-q11-twin.test.ts`.
-118. **A quiz stylesheet can be useful without a quiz.** It also pauses the
-    parser below the first screen. A quiz-only eligibility guard removed an
-    805 B q11 request from five pages, but CI's nine paired cold loads found
-    Access first paint 116 ms later and Developers 56 ms later, with unchanged
-    CLS. Keep the measured parser policy until a replacement preserves that
-    early paint. The rejected guard remains a replayable experiment.
-    Checked by: `tools/tests/contract-long-pages-pause-below-the-screen.test.ts`.
+118. **Anything that stops the parser in the body holds first paint.** #1591
+    linked `quiz.css` between two blocks of a long page, so Chrome painted the
+    first screen while the parser waited for the sheet. On 2026-11-24 CI read
+    Access and Developers 116 and 56 ms slower without it. #1789 then added
+    `DESKTOP_HOLD` (gotcha 136) on 2026-12-07, which keeps the first frame back
+    until `#axp-icons`, after the window, has parsed. From then on the pause
+    delayed the frame it was added to release. On 2026-12-26, with only that
+    sheet held back, the 36 pages that had it painted nothing until it came,
+    and painted without it once the link was gone. The pause is out, and build
+    step 5f refuses a page whose body links a stylesheet or a synchronous
+    script before the hold lifts.
+    Checked by: `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
 119. **A gate's failure detail keeps the end of stdout, not the error.** The
     canary gates joined stderr, then stdout, and kept the last lines, so a
     tool that prints a banner to stdout after failing hid its own error.
@@ -1725,3 +1730,17 @@ skips it.
     re-resolved. Audit every tracked `bun.lock` (`--cwd lens-reader` as well
     as root).
     Checked by: `tools/tests/contract-bun-audit-covers-every-lockfile.test.ts`.
+
+147. **A skipped CI run is green, and green promotes.** GitHub counts a
+    skipped required job as passed, and `promote-production.yml` starts on any
+    successful push run. So the `served` job in `ci.yml`, which decides what
+    the other jobs can skip (2026-12-31), could wave through 3 things. A gate
+    that crashed would skip everything, so a job skips only on finding its own
+    id in the `skip` output, and an empty one runs it. A README merged on top
+    of a red `main` would skip to green and ship the red commit, so a push
+    compares with `production`, never with its parent, and promotion refuses a
+    run that cut no `served-manifest` artifact. And a title is a claim: of the
+    36 merges before that day, rolls aside, 10 of 12 `chore`s moved a served
+    byte. So a type drops advisory jobs on a pull request, never `validate` and
+    never on a push, and only the bytes say whether the site moved.
+    Checked by: `tools/tests/contract-ci-skips-only-what-serves-the-same-bytes.test.ts`.

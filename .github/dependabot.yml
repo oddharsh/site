@@ -70,7 +70,7 @@ updates:
     # It stays explicit rather than being deleted, on the argument bunfig.toml
     # makes for minimumReleaseAge: a stated decision beats a behaviour that
     # arrives with a version. check-infra.ts reads every name here against the
-    # label set config/infra.json declares, so a third spelling fails a PR.
+    # label set config/infra.json declares, so a third spelling fails infra:check.
     labels:
       - dependencies
     # The same 24h window, on the weaker of the two arguments. No bun install

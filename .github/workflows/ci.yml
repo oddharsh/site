@@ -44,6 +44,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides first which jobs below have a question to answer: whether the
+  # commit serves anything its base doesn't, and what the type in the pull
+  # request's title already explains (tools/lib/served-gate.ts, gotcha 147).
+  # GitHub counts a skipped required job as passed, so every `if` below skips
+  # only on finding its own id in `skip`: a gate that fails, times out or never
+  # runs leaves it empty and everything runs. A change under src/ or public/ is
+  # settled by its path, without a build.
+  #
+  # A pull request compares with its base. A push compares with `production`,
+  # the last commit that passed and shipped, never with its parent: a README
+  # merged on top of a red main would skip to green and promote the red commit.
+  # A manual dispatch skips this job, so it always runs everything.
+  served:
+    name: served output
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+    steps:
+      # Depth 2 for HEAD^1, the pull request's base.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Fetch the commit production serves
+        if: github.event_name == 'push'
+        run: git fetch --no-tags --depth 1 origin +refs/heads/production:refs/remotes/origin/production
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Compare what the two commits serve
+        id: gate
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bun run served:gate ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/production' }}
+
   # ONE job, since 2026-09-28. It was eight (site, native photos, network,
   # four contract legs crossing bun/node with real/symlinked temp dirs, and a
   # join), which cost about 2 minutes of wall clock and a lot of YAML for a
@@ -87,6 +131,8 @@ jobs:
   # after each release.
   validate:
     name: validate
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',validate,') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
 
@@ -98,18 +144,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-
-      # The branch name and the commit title are only a claim that this is a
-      # roll, and four jobs skip on it, so the required check tests the claim.
-      - name: Hold a dictionary roll to src/dict
-        if: "github.head_ref == 'chore/dictionary-roll' || startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
-        run: |
-          set -euo pipefail
-          outside=$(git diff --name-only HEAD^1 HEAD -- . ':(exclude)src/dict')
-          if [ -n "$outside" ]; then
-            echo "::error title=a dictionary roll changed more than src/dict::Four advisory jobs skipped this run because it claims to be a roll, so rename the branch and the commit title to run them. Outside src/dict: ${outside//$'\n'/, }"
-            exit 1
-          fi
 
       # cf's two measurements run under node on main pushes (gotcha 38); pull
       # requests skip setup-node and run perf-budget's dry-run under bun instead.
@@ -360,7 +394,8 @@ jobs:
   # dry-run — just `bun run build` and bare workerd.
   cpu-sweep:
     name: CPU per route
-    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',cpu-sweep,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -403,7 +438,8 @@ jobs:
   # every one.
   controls:
     name: controls (${{ matrix.shard }})
-    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',controls,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -486,7 +522,8 @@ jobs:
   # pinned playwright-core, so its build moves only when that pin does.
   browser-check:
     name: browser check (${{ matrix.viewport }}${{ matrix.engine == 'webkit' && ', WebKit' || '' }})
-    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',browser-check,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -536,7 +573,8 @@ jobs:
   # finding to fix, never a reason to hold up a release.
   act-check:
     name: act check (${{ matrix.shard }})
-    if: "github.head_ref != 'chore/dictionary-roll' && !startsWith(github.event.head_commit.message, 'chore(dcz): roll the dictionaries onto what production serves')"
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',act-check,') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -588,7 +626,8 @@ jobs:
   # its first three runs spent waiting for Workers Builds.
   routes-remote:
     name: routes remote
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: served
+    if: ${{ !cancelled() && !contains(needs.served.outputs.skip, ',routes-remote,') && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true

@@ -146,9 +146,8 @@ export async function dispatchEnrich(env, fetchImpl: EnrichFetch | null) {
 // Each AI pass needs its own invocation to stay within the subrequest
 // budget. Only counts and failures belong in the cron summary.
 const PASS_COUNT = { tag: "tagged", companies: "named", roles: "stated" } as const;
-type AiPass = keyof typeof PASS_COUNT;
 
-async function dispatchAiPass(env, fetchImpl: EnrichFetch | null, pass: AiPass) {
+export async function dispatchAiPass(env, fetchImpl: EnrichFetch | null, pass: keyof typeof PASS_COUNT) {
   if (!env?.SYNC_SECRET) return { skipped: "no SYNC_SECRET" };
   if (!env.AI) return { skipped: "no AI binding" };
   if (!fetchImpl) return { skipped: "no loopback binding" };
@@ -167,14 +166,6 @@ async function dispatchAiPass(env, fetchImpl: EnrichFetch | null, pass: AiPass) 
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
-}
-
-export function dispatchTag(env, fetchImpl: EnrichFetch | null) {
-  return dispatchAiPass(env, fetchImpl, "tag");
-}
-
-export function dispatchBioPass(env, fetchImpl: EnrichFetch | null, pass: Exclude<AiPass, "tag">) {
-  return dispatchAiPass(env, fetchImpl, pass);
 }
 
 export async function selectCronGuestEvents(D) {
@@ -245,35 +236,35 @@ export const SYNC_STALE_MS = 2 * scheduleIntervalMs(SYNC_SCHEDULE);
 export const SYNC_ATTEMPT_KEY = "serendipity_sync_last_attempt";
 export const SYNC_OK_KEY = "serendipity_sync_last_ok";
 
-/** What one tick did, in the shape both the span and the settings record use. */
+// "ok" every set synced, "rejected" Luma answered 401/403 to a stored session,
+// "error" anything else failed, "none" no set was enabled.
 const SYNC_SESSIONS = ["ok", "rejected", "error", "none"] as const;
+// A record's optional fields, by kind. isSyncRecord() checks a stored record
+// against these lists, and SyncRecord is made from them, so neither can hold a
+// field the other lacks.
+const SYNC_COUNTS = [
+  "sets",
+  "events_fetched",
+  "events_new",
+  "events_updated",
+  "event_pages",
+  "guest_events",
+  "guests_synced",
+  "guest_errors",
+  "guest_partial",
+  "guest_skipped",
+  "fetches",
+  "budget",
+  "descriptions_filled",
+  "descriptions_remaining",
+] as const;
+const SYNC_FLAGS = ["jar_written", "budget_exhausted"] as const;
+const SYNC_NOTES = ["error", "enrich", "tag"] as const;
 
-export type SyncRecord = {
-  at: string;
-  ok: boolean;
-  error?: string;
-  // "ok" every set synced, "rejected" Luma answered 401/403 to a stored
-  // session, "error" anything else failed, "none" no set was enabled.
-  session: (typeof SYNC_SESSIONS)[number];
-  sets?: number;
-  jar_written?: boolean;
-  events_fetched?: number;
-  events_new?: number;
-  events_updated?: number;
-  event_pages?: number;
-  guest_events?: number;
-  guests_synced?: number;
-  guest_errors?: number;
-  guest_partial?: number;
-  guest_skipped?: number;
-  fetches?: number;
-  budget?: number;
-  budget_exhausted?: boolean;
-  descriptions_filled?: number;
-  descriptions_remaining?: number;
-  enrich?: string;
-  tag?: string;
-};
+/** What one tick did, in the shape both the span and the settings record use. */
+export type SyncRecord = { at: string; ok: boolean; session: (typeof SYNC_SESSIONS)[number] } & Partial<
+  Record<(typeof SYNC_COUNTS)[number], number> & Record<(typeof SYNC_FLAGS)[number], boolean> & Record<(typeof SYNC_NOTES)[number], string>
+>;
 
 const SYNC_ERROR_MAX = 200;
 const truncate = (m: string) => (m.length > SYNC_ERROR_MAX ? `${m.slice(0, SYNC_ERROR_MAX - 1)}…` : m);
@@ -376,27 +367,6 @@ async function writeSyncRecord(d, r: SyncRecord) {
   if (r.ok) S.push(d.stmt(upsert, SYNC_OK_KEY, value));
   await d.batch(S);
 }
-
-// SyncRecord's optional fields by kind, for reading a stored record back. A
-// name here that SyncRecord does not have fails `satisfies`.
-const SYNC_COUNTS = [
-  "sets",
-  "events_fetched",
-  "events_new",
-  "events_updated",
-  "event_pages",
-  "guest_events",
-  "guests_synced",
-  "guest_errors",
-  "guest_partial",
-  "guest_skipped",
-  "fetches",
-  "budget",
-  "descriptions_filled",
-  "descriptions_remaining",
-] as const satisfies readonly (keyof SyncRecord)[];
-const SYNC_FLAGS = ["jar_written", "budget_exhausted"] as const satisfies readonly (keyof SyncRecord)[];
-const SYNC_NOTES = ["error", "enrich", "tag"] as const satisfies readonly (keyof SyncRecord)[];
 
 function isSyncRecord(rec: Record<string, unknown>): rec is SyncRecord {
   return (
@@ -522,14 +492,14 @@ export async function cronSerendipity(env, selfFetch: EnrichFetch | null = null)
             else out.guests.push({ event: ev.id, ...r });
           }
           out.descriptions = await syncDescriptions(d, fresh[0].user_key, fresh[0].cookies_json, CRON_DESC_LIMIT);
-          // last, and each in its own invocation: see dispatchEnrich and dispatchTag.
+          // last, and each in its own invocation: see dispatchEnrich and dispatchAiPass.
           out.enrich = await dispatchEnrich(env, selfFetch);
           // after descriptions on purpose: an event is only owed a tag once its
           // description has been attempted, so this tick's backfill is taggable now.
-          out.tag = await dispatchTag(env, selfFetch);
+          out.tag = await dispatchAiPass(env, selfFetch, "tag");
           // after the roster sweep, so this tick's new guests are already in the pool.
-          out.companies = await dispatchBioPass(env, selfFetch, "companies");
-          out.roles = await dispatchBioPass(env, selfFetch, "roles");
+          out.companies = await dispatchAiPass(env, selfFetch, "companies");
+          out.roles = await dispatchAiPass(env, selfFetch, "roles");
           // fetches + budget_exhausted are the two numbers that were missing while the
           // sweep was silently overspending. An exhausted budget is normal on a tick
           // holding a large roster; it is a problem only when it never clears.

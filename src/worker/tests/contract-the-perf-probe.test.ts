@@ -380,10 +380,9 @@ test("production binds the Durable Object the booking ledger lives in", async ()
 });
 
 // The instance name IS where every booking is stored: renaming it opens an
-// empty, unseeded ledger, which then imports nothing, since the KV held keys it
-// seeds from stopped being written when the ledger shipped. Every live booking
-// would be stranded in the old instance. It must also stay clear of the visit
-// counter and of the retired per-slot claim instances (`coffee-slot:<s>:<e>`).
+// empty ledger and strands every live booking in the old instance. It must also
+// stay clear of the visit counter and of the retired per-slot claim instances
+// (`coffee-slot:<s>:<e>`).
 test("the booking ledger keeps its one instance name", () => {
   assert.equal(LEDGER_NAME, "coffee-ledger");
   assert.notEqual(LEDGER_NAME, "homepage-visits");

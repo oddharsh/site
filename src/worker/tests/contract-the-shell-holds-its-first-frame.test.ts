@@ -19,15 +19,17 @@ import { streamLensShell } from "../lens.ts";
 import { renderWritingIndex } from "../writing.ts";
 import { bookingPage } from "../../../cal/src/templates.ts";
 import { renderSerendipityPage } from "../../../serendipity/serendipity.ts";
-import { staticShellPages } from "../../../tools/photos/gen-desktop-partial.ts";
+import { parserBlocker, staticShellPages } from "../../../tools/photos/gen-desktop-partial.ts";
 
-/** Whether the page holds its first frame for the shell. Throws if it holds for an element it never ships. */
+/** Whether the page holds its first frame for the shell. Throws if it holds for an element it never
+ *  ships, or if a body tag stops the parser on the way there. */
 function holds(html: string, label: string): boolean {
   const head = html.slice(0, html.indexOf("</head>"));
   const count = head.split(DESKTOP_HOLD).length - 1;
   const target = html.includes('<nav id="axp-icons"');
   assert.ok(count <= 1, `${label}: ${count} holds in <head>`);
   assert.equal(count === 1, target, `${label}: ${target ? "ships #axp-icons with no hold in <head>" : "holds for #axp-icons, which it never ships"}`);
+  assert.equal(parserBlocker(html), null, `${label}: a body tag holds the first frame for its own download`);
   return target;
 }
 
@@ -38,6 +40,22 @@ test("the check fails on a shell page with no hold, and on a hold with no shell 
   assert.throws(() => holds(`<head></head><body>${DESKTOP_HOLD}${icons}</body>`, "in body"), /no hold in <head>/);
   assert.equal(holds(`<head>${DESKTOP_HOLD}</head><body>${icons}</body>`, "held"), true);
   assert.equal(holds("<head></head><body></body>", "standalone"), false);
+});
+
+// Gotcha 118: with the hold, a body tag that stops the parser holds first paint
+// for its own download. Build step 5f runs the same check on every staged page.
+test("no body tag stops the parser before the hold lifts", () => {
+  const page = (tag: string) => `<head>${DESKTOP_HOLD}</head><body>${tag}<nav id="axp-icons"></nav></body>`;
+  assert.equal(parserBlocker(page('<link rel="stylesheet" href="/quiz.css">')), '<link rel="stylesheet" href="/quiz.css">', "an in-body stylesheet passed");
+  assert.equal(parserBlocker(page('<script src="/quiz.js"></script>')), '<script src="/quiz.js">', "a synchronous script passed");
+  const harmless = [
+    '<link rel="stylesheet" href="/x.css" media="print">',
+    '<script src="/nav.js" defer></script>',
+    '<script type="island" src="/quiz.js"></script>',
+    "<script>1</script>",
+  ];
+  for (const tag of harmless) assert.equal(parserBlocker(page(tag)), null, `${tag} downloads nothing the parser waits for`);
+  assert.equal(parserBlocker('<body><nav id="axp-icons"></nav><link rel="stylesheet" href="/quiz.css"></body>'), null, "past the hold it is free");
 });
 
 test("every static shell page holds its first frame", () => {

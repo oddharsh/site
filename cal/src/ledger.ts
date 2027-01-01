@@ -18,7 +18,7 @@
 // atomic AS LONG AS IT AWAITS NOTHING BUT `storage`. A fetch, a KV read or a
 // timer inside one would let the next request run between its read and its
 // write, which is exactly the bug this file exists to remove. The calendar
-// check, the mail and the KV import all happen in cal, outside the call.
+// check and the mail both happen in cal, outside the call.
 //
 // Pure over a storage interface, like reservation.ts was, so cal/test runs it
 // against a Map with no runtime.
@@ -102,7 +102,6 @@ export function parseIntervals(value: unknown): Interval[] | null {
 }
 
 const PREFIX = "b:";
-const SEEDED = "seeded";
 const key = (id: string) => `${PREFIX}${id}`;
 
 /** A held slot kept counting toward the caps for a day after it ended, because
@@ -202,6 +201,10 @@ export async function book(storage: LedgerStorage, booking: LedgerBooking, limit
   const refused = refusal(bookings, booking, limits, now, booking.id);
   if (refused) return { changed: false, why: refused, booking: null };
   const written = await write(storage, { ...booking, status: "pending" }, now);
+  // aadhar-counter's code before 2026-12-27 answers every read with "unseeded"
+  // until this is set, so after a rollback the links this booking mails would
+  // answer 404. Goes with booking.ts unseeded().
+  await storage.put("seeded", true);
   await sweep(storage, bookings, now);
   return { changed: true, booking: written };
 }
@@ -255,21 +258,6 @@ export async function held(storage: LedgerStorage, now: number) {
   return (await readAll(storage, now)).filter((b) => holds(b, now)).map((b) => ({ start: b.start, end: b.end }));
 }
 
-/** Load the bookings KV held before the ledger existed. Runs once: the first
- *  import marks the ledger seeded, and every later one is a no-op, so two cal
- *  requests that both found it unseeded cannot import twice. */
-export async function seed(storage: LedgerStorage, bookings: LedgerBooking[], now: number): Promise<{ imported: number }> {
-  if (await storage.get(SEEDED)) return { imported: 0 };
-  let imported = 0;
-  for (const booking of bookings) {
-    if (await read(storage, booking.id, now)) continue;
-    await write(storage, booking, now);
-    imported += 1;
-  }
-  await storage.put(SEEDED, true);
-  return { imported };
-}
-
 // ── the wire, which Counter answers at POST https://do/ledger/<op> ──────────────
 // Every success carries `ledger: 1`, so cal can tell this file's answer from
 // anything else the instance might say. During a deploy, aadhar-counter can
@@ -281,8 +269,6 @@ export type Reply = { ledger: 1; ok: true; result: unknown } | { ledger: 1; ok: 
 /** One operation, by name, from a parsed JSON body. */
 export async function serve(storage: LedgerStorage, op: string, body: any, now: number): Promise<Reply> {
   const reply = (result: unknown): Reply => ({ ledger: 1, ok: true, result });
-  if (op === "seed") return reply(await seed(storage, body.bookings, now));
-  if (!(await storage.get(SEEDED))) return { ledger: 1, ok: false, error: "unseeded" };
   if (op === "get") return reply(await read(storage, body.id, now));
   if (op === "held") return reply(await held(storage, now));
   if (op === "book") return reply(await book(storage, body.booking, body.limits, now));

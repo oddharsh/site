@@ -10,7 +10,7 @@ export const control: ControlFile = (_kit) => ({
       replace: 'if (day > limits.daily || week >= limits.weekly) return "cap";',
     },
   ],
-  // cal's suite reads cal/bunfig.toml, so it runs from cal/.
-  run: ["bun", "--cwd=cal", "test", "test/ledger-properties.test.ts"],
+  // cal's suite reads cal/bunfig.toml, so it runs from cal/, with the limit its test script sets.
+  run: ["bun", "--cwd=cal", "test", "--timeout=120000", "test/ledger-properties.test.ts"],
   expect: /CapHeld: 2 holders on \d{4}-\d{2}-\d{2}, daily limit 1/,
 });
