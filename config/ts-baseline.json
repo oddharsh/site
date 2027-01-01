@@ -3,7 +3,6 @@
     "pipelines/lwe/specs/encoding-demo.ts": 3,
     "src/client/hoist.ts": 6,
     "src/client/infotip.ts": 1,
-    "src/client/lens-tools.ts": 1,
     "src/client/lwe/ask.ts": 7,
     "src/client/nav-run.ts": 8,
     "src/client/nav-tray.ts": 5,
