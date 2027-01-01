@@ -34,7 +34,7 @@ function shutPane(s) {
   // SHUT and UNREADABLE are different findings and are drawn differently, the
   // same distinction classifyDoor keeps: "there is no endpoint here" and "we
   // never got to look" must never read as the same sentence.
-  var badge = s.gated ? { text: "locked", kind: "warn" } : s.unreadable ? { text: "unreadable", kind: "warn" } : { text: "no answer", kind: "bad" };
+  var badge = s.gated ? { text: "locked", kind: "warn" } : s.unreadable ? { text: "unreadable", kind: "warn" } : { text: "no answer", kind: "no" };
   var why = s.unreadable
     ? "The door is there and we did not get to look through it, so this is not evidence that the endpoint is missing."
     : "Nothing at this origin answered as an NLWeb endpoint.";
@@ -44,7 +44,7 @@ function shutPane(s) {
 function coverageTable(s) {
   var rows = FIELDS.map((field) => {
     var got = s.coverage[field] || 0;
-    var kind = got === s.total ? "ok" : got ? "warn" : "bad";
+    var kind = got === s.total ? "ok" : got ? "warn" : "no";
     var pct = s.total ? Math.round((got / s.total) * 100) : 0;
     return (
       `<tr><td><code>${esc(field)}</code></td><td class="lx-nlweb-n"><span class="lx-badge ${kind}">${got} / ${s.total}</span></td>` +
@@ -80,7 +80,7 @@ function paneHtml(s) {
     );
   if (!s.ok) return shutPane(s);
 
-  var badge = s.conformant ? { text: "conformant", kind: "ok" } : { text: s.total ? "partial" : "empty", kind: s.total ? "warn" : "bad" };
+  var badge = s.conformant ? { text: "conformant", kind: "ok" } : { text: s.total ? "partial" : "empty", kind: s.total ? "warn" : "no" };
 
   // The dialect is worth surfacing rather than normalising away: the reference
   // server speaks two, and which one an origin answers in is a real fact about

@@ -67,14 +67,14 @@ function paneHtml(s) {
 
   var r = s.reach;
   var badge = !s.negotiating
-    ? { text: "no negotiation", kind: "bad" }
+    ? { text: "no negotiation", kind: "no" }
     : !r
       ? { text: "unscored", kind: "warn" }
       : r.reached === r.of
         ? { text: "all " + r.of, kind: "ok" }
         : r.reached
           ? { text: r.reached + " of " + r.of, kind: "warn" }
-          : { text: "none of " + r.of, kind: "bad" };
+          : { text: "none of " + r.of, kind: "no" };
 
   var caption = (s.host || "") + " · " + s.responses.length + " requests" + (s.fromCache ? " · cached" : "");
 
@@ -130,7 +130,7 @@ function agentNode(a) {
 }
 
 function checkNode(c) {
-  const kind = c.status === "pass" ? "ok" : c.status === "fail" ? "bad" : "warn";
+  const kind = c.status === "pass" ? "ok" : c.status === "fail" ? "no" : "warn";
   return mk(
     "div",
     "lx-md-check lx-md-" + c.status,

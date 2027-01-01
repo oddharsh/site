@@ -525,7 +525,7 @@ export function censusExhibitHtml(grouped) {
       .join("");
     return (
       `<tr><td class="cx-site"><a href="/lens?url=${esc(encodeURIComponent(h.url))}">${esc(h.host)}</a></td>` +
-      `<td><span class="lx-badge ${TIER_KIND[tier] || "off"}">${esc(tier)}</span></td>` +
+      `<td><span class="lx-badge ${TIER_KIND[tier] ?? "off"}">${esc(tier)}</span></td>` +
       `<td class="cx-num"><b>${esc(last.score ?? "—")}</b>${last.score == null ? "" : "<span>/100</span>"} ${arrow}</td>` +
       `<td class="cx-num">${last.level == null ? "—" : "L" + last.level}</td>` +
       `<td class="cx-num">${last.doors ?? "—"}</td>` +

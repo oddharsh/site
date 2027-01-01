@@ -466,8 +466,8 @@ function badges(tool) {
   if (!a) return '<span class="lx-badge">no annotations</span>';
   var out = "";
   if (a.readOnlyHint === true) out += '<span class="lx-badge ok">read-only</span>';
-  if (a.readOnlyHint === false) out += '<span class="lx-badge bad">writes</span>';
-  if (a.destructiveHint === true) out += '<span class="lx-badge bad">destructive</span>';
+  if (a.readOnlyHint === false) out += '<span class="lx-badge no">writes</span>';
+  if (a.destructiveHint === true) out += '<span class="lx-badge no">destructive</span>';
   if (a.idempotentHint === true) out += '<span class="lx-badge">idempotent</span>';
   if (a.openWorldHint === true) out += '<span class="lx-badge">open world</span>';
   return out || '<span class="lx-badge">no hints set</span>';
@@ -483,7 +483,7 @@ function intro(state) {
         "and <code>inputSchema</code> is the same artefact under another name. What a block explorer can also do, and this cannot, " +
         "is simulate the call: a chain is a public state machine anyone can fork, while an MCP server is a private database behind " +
         "an RPC. There is no dry run in the protocol. So this builds the frame and stops.</div>" +
-        '<button class="lx-run-btn" id="lx-tools-run" type="button">Read the catalogue</button>',
+        '<button class="lx-browser-run" id="lx-tools-run" type="button">Read the catalogue</button>',
     );
   }
   if (state.pending)
@@ -500,7 +500,7 @@ function intro(state) {
       "What it accepts",
       { text: state.gated ? "locked" : state.unreadable ? "unreadable" : "no catalogue", kind: "warn" },
       why,
-      `<div class="lx-tools-fail">${esc(state.error || "no detail")}</div><button class="lx-run-btn" id="lx-tools-run" type="button">Try again</button>`,
+      `<div class="lx-tools-fail">${esc(state.error || "no detail")}</div><button class="lx-browser-run" id="lx-tools-run" type="button">Try again</button>`,
     );
   }
   return null;

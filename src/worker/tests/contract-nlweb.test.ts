@@ -406,6 +406,27 @@ test("a pane's caption prints a question and an error as they were written", asy
   assert.equal(caption(LensMarkdown.render({ ok: false, error: 'said "no"' })), "said &quot;no&quot;");
 });
 
+// "bad" and "lx-run-btn" had no rule of their own until 2026-12: a failure drew
+// in the same blue as a neutral label, and Try again as the browser's grey button.
+test("a tab draws a failure with a badge and a button the stylesheet has", async () => {
+  const { LensNlweb } = await import("../../client/lens-nlweb.ts");
+  const { LensMarkdown } = await import("../../client/lens-markdown.ts");
+  const { LensTools } = await import("../../client/lens-tools.ts");
+  const { LENS_SHELL_CSS } = await import("../lens-css.ts");
+  const drops = { name: "drop", annotations: { readOnlyHint: false, destructiveHint: true } };
+  const drawn = [
+    LensNlweb.render({ ok: false }),
+    LensMarkdown.render({ ok: true, responses: [], negotiating: true, reach: { reached: 0, of: 7 } }),
+    LensTools.render({ ok: true, count: 1, shown: 1, withSchema: 0, tools: [drops] }),
+    LensTools.render({ ok: false }),
+  ].join("");
+  const badges = [...drawn.matchAll(/class="lx-badge ([a-z]*)">([^<]+)/g)].map((m) => m[2] + ": " + m[1]);
+  assert.deepEqual(badges, ["no answer: no", "none of 7: no", "1 tools: ok", "writes: no", "destructive: no", "no catalogue: warn"]);
+  const buttons = [...drawn.matchAll(/<button class="([^"]*)"[^>]*>([^<]+)/g)].map((m) => m[2] + ": " + m[1]);
+  assert.deepEqual(buttons, ["Check again: lx-browser-run", "Copy curl: lx-tf-add lx-tool-copy", "Try again: lx-browser-run"]);
+  for (const rule of [".lx-badge.no {", ".lx-browser-run {"]) assert.ok(LENS_SHELL_CSS.includes(rule), rule);
+});
+
 test("discovery caching is scoped by Worker version for THIS origin only", async () => {
   // Pure and tested directly, the way classifyDoor (lib/doors.ts) is. The whole claim is which
   // origin gets version-scoped and which does not, and driving it through the
