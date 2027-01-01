@@ -8,7 +8,7 @@
 // table gained a default that turns on 2027-01-26. So tools/whats-new.ts diffs
 // this text between two versions and prints the notes beside it.
 //
-// Pure, and free of Bun globals, because the contract suite also runs on node.
+// Pure: text in, text out.
 
 import { asList, asRecord, asScalarText, asText } from "../../src/worker/lib/parse.ts";
 
