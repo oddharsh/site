@@ -256,7 +256,7 @@ test("a failed island import stops re-requesting until the visitor picks a view 
   const loaders = client.match(/^ {2}function lazyScript[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
   assert.ok(loaders, "the island loaders are where this test reads them");
   const source = browserJavaScript(
-    `var data = {}, lens = "anatomy", view = "machine", optIn = { reader: {}, wire: {} }, uiKit = {};
+    `var data = {}, lens = "anatomy", view = "machine", optIn = { reader: { script: {} }, wire: {} }, uiKit = {};
      function esc(s) { return s; }
      function renderMachine() { onRender(); panelPiece("agentTrace"); panelPiece("webmcpSection"); }
      ${loaders.replace(/\bimport\(/g, "fakeImport(")}
@@ -299,6 +299,7 @@ test("a failed island import stops re-requesting until the visitor picks a view 
   assert.deepEqual(requested, ["/lens-panels.js", "/lens-panels.js"], "picking a tab asks once more");
 
   const retry = lift("retryFailedIslands");
-  for (const flag of ["panels.failed", "readinessView.failed", "deltaLab.failed"]) assert.ok(retry.includes(flag), `${flag} is cleared`);
+  for (const flag of ["panels.failed", "readinessView.failed", "deltaLab.failed", "optIn.reader.script.failed"])
+    assert.ok(retry.includes(flag), `${flag} is cleared`);
   assert.match(lift("selectPane"), /^ {4}retryFailedIslands\(\);$/m, "picking a view or tab retries");
 });

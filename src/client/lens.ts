@@ -1361,7 +1361,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   function ensureReadinessSources() {
     if (!data || lens !== "readiness" || view === "delta") return;
     if (!cloudflareBusy && !cloudflareData) runCloudflareScore();
-    if (!optIn.reader.busy && !optIn.reader.state) void runTab("reader");
+    if (!optIn.reader.busy && !optIn.reader.state && !optIn.reader.script.failed) void runTab("reader");
   }
 
   function lensAnatomy() {
@@ -1572,7 +1572,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
   // A script that failed to load stays failed across renders, because its own
   // redraw would otherwise ask again forever. Picking a view or tab retries.
   function retryFailedIslands() {
-    panels.failed = readinessView.failed = deltaLab.failed = false;
+    panels.failed = readinessView.failed = deltaLab.failed = optIn.reader.script.failed = false;
   }
 
   // Commit a view and tab together. A tab click from Delta changes both

@@ -26,14 +26,18 @@ function shell() {
   const source = browserJavaScript(
     `var data = null, nlwebQuery = "", box = null, activeScan = null, snapshot = null, humanPage = null, lastShotUrl = null;
      var browserData = null, browserRecipeData = null, browserBusy = false, cloudflareData = null, cloudflareBusy = false;
+     var lens = "readiness", view = "both", panels = {}, readinessView = {}, deltaLab = {};
      var machineBody = { querySelector: (id) => (id === "#lx-nlweb-q" ? box : null) };
+     function runCloudflareScore() {}
      function section() { return "not run"; }
      function renderMachine() { drawn(); box = null; }
      ${lift("  function lazyScript<T>", "  const panels = ")}
      ${lift("  function optInTab(", "  function runCloudflareScore() {")}
+     ${lift("  function ensureReadinessSources() {", "  function lensAnatomy() {")}
+     ${lift("  function retryFailedIslands() {", "  // Commit a view and tab together.")}
      ${lift("  function clearScanResults() {", "  function showError(")}
      return {
-       optIn, runTab, optInPane,
+       optIn, runTab, optInPane, ensureReadinessSources, retryFailedIslands,
        scan(url) { clearScanResults(); data = { url }; },
        rewrite(question) { nlwebQuery = question; },
        type(question) { box = { value: question }; },
@@ -42,8 +46,10 @@ function shell() {
   );
   const asked: { script: string; url: string; question: string; answer: (state: any) => void }[] = [];
   let online = true;
+  let imports = 0;
   let draws = 0;
   const fakeImport = async (script: string) => {
+    imports++;
     if (!online) throw new TypeError("Failed to fetch dynamically imported module");
     const run = (url: string, question: string) => {
       const { promise, resolve: answer } = Promise.withResolvers();
@@ -55,7 +61,7 @@ function shell() {
   };
   // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
   const lens = new Function("fakeImport", "drawn", source)(fakeImport, () => draws++);
-  return { ...lens, asked, draws: () => draws, connect: (on: boolean) => void (online = on) };
+  return { ...lens, asked, draws: () => draws, imports: () => imports, connect: (on: boolean) => void (online = on) };
 }
 
 test("a new scan, an error and Back clear every tab's result and busy flag", () => {
@@ -162,6 +168,27 @@ test("an opt-in tab whose script fails to load goes back to its card, and its bu
   assert.deepEqual([lens.optIn.tools.busy, lens.optIn.tools.state, lens.optInPane("tools")], [false, null, "not run"]);
   lens.connect(true);
   void lens.runTab("tools");
+  await setImmediate();
+  assert.equal(lens.asked.length, 1);
+});
+
+// Agent-ready? starts Reader after every draw, and a script that fails to load
+// draws the tab. Until 2026-12-27 those 2 fed each other: with the script
+// blocked, Chrome asked for it about 65 times a second for as long as the tab
+// stayed open.
+test("Agent-ready? asks once for a Reader script that won't load, then again when the visitor picks a tab", async () => {
+  const lens = shell();
+  lens.scan("https://a.test/");
+  lens.connect(false);
+  for (let draw = 0; draw < 5; draw++) {
+    lens.ensureReadinessSources();
+    await setImmediate();
+  }
+  // lens-kit.js and lens-reader.js, once each
+  assert.equal(lens.imports(), 2);
+  lens.connect(true);
+  lens.retryFailedIslands();
+  lens.ensureReadinessSources();
   await setImmediate();
   assert.equal(lens.asked.length, 1);
 });
