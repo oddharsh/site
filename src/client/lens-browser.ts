@@ -26,12 +26,8 @@ function treeNodes(tree) {
 function webmcp(webmcp, data) {
   var source = data.agent && data.agent.webmcp && data.agent.webmcp.found ? "a source marker" : "no source marker";
   var inner =
-    '<div class="lx-cap">The HTTP scan found ' +
-    source +
-    ". Browser Run runtime discovery is a separate observation.</div>" +
-    '<div class="lx-none">' +
-    esc((webmcp && webmcp.detail) || "No runtime WebMCP tools were observed.") +
-    "</div>";
+    `<div class="lx-cap">The HTTP scan found ${source}. Browser Run runtime discovery is a separate observation.</div>` +
+    `<div class="lx-none">${esc((webmcp && webmcp.detail) || "No runtime WebMCP tools were observed.")}</div>`;
   return section("Runtime WebMCP", { text: "lab required", kind: "warn" }, "What a browser session can discover after the page runs.", inner);
 }
 // The pane's whole promise is disagreement ("reveals a JS dependency"), so
@@ -65,8 +61,7 @@ function deltaStrip(snapshot, data) {
   } else if (renWords < rawWords) {
     headline = "Rendering SHRANK this page: the HTTP fetch already carried more words than the browser ended up showing.";
   } else {
-    headline =
-      "A crawler that doesn't run JavaScript sees <b>" + share + "%</b> of this page: " + rawWords + " of the " + renWords + " words a browser ends up with.";
+    headline = `A crawler that doesn't run JavaScript sees <b>${share}%</b> of this page: ${rawWords} of the ${renWords} words a browser ends up with.`;
   }
 
   var structure = [
@@ -74,22 +69,11 @@ function deltaStrip(snapshot, data) {
     [tally.headings, "heading"],
     [tally.links, "link"],
   ].map(([n, noun]) => n + " " + noun + (n === 1 ? "" : "s"));
+  const rendered = esc(bytes((snapshot.content || "").length)) + (snapshot.contentTruncated ? "+" : "");
   return (
-    '<div class="lx-browser-delta"><b>HTTP vs rendered:</b> ' +
-    headline +
-    '<div class="lx-cap">' +
-    esc(bytes(a.rawBytes)) +
-    " &rarr; " +
-    esc(bytes((snapshot.content || "").length)) +
-    (snapshot.contentTruncated ? "+" : "") +
-    " &middot; " +
-    rawWords +
-    " &rarr; " +
-    renWords +
-    " words &middot; after render: " +
-    structure.join(" &middot; ") +
-    (snapshot.engine ? " &middot; engine: " + esc(snapshot.engine) : "") +
-    "</div></div>"
+    `<div class="lx-browser-delta"><b>HTTP vs rendered:</b> ${headline}<div class="lx-cap">${esc(bytes(a.rawBytes))} &rarr; ${rendered}` +
+    ` &middot; ${rawWords} &rarr; ${renWords} words &middot; after render: ${structure.join(" &middot; ")}` +
+    `${snapshot.engine ? " &middot; engine: " + esc(snapshot.engine) : ""}</div></div>`
   );
 }
 
@@ -103,6 +87,8 @@ var RECIPES = [
   { id: "expand", label: "Open collapsed sections", claim: "Opens every <details> disclosure widget, then re-reads the page." },
   { id: "consent", label: "Remove the consent overlay", claim: "Removes large fixed overlays worded like a consent or newsletter wall. Presses nothing." },
 ];
+
+const recipeChip = (r) => `<button class="lx-chip lx-do-chip" type="button" data-do="${esc(r.id)}" title="${esc(r.claim)}">${esc(r.label)}</button>`;
 
 // What the recipe actually did, said plainly. Every branch here is a real
 // observation and none of them is a failure, which is why none of them is
@@ -124,7 +110,7 @@ function interactionStrip(after, before, data) {
   } else if (it.note === "threw") {
     head = "The script ran and threw inside this page, so Lens is not claiming it changed anything.";
   } else if (!it.acted) {
-    head = "Nothing to do here. Lens examined <b>" + (it.scanned || 0) + "</b> candidate" + (it.scanned === 1 ? "" : "s") + " and none matched.";
+    head = `Nothing to do here. Lens examined <b>${it.scanned || 0}</b> candidate${it.scanned === 1 ? "" : "s"} and none matched.`;
   } else {
     var n = it.acted,
       noun = n + " element" + (n === 1 ? "" : "s");
@@ -144,15 +130,8 @@ function interactionStrip(after, before, data) {
     } else {
       var share = Math.min(100, Math.round(((aw - bw) / aw) * 100));
       head =
-        "<b>" +
-        noun +
-        "</b> changed, and the page went from <b>" +
-        bw +
-        "</b> to <b>" +
-        aw +
-        "</b> words: <b>" +
-        share +
-        "%</b> of what a machine can now read was behind something it cannot click.";
+        `<b>${noun}</b> changed, and the page went from <b>${bw}</b> to <b>${aw}</b> words: ` +
+        `<b>${share}%</b> of what a machine can now read was behind something it cannot click.`;
     }
   }
   var facts: any[] = [];
@@ -160,13 +139,7 @@ function interactionStrip(after, before, data) {
   if (after.engine) facts.push("engine: " + esc(after.engine));
   facts.push(after.fromCache ? "KV cache" : "fresh Browser Run");
   return (
-    '<div class="lx-browser-delta"><b>After &ldquo;' +
-    esc(it.label) +
-    "&rdquo;:</b> " +
-    head +
-    '<div class="lx-cap">' +
-    facts.join(" &middot; ") +
-    "</div>" +
+    `<div class="lx-browser-delta"><b>After &ldquo;${esc(it.label)}&rdquo;:</b> ${head}<div class="lx-cap">${facts.join(" &middot; ")}</div>` +
     (it.id === "consent" && it.acted
       ? '<div class="lx-cap">Lens removed the overlay from its own copy of the page. It did not accept, refuse, or record any consent choice. If this was a paywall, you are looking at a page the publisher did not intend to show you, and Lens will not fetch anything further.</div>'
       : "") +
@@ -182,14 +155,8 @@ function beforeAfter(before, after) {
     "Before and after",
     { text: "PNG", kind: "ok" },
     "The same page, rendered twice: once as delivered, once after the script ran.",
-    '<div class="lx-shot-pair">' +
-      '<figure><img class="lx-browser-shot" src="' +
-      esc(before.screenshot) +
-      '" alt="Before the interaction"><figcaption>as delivered</figcaption></figure>' +
-      '<figure><img class="lx-browser-shot" src="' +
-      esc(after.screenshot) +
-      '" alt="After the interaction"><figcaption>after the script</figcaption></figure>' +
-      "</div>",
+    `<div class="lx-shot-pair"><figure><img class="lx-browser-shot" src="${esc(before.screenshot)}" alt="Before the interaction"><figcaption>as delivered</figcaption></figure>` +
+      `<figure><img class="lx-browser-shot" src="${esc(after.screenshot)}" alt="After the interaction"><figcaption>after the script</figcaption></figure></div>`,
   );
 }
 
@@ -205,15 +172,10 @@ function beforeAfter(before, after) {
 function unavailable(error, data) {
   var msg = (error && error.message) || String(error || "unknown");
   var budget = /rate-limit|budget/i.test(msg);
-  var out =
-    '<div class="lx-fallback-note">' +
-    esc(
-      budget
-        ? "No rendered snapshot right now: the shared Browser Run budget is spent. Everything below came from the HTTP fetch and is unaffected."
-        : "Browser Run could not render this URL: " + msg,
-    ) +
-    "</div>" +
-    '<button class="lx-browser-run" type="button" id="lx-browser-run">Try again</button>';
+  const why = budget
+    ? "No rendered snapshot right now: the shared Browser Run budget is spent. Everything below came from the HTTP fetch and is unaffected."
+    : "Browser Run could not render this URL: " + msg;
+  var out = `<div class="lx-fallback-note">${esc(why)}</div><button class="lx-browser-run" type="button" id="lx-browser-run">Try again</button>`;
   if (!data) return out;
   var a = data.anatomy || {};
   var st = data.structured || {};
@@ -315,11 +277,7 @@ function mount(body, data, snapshot, onRun, recipeSnapshot) {
       (recipeSnapshot ? interactionStrip(recipeSnapshot, snapshot, data) : "") +
       '<div class="lx-browser-do"><b>After interaction:</b>' +
       '<div class="lx-cap">Lens runs one fixed, published script in its own copy of the page, then re-reads it. Each click spends one of your three renders a minute.</div>' +
-      '<div class="lx-chips">' +
-      RECIPES.map((r) => {
-        return '<button class="lx-chip lx-do-chip" type="button" data-do="' + esc(r.id) + '" title="' + esc(r.claim) + '">' + esc(r.label) + "</button>";
-      }).join("") +
-      "</div></div>" +
+      `<div class="lx-chips">${RECIPES.map(recipeChip).join("")}</div></div>` +
       (recipeSnapshot ? beforeAfter(snapshot, recipeSnapshot) : "") +
       summary(snapshot, data);
     for (const chip of body.querySelectorAll(".lx-do-chip")) chip.addEventListener("click", () => onRun(chip.getAttribute("data-do")));

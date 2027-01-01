@@ -42,9 +42,7 @@ export function lensHumanFragment(data) {
   if (!data || !data.ok) return lensReaderFragment(data);
   if (data.framable) {
     return (
-      '<iframe class="lx-frame" src="' +
-      esc(data.finalUrl) +
-      '" sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"' +
+      `<iframe class="lx-frame" src="${esc(data.finalUrl)}" sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"` +
       ' referrerpolicy="no-referrer-when-downgrade" loading="lazy"></iframe>'
     );
   }
@@ -72,7 +70,7 @@ export function lensMachineFragment(data, state) {
     ["headings", a.headings ? a.headings.length : 0],
     ["fetched as", data.fetchedBy || "identified bot"],
   ]
-    .map((row) => "<tr><td>" + esc(row[0]) + "</td><td>" + esc(row[1]) + "</td></tr>")
+    .map(([name, value]) => `<tr><td>${esc(name)}</td><td>${esc(value)}</td></tr>`)
     .join("");
   const doors = (ag.strategy && ag.strategy.verdict) || "unknown";
   const files = [
@@ -85,21 +83,13 @@ export function lensMachineFragment(data, state) {
   return (
     '<div class="lx-brief-lede"><b>Server-rendered machine summary.</b> JavaScript can enhance this into the full selected lens; this fragment is the no-script evidence floor.</div>' +
     '<div class="lx-sec"><div class="lx-sec-h">Observed document <span class="lx-badge ok">observed</span></div>' +
-    '<div class="lx-cap">The minimum contract a machine can recover from this response.</div><table class="lx-kv">' +
-    rows +
-    "</table></div>" +
-    '<div class="lx-sec"><div class="lx-sec-h">Available surfaces <span class="lx-badge">' +
-    esc(doors) +
-    "</span></div>" +
+    `<div class="lx-cap">The minimum contract a machine can recover from this response.</div><table class="lx-kv">${rows}</table></div>` +
+    `<div class="lx-sec"><div class="lx-sec-h">Available surfaces <span class="lx-badge">${esc(doors)}</span></div>` +
     '<div class="lx-cap">Evidence found during the server-side inspection.</div><div class="lx-tags">' +
-    (files.length ? files.map((file) => '<span class="lx-tag">' + esc(file) + "</span>").join("") : '<span class="lx-none">no discovery files found</span>') +
+    (files.length ? files.map((file) => `<span class="lx-tag">${esc(file)}</span>`).join("") : '<span class="lx-none">no discovery files found</span>') +
     "</div></div>" +
-    '<div class="lx-sec"><div class="lx-sec-h">Selected state <span class="lx-badge">' +
-    esc(state.lens) +
-    "</span></div>" +
-    '<div class="lx-cap">View: ' +
-    esc(state.view) +
-    ". The browser enhancement can open the complete lens without changing the URL.</div></div>"
+    `<div class="lx-sec"><div class="lx-sec-h">Selected state <span class="lx-badge">${esc(state.lens)}</span></div>` +
+    `<div class="lx-cap">View: ${esc(state.view)}. The browser enhancement can open the complete lens without changing the URL.</div></div>`
   );
 }
 
@@ -118,27 +108,14 @@ export function lensBrowserFragment() {
 }
 
 export function lensStatusFragment(data, state) {
-  if (!data || !data.ok) return '<span class="err">Failed:</span> <span>' + esc((data && data.error) || "unknown error") + "</span>";
+  if (!data || !data.ok) return `<span class="err">Failed:</span> <span>${esc((data && data.error) || "unknown error")}</span>`;
+  const view = state.view === "both" ? "Compare" : state.view.charAt(0).toUpperCase() + state.view.slice(1);
   return (
-    "<span><b>" +
-    data.status +
-    "</b> " +
-    lensHttpText(data.status) +
-    "</span>" +
-    "<span>" +
-    esc(state.view === "both" ? "Compare" : state.view.charAt(0).toUpperCase() + state.view.slice(1)) +
-    "</span>" +
-    "<span>" +
-    esc(data.contentType || "?") +
-    "</span>" +
-    (data.anatomy ? "<span>" + data.anatomy.rawBytes + " B</span>" : "") +
-    "<span>" +
-    esc(String(data.elapsedMs || 0)) +
-    " ms</span>" +
-    (data.redirected ? "<span>&rarr; " + esc(data.finalUrl) + "</span>" : "") +
-    '<span style="margin-left:auto">fetched as ' +
-    esc(data.fetchedBy || "identified bot") +
-    "</span>"
+    `<span><b>${data.status}</b> ${lensHttpText(data.status)}</span><span>${esc(view)}</span><span>${esc(data.contentType || "?")}</span>` +
+    (data.anatomy ? `<span>${data.anatomy.rawBytes} B</span>` : "") +
+    `<span>${esc(String(data.elapsedMs || 0))} ms</span>` +
+    (data.redirected ? `<span>&rarr; ${esc(data.finalUrl)}</span>` : "") +
+    `<span style="margin-left:auto">fetched as ${esc(data.fetchedBy || "identified bot")}</span>`
   );
 }
 
@@ -172,7 +149,7 @@ function lensVsColumn(s, levelBadge: (s: any) => string) {
   // facts about a site nobody asked.
   const measured = !(s.phases && s.phases.discovery === false);
   const pub = LENS_VS_SURFACES.filter(([key]) => s.surfaces && s.surfaces[key])
-    .map(([, label]) => '<span class="lx-tag">' + esc(label) + "</span>")
+    .map(([, label]) => `<span class="lx-tag">${esc(label)}</span>`)
     .join("");
   const surfaces =
     pub ||
@@ -181,13 +158,8 @@ function lensVsColumn(s, levelBadge: (s: any) => string) {
       : '<span class="lx-none">not measured in this comparison' +
         (s.phases && s.phases.discoveryDeferred ? ", deferred to stay under the subrequest cap; compare again to fill it in" : "") +
         "</span>");
-  const cost = s.cost
-    ? "~" +
-      (s.cost.tokens >= 1000 ? (s.cost.tokens / 1000).toFixed(1) + "k" : s.cost.tokens) +
-      " tokens &middot; $" +
-      s.cost.usdPerRead.toFixed(s.cost.usdPerRead >= 0.1 ? 2 : 4) +
-      "/read"
-    : "no cost model (non-HTML)";
+  const tokens = s.cost && (s.cost.tokens >= 1000 ? (s.cost.tokens / 1000).toFixed(1) + "k" : s.cost.tokens);
+  const cost = s.cost ? `~${tokens} tokens &middot; $${s.cost.usdPerRead.toFixed(s.cost.usdPerRead >= 0.1 ? 2 : 4)}/read` : "no cost model (non-HTML)";
   const rows = [
     ["response", (s.status == null ? "?" : s.status) + " " + lensHttpText(s.status || 0)],
     ["terms", s.tier || "unknown"],
@@ -196,27 +168,13 @@ function lensVsColumn(s, levelBadge: (s: any) => string) {
     ["payload", lensVsBytes(s.bytes)],
     ["words", String(s.wordCount || 0)],
   ]
-    .map((row) => "<tr><td>" + esc(row[0]) + "</td><td>" + (row[1] == null ? cost : esc(row[1])) + "</td></tr>")
+    .map(([name, value]) => `<tr><td>${esc(name)}</td><td>${value == null ? cost : esc(value)}</td></tr>`)
     .join("");
   return (
-    '<div class="lx-vs-col"><div class="lx-vs-h"><span>' +
-    esc(host) +
-    '</span><a href="/lens?url=' +
-    esc(encodeURIComponent(s.url)) +
-    '">full scan &rarr;</a></div>' +
-    '<div class="lx-vs-body"><div class="lx-vs-score"><b>' +
-    (s.readiness == null ? "?" : esc(s.readiness)) +
-    "<span>/100</span></b>" +
-    levelBadge(s) +
-    " <span>" +
-    esc(s.levelName || "") +
-    "</span></div>" +
-    '<table class="lx-kv">' +
-    rows +
-    "</table>" +
-    '<div class="lx-tags" style="margin-top:6px">' +
-    surfaces +
-    "</div></div></div>"
+    `<div class="lx-vs-col"><div class="lx-vs-h"><span>${esc(host)}</span><a href="/lens?url=${esc(encodeURIComponent(s.url))}">full scan &rarr;</a></div>` +
+    `<div class="lx-vs-body"><div class="lx-vs-score"><b>${s.readiness == null ? "?" : esc(s.readiness)}<span>/100</span></b>${levelBadge(s)}` +
+    ` <span>${esc(s.levelName || "")}</span></div><table class="lx-kv">${rows}</table>` +
+    `<div class="lx-tags" style="margin-top:6px">${surfaces}</div></div></div>`
   );
 }
 
@@ -233,31 +191,16 @@ export function renderLensVsFragment(payload, levelBadge: (s: any) => string) {
     const extras = LENS_VS_SURFACES.filter(([key]) => win.surfaces && win.surfaces[key] && !(lose.surfaces && lose.surfaces[key])).map(([, label]) => label);
     const spread =
       win.readiness === lose.readiness
-        ? "<b>" + esc(win.readiness) + " apiece.</b> Same score, one rubric."
-        : "<b>" +
-          esc(lensVsHost(win.finalUrl || win.url)) +
-          " " +
-          esc(win.readiness) +
-          ", " +
-          esc(lensVsHost(lose.finalUrl || lose.url)) +
-          " " +
-          esc(lose.readiness) +
-          ".</b>";
-    headline =
-      '<div class="lx-vs-headline">' +
-      spread +
-      (extras.length
-        ? " The gap is published surfaces: " + esc(extras.join(", ")) + "."
-        : " Both publish the same surfaces; the gap sits in the individual checks.") +
-      "</div>";
+        ? `<b>${esc(win.readiness)} apiece.</b> Same score, one rubric.`
+        : `<b>${esc(lensVsHost(win.finalUrl || win.url))} ${esc(win.readiness)}, ${esc(lensVsHost(lose.finalUrl || lose.url))} ${esc(lose.readiness)}.</b>`;
+    const gap = extras.length
+      ? `The gap is published surfaces: ${esc(extras.join(", "))}.`
+      : "Both publish the same surfaces; the gap sits in the individual checks.";
+    headline = `<div class="lx-vs-headline">${spread} ${gap}</div>`;
   }
   return (
     '<div class="lx-vs-note">Two sites, one rubric, same evidence rules. Every number here links back to a full scan.</div>' +
-    '<div class="lx-vs-grid">' +
-    lensVsColumn(L || {}, levelBadge) +
-    lensVsColumn(R || {}, levelBadge) +
-    "</div>" +
-    headline
+    `<div class="lx-vs-grid">${lensVsColumn(L || {}, levelBadge)}${lensVsColumn(R || {}, levelBadge)}</div>${headline}`
   );
 }
 
@@ -326,34 +269,16 @@ export function lensStateOfWebRail(glossify: (s: string, only?: readonly string[
     .map((f, i) => '<span class="lx-sow-i' + (i > 1 ? " lx-sow-i-x" : "") + '"><b>' + esc(f.railStat || f.stat) + "</b> " + glossify(esc(f.rail)) + "</span>")
     .join("");
   return (
-    '<div class="lx-sow-rail">' +
-    '<span class="lx-sow-facts">' +
-    '<span class="lx-sow-rail-k">The machine web, ' +
-    LENS_SOW_MONTH +
-    ":</span>" +
-    items +
-    "</span>" +
-    '<button class="xp-button lx-sow-q" type="button" commandfor="lx-sow-dialog" command="show-modal" data-sow-open title="The state of the machine web" aria-label="The state of the machine web: six sourced facts">?</button>' +
-    "</div>"
+    `<div class="lx-sow-rail"><span class="lx-sow-facts"><span class="lx-sow-rail-k">The machine web, ${LENS_SOW_MONTH}:</span>${items}</span>` +
+    '<button class="xp-button lx-sow-q" type="button" commandfor="lx-sow-dialog" command="show-modal" data-sow-open title="The state of the machine web" aria-label="The state of the machine web: six sourced facts">?</button></div>'
   );
 }
 
 export function lensStateOfWebPanel(glossify: (s: string, only?: readonly string[]) => string) {
   const cards = LENS_SOW_FACTS.map(
     (f) =>
-      '<div class="lx-sow-card"><div class="lx-sow-stat">' +
-      esc(f.stat) +
-      "</div>" +
-      '<div class="lx-sow-claim">' +
-      esc(f.claim) +
-      "</div>" +
-      '<div class="lx-sow-src"><a href="' +
-      esc(f.href) +
-      '" target="_blank" rel="noopener">' +
-      esc(f.src) +
-      "</a> &middot; " +
-      LENS_SOW_CHECKED +
-      "</div></div>",
+      `<div class="lx-sow-card"><div class="lx-sow-stat">${esc(f.stat)}</div><div class="lx-sow-claim">${esc(f.claim)}</div>` +
+      `<div class="lx-sow-src"><a href="${esc(f.href)}" target="_blank" rel="noopener">${esc(f.src)}</a> &middot; ${LENS_SOW_CHECKED}</div></div>`,
   ).join("");
   // closedby="any" is the native light-dismiss (click-outside plus Esc) where it
   // exists; lens.js keeps a backdrop-click listener for browsers that lack it.
@@ -361,10 +286,7 @@ export function lensStateOfWebPanel(glossify: (s: string, only?: readonly string
     '<dialog class="lx-sow-dialog" id="lx-sow-dialog" closedby="any" aria-labelledby="lx-sow-title">' +
     '<form method="dialog" class="lx-sow-tb"><span class="lx-sow-kicker" id="lx-sow-title">The state of the machine web</span>' +
     '<button class="lx-sow-x" type="submit" id="lx-sow-close" title="Close" aria-label="Close"></button></form>' +
-    '<div class="lx-sow-inner">' +
-    '<div class="lx-sow-grid">' +
-    cards +
-    "</div>" +
+    `<div class="lx-sow-inner"><div class="lx-sow-grid">${cards}</div>` +
     '<div class="lx-sow-foot">A page\'s second life as data is now the busier one. The lenses here measure whether a machine can actually <b>read</b>, <b>understand</b>, and <b>act</b> on a page once it has fetched it. Paste a URL to see one site\'s answer, or watch the movement over time in <a href="/lens/census">the weekly census</a> of 16 representative sites.</div>' +
     "</div></dialog>"
   );
@@ -410,29 +332,14 @@ export function lensAboutPanel(tabLabels: Record<string, string>, glossify: (s: 
     const jumps = e.jumps
       .map((j) =>
         j.view
-          ? '<button class="lx-chip lx-goto" type="button" data-goto-view="' + esc(j.view) + '">' + esc(j.label || j.view) + "</button>"
-          : '<button class="lx-chip lx-goto" type="button" data-goto-lens="' +
-            esc(j.lens) +
-            '">' +
-            esc((j.lens && tabLabels[j.lens]) || j.lens || "") +
-            "</button>",
+          ? `<button class="lx-chip lx-goto" type="button" data-goto-view="${esc(j.view)}">${esc(j.label || j.view)}</button>`
+          : `<button class="lx-chip lx-goto" type="button" data-goto-lens="${esc(j.lens)}">${esc((j.lens && tabLabels[j.lens]) || j.lens || "")}</button>`,
       )
       .join(" ");
     return (
-      '<div class="lx-abt-era"><div class="lx-abt-when"><b>' +
-      esc(e.era) +
-      "</b><span>" +
-      esc(e.years) +
-      "</span></div>" +
-      '<div><div class="lx-abt-label">' +
-      esc(e.label) +
-      "</div>" +
-      '<div class="lx-abt-claim">' +
-      glossify(esc(e.claim)) +
-      "</div>" +
-      '<div class="lx-abt-jumps"><span>See it live:</span> ' +
-      jumps +
-      "</div></div></div>"
+      `<div class="lx-abt-era"><div class="lx-abt-when"><b>${esc(e.era)}</b><span>${esc(e.years)}</span></div>` +
+      `<div><div class="lx-abt-label">${esc(e.label)}</div><div class="lx-abt-claim">${glossify(esc(e.claim))}</div>` +
+      `<div class="lx-abt-jumps"><span>See it live:</span> ${jumps}</div></div></div>`
     );
   }).join("");
   return (

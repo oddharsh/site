@@ -500,10 +500,7 @@ function intro(state) {
       "What it accepts",
       { text: state.gated ? "locked" : state.unreadable ? "unreadable" : "no catalogue", kind: "warn" },
       why,
-      '<div class="lx-tools-fail">' +
-        esc(state.error || "no detail") +
-        "</div>" +
-        '<button class="lx-run-btn" id="lx-tools-run" type="button">Try again</button>',
+      `<div class="lx-tools-fail">${esc(state.error || "no detail")}</div><button class="lx-run-btn" id="lx-tools-run" type="button">Try again</button>`,
     );
   }
   return null;
@@ -522,45 +519,20 @@ function paneHtml(state) {
           ? '<span class="lx-badge">no schema</span>'
           : "";
       return (
-        '<details class="lx-tool" name="lx-mcp-tools" data-tool="' +
-        esc(tool.name) +
-        '"' +
-        (isOpen ? " open" : "") +
-        ">" +
-        '<summary class="lx-tool-head">' +
-        '<span class="lx-tool-name">' +
-        esc(tool.name) +
-        "</span>" +
-        badges(tool) +
-        schemaNote +
-        "</summary>" +
-        '<div class="lx-tool-body">' +
-        (tool.description ? '<p class="lx-tool-desc">' + esc(tool.description) + "</p>" : "") +
+        `<details class="lx-tool" name="lx-mcp-tools" data-tool="${esc(tool.name)}"${isOpen ? " open" : ""}>` +
+        `<summary class="lx-tool-head"><span class="lx-tool-name">${esc(tool.name)}</span>${badges(tool)}${schemaNote}</summary><div class="lx-tool-body">` +
+        (tool.description ? `<p class="lx-tool-desc">${esc(tool.description)}</p>` : "") +
         '<p class="lx-cap">Those badges are what the server says about itself. Nothing here verifies them.</p>' +
-        '<div class="lx-tool-form" data-mount="' +
-        esc(tool.name) +
-        '"></div>' +
-        '<div class="lx-tool-problems"></div>' +
-        '<div class="lx-sec-h">What would be sent</div>' +
-        '<pre class="lx-tool-frame"></pre>' +
-        '<div class="lx-sec-h">curl</div>' +
-        '<pre class="lx-tool-curl"></pre>' +
-        '<button class="lx-tf-add lx-tool-copy" type="button">Copy curl</button>' +
-        '<p class="lx-cap">Nothing is sent from this page. Run the curl yourself, against your own credentials.</p>' +
-        "</div>" +
-        "</details>"
+        `<div class="lx-tool-form" data-mount="${esc(tool.name)}"></div><div class="lx-tool-problems"></div>` +
+        '<div class="lx-sec-h">What would be sent</div><pre class="lx-tool-frame"></pre>' +
+        '<div class="lx-sec-h">curl</div><pre class="lx-tool-curl"></pre><button class="lx-tf-add lx-tool-copy" type="button">Copy curl</button>' +
+        '<p class="lx-cap">Nothing is sent from this page. Run the curl yourself, against your own credentials.</p></div></details>'
       );
     })
     .join("");
 
-  var caption =
-    state.count +
-    (state.count === 1 ? " tool" : " tools") +
-    (state.shown < state.count ? ", " + state.shown + " shown" : "") +
-    " · " +
-    state.withSchema +
-    " with an argument schema · " +
-    esc(state.endpoint);
+  const count = state.count + (state.count === 1 ? " tool" : " tools") + (state.shown < state.count ? `, ${state.shown} shown` : "");
+  const caption = `${count} · ${state.withSchema} with an argument schema · ${esc(state.endpoint)}`;
   return section("What it accepts", { text: state.count + " tools", kind: "ok" }, caption, '<div class="lx-tools-list">' + rows + "</div>");
 }
 

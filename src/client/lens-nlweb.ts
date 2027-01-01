@@ -47,22 +47,8 @@ function coverageTable(s) {
     var kind = got === s.total ? "ok" : got ? "warn" : "bad";
     var pct = s.total ? Math.round((got / s.total) * 100) : 0;
     return (
-      "<tr><td><code>" +
-      esc(field) +
-      "</code></td>" +
-      '<td class="lx-nlweb-n"><span class="lx-badge ' +
-      kind +
-      '">' +
-      got +
-      " / " +
-      s.total +
-      "</span></td>" +
-      '<td class="lx-nlweb-bar"><i style="width:' +
-      pct +
-      '%"></i></td>' +
-      "<td>" +
-      esc(FIELD_NOTE[field]) +
-      "</td></tr>"
+      `<tr><td><code>${esc(field)}</code></td><td class="lx-nlweb-n"><span class="lx-badge ${kind}">${got} / ${s.total}</span></td>` +
+      `<td class="lx-nlweb-bar"><i style="width:${pct}%"></i></td><td>${esc(FIELD_NOTE[field])}</td></tr>`
     );
   }).join("");
   return (
@@ -100,28 +86,12 @@ function paneHtml(s) {
   // server speaks two, and which one an origin answers in is a real fact about
   // how current its implementation is.
   var how = s.framing === "sse" ? "streamed" + (s.dialect === "v0.55" ? " as named v0.55 events" : " as legacy message_type frames") : "one JSON body";
-  var caption =
-    esc(s.endpoint) +
-    " · asked “" +
-    esc(s.query) +
-    "” · " +
-    s.total +
-    (s.total === 1 ? " result" : " results") +
-    (s.shown < s.total ? " (" + s.shown + " shown)" : "") +
-    " · " +
-    how +
-    (s.fromCache ? " · cached" : "");
+  const results = s.total + (s.total === 1 ? " result" : " results") + (s.shown < s.total ? ` (${s.shown} shown)` : "");
+  const caption = `${esc(s.endpoint)} · asked “${esc(s.query)}” · ${results} · ${how}${s.fromCache ? " · cached" : ""}`;
 
-  var types = (s.schemaTypes || []).length
-    ? '<div class="lx-cap">schema.org types returned: ' +
-      s.schemaTypes
-        .map((t) => {
-          return "<code>" + esc(t.name) + "</code> " + t.count;
-        })
-        .join(", ") +
-      " · " +
-      s.schemaBytes +
-      " bytes of structured data</div>"
+  const named = (s.schemaTypes || []).map((t) => `<code>${esc(t.name)}</code>&nbsp;${t.count}`).join(", ");
+  const types = named
+    ? `<div class="lx-cap">schema.org types returned: ${named} · ${s.schemaBytes} bytes of structured data</div>`
     : // Stated as an absence rather than omitted. A missing row reads as a
       // question nobody asked; this one was asked and the answer was none.
       '<div class="lx-cap">No <code>schema_object</code> came back, so nothing here is structured data.</div>';
@@ -137,15 +107,9 @@ function paneHtml(s) {
     "What it answers",
     badge,
     caption,
-    '<div class="lx-nlweb-verdict">' +
-      esc(verdict) +
-      "</div>" +
-      coverageTable(s) +
-      types +
-      '<div class="lx-nlweb-results" id="lx-nlweb-results"></div>' +
-      '<form class="lx-nlweb-ask" id="lx-nlweb-form"><input type="text" id="lx-nlweb-q" maxlength="200" value="' +
-      esc(s.query) +
-      '" aria-label="the question to ask this origin">' +
+    `<div class="lx-nlweb-verdict">${esc(verdict)}</div>${coverageTable(s)}${types}<div class="lx-nlweb-results" id="lx-nlweb-results"></div>` +
+      `<form class="lx-nlweb-ask" id="lx-nlweb-form"><input type="text" id="lx-nlweb-q" maxlength="200" value="${esc(s.query)}"` +
+      ' aria-label="the question to ask this origin">' +
       '<button class="lx-browser-run" type="submit" id="lx-nlweb-run">Ask again</button></form>',
   );
 }

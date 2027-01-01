@@ -39,10 +39,7 @@ function gap(d) {
       "page as served": num(d.source && d.source.words) + " words · " + bytes(d.source && d.source.bytes),
       "extractor kept": num(d.kept && d.kept.words) + " words · " + bytes(d.kept && d.kept.bytes),
       "dropped": num(d.dropped && d.dropped.words) + " words",
-    }) +
-      '<div class="lx-cap">' +
-      esc(reading) +
-      "</div>",
+    }) + `<div class="lx-cap">${esc(reading)}</div>`,
   );
 }
 
@@ -51,7 +48,7 @@ function recoveryScore(d) {
   if (!r || r.overall == null) return "";
   var rows = (r.checks || [])
     .map((check) => {
-      return "<li><b>" + (check.pass ? "&#10003;" : "&#10005;") + " " + esc(check.label) + "</b><span>" + esc(check.detail || "") + "</span></li>";
+      return `<li><b>${check.pass ? "&#10003;" : "&#10005;"} ${esc(check.label)}</b><span>${esc(check.detail || "")}</span></li>`;
     })
     .join("");
   return section(
@@ -74,15 +71,8 @@ function controls(d) {
   var c = d.controls;
   if (!c || !c.total) return "";
   var kind = c.kept === 0 ? "ok" : c.kept >= c.total / 2 ? "warn" : "";
-  var examples = (c.examples || []).length
-    ? '<div class="lx-cap">Kept, verbatim: ' +
-      (c.examples || [])
-        .map((x) => {
-          return "<code>" + esc(x) + "</code>";
-        })
-        .join(", ") +
-      "</div>"
-    : "";
+  const kept = (c.examples || []).map((x) => `<code>${esc(x)}</code>`).join(", ");
+  const examples = kept ? `<div class="lx-cap">Kept, verbatim: ${kept}</div>` : "";
   return section(
     "Control labels that survived",
     { text: c.kept + " of " + c.total, kind: kind },
@@ -92,9 +82,7 @@ function controls(d) {
       "labels in the extracted text": c.kept,
     }) +
       examples +
-      '<div class="lx-cap">' +
-      esc(c.note || "") +
-      "</div>",
+      `<div class="lx-cap">${esc(c.note || "")}</div>`,
   );
 }
 
@@ -181,9 +169,7 @@ function render(d) {
         "Reader's guess",
         { text: "failed", kind: "warn" },
         "The extractor could not read this page.",
-        '<div class="lx-fallback-note">' +
-          esc(d.error || "Unknown failure.") +
-          "</div>" +
+        `<div class="lx-fallback-note">${esc(d.error || "Unknown failure.")}</div>` +
           '<button class="lx-browser-run" type="button" id="lx-reader-run">Try again</button>',
       ) + CREDIT
     );

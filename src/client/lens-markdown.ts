@@ -24,18 +24,15 @@ function verdictLine(s) {
     // Accept the same bytes is not turning seven agents away, it has one
     // representation, and reporting "0 of 7" would read as a refusal.
     return (
-      "This URL answers every Accept header with the same " +
-      (s.controlType || "representation") +
-      ". It is not negotiating at all, so there is no Markdown here for any client to get."
+      `This URL answers every Accept header with the same ${s.controlType || "representation"}. ` +
+      "It is not negotiating at all, so there is no Markdown here for any client to get."
     );
   }
   var r = s.reach;
   if (!r) return "The browser control did not come back, so reach cannot be scored.";
   if (r.reached === r.of) return "All " + r.of + " agent clients get Markdown from this URL.";
   if (r.reached === 0) return "This URL negotiates, and none of the " + r.of + " agent clients get Markdown from it.";
-  return (
-    r.reached + " of " + r.of + " agent clients get Markdown. The rest send an Accept header this origin " + "answers with " + (s.controlType || "HTML") + "."
-  );
+  return `${r.reached} of ${r.of} agent clients get Markdown. The rest send an Accept header this origin answers with ${s.controlType || "HTML"}.`;
 }
 
 function paneHtml(s) {
@@ -82,15 +79,8 @@ function paneHtml(s) {
   var caption = esc(s.host || "") + " · " + s.responses.length + " requests" + (s.fromCache ? " · cached" : "");
 
   var deltaHtml = s.delta
-    ? '<div class="lx-md-delta"><b>' +
-      esc(String(s.delta.ratio)) +
-      "×</b> smaller: " +
-      esc(bytes(s.delta.htmlBytes)) +
-      " of HTML against " +
-      esc(bytes(s.delta.markdownBytes)) +
-      " of Markdown, " +
-      esc(String(s.delta.saved)) +
-      "% less to read." +
+    ? `<div class="lx-md-delta"><b>${esc(String(s.delta.ratio))}×</b> smaller: ${esc(bytes(s.delta.htmlBytes))} of HTML against ` +
+      `${esc(bytes(s.delta.markdownBytes))} of Markdown, ${esc(String(s.delta.saved))}% less to read.` +
       '<div class="lx-cap">Both numbers are the decoded bodies of the two responses just fetched, counted in ' +
       "full rather than estimated. Decoded rather than on-the-wire because an agent spends its context on the " +
       "characters, not on what the transfer encoding did with them.</div></div>"
@@ -106,9 +96,7 @@ function paneHtml(s) {
     "What agents get",
     badge,
     caption,
-    '<div class="lx-md-verdict">' +
-      esc(verdictLine(s)) +
-      "</div>" +
+    `<div class="lx-md-verdict">${esc(verdictLine(s))}</div>` +
       '<table class="lx-md-agents"><thead><tr><th>client</th><th>sends</th><th>gets</th></tr></thead>' +
       '<tbody id="lx-md-agents"></tbody></table>' +
       deltaHtml +
