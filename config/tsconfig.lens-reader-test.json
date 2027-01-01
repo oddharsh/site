@@ -32,9 +32,10 @@
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,
     "noUncheckedSideEffectImports": true,
-    // Checked without a diagnostic baseline; see tsconfig.json for the
-    // separate full-strictness migration.
+    // What this program still owes is in ts-baseline.json; see tsconfig.json
+    // for the separate full-strictness migration.
     "strictNullChecks": true,
+    "noImplicitAny": true,
     "strict": false
   },
   "include": ["../lens-reader/test/**/*.ts"]

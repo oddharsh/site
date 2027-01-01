@@ -2,6 +2,11 @@ import { BOT_UA } from "../src/worker/lib/botauth.ts";
 import { isSubrequestLimit } from "../src/worker/lib/budget.ts";
 import type { Budget } from "../src/worker/lib/budget.ts";
 import { asList, asRecord, asText } from "../src/worker/lib/parse.ts";
+import type { db } from "./queries.ts";
+
+type Db = ReturnType<typeof db>;
+type LumaCookie = { name: string; value: string; [field: string]: unknown };
+type LumaJar = NonNullable<ReturnType<typeof cookieJar>>;
 
 // ════════════════════════════════════════════════════════════════════════════
 // Luma client + sync — ported from the Next app's lib/{luma,luma-auth,sync},
@@ -43,11 +48,11 @@ function selfIdFrom(cookiesJson) {
 // reads as a scraper — plus Stripe/analytics noise. None of it authenticates
 // anything, so load strips it and marks the jar dirty, healing pre-existing
 // rows the first time they sync.
-export function cookieJar(cookiesJson) {
+export function cookieJar(cookiesJson: string) {
   // exported for contract-the-luma-session-jar.test.ts
-  let cookies, dirty, stored;
-  const load = (json) => {
-    const all = JSON.parse(json).cookies || [];
+  let cookies: LumaCookie[], dirty: boolean, stored: string;
+  const load = (json: string) => {
+    const all: LumaCookie[] = JSON.parse(json).cookies || [];
     dirty = all.some((c) => !c.name.startsWith("luma."));
     cookies = all.filter((c) => c.name.startsWith("luma."));
     stored = json;
@@ -64,7 +69,7 @@ export function cookieJar(cookiesJson) {
       return stored;
     },
     header: () => cookies.map((c) => `${c.name}=${c.value}`).join("; "),
-    absorb(res) {
+    absorb(res: Pick<Response, "headers">) {
       for (const line of res.headers.getSetCookie?.() || []) {
         const semi = line.indexOf(";");
         const pair = (semi === -1 ? line : line.slice(0, semi)).trim();
@@ -126,7 +131,7 @@ export function cookieJar(cookiesJson) {
 // changed since holds cookies the owner pasted mid-sync (handleCookies) or
 // another sync stored, so it wins, and the jar loads it for the passes still to
 // come. The SELECT rides the same batch, so finding out costs no extra D1 call.
-async function persistJar(d, userKey, jar) {
+async function persistJar(d: Db, userKey: string, jar: LumaJar) {
   if (!jar.dirty) return false;
   const next = jar.json();
   const [, row] = await d.batch([
@@ -531,7 +536,7 @@ export const UPSERT_EVENT = `INSERT INTO events (id,name,description,start_at,en
 // the fetched events were new costs no extra D1 call. `jarWritten` says the
 // stored jar changed: Luma rotated a key (the session staying warm) or a legacy
 // row shed its non-luma cookies on load.
-export async function syncEvents(d, userKey, jar) {
+export async function syncEvents(d: Db, userKey: string, jar: LumaJar | null) {
   if (!jar || !jar.header()) return { error: "bad cookie json" };
   const walked = { pages: 0 };
   try {
@@ -713,7 +718,7 @@ async function markGuestSync(d, eventId, value) {
 // Sync one event's guest list (batched writes), paced by the invocation's fetch
 // budget. Returns {synced,...}, {error}, or {skipped} when there was no budget
 // left to try. A skip deliberately writes NO marker: see the catch below.
-export async function syncGuests(d, eventId, userKey, jar, budget: Budget | null = null) {
+export async function syncGuests(d: Db, eventId: string, userKey: string, jar: LumaJar | null, budget: Budget | null = null) {
   if (!jar || !jar.header()) return { error: "bad cookie json" };
   // Ahead of the row lookup, so a skip costs nothing at all.
   if (budget && budget.left <= 0) return { skipped: "budget" };
@@ -795,7 +800,7 @@ export async function syncGuests(d, eventId, userKey, jar, budget: Budget | null
 // detail for every event in one go would blow the per-invocation subrequest cap,
 // so each call fills up to `limit` events (one Luma fetch each) and reports how
 // many remain — re-run until remaining hits 0. Returns {scanned,filled,remaining}.
-export async function syncDescriptions(d, userKey, jar, limit) {
+export async function syncDescriptions(d: Db, userKey: string, jar: LumaJar | null, limit: number) {
   if (!jar || !jar.header()) return { error: "bad cookie json" };
   try {
     // only events we haven't attempted yet (desc_synced_at marks the attempt, so

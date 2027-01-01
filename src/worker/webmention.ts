@@ -35,6 +35,7 @@ import { readResponseCapped } from "./lib/crawl.ts";
 import { commentEnd, inertElementEnd, openersBefore } from "./lib/inert-html.ts";
 import { absoluteHttpUrl, cappedRequestBody, esc, extractMeta, extractTitle, httpUrl } from "./lib/http.ts";
 import { mf2All, mf2First, mf2Strings, mf2Values, parseMf2 } from "./lib/mf2.ts";
+import { asText } from "./lib/parse.ts";
 import { readPosts } from "./writing.ts";
 import { overBudget, rateLimitedHeaders } from "./lib/ratelimit.ts";
 import { sign, verify } from "./lib/sign.ts";
@@ -129,8 +130,8 @@ export async function handleWebmention(request, env, ctx) {
   } catch {
     return text("Send application/x-www-form-urlencoded with source and target.", 400);
   }
-  const source = String(form.get("source") || "").trim();
-  const target = String(form.get("target") || "").trim();
+  const source = asText(form.get("source"), "").trim();
+  const target = asText(form.get("target"), "").trim();
 
   if (!source || !target) return text("Both source and target are required.", 400);
   if (source === target) return text("source and target must differ.", 400);

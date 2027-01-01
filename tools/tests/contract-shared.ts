@@ -86,7 +86,7 @@ function representationD1() {
             async run() {
               if (/INSERT OR REPLACE INTO http_representation_vault/i.test(sql)) {
                 const names = sql.slice(sql.indexOf("(") + 1, sql.indexOf(")")).split(",");
-                const row = Object.fromEntries(names.map((name, column) => [name.trim(), args[column]]));
+                const row = Object.fromEntries(names.map((name: string, column: number) => [name.trim(), args[column]]));
                 const index = rows.findIndex((existing) => existing.id === row.id);
                 if (index >= 0) rows[index] = row;
                 else rows.push(row);

@@ -239,7 +239,7 @@ test("photo_recipe only claims exact archive identities", async () => {
   assert.equal(exactBody.result.structuredContent.photo.stem, stem);
   assert.equal("gps" in exactBody.result.structuredContent.photo.metadata, false);
   // The tool takes back every address it hands out, as a URL and as the bytes behind it.
-  const tiers = { avif: "a", jpg: "j", small: "s", xs: "x" };
+  const tiers: Record<string, string> = { avif: "a", jpg: "j", small: "s", xs: "x" };
   assert.deepEqual(Object.keys(exactBody.result.structuredContent.photo.thumb), Object.keys(tiers));
   for (const [name, address] of Object.entries<string>(exactBody.result.structuredContent.photo.thumb)) {
     const byUrl = (await photoRecipe({ source_url: `https://aadhar.sh${address}` }, env)) as { photo?: { stem: string; matchedTier: string } };

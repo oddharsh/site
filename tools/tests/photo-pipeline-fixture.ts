@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, readFile, realpath, writeFile, chmod, rm, utimes } from
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { repoFiles } from "../lib/repo-files.ts";
 
@@ -180,7 +181,19 @@ printf encoded > "$last"`,
   }
 }
 
-export async function uploadFixture(run) {
+type Upload = { event: string; key: string; body: string; failed: boolean; [field: string]: unknown };
+type Env = Record<string, string | undefined>;
+type UploadTools = {
+  root: string;
+  command: (file: string, body: string) => Promise<void>;
+  shell: (file: string, args?: string[], env?: Env) => SpawnSyncReturns<string>;
+  put: (file: string, text: string) => Promise<void>;
+  read: (file: string) => Promise<string>;
+  ingest: (args?: string[], env?: Env) => SpawnSyncReturns<string>;
+  uploads: () => Promise<Upload[]>;
+};
+
+export async function uploadFixture(run: (tools: UploadTools) => Promise<void>) {
   await fixture(async (f) => {
     await f.put("uploads", "");
     await f.put("progressive-paths", "");

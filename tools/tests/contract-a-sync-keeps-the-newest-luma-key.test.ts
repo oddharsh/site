@@ -35,7 +35,7 @@ function pool() {
 /** One cron tick against a Luma that has nothing to list. `respond` sees each
  *  request's endpoint and returns the key to issue, or null for none. Returns
  *  `endpoint key` for every request, in order. */
-async function tick(env, respond: (endpoint: string) => string | null) {
+async function tick(env: ReturnType<typeof pool>["env"], respond: (endpoint: string) => string | null) {
   const sent: string[] = [];
   using _fetch = routeFetch({
     "https://api2.luma.com/": (request) => {
