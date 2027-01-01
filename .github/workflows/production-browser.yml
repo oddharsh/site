@@ -24,6 +24,14 @@ name: Production in a browser
 #            bun run browser:check -- --base https://aadhar.sh --engine webkit --viewport phone
 # A dispatch can read another deployment, a preview URL for instance:
 #   gh workflow run production-browser.yml -f base=https://<version>-aadhar-sh.aadharsh2010.workers.dev
+#
+# The second job, `fresh`, asks how old production's data is. A feed whose
+# source died answers 200 with its last good copy, which no page check and no
+# error log can see (tools/lib/feed-age.ts). It files one issue per feed and
+# says nothing more while that issue is open, and it stays green then: the issue
+# is the alarm, and a job that's red every night until a source comes back is
+# one nobody reads. It goes red when most feeds didn't answer.
+# Reproduce: bun run fresh:check
 
 on:
   schedule:
@@ -152,3 +160,73 @@ jobs:
             grep -E '^(FAIL|STALE) |BLIND|^browser:check: ' sweep.txt 2>/dev/null || echo "(the sweep did not run)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  fresh:
+    name: Read how old production's data is
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write # the only write it has, and only to report a stale feed
+
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: ./.github/actions/setup-bun
+
+      # No install: the check imports nothing outside the repository.
+      - name: Read each feed's own date
+        id: fresh
+        env:
+          INPUT_BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+
+          base="${INPUT_BASE:-https://aadhar.sh}"
+          [[ $base =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo "::error title=Bad base::'$base' is not an https origin"; exit 3; }
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+          # The exit code is data here: 1 is a stale feed, which the next step
+          # reports, and anything else above 0 means the check didn't read.
+          set +e
+          bun tools/check-fresh.ts --base "$base" > fresh.txt 2>&1
+          verdict=$?
+          set -e
+          cat fresh.txt
+          { echo "### Feed ages"; echo; echo '```'; cat fresh.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          [ "$verdict" -le 1 ]
+
+      # A preview has no production data, so only production's feeds are filed.
+      - name: File each stale feed once
+        if: steps.fresh.outputs.verdict == '1' && steps.fresh.outputs.base == 'https://aadhar.sh'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          open=$(gh issue list --state open --search "Production data in:title" --limit 100 --json title --jq '.[].title')
+          grep '^STALE ' fresh.txt > stale.txt
+          while read -r _ path says; do
+            title="Production data: $path is stale"
+            if grep -qxF "$title" <<< "$open"; then
+              echo "already open: $title"
+              continue
+            fi
+            body=$(cat <<BODY
+          \`https://aadhar.sh$path\`: $says ([run]($RUN_URL)).
+
+          Most feeds were fine in the same run, so this one is the problem. An old date usually means its source stopped answering and the Worker is serving the last good copy. An \`answered 5xx\` or \`no answer\` is the route itself. Nobody will be told again while this issue is open.
+
+          Reproduce with \`bun run fresh:check\`. The limit, and where the date comes from, are in \`tools/lib/feed-age.ts\`.
+          BODY
+          )
+            gh issue create --assignee oddharsh \
+              --label "type: test" --label "area: tools" --type Watch \
+              --title "$title" --body "$body" < /dev/null
+          done < stale.txt

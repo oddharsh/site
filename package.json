@@ -46,6 +46,7 @@
     "infra:check": "bun tools/check-infra.ts",
     "infra:apply": "bun tools/apply-infra.ts",
     "observe:check": "bun tools/observe-check.ts",
+    "fresh:check": "bun tools/check-fresh.ts",
     "labels:sync": "bun tools/sync-labels.ts",
     "pages:check": "bun tools/check-page-contracts.ts",
     "act:check": "bun tools/check-interactions.ts",
