@@ -189,6 +189,7 @@ export const EXACT_ROUTES = [
   // series about the real site
   { path: "/ledger/prefetch", claim: ["/ledger/*"], writes: "get" },
   { path: "/ledger/speculation.json", claim: ["/ledger/*"] },
+  { path: "/ledger/delivery", methods: ["POST"], claim: ["/ledger/*"] },
   // field vitals from /garage/horizon (vitals.ts). A POST, which preview.ts
   // and early-data.ts already refuse on a preview and on 0-RTT.
   { path: "/ledger/vitals", methods: ["POST"], claim: ["/ledger/*"] },

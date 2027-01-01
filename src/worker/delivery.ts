@@ -1,0 +1,160 @@
+// Same dataset as speculation.ts, separate event kinds. A proposal and a
+// visible document can be compared in aggregate without a request or user ID.
+import type { Env } from "./lib/env.ts";
+import { CANONICAL_HOST } from "./lib/const.ts";
+import { parseFamilyDictionary, tagFromAvailableDictionary } from "./lib/dictionary-names.ts";
+import { PAGE_DICTIONARY } from "./lib/shell-assets.ts";
+import { cappedRequestBody } from "./lib/http.ts";
+import { asRecord, asText } from "./lib/parse.ts";
+import { engineOf, versionBlob } from "./speculation.ts";
+
+type Sink = Pick<Env, "SPECULATION" | "CF_VERSION_METADATA">;
+const pages = ["/", "/garage", "/writing", "/reading", "/coffee", "/about", "/serendipity", "/photos", "/lens", "/pixel-peeper", "/lwe"];
+const groups = [...pages, "garage-post", "writing-post", "other"];
+function group(path: string) {
+  return pages.includes(path) ? path : path.startsWith("/garage/") ? "garage-post" : path.startsWith("/writing/") ? "writing-post" : "other";
+}
+const codings = ["br", "gzip", "zstd", "dcb", "dcz", "identity", "unknown"];
+const tiers = ["moderate", "eager", "conservative", "immediate"];
+const triggers = ["direct", ...["prefetch", "prerender"].flatMap((kind) => [kind, ...tiers.map((tier) => kind + "-" + tier)])];
+const fields = [[...groups, "entry"], groups, triggers, ["none", "family", "other"], ["offer", "skip"], codings];
+function engine(request: Request) {
+  return engineOf(request.headers.get("user-agent") || "");
+}
+function source(request: Request, url: URL) {
+  const ref = URL.parse(request.headers.get("referer") || "");
+  return ref && ref.origin === url.origin ? group(ref.pathname) : "entry";
+}
+function eligible(request: Request, url: URL) {
+  return url.hostname === CANONICAL_HOST && request.headers.get("sec-gpc") !== "1" && request.headers.get("dnt") !== "1";
+}
+
+function transferSize(response: Response) {
+  const bytes = Number(response.headers.get("content-length"));
+  return Number.isSafeInteger(bytes) && bytes > 0 && bytes <= 10000000 ? [1, bytes, 1] : [1, 0, 0];
+}
+
+// Outside CachedPages, after the dictionary offer is stamped. Only bounded
+// classes cross the header. The browser never receives a reflected referrer.
+export function observeDocument(request: Request, url: URL, response: Response, env: Sink, dictionary = PAGE_DICTIONARY): Response {
+  try {
+    if (!env.SPECULATION || request.method !== "GET" || response.status !== 200) return response;
+    const dest = request.headers.get("sec-fetch-dest");
+    // Chrome 159 fetches compression dictionaries as same-origin CORS with
+    // destination "empty". An ordinary fetch of this exact URL can look identical.
+    if (
+      dictionary &&
+      url.pathname === dictionary &&
+      eligible(request, url) &&
+      (dest === "dictionary" ||
+        (dest === "empty" && request.headers.get("sec-fetch-site") === "same-origin" && request.headers.get("sec-fetch-mode") === "cors"))
+    ) {
+      const coding = response.headers.get("content-encoding") || "unknown";
+      env.SPECULATION.writeDataPoint({
+        indexes: ["dictionary"],
+        blobs: ["dictionary", versionBlob(env), engine(request), codings.includes(coding) ? coding : "unknown"],
+        doubles: transferSize(response),
+      });
+      return response;
+    }
+    if (dest !== "document" || !response.headers.get("content-type")?.startsWith("text/html") || !eligible(request, url)) return response;
+    const purpose = request.headers.get("sec-purpose") || "";
+    const kind = /prerender/i.test(purpose) ? "prerender" : /prefetch/i.test(purpose) ? "prefetch" : "direct";
+    const labels = request.headers
+      .get("sec-speculation-tags")
+      ?.split(",")
+      .map((t) => t.trim());
+    const tier = tiers.filter((t) => labels?.includes(JSON.stringify(t)));
+    const trigger = kind !== "direct" && tier.length === 1 ? kind + "-" + tier[0] : kind;
+    const tag = tagFromAvailableDictionary(request.headers.get("available-dictionary"));
+    const family = parseFamilyDictionary(dictionary.slice(3));
+    const ready = !tag ? "none" : family && tag.startsWith(family) ? "family" : "other";
+    const coding = response.headers.get("content-encoding") || "unknown";
+    const dims = [
+      source(request, url),
+      group(url.pathname),
+      trigger,
+      ready,
+      response.headers.get("link")?.includes('rel="compression-dictionary"') ? "offer" : "skip",
+      codings.includes(coding) ? coding : "unknown",
+    ];
+    const version = versionBlob(env);
+    // Restrict codec comparisons to unqualified offers of BOTH codings.
+    const cf = "cf" in request ? asRecord(request.cf) : null;
+    const accepted = new Set(
+      (asText(cf?.clientAcceptEncoding) ?? request.headers.get("accept-encoding") ?? "")
+        .toLowerCase()
+        .split(",")
+        .map((s) => s.trim()),
+    );
+    const choice = accepted.has("dcz") && accepted.has("dcb") ? "both" : "other";
+    const out = new Response(response.body, response);
+    out.headers.append("server-timing", 'delivery;desc="' + [...dims, version, choice].join("|") + '"');
+    if (trigger !== "direct") {
+      env.SPECULATION.writeDataPoint({
+        indexes: ["proposal"],
+        blobs: ["proposal", ...dims, version, engine(request)],
+        doubles: transferSize(response),
+      });
+    }
+    return out;
+  } catch {
+    return response;
+  }
+}
+
+const classes = [
+  ["navigate", "reload", "back_forward", "prerender"],
+  ["network", "cached", "prefetch", "prerender"],
+  ["mobile", "desktop", "unknown"],
+  ["yes", "no", "unknown", "held"],
+];
+export function deliveryPoint(body: string, request: Request) {
+  const data = asRecord(JSON.parse(body));
+  const dims = asText(data?.context)?.split("|");
+  const choice = dims?.pop();
+  if (choice !== "both" && choice !== "other") return null;
+  const version = dims?.pop();
+  if (!dims || dims.length !== fields.length || !version || !/^([a-f0-9]{8}|dev)$/.test(version) || !fields.every((choices, i) => choices.includes(dims[i])))
+    return null;
+  const extra = asText(data?.view)?.split("|");
+  if (!extra || extra.length !== classes.length || !classes.every((choices, i) => choices.includes(extra[i]))) return null;
+  const actual = asText(data?.coding);
+  if (actual && codings.includes(actual)) dims[5] = actual;
+  const values = data?.values;
+  // depth (0 unknown, 8+ saturated), encoded, decoded, response ms,
+  // navigation to headers ms, first paint from activation ms (-1 missing).
+  const limits = [8, 10000000, 50000000, 60000, 60000, 60000];
+  if (!Array.isArray(values) || values.length !== limits.length) return null;
+  const nums: number[] = [];
+  for (const [i, max] of limits.entries()) {
+    const n = values[i];
+    if (!Number.isSafeInteger(n) || n < (i === 5 ? -1 : 0) || n > max) return null;
+    nums.push(n);
+  }
+  const [depth, bytes, raw, download, headers, paint] = nums;
+  return {
+    indexes: ["view"],
+    blobs: ["view", ...dims, version, engine(request), ...extra, String(depth), choice, raw < 16384 ? "small" : raw < 65536 ? "medium" : "large"],
+    doubles: [1, bytes, raw, download, headers, Math.max(0, paint), paint >= 0 ? 1 : 0, bytes > 0 ? 1 : 0],
+  };
+}
+
+export async function handleDelivery(request: Request, env: Sink) {
+  try {
+    const url = new URL(request.url);
+    if (
+      request.method === "POST" &&
+      eligible(request, url) &&
+      request.headers.get("origin") === url.origin &&
+      request.headers.get("sec-fetch-site") === "same-origin"
+    ) {
+      const body = await cappedRequestBody(request, 384);
+      const point = body && deliveryPoint(await body.text(), request);
+      if (point) env.SPECULATION.writeDataPoint(point);
+    }
+  } catch {
+    /* Telemetry never blocks a navigation. */
+  }
+  return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+}

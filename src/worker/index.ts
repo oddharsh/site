@@ -15,6 +15,7 @@ import { handleWebmention, handleWebmentionDecision } from "./webmention.ts";
 import { handlePixelPeeperCrowd, handlePixelPeeperRun } from "./pixel-peeper-crowd.ts";
 import { cronSendWebmentions } from "./webmention-send.ts";
 import { handleLedgerJson, handleLedgerLines, renderLedgerPage } from "./ledger.ts";
+import { handleDelivery, observeDocument } from "./delivery.ts";
 import { handlePrefetchActivation, handleSpeculationJson } from "./speculation.ts";
 import { handleVitals } from "./vitals.ts";
 import { handleLens, handleLensBrowser, handleLensCompare, handleLensFetch, handleLensShot } from "./lens.ts";
@@ -104,10 +105,11 @@ export class CachedPages extends WorkerEntrypoint<Env> {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (isEdgeCacheable(request, url) && ctx.exports?.CachedPages) {
-      return withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request));
-    }
-    return serveWorkerRequest(request, env, ctx, url);
+    const response =
+      isEdgeCacheable(request, url) && ctx.exports?.CachedPages
+        ? withDictionaryOffer(await ctx.exports.CachedPages.fetch(request), offersDictionary(request))
+        : await serveWorkerRequest(request, env, ctx, url);
+    return observeDocument(request, url, response, env);
   },
 
   async scheduled(event, env, ctx) {
@@ -329,6 +331,7 @@ const EXACT_HANDLERS: Record<ExactPath, RouteHandler> = {
   // the ledger read back per path: speculations against activations, so the
   // eager candidates are chosen from what got navigated to (speculation.ts).
   "/ledger/speculation.json": handleSpeculationJson,
+  "/ledger/delivery": handleDelivery,
   // field Core Web Vitals from /garage/horizon's inline observer (vitals.ts)
   "/ledger/vitals": handleVitals,
 
