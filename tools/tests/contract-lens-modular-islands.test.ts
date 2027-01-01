@@ -244,8 +244,8 @@ test("lens-delta chains stages and lens-vs renders both columns with deferred st
 });
 
 // lens.ts is one IIFE over the DOM, so this runs the island loaders lifted out
-// of it, with import() and renderMachine() stubbed. renderMachine() calls
-// agentTrace() as the Machine view does.
+// of it, with import() and renderMachine() stubbed. renderMachine() draws the
+// agent trace as the Machine view does.
 test("a failed island import stops re-requesting until the visitor picks a view or tab", async () => {
   const client = readFileSync("./src/client/lens.ts", "utf8");
   const lift = (name: string) => {
@@ -253,16 +253,15 @@ test("a failed island import stops re-requesting until the visitor picks a view 
     assert.ok(found, `${name}() is where this test reads it`);
     return found;
   };
-  const loaders = client.match(/^ {2}var panelsMod:[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
+  const loaders = client.match(/^ {2}function lazyScript[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
   assert.ok(loaders, "the island loaders are where this test reads them");
   const source = browserJavaScript(
     `var data = {}, lens = "anatomy", view = "machine", optIn = { reader: {}, wire: {} }, uiKit = {};
      function esc(s) { return s; }
-     function renderMachine() { onRender(); agentTrace(); webmcpSection(); }
+     function renderMachine() { onRender(); panelPiece("agentTrace"); panelPiece("webmcpSection"); }
      ${loaders.replace(/\bimport\(/g, "fakeImport(")}
-     ${lift("webmcpSection")}
      ${lift("retryFailedIslands")}
-     globalThis.__lensIslands = { loadPanels, renderMachine, panelPending, retryFailedIslands };`,
+     globalThis.__lensIslands = { panels, renderMachine, panelTab, retryFailedIslands };`,
     "islands.ts",
   );
   const requested: string[] = [];
@@ -284,22 +283,22 @@ test("a failed island import stops re-requesting until the visitor picks a view 
   delete scope.__lensIslands;
 
   islands.renderMachine();
-  // loadPanels() hands back the request already in flight, which settles after
-  // its own handler has re-rendered.
-  let inFlight = islands.loadPanels();
+  // ask() hands back the request already in flight, which settles after its own
+  // redraw.
+  let inFlight = islands.panels.ask();
   await inFlight;
   assert.deepEqual(requested, ["/lens-panels.js"], "one failure is one request");
   assert.equal(renders, 2, "the first render, then one to show the failure");
-  assert.match(islands.panelPending("Terms"), /Could not load Terms/);
+  assert.match(islands.panelTab("lensTerms", "Terms"), /Could not load Terms/);
 
   online = true;
   islands.retryFailedIslands();
-  assert.match(islands.panelPending("Terms"), /Loading Terms/);
-  inFlight = islands.loadPanels();
+  assert.match(islands.panelTab("lensTerms", "Terms"), /Loading Terms/);
+  inFlight = islands.panels.ask();
   await inFlight;
   assert.deepEqual(requested, ["/lens-panels.js", "/lens-panels.js"], "picking a tab asks once more");
 
   const retry = lift("retryFailedIslands");
-  for (const flag of ["panelsFailed", "readinessFailed", "deltaFailed"]) assert.ok(retry.includes(flag), `${flag} is cleared`);
+  for (const flag of ["panels.failed", "readinessView.failed", "deltaLab.failed"]) assert.ok(retry.includes(flag), `${flag} is cleared`);
   assert.match(lift("selectPane"), /^ {4}retryFailedIslands\(\);$/m, "picking a view or tab retries");
 });

@@ -406,6 +406,14 @@ export function machineBrief(ctx: LensPanelsContext): string {
   return out;
 }
 
+// The Tools tab's OTHER catalogue, and the reason it sits there rather than
+// under "What it costs" where its data is fetched: both answer "what does this
+// site let an agent do". They just come from different places. /mcp is a SERVER
+// catalogue anything can POST to; these are tools the page registers into
+// document.modelContext with its own JavaScript, so nothing you can fetch will
+// ever reveal them and an origin whose whole agent surface is browser-local
+// reads as having none. Seeing them means running the page, which is what the
+// Wire tab's CDP session already does.
 export function webmcpSection(ctx: LensPanelsContext): string {
   const { wireData, kit } = ctx;
   const { esc, section } = kit;
