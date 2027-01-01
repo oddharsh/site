@@ -104,7 +104,7 @@ function paneHtml(s) {
       deltaHtml +
       '<div class="lx-sec-h" style="margin-top:10px">Conformance</div>' +
       '<div class="lx-cap">The four checks <a href="https://acceptmarkdown.com/" target="_blank" rel="noopener noreferrer">acceptmarkdown.com</a> ' +
-      "scores a URL against, plus two it does not: an explicit <code>q=0</code> refusal, and the " +
+      "scores a URL against, plus three it does not: <code>Vary</code> on every copy, an explicit <code>q=0</code> refusal, and the " +
       "<code>rel=alternate</code> link the clients that send no Accept header follow instead.</div>" +
       '<div class="lx-md-checks" id="lx-md-checks"></div>' +
       (s.sample ? '<div class="lx-sec-h" style="margin-top:10px">What came back</div>' + '<pre class="lx-md-sample" id="lx-md-sample"></pre>' : "") +

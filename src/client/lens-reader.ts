@@ -129,7 +129,7 @@ function timing(d) {
     "This lens is opt-in because it re-fetches the target in full. The CPU half is a different story, below.",
     kvTable({
       "fetch the page again": phase(ms.fetch),
-      "build a DOM (linkedom)": phase(ms.parse),
+      "build a DOM (first-party)": phase(ms.parse),
       "extract (readability)": phase(ms.extract),
       "to markdown (first-party)": phase(ms.markdown),
     }) +

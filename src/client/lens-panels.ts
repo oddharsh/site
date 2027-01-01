@@ -690,7 +690,7 @@ export function lensTerms(ctx: LensPanelsContext): string {
       ". Policy here is enforced, at least against bots that announce themselves.</div>";
   else enfInner = '<div class="lx-none">our identified fetch went through (HTTP ' + enf.status + "): no wall between the policy and the content</div>";
   enfInner +=
-    '<div class="lx-cap" style="margin-top:6px">Honesty note: this enforcement verdict reports only what happened to AadharshBot\'s own signed fetch. The Readiness lens does send six representative crawler user-agents for read-only GET sampling (to observe response differences), but Lens never impersonates a bot to defeat a wall, and the scoreboard above reports published policy, not spoofed probes.</div>';
+    '<div class="lx-cap" style="margin-top:6px">Honesty note: this enforcement verdict reports only what happened to AadharshBot\'s own signed fetch. The Readiness lens does send representative crawler user-agents for read-only GET sampling (to observe response differences), but Lens never impersonates a bot to defeat a wall, and the scoreboard above reports published policy, not spoofed probes.</div>';
   out += section(
     "Enforcement",
     { text: enf.challenged ? "challenge" : enf.blocked ? "blocked" : "none seen", kind: enf.challenged || enf.blocked ? "warn" : "off" },

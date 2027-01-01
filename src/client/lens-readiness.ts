@@ -115,7 +115,7 @@ function compositeReadiness(ctx: LensReadinessContext, r: any): string {
       2,
       "Lens field evidence",
       of100(fieldScore),
-      "Observed here: an identified fetch, six named bot samples, a usable body, and a machine door.",
+      "Observed here: an identified fetch, named bot samples, a usable body, and a machine door.",
       sourceState(false, fieldScore),
       fieldDetails,
     ) +

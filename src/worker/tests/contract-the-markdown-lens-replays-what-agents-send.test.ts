@@ -405,4 +405,13 @@ test("the handler grades a leaking HTML copy end to end", async () => {
     "public, s-maxage=86400",
     "the evidence carries the header the verdict rests on",
   );
+
+  // The tab says in words which checks acceptmarkdown.com doesn't have, so a
+  // check added here needs a word there.
+  const { LensMarkdown } = await import("../../client/lens-markdown.ts");
+  assert.equal(payload.checks.length, 4 + 3);
+  assert.match(
+    LensMarkdown.render(payload),
+    /The four checks .* plus three it does not: <code>Vary<\/code> on every copy, an explicit <code>q=0<\/code> refusal, and the <code>rel=alternate<\/code> link/,
+  );
 });

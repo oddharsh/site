@@ -111,7 +111,8 @@ budget rather than as the target failing.
 Every fetch is guarded: `http` and `https` only, ports 80 and 443 only, no
 localhost, no private or link-local hosts, an 8 second timeout and a 2 MB cap.
 
-The scanner identifies honestly on every request. A page that wants to refuse
-AadharshBot can see that it is AadharshBot.
+The scanner names itself AadharshBot on every request, so a page that wants to
+refuse it can. The bot samples are the one exception: each sends a crawler's,
+Chrome's or curl's user-agent, unsigned, to record what that name gets served.
 
 Scans are not logged.

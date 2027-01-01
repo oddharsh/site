@@ -421,7 +421,7 @@ test("a tab draws a failure with a badge and a button the stylesheet has", async
     LensTools.render({ ok: false, unreadable: false }),
   ].join("");
   const badges = [...drawn.matchAll(/class="lx-badge ([a-z]*)">([^<]+)/g)].map((m) => m[2] + ": " + m[1]);
-  assert.deepEqual(badges, ["no answer: no", "none of 7: no", "1 tools: ok", "writes: no", "destructive: no", "no catalogue: warn"]);
+  assert.deepEqual(badges, ["no answer: no", "none of 7: no", "1 tool: ok", "writes: no", "destructive: no", "no catalogue: warn"]);
   const buttons = [...drawn.matchAll(/<button class="([^"]*)"[^>]*>([^<]+)/g)].map((m) => m[2] + ": " + m[1]);
   assert.deepEqual(buttons, ["Ask again: lx-browser-run", "Check again: lx-browser-run", "Copy curl: lx-tf-add lx-tool-copy", "Try again: lx-browser-run"]);
   for (const rule of [".lx-badge.no {", ".lx-browser-run {"]) assert.ok(LENS_SHELL_CSS.includes(rule), rule);

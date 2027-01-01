@@ -1358,7 +1358,7 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
         note: "Three opinions, kept separate until the arithmetic: standards, observed access, and recovered content.",
         rows: [
           "Cloudflare's independent Agent Readiness level",
-          "Lens field evidence from an identified fetch and six named bot samples",
+          "Lens field evidence from an identified fetch and named bot samples",
           "Lens's transparent content-recovery checks over Readability output",
         ],
       },
