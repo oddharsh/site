@@ -5,6 +5,7 @@
 // notApplicable instead of "fix" (lensKeylessDeclaration). The evidence must
 // be the site's explicit declaration: an omitted `security` stays a fail.
 import { assert, readFileSync, test } from "../../../tools/tests/contract-shared.ts";
+import { browserJavaScript } from "../../../tools/lib/browser-source.ts";
 import { lensKeylessDeclaration, lensReadiness } from "../lens.ts";
 
 const AUTHORITY = ["oauthDiscovery", "oauthProtectedResource", "authMd"];
@@ -63,9 +64,22 @@ test("a keyless site that publishes OAuth anyway keeps the pass", () => {
   assert.equal(r.checks.authMd.notApplicable, true, "the others still do not apply");
 });
 
-test("the client prints n/a and treats the Authorize stage as satisfied", () => {
+test("the client prints n/a, and its projection never adds a check that doesn't apply", () => {
   const client = readFileSync("./src/client/lens.ts", "utf8");
   assert.match(client, /if \(item\.notApplicable\) return \{ text: "n\/a"/, "the grid chip says n/a, not optional");
-  assert.match(client, /var satisfied = x\.observed \|\| !!x\.na \|\|/, "a not-applicable stage does not break the chain");
-  assert.match(client, /!cfNotApplicable\(x\.key, checks\)/, "the projection never adds a not-applicable check");
+  const lifted = ["const CHECKED_SWITCHES", "function published", "function readinessProjection"].map((name) => {
+    const found = client.match(new RegExp(`^  ${name}[\\s\\S]*?^  \\}`, "m"))?.[0];
+    assert.ok(found, `${name} is where this test reads it`);
+    return found;
+  });
+  const project = (readiness: unknown) =>
+    // oxlint-disable-next-line typescript/no-implied-eval -- runs this repo's own source
+    new Function(
+      "data",
+      browserJavaScript(`var counterfactuals = { authority: true };${lifted.join("\n")}`, "projection.ts") +
+        ";return [published('authority'), readinessProjection(data.readiness)]",
+    )({ readiness });
+  assert.deepEqual(project(lensReadiness({ ...base, openapi: probe(keyless) })), ["n/a", null]);
+  const graded = lensReadiness({ ...base, openapi: missing });
+  assert.deepEqual(project(graded), ["no", { score: Math.round(((graded.passed + 1) / graded.counted) * 100), labels: ["Delegated authority"] }]);
 });

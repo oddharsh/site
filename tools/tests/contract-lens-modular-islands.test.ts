@@ -183,7 +183,7 @@ test("lens-readiness renders composite, mirror, level note, and fix copy", () =>
 });
 
 test("lens-delta chains stages and lens-vs renders both columns with deferred state", () => {
-  const delta = deltaViewBody({
+  const lab = {
     data: {
       status: 200,
       anatomy: { wordCount: 200 },
@@ -194,13 +194,12 @@ test("lens-delta chains stages and lens-vs renders both columns with deferred st
       wire: { dictionary: { observed: true }, ech: { observed: false } },
     },
     counterfactuals: { markdown: false, semantic: true, contract: false, authority: false, receipt: false, dictionary: false, ech: false },
-    cfObserved: () => false,
-    cfNotApplicable: () => false,
-    cfUnknown: () => false,
-    cfSatisfied: (s) => s.observed || !!s.na || s.key === "semantic",
     kit,
-  });
+  };
+  const delta = deltaViewBody({ ...lab, published: () => "no" });
   assert.ok(delta.includes("reaches understand, stops at act"), "flipped semantic switch advances route to Act");
+  const keyless = deltaViewBody({ ...lab, published: (key) => (key === "authority" ? "n/a" : "yes") });
+  assert.ok(keyless.includes("reaches authorize, stops at confirm"), "a stage that doesn't apply doesn't break the chain");
   assert.ok(delta.includes("advertised"), "observed compression dictionary renders as advertised");
 
   const vs = renderVsHtml(
@@ -253,7 +252,7 @@ test("a failed island import stops re-requesting until the visitor picks a view 
     assert.ok(found, `${name}() is where this test reads it`);
     return found;
   };
-  const loaders = client.match(/^ {2}function lazyScript[\s\S]*?(?=^ {2}function cfSatisfied)/m)?.[0];
+  const loaders = client.match(/^ {2}function lazyScript[\s\S]*?(?=^ {2}const CHECKED_SWITCHES)/m)?.[0];
   assert.ok(loaders, "the island loaders are where this test reads them");
   const source = browserJavaScript(
     `var data = {}, lens = "anatomy", view = "machine", optIn = { reader: { script: {} }, wire: {} }, uiKit = {};

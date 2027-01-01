@@ -960,60 +960,23 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return "";
   }
 
-  // ONE source of truth for whether a counterfactual surface is published,
-  // shared between Delta and Readiness projection.
-  var CF_MAP = {
-    markdown: { checks: ["markdownNegotiation"] },
-    contract: { checks: ["apiCatalog"] },
-    authority: { checks: ["oauthProtectedResource", "oauthDiscovery", "authMd"] },
+  // The what-if switches a check can answer for, and the checks that do. One
+  // source of truth for the Delta view and the Readiness projection.
+  const CHECKED_SWITCHES: Record<string, { label: string; checks: string[] }> = {
+    markdown: { label: "Clean machine text", checks: ["markdownNegotiation"] },
+    contract: { label: "Action contract", checks: ["apiCatalog"] },
+    authority: { label: "Delegated authority", checks: ["oauthProtectedResource", "oauthDiscovery", "authMd"] },
   };
-  function cfObserved(key, checks) {
-    var m = CF_MAP[key];
-    checks = checks || {};
-    return !!(
-      m &&
-      m.checks.some((n) => {
-        return checks[n] && checks[n].status === "pass";
-      })
-    );
-  }
-  function cfNotApplicable(key, checks) {
-    var m = CF_MAP[key];
-    checks = checks || {};
-    return !!(
-      m &&
-      m.checks.every((n) => {
-        return checks[n] && checks[n].notApplicable;
-      })
-    );
-  }
-  function cfUnknown(key, checks) {
-    var m = CF_MAP[key];
-    checks = checks || {};
-    return !!(
-      m &&
-      !cfObserved(key, checks) &&
-      m.checks.some((n) => {
-        return checks[n] && checks[n].status === "unknown";
-      })
-    );
-  }
-  function cfSatisfied(x) {
-    var satisfied = x.observed || !!x.na || !!counterfactuals[x.key];
-    return satisfied;
+  function published(key: string) {
+    const found = CHECKED_SWITCHES[key].checks.map((name) => data.readiness?.checks?.[name]);
+    if (found.some((check) => check?.status === "pass")) return "yes";
+    if (found.every((check) => check?.notApplicable)) return "n/a";
+    return found.some((check) => check?.status === "unknown") ? "unknown" : "no";
   }
 
   function deltaView() {
     if (!deltaLab.mod) return waitingFor(deltaLab, "Delta lab", "Could not load the Delta lab. Try switching views again.");
-    return deltaLab.mod.deltaViewBody({
-      data: data,
-      counterfactuals: counterfactuals,
-      cfObserved: cfObserved,
-      cfNotApplicable: cfNotApplicable,
-      cfUnknown: cfUnknown,
-      cfSatisfied: cfSatisfied,
-      kit: uiKit,
-    });
+    return deltaLab.mod.deltaViewBody({ data, counterfactuals, published, kit: uiKit });
   }
 
   function bindCounterfactuals() {
@@ -1036,28 +999,13 @@ export function connectWebMcp(wmBridge: LensWebMcpBridge): void {
     return { text: "fix", kind: "warn" };
   }
 
-  function readinessProjection(readiness) {
-    var checks = readiness.checks || {};
-    var direct = [
-      { key: "markdown", label: "Clean machine text" },
-      { key: "contract", label: "Action contract" },
-      { key: "authority", label: "Delegated authority" },
-    ];
-    var active = direct.filter((x) => {
-      return counterfactuals[x.key] && !cfObserved(x.key, checks) && !cfNotApplicable(x.key, checks);
-    });
-    if (!active.length) return null;
-    var pass = readiness.passed;
-    var counted = readiness.counted;
-    active.forEach((x) => {
-      var c = checks[CF_MAP[x.key].checks[0]];
-      if (c && c.countInScore) pass++;
-    });
+  function readinessProjection({ checks = {}, passed, counted, overall }) {
+    const added = Object.keys(CHECKED_SWITCHES).filter((key) => counterfactuals[key] && published(key) !== "yes" && published(key) !== "n/a");
+    if (!added.length) return null;
+    const newlyPassed = added.filter((key) => checks[CHECKED_SWITCHES[key].checks[0]]?.countInScore).length;
     return {
-      score: counted ? Math.round((pass / counted) * 100) : readiness.overall,
-      labels: active.map((x) => {
-        return x.label;
-      }),
+      score: counted ? Math.round(((passed + newlyPassed) / counted) * 100) : overall,
+      labels: added.map((key) => CHECKED_SWITCHES[key].label),
     };
   }
 
