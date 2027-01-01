@@ -299,7 +299,8 @@ function renderWriting(data, state) {
       rule(INNER, post.title || post.slug),
       kv("slug", post.slug, INNER),
       kv("date", post.date, INNER),
-      kv("read", `https://aadhar.sh/writing/${post.slug}.txt`, INNER),
+      // On a line of its own: a labelled row cuts what overflows, and this gets copied.
+      `https://aadhar.sh/writing/${post.slug}.txt`,
       "",
       // The note's TEXT is deliberately not inlined. /writing/<slug>.txt already
       // serves it as plain text with no chrome at all, which is strictly better

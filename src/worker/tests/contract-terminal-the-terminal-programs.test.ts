@@ -69,6 +69,14 @@ const paneRows = async (path, bindings) =>
     .map((row) => row.trim().replace(/ {2,}/g, " | "));
 const stored = (value) => ({ RN_KV: { get: async () => null, getWithMetadata: async () => ({ value, metadata: { t: Date.now() } }) } });
 
+test("an open note prints the whole address it tells the reader to fetch", async () => {
+  // The longest published slug. A labelled row cut its address to "….t…".
+  const slug = "big-screens-and-small-screens";
+  const ASSETS = staticAssets({ "/writing/posts.json": [{ slug, title: "Big screens", date: "2026-08-01" }] });
+  const open = await paneRows(`/finger?pane=writing&open=${slug}`, { ASSETS });
+  assert.equal(open[5], "https://aadhar.sh/writing/big-screens-and-small-screens.txt");
+});
+
 test("the listening pane prints a stored playlist", async () => {
   // scrapePlaylistTracks's track, in rn.ts.
   const track = {
