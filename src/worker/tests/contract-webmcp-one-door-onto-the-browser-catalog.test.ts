@@ -234,7 +234,7 @@ test("the agent-activity tray icon ships HIDDEN and is unhidden by script", () =
     /id=\\"axp-webmcp\\" class=\\"axp-trayico\\" hidden/.test(CHROME),
     "the generated chrome must carry the hidden attribute — re-run bun run gen:shell",
   );
-  assert.ok(/ico\.hidden = false/.test(NAV), "nav.js must be what unhides it, and only after tools registered");
+  assert.ok(/ico\.hidden = !s\.registered/.test(NAV), "nav.js must be what unhides it, and only after tools registered");
 });
 
 test("the tray reads the log rather than fetching it, and renders every outcome", () => {

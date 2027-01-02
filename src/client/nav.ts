@@ -16,6 +16,8 @@
 // Native fonts only (via the page's --font-* tokens, with literal fallbacks), OKLCH
 // colors, 1px bevels, squared corners, instant motion. honesty: every entry resolves
 // to a real destination; nothing decorative pretends to be interactive.
+import type {} from "../../tools/photos/first-frame.ts";
+
 (() => {
   var W = window as Window & typeof globalThis & { __axpNav?: boolean };
   if (W.__axpNav) return;
@@ -60,14 +62,13 @@
     if (navEntry && "activationStart" in navEntry && navEntry.activationStart) activated("early");
     else if (navEntry && "deliveryType" in navEntry && navEntry.deliveryType === "navigational-prefetch") activated("prefetch");
   }
-  // platform-aware shortcut label shown on the Start orb + Run dialog. The
-  // keydown handler binds BOTH ⌘K and Ctrl-K; this is only what we DISPLAY, so
-  // Mac users see Cmd K and everyone else sees Ctrl K. ASCII on purpose: no
-  // font in the Luna stack has ⌘, and the fallback search for it cost the
-  // first layout ~15 ms at 4x CPU (measured 2026-12-17).
-  var uaData = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData;
-  var IS_MAC = /Mac|iPhone|iPad|iPod/i.test((uaData && uaData.platform) || navigator.platform || navigator.userAgent || "");
-  var KBD = IS_MAC ? "Cmd K" : "Ctrl K";
+  // The inline script that ends the taskbar already painted the clock, the
+  // speaker, Back/Forward, the pressed pin, the shortcut label and the scroll
+  // position (tools/photos/first-frame.ts). This calls the same functions when
+  // one of them changes. Every page that carries the taskbar carries it.
+  var shell = W.axpShell;
+  // The keydown handler binds both ⌘K and Ctrl-K; this is only what we display.
+  var KBD = shell ? shell.kbd : "Ctrl K";
 
   // Runs `load` on the first call and hands every later caller the same promise.
   // A failure is forgotten, so the next hover or click tries again.
@@ -104,13 +105,8 @@
   // lazily only once sound is enabled and a chime actually plays. Default OFF
   // so there is never surprise audio; the choice persists in localStorage.
   var AXP_SND = (() => {
-    var on = false;
+    var on = !!shell && shell.soundOn;
     var load = once(() => import("/nav-sound.js"));
-    try {
-      on = localStorage.getItem("axp-sound") === "on";
-    } catch (e) {
-      // Storage throws in private mode and when blocked; sound stays off.
-    }
     return {
       on: () => on,
       set: (v) => {
@@ -227,12 +223,7 @@
     var start = D.getElementById("axp-start");
     if (start instanceof HTMLAnchorElement) {
       var startHref = start.href;
-      // platform-correct shortcut hint + title (the static partial ships Ctrl K;
-      // Mac visitors get it rewritten here before they can notice)
       start.title = "Run — navigate the site (" + KBD + ")";
-      [].forEach.call(start.querySelectorAll(".axp-kbd"), (k) => {
-        k.textContent = KBD;
-      });
       start.addEventListener("click", (e) => {
         e.preventDefault(); // the href is the JS-off floor; JS gets the palette
         // detail === 0 means the click came from the keyboard (Enter/Space on the
@@ -256,40 +247,14 @@
         { passive: true },
       );
     }
-    // XP taskbar truth: the app that's in front sits DEPRESSED. Match the
-    // current path's first segment against each pin's section (garage subpages
-    // keep the garage button pressed; the homepage is the desktop — none).
-    var seg = "/" + (location.pathname.split("/")[1] || "");
-    [].forEach.call(bar.querySelectorAll(".axp-pin"), (p) => {
-      var pinSeg = "/" + ((p.getAttribute("href") || "").split("/")[1] || "");
-      var cur = seg !== "/" && pinSeg === seg;
-      p.classList.toggle("cur", cur);
-      if (cur) p.setAttribute("aria-current", "page");
-      else p.removeAttribute("aria-current");
-    });
     var sndBtn = D.getElementById("axp-sound");
-    var sndImg = sndBtn && sndBtn.querySelector("img");
-    var sndBase = sndImg ? (sndImg.getAttribute("src") || "").replace(/#.*$/, "") : "";
-    if (sndBtn) sndBtn.hidden = false; // the partial ships it hidden: sounds need JS
-    function paintSnd() {
-      if (!sndBtn) return;
-      var on = AXP_SND.on();
-      sndBtn.className = on ? "" : "muted";
-      sndBtn.title = on ? "Sounds on (click to mute)" : "Sounds off (click to unmute)";
-      sndBtn.setAttribute("aria-label", sndBtn.title);
-      sndBtn.setAttribute("aria-pressed", String(!on));
-      // "?on" gives the second picture its own address. Safari goes on drawing the
-      // old one when only an <img>'s #fragment changes (macOS 27.4 beta, 2026-12-26).
-      if (sndImg && sndBase) sndImg.setAttribute("src", sndBase + (on ? "?on#tray-sound-on" : "#tray-sound-off"));
-    }
     if (sndBtn) {
       sndBtn.addEventListener("click", () => {
         var next = !AXP_SND.on();
         AXP_SND.set(next);
-        paintSnd();
+        if (shell) shell.sound(next);
         if (next) AXP_SND.play("tada");
       });
-      paintSnd();
     }
     // each system-utility tray icon opens a brief XP balloon above itself. they stay
     // real <a href> so a modified click (⌘/Ctrl/Shift, or middle — which fires
@@ -411,28 +376,16 @@
     );
   }
 
-  // The taskbar clock, formatted by hand: XP's taskbar read "3:07 PM" and this
-  // is that clock, whatever the visitor's locale. Intl.DateTimeFormat("en-US",
-  // { hour: "numeric", minute: "2-digit" }) printed the same text until
-  // 2026-11-10, and building it was the largest script cost on the first page
-  // of a visit: 8 to 17 ms in Chrome on a workstation, 30 to 53 ms under 4x
-  // CPU throttle (15 fresh loads across /about, /around and
-  // /garage/hidden-flags), because the first Intl object in a renderer process
-  // loads ICU data. Later pages in the same tab paid about 1 ms (gotcha 92 is
-  // the Worker's half). Date rather than Temporal: they read the same wall clock, and Date
-  // is the primitive every engine agrees on (a workerd build once shipped a
-  // Temporal whose clock read epoch 0).
-  //
   // Scheduled for the next minute boundary instead of polled: a 15s interval let
-  // the taskbar sit up to 15s behind the minute it was showing.
+  // the taskbar sit up to 15s behind the minute it was showing. Date rather than
+  // Temporal: they read the same wall clock, and Date is the primitive every
+  // engine agrees on (a workerd build once shipped a Temporal whose clock read
+  // epoch 0).
   var clockTimer = 0;
   function tickClock() {
-    var c = D.getElementById("axp-clock");
-    if (!c) return;
-    var now = new Date(),
-      h = now.getHours(),
-      m = now.getMinutes();
-    c.textContent = (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + (h < 12 ? " AM" : " PM");
+    if (!shell) return;
+    shell.clock();
+    var now = new Date();
     clearTimeout(clockTimer);
     clockTimer = W.setTimeout(tickClock, 60000 - now.getSeconds() * 1000 - now.getMilliseconds() + 20);
   }
@@ -699,46 +652,25 @@
   }
 
   // The OS model scrolls .content internally, which browsers don't reliably
-  // restore on reload (the no-store homepage re-renders; the geometry is JS-aware).
-  // So persist scrollTop per-path in sessionStorage (per tab, survives reload,
-  // clears on close) and restore it — but ONLY on a reload. Fresh navigations
-  // start at top, and back/forward is left to the browser's bfcache. Cheap:
-  // scrollend (or a throttle) to write, one read on boot.
+  // restore on reload. first-frame.ts puts the position back before first paint;
+  // this saves it, per path in sessionStorage (per tab, survives reload, clears
+  // on close), with each island's height so the page is as tall as it was.
   function initScrollMemory() {
-    // It has to watch the element that actually scrolls. Every page scrolls
-    // .window>.content except serendipity, whose .body holds a fixed sidebar
-    // and scrolls its inner .content (luna.css names the same exception for
-    // the scrollbar), so that one is asked for first. A selector list alone
-    // would not do: querySelector returns the first match in DOCUMENT order,
-    // which is the .body around it. A standalone note scrolls its textarea; the
-    // notes on /writing are popovers with no <main> of their own, and get none.
-    const sc =
-      D.querySelector("body > .window > .body > .content") ||
-      D.querySelector("body > .window > .content, body > .window > .body") ||
-      D.querySelector("main > .np-text");
-    if (!sc) return;
-    var key = "axp-scroll:" + location.pathname;
+    const sc = shell && shell.scroller();
+    if (!shell || !sc) return;
+    const { scrollKey, restoreScroll } = shell;
     var save = () => {
+      var heights = [].map.call(D.querySelectorAll("[data-island]"), (m: Element) => Math.round(m.getBoundingClientRect().height));
       try {
-        sessionStorage.setItem(key, String(sc.scrollTop));
+        sessionStorage.setItem(scrollKey, JSON.stringify([sc.scrollTop].concat(heights)));
       } catch (e) {
         // Storage throws in private mode and when blocked; the page then reopens at the top.
       }
     };
-    var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
-    if (nav && "type" in nav && nav.type === "reload") {
-      var y = parseInt(sessionStorage.getItem(key), 10);
-      if (y > 0) {
-        var done = false;
-        var restore = () => {
-          if (done) return;
-          sc.scrollTop = y;
-          if (sc.scrollTop > 0) done = true;
-        };
-        requestAnimationFrame(restore); // once the scroller is laid out
-        addEventListener("load", restore, { once: true }); // re-assert after images/fonts settle (scrollHeight final)
-      }
-    }
+    // Again wherever the page can have grown past the place it was clamped to.
+    restoreScroll();
+    addEventListener("load", restoreScroll, { once: true });
+    D.addEventListener("island", restoreScroll);
     if ("onscrollend" in sc) sc.addEventListener("scrollend", save, { passive: true });
     else {
       var t;
@@ -856,55 +788,32 @@
     // because they're <button>, which initDrag already skips).
     //
     // The pair ships in the HTML (gen-desktop-partial.ts HISTNAV_HTML, baked
-    // into static pages by gen:shell and into Worker pages by lunaPage), and this
-    // only wires it. nav.js used to create it here, and since boot() runs two
-    // frames after the static paint on purpose, every windowed page painted its
-    // caption, then slid it ~50px right (65 of 65 pages under bun run cls).
+    // into static pages by gen:shell and into Worker pages by lunaPage), first-frame.ts
+    // dims it before first paint, and this only wires it.
     const backButton = bar.querySelector(".axp-histnav > .axp-back"),
       forwardButton = bar.querySelector(".axp-histnav > .axp-fwd");
-    if (backButton instanceof HTMLButtonElement && forwardButton instanceof HTMLButtonElement) {
+    if (shell && backButton instanceof HTMLButtonElement && forwardButton instanceof HTMLButtonElement) {
       // Back's PARENT fallback: with no history behind this page (a cold
       // arrival, a shared link), Back walks UP the path instead of sitting
-      // blank — /lwe/vigenere goes to /lwe/, /garage/wire to /garage/,
+      // blank: /lwe/vigenere goes to /lwe/, /garage/wire to /garage/,
       // /around to /. Real history always wins (it rides bfcache, ~0ms);
       // the fallback only fires when there is nothing to go back TO. On
       // the homepage there is no parent, so Back stays disabled there.
-      var parentPath = path.replace(/[^/]+$/, "");
-      // CAPABILITY, not presence. Kitesurf, Cloudflare's agent browser, ships a
-      // `navigation` stub carrying entries() and currentEntry and nothing else:
-      // no canGoBack, no addEventListener. So every `if (window.navigation)`
-      // here passed, and the listener line below THREW, which took out the rest
-      // of this function. Measured 2026-08-12 against the public Kitesurf CDP:
-      // the maximize control never wired on any of six pages, while a Chrome
-      // control wired it on all six. Ask for the member each branch actually
-      // uses, so a partial implementation degrades to the history fallback
-      // rather than crashing past it.
-      // Same: feature detection on the Navigation API, which older engines omit.
-      // oxlint-disable-next-line no-restricted-syntax
-      var navApi = window.navigation && typeof navigation.canGoBack === "boolean" ? navigation : null;
-      var realBack = () => {
-        return navApi ? navApi.canGoBack : history.length > 1;
-      };
+      const { up, canGoBack, history: sync } = shell;
       backButton.addEventListener("click", () => {
-        if (realBack()) history.back();
-        else if (parentPath) location.href = parentPath;
+        if (canGoBack()) history.back();
+        else if (up) location.href = up;
       });
       forwardButton.addEventListener("click", () => {
         history.forward();
       });
-      var sync = () => {
-        if (!navApi) return; // no Navigation API -> leave both enabled
-        var rb = navApi.canGoBack;
-        backButton.disabled = !rb && !parentPath; // parent fallback keeps it live elsewhere
-        backButton.title = rb || !parentPath ? "Back" : "Back to " + parentPath;
-        backButton.setAttribute("aria-label", backButton.title);
-        forwardButton.disabled = !navApi.canGoForward;
-      };
-      sync();
-      // Capability probe on a live browser object, not a wire value: there is no
-      // boundary to parse, only an API the engine either implements or does not.
+      // Capability, not presence: Kitesurf, Cloudflare's agent browser, ships a
+      // `navigation` stub with no addEventListener, and calling it threw, which
+      // took out the maximize control below on all six pages tried (2026-08-12).
+      // A probe on a live browser object, not a wire value: there is no boundary
+      // to parse, only an API the engine either implements or does not.
       // oxlint-disable-next-line no-restricted-syntax
-      if (navApi && typeof navApi.addEventListener === "function") navApi.addEventListener("currententrychange", sync);
+      if (window.navigation && typeof navigation.addEventListener === "function") navigation.addEventListener("currententrychange", sync);
       addEventListener("pageshow", sync); // re-sync after a bfcache restore
     }
 
@@ -1210,24 +1119,33 @@
         var badge: HTMLSpanElement | null = null;
         function paint() {
           var s = m.summary();
-          if (!ico || !s.registered) return;
-          ico.hidden = false;
-          if (!badge) {
+          if (!ico) return;
+          ico.hidden = !s.registered;
+          try {
+            // first-frame.ts reads this on the tab's next page.
+            if (s.registered) sessionStorage.setItem("axp-webmcp", "1");
+            else sessionStorage.removeItem("axp-webmcp");
+          } catch (e) {
+            // Storage throws when blocked; the next page then shows the icon after its tools register.
+          }
+          if (!s.registered) return;
+          if (!badge && s.calls) {
             // The badge's rules live in nav-tray.css, which is otherwise lazy and
             // would not arrive until the first tray hover, so the count would sit
             // there unstyled until somebody happened to touch the tray. Ask for the
             // sheet here. It is ~30 lines, it is idempotent, and it only ever loads
-            // on a page that really has registered tools.
+            // on a page where an agent has really called a tool.
             loadStyle("nav-tray").catch(() => {});
             badge = D.createElement("span");
             badge.className = "axp-traybadge";
             ico.appendChild(badge);
           }
-          badge.hidden = !s.calls;
-          badge.textContent = String(s.calls);
-          // The refusal is the state worth colouring: it is the one moment the
-          // person overrode an agent, and it should still be visible afterwards.
-          badge.classList.toggle("no", s.refused > 0);
+          if (badge) {
+            badge.textContent = String(s.calls);
+            // The refusal is the state worth colouring: it is the one moment the
+            // person overrode an agent, and it should still be visible afterwards.
+            badge.classList.toggle("no", s.refused > 0);
+          }
           ico.setAttribute(
             "title",
             s.calls

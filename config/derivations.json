@@ -176,7 +176,7 @@
     {
       "id": "shell/desktop",
       "tier": "pinned",
-      "why": "gen-desktop-partial.ts projects shell-data.ts (pins, profiles, icons, tray art) and site-manifest.json (which routes are taskbar applications) into a checked-in Worker partial, the icon sprite, and the per-section favicons. All of it is committed, on both sides, so this is fully checkable. Staleness here is silent by construction: the old partial keeps rendering a taskbar perfectly, it just describes a site that has moved on.",
+      "why": "gen-desktop-partial.ts projects shell-data.ts (pins, profiles, icons, tray art) and site-manifest.json (which routes are taskbar applications), and compiles first-frame.ts, into a checked-in Worker partial, the icon sprite, and the per-section favicons. All of it is committed, on both sides, so this is fully checkable. Staleness here is silent by construction: the old partial keeps rendering a taskbar perfectly, it just describes a site that has moved on.",
       "outputs": [
         "src/worker/lib/desktop.ts",
         "public/icons.svg",
@@ -185,13 +185,14 @@
       "inputs": {
         "paths": [
           "tools/photos/shell-data.ts",
+          "tools/photos/first-frame.ts",
           "config/site-manifest.json"
         ]
       },
       "regenerate": "bun tools/photos/gen-desktop-partial.ts",
       "recorded": {
-        "inputs": "c49bf6f9f6b061eb943f27b8e6ef4157e87499089c5d69648304db2ff6fc2248",
-        "count": 2
+        "inputs": "628c9e9bb0d7f5e0726a9f7e36d2b906d77ef9563b5a9c010f178576df4d2410",
+        "count": 3
       }
     },
     {

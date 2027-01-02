@@ -4,8 +4,8 @@
 // .window:has(>.axp-tasks) rail, the HyperCam band's padding). browser:check
 // read it on a GitHub runner at 4x throttle as layout shift on /coffee,
 // /lwe/dac, /garage/resample and four more, on about 1 load in 2. DESKTOP_HOLD
-// holds the first frame until #axp-icons, the element after the window, is
-// parsed (gen-desktop-partial.ts has the measurements; gotcha 136).
+// holds the first frame until #axp-first, the script that ends the shell, has
+// run (gen-desktop-partial.ts has the measurements; gotcha 136, gotcha 148).
 //
 // Every renderer that ships the desktop chrome is separate code, so each one is
 // rendered here: a new scaffold that copies DESKTOP_CHROME without the hold
@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { lunaPage } from "../lib/chrome.ts";
-import { DESKTOP_CHROME, DESKTOP_HOLD } from "../lib/desktop.ts";
+import { DESKTOP_CHROME, DESKTOP_FIRST_FRAME, DESKTOP_HOLD } from "../lib/desktop.ts";
 import { unsafeHtml } from "../lib/html.ts";
 import { streamLensShell } from "../lens.ts";
 import { renderWritingIndex } from "../writing.ts";
@@ -26,19 +26,19 @@ import { parserBlocker, staticShellPages } from "../../../tools/photos/gen-deskt
 function holds(html: string, label: string): boolean {
   const head = html.slice(0, html.indexOf("</head>"));
   const count = head.split(DESKTOP_HOLD).length - 1;
-  const target = html.includes('<nav id="axp-icons"');
+  const target = html.includes('<script id="axp-first"');
   assert.ok(count <= 1, `${label}: ${count} holds in <head>`);
-  assert.equal(count === 1, target, `${label}: ${target ? "ships #axp-icons with no hold in <head>" : "holds for #axp-icons, which it never ships"}`);
+  assert.equal(count === 1, target, `${label}: ${target ? "ships #axp-first with no hold in <head>" : "holds for #axp-first, which it never ships"}`);
   assert.equal(parserBlocker(html), null, `${label}: a body tag holds the first frame for its own download`);
   return target;
 }
 
 test("the check fails on a shell page with no hold, and on a hold with no shell (control)", () => {
-  const icons = '<nav id="axp-icons"></nav>';
-  assert.throws(() => holds(`<head></head><body>${icons}</body>`, "no hold"), /no hold in <head>/);
+  const script = '<script id="axp-first"></script>';
+  assert.throws(() => holds(`<head></head><body>${script}</body>`, "no hold"), /no hold in <head>/);
   assert.throws(() => holds(`<head>${DESKTOP_HOLD}</head><body></body>`, "no shell"), /never ships/);
-  assert.throws(() => holds(`<head></head><body>${DESKTOP_HOLD}${icons}</body>`, "in body"), /no hold in <head>/);
-  assert.equal(holds(`<head>${DESKTOP_HOLD}</head><body>${icons}</body>`, "held"), true);
+  assert.throws(() => holds(`<head></head><body>${DESKTOP_HOLD}${script}</body>`, "in body"), /no hold in <head>/);
+  assert.equal(holds(`<head>${DESKTOP_HOLD}</head><body>${script}</body>`, "held"), true);
   assert.equal(holds("<head></head><body></body>", "standalone"), false);
 });
 
@@ -58,10 +58,15 @@ test("no body tag stops the parser before the hold lifts", () => {
   assert.equal(parserBlocker('<body><nav id="axp-icons"></nav><link rel="stylesheet" href="/quiz.css"></body>'), null, "past the hold it is free");
 });
 
+test("the script the hold waits for is the last thing in the shell, so it can reach all of it", () => {
+  assert.ok(DESKTOP_CHROME.endsWith(DESKTOP_FIRST_FRAME));
+  assert.ok(DESKTOP_FIRST_FRAME.startsWith('<script id="axp-first">'));
+});
+
 test("every static shell page holds its first frame", () => {
   const pages = staticShellPages();
   const held = pages.filter((file) => holds(readFileSync(file, "utf8"), file));
-  assert.equal(held.length, pages.length, `${pages.length - held.length} static shell pages ship no #axp-icons`);
+  assert.equal(held.length, pages.length, `${pages.length - held.length} static shell pages ship no #axp-first`);
   assert.ok(held.length >= 40, `only ${held.length} static shell pages found`);
 });
 
@@ -87,6 +92,8 @@ test("a page streamed in two parts holds for the end of the first, with the wind
   // The whole desktop is in it, ahead of the window it usually follows.
   assert.ok(!first.includes(DESKTOP_HOLD));
   assert.ok(first.includes(DESKTOP_CHROME) && first.indexOf(DESKTOP_CHROME) < first.indexOf('<div class="window"'));
+  // Back and Forward parse after it, so its script runs again behind them.
+  assert.ok(first.lastIndexOf(DESKTOP_FIRST_FRAME) > first.indexOf('class="axp-histnav"'));
   assert.equal(first.split('<link rel="expect" href="#lx-wait" blocking="render">').length, 2);
   // The held element is the last thing sent, so nothing in this part paints half parsed.
   assert.match(first, /<p class="lx-spin lx-wait" id="lx-wait" role="status">(?:(?!<\/p>)[\s\S])*<\/p>$/);

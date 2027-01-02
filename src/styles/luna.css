@@ -677,8 +677,8 @@ box-shadow:inset 0 1px 0 oklch(82% 0.11 250)}
 /* the only chrome is an engraved vertical separator on the tray's left edge. */
 #axp-tray{flex:0 0 auto;display:flex;align-items:center;padding:0 14px 0 13px;color:oklch(100% 0 0);white-space:nowrap;
 font-size:11px;letter-spacing:.02em;border-left:1px solid oklch(40% 0.16 262);box-shadow:inset 1px 0 0 oklch(64% 0.15 254)}
-/* reserve the clock's width so the tray doesn't reflow when nav.js fills the
-   time a tick after mount (empty → "12:00 PM"). widest 12h stamp fits in ~56px
+/* reserve the clock's width so the tray doesn't reflow when first-frame.ts fills
+   in the time (empty → "12:00 PM") or its minute turns. widest 12h stamp fits in ~56px
    at 11px Tahoma; right-align keeps the colon steady. kills the ~0.0006 shift. */
 #axp-clock{display:inline-block;min-width:56px;text-align:right}
 /* notification-area icons: System Properties, Security Center, Windows Update, */
@@ -691,6 +691,9 @@ font-size:11px;letter-spacing:.02em;border-left:1px solid oklch(40% 0.16 262);bo
 /* mute/unmute speaker, sits just left of System Properties; matches its tray styling */
 #axp-sound{display:flex;align-items:center;justify-content:center;width:22px;height:22px;margin-right:7px;padding:0;border:0;background:transparent;border-radius:3px;cursor:pointer;opacity:.88}
 #axp-sound[hidden]{display:flex;visibility:hidden;pointer-events:none}
+/* On a reload first-frame.ts gives each island the height it had, so what follows
+   it stays put while its rows are fetched. Live or failed, the floor goes. */
+[data-island]:not([data-state=pending]){min-height:0 !important}
 @media (hover: hover) and (pointer: fine) {#axp-sound:hover{background:oklch(64% 0.15 254);opacity:1}}
 #axp-sound.muted{opacity:.5}
 #axp-sound img,#axp-sound svg{width:15px;height:15px;display:block;filter:drop-shadow(0 1px 1px oklch(0% 0 0 / .3))}

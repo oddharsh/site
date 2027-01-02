@@ -207,7 +207,8 @@ export const TRAY_ITEMS = [
   },
   // Ships HIDDEN, like #axp-sound above it. The icon claims "an agent can drive
   // this page", and that is only true in a browser that implements WebMCP, so
-  // webmcp.js unhides it once tools are actually registered. A tray icon that
+  // nav.js unhides it once tools are actually registered, and first-frame.ts on the
+  // tab's next page. A tray icon that
   // appeared for a Safari visitor with no modelContext would be decoration.
   {
     id: "axp-webmcp",
