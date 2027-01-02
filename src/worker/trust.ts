@@ -355,7 +355,8 @@ export function renderPrivacyPage() {
         its last change and emailed, through Resend, to me and to you.</li>
       <li><strong>A webmention</strong>: the source and target URLs, the author's name and
         URL, the title and an excerpt. Cloudflare Workers AI checks it for spam, and it is
-        emailed to me. It is deleted when I decline it or the source stops linking here.</li>
+        emailed to me. If I decline it, or the source stops linking here, everything but the
+        two URLs is deleted.</li>
       <li><strong>A finished <a href="/pixel-peeper">/pixel-peeper</a> run</strong>: which
         tile you picked on each call, the tiles it showed, your score and the date. Nothing
         about who played is stored with it. It joins the pooled counts every result screen

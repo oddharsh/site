@@ -20,7 +20,7 @@ const TARGET = "https://aadhar.sh/garage/chunks";
 // same path /writing/<slug> serves), so this pins the receiver against the
 // markup that ships rather than a copy of it. The author is two empty <data>
 // elements, so there is no visible text to read at all. A textarea's contents
-// are inert to linksTo, so a paragraph carrying the link goes in before </body>.
+// are inert to linkKind, so a paragraph carrying the link goes in before </body>.
 const NOTE_SLUG = "in-flux";
 const noteEnv = {
   ASSETS: {

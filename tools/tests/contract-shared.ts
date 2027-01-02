@@ -181,7 +181,8 @@ function fakeD1() {
     if (/^INSERT INTO webmentions/i.test(s)) {
       const [id, source, target, kind, author, author_url, title, excerpt, received_at] = args;
       const existing = rows.find((r) => r.source === source && r.target === target);
-      if (existing && received_at < existing.received_at) return null; // a stale send: the WHERE drops it
+      // the WHERE drops a send of a declined mention, and a stale one
+      if (existing && (existing.status === "declined" || received_at < existing.received_at)) return null;
       if (existing)
         Object.assign(existing, {
           kind,

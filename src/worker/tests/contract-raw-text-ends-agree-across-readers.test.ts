@@ -10,8 +10,7 @@
 //
 // contentOf and lensMarkdown closed on `</script\b[^>]*>` until 2026-12-01, so
 // `</script-x>`, which the tokenizer reads as a different element, ended their
-// script early; every reader now gets the same decoys. webmention.ts's documentContent is left out entirely: its inert-region
-// strip closes only on `</script\s*>`, which is the safe direction for its job.
+// script early; every reader now gets the same decoys.
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { rng } from "../../../tools/lib/sim-world.ts";
 import { stripRawText } from "../../../tools/lib/html-raw-text.ts";
