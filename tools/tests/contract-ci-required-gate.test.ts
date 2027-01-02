@@ -56,7 +56,22 @@ test("CI is one required job named validate that cannot be skipped or softened",
   // `routes-remote` (2026-12-05) probes the route oracle's remote rows on the
   // pull request's preview URL. Production content moving under a row is a
   // finding, so it reports the same way too.
-  assert.deepEqual(Object.keys(workflow.jobs), ["served", "validate", "cpu-sweep", "controls", "browser-check", "act-check", "routes-remote", "attest"]);
+  // `model-check` (2026-12-18) model-checks cal/src/ledger.ts with TLA-ts on a
+  // pull request that reaches it. A broken invariant is a finding with a trace,
+  // so it reports the same way. It waits on nothing, served included: the gate
+  // compares the site Worker's bytes and cal/ is its own Worker, so the job
+  // skips by its own import graph (check-code.ts --since).
+  assert.deepEqual(Object.keys(workflow.jobs), [
+    "served",
+    "validate",
+    "cpu-sweep",
+    "controls",
+    "browser-check",
+    "act-check",
+    "routes-remote",
+    "model-check",
+    "attest",
+  ]);
   for (const name of ["cpu-sweep", "controls", "browser-check", "act-check", "routes-remote"]) {
     const job = workflow.jobs[name];
     assert.equal(job["continue-on-error"], true, `${name} may fail its job, never the run promote-production waits on`);
@@ -68,6 +83,13 @@ test("CI is one required job named validate that cannot be skipped or softened",
       `no job may need ${name}`,
     );
   }
+  const model = workflow.jobs["model-check"];
+  assert.equal(model["continue-on-error"], true, "model-check may fail its job, never the run promote-production waits on");
+  assert.equal(model.needs, undefined, "model-check waits on nothing; served cannot see cal/");
+  assert.ok(
+    !Object.values<{ needs?: string | string[] }>(workflow.jobs).some((other) => [other.needs].flat().includes("model-check")),
+    "no job may need model-check",
+  );
   const report = workflow.jobs["cpu-sweep"];
   assert.ok(
     report.steps.some((step) => /cpu-sweep-workerd\.ts --gate/.test(step.run ?? "")),
