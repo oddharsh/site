@@ -1,7 +1,7 @@
 // lib/chrome.ts: the Luna page shell every worker-rendered page wears
 // (lunaPage), with its share metadata and the XP chrome CSS.
 
-import { DESKTOP_CHROME, DESKTOP_TOP, SECTION_FAVICONS } from "./desktop.ts";
+import { DESKTOP_CHROME, DESKTOP_FIRST_FRAME, DESKTOP_TOP, SECTION_FAVICONS } from "./desktop.ts";
 import { addressBar, taskPane } from "./explorer.ts";
 import type { Html } from "./html.ts";
 import { EMPTY, html, unsafeHtml } from "./html.ts";
@@ -142,7 +142,8 @@ export type LunaPageOptions = {
   /** The element the first frame waits for (gotcha 136). A page that streams its
    *  body names the last one it sends before the wait, and owes the reader a
    *  layout the rest cannot move: see streamLensShell in lens.ts. The desktop
-   *  then comes before the window, or its taskbar would arrive with the rest. */
+   *  then comes before the window, or its taskbar would arrive with the rest, and
+   *  first-frame.ts runs a second time once Back and Forward have parsed. */
   holdId?: string;
 };
 
@@ -234,6 +235,12 @@ export async function lunaPage({
   const addressHtml = showChrome ? html`\n  ${addressBar(chromeOptions)}` : EMPTY;
   const paneHtml = showChrome ? html`${taskPane(chromeOptions)}\n` : EMPTY;
 
+  // A streamed page sends the desktop first, so its script runs before Back and
+  // Forward exist; the second copy, just after them, dims them in time.
+  const [beforeWindow, afterCaption, afterWindow] = (holdId ? [DESKTOP_TOP + DESKTOP_CHROME, DESKTOP_FIRST_FRAME, ""] : [DESKTOP_TOP, "", DESKTOP_CHROME]).map(
+    (markup) => unsafeHtml(markup),
+  );
+
   // `document` rather than `html`, which is the tagged template now.
   const document = html`<!DOCTYPE html>
 <html lang="en">
@@ -250,17 +257,17 @@ ${unsafeHtml(xpChromeCss())}
 ${unsafeHtml(css || "")}
 </style>
 <link rel="stylesheet" href="/luna.css">
-<link rel="expect" href="#${holdId ?? "axp-icons"}" blocking="render">
+<link rel="expect" href="#${holdId ?? "axp-first"}" blocking="render">
 </head>
 <body>
-${unsafeHtml(DESKTOP_TOP + (holdId ? DESKTOP_CHROME : ""))}
+${beforeWindow}
 <div class="window${windowClass ? " " + windowClass : ""}"${windowAttrs === EMPTY ? EMPTY : html` ${windowAttrs}`}>
-  ${titleBar({ caption: windowTitle, titleClass, histnav, closeHref, closeTitle, closeLabel })}${menubar}${addressHtml}
+  ${titleBar({ caption: windowTitle, titleClass, histnav, closeHref, closeTitle, closeLabel })}${afterCaption}${menubar}${addressHtml}
   ${paneHtml}<main id="main" class="content${contentClass ? " " + contentClass : ""}">
 ${body}
   </main>
 </div>
-${unsafeHtml(holdId ? "" : DESKTOP_CHROME)}
+${afterWindow}
 ${scriptHtml}
 </body>
 </html>`;

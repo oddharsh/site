@@ -1593,11 +1593,12 @@ skips it.
     above it. It never showed on a Mac at 4x, where first paint lands after
     `load`; a GitHub ubuntu runner at 4x read `/coffee` 0.0136 on 8 of 15
     loads (2026-11-20), and the Mac at 12x reproduces it. `DESKTOP_HOLD`
-    (`<link rel="expect" href="#axp-icons" blocking="render">`) holds the
-    first frame until the element after the window is parsed. Every
+    (`<link rel="expect" href="#axp-first" blocking="render">`) holds the
+    first frame until the shell after the window is parsed (it named
+    `#axp-icons`, the shell's first element, until gotcha 148). Every
     renderer that ships `DESKTOP_CHROME` needs it in `<head>`.
     One page holds for something else: `/lens?url=` streams since 2026-12-26,
-    and `#axp-icons` arrives with its scan, seconds later. It holds for
+    and the end of its window arrives with its scan, seconds later. It holds for
     `#lx-wait`, the end of its first chunk, sends the icons and taskbar ahead
     of the window, and keeps the panes hidden until all three have parsed.
     Checked by: `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
@@ -1747,3 +1748,19 @@ skips it.
     byte. So a type drops advisory jobs on a pull request, never `validate` and
     never on a push, and only the bytes say whether the site moved.
     Checked by: `tools/tests/contract-ci-skips-only-what-serves-the-same-bytes.test.ts`.
+
+148. **Whatever nav.js paints at boot, every reload paints twice.** `boot()`
+    waits two frames so the page can paint first, so the shell state it filled
+    in arrived one frame late. On 2027-01-02, reloads of 10 production pages
+    all did the same: "Ctrl K" became "Cmd K" and slid 11 pins 4px, Back and
+    Forward dimmed, the clock and the speaker appeared, the section's pin
+    pressed in, and a scrolled page jumped from the top to its saved place.
+    Layout shift barely counts any of it: most of it moves nothing.
+    Anything the shell reads from this browser (platform, clock, storage,
+    history, scroll, and WebMCP's tray icon once its tools have registered in
+    the tab) is set in `tools/photos/first-frame.ts`, an inline script
+    the first frame waits for, and nav.js calls the same functions afterwards.
+    An island also keeps the height it had on the last visit until its rows
+    come, so a reload doesn't push down what follows it. Only Chrome honors the
+    hold; the other engines run the same script but may paint before it.
+    Checked by: `tools/check-browser.ts`, `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.

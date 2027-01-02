@@ -10,7 +10,7 @@
 //   bun run browser:check -- --changed origin/main --sample 5   # pages the diff reaches, and 1 in 5 of the rest
 //                                                  # (built and served beside origin/main when the map can't place a file)
 //
-// Six readings per manifest surface, in Chrome (WebKit takes four; ENGINES says which and why):
+// Seven readings per manifest surface, in Chrome (WebKit takes four; ENGINES says which and why):
 //
 //   scroll  the window's scroller and the document are no wider than their box
 //           at 320, 360 and 390px (gotcha 97). A page that is, drags sideways.
@@ -21,6 +21,11 @@
 //           at 1280px and at 390px, under 4x CPU throttle so a script that
 //           runs after first paint is caught doing it (gotcha 98), and so is
 //           a content-visibility placeholder drawn at its stand-in size (gotcha 103).
+//   still   the shell is painted once: after the first frame nothing in
+//           the taskbar, the desktop icons or the title bar changes its text,
+//           class, style, picture or disabled state, and the page doesn't
+//           scroll itself. RELOADED pages are then scrolled and reloaded, which
+//           is where a saved position comes back (gotcha 148).
 //   intl    nothing calls Intl before the reader acts. The first Intl object
 //           in a renderer process loads ICU data, 8 to 17 ms of a landing view
 //           and 30 to 53 ms throttled (gotcha 92).
@@ -49,7 +54,7 @@
 // THE CONTROLS RUN EVERY TIME, before the sweep, on /search: a 600px block for
 // scroll, a button in a clipped 480px grid item for cut (and one a scroller
 // reaches, which cut must not count), a 300px block pushed in above the
-// content for shift, a number formatted for intl, a thrown error for error, an inline onclick for csp, and
+// content for shift, a relabelled Run button and a scripted scroll for still, a number formatted for intl, a thrown error for error, an inline onclick for csp, and
 // a report-only policy csp must hear and not count. A reading that misses its
 // plant exits 2 ("blind") and nothing is reported as passing.
 import { chromium, webkit } from "playwright-core";
@@ -59,6 +64,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { changedPages } from "./lib/browser-pages.ts";
 import { chromeChannel } from "./lib/browser-channel.ts";
+import type {} from "./photos/first-frame.ts";
 import { allowLoopbackAssets } from "./lib/loopback-csp.ts";
 import { inlineScriptsAgainstPolicy, overflows, unreachable } from "./lib/browser-readings.ts";
 import { bootSite } from "./lib/workerd-boot.ts";
@@ -77,19 +83,22 @@ const { values } = parseArgs({
 });
 
 /**
- * The engine that reads the pages. Chrome reads all six. WebKit is what an
+ * The engine that reads the pages. Chrome reads all seven. WebKit is what an
  * iPhone runs, in every browser on it, and it reads four: it has no
  * layout-shift entries (PerformanceObserver.supportedEntryTypes, WebKit 27.2),
  * it reports an inline handler's CSP violation only when the handler fires, and
- * it has no CDP to throttle the CPU through. A reading an engine can't take is
+ * it has no CDP to throttle the CPU through. It also ignores rel=expect, so it
+ * may paint before the shell has parsed, and still is not its promise. A reading an engine can't take is
  * named in the run's last line and its control is not planted; it is never
  * counted as passing.
  */
 const ENGINES = {
   chromium: {
     name: "Chrome",
-    reads: ["scroll", "cut", "shift", "intl", "error", "csp"],
-    launch: () => chromium.launch({ channel: chromeChannel(), headless: true }),
+    reads: ["scroll", "cut", "shift", "still", "intl", "error", "csp"],
+    // Visitors' Chrome has WebMCP through aadhar.sh's origin trial token, which
+    // no local address can use, so a local page would skip what it turns on.
+    launch: () => chromium.launch({ channel: chromeChannel(), headless: true, args: ["--enable-features=WebMCP"] }),
   },
   webkit: { name: "WebKit", reads: ["scroll", "cut", "intl", "error"], launch: () => webkit.launch({ headless: true }) },
 } satisfies Record<string, { name: string; reads: string[]; launch: () => Promise<Browser> }>;
@@ -146,6 +155,9 @@ const PARALLEL = 3;
 // /rn answers 302 to Spotify, so there is no page of ours to measure.
 const OFFSITE = new Set(["/rn"]);
 
+/** Pages also read after a scroll and a reload: one with islands, one with content-visibility folds. */
+const RELOADED = new Set(["/", "/garage"]);
+
 type Budget = { shift: Record<string, { max: number; why: string }>; intl: Record<string, string> };
 const budget: Budget = JSON.parse(readFileSync(`${root}config/browser-budget.json`, "utf8"));
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
@@ -154,13 +166,13 @@ const every = manifest.surfaces.map((s) => s.path).filter((p) => !OFFSITE.has(p)
 const paths = values.changed === undefined ? every : await changedPages({ root, ref: values.changed, sample: values.sample, every, check: "browser" });
 
 declare global {
-  var __seen: { shift: number; moved: string[]; intl: string[]; csp: string[]; reported: number };
-  var __flushShifts: () => void;
+  var __seen: { shift: number; moved: string[]; still: string[]; intl: string[]; csp: string[]; reported: number };
+  var __flush: () => void;
 }
 
-/** Installed before any page script: counts layout shift and every Intl call. */
+/** Installed before any page script: counts layout shift, late shell changes and every Intl call. */
 function instrument() {
-  const seen: typeof globalThis.__seen = { shift: 0, moved: [], intl: [], csp: [], reported: 0 };
+  const seen: typeof globalThis.__seen = { shift: 0, moved: [], still: [], intl: [], csp: [], reported: 0 };
   globalThis.__seen = seen;
   // Only the enforced policy counts. Cloudflare's script monitor adds a
   // Content-Security-Policy-Report-Only header (script-src 'unsafe-inline',
@@ -202,7 +214,45 @@ function instrument() {
   // An entry Chrome has recorded can still wait for its observer callback when
   // the page is read: under contention that task runs late. The reading takes
   // the queued records itself.
-  globalThis.__flushShifts = () => count(shifts.takeRecords());
+  globalThis.__flush = () => {
+    count(shifts.takeRecords());
+  };
+  // Counted from the end of the first frame that holds the taskbar. First
+  // contentful paint is the wrong line: throttled, a Mac reports it 30 to 70 ms
+  // after that frame was built, and on 2027-01-02 it let Back dim 3 frames late.
+  let framed = false;
+  const frame = () => {
+    if (document.getElementById("axp-taskbar")) setTimeout(() => (framed = true), 0);
+    else requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  const late = (what: string) => {
+    if (framed) seen.still.push(what);
+  };
+  const visit = performance.getEntriesByType("navigation")[0];
+  const reloaded = visit instanceof PerformanceNavigationTiming && visit.type === "reload";
+  new MutationObserver((records) => {
+    for (const { target, type, attributeName, oldValue, removedNodes } of records) {
+      if (!(target instanceof Element) || !target.closest("#axp-taskbar, #axp-icons, .title-bar")) continue;
+      if (type === "attributes" && target.getAttribute(attributeName ?? "") === oldValue) continue;
+      // The clock's own minute may turn while the page is open. Filling it in late counts.
+      if (target.id === "axp-clock" && removedNodes.length) continue;
+      // The agent icon waits for its tools on a tab's first page, and only there.
+      if (target.id === "axp-webmcp" && !reloaded) continue;
+      late(`${name(target)} changed its ${attributeName ?? "content"} after the first frame`);
+    }
+  }).observe(document, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeOldValue: true,
+    attributeFilter: ["class", "style", "src", "hidden", "disabled"],
+  });
+  document.addEventListener(
+    "scroll",
+    ({ target }) => late(`${target instanceof Element ? name(target) : "the document"} scrolled itself after the first frame`),
+    true,
+  );
   if (PerformanceObserver.supportedEntryTypes.includes("layout-shift")) shifts.observe({ type: "layout-shift", buffered: true });
   for (const key of ["DateTimeFormat", "NumberFormat", "Collator", "Segmenter", "PluralRules", "RelativeTimeFormat", "ListFormat", "DisplayNames"] as const) {
     const real = Intl[key];
@@ -233,6 +283,7 @@ type Reading = {
   status: number;
   shift: number;
   moved: string[];
+  still: string[];
   intl: string[];
   csp: string[];
   /** Report-only violations, never failures: read only by the control that proves they are skipped. */
@@ -269,9 +320,10 @@ async function prepared(ctx: BrowserContext, base: string): Promise<BrowserConte
 /**
  * One throttled load. `plant` runs in the page once it has loaded, before the
  * settle; with `click`, a real click follows it, so the plant can act inside
- * input Chrome counts.
+ * input Chrome counts. With `reload`, the page is scrolled and loaded again, and
+ * the second load is the one read.
  */
-async function load(ctx: BrowserContext, url: string, widths: number[], plant?: () => void, click = false): Promise<Reading> {
+async function load(ctx: BrowserContext, url: string, widths: number[], plant?: () => void | Promise<void>, click = false, reload = false): Promise<Reading> {
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error).slice(0, 160)));
@@ -284,13 +336,29 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   }
   await page.addInitScript(instrument);
-  const response = await page.goto(url, { waitUntil: "load", timeout: 45_000 });
+  let response = await page.goto(url, { waitUntil: "load", timeout: 45_000 });
+  if (reload) {
+    await page.waitForTimeout(SETTLE_MS);
+    const saved = await page.evaluate(async () => {
+      const pane = window.axpShell?.scroller();
+      if (!pane) return false;
+      const ended = new Promise((done) => {
+        pane.addEventListener("scrollend", done, { once: true });
+      });
+      pane.scrollTop = 400;
+      await ended;
+      return pane.scrollTop > 0;
+    });
+    if (!saved) errors.push("the page has no scroller to scroll before a reload");
+    response = await page.reload({ waitUntil: "load", timeout: 45_000 });
+    if (!(await page.evaluate(() => window.axpShell?.scroller()?.scrollTop))) errors.push("a reload lost the reader's place");
+  }
   if (plant) await page.evaluate(plant);
   if (click) await page.mouse.click(1, 1);
   await page.waitForTimeout(SETTLE_MS);
   const unsettled = await settle(page, requests);
   if (unsettled) errors.push(unsettled);
-  const seen = await page.evaluate(() => (globalThis.__flushShifts(), globalThis.__seen));
+  const seen = await page.evaluate(() => (globalThis.__flush(), globalThis.__seen));
   const styled = await page.evaluate(() => {
     const taskbar = document.getElementById("axp-taskbar");
     return !!taskbar && getComputedStyle(taskbar).position === "fixed";
@@ -369,6 +437,7 @@ async function confirmed(ctx: BrowserContext, url: string, widths: number[], max
     ? {
         ...second,
         errors: [...first.errors, ...second.errors],
+        still: [...first.still, ...second.still],
         intl: [...first.intl, ...second.intl],
         csp: [...first.csp, ...second.csp],
         served: second.served ?? first.served,
@@ -396,7 +465,7 @@ async function controls(browser: Browser, base: string) {
       const clean = await load(ctx, url, []);
       if (!clean.styled)
         blind.push(`the control page /search is unstyled in ${engine.name} at ${at}: its taskbar is not position: fixed, so no page was read as it ships`);
-      if (clean.shift > SHIFT_MAX || clean.intl.length || clean.csp.length || clean.errors.length)
+      if (clean.shift > SHIFT_MAX || (reads("still") && clean.still.length) || clean.intl.length || clean.csp.length || clean.errors.length)
         blind.push(`the control page /search is not clean itself at ${at}: ${JSON.stringify(clean)}`);
     });
     // Pushed in by the click's own pointerdown, so Chrome flags the shift
@@ -416,6 +485,24 @@ async function controls(browser: Browser, base: string) {
           true,
         );
         if (shifted.shift <= SHIFT_MAX) blind.push(`shift: a 300px block pushed in above /search's content read ${shifted.shift} at ${at}`);
+      });
+    if (reads("still"))
+      plants.push(async (blind) => {
+        const { still } = await load(ctx, url, [], async () => {
+          // Load can fire before the first paint, and a change made then is in it.
+          await new Promise<void>((painted) => {
+            new PerformanceObserver((list) => {
+              if (list.getEntriesByName("first-contentful-paint").length) painted();
+            }).observe({ type: "paint", buffered: true });
+          });
+          const label = document.querySelector("#axp-start .axp-kbd");
+          if (label) label.textContent = "planted";
+          const main = document.querySelector("main");
+          main?.insertAdjacentHTML("beforeend", '<div style="height:3000px"></div>');
+          if (main) main.scrollTop = 50;
+        });
+        for (const what of ["axp-kbd changed its content", "scrolled itself"])
+          if (!still.some((line) => line.includes(what))) blind.push(`still: "${what}" planted on /search went unreported at ${at}`);
       });
     // Four plants in one load: each is read by a name no other one makes.
     plants.push(async (blind) => {
@@ -517,12 +604,15 @@ async function sweep(browser: Browser, base: string, swept: string[], borrows: M
       const max = budget.shift[key]?.max ?? SHIFT_MAX;
       const readings: { at: string; r: Reading }[] = [];
       for (const leg of legs) readings.push({ at: leg.at, r: await confirmed(leg.ctx, base + path, leg.widths, max) });
+      if (reads("still") && RELOADED.has(path))
+        for (const leg of legs) readings.push({ at: `${leg.at} on a reload`, r: await load(leg.ctx, base + path, [], undefined, false, true) });
       const fail = (kind: string, detail: string) => failures.push(`FAIL  ${kind.padEnd(6)} ${path}  ${detail}`);
       const every = (pick: (r: Reading) => string[]) => [...new Set(readings.flatMap(({ r }) => pick(r)))];
       for (const status of new Set(readings.map(({ r }) => r.status))) if (status < 200 || status > 299) fail("status", `answered ${status}`);
       readings.forEach(({ r }, i) => {
-        if (r.shift > max) suspects.push({ path, leg: legs[i], max, under: r.shift });
+        if (r.shift > max) suspects.push({ path, leg: legs[i % legs.length], max, under: r.shift });
       });
+      if (reads("still")) for (const { at, r } of readings) for (const change of new Set(r.still)) fail("still", `${at}: ${change}`);
       const calls = every((r) => r.intl);
       if (calls.length && !budget.intl[key]) fail("intl", `${calls.join(", ")} before the reader acts`);
       for (const error of every((r) => r.errors)) fail("error", error);

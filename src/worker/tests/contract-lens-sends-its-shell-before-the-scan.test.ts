@@ -6,7 +6,7 @@
 import { setImmediate } from "node:timers/promises";
 import { assert, test } from "../../../tools/tests/contract-shared.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
-import { DESKTOP_CHROME } from "../lib/desktop.ts";
+import { DESKTOP_CHROME, DESKTOP_FIRST_FRAME } from "../lib/desktop.ts";
 import { LENS_DONE_CSS, LENS_VS_DONE_CSS, LENS_WAIT_CSS } from "../lens-css.ts";
 import { handleLens, renderLensShell, streamLensShell } from "../lens.ts";
 
@@ -68,8 +68,9 @@ function settled(html: string, doneCss = LENS_DONE_CSS) {
     .replace(wait, "")
     .replace(LENS_WAIT_CSS, "")
     .replace(done, "")
-    .replace('href="#lx-wait"', 'href="#axp-icons"')
+    .replace('href="#lx-wait"', 'href="#axp-first"')
     .replace(DESKTOP_CHROME, "")
+    .replace(DESKTOP_FIRST_FRAME, "")
     .replace("  </main>\n</div>\n", (end) => end + DESKTOP_CHROME);
 }
 

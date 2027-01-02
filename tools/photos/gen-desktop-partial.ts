@@ -18,11 +18,28 @@ import { readManifest } from "../../tools/gen-manifest.ts";
 import { DESKTOP, PROFILES, SECTION_ICONS, SOUND_ICONS, SPECULATION, TASKBAR, TRAY_ITEMS } from "./shell-data.ts";
 import { unsafeHtml } from "../../src/worker/lib/html.ts";
 import { titleBar } from "../../src/worker/lib/window.ts";
+import { minifyJs } from "spokeshave/shave";
+import { browserJavaScript } from "../lib/browser-source.ts";
 
 const TOP_OPEN = "<!-- axp:desktop -->";
 const TOP_CLOSE = "<!-- /axp:desktop -->";
 const CHROME_OPEN = "<!-- axp:shell -->";
 const CHROME_CLOSE = "<!-- /axp:shell -->";
+
+const FIRST_FRAME_ID = "axp-first";
+// Any shell hold, current or from an older generator, so a new target converges
+// on the next gen:shell run instead of leaving a second hold behind.
+const SHELL_HOLD = /<link rel="expect" href="#axp-[a-z]+" blocking="render">\n/g;
+
+/** first-frame.ts's function as the classic inline script every page carries. */
+function firstFrameScript(): string {
+  const file = "tools/photos/first-frame.ts";
+  const body = browserJavaScript(readFileSync(file, "utf8"), file).split("export function firstFrame() {");
+  if (body.length !== 2) throw new Error(`${file}: expected one \`export function firstFrame() {\`, found ${body.length - 1}`);
+  const script = minifyJs(`(function () {${body[1].trimEnd()})();`, { module: false });
+  if (/<\/script|<!--/i.test(script)) throw new Error(`${file}: the compiled script would end its own <script> element`);
+  return script;
+}
 
 const esc = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
@@ -136,10 +153,12 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
   // through lib/security.ts and arrives with the response headers, earlier than
   // an inline block at the end of <body> ever parsed. nav.js injecting it at
   // boot was the version before the inline one, and landed after first paint.
-  const chromeHtml = iconsHtml + taskbarHtml;
+  const firstFrameHtml = `<script id="${FIRST_FRAME_ID}">${firstFrameScript()}</script>`;
+  const chromeHtml = iconsHtml + taskbarHtml + firstFrameHtml;
   const histnavHtml = HISTNAV_HTML;
-  // Holds the first frame until the parser reaches #axp-icons, the first thing
-  // after the window, so the window never paints half parsed (gotcha 136). On a slow CPU
+  // Holds the first frame until the parser has run first-frame.ts's script, which
+  // ends the shell, so the taskbar paints once, with the visitor's own state (gotcha
+  // 148), and the window never paints half parsed (gotcha 136). On a slow CPU
   // Chrome yields the parser mid-document and paints what it has; markup parsed
   // after that frame then moves the window: the rail luna.css adds for
   // .window:has(>.axp-tasks) widened /lwe/dac from 644 to 844px, and /coffee
@@ -147,7 +166,8 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
   // ubuntu runner, 4x CPU throttle: /coffee read 0.0136 on 8 of 15 loads. With
   // the hold, Mac at 12x: 0 of 12, FCP +140 ms median, LCP inside the spread.
   // Chrome only; other engines ignore it and paint as before.
-  const holdHtml = '<link rel="expect" href="#axp-icons" blocking="render">';
+  // It held for #axp-icons, just ahead of the taskbar, until 2027-01-02.
+  const holdHtml = `<link rel="expect" href="#${FIRST_FRAME_ID}" blocking="render">`;
 
   // The sprite banner names the generator by NAME, never by PATH. icons.svg is
   // content-hashed and served from /a/, so a path in its bytes couples the
@@ -160,10 +180,13 @@ export function renderDesktopArtifacts(surfaces = readManifest().surfaces) {
     `// tools/photos/gen-desktop-partial.ts from shell-data.ts and\n` +
     `// site-manifest.json. Do not hand-edit; run bun run gen:shell.\n` +
     `// DESKTOP_TOP opens <body>; DESKTOP_CHROME closes it with icons/taskbar.\n` +
+    `// DESKTOP_FIRST_FRAME is the script that ends DESKTOP_CHROME (first-frame.ts), for\n` +
+    `// a page whose window follows the desktop and has to run it again.\n` +
     `// DESKTOP_HISTNAV opens the page window's title bar (Back/Forward).\n` +
     `// DESKTOP_HOLD goes in <head>: no first frame until the window is parsed.\n` +
     `export const DESKTOP_TOP = ${JSON.stringify(desktopHtml)};\n` +
     `export const DESKTOP_CHROME = ${JSON.stringify(chromeHtml)};\n` +
+    `export const DESKTOP_FIRST_FRAME = ${JSON.stringify(firstFrameHtml)};\n` +
     `export const DESKTOP_HISTNAV = ${JSON.stringify(histnavHtml)};\n` +
     `export const DESKTOP_HOLD = ${JSON.stringify(holdHtml)};\n` +
     `export const SECTION_FAVICONS = ${JSON.stringify(sectionFavicons(), null, 2)};\n`;
@@ -393,9 +416,9 @@ export const sectionFavicons = () => Object.fromEntries(TASKBAR.map((item) => [i
 
 const navScript = /<script\b[^>]*\bsrc=["']\/nav\.js["'][^>]*><\/script>/i;
 
-// DESKTOP_HOLD (gotcha 136) keeps Chromium's first frame back until #axp-icons,
-// after the window, has parsed. So a body tag that stops the parser before it
-// holds first paint for its own download.
+// DESKTOP_HOLD (gotcha 136) keeps Chromium's first frame back until the shell has
+// parsed, and the shell starts at #axp-icons, after the window. So a body tag that
+// stops the parser before it holds first paint for its own download.
 const PARSER_BLOCKER = /<link\b(?=[^>]*\brel="stylesheet")(?![^>]*\bmedia="print")[^>]*>|<script\b(?=[^>]*\bsrc=)(?![^>]*\b(?:defer|async|type)\b)[^>]*>/;
 
 /** The first tag in the body that would hold the first frame for a download, or null. */
@@ -411,7 +434,7 @@ export function patchStaticShell(source, artifacts, label = "page") {
   let next = source
     .replace(new RegExp(`${TOP_OPEN}[\\s\\S]*?${TOP_CLOSE}\\n?`, "g"), "")
     .replace(new RegExp(`${CHROME_OPEN}[\\s\\S]*?${CHROME_CLOSE}\\n?`, "g"), "");
-  next = stripSpeculationBlocks(next).replaceAll(`${artifacts.holdHtml}\n`, "");
+  next = stripSpeculationBlocks(next).replace(SHELL_HOLD, "");
   if (!next.includes("</head>")) throw new Error("shell page has no </head>");
   next = next.replace("</head>", `${artifacts.holdHtml}\n</head>`);
   const body = next.match(/<body[^>]*>/i);
