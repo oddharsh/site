@@ -8,11 +8,11 @@
 // workerd loads), and the work it performs stays in census.ts where the tests
 // can reach it.
 //
-// WHAT IT BUYS. A census host costs ~32 subrequests against a ceiling of 50 per
+// WHAT IT BUYS. A census host costs 37 subrequests against a ceiling of 50 per
 // invocation on Workers Free, so one host per instance fits by construction.
 // The sweep this replaces ran four hosts CONCURRENTLY inside one cron
-// invocation and stored the refused checks as scores. censusScanOne and
-// censusCapHit in census.ts have the measurements.
+// invocation and stored the refused checks as scores. census.ts has the
+// measurements.
 //
 // One host per INSTANCE, not one host per step. The reasoning is above
 // cronCensus in census.ts; the short form is that Cloudflare's limits page

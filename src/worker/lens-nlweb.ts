@@ -88,6 +88,4 @@ const LENS_NLWEB = defineLens({
   },
 });
 
-export function handleLensNlweb(request, env, ctx?, url = new URL(request.url)) {
-  return LENS_NLWEB.handle(request, env, ctx, url);
-}
+export const handleLensNlweb = LENS_NLWEB.handle;

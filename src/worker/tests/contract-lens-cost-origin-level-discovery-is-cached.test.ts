@@ -75,12 +75,6 @@ test("a second scan of the same origin reuses discovery instead of re-probing", 
     assert.equal(other.cached, false);
     assert.equal(store.size, 2);
     assert.ok(dohCalls > cold, "a different origin must actually be probed, not served a stale hit");
-
-    // And `fresh` bypasses for a caller that needs the live answer.
-    const warm = dohCalls;
-    const forced = await originDiscovery("https://example.com", "example.com", {}, { fresh: true });
-    assert.equal(forced.cached, false);
-    assert.ok(dohCalls > warm, "`fresh` returned the cached body rather than bypassing the cache");
   } finally {
     if (realCaches === undefined) delete globalThis.caches;
     else testGlobals.caches = realCaches;

@@ -19,7 +19,7 @@ import Readability from "@mozilla/readability/Readability.js";
 // over the same htmlparser2 linkedom used. See src/dom.ts for the surface count
 // and test/dom-differential.test.ts for the parity gate that keeps it honest.
 import { parseHTML } from "./dom.ts";
-import { fetchFollowingPublicRedirects, validateLensTarget } from "../../src/worker/lib/public-fetch.ts";
+import { fetchFollowingPublicRedirects, readBytesCapped, validateLensTarget } from "../../src/worker/lib/public-fetch.ts";
 import { stripTags } from "../../src/worker/lib/text.ts";
 
 // Errors whose MESSAGE is deliberately written for the visitor. Everything else
@@ -82,8 +82,8 @@ async function fetchSource(targetUrl) {
       throw new ReaderError("That URL redirected somewhere this reader will not follow.");
     }
     const { response, finalUrl } = followed;
-    const html = await readCapped(response, BODY_CAP);
-    return { response, html, finalUrl };
+    const body = await readBytesCapped(response, BODY_CAP);
+    return { response, html: body ? new TextDecoder().decode(body.bytes) : "", finalUrl };
   } catch (error) {
     if (error instanceof ReaderError) throw error;
     // The two failures a visitor can actually cause, named rather than leaked.
@@ -126,6 +126,7 @@ export async function read(targetUrl) {
   // (20.2% less CPU), with exact title/content/Markdown/control parity.
   const t1 = Date.now();
   const { document: working } = parseHTML(html);
+  fillIn(working);
   const controlLabels = collectControlLabels(working);
   const parseMs = Date.now() - t1;
 
@@ -150,7 +151,7 @@ export async function read(targetUrl) {
 
   const contentHtml = String(result.content || "");
   const t3 = Date.now();
-  const markdown = toMarkdown(articleNode || contentHtml);
+  const markdown = articleNode ? toMarkdown(articleNode) : "";
   const markdownMs = Date.now() - t3;
 
   // BOTH word counts come from the same function on the same request. Comparing
@@ -199,6 +200,31 @@ export async function read(targetUrl) {
   };
 }
 
+type PageDocument = ReturnType<typeof parseHTML>["document"];
+type PageNode = PageDocument["childNodes"][number];
+
+const HEAD_TAGS = new Set(["BASE", "LINK", "META", "NOSCRIPT", "SCRIPT", "STYLE", "TEMPLATE", "TITLE"]);
+
+/** HTML lets a page leave out <html>, <head> and <body>. A browser fills them in
+ *  and src/dom.ts doesn't, so Readability found no article in such a page, or
+ *  threw walking up to a <body> that wasn't there. */
+function fillIn(document: PageDocument) {
+  const child = (parent: PageNode, tag: string) => parent.children.find((el) => el.tagName === tag) ?? document.createElement(tag.toLowerCase());
+  const html = child(document, "HTML");
+  const root = html.parentNode ? html : document;
+  const head = child(root, "HEAD");
+  const body = child(root, "BODY");
+  if (html.parentNode && head.parentNode && body.parentNode) return;
+  const nodes = root.childNodes.flatMap((node) => (node === head || node === body ? node.childNodes : [node]));
+  const split = nodes.findIndex(({ nodeType, tagName = "", data = "" }: PageNode & { tagName?: string; data?: string }) =>
+    nodeType === 1 ? !HEAD_TAGS.has(tagName) : nodeType === 3 && data.trim(),
+  );
+  nodes.forEach((node, i) => (split < 0 || i < split ? head : body).appendChild(node));
+  html.appendChild(head);
+  html.appendChild(body);
+  document.appendChild(html);
+}
+
 // ── markdown, over Readability's finished DOM ───────────────────────────────
 
 // This is deliberately a focused serializer rather than a general HTML parser.
@@ -211,14 +237,7 @@ export async function read(targetUrl) {
 // repository's closed authored-HTML set and applies site-specific CSS/chrome
 // rules, while this boundary receives arbitrary DOM already reduced by
 // Readability. Importing it would add a second parser and the wrong policy.
-export function toMarkdown(content) {
-  if (!content) return "";
-  let root = content;
-  if (!content.nodeType) {
-    const { document } = parseHTML('<div id="lens-root"></div>');
-    root = document.getElementById("lens-root");
-    root.innerHTML = content;
-  }
+export function toMarkdown(root) {
   return tidyMarkdown(markdownChildren(root)).trim();
 }
 
@@ -501,38 +520,6 @@ export function scoreExtraction({ source, kept, controls, title, markdown }) {
 }
 
 // ── plumbing ────────────────────────────────────────────────────────────────
-
-async function readCapped(response, maxBytes) {
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  // Annotated because an empty literal infers `never[]` under strictNullChecks:
-  // TypeScript only lets an array "evolve" from its pushes while that flag is
-  // off, so without this the push below assigns a chunk to `never`.
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    chunks.push(value);
-    if (total >= maxBytes) {
-      try {
-        await reader.cancel();
-      } catch (_e) {
-        // The bytes already read are the result; a failed cancel leaves nothing to clean up.
-      }
-      break;
-    }
-  }
-  const merged = new Uint8Array(Math.min(total, maxBytes));
-  let offset = 0;
-  for (const chunk of chunks) {
-    if (offset >= merged.length) break;
-    merged.set(chunk.subarray(0, merged.length - offset), offset);
-    offset += chunk.length;
-  }
-  return new TextDecoder("utf-8", { fatal: false, ignoreBOM: false }).decode(merged);
-}
 
 function str(value, cap) {
   const s = String(value == null ? "" : value).trim();

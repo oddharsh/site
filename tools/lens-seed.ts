@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // lens-seed.ts — render the /lens demo URLs on THIS machine and write the
 // results into the same KV entries Browser Run would have filled.
 //
@@ -28,10 +28,10 @@
 // RENDERED DOM (Browser Run makes its own, and we have no way to ask for it),
 // and `accessibilityTree` is rebuilt from CDP's flat AX node list.
 //
-//   node tools/lens-seed.ts --dry-run     # capture, write nothing, print sizes
-//   node tools/lens-seed.ts               # capture and seed production KV
-//   node tools/lens-seed.ts --ttl 43200   # shorter life than the 24h default
-//   node tools/lens-seed.ts https://foo/  # specific URLs instead of the chips
+//   bun tools/lens-seed.ts --dry-run     # capture, write nothing, print sizes
+//   bun tools/lens-seed.ts               # capture and seed production KV
+//   bun tools/lens-seed.ts --ttl 43200   # shorter life than the 24h default
+//   bun tools/lens-seed.ts https://foo/  # specific URLs instead of the examples
 //
 // TO UNDO, delete the keys it prints, or wait out the TTL. The site returns to
 // live Browser Run renders the moment these expire, which is why the TTL is a
@@ -45,9 +45,9 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { chromeChannel } from "./lib/browser-channel.ts";
 import { cf } from "./lib/cf.ts";
-import { lensChipTargets } from "./lib/lens-chips.ts";
 import { asText } from "../src/worker/lib/parse.ts";
 import { readDocument } from "./lib/html-to-md.ts";
+import { LENS_EXAMPLES } from "../src/worker/lens.ts";
 import { documentTally } from "../src/worker/lens-render.ts";
 import { WIRE_TIMING, summariseWire } from "../src/worker/lens-wire.ts";
 import { BOT_UA } from "../src/worker/lib/botauth.ts";
@@ -320,8 +320,8 @@ async function kvPut(key, file, label) {
   process.stdout.write(`      wrote ${label} -> ${key}\n`);
 }
 
-const urls = args.filter((a) => /^https?:\/\//.test(a));
-const targets = urls.length ? urls : lensChipTargets();
+const urls = args.filter((a, at) => /^https?:\/\//.test(a) && args[at - 1] !== "--origin");
+const targets = urls.length ? urls : LENS_EXAMPLES.map(([, url]) => url);
 
 console.log(`${DRY ? "capturing (dry run)" : "capturing and seeding"} ${targets.length} URL(s)`);
 console.log(`engine label: chromium-local-capture${DRY ? "" : `  ttl: ${TTL}s (${(TTL / 3600).toFixed(0)}h)  namespace: ${NAMESPACE}`}\n`);

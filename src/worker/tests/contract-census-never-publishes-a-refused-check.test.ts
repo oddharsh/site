@@ -1,7 +1,8 @@
 // ── the census never publishes a check the platform refused ──────────────────
 import { execFileSync } from "node:child_process";
 import { ROOT, assert, readFile, test } from "../../../tools/tests/contract-shared.ts";
-import { CENSUS_ROSTER, censusCapHit, censusInstanceId } from "../census.ts";
+import { CENSUS_ROSTER, censusInstanceId } from "../census.ts";
+import { subrequestLimitIn } from "../lib/budget.ts";
 import { configText } from "../../../tools/tests/contract-config.ts";
 import { inTestsDir } from "../../../tools/lib/test-roots.ts";
 
@@ -23,7 +24,7 @@ import { inTestsDir } from "../../../tools/lib/test-roots.ts";
 // The only host that ever scored honestly was aadhar.sh, whose probes
 // self-dispatch and therefore spend no subrequest budget.
 
-test("censusCapHit finds the platform's refusal wherever a probe buried it", () => {
+test("subrequestLimitIn finds the platform's refusal wherever a probe buried it", () => {
   // The real shape: lensInspect returns a deep object and the refusal is an
   // `error` string on whichever probe was unlucky.
   const contaminated = {
@@ -33,10 +34,10 @@ test("censusCapHit finds the platform's refusal wherever a probe buried it", () 
       llmsTxt: { ok: false, error: "Too many subrequests by single Worker" },
     },
   };
-  assert.equal(censusCapHit(contaminated), true, "a cap error under discovery must be found");
+  assert.equal(subrequestLimitIn(contaminated), true, "a cap error under discovery must be found");
 
   // Nested two levels deeper, which is where oauthDiscovery and commerce live.
-  assert.equal(censusCapHit({ discovery: { oauthDiscovery: { openidConfiguration: { ok: false, error: "Too many subrequests" } } } }), true);
+  assert.equal(subrequestLimitIn({ discovery: { oauthDiscovery: { openidConfiguration: { ok: false, error: "Too many subrequests" } } } }), true);
 
   // A REAL absence must stay a real absence, or the guard would refuse to
   // publish anything and the census would go quiet in a new way.
@@ -49,13 +50,13 @@ test("censusCapHit finds the platform's refusal wherever a probe buried it", () 
       securityTxt: { ok: false, error: "The operation was aborted due to timeout" },
     },
   };
-  assert.equal(censusCapHit(honest), false, "404s, timeouts and network errors are the site's answer, not the platform's");
+  assert.equal(subrequestLimitIn(honest), false, "404s, timeouts and network errors are the site's answer, not the platform's");
 
   // Junk in, false out. A body is a string and must never be descended into.
-  assert.equal(censusCapHit(null), false);
-  assert.equal(censusCapHit("Too many subrequests"), false, "a bare string is not a probe result");
+  assert.equal(subrequestLimitIn(null), false);
+  assert.equal(subrequestLimitIn("Too many subrequests"), false, "a bare string is not a probe result");
   assert.equal(
-    censusCapHit({ discovery: { robotsTxt: { ok: true, body: "Too many subrequests" } } }),
+    subrequestLimitIn({ discovery: { robotsTxt: { ok: true, body: "Too many subrequests" } } }),
     false,
     "the words appearing in a fetched BODY are the site's content, not our failure",
   );

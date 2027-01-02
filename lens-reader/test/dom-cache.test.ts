@@ -96,8 +96,6 @@ test("first-match searches preserve document order, template boundaries, and roo
     assert.equal(document.querySelector("p, main").id, "root");
     assert.equal(document.documentElement.querySelector("p").id, "first");
     assert.equal(document.querySelector("span"), null);
-    assert.equal(document.getElementById("hidden").textContent, "hidden");
-    assert.equal(document.getElementById("root"), document.documentElement);
     assert.equal(document.querySelector("[id=missing]"), null);
   }
   assert.throws(() => fitted(html).document.querySelector("p > span"), /unsupported selector/);

@@ -227,7 +227,7 @@ export interface LensSpec<In, T extends string | Record<string, string>, A, V> {
 export interface Lens<In, V> {
   run(input: In, request: Request, env: any, ctx?: any): Promise<LensOutcome<V>>;
   // The JSON or PNG route, reading its input from the query string.
-  handle(request: Request, env: any, ctx?: any, url?: URL): Promise<Response>;
+  handle: (request: Request, env: any, ctx?: any, url?: URL) => Promise<Response>;
 }
 
 const PREFIXES = new Set<string>();
@@ -236,14 +236,6 @@ const INERT_SPAN: Span<LensSpanName> = Object.freeze({ setAttribute() {}, end() 
 
 function withSpan<R>(name: LensSpanName | undefined, fn: (s: Span<LensSpanName>) => R): R {
   return name ? span(name, fn) : fn(INERT_SPAN);
-}
-
-function hostOf(url: string): string | undefined {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return undefined;
-  }
 }
 
 function refused<V>(
@@ -325,7 +317,7 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
     const budgets: LensBudget[] = spec.browser ? [spec.budget, "browserAll"] : [spec.budget];
 
     // 4. The cache. Any failure to read it is a miss, never the route's failure.
-    const host = hostOf(first);
+    const host = URL.parse(first)?.hostname;
     let key: string | null = null;
     if (spec.cache) {
       key = spec.cache.prefix + (await sha256Hex(spec.cache.key ? spec.cache.key(target, args) : first));
@@ -333,13 +325,12 @@ export function defineLens<In, T extends string | Record<string, string>, A = un
       if (suffix) key += ":" + suffix;
     }
     if (key && env && env.RN_KV) {
-      let read: any = null;
+      let hit: any = null;
       try {
-        read = await env.RN_KV.get(key, body === "png" ? "arrayBuffer" : "json");
+        hit = await env.RN_KV.get(key, body === "png" ? "arrayBuffer" : "json");
       } catch {
-        read = null; /* a corrupt or unreadable entry is a miss */
+        /* a corrupt or unreadable entry is a miss */
       }
-      const hit = read;
       if (hit !== null && usable(hit)) {
         return withSpan(spec.span, (s) => {
           s.setAttribute("lens.target_host", host);

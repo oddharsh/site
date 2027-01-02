@@ -28,7 +28,9 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
     imgNoAlt: attrs.imgNoAlt,
   };
   const structured = {
-    title: (lensElements(parseable, LENS_ELEMENTS.title).next().value?.inner ?? "").replace(/\s+/g, " ").trim(),
+    title: lensDecode(lensElements(parseable, LENS_ELEMENTS.title).next().value?.inner ?? "")
+      .replace(/\s+/g, " ")
+      .trim(),
     meta: attrs.meta,
     og: attrs.og,
     twitter: attrs.twitter,
@@ -37,9 +39,14 @@ export async function analyzeLensDocument(parseable: string, finalUrl: string, r
     rdfa: { typeof: [...attrs.rdfaTypeof], properties: [...attrs.rdfaProps] },
     microformats: [...attrs.mf],
     relLinks: attrs.relLinks.map((l) => ({ ...l, href: lensAbs(l.href, finalUrl) })),
+    parseError: attrs.parseError,
   };
   return { anatomy, structured, markdown: markdownFromBody(body, finalUrl), textLength: fullText.length };
 }
+
+// HTMLRewriter hands an attribute back as the page spelled it, so a title kept
+// its &#39; and an address with 2 parameters its &amp;.
+const lensAttr = (el: Pick<Element, "getAttribute">, name: string) => lensDecode(el.getAttribute(name) || "");
 
 // HTMLRewriter pass for the attribute-driven extraction it's robust at:
 // meta/OG/Twitter, JSON-LD script bodies, rel-links, img alt coverage,
@@ -58,6 +65,7 @@ async function lensExtractAttrs(html) {
     rdfaProps: new Set(),
     imgTotal: 0,
     imgNoAlt: 0,
+    parseError: undefined as string | undefined,
   };
   let jbuf: string[] | null = null;
   const MF = /^(h|p|u|dt|e)-[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -65,9 +73,9 @@ async function lensExtractAttrs(html) {
   const rw = new HTMLRewriter()
     .on("meta", {
       element(el) {
-        const name = (el.getAttribute("name") || "").toLowerCase();
-        const prop = (el.getAttribute("property") || "").toLowerCase();
-        const content = el.getAttribute("content") || "";
+        const name = lensAttr(el, "name").toLowerCase();
+        const prop = lensAttr(el, "property").toLowerCase();
+        const content = lensAttr(el, "content");
         if (prop.startsWith("og:")) acc.og[prop.slice(3)] = content;
         else if (/^(article|product|book|profile|video|music):/.test(prop)) acc.og[prop] = content;
         else if (name.startsWith("twitter:")) acc.twitter[name.slice(8)] = content;
@@ -77,7 +85,7 @@ async function lensExtractAttrs(html) {
     })
     .on("script", {
       element(el) {
-        jbuf = (el.getAttribute("type") || "").toLowerCase() === "application/ld+json" ? [] : null;
+        jbuf = lensAttr(el, "type").toLowerCase() === "application/ld+json" ? [] : null;
       },
       text(t) {
         if (jbuf) {
@@ -91,14 +99,14 @@ async function lensExtractAttrs(html) {
     })
     .on("link", {
       element(el) {
-        const rel = (el.getAttribute("rel") || "").toLowerCase();
+        const rel = lensAttr(el, "rel").toLowerCase();
         if (!rel || acc.relLinks.length >= 80) return;
         acc.relLinks.push({
           rel,
-          href: el.getAttribute("href") || "",
-          type: el.getAttribute("type") || "",
-          title: el.getAttribute("title") || "",
-          hreflang: el.getAttribute("hreflang") || "",
+          href: lensAttr(el, "href"),
+          type: lensAttr(el, "type"),
+          title: lensAttr(el, "title"),
+          hreflang: lensAttr(el, "hreflang"),
         });
       },
     })
@@ -144,7 +152,15 @@ async function lensExtractAttrs(html) {
         });
       },
     });
-  await rw.transform(new Response(html)).arrayBuffer();
+  try {
+    await rw.transform(new Response(html)).arrayBuffer();
+  } catch (e) {
+    // workerd's parser throws at a <title>, <style>, <iframe> or <noscript> inside
+    // a <select>, an SVG flag's <title> in an <option> included, and past 16,384
+    // open elements. Bun's does neither. What it read before that still stands, and
+    // the text and Markdown never went through it.
+    acc.parseError = e instanceof Error ? e.message : String(e);
+  }
   return acc;
 }
 
@@ -399,14 +415,8 @@ function lensTagAttr(tag, name) {
   return m ? (m[2] ?? m[3] ?? m[4] ?? "") : "";
 }
 
-function lensAbs(href, base) {
-  if (!href) return href;
-  try {
-    return new URL(href, base).toString();
-  } catch {
-    return href;
-  }
-}
+// An address that won't resolve is shown as the page wrote it.
+const lensAbs = (href: string, base: string) => (href ? (URL.parse(href, base)?.toString() ?? href) : href);
 
 const entities = { lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…" };
 

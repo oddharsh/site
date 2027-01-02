@@ -61,6 +61,4 @@ const LENS_TOOLS = defineLens({
   },
 });
 
-export function handleLensTools(request, env, ctx?, url = new URL(request.url)) {
-  return LENS_TOOLS.handle(request, env, ctx, url);
-}
+export const handleLensTools = LENS_TOOLS.handle;

@@ -34,8 +34,7 @@ const LENS_BOTS = [
 ];
 
 // robots.txt parsing + RFC 9309 evaluation live in lib/robots.ts (a second caller,
-// /around, OBEYS these on the crawl). Imported above for local use here and
-// re-exported so every lens caller and the public export surface stay identical.
+// /around, OBEYS these on the crawl).
 
 // "search=yes,ai-input=yes,ai-train=no" → { search: "yes", ... }
 export function lensParseContentSignal(raw) {
@@ -80,13 +79,9 @@ export function lensTdmrep(probe, path) {
 // assemble the whole terms envelope: scoreboard + signals + price + enforcement
 // + the open → signaled → enforced → paid spectrum.
 export function lensTerms({ finalUrl, status, headers, body, robots, tdmrep, metaRobots }) {
-  let path = "/";
-  try {
-    const u = new URL(finalUrl);
-    path = u.pathname + u.search;
-  } catch (_e) {
-    // A final URL that won't parse keeps path at /.
-  }
+  const landed = URL.parse(finalUrl);
+  // A final URL that won't parse keeps path at /.
+  const path = landed ? landed.pathname + landed.search : "/";
   // The terms envelope is assembled tier by tier below (scoreboard, signals,
   // paid, enforcement, directives, tdmrep, spectrum), and each tier is skipped
   // when the site does not carry it. Same reason the inspect accumulator is

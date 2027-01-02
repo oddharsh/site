@@ -393,6 +393,105 @@ test("the NLWeb lens sends the cheapest mode and never a caller's own script", a
   assert.equal((source.match(/params\.get\(/g) || []).length, 2, "only `url` and `q` may be read from the caller");
 });
 
+// section() escapes its caption, so a caption escaped by its caller too printed
+// the visitor's own quotes as &quot; until 2026-12.
+test("a pane's caption prints a question and an error as they were written", async () => {
+  const { LensNlweb } = await import("../../client/lens-nlweb.ts");
+  const { LensMarkdown } = await import("../../client/lens-markdown.ts");
+  const caption = (html: string) => html.match(/<div class="lx-cap">([^<]*)<\/div>/)?.[1];
+  const endpoint = "https://x.test/ask";
+  const answered = { ok: true, endpoint, query: 'what does "R&D" mean?', total: 0, shown: 0, coverage: {}, framing: "json" };
+  assert.equal(caption(LensNlweb.render(answered)), "https://x.test/ask · asked “what does &quot;R&amp;D&quot; mean?” · 0 results · one JSON body");
+  assert.equal(caption(LensNlweb.render({ ok: false, endpoint, error: 'said "no"' })), "https://x.test/ask · said &quot;no&quot;");
+  assert.equal(caption(LensMarkdown.render({ ok: false, error: 'said "no"' })), "said &quot;no&quot;");
+});
+
+// "bad" and "lx-run-btn" had no rule of their own until 2026-12: a failure drew
+// in the same blue as a neutral label, and Try again as the browser's grey button.
+test("a tab draws a failure with a badge and a button the stylesheet has", async () => {
+  const { LensNlweb } = await import("../../client/lens-nlweb.ts");
+  const { LensMarkdown } = await import("../../client/lens-markdown.ts");
+  const { LensTools } = await import("../../client/lens-tools.ts");
+  const { LENS_SHELL_CSS } = await import("../lens-css.ts");
+  const drops = { name: "drop", annotations: { readOnlyHint: false, destructiveHint: true } };
+  const drawn = [
+    LensNlweb.render({ ok: false, unreadable: false }),
+    LensMarkdown.render({ ok: true, responses: [], negotiating: true, reach: { reached: 0, of: 7 } }),
+    LensTools.render({ ok: true, count: 1, shown: 1, withSchema: 0, tools: [drops] }),
+    LensTools.render({ ok: false, unreadable: false }),
+  ].join("");
+  const badges = [...drawn.matchAll(/class="lx-badge ([a-z]*)">([^<]+)/g)].map((m) => m[2] + ": " + m[1]);
+  assert.deepEqual(badges, ["no answer: no", "none of 7: no", "1 tool: ok", "writes: no", "destructive: no", "no catalogue: warn"]);
+  const buttons = [...drawn.matchAll(/<button class="([^"]*)"[^>]*>([^<]+)/g)].map((m) => m[2] + ": " + m[1]);
+  assert.deepEqual(buttons, ["Ask again: lx-browser-run", "Check again: lx-browser-run", "Copy curl: lx-tf-add lx-tool-copy", "Try again: lx-browser-run"]);
+  for (const rule of [".lx-badge.no {", ".lx-browser-run {"]) assert.ok(LENS_SHELL_CSS.includes(rule), rule);
+});
+
+// A 429 from our own limiter drew "Nothing at this origin answered as an NLWeb
+// endpoint" until 2026-12: a verdict on a site nobody had asked.
+test("our own rate limit never reads as a verdict on the site, and a failed tab can run again", async () => {
+  const { LensNlweb } = await import("../../client/lens-nlweb.ts");
+  const { LensMarkdown } = await import("../../client/lens-markdown.ts");
+  const { LensTools } = await import("../../client/lens-tools.ts");
+  const { handleLensNlweb } = await import("../lens-nlweb.ts");
+  const { handleLensMarkdown } = await import("../lens-markdown.ts");
+  const { handleLensTools } = await import("../lens-tools.ts");
+  const spent = { limit: async () => ({ success: false }) };
+  const env = { LENS_RL_NLWEB: spent, LENS_RL_MARKDOWN: spent, LENS_RL_TOOLS: spent };
+  const refusal = async (handle: (request: Request, env: any) => Promise<Response>) => {
+    const response = await handle(new Request("https://aadhar.sh/lens/x?url=https://x.test/"), env);
+    assert.equal(response.status, 429);
+    return response.json();
+  };
+  const words = (html: string) =>
+    html
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  assert.equal(
+    words(LensNlweb.render(await refusal(handleLensNlweb))),
+    "What it answers unreadable NLWeb reads are rate-limited to 4/min, because each one asks somebody else's server a real question. Hang on a moment. " +
+      "We never got an answer to read, so this is not evidence that the endpoint is missing. Ask again",
+  );
+  assert.equal(
+    words(LensMarkdown.render(await refusal(handleLensMarkdown))),
+    "What agents get unreadable Markdown checks are rate-limited to 4/min, because each one fetches the same page ten times from somebody else's origin. " +
+      "Hang on a moment. The check did not run, so nothing below could be measured. This is not evidence that it refuses Markdown. Check again",
+  );
+  assert.equal(
+    words(LensTools.render(await refusal(handleLensTools))),
+    "What it accepts unreadable The probe never reached a server, so this says nothing about whether one is there. " +
+      "Catalogue reads are rate-limited to 10/min. Hang on a moment. Try again",
+  );
+  // CONTROL: an answer about the site still says what it found.
+  const shut = { ok: false, unreadable: false, gated: false, endpoint: "https://x.test/ask", query: "why?", error: "no /ask" };
+  assert.equal(
+    words(LensNlweb.render(shut)),
+    "What it answers no answer https://x.test/ask · no /ask Nothing at this origin answered as an NLWeb endpoint. Ask again",
+  );
+  assert.match(LensNlweb.render(shut), /id="lx-nlweb-q"[^>]* value="why\?"/);
+  assert.match(LensMarkdown.render({ ok: false, unreadable: true, host: "x.test" }), /The origin did not answer a plain browser request/);
+  assert.match(LensTools.render({ ok: false, unreadable: false, gated: false }), /The origin answered, and the answer was not a tool list/);
+});
+
+test("a question our own rate limit turned away is still in the box to ask again", async () => {
+  const { LensNlweb } = await import("../../client/lens-nlweb.ts");
+  const boxes: (string | undefined)[] = [];
+  const ask = async (question: string) => boxes.push(LensNlweb.render(await LensNlweb.run("https://x.test/", question)).match(/<input [^>]*>/)?.[0]);
+  const box = (value: string) =>
+    `<input type="text" id="lx-nlweb-q" maxlength="200" value="${value}" placeholder="what is this site about" aria-label="the question to ask this origin">`;
+  {
+    using _fetch = routeFetch({ "https://aadhar.sh/lens/nlweb?": () => Response.json({ ok: false, error: "rate-limited" }, { status: 429 }) });
+    await ask(`who "runs" it?`);
+    await ask("");
+  }
+  {
+    using _fetch = routeFetch({ "https://aadhar.sh/lens/nlweb?": () => Response.json({ ok: false, unreadable: false, query: "what is this site about" }) });
+    await ask("");
+  }
+  assert.deepEqual(boxes, [box("who &quot;runs&quot; it?"), box(""), box("what is this site about")]);
+});
+
 test("discovery caching is scoped by Worker version for THIS origin only", async () => {
   // Pure and tested directly, the way classifyDoor (lib/doors.ts) is. The whole claim is which
   // origin gets version-scoped and which does not, and driving it through the

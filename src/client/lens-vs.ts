@@ -23,7 +23,7 @@ function vsColumn(s: any, source: string | undefined, ctx: LensVsContext): strin
   const deferred = source === "deferred" || !!(s.phases && s.phases.discoveryDeferred);
   const measured = !deferred && source !== "none" && !(s.phases && s.phases.discovery === false);
   const pub = VS_SURFACES.filter((x) => s.surfaces && s.surfaces[x[0]])
-    .map((x) => '<span class="lx-tag">' + esc(x[1]) + "</span>")
+    .map((x) => `<span class="lx-tag">${esc(x[1])}</span>`)
     .join("");
   let surfaces =
     pub ||
@@ -36,9 +36,7 @@ function vsColumn(s: any, source: string | undefined, ctx: LensVsContext): strin
   if (refused)
     surfaces +=
       '<div class="lx-cap" style="margin-top:4px">The subrequest cap refused some of this side\'s probes, so those checks read as unknown rather than absent.</div>';
-  const cost = s.cost
-    ? "~" + fmtTok(s.cost.tokens) + " " + term("token", "tokens") + " &middot; " + fmtUsd(s.cost.usdPerRead) + "/read"
-    : "no cost model (non-HTML)";
+  const cost = s.cost ? `~${fmtTok(s.cost.tokens)} ${term("token", "tokens")} &middot; ${fmtUsd(s.cost.usdPerRead)}/read` : "no cost model (non-HTML)";
   const rows = [
     ["response", esc((s.status == null ? "?" : s.status) + " " + httpText(s.status || 0))],
     ["terms", esc(measured ? s.tier || "unknown" : "not measured")],
@@ -47,27 +45,13 @@ function vsColumn(s: any, source: string | undefined, ctx: LensVsContext): strin
     ["payload", esc(bytes(s.bytes))],
     ["words", esc(String(s.wordCount || 0))],
   ]
-    .map((row) => "<tr><td>" + esc(row[0]) + "</td><td>" + row[1] + "</td></tr>")
+    .map(([name, html]) => `<tr><td>${esc(name)}</td><td>${html}</td></tr>`)
     .join("");
   return (
-    '<div class="lx-vs-col"><div class="lx-vs-h"><span>' +
-    esc(host) +
-    '</span><a href="/lens?url=' +
-    esc(encodeURIComponent(s.url || "")) +
-    '">full scan &rarr;</a></div>' +
-    '<div class="lx-vs-body"><div class="lx-vs-score"><b>' +
-    (s.readiness == null ? "?" : esc(s.readiness)) +
-    "<span>/100</span></b>" +
-    vsLevelBadge(s) +
-    "<span>" +
-    esc(s.levelName || "") +
-    "</span></div>" +
-    '<table class="lx-kv">' +
-    rows +
-    "</table>" +
-    '<div class="lx-tags" style="margin-top:6px">' +
-    surfaces +
-    "</div></div></div>"
+    `<div class="lx-vs-col"><div class="lx-vs-h"><span>${esc(host)}</span><a href="/lens?url=${esc(encodeURIComponent(s.url || ""))}">full scan &rarr;</a></div>` +
+    `<div class="lx-vs-body"><div class="lx-vs-score"><b>${s.readiness == null ? "?" : esc(s.readiness)}<span>/100</span></b>${vsLevelBadge(s)}` +
+    `<span>${esc(s.levelName || "")}</span></div><table class="lx-kv">${rows}</table>` +
+    `<div class="lx-tags" style="margin-top:6px">${surfaces}</div></div></div>`
   );
 }
 
@@ -87,30 +71,15 @@ export function renderVsHtml(payload: any, ctx: LensVsContext): string {
     const extras = VS_SURFACES.filter((x) => win.surfaces && win.surfaces[x[0]] && !(lose.surfaces && lose.surfaces[x[0]])).map((x) => x[1]);
     const spread =
       win.readiness === lose.readiness
-        ? "<b>" + esc(win.readiness) + " apiece.</b> Same score, one rubric."
-        : "<b>" +
-          esc(vsHost(win.finalUrl || win.url)) +
-          " " +
-          esc(win.readiness) +
-          ", " +
-          esc(vsHost(lose.finalUrl || lose.url)) +
-          " " +
-          esc(lose.readiness) +
-          ".</b>";
-    headline =
-      '<div class="lx-vs-headline">' +
-      spread +
-      (extras.length
-        ? " The gap is published surfaces: " + esc(extras.join(", ")) + "."
-        : " Both publish the same surfaces; the gap sits in the individual checks.") +
-      "</div>";
+        ? `<b>${esc(win.readiness)} apiece.</b> Same score, one rubric.`
+        : `<b>${esc(vsHost(win.finalUrl || win.url))} ${esc(win.readiness)}, ${esc(vsHost(lose.finalUrl || lose.url))} ${esc(lose.readiness)}.</b>`;
+    const gap = extras.length
+      ? `The gap is published surfaces: ${esc(extras.join(", "))}.`
+      : "Both publish the same surfaces; the gap sits in the individual checks.";
+    headline = `<div class="lx-vs-headline">${spread} ${gap}</div>`;
   }
   return (
     '<div class="lx-vs-note">Two sites, one rubric, same evidence rules. Every number here links back to a full scan.</div>' +
-    '<div class="lx-vs-grid">' +
-    vsColumn(L || {}, src.left, ctx) +
-    vsColumn(R || {}, src.right, ctx) +
-    "</div>" +
-    headline
+    `<div class="lx-vs-grid">${vsColumn(L || {}, src.left, ctx)}${vsColumn(R || {}, src.right, ctx)}</div>${headline}`
   );
 }

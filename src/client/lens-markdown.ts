@@ -11,14 +11,12 @@
 // would bury the finding under four green ticks.
 //
 // Every content-type, status and byte count below came from a stranger's server,
-// so the rows are built with createElement and textContent, and the Markdown
-// sample goes into a <pre> as text. The agent NAMES are ours and still go
+// so the rows are built as nodes with mk(), and the Markdown sample goes into a
+// <pre> as text. The agent NAMES are ours and still go
 // through the same path, because a table where some cells are trusted and some
 // are not is a table somebody edits wrongly later.
 
-import { esc, section } from "./lens-kit.js";
-
-var state: any = null;
+import { bytes, esc, mk, section } from "./lens-kit.js";
 
 function verdictLine(s) {
   if (!s.negotiating) {
@@ -26,18 +24,15 @@ function verdictLine(s) {
     // Accept the same bytes is not turning seven agents away, it has one
     // representation, and reporting "0 of 7" would read as a refusal.
     return (
-      "This URL answers every Accept header with the same " +
-      (s.controlType || "representation") +
-      ". It is not negotiating at all, so there is no Markdown here for any client to get."
+      `This URL answers every Accept header with the same ${s.controlType || "representation"}. ` +
+      "It is not negotiating at all, so there is no Markdown here for any client to get."
     );
   }
   var r = s.reach;
   if (!r) return "The browser control did not come back, so reach cannot be scored.";
   if (r.reached === r.of) return "All " + r.of + " agent clients get Markdown from this URL.";
   if (r.reached === 0) return "This URL negotiates, and none of the " + r.of + " agent clients get Markdown from it.";
-  return (
-    r.reached + " of " + r.of + " agent clients get Markdown. The rest send an Accept header this origin " + "answers with " + (s.controlType || "HTML") + "."
-  );
+  return `${r.reached} of ${r.of} agent clients get Markdown. The rest send an Accept header this origin answers with ${s.controlType || "HTML"}.`;
 }
 
 function paneHtml(s) {
@@ -65,35 +60,29 @@ function paneHtml(s) {
     return section(
       "What agents get",
       { text: "unreadable", kind: "warn" },
-      esc(s.error || ""),
-      '<div class="lx-md-note">The origin did not answer a plain browser request, so nothing below could be ' +
-        "measured. This is not evidence that it refuses Markdown.</div>",
+      s.error || "",
+      // Only an answer about the site names its host. Our own rate limit never asked it.
+      `<div class="lx-md-note">${s.host ? "The origin did not answer a plain browser request" : "The check did not run"}, so nothing below could be ` +
+        "measured. This is not evidence that it refuses Markdown.</div>" +
+        '<div class="lx-md-run"><button class="lx-browser-run" type="button" id="lx-md-run">Check again</button></div>',
     );
-  state = s;
 
   var r = s.reach;
   var badge = !s.negotiating
-    ? { text: "no negotiation", kind: "bad" }
+    ? { text: "no negotiation", kind: "no" }
     : !r
       ? { text: "unscored", kind: "warn" }
       : r.reached === r.of
         ? { text: "all " + r.of, kind: "ok" }
         : r.reached
           ? { text: r.reached + " of " + r.of, kind: "warn" }
-          : { text: "none of " + r.of, kind: "bad" };
+          : { text: "none of " + r.of, kind: "no" };
 
-  var caption = esc(s.host || "") + " · " + s.responses.length + " requests" + (s.fromCache ? " · cached" : "");
+  var caption = (s.host || "") + " · " + s.responses.length + " requests" + (s.fromCache ? " · cached" : "");
 
   var deltaHtml = s.delta
-    ? '<div class="lx-md-delta"><b>' +
-      esc(String(s.delta.ratio)) +
-      "×</b> smaller: " +
-      esc(fmtBytes(s.delta.htmlBytes)) +
-      " of HTML against " +
-      esc(fmtBytes(s.delta.markdownBytes)) +
-      " of Markdown, " +
-      esc(String(s.delta.saved)) +
-      "% less to read." +
+    ? `<div class="lx-md-delta"><b>${esc(String(s.delta.ratio))}×</b> smaller: ${esc(bytes(s.delta.htmlBytes))} of HTML against ` +
+      `${esc(bytes(s.delta.markdownBytes))} of Markdown, ${esc(String(s.delta.saved))}% less to read.` +
       '<div class="lx-cap">Both numbers are the decoded bodies of the two responses just fetched, counted in ' +
       "full rather than estimated. Decoded rather than on-the-wire because an agent spends its context on the " +
       "characters, not on what the transfer encoding did with them.</div></div>"
@@ -109,15 +98,13 @@ function paneHtml(s) {
     "What agents get",
     badge,
     caption,
-    '<div class="lx-md-verdict">' +
-      esc(verdictLine(s)) +
-      "</div>" +
+    `<div class="lx-md-verdict">${esc(verdictLine(s))}</div>` +
       '<table class="lx-md-agents"><thead><tr><th>client</th><th>sends</th><th>gets</th></tr></thead>' +
       '<tbody id="lx-md-agents"></tbody></table>' +
       deltaHtml +
       '<div class="lx-sec-h" style="margin-top:10px">Conformance</div>' +
       '<div class="lx-cap">The four checks <a href="https://acceptmarkdown.com/" target="_blank" rel="noopener noreferrer">acceptmarkdown.com</a> ' +
-      "scores a URL against, plus two it does not: an explicit <code>q=0</code> refusal, and the " +
+      "scores a URL against, plus three it does not: <code>Vary</code> on every copy, an explicit <code>q=0</code> refusal, and the " +
       "<code>rel=alternate</code> link the clients that send no Accept header follow instead.</div>" +
       '<div class="lx-md-checks" id="lx-md-checks"></div>' +
       (s.sample ? '<div class="lx-sec-h" style="margin-top:10px">What came back</div>' + '<pre class="lx-md-sample" id="lx-md-sample"></pre>' : "") +
@@ -125,91 +112,44 @@ function paneHtml(s) {
   );
 }
 
-function fmtBytes(n) {
-  if (!n && n !== 0) return "?";
-  if (n < 1024) return n + " B";
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-  return (n / (1024 * 1024)).toFixed(1) + " MB";
-}
-
 /** One agent row, built as nodes because the answer half is foreign. */
 function agentNode(a) {
-  var row = document.createElement("tr");
-  row.className = a.ok && a.markdown ? "lx-md-yes" : a.ok ? "lx-md-no" : "lx-md-err";
-
-  var who = document.createElement("td");
-  var name = document.createElement("b");
-  name.textContent = a.label;
-  who.appendChild(name);
-  var vendor = document.createElement("div");
-  vendor.className = "lx-md-vendor";
-  // The verification date travels with the row rather than sitting in a
-  // footnote, so an entry that has drifted since argues with itself in place.
-  vendor.textContent = a.vendor + " · header seen " + a.verified;
-  who.appendChild(vendor);
-  row.appendChild(who);
-
-  var sends = document.createElement("td");
-  var code = document.createElement("code");
-  code.textContent = a.accept;
-  sends.appendChild(code);
-  row.appendChild(sends);
-
-  var gets = document.createElement("td");
-  if (!a.ok) {
-    gets.className = "lx-md-gets";
-    gets.textContent = "no answer";
-  } else {
-    gets.className = "lx-md-gets";
-    var badge = document.createElement("span");
-    badge.className = "lx-badge " + (a.markdown ? "ok" : "warn");
-    badge.textContent = a.markdown ? "Markdown" : a.contentType || "no content-type";
-    gets.appendChild(badge);
-    var meta = document.createElement("div");
-    meta.className = "lx-md-vendor";
-    meta.textContent = "HTTP " + a.status + (a.bytes ? " · " + fmtBytes(a.bytes) : "");
-    gets.appendChild(meta);
-  }
-  row.appendChild(gets);
-  return row;
+  const answer = a.ok
+    ? [
+        mk("span", "lx-badge " + (a.markdown ? "ok" : "warn"), a.markdown ? "Markdown" : a.contentType || "no content-type"),
+        mk("div", "lx-md-vendor", "HTTP " + a.status + (a.bytes ? " · " + bytes(a.bytes) : "")),
+      ]
+    : ["no answer"];
+  return mk(
+    "tr",
+    !a.ok ? "lx-md-err" : a.markdown ? "lx-md-yes" : "lx-md-no",
+    // The verification date travels with the row rather than sitting in a
+    // footnote, so an entry that has drifted since argues with itself in place.
+    mk("td", null, mk("b", null, a.label), mk("div", "lx-md-vendor", a.vendor + " · header seen " + a.verified)),
+    mk("td", null, mk("code", null, a.accept)),
+    mk("td", "lx-md-gets", ...answer),
+  );
 }
 
 function checkNode(c) {
-  var row = document.createElement("div");
-  row.className = "lx-md-check lx-md-" + c.status;
-
-  var dot = document.createElement("span");
-  dot.className = "lx-badge " + (c.status === "pass" ? "ok" : c.status === "fail" ? "bad" : "warn");
-  dot.textContent = c.status;
-  row.appendChild(dot);
-
-  var body = document.createElement("div");
-  var id = document.createElement("code");
-  id.textContent = c.id;
-  body.appendChild(id);
-  var detail = document.createElement("div");
-  detail.className = "lx-md-detail";
-  detail.textContent = c.detail;
-  body.appendChild(detail);
-  row.appendChild(body);
-  return row;
+  const kind = c.status === "pass" ? "ok" : c.status === "fail" ? "no" : "warn";
+  return mk(
+    "div",
+    "lx-md-check lx-md-" + c.status,
+    mk("span", "lx-badge " + kind, c.status),
+    mk("div", null, mk("code", null, c.id), mk("div", "lx-md-detail", c.detail)),
+  );
 }
 
 export const LensMarkdown = {
-  run: (targetUrl, onOk, onFail) => {
+  run: (targetUrl) =>
     fetch("/lens/markdown?url=" + encodeURIComponent(targetUrl), { headers: { accept: "application/json" } })
-      .then((r) => {
-        return r.json();
-      })
-      .then(onOk)
-      .catch(() => {
-        onFail();
-      });
-  },
+      .then((r) => r.json())
+      .catch(() => ({ ok: false, unreadable: true, error: "the Markdown check did not complete" })),
   render: paneHtml,
   // Called after the pane's HTML lands, exactly like LensNlweb.bind. Everything
   // carrying a foreign string is created here rather than in the string above.
-  bind: (root) => {
+  bind: (root, state) => {
     if (!state || !state.ok) return;
     var agents = root.querySelector("#lx-md-agents");
     if (agents && state.agents) agents.replaceChildren.apply(agents, state.agents.map(agentNode));

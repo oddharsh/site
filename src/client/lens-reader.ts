@@ -8,7 +8,7 @@
 // guessing. So the gap leads, the prose comes last, and every panel says whose
 // opinion it is reporting.
 
-import { bytes, esc, kvTable, num, pre, section } from "./lens-kit.js";
+import { bytes, esc, kvTable, lensJson, num, pre, section } from "./lens-kit.js";
 
 var CREDIT =
   '<div class="lx-cap lx-reader-credit">Extraction by <a href="https://github.com/mozilla/readability" rel="noopener">Readability</a> ' +
@@ -39,10 +39,7 @@ function gap(d) {
       "page as served": num(d.source && d.source.words) + " words · " + bytes(d.source && d.source.bytes),
       "extractor kept": num(d.kept && d.kept.words) + " words · " + bytes(d.kept && d.kept.bytes),
       "dropped": num(d.dropped && d.dropped.words) + " words",
-    }) +
-      '<div class="lx-cap">' +
-      esc(reading) +
-      "</div>",
+    }) + `<div class="lx-cap">${esc(reading)}</div>`,
   );
 }
 
@@ -51,7 +48,7 @@ function recoveryScore(d) {
   if (!r || r.overall == null) return "";
   var rows = (r.checks || [])
     .map((check) => {
-      return "<li><b>" + (check.pass ? "&#10003;" : "&#10005;") + " " + esc(check.label) + "</b><span>" + esc(check.detail || "") + "</span></li>";
+      return `<li><b>${check.pass ? "&#10003;" : "&#10005;"} ${esc(check.label)}</b><span>${esc(check.detail || "")}</span></li>`;
     })
     .join("");
   return section(
@@ -74,15 +71,8 @@ function controls(d) {
   var c = d.controls;
   if (!c || !c.total) return "";
   var kind = c.kept === 0 ? "ok" : c.kept >= c.total / 2 ? "warn" : "";
-  var examples = (c.examples || []).length
-    ? '<div class="lx-cap">Kept, verbatim: ' +
-      (c.examples || [])
-        .map((x) => {
-          return "<code>" + esc(x) + "</code>";
-        })
-        .join(", ") +
-      "</div>"
-    : "";
+  const kept = (c.examples || []).map((x) => `<code>${esc(x)}</code>`).join(", ");
+  const examples = kept ? `<div class="lx-cap">Kept, verbatim: ${kept}</div>` : "";
   return section(
     "Control labels that survived",
     { text: c.kept + " of " + c.total, kind: kind },
@@ -92,9 +82,7 @@ function controls(d) {
       "labels in the extracted text": c.kept,
     }) +
       examples +
-      '<div class="lx-cap">' +
-      esc(c.note || "") +
-      "</div>",
+      `<div class="lx-cap">${esc(c.note || "")}</div>`,
   );
 }
 
@@ -141,7 +129,7 @@ function timing(d) {
     "This lens is opt-in because it re-fetches the target in full. The CPU half is a different story, below.",
     kvTable({
       "fetch the page again": phase(ms.fetch),
-      "build a DOM (linkedom)": phase(ms.parse),
+      "build a DOM (first-party)": phase(ms.parse),
       "extract (readability)": phase(ms.extract),
       "to markdown (first-party)": phase(ms.markdown),
     }) +
@@ -163,8 +151,8 @@ function prose(d) {
   );
 }
 
-function mount(d, isBusy) {
-  if (isBusy) return '<div class="lx-spin">Readability is re-reading the page and extracting an article&hellip;</div>';
+function render(d) {
+  if (d && d.pending) return '<div class="lx-spin">Readability is re-reading the page and extracting an article&hellip;</div>';
   if (!d)
     return section(
       "Reader's guess",
@@ -181,9 +169,7 @@ function mount(d, isBusy) {
         "Reader's guess",
         { text: "failed", kind: "warn" },
         "The extractor could not read this page.",
-        '<div class="lx-fallback-note">' +
-          esc(d.error || "Unknown failure.") +
-          "</div>" +
+        `<div class="lx-fallback-note">${esc(d.error || "Unknown failure.")}</div>` +
           '<button class="lx-browser-run" type="button" id="lx-reader-run">Try again</button>',
       ) + CREDIT
     );
@@ -202,39 +188,8 @@ function mount(d, isBusy) {
   return recoveryScore(d) + gap(d) + controls(d) + claims(d) + prose(d) + timing(d) + CREDIT;
 }
 
-function run(data, done, onError) {
-  fetch("/lens/read?url=" + encodeURIComponent(data.finalUrl || data.url))
-    .then((response) => {
-      // Read as text and parse by hand, same reasoning as lens-browser.js: a
-      // non-JSON body means the edge or the runtime answered for us with an
-      // HTML error page, and .json() would surface a V8 parser message that
-      // names the parser rather than the failure.
-      return response.text().then((text) => {
-        var json: any = null;
-        try {
-          json = JSON.parse(text);
-        } catch (_e) {
-          // A body that isn't JSON leaves json null, and the branch below reports it.
-        }
-        if (!json) {
-          return {
-            ok: false,
-            error:
-              "the reader answered with " +
-              (response.headers.get("content-type") || "an unknown body") +
-              " instead of an extraction (HTTP " +
-              response.status +
-              "). That is the edge or the Worker failing, not the target page.",
-          };
-        }
-        return json;
-      });
-    })
-    .then(done)
-    .catch((error: unknown) => {
-      done({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) });
-      if (onError) onError(error);
-    });
+function run(targetUrl) {
+  return lensJson("/lens/read?url=" + encodeURIComponent(targetUrl), "the reader", "an extraction");
 }
 
-export const LensReader = { mount: mount, run: run };
+export const LensReader = { render: render, run: run };

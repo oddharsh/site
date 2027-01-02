@@ -103,3 +103,14 @@ test("the table names a refused site and draws no number for it", () => {
       '<td class="cx-surfs"><span class="cx-none">robots.txt refuses AadharshBot</span></td></tr>',
   );
 });
+
+test("a tier's badge has the colour the Terms tab gives it", () => {
+  const tiers = ["open", "signaled", "enforced", "paid", "unknown"];
+  const hosts = tiers.map((tier) => {
+    const last = { ymd: YMD, tier, score: 50, level: 2, doors: 1, verdict: "x", surfaces: "{}" };
+    return { host: tier + ".example", url: "https://" + tier + ".example/", last, delta: 0, series: [last], scoreSeries: [50] };
+  });
+  const html = census.censusExhibitHtml({ snapshots: 1, firstYmd: YMD, lastYmd: YMD, hosts });
+  const badges = [...html.matchAll(/class="lx-badge ([a-z]*)">([a-z]+)/g)].map((m) => m[2] + ": " + m[1]);
+  assert.deepEqual(badges, ["open: ok", "signaled: ", "enforced: warn", "paid: warn", "unknown: off"]);
+});

@@ -241,7 +241,7 @@ const clampCount = (n) => (Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n),
 //
 // Both halves matter and the order they are used in matters more. The caller
 // must strip before it calls documentTally() and before it applies the 120KB
-// content cap: count first and `shape` counts our own injected script, cap first
+// content cap: count first and `tally` counts our own injected script, cap first
 // and the receipt falls off the end of a large page and vanishes. The existing
 // `__lens_webmcp_runtime__` assertion is the precedent for this exact bug class.
 export function lensRecipeReceipt(html, nonce) {

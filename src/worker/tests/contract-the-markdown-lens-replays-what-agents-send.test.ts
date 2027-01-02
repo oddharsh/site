@@ -245,10 +245,36 @@ test("the pane builds foreign strings as nodes, never as markup", () => {
   // stranger's server, and so did the Markdown sample. Same discipline the tools
   // and nlweb panes keep.
   assert.ok(!/\.innerHTML\s*=/.test(island), "the island never assigns innerHTML");
-  assert.ok(island.includes("createElement"), "rows are created as elements");
-  assert.ok(island.includes("textContent"), "and filled as text");
+  assert.match(island, /import \{[^}]*\bmk\b[^}]*\} from "\.\/lens-kit\.js"/, "rows are built with the kit's mk()");
   // The sample is Markdown, which may carry an HTML block verbatim.
   assert.match(island, /sample\.textContent\s*=/, "the Markdown sample is set as text");
+});
+
+test("the kit's element builder puts a string in as text, never as markup", async () => {
+  const { mk } = await import("../../client/lens-kit.ts");
+  const made: { tag: string; className: string; inside: unknown[] }[] = [];
+  const createElement = (tag: string) => {
+    const node = { tag, className: "", inside: [] as unknown[], append: (...all: unknown[]) => void node.inside.push(...all) };
+    made.push(node);
+    return node;
+  };
+  const hostile = "<img src=x onerror=alert(1)>";
+  const page = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement } });
+  try {
+    mk("td", "lx-md-gets", mk("b", null, hostile), null, undefined, hostile);
+  } finally {
+    if (page) Object.defineProperty(globalThis, "document", page);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
+  // append() makes a text node of a string, so the markup never gets parsed
+  assert.deepEqual(
+    made.map(({ tag, className, inside }) => ({ tag, className, inside: inside.map((one) => (one === made[0] ? "the <b>" : one)) })),
+    [
+      { tag: "b", className: "", inside: [hostile] },
+      { tag: "td", className: "lx-md-gets", inside: ["the <b>", hostile] },
+    ],
+  );
 });
 
 test("the pane makes exactly one request, and it is to our own route", () => {
@@ -378,5 +404,14 @@ test("the handler grades a leaking HTML copy end to end", async () => {
     payload.responses.find((r) => r.id === "control").cacheControl,
     "public, s-maxage=86400",
     "the evidence carries the header the verdict rests on",
+  );
+
+  // The tab says in words which checks acceptmarkdown.com doesn't have, so a
+  // check added here needs a word there.
+  const { LensMarkdown } = await import("../../client/lens-markdown.ts");
+  assert.equal(payload.checks.length, 4 + 3);
+  assert.match(
+    LensMarkdown.render(payload),
+    /The four checks .* plus three it does not: <code>Vary<\/code> on every copy, an explicit <code>q=0<\/code> refusal, and the <code>rel=alternate<\/code> link/,
   );
 });

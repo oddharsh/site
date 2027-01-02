@@ -9,7 +9,7 @@
 // who wrote none of it. So the third-party share leads, the itemised rows come
 // last, and every panel says what its number is worth.
 
-import { bytes, esc, kvTable, num, section } from "./lens-kit.js";
+import { bytes, esc, kvTable, lensJson, num, section } from "./lens-kit.js";
 
 var CREDIT =
   '<div class="lx-cap lx-wire-credit">Recorded over the Chrome DevTools Protocol in a Cloudflare Browser Run instance, ' +
@@ -32,38 +32,17 @@ function headline(d) {
     "Who this page is actually for",
     { text: p + "% third-party bytes", kind: kind },
     "Share of transfer bytes going to a site other than the one in the address bar.",
-    '<div class="lx-wire-split">' +
-      '<div class="lx-wire-bar" role="img" aria-label="' +
-      esc(p + " percent of bytes are third-party") +
-      '">' +
-      '<span class="lx-wire-first" style="width:' +
-      (100 - p) +
-      '%"></span>' +
-      '<span class="lx-wire-third" style="width:' +
-      p +
-      '%"></span>' +
-      "</div>" +
-      '<div class="lx-wire-legend"><span><i class="lx-wire-first"></i>' +
-      esc(d.pageSite || "this site") +
-      " · " +
-      bytes(d.bytes - d.thirdParty.bytes) +
-      '</span><span><i class="lx-wire-third"></i>' +
-      num(d.thirdParty.hosts) +
-      " other host" +
-      (d.thirdParty.hosts === 1 ? "" : "s") +
-      " · " +
-      bytes(d.thirdParty.bytes) +
-      "</span></div>" +
-      "</div>" +
+    `<div class="lx-wire-split"><div class="lx-wire-bar" role="img" aria-label="${esc(p + " percent of bytes are third-party")}">` +
+      `<span class="lx-wire-first" style="width:${100 - p}%"></span><span class="lx-wire-third" style="width:${p}%"></span></div>` +
+      `<div class="lx-wire-legend"><span><i class="lx-wire-first"></i>${esc(d.pageSite || "this site")} · ${bytes(d.bytes - d.thirdParty.bytes)}</span>` +
+      `<span><i class="lx-wire-third"></i>${num(d.thirdParty.hosts)} other host${d.thirdParty.hosts === 1 ? "" : "s"} · ${bytes(d.thirdParty.bytes)}</span></div></div>` +
       kvTable({
         "requests": num(d.requests) + " total · " + num(d.thirdParty.requests) + " third-party (" + d.thirdParty.requestsPct + "%)",
         "transferred": bytes(d.bytes),
         "distinct hosts": num(d.hostTotal),
         "load event": d.loadFired ? d.navMs + " ms to settle" : "never fired within " + d.navMs + " ms",
       }) +
-      '<div class="lx-cap">' +
-      esc(reading) +
-      "</div>",
+      `<div class="lx-cap">${esc(reading)}</div>`,
   );
 }
 
@@ -91,17 +70,8 @@ function byType(d) {
     .map((k) => {
       var t = d.byType[k];
       return (
-        "<li><b>" +
-        esc(TYPE_LABEL[k] || k) +
-        "</b>" +
-        '<span class="lx-wire-track"><i style="width:' +
-        Math.max(2, Math.round((t.bytes / max) * 100)) +
-        '%"></i></span>' +
-        '<span class="lx-wire-n">' +
-        bytes(t.bytes) +
-        " · " +
-        num(t.count) +
-        "</span></li>"
+        `<li><b>${esc(TYPE_LABEL[k] || k)}</b><span class="lx-wire-track"><i style="width:${Math.max(2, Math.round((t.bytes / max) * 100))}%"></i></span>` +
+        `<span class="lx-wire-n">${bytes(t.bytes)} · ${num(t.count)}</span></li>`
       );
     })
     .join("");
@@ -119,27 +89,12 @@ function hosts(d) {
   if (!d.hosts.length) return "";
   var rows = d.hosts
     .map((h) => {
-      return (
-        "<tr><td>" +
-        (h.third ? '<span class="lx-wire-dot third"></span>' : '<span class="lx-wire-dot first"></span>') +
-        "<code>" +
-        esc(h.host) +
-        "</code></td><td>" +
-        num(h.count) +
-        "</td><td>" +
-        bytes(h.bytes) +
-        "</td></tr>"
-      );
+      const dot = h.third ? '<span class="lx-wire-dot third"></span>' : '<span class="lx-wire-dot first"></span>';
+      return `<tr><td>${dot}<code>${esc(h.host)}</code></td><td>${num(h.count)}</td><td>${bytes(h.bytes)}</td></tr>`;
     })
     .join("");
-  var more =
-    d.hostTotal > d.hosts.length
-      ? '<div class="lx-cap">' +
-        num(d.hostTotal - d.hosts.length) +
-        " further host" +
-        (d.hostTotal - d.hosts.length === 1 ? "" : "s") +
-        " received requests and are not listed.</div>"
-      : "";
+  const unlisted = d.hostTotal - d.hosts.length;
+  const more = unlisted > 0 ? `<div class="lx-cap">${num(unlisted)} further host${unlisted === 1 ? "" : "s"} received requests and are not listed.</div>` : "";
   return section(
     "Everyone who got a request",
     { text: num(d.hostTotal) + " hosts", kind: d.thirdParty.hosts >= 20 ? "warn" : "" },
@@ -164,21 +119,8 @@ function waterfall(d) {
       // a wrong number on the one panel that has to be trustworthy.
       var status = r.failed ? "fail" : r.aborted ? (r.status == null ? "canceled" : r.status + " ✕") : r.cached ? "cache" : r.status == null ? "—" : r.status;
       return (
-        '<tr class="lx-wire-row' +
-        cls +
-        '"><td>' +
-        esc(r.type) +
-        "</td><td>" +
-        esc(status) +
-        "</td><td>" +
-        bytes(r.bytes) +
-        "</td><td>" +
-        (r.ms == null ? "—" : r.ms + " ms") +
-        '</td><td><code title="' +
-        esc(r.url) +
-        '">' +
-        esc(r.host) +
-        "</code></td></tr>"
+        `<tr class="lx-wire-row${cls}"><td>${esc(r.type)}</td><td>${esc(status)}</td><td>${bytes(r.bytes)}</td>` +
+        `<td>${r.ms == null ? "—" : r.ms + " ms"}</td><td><code title="${esc(r.url)}">${esc(r.host)}</code></td></tr>`
       );
     })
     .join("");
@@ -221,8 +163,8 @@ function caveats(d) {
   );
 }
 
-function mount(d, isBusy) {
-  if (isBusy) return '<div class="lx-spin">Opening a browser and recording every request the page makes&hellip;</div>';
+function render(d) {
+  if (d && d.pending) return '<div class="lx-spin">Opening a browser and recording every request the page makes&hellip;</div>';
   if (!d)
     return section(
       "What it costs",
@@ -240,9 +182,7 @@ function mount(d, isBusy) {
         "What it costs",
         { text: "failed", kind: "warn" },
         "The load could not be recorded.",
-        '<div class="lx-fallback-note">' +
-          esc(d.error || "Unknown failure.") +
-          "</div>" +
+        `<div class="lx-fallback-note">${esc(d.error || "Unknown failure.")}</div>` +
           '<button class="lx-browser-run" type="button" id="lx-wire-run">Try again</button>',
       ) + CREDIT
     );
@@ -260,39 +200,8 @@ function mount(d, isBusy) {
   return headline(d) + byType(d) + hosts(d) + waterfall(d) + caveats(d) + CREDIT;
 }
 
-function run(data, done, onError) {
-  fetch("/lens/wire?url=" + encodeURIComponent(data.finalUrl || data.url))
-    .then((response) => {
-      // Read as text and parse by hand, same reasoning as lens-reader.js: a
-      // non-JSON body means the edge or the runtime answered for us with an
-      // HTML error page, and .json() would surface a V8 parser message naming
-      // the parser rather than the failure.
-      return response.text().then((text) => {
-        var json: any = null;
-        try {
-          json = JSON.parse(text);
-        } catch (_e) {
-          // A body that isn't JSON leaves json null, and the branch below reports it.
-        }
-        if (!json) {
-          return {
-            ok: false,
-            error:
-              "the wire lens answered with " +
-              (response.headers.get("content-type") || "an unknown body") +
-              " instead of a trace (HTTP " +
-              response.status +
-              "). That is the edge or the Worker failing, not the target page.",
-          };
-        }
-        return json;
-      });
-    })
-    .then(done)
-    .catch((error: unknown) => {
-      done({ ok: false, error: error instanceof Error && error.message ? error.message : String(error) });
-      if (onError) onError(error);
-    });
+function run(targetUrl) {
+  return lensJson("/lens/wire?url=" + encodeURIComponent(targetUrl), "the wire lens", "a trace");
 }
 
-export const LensWire = { mount: mount, run: run };
+export const LensWire = { render: render, run: run };

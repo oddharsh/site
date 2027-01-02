@@ -365,7 +365,7 @@ export function encodeReadout(info, byteLength): string[] {
 /**
  * Fetch an image as BYTES, bounded.
  *
- * Deliberately not lensReadCapped, which returns TEXT: decoding image bytes as
+ * Deliberately not readResponseCapped, which returns TEXT: decoding image bytes as
  * UTF-8 replaces every invalid sequence with U+FFFD, so a quantization table
  * would arrive as mojibake and the parse would silently read garbage. Binary
  * needs a binary reader, and the failure mode of getting this wrong is a

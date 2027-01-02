@@ -7,14 +7,13 @@
 // lens.connectWebMcp() so live closure-backed handlers are installed directly.
 
 export const views = Object.freeze(["both", "human", "machine", "browser", "delta"]);
-export const optIn = Object.freeze(["reader", "wire", "tools", "nlweb", "markdown"]);
+const optIn = Object.freeze(["reader", "wire", "tools", "nlweb", "markdown"]);
 export const switches = Object.freeze(["markdown", "semantic", "contract", "authority", "receipt", "dictionary", "ech"]);
 
 export type LensWebMcpHandlers = Record<string, (args: any) => unknown>;
 export type LensWebMcpBridge = {
   installHandlers: (next: LensWebMcpHandlers) => void;
   readonly views: readonly string[];
-  readonly optIn: readonly string[];
   readonly switches: readonly string[];
 };
 

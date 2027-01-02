@@ -32,5 +32,7 @@ sweep, and a sweep that didn't run leaves the previous one in place.
 - **doors**: how many agent doors (an MCP server, an llms.txt, a Markdown twin
   and the like) answered.
 
-Every request is made by `AadharshBot`, identified and signed. A sweep that
-can't read a site writes no row for it that day, so a series can have gaps.
+Every request is made by `AadharshBot`, identified and signed. A site whose
+robots.txt refuses it gets a row that says so: the tier is `refused`, and the
+score, the level and the doors are null. A sweep that fails to read a site writes
+no row for it that day, so a series can have gaps.
