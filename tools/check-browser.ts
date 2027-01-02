@@ -158,6 +158,14 @@ const OFFSITE = new Set(["/rn"]);
 /** Pages also read after a scroll and a reload: one with islands, one with content-visibility folds. */
 const RELOADED = new Set(["/", "/garage"]);
 
+/**
+ * How long the homepage's luna.css is held. It loads without blocking, over a
+ * critical block kept by hand, and a local boot sends it ahead of first paint,
+ * so a rule missing from that block never showed here. On 2027-01-02 one did in
+ * paint:diff: the speaker drew its whole 752px sprite sheet until luna landed.
+ */
+const LUNA_HELD_MS = 400;
+
 type Budget = { shift: Record<string, { max: number; why: string }>; intl: Record<string, string> };
 const budget: Budget = JSON.parse(readFileSync(`${root}config/browser-budget.json`, "utf8"));
 const manifest: { surfaces: { path: string }[] } = JSON.parse(readFileSync(`${root}config/site-manifest.json`, "utf8"));
@@ -335,6 +343,13 @@ async function load(ctx: BrowserContext, url: string, widths: number[], plant?: 
     const cdp = await ctx.newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   }
+  if (reads("shift") && !reload && new URL(url).pathname === "/")
+    await page.route(/\/luna[^/]*\.css$/, async (route) => {
+      await new Promise((done) => {
+        setTimeout(done, LUNA_HELD_MS);
+      });
+      await route.continue();
+    });
   await page.addInitScript(instrument);
   let response = await page.goto(url, { waitUntil: "load", timeout: 45_000 });
   if (reload) {

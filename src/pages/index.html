@@ -627,8 +627,11 @@ footer .signature small { color: var(--ink-faint); }
      sprite's intrinsic size, which inflates the tray until luna clamps it: the
      tray laid out at y=593 and snapped to y=870, a 277px vertical jump worth
      0.0302 on its own. luna.css:490. */
-  .axp-trayico svg, .axp-trayico img, #axp-sound svg { width: 15px; height: 15px; display: block; }
-  #axp-sound   { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 7px; padding: 0; border: 0; }
+  .axp-trayico svg, .axp-trayico img, #axp-sound img { width: 15px; height: 15px; display: block; }
+  #axp-sound   { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-right: 7px; padding: 0; border: 0; background: transparent; }
+  /* first-frame.ts mutes the speaker and dims Back/Forward before luna lands */
+  #axp-sound.muted { opacity: .5; }
+  .axp-histnav button[disabled] { opacity: .45; }
   #axp-clock   { display: inline-block; min-width: 56px; text-align: right; }
   /* the ≤560px overrides too, or narrow viewports race the other way (labels
      visible pre-luna, hidden after). mirrors luna.css:636. */

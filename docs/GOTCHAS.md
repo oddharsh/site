@@ -1763,4 +1763,7 @@ skips it.
     An island also keeps the height it had on the last visit until its rows
     come, so a reload doesn't push down what follows it. Only Chrome honors the
     hold; the other engines run the same script but may paint before it.
+    What the script shows, the homepage has to style before `luna.css` lands:
+    its critical block is kept by hand, and it sized the speaker's old `<svg>`,
+    so the new first frame drew a 752px sprite sheet on a cold load.
     Checked by: `tools/check-browser.ts`, `src/worker/tests/contract-the-shell-holds-its-first-frame.test.ts`.
