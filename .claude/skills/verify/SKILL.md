@@ -53,7 +53,7 @@ bun run browser:check -- --base http://127.0.0.1:8787 --only /<path>,/<path> --v
 The rest need the build, and each one builds or boots its own copy:
 
 ```bash
-bun run perf-budget && bun run routes:check              # the route oracle, as CI's validate runs it
+bun run build && bun run routes:check                    # the route oracle, as CI's validate runs it
 bun run browser:check -- --changed origin/main --sample 5
 bun run act:check -- --changed origin/main --sample 5    # operates every control on the reached pages
 ```

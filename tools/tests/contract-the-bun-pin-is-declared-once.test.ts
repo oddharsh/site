@@ -77,10 +77,10 @@ test("the zstd capability probe is declared once", async () => {
   const lib = await readFile(new URL("tools/lib/bun-pin.ts", ROOT), "utf8");
   assert.match(lib, /zstdCompressSync/, "lib/bun-pin.ts is supposed to be the one that holds the probe");
 
-  // ONE consumer today, and the list stays a list. check-bun.ts was the second
-  // until it was retired on 2026-08-24, and the next runtime control to want
-  // this probe should join this array rather than paste the three compressions.
-  for (const file of ["tools/bump-bun-pin.ts"]) {
+  // The list stays a list: the next runtime control to want this probe should
+  // join it rather than paste the three compressions. bump-bun-pin.ts and
+  // canary-bun.ts both take it from lib/bun-gates.ts.
+  for (const file of ["tools/lib/bun-gates.ts", "tools/canary-bun.ts", "tools/bump-bun-pin.ts"]) {
     const body = await readFile(new URL(file, ROOT), "utf8");
     // CODE, not mention. These files EXPLAIN the probe in prose, and the first
     // draft of this assertion read `zstdCompressSync({ dictionary })` out of a
@@ -93,7 +93,7 @@ test("the zstd capability probe is declared once", async () => {
       .filter((l) => !l.trim().startsWith("//"))
       .join("\n");
     assert.ok(!/const\s+PROBE\s*=|zstdCompressSync\(/.test(code), `${file} re-declares the zstd probe instead of importing ZSTD_DICTIONARY_PROBE`);
-    assert.match(body, /from "\.\/lib\/bun-pin\.ts"/, `${file} must import the shared pin lib`);
+    assert.match(body, /from "\.\/(?:lib\/)?bun-pin\.ts"/, `${file} must import the shared pin lib`);
   }
 
   // The teeth: the stripper must not be so eager that it would miss a real

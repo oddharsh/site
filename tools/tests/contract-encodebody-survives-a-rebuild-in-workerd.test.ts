@@ -10,9 +10,9 @@
 // undici implements no encodeBody, so neither runner in this suite could check
 // any of them, and the walker says so: the SOURCE was the only place the
 // invariant could be held "without booting a Worker". This file boots one in
-// bare workerd, the binary the pinned wrangler resolves (tools/lib/workerd-boot.ts,
+// bare workerd, on the root package's own pin (tools/lib/workerd-boot.ts,
 // which booted it through wrangler's createTestHarness until 2026-12-05), so it
-// checks the claims themselves, and a wrangler pin that moves the asymmetry fails here
+// checks the claims themselves, and a workerd pin that moves the asymmetry fails here
 // instead of shipping as a double-encoded body. The walker still owns coverage
 // of every call site; this owns the rules it applies.
 //

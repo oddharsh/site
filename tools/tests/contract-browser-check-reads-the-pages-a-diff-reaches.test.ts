@@ -39,6 +39,19 @@ test("browser:check: docs, tests and other workflows reach no page", () => {
   assert.deepEqual(reach(["docs/GOTCHAS.md", "src/pages/lwe/knots.html"], sources), { pages: ["/lwe/knots"] });
 });
 
+// The bundler resolves the build's own imports, so a module the build gains is
+// asked about too. build.ts loads the bake into a module graph of its own, which
+// the bundler can't follow, so the bake is an entry point here.
+test("browser:check: every tool the build loads can reach any page", async () => {
+  const built = await Bun.build({ entrypoints: ["tools/build.ts", "tools/bake-worker-pages.ts"], target: "bun", packages: "external", metafile: true });
+  const tools = Object.keys(built.metafile?.inputs ?? {}).filter((path) => path.startsWith("tools/"));
+  assert.ok(tools.includes("tools/build/compress.ts"), "control: the graph holds a module build.ts imports");
+  assert.deepEqual(
+    tools.filter((path) => "pages" in reach([path], sources)),
+    [],
+  );
+});
+
 test("browser:check: a change to the check itself rereads every page, whatever the served diff says", () => {
   assert.equal(rereadsEverything(["src/worker/home.ts", "config/browser-budget.json"], "browser"), "config/browser-budget.json changes how pages are read");
   assert.equal(rereadsEverything(["config/bun-pin.json"], "browser"), "config/bun-pin.json changes how pages are read");

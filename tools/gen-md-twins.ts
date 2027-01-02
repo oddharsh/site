@@ -41,7 +41,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { agentSurfaces, needsBuiltTwin } from "./lib/agent-representation.ts";
 import type { AgentSurface } from "./lib/agent-representation.ts";
-import { readDocument } from "./lib/html-to-md.ts";
+import { readDocument, withLinkedSheets } from "./lib/html-to-md.ts";
 
 export const ORIGIN = "https://aadhar.sh";
 const MANIFEST = "config/site-manifest.json";
@@ -251,7 +251,7 @@ export function buildTwins(root = ".", opts: { generatedRoot?: string; read?: ty
     const generatedAbs = opts.generatedRoot ? join(opts.generatedRoot, "public", `${surface.path === "/" ? "index" : surface.path.slice(1)}.html`) : null;
 
     if (rel) {
-      doc = read(readFileSync(join(root, rel), "utf8"), { origin: ORIGIN });
+      doc = read(withLinkedSheets(readFileSync(join(root, rel), "utf8"), root), { origin: ORIGIN });
       body = doc.body;
       if (!body) {
         // A page whose content is assembled in the browser has no prose to
@@ -271,7 +271,7 @@ export function buildTwins(root = ".", opts: { generatedRoot?: string; read?: ty
     } else if (existsSync(handAbs)) {
       body = readFileSync(handAbs, "utf8").trim();
     } else if (generatedAbs && existsSync(generatedAbs)) {
-      doc = read(readFileSync(generatedAbs, "utf8"), { origin: ORIGIN });
+      doc = read(withLinkedSheets(readFileSync(generatedAbs, "utf8"), root), { origin: ORIGIN });
       body = doc.body;
       if (!body) continue; // nothing to mirror and no source URL claim to make
       generated.push(surface.path);

@@ -2,6 +2,7 @@
 // repo doesn't run. That holds only while workerd sends fetch() through HTTP_PROXY
 // and HTTPS_PROXY, which it has since 1.20261223.1 and its release notes never mention. A pin that stopped would put routes:check back
 // on the network with every row still passing, so this checks the proxy itself.
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -66,4 +67,16 @@ test("routes:check hands both of its boots the proxy that refuses", () => {
   assert.equal(source.match(/await (?:startWorkerd|bootSite)\(.*DEAD_PROXY/g)?.length, 2);
   assert.equal(source.match(/await (?:startWorkerd|bootSite)\(/g)?.length, 2);
   assert.equal(DEAD_PROXY, "http://127.0.0.1:9");
+});
+
+// The run has no way out if this fails: the preload refuses every fetch, and the
+// proxy refuses whatever the preload misses.
+test("the route sweep asks for an address before it sends anything", () => {
+  const sweep = spawnSync("bun", ["--preload", "./tools/lib/no-network.ts", "tools/verify-routes.ts"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, HTTP_PROXY: DEAD_PROXY, HTTPS_PROXY: DEAD_PROXY },
+  });
+  assert.equal(sweep.stderr, "verify-routes: name the address to check: http://localhost:8788 for a local Worker, https://aadhar.sh for production\n");
+  assert.equal(sweep.status, 2);
 });

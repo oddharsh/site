@@ -5,8 +5,11 @@
 // where it's cheap and stable). If a route's status or content-type drifts,
 // something broke routing.
 //
-//   node tools/verify-routes.ts [baseUrl]      # default https://aadhar.sh
-//   node tools/verify-routes.ts http://localhost:8788
+//   bun tools/verify-routes.ts https://aadhar.sh       # production
+//   bun tools/verify-routes.ts http://localhost:8788   # a local Worker
+//
+// The address is required. It defaulted to production until 2026-12-27, when a
+// run that left it out sent aadhar.sh all 449 requests.
 //
 // Exit code is non-zero if any non-flaky route fails its assertion, so it can
 // gate a deploy. It writes nothing: the assertions live in ROUTES.
@@ -28,7 +31,12 @@ import { ORIGIN_TRIALS } from "../src/worker/lib/security.ts";
 // Every path lookup below is relative to the REPO ROOT, not to this file.
 const ROOT = new URL("../", import.meta.url);
 
-const base = (process.argv[2] || "https://aadhar.sh").replace(/\/$/, "");
+const address = process.argv[2];
+if (!address) {
+  console.error("verify-routes: name the address to check: http://localhost:8788 for a local Worker, https://aadhar.sh for production");
+  process.exit(2);
+}
+const base = address.replace(/\/$/, "");
 
 // No request may hang the sweep. An unbounded probe is survivable against the
 // edge but not against a local Worker holding a socket open on a binding it
@@ -542,8 +550,9 @@ const ROUTES = [
   { path: "/inbox/mail.html", status: 200, ct: "text/html", marker: "Local Folders", fragment: true },
   { path: "/lens/census", status: 200, ct: "text/html", marker: "data-island=/lens/census/table.html", fullPage: true },
   { path: "/lens/census/table.html", status: 200, ct: "text/html", fragment: true },
-  // 503 where analytics is not configured (this harness), 200 where it is
-  { path: "/ledger.json", status: [200, 503], ct: "application/json" },
+  // A local Worker may have no analytics to read, and answers 503. In production a
+  // 503 means the binding is gone.
+  { path: "/ledger.json", status: isLocal ? [200, 503] : 200, ct: "application/json" },
   // Browser RUM is retired. Keep both old ledger paths dark so a stale loader
   // cannot silently reconnect to a proxy or collector added as a static asset.
   { path: "/ledger/rum.js", status: 404 },

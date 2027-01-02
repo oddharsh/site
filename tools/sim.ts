@@ -490,7 +490,7 @@ async function main() {
     process.exit(0);
   }
 
-  if (values.budget === undefined && values.seed !== undefined) {
+  if (values.budget === undefined && values.seeds === undefined && values.seed !== undefined) {
     const [a, b] = await Promise.all([child(Number(values.seed), steps, given), child(Number(values.seed), steps, given)]);
     const { events: _events, ...shown } = a;
     console.log(JSON.stringify({ ...shown, events: a.events.length }, null, 2));

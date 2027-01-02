@@ -3,6 +3,7 @@
 // build writes. A cache that returned the wrong bytes would ship them, so each
 // way an entry could be wrong is pinned here: stale encoder, corrupt file,
 // shared in-flight work, and the off switch CI runs with.
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,6 +101,20 @@ test("switched off, the cache never touches the disk", async () => {
   assert.equal(buildCacheEnabled({ WORKERS_CI: "1" }), false, "Workers Builds builds cold");
   assert.equal(buildCacheEnabled({ BUILD_CACHE: "0" }), false);
   assert.equal(buildCacheEnabled({}), true);
+});
+
+test("a cache nobody writes to never makes its directory", () => {
+  const top = fresh();
+  const cache = (name: string) => `buildCache({ dir: ${JSON.stringify(join(top, name))}, enabled: true })`;
+  const load = `const { buildCache } = await import(${JSON.stringify(new URL("../lib/build-cache.ts", import.meta.url).href)})`;
+  try {
+    // A child, because an mkdir nobody awaits (#1273) is sure to be over only once its process ends.
+    const run = spawnSync(process.execPath, ["-e", `${load}; ${cache("idle")}; ${cache("used")}.memo("css", ["a"], () => "a")`], { encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(readdirSync(top), ["used"], "buildCache() started making its directory before any write");
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
 });
 
 // ── memo: the minifiers' synchronous form ──────────────────────────────────

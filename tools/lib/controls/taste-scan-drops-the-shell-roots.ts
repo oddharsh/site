@@ -12,5 +12,8 @@ export const control: ControlFile = (_kit) => ({
     },
   ],
   run: ["bun", "tools/controls.ts", "web-font-in-luna"],
-  expect: /BLIND +web-font-in-luna /,
+  // The scan runs first. When it misses luna.css, the build goes on to Shave, which
+  // refuses @font-face since #2477, so the planted font still stops the build but
+  // for a reason web-font-in-luna doesn't accept.
+  expect: /BLIND +web-font-in-luna |WRONG REASON +web-font-in-luna [\s\S]*shave\(css\): unknown at-rule @font-face/,
 });

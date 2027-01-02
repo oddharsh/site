@@ -6,6 +6,8 @@
 // backchat", and since `.buddy` is a block-level <a>, the row lost its link too.
 // These pin the fix on the real page and on each layout rule it reads.
 import { readFileSync } from "node:fs";
+import { buildTwins } from "../gen-md-twins.ts";
+import { buildSearchIndex } from "../generate-search-index.ts";
 import { readDocument } from "../lib/html-to-md.ts";
 import { assert, ROOT, test } from "./contract-shared.ts";
 
@@ -19,6 +21,19 @@ test("the /lwe buddy list keeps its words apart and its links", () => {
   assert.match(body, /\[\*\*eFuses\*\* · a bit that goes 0 to 1 once and never comes back · chat\]\(https:\/\/aadhar\.sh\/lwe\/fuse\)/);
   const text = readDocument(html, { origin: "https://aadhar.sh", format: "text" }).body;
   assert.doesNotMatch(text, /comes backchat/, "the search text welds them too");
+});
+
+test("a box declared in a sheet the page links is kept apart too", async () => {
+  // Each /lwe conversation is headed <b>name</b><span class="stat">Online, …</span>, and lwe-base.css makes .stat a block.
+  const twins = [...buildTwins(".").files].filter(([path]) => /^\/lwe\/[\w-]+\.md$/.test(path));
+  const headings = twins.map(([, body]) => /^# .*/m.exec(body)?.[0] ?? "");
+  assert.ok(headings.includes("# **DACs** · Online, ladders vs noise shaping"), headings.join("\n"));
+  assert.deepEqual(
+    headings.filter((heading) => !heading.includes("** · Online, ")),
+    [],
+  );
+  const { records } = await buildSearchIndex(".");
+  assert.match(records.find((r) => r.url === "/lwe/dac")?.text ?? "", /^DACs Online, ladders vs noise shaping /);
 });
 
 test("a grid's children are boxes, and a card link keeps its href", () => {

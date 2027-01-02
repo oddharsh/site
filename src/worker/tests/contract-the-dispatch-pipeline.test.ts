@@ -491,7 +491,7 @@ function abortRig(handler: RouteHandler) {
   });
   const r = rig({ exact: { ...fakeHandlers().exact, "/lens/fetch": handler } });
   const attrs = () => spans.find((s) => s.name === "route /lens/fetch")?.attrs;
-  return { r, attrs };
+  return { r, attrs, spans };
 }
 
 test("a hang-up mid-handler records route.aborted true, and a finished request records false", async () => {
@@ -509,6 +509,22 @@ test("a hang-up mid-handler records route.aborted true, and a finished request r
     const response = await done.r.route("https://aadhar.sh/lens/fetch?url=https://example.com/", { signal: new AbortController().signal });
     assert.equal(response.status, 200);
     assert.equal(done.attrs()?.["route.aborted"], false);
+  } finally {
+    installTracing(null);
+  }
+});
+
+test("route.self_fetch marks the dispatch a lens makes inside its own request, and not the lens", async () => {
+  try {
+    const lens = abortRig((_request, env) => env.SELF_FETCH?.(new Request("https://aadhar.sh/photos")) ?? html("not armed"));
+    await lens.r.route("https://aadhar.sh/lens/fetch?url=https://aadhar.sh/photos");
+    assert.deepEqual(
+      lens.spans.map((s) => [s.name, s.attrs["route.self_fetch"]]),
+      [
+        ["route /lens/fetch", undefined],
+        ["route /photos", true],
+      ],
+    );
   } finally {
     installTracing(null);
   }

@@ -1493,9 +1493,9 @@ skips it.
     changed" would blind them. The skip in `tools/paint-diff.ts` instead
     hashes everything the boot reads (`SERVED` in
     `tools/lib/changed-pages.ts`): the Worker bundle, its staged sources and the assets
-    under `.build/`, the generated config, the Counter and `bun.lock`. No staged
+    under `.build/`, the site config, the Counter and `bun.lock`. No staged
     import leaves `.build/`, and the build stamps no commit or time into it.
-    If paint-serve starts reading another path, add it to `SERVED`. The
+    If `workerd-boot.ts` starts reading another path, add it to `SERVED`. The
     control `paint-diff-hashes-the-staged-worker` drops `.build/worker`, the
     bundle cf uploads, from the hash.
     Checked by: `tools/tests/contract-paint-diff-skips-only-identical-served-bytes.test.ts`.

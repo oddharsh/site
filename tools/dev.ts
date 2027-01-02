@@ -115,7 +115,7 @@ async function rebuild(): Promise<void> {
 const clientWatcher = aux ? null : watchClientSources();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let pending = Promise.resolve();
-const sourceWatchers = (aux ? [`${aux}/src`, "src/worker/lib"] : ["src", "counter/src"]).map((dir) =>
+const sourceWatchers = (aux ? [`${aux}/src`, "src/worker/lib"] : ["src", "cal/src", "serendipity", "counter/src"]).map((dir) =>
   watch(resolve(ROOT, dir), { recursive: true }, (_event, filename) => {
     if (!filename || !/\.(ts|json)$/.test(filename) || filename.startsWith("client/")) return;
     clearTimeout(timer);

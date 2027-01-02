@@ -29,7 +29,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { asNumber, asRecord, asText } from "../src/worker/lib/parse.ts";
 import { analyticsRows } from "./lib/cf.ts";
-import { aggregate, bootstrapDelta, compare, parseLogRow, readTree, rowsQuery } from "./lib/user-bytes.ts";
+import { aggregate, bootstrapDelta, compare, filesQuery, parseLogRow, readTree, rowsQuery } from "./lib/user-bytes.ts";
 import type { AnalyticsRow } from "../src/worker/ledger.ts";
 import type { LogRow, Traffic, Tree } from "./lib/user-bytes.ts";
 
@@ -93,7 +93,7 @@ function report(t: Traffic, a: Tree, b: Tree) {
   console.log(
     `people: ${perDay(c.priced + c.unpriced).toFixed(0)} page views/day (${perDay(c.unpriced).toFixed(0)} on Worker-rendered pages no tree holds, left out)`,
   );
-  console.log(`bots and tools left out: ${bots || "none"}; non-GET or non-200: ${t.skipped}`);
+  console.log(`bots and tools left out: ${bots || "none"}; non-GET, non-200 or a CachedPages copy: ${t.skipped}`);
   console.log(`link: ${link.mbps} Mbps, ${link.rttMs} ms RTT${values["rtt-ms"] ? "" : " (median client TCP RTT of these views)"}\n`);
   const d = c.steady.b.bytes - c.steady.a.bytes;
   const ci = bootstrapDelta(t.rows, a, b, 2000, 1803);
@@ -145,7 +145,10 @@ function savedRows(json: unknown, file: string): AnalyticsRow[] {
 }
 
 async function fetchRows(days: number): Promise<LogRow[]> {
-  const data = await analyticsRows(rowsQuery(days));
-  if (data.length >= 100_000) throw new Error("Workers Logs: hit the 100,000-row limit; shorten --days");
-  return data.map(parseLogRow);
+  const [data, loads] = await Promise.all([analyticsRows(rowsQuery(days)), analyticsRows(filesQuery(days))]);
+  if (data.length >= 100_000 || loads.length >= 100_000) throw new Error("Workers Logs: hit the 100,000-row limit; shorten --days");
+  if (loads.length === 0)
+    throw new Error("Workers Logs: no stylesheet or script requests, so every visitor would count as a bot; check that /a/* still runs the Worker");
+  const files = new Map(loads.map((r) => [`${r.ua}\0${r.asorg}`, r.files]));
+  return data.map((r) => parseLogRow({ ...r, files: files.get(`${r.ua}\0${r.asorg}`) ?? 0 }));
 }
