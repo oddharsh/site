@@ -301,7 +301,7 @@
     "src/worker/tests/contract-workers-preview-urls.test.ts": 4,
     "src/worker/updates.ts": 19,
     "src/worker/webmention-send.ts": 34,
-    "src/worker/webmention.ts": 73,
+    "src/worker/webmention.ts": 70,
     "src/worker/whoareyou.ts": 19,
     "src/worker/writing.ts": 19,
     "src/worker/x402.ts": 8,
