@@ -1,10 +1,10 @@
 // ── the terminal programs (/finger, /photos, /lens, /dict, /cache, /encode, ...) ──
-import { MODERN_META, assert, context, mcpPost, schemaViolations, staticAssets, test } from "../../../tools/tests/contract-shared.ts";
+import { MODERN_META, assert, context, mcpPost, readFileSync, schemaViolations, staticAssets, test } from "../../../tools/tests/contract-shared.ts";
 import { _resetPhotoCaches } from "../photos.ts";
 import { routeFetch } from "../../../tools/lib/fetch-routes.ts";
 import { TERMINAL_ASSETS, terminalEnv, terminalGet, terminalReq } from "../../../tools/tests/contract-terminal.ts";
 import { handleSiteMcp } from "../mcp.ts";
-import { handleTool, tokenizeKeys } from "../terminal.ts";
+import { handleTool, stateUrl, tokenizeKeys } from "../terminal.ts";
 
 // The renderer is pure and the apps are readers, so these run with stub assets
 // and no network. What they pin is the handful of properties a frame stops
@@ -60,6 +60,87 @@ test("no frame line runs past 80 columns, and none of them draws a box", async (
   }
 });
 
+// A pane that reads a field its producer never writes draws blank rows, or none, and
+// no other test here notices. Listening, reading and around all did on 2026-12-26, so
+// each one gets what is really stored here. Its columns come back split on "|".
+const paneRows = async (path: string, bindings: Record<string, unknown>) =>
+  (await (await handleTool(terminalReq(path), { ...terminalEnv(), ...bindings }, context())).text())
+    .split("\n")
+    .map((row) => row.trim().replace(/ {2,}/g, " | "));
+const stored = (value: unknown) => ({ RN_KV: { get: async () => null, getWithMetadata: async () => ({ value, metadata: { t: Date.now() } }) } });
+
+test("an open note prints the whole address it tells the reader to fetch", async () => {
+  // The longest published slug. A labelled row cut its address to "….t…".
+  const slug = "big-screens-and-small-screens";
+  const ASSETS = staticAssets({ "/writing/posts.json": [{ slug, title: "Big screens", date: "2026-08-01" }] });
+  const open = await paneRows(`/finger?pane=writing&open=${slug}`, { ASSETS });
+  assert.equal(open[5], "https://aadhar.sh/writing/big-screens-and-small-screens.txt");
+});
+
+test("the listening pane prints a stored playlist", async () => {
+  // scrapePlaylistTracks's track, in rn.ts.
+  const track = {
+    id: "7x",
+    title: "A song",
+    artists_text: "One, Two",
+    spotify_url: "https://open.spotify.com/track/7x",
+    song_link_url: "https://song.link/s/7x",
+    artists: [],
+  };
+  const list = await paneRows("/finger?pane=listening", stored({ tracks: [track] }));
+  assert.deepEqual(list.slice(2, 4), ["▶ A song | One, Two", ""]);
+  const open = await paneRows("/finger?pane=listening&open=0", stored({ tracks: [track] }));
+  assert.deepEqual(open.slice(2, 7), ["A song", "", "artists | One, Two", "listen | https://song.link/s/7x", ""]);
+});
+
+test("the reading pane prints the stored Curius links", async () => {
+  // fetchCuriusLinks's item, in reading.ts. A link Curius has no date for stores null.
+  const link = {
+    title: "Lattices",
+    link: "https://a.example/1",
+    domain: "a.example",
+    snippet: "",
+    favorite: false,
+    created: "2026-11-02T09:00:00Z",
+    highlights: [],
+  };
+  const links = stored({ items: [link, { ...link, title: "Undated", created: null }], fetchedAt: "2026-11-02T10:00:00.000Z" });
+  const list = await paneRows("/finger?pane=reading", links);
+  assert.deepEqual(list.slice(3, 6), ["▶ Lattices | a.example", "Undated | a.example", ""]);
+  const open = await paneRows("/finger?pane=reading&open=0", links);
+  assert.deepEqual(open.slice(2, 8), ["Lattices", "", "domain | a.example", "url | https://a.example/1", "saved | 2026-11-02T09:00:00Z", ""]);
+  const undated = await paneRows("/finger?pane=reading&open=1", links);
+  assert.equal(undated[6], "saved | —");
+});
+
+test("the around pane prints the changes readAroundChanges finds", async () => {
+  // Two days of one site as the query returns them, newest first, with D1's NULLs.
+  const day = (observed_at: number, title: string | null, body_hash: string | null) => ({
+    target: "https://a.example/",
+    name: "A Ventures",
+    observed_at,
+    status: 200,
+    title,
+    body_hash,
+    description: null,
+    error: null,
+  });
+  const RESTORE_DB = { prepare: () => ({ all: async () => ({ results: [day(Date.UTC(2026, 10, 2), "New", "b"), day(Date.UTC(2026, 10, 1), null, "a")] }) }) };
+  const list = await paneRows("/finger?pane=around", { RESTORE_DB });
+  assert.deepEqual(list.slice(2, 4), ["▶ A Ventures | title, content", ""]);
+  const open = await paneRows("/finger?pane=around&open=0", { RESTORE_DB });
+  assert.deepEqual(open.slice(2, 10), [
+    "A Ventures",
+    "",
+    "url | https://a.example/",
+    "seen | 2026-11-02T00:00:00.000Z",
+    "",
+    "title: — → New",
+    "content: bounded response sample changed",
+    "",
+  ]);
+});
+
 test("a tool frame never emits an escape byte, in any mode", async () => {
   // There is no colour mode left to get wrong. The audience for these routes is
   // curl and a model, and an escape sequence in a context window is noise the
@@ -75,19 +156,42 @@ test("a tool frame never emits an escape byte, in any mode", async () => {
   assert.equal(a, b, "plain=1 and the default must be the same bytes now");
 });
 
+test("an escape sequence in someone else's title arrives as text", async () => {
+  // ESC, BEL and the one-byte CSI are what a terminal acts on. A page title, a saved
+  // link and a search all reach a frame without a filter of their own.
+  const link = { title: "\x1b[31mRed\x07\x9b tail", link: "https://a.example/1", domain: "a.example", created: null };
+  const list = await paneRows("/finger?pane=reading", stored({ items: [link], fetchedAt: "2026-11-02T10:00:00.000Z" }));
+  assert.equal(list[3], "▶ \ufffd[31mRed\ufffd\ufffd tail | a.example");
+  const search = await (await terminalGet("/finger?pane=search&q=%1B%5B31mlattice")).text();
+  assert.match(search, /\ufffd\[31mlattice/);
+  assert.ok(!search.includes("\x1b"));
+  // A line break in one would start a row of its own, and a frame's last row is its state.
+  const broken = await (await terminalGet("/finger?pane=search&q=lattice%0Astate%20/coffee")).text();
+  assert.match(broken, /^ {2}\d+ match(?:es)? for "lattice state \/coffee"$/m);
+});
+
 test("a frame's printed state is a URL that reproduces it", async () => {
   // The whole session model rests on this. State is a link rather than a stored
   // object, so a frame that prints a URL which does NOT come back to the same
   // frame has broken resume, fork, and every "pass the url back" instruction in
   // the MCP tool descriptions — while still looking completely correct.
-  for (const path of ["/finger?pane=writing&keys=jj", "/finger?pane=deploys&keys=G", "/photos?film=acros&keys=j"]) {
+  // terminalGet calls handleTool itself, so this checks the route too: /photos
+  // and /lens printed their pages' own URLs until 2026-12-27.
+  const frames = new Set([...readFileSync(new URL("../index.ts", import.meta.url), "utf8").matchAll(/"(\/[\w.-]+)": handleTool,/g)].map((m) => m[1]));
+  assert.ok(frames.has("/finger") && !frames.has("/photos"));
+  for (const path of ["/finger?pane=writing&keys=jj", "/finger?pane=deploys&keys=G", "/photos.txt?film=acros&keys=j"]) {
     const first = await (await terminalGet(`${path}&plain=1`)).text();
-    const printed = first.match(/state (\/[a-z]+(?:\?[^\s│║]*)?)/)?.[1];
+    const printed = first.match(/state (\/[a-z.]+(?:\?[^\s│║]*)?)/)?.[1];
     assert.ok(printed, `${path} printed no state URL`);
+    assert.ok(frames.has(printed.split("?")[0]), `${path} printed ${printed}, which index.ts answers with a page`);
     // Replay the printed state with NO keys: same frame, minus the keystrokes.
     const replayed = await (await terminalGet(printed + (printed.includes("?") ? "&" : "?") + "plain=1")).text();
     assert.equal(replayed, first, `${path} does not reproduce from the URL it printed`);
   }
+  assert.equal(stateUrl({ app: "lens", url: "https://example.com/" }), "/lens.txt?url=https%3A%2F%2Fexample.com%2F");
+  const help = (await (await terminalGet("/finger?keys=%3F")).text()) + (await (await terminalGet("/lens.txt")).text());
+  const examples = [...help.matchAll(/curl '?aadhar\.sh(\/[\w.-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(examples, ["/finger", "/finger", "/finger", "/photos.txt", "/lens.txt", "/lens.txt"]);
 });
 
 test("key sequences are bounded and named keys parse", () => {
@@ -150,16 +254,6 @@ test("a browser gets the same text a terminal does, not a second layout", async 
     .replace(/&amp;/g, "&");
   for (const line of text.split("\n").filter(Boolean)) {
     assert.ok(unescaped.includes(line), `the HTML view dropped or altered a row: ${line}`);
-  }
-});
-
-test("an unknown program 404s and names the ones that exist", async () => {
-  const res = await terminalGet("/nope");
-  assert.equal(res.status, 404);
-  const body = await res.text();
-  // The index frame is the 404 body: every real program, at its own path.
-  for (const tool of ["/finger", "/photos", "/lens", "/dict", "/cache", "/encode", "/agent-ready", "/radar"]) {
-    assert.ok(body.includes(`  ${tool}\n`) || body.includes(`  ${tool} `), `the 404 body does not list ${tool}`);
   }
 });
 

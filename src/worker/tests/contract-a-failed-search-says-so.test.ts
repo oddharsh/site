@@ -50,7 +50,7 @@ test("the MCP tools and the terminal say the search failed, and log it", async (
     const mcp = new Request("https://aadhar.sh/mcp", { method: "POST" });
     assert.deepEqual(await callDataTool("search_site", { q: "needle" }, mcp, DOWN, ctx), { _error: SEARCH_FAILED });
     assert.deepEqual(await callDataTool("ask", { query: "needle" }, mcp, DOWN, ctx), { _error: SEARCH_FAILED });
-    const { frame = "" } = await terminalToolFrame("finger", { pane: "search", q: "needle" }, mcp, DOWN, ctx);
+    const { frame } = await terminalToolFrame("finger", { pane: "search", q: "needle" }, mcp, DOWN, ctx);
     assert.match(frame, /search index couldn't be read/);
     assert.doesNotMatch(frame, /0 matches/);
     assert.equal(logged.mock.calls.length, 3);
