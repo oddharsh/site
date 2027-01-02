@@ -69,7 +69,7 @@ test("a superseded /a/ hash answers with the current one", async () => {
     const r = await recover("/a/icons.cd1fc133.svg");
     assert.equal(r.response.status, 301);
     assert.equal(r.response.headers.get("location"), "https://aadhar.sh/a/icons.11111111.svg");
-    assert.equal(r.response.headers.get("cache-control"), "public, max-age=86400", "a day, since the target moves next release");
+    assert.equal(r.response.headers.get("cache-control"), "no-store", "the target moves with the release, so nobody may remember it");
     assert.equal(r.outcome, "redirect:stale-asset");
     assert.equal((await recover("/a/icons.11111111.svg")).response.status, 404, "the current hash never redirects to itself");
     assert.equal((await recover("/a/nothing.22222222.js")).response.status, 404, "a name the build never made is a plain miss");
@@ -97,7 +97,9 @@ test("share cards, terminal tools and MCP card probes go where the thing actuall
   assert.equal((await recover("/og/garage-pqc.png", withCard)).response.headers.get("location"), "https://aadhar.sh/og/garage-pqc.jpg");
   assert.equal((await recover("/og/nope.png", withCard)).response.status, 404, "only a card that exists as .jpg is redirected");
 
-  assert.equal((await recover("/finger.md")).response.headers.get("location"), "https://aadhar.sh/finger.txt");
+  const text = (await recover("/finger.md")).response.headers;
+  assert.equal(text.get("location"), "https://aadhar.sh/finger.txt");
+  assert.equal(text.get("cache-control"), "public, max-age=86400", "an address that never moves may be remembered for a day");
   assert.equal((await recover("/writing.md")).response.status, 404, "only a registered text-frame tool maps .md to .txt");
 
   for (const [from, to] of Object.entries(DISCOVERY_ALIASES)) {
